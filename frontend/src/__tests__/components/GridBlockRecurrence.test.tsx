@@ -102,12 +102,13 @@ describe("GridBlock recurrence", () => {
     expect(screen.getByLabelText("Done")).toBeInTheDocument();
   });
 
-  it("keeps a missed slot as a quiet outline", () => {
+  it("renders an ended planned slot as a quiet unanswered outline", () => {
     const { container } = render(
       <GridBlock
-        block={makeBlock({ status: "missed" })}
+        block={makeBlock()}
         type="task"
         gridStartHour={8}
+        now={new Date("2026-09-21T08:00:00")}
       />,
     );
 

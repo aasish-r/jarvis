@@ -12,14 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 LifeArea = Literal["work", "personal"]
 RecurrenceFreq = Literal["daily", "weekly", "monthly"]
 RecurrenceScope = Literal["this", "following", "all"]
-MissedReason = Literal[
-    "tired",
-    "interrupted",
-    "avoiding",
-    "unclear_what_to_do",
-    "chose_something_else",
-]
-SessionStatus = Literal["planned", "in_progress", "done", "missed", "cancelled"]
+SessionStatus = Literal["planned", "in_progress", "done", "cancelled"]
 
 # --- Response schemas ---
 
@@ -170,7 +163,6 @@ class SessionFeedbackOut(BaseModel):
     time_block_id: str
     focus_rating: int | None
     work_rating: int | None
-    missed_reason: MissedReason | None
     note: str | None
     learning_id: str | None
 
@@ -217,19 +209,20 @@ class SlotUpdateRequest(BaseModel):
 class SessionFeedbackCreate(BaseModel):
     focus_rating: int | None = Field(default=None, ge=1, le=5)
     work_rating: int | None = Field(default=None, ge=1, le=5)
-    missed_reason: MissedReason | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 
 class SessionFeedbackUpdate(BaseModel):
     focus_rating: int | None = Field(default=None, ge=1, le=5)
     work_rating: int | None = Field(default=None, ge=1, le=5)
-    missed_reason: MissedReason | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 
 class SlotCancelRequest(BaseModel):
+    """The cancel gesture: an optional reason and the recurrence scope it ends."""
+
     reason: str | None = Field(default=None, max_length=4000)
+    scope: RecurrenceScope | None = None
 
 
 class SnoozeOut(BaseModel):

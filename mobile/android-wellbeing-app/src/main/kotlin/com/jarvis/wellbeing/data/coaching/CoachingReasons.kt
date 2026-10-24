@@ -9,6 +9,9 @@ package com.jarvis.wellbeing.data.coaching
  * The meaning and the intervention are shown only after a reason is chosen, so
  * the picker never reads as a judgement. The order is the picker order: "I
  * forgot" is the most common reason and the most fixable, so it stays first.
+ *
+ * A reason is a suggestion, never a requirement (ADR-0035): both outcomes are
+ * allowed to record without one, and the chips stay optional.
  */
 enum class DispositionReason(
     val wire: String,
@@ -77,19 +80,17 @@ enum class DispositionReason(
 }
 
 /**
- * The three terminal outcomes a disposition may write (`done | moved | dropped`).
+ * The two terminal outcomes a resolve may write (`done | dropped`).
  *
- * `Done` is the only reason-free outcome, which is what makes it one tap where a
- * tap is honest.
+ * Neither requires a reason: a tick is a complete answer on its own, and a drop
+ * records the gesture even when the user does not want to explain it. `moved`
+ * is not an outcome — rescheduling is a plan edit and records nothing
+ * (ADR-0035).
  */
 enum class DispositionOutcome(val wire: String, val label: String) {
     Done("done", "Done"),
-    Moved("moved", "Moved"),
     Dropped("dropped", "Dropped"),
     ;
-
-    /** A non-done outcome must carry a reason; the reason sheet enforces it. */
-    val requiresReason: Boolean get() = this != Done
 
     companion object {
         fun fromWire(value: String?): DispositionOutcome? =
@@ -98,8 +99,8 @@ enum class DispositionOutcome(val wire: String, val label: String) {
 }
 
 /**
- * The types a disposition can be written against. `time_block` is the server's
- * name for a planner slot; the phone never renames it.
+ * The types a resolve can be written against. `time_block` is the server's name
+ * for a planner slot; the phone never renames it.
  */
 enum class DispositionRefType(val wire: String) {
     TimeBlock("time_block"),
@@ -112,53 +113,24 @@ enum class DispositionRefType(val wire: String) {
     }
 }
 
-/** One disposition write; [clientActionId] makes a retry safe (server dedupe). */
-data class DispositionRequest(
+/**
+ * One resolve write: `POST /api/coaching/resolve`. The request carries the
+ * outcome and an optional reason for the item itself; there is no separate
+ * disposition record, no client idempotency key and no note (ADR-0035).
+ */
+data class ResolveRequest(
     val refType: DispositionRefType,
     val refId: String,
     val outcome: DispositionOutcome,
     val reason: DispositionReason? = null,
-    val note: String? = null,
-    val clientActionId: String,
-) {
-    /**
-     * The idempotency key format the web uses, so a retry from either client
-     * lands on the same server row.
-     */
-    companion object {
-        fun forItem(
-            refType: DispositionRefType,
-            refId: String,
-            outcome: DispositionOutcome,
-            reason: DispositionReason? = null,
-            note: String? = null,
-        ): DispositionRequest = DispositionRequest(
-            refType = refType,
-            refId = refId,
-            outcome = outcome,
-            reason = reason,
-            note = note,
-            clientActionId = "${refType.wire}:$refId:${outcome.wire}",
-        )
-    }
-}
-
-/** One item a disposition was written against, as the server returns it. */
-data class DispositionItem(
-    val refType: DispositionRefType?,
-    val refId: String,
-    val status: String,
-    val reason: DispositionReason?,
-    val title: String,
-    val minutes: Int?,
 )
 
 /**
- * `POST /api/coaching/dispositions`' reply: the updated item, the one-line next
- * step the reason selects, and the refreshed day line (null when unknown).
+ * `POST /api/coaching/resolve`'s reply: the item as it now reads, the one-line
+ * next step the reason selects, and the refreshed day line (null when unknown).
  */
-data class DispositionResult(
-    val item: DispositionItem?,
+data class ResolveResult(
+    val item: CoachingDayItem?,
     val nextStep: String,
     val dayLine: String?,
 )

@@ -34,7 +34,7 @@ COOLDOWN_PATTERN = timedelta(days=14)
 COOLDOWN_TASK_STALE = timedelta(days=7)
 TWO_IGNORES_SUPPRESSION = timedelta(days=30)
 
-SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "done", "moved", "dropped")
+SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "done", "dropped")
 
 #: The signal kind an overdue task raises. Its one delivery form is the bell
 #: check-back; it is on the instant allowlist, and the instant tier is bell-only

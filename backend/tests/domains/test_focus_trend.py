@@ -36,15 +36,15 @@ async def _seed_feedback(db, user_id, block, focus_rating, work_rating=4):
     await db.flush()
 
 
-async def test_follow_through_counts_done_missed_and_rate(db, sample_user):
+async def test_follow_through_counts_done_dropped_and_rate(db, sample_user):
     day = date(2026, 6, 20)
     for _ in range(3):
         db.add(TimeBlock(**_block_kwargs(day, 9, user_id=sample_user.id, status="done")))
-    db.add(TimeBlock(**_block_kwargs(day, 10, user_id=sample_user.id, status="missed")))
+    db.add(TimeBlock(**_block_kwargs(day, 10, user_id=sample_user.id, status="cancelled")))
     await db.flush()
     follow_through = await compute_follow_through(db, sample_user.id, day, day)
     assert follow_through.done == 3
-    assert follow_through.missed == 1
+    assert follow_through.dropped == 1
     assert follow_through.rate == 0.75
 
 
@@ -52,7 +52,7 @@ async def test_follow_through_zero_total_is_zero_rate(db, sample_user):
     day = date(2026, 6, 20)
     follow_through = await compute_follow_through(db, sample_user.id, day, day)
     assert follow_through.done == 0
-    assert follow_through.missed == 0
+    assert follow_through.dropped == 0
     assert follow_through.rate == 0.0
 
 

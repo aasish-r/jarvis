@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,8 +26,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
-import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
+import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionPhase
 import com.jarvis.wellbeing.data.coaching.SeedDispositionCard
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
@@ -37,17 +36,18 @@ import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import com.jarvis.wellbeing.ui.theme.TextOncardDark
 
 /**
- * The native disposition card under the seeded check-back (#190/#191).
+ * The native resolve card under the seeded check-back (#190/#191).
  *
  * It is app UI, not a View Component, and it never writes before the server
- * answers: `Done` is one tap (only when the server allows it), `Moved` and
- * `Dropped` open the reason sheet, and the resolved line plus the server's next
- * step replace the actions once the disposition lands.
+ * answers: `Done` is one tap (only when the server allows it), `Dropped` opens
+ * the optional-reason sheet and may record no reason at all (ADR-0035). The
+ * resolved line and the server's next step replace the actions once the resolve
+ * lands.
  */
 @Composable
 fun CoachingSeedDispositionCard(
     card: SeedDispositionCard,
-    onDispose: (DispositionOutcome, DispositionReason?, String?) -> Unit,
+    onResolve: (DispositionOutcome, DispositionReason?) -> Unit,
     onTalkItThrough: () -> Unit,
     onLater: () -> Unit,
     modifier: Modifier = Modifier,
@@ -140,10 +140,12 @@ fun CoachingSeedDispositionCard(
                         filled = outcome == DispositionOutcome.Done,
                         enabled = !saving,
                         onClick = {
-                            if (outcome.requiresReason) {
-                                reasonFor = outcome
+                            // Done is one tap; a drop may carry a reason but never
+                            // needs one, so only the drop opens the picker.
+                            if (outcome == DispositionOutcome.Done) {
+                                onResolve(outcome, null)
                             } else {
-                                onDispose(outcome, null, null)
+                                reasonFor = outcome
                             }
                         },
                         modifier = Modifier.testTag("coaching_seed_${outcome.wire}"),
@@ -174,17 +176,13 @@ fun CoachingSeedDispositionCard(
 
     reasonFor?.let { outcome ->
         CoachingDispositionSheet(
-            title = if (outcome == DispositionOutcome.Moved) {
-                "Where did it move to?"
-            } else {
-                "Why is it dropped?"
-            },
+            title = "Why is it dropped?",
             pending = saving,
             error = card.error,
             onDismiss = { reasonFor = null },
-            onSave = { reason, note ->
+            onSave = { reason ->
                 reasonFor = null
-                onDispose(outcome, reason, note)
+                onResolve(outcome, reason)
             },
         )
     }

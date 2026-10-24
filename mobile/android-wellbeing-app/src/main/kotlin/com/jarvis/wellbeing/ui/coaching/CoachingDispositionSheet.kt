@@ -15,14 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
@@ -45,12 +41,13 @@ import com.jarvis.wellbeing.ui.theme.Scrim
 import com.jarvis.wellbeing.ui.theme.TextOncardDark
 
 /**
- * The eight-reason picker (#191), mirroring the web `ReasonSheet`.
+ * The eight-reason picker (#191), mirroring the web's reason chips.
  *
- * Eight rows in the design record's §5.11 order, no default selection, and
- * backing out writes nothing: a non-done outcome without a reason is not a
- * resolution, so `Save` cannot submit one. The note is optional and is the
- * user's own words.
+ * Eight rows in the design record's §5.11 order and no default selection, but a
+ * reason is a suggestion and never a requirement (ADR-0035): `Save` records the
+ * drop with or without one, and backing out writes nothing. Tapping the chosen
+ * row again clears it. The sheet carries no free-text note — the server keeps
+ * the reason on the item and nothing else.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,14 +55,13 @@ fun CoachingDispositionSheet(
     title: String,
     pending: Boolean,
     onDismiss: () -> Unit,
-    onSave: (DispositionReason, String?) -> Unit,
+    onSave: (DispositionReason?) -> Unit,
     modifier: Modifier = Modifier,
     error: String? = null,
 ) {
     val tokens = LocalJarvisTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selected by remember { mutableStateOf<DispositionReason?>(null) }
-    var note by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,7 +80,7 @@ fun CoachingDispositionSheet(
                 .padding(bottom = 20.dp),
         ) {
             Text(
-                text = "WHY",
+                text = "WHY (OPTIONAL)",
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.textDim,
             )
@@ -100,38 +96,10 @@ fun CoachingDispositionSheet(
                     reason = reason,
                     selected = selected == reason,
                     enabled = !pending,
-                    onClick = { selected = reason },
+                    onClick = { selected = if (selected == reason) null else reason },
                 )
                 Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Anything else? (optional)",
-                style = MaterialTheme.typography.labelSmall,
-                color = tokens.textMuted,
-            )
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                enabled = !pending,
-                minLines = 2,
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                ),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = tokens.bgEdit,
-                    unfocusedContainerColor = tokens.bgEdit,
-                    focusedTextColor = tokens.textPrimary,
-                    unfocusedTextColor = tokens.textPrimary,
-                    focusedIndicatorColor = tokens.borderFocus,
-                    unfocusedIndicatorColor = tokens.borderDefault,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("reason_note"),
-            )
             error?.let { message ->
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -159,11 +127,8 @@ fun CoachingDispositionSheet(
                 SheetButton(
                     label = "Save",
                     filled = true,
-                    enabled = selected != null && !pending,
-                    onClick = {
-                        val reason = selected ?: return@SheetButton
-                        onSave(reason, note.trim().ifEmpty { null })
-                    },
+                    enabled = !pending,
+                    onClick = { onSave(selected) },
                     modifier = Modifier.testTag("reason_save"),
                 )
             }

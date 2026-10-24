@@ -10,23 +10,24 @@ the only place this domain imports another domain's read (the edge runs
 `coaching -> owning domain`; no domain imports coaching, so the graph stays
 acyclic). No other domain imports coaching; detectors read other domains
 one-way (a `SignalRead` may use their models and consent helpers — e.g.
-timetable sleep evidence, planner session feedback, settings consent), and that
-edge never reverses.
+timetable sleep evidence, planner items and task events, settings consent), and
+that edge never reverses.
 
 **Status:** the signal framework (#173), delivery policy (#177) and reason
 taxonomy (#178) run real detectors on `SIGNAL_READS` (#195's
-declared-vs-inferred timetable gap read, #178's missed-reason mix, #197's
+declared-vs-inferred timetable gap read, #178's reason mix, #197's
 free-block offer, #198's sleep deviation and #187's health/period context).
 #180 ships the first coaching contact as a bell `coaching_offer`. #183 ships
 the check-back half of Slice 1, retargeted from the deleted commitment object
 to an **overdue task**: opening the bell item seeds the conversation, and
 `coaching_delivery_events` records sent/opened/ignored/skipped. The day loop
-ships in #182: dispositions with reasons, the plan-vs-actual read and three
-routing-scoped Capabilities, plus #199's server-composed day line and its
-`GET /api/coaching/day-line` route. Since #206 the loop resolves at the moment
-of truth — one end-of-slot check-in push, a real Move, day-scoped dispositions
-— and #210 retired the batch day-close signal and card, so `SIGNAL_READS` has
-no day-close detector.
+ships in #182 and was simplified twice: ADR-0034 made the gesture the record,
+and ADR-0035 deleted the disposition layer entirely — reasons live on the item
+(a cancelled block's `cancellation_reason`, a skipped task's event reason), the
+outcome vocabulary is `done | dropped`, and a move is an ordinary plan edit.
+The plan-vs-actual read, `GET /api/coaching/day-line` (#199) and the one
+`POST /api/coaching/resolve` resolver remain. #210 retired the batch day-close
+signal and card, so `SIGNAL_READS` has no day-close detector.
 Journal mining (#181) produces task candidates for the user to approve; #184 is
 the method contract. #186 adds the daily digest (digest-tier signals batched
 into the 22:00-local daily summary, answerable one tap at a time) and #188 the
@@ -43,11 +44,11 @@ push and no prompt are wired here.
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
   (the explicit extension point, no registry), and the six registered
-  detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`,
-  #197's `free_block_read`, the domain's own `health_context_read` (#187),
-  #198's `sleep_deviation_read` (which injects the declared sleep windows from
-  `timetable.service` so the sleep domain never imports the timetable domain)
-  and #222's `task_stale_read`.
+  detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`
+  (now fed by cancel/skip reasons), #197's `free_block_read`, the domain's own
+  `health_context_read` (#187), #198's `sleep_deviation_read` (which injects the
+  declared sleep windows from `timetable.service` so the sleep domain never
+  imports the timetable domain) and #222's `task_stale_read`.
 - `task_stale.py` — the board's stale-card detector (#222): an open task parked
   (unscheduled or carried) at least 14 days or explicitly moved at least three
   times, stated with the real number, at priority 250 and a seven-day cooldown.
@@ -79,16 +80,17 @@ push and no prompt are wired here.
   `Initiation.BOARD`. Its only write is `record_signal_raised`;
   it never writes a task, notification, bell item or Conversation message.
 - `reasons.py` — the single reason vocabulary: the closed eight-value `Reason`,
-  `reason_from_legacy` (the boundary onto the planner's five stored missed
-  reasons), the §5.11 meaning/intervention copy, and the
-  `read_missed_reason_mix` `SignalRead`.
+  the §5.11 meaning/intervention copy, and the `read_missed_reason_mix`
+  `SignalRead` (the name is wire-stable; it reads the reasons on cancelled
+  blocks and skipped tasks).
 - `service.py` — `select_signal`, `record_signal_raised`,
   `record_signal_outcome`.
 - `delivery.py` — delivery policy (#177): `DeliveryTier` (`instant | digest |
   quiet`), `DeliverySurface` (`priority_bell | digest | bell`), the instant
   allowlist, `compute_delivery`/`delivery_for`, and the no-interrupt seam.
 - `digest.py` — the daily digest (#186): `build_digest`, `pending_digest`,
-  `answer_digest_item`, the `DIGEST_CAP = 3` rule, and the carry-once assembly.
+  `answer_digest_item` (`done | dropped`, optional reason), the `DIGEST_CAP = 3`
+  rule, and the carry-once assembly.
 - `digest_models.py` — `CoachingDigestItem`, the persisted snapshot of one
   answerable observation in a day's digest.
 - `digest_router.py` — `GET /api/coaching/digest` and
@@ -103,17 +105,17 @@ push and no prompt are wired here.
   hourly job body.
 - `delivery_models.py` — `CoachingDeliveryEvent` and `record_delivery_event`: the
   append-only sent/opened/answered/changed/ignored instrumentation (#183).
-- `disposition_models.py` — `CoachingDisposition`, the one shared resolution row
-  (`ref_type` ∈ `time_block | task`, `status` ∈ `done | moved | dropped`, the
-  eight-value `reason`, a nullable `note` and `resolved_at`, plus #207's
-  `resolution_day` and structured `destination`).
-- `dispositions.py` — the day loop (#182/#207): `list_day_items` (day-scoped
-  disposition join), `unresolved_day_items`, `set_disposition` (including the
-  real reschedule behind a move) and `plan_vs_actual`, with the
-  `DayItem` / `PlanVsActual` value types.
+- `day_items.py` — the read-only day loop (#182/ADR-0035): `DayItem`
+  (`ref_type`, `ref_id`, `title`, `status`, `minutes`, `reason`),
+  `list_day_items` (cancelled blocks and skipped tasks included, reason read
+  from the item), `unresolved_day_items` (planned/open only, the phone's
+  actionable list) and `plan_vs_actual`.
+- `resolve.py` — the one resolver behind `POST /api/coaching/resolve`:
+  `done | dropped`, an optional eight-value reason, owner scoping and the
+  optional day assertion; it writes through the planner/tasks services and
+  stores nothing of its own.
 - `day_line.py` — the server-composed day line (#199): one quiet sentence, its
-  semantically labelled segments (`done`/`moved`/`dropped`/`free`), or `None` at
-  zero.
+  semantically labelled segments (`done`/`dropped`/`free`), or `None` at zero.
 - `review.py` — the weekly review (#188): `current_review` (the start path),
   `read_review` (a pure read), `answer_step`, the draft value types and the
   step-four write (one series and one behaviour contract).
@@ -135,25 +137,24 @@ push and no prompt are wired here.
 - `mining_models.py` — `JournalMineMarker`, the per-entry content-hash dedupe row
   (#181); imported from the package initializer so `create_all` sees it.
 - `health_context.py` — the `health_context` detector (#187): period overlap and
-  short-sleep clusters among the last misses, asked as one question, gated on
-  both off-by-default health families.
+  short-sleep clusters among the last drops (cancelled blocks), asked as one
+  question, gated on both off-by-default health families.
 
 ## Reason taxonomy (#178)
 
 The closed eight-reason vocabulary is `no-cue`, `capacity`, `too-hard`,
 `unclear`, `avoidance`, `no-longer-matters`, `context-changed`, `replaced`
-(§5.11). The planner's legacy five-value `SessionMissedReason` is translated at
-the read boundary, never migrated: `tired→capacity`,
-`interrupted→context-changed`, `avoiding→avoidance`,
-`unclear_what_to_do→unclear`, `chose_something_else→no-longer-matters` (decided
-on #178: legacy rows captured no replacement, so the honest value is "stopped
-mattering"; a named replacement is the future disposition's `replaced` path).
+(§5.11). The reason is stored on the item itself (ADR-0035): a cancelled
+block's `time_blocks.cancellation_reason`, a skipped task's `task_events`
+reason. There is no stored vocabulary to translate at a read boundary.
 
 `read_missed_reason_mix` returns at most one pattern signal: the dominant reason
-across the last 8 classified misses, stated with its occurrence count (Ruling 3
-— no calendar window), fired when at least 5 are classified and the dominant
-reason reaches 60% of them. It reads session feedback under the
-`calendar_timetable` consent family.
+across the last 8 classified dropped items, stated with its occurrence count
+(Ruling 3 — no calendar window), fired when at least 5 are classified and the
+dominant reason reaches 60% of them. It reads cancelled blocks and skipped task
+events under the `calendar_timetable` consent family. The signal kind stays
+`missed_reason_mix` because it is wire-stable, even though the storage it reads
+changed.
 
 ## Selection contract
 
@@ -185,8 +186,8 @@ distinct). Writes declare the `coaching` Effect token; no wire-format change.
 
 The opener/delivery path is the only writer of "was it raised"; the model never
 decides that. `record_signal_raised` increments the count and stamps the time;
-`record_signal_outcome` records `ignored | answered | done | moved | dropped`,
-and two consecutive `ignored` outcomes set `suppressed_until`.
+`record_signal_outcome` records `ignored | answered | done | dropped`, and two
+consecutive `ignored` outcomes set `suppressed_until`.
 
 ## First observation (#180)
 
@@ -196,12 +197,13 @@ returns one `Signal` (`kind="first_observation"`, pattern priority, ref-less) or
 `None`:
 
 - **Data:** the user's own planner history — `focus`/`task` blocks with status
-  `done | missed` over the **seven completed user-local days** before today
+  `done | cancelled` over the **seven completed user-local days** before today
   (ADR-0008 clock). No journal, health, sleep, cycle or calendar-title data.
+  Since ADR-0035 a block that did not happen is cancelled, not a stored miss.
 - **Grounded:** at least `FIRST_OBSERVATION_MIN_BLOCKS = 3` finished blocks **and**
-  at least one miss; the statement states the counts and, when ≥2 misses started
-  at local hour ≥14, names that time-of-day evidence. Weeks with nothing missed
-  are silent.
+  at least one cancellation; the statement states the counts and, when ≥2
+  cancellations started at local hour ≥14, names that time-of-day evidence.
+  Weeks with nothing cancelled are silent.
 - **Gates:** the `calendar_timetable` consent family (#171) is on, and the push
   level allows `Initiation.REFLECTION` (level ≥2, #170). Level 1 means no first
   contact. Zero data, below threshold, consent off and errors all stay silent.
@@ -341,10 +343,10 @@ the daily summary (`daily_reflections`) persists and narrates it.
 - **Idempotent.** A day with rows is returned unchanged; the unique
   `(user_id, day, kind, ref_type, ref_id)` key is the last line of defence.
 - **Answers teach the framework.** `answer_digest_item` accepts a
-  `done | moved | dropped` disposition and one of the eight reasons, stores the
+  `done | dropped` outcome and an optional one of the eight reasons, stores the
   item as `answered` with `answer_reason`, and records the matching signal
-  outcome (`done`, `moved`, `dropped`). A reason is required; a bad
-  status or reason is a `ValueError` (HTTP 400).
+  outcome (`done`, `dropped`). A bad status or reason is a `ValueError`
+  (HTTP 400); moving is a plan edit, not an answer.
 - **HTTP.** `GET /api/coaching/digest?date=YYYY-MM-DD` returns
   `{date, items, cap}` and assembles the day if it is missing;
   `POST /api/coaching/digest/{item_id}/answer` takes `{status, reason}` and
@@ -435,67 +437,48 @@ messages. Opening (the seed route) is the only conversation write in the loop.
 ## Day loop (#182)
 
 An ended day item is resolved by the gesture that ends it: the tick writes
-`done`, the cancel writes `dropped`. There is no machine guess and no separate
-resolution workflow — the auto-miss sweep is retired, so `missed` is only a
-legacy row state that the day surface may still read (no automated path writes a
-new one; the only writer left is the explicit session check-in on the
-Android/assistant path, where the user's own answer says they missed it). Since
-#206 the record happens at the moment of truth instead of in a batch:
+`done`, the cancel writes `dropped`. There is no machine guess, no stored
+`missed`, and no disposition record (ADR-0034/ADR-0035) — the outcome and the
+reason live on the item the user acted on:
+
+- a block's own `status` is the outcome; a cancelled block is a drop and its
+  `cancellation_reason` is why;
+- a task's own `status` is the outcome; a skipped task's reason is its latest
+  `skipped` task-event row.
 
 - **One ask, at the end of the slot.** A planned `focus` or `task` block that
-  ends without a disposition gets exactly one push at `ends_at + 10 min`
+  ends without a gesture gets exactly one push at `ends_at + 10 min`
   (`focus_checkin` / `task_checkin`, #209) that deep-links to
   `/planner?slot_id=<id>&action=resolve` and scrolls to and highlights the
-  block, where the block's own tick/cancel gestures are the resolution.
-  `in_progress` blocks, done/cancelled/moved blocks, all-day tasks and users
-  with push off get none. There is no all-items batch surface and no next-day
-  ask: #210 retired the day-close signal and card, so no detector can
-  re-introduce batch reconciliation.
-
-- **One shared table.** `coaching_dispositions`, one row per
-  `(user, ref_type, ref_id)`. `ref_type` is `time_block | task`, `status` is
-  `done | moved | dropped`. `reason` is one of the eight (§5.11) and is optional
-  for every outcome: unnecessary for the one-tap `done`, optional for `moved`,
-  and optional for `dropped` (#207/#223) — the gesture is the record. `note` is
-  the user's own words and `resolved_at` is when they closed it.
-  `resolution_day` is the user-local day the outcome belongs to and
-  `destination` is where a moved item went (block start/end + recurrence scope,
-  or task date/time/backlog) — both added in #207. A disposition is a fact about
-  one resolution, not a column on the work item, so the same item can be
-  resolved twice with different reasons over time.
-- **Day-scoped, so a move reopens the destination.** `list_day_items(db,
-  user_id, day)` returns the local day's focus/task blocks and tasks with
-  `scheduled_date = day` (soft-deleted and skipped rows excluded) and attaches a
-  disposition **only when its `resolution_day` is that day**. A block moved from
-  Monday to Tuesday therefore keeps Monday's row and is an ordinary unresolved
-  plan item on Tuesday; `unresolved_day_items` follows automatically.
-- **`set_disposition(...)`** validates the ref belongs to the user (and to
-  `day` when given), upserts the single row, and applies the real write through
-  the owning service (#207):
-  - `done` → `planner.complete_slot` (a planned **or legacy missed** block; one
-    tick ends either), `planner.finish_focus_session` for a running focus
-    session, or `planner.mark_missed_session_done` for a caller that needs the
-    narrow legacy transition; `tasks.complete_task` for a task.
-  - `moved` with a destination → the block is rescheduled through
-    `update_occurrence_with_scope` (scope `this | following | all`, default
-    `this`; one-off blocks use `update_slot`) and a legacy `missed` block is
-    reopened to `planned`; a task goes through `tasks.schedule_task`, or
-    `defer_task(None)` for `backlog`.
-  - `moved` without a destination → the deprecated Android shape: recorded, not
-    rescheduled, logged as such.
-  - `dropped` → the planner's scoped delete (`delete_slot`) for a block that is
-    not already cancelled: `this` cancels the occurrence, `following` ends the
-    series before it, and `all` deletes the series. The cancel popover therefore
-    offers recurrence scope in the one write that records the outcome; a legacy
-    `missed` row is ended by the same gesture. A task goes through
-    `tasks.skip_task` so it leaves the day plan. Scope is only valid on
-    `dropped`: sending it with `done`/`moved` is a `ValueError` (HTTP 400), as is
-    an unknown scope.
-  Repeating the same outcome (same status, reason, note, destination) is a
-  no-op, so the loop is idempotent; the same item moving again updates
-  `destination` and `resolution_day`. Writes declare `coaching` and
-  `dayPlan:<resolution_day>` (even when the caller omitted `day`), and clear any
-  pending `focus_checkin`/`task_checkin` notification for the item.
+  block, where its own tick/cancel controls are the resolution. `in_progress`
+  blocks, done/cancelled blocks, all-day tasks and users with push off get none.
+  There is no all-items batch surface and no next-day ask: #210 retired the
+  day-close signal and card, so no detector can re-introduce batch
+  reconciliation.
+- **Day items.** `day_items.list_day_items(db, user_id, day)` returns the local
+  day's focus/task blocks (cancelled included, so drops are visible) and tasks
+  with `scheduled_date = day` (soft-deleted rows excluded, skipped rows kept),
+  each as `{ref_type, ref_id, title, status, minutes?, reason?}` with
+  `status ∈ planned | done | dropped | open`. There is no nested disposition,
+  no `resolution_day` and no `destination`.
+- **Actionable vs review.** `day_items.unresolved_day_items` returns only
+  planned/open items: `GET /api/coaching/device/today` returns exactly that list
+  (the phone treats it as actionable). `GET /api/coaching/day` returns every
+  item, including done and dropped ones, so the drop count and the reasons are
+  visible. The JSON shape is the same `DayItemOut` in both.
+- **`resolve.py` (the one resolver).** `POST /api/coaching/resolve`
+  (`{ref_type?, ref_id, outcome: done|dropped, reason?, day?}`) is the API the
+  Android cards and the Assistant use; it is not a workflow the web surfaces.
+  `done` → `planner.complete_slot` (or `finish_focus_session` for a running
+  focus session) / `tasks.complete_task`; `dropped` → `planner.cancel_slot` with
+  the reason (scope `this`) / `tasks.skip_task` with the reason. It validates
+  owner scoping and the optional day assertion, records the reason only on the
+  item, and returns the item's final status/reason plus `next_step` and the day
+  line. Re-applying the same outcome is a no-op.
+- **Web cancel.** The block's X opens the compact cancel popover, which writes
+  `POST /api/planner/slots/{id}/cancel` `{reason?, scope}` — `this` cancels the
+  occurrence, `following`/`all` cancel it and end/delete the series through the
+  planner's scoped delete. `DELETE /slots/{id}` remains for the Assistant.
 - **`plan_vs_actual(...)`** reports planned minutes (non-cancelled blocks that
   day) and **away** minutes: cached calendar busy time overlapping those blocks.
   It never reads focus ratings or attention telemetry and its label never claims
@@ -504,12 +487,12 @@ Android/assistant path, where the user's own answer says they missed it). Since
 - **No automated resolution.** Unfinished items stay unresolved until the user
   says what happened; nothing flips a live block on a timer.
 
-The day-line read (#199) composes one quiet sentence from the day's resolutions
-— the rows whose `resolution_day` is that day, so a move made on Monday counts
-on Monday — and the timetable's largest free window ("2 done · 1 moved · free
-15:00–17:00"). It is not a signal and not the digest: no question, no advice, no
-signal-state write, and it hides entirely when there is nothing true to say. The
-line travels with its own segments, and `/api/coaching/day-line` (shared surface
+The day-line read (#199) composes one quiet sentence from the day's own items —
+`done` and `dropped` counts plus the timetable's largest free window
+("2 done · 1 dropped · free 15:00–17:00"). It is not a signal and not the
+digest: no question, no advice, no signal-state write, and it hides entirely
+when there is nothing true to say. The line travels with its own segments
+(`done` / `dropped` / `free`), and `/api/coaching/day-line` (shared surface
 module) returns the same `{date, as_of, line, segments, zero}` snapshot to web
 and Android; `date` defaults to the user's local today and the Journal passes
 the day it is showing (#203). The web home idle pane is not a day-line surface.
@@ -522,7 +505,7 @@ no fifth WOOP turn (Ruling 2).
 
 | Step | What the user sees | What the server does |
 | --- | --- | --- |
-| 1 | planned / done / moved / dropped / open | counts only — never a score, rate or target |
+| 1 | planned / done / dropped / open | counts only — never a score, rate or target |
 | 2 | one pattern, stated with its sample size | computed once from the week's own records |
 | 3 | one change | requires a non-empty sentence |
 | 4 | behaviour + anchor + bad-day minimum + if–then | creates one series and one contract |
@@ -542,14 +525,14 @@ no fifth WOOP turn (Ruling 2).
   the current step and the one immediately before it (retry-safe), never a skip:
   an unknown or out-of-order step is a `ValueError` (HTTP 400).
 - **Numbers.** `list_day_items` for the week's seven local days, one bucket per
-  item: a disposition wins over the planner's guess (`done → done`, `moved`,
-  `dropped`), a done block/task is done, everything else is open. `plan_vs_actual`'s done-count and this read agree because both
-  follow `_is_resolved`.
-- **Pattern.** Prefers the closed reason mix among the week's moved/dropped
-  dispositions (≥2 resolved items, dominant ≥2), then the weekday the
-  unfinished items fell on (≥2), then the plain done-of-planned count. Every
-  branch states its occurrence count; an empty week says "nothing was planned"
-  with sample size 0. No calendar window and no percentage (Ruling 3).
+  item from its own outcome: `done` stays done, a cancelled block/skipped task
+  is `dropped`, everything else is open. `plan_vs_actual`'s done-count and this
+  read agree because both use the item's status.
+- **Pattern.** Prefers the closed reason mix among the week's dropped items
+  (≥2 items with a reason, dominant ≥2), then the weekday the unfinished items
+  fell on (≥2), then the plain done-of-planned count. Every branch states its
+  occurrence count; an empty week says "nothing was planned" with sample size 0.
+  No calendar window and no percentage (Ruling 3).
 - **Behaviour is a series.** Step 4 creates an ordinary `SlotSeries` through
   `planner.create_series` — no second behaviour object — with a weekly Monday
   09:00 placeholder (the anchor text is the real cue; the user can retime the
@@ -584,31 +567,32 @@ context without asking**. `health_context.health_context_observation(db,
 user_id, *, today=None) -> Signal | None` returns at most one `health_context`
 signal at pattern priority, and its only content is an observation plus a
 question. It never proposes a plan change, never states how it knows, and writes
-nothing (no disposition, no plan, no signal state — `select_signal` owns the
-state row, the delivery path owns the raise).
+nothing (no plan, no signal state — `select_signal` owns the state row, the
+delivery path owns the raise).
 
-- **Data.** The last `MISS_SAMPLE_SIZE = 5` missed blocks, counted rather than
-  windowed (Ruling 3), converted to user-local dates. Health context comes from
-  the health domain's own reads: `period_overlap` over the miss dates (a day
-  with a recorded period, never a derived cycle phase) and
-  `sleep.read_sleep_inference` (only `signal_eligible` nights — #194 already
-  excluded phone-only and low-confidence inference).
+- **Data.** The last `DROP_SAMPLE_SIZE = 5` dropped blocks (cancelled blocks, the
+  item's own outcome since ADR-0035), counted rather than windowed (Ruling 3),
+  converted to user-local dates. Health context comes from the health domain's
+  own reads: `period_overlap` over the drop dates (a day with a recorded period,
+  never a derived cycle phase) and `sleep.read_sleep_inference` (only
+  `signal_eligible` nights — #194 already excluded phone-only and
+  low-confidence inference).
 - **Two observations, one signal, period first.** (1) At least
-  `HEALTH_CONTEXT_MINIMUM = 2` misses landed on a recorded period day
-  ("2 of your last 3 misses landed on a day your period was recorded."). (2) At
-  least two misses followed a signal-eligible night under
-  `SHORT_SLEEP_MINUTES = 360` ("2 of your last 3 misses landed on nights with
+  `HEALTH_CONTEXT_MINIMUM = 2` drops landed on a recorded period day
+  ("2 of your last 3 drops landed on a day your period was recorded."). (2) At
+  least two drops followed a signal-eligible night under
+  `SHORT_SLEEP_MINUTES = 360` ("2 of your last 3 drops landed on nights with
   under 6 hours' sleep."). Both ask "is that the pattern here?" — the user
   answers, the coach does not conclude. The period observation wins when both
   are true, because it is the more specific context.
 - **Consent.** Both `activity_health` and `cycle` must be on (both default off);
-  reading the misses also needs `calendar_timetable`, the same family the
-  missed-reason mix uses. The gates run **before** any health, sleep or planner
-  query, so a switched-off family costs one settings read and nothing else.
-  Switching a family off stops the read and deletes nothing.
+  reading the drops also needs `calendar_timetable`, the same family the
+  reason-mix detector uses. The gates run **before** any health, sleep or
+  planner query, so a switched-off family costs one settings read and nothing
+  else. Switching a family off stops the read and deletes nothing.
 - **Signal shape.** Ref-less (`kind="health_context"`), so one 14-day pattern
-  cooldown covers the condition instead of a new identity per miss day; no
-  `due_at`; `sample_size` is the real number of misses examined, so the count in
+  cooldown covers the condition instead of a new identity per drop day; no
+  `due_at`; `sample_size` is the real number of drops examined, so the count in
   the sentence is always the count that fired.
 - **No capability.** The signal framework is the delivery path; there is
   deliberately no plan-changing tool for this context.
@@ -678,7 +662,7 @@ the `coaching` Effect); the coach never creates, moves or merges a task.
   structure, the timetable and the day plan) and the sleep-deviation read needs
   **both** `activity_health` (off by default) and `calendar_timetable`. The
   health-context read (#187) needs **both** `activity_health` and `cycle` (both
-  off by default) plus `calendar_timetable` for the misses. Switching a family
+  off by default) plus `calendar_timetable` for the drops. Switching a family
   off stops new reads and deletes nothing.
 
 ## Tests
@@ -701,44 +685,40 @@ the `coaching` Effect); the coach never creates, moves or merges a task.
 - `backend/tests/domains/test_coaching_digest.py` (cap, digest tier only,
   idempotence, carry-once, eight reasons, owner scoping, no notifications).
 - `backend/tests/test_coaching_digest_routes.py` (GET/POST, 400/404).
-- `backend/tests/domains/test_coaching_reasons.py` (closed enum, legacy mapping,
-  mix thresholds, consent, framework integration).
+- `backend/tests/domains/test_coaching_reasons.py` (closed enum, mix thresholds
+  over cancel/skip reasons, consent, framework integration).
 - `backend/tests/domains/test_coaching_free_block_signal.py` (#197: declared
   free time only, local window wording, degraded calendar silence, consent).
 - `backend/tests/domains/test_coaching_sleep_deviation.py` (#198: 3-of-5
   threshold, both consent families, missing declared window, framework).
 - `backend/tests/domains/test_coaching_health_context.py` (#187: period overlap
-  and short-sleep clusters, the question shape, no plan/disposition write,
+  and short-sleep clusters among drops, the question shape, no plan write,
   consent-off reads nothing, owner scoping, framework selection).
 - `backend/tests/test_coaching_api.py` (the #203 day-line snapshot, its
-  semantic segments, `date` pass-through and device-token auth; the day review,
-  dispositions with a move destination and the legacy no-destination shape,
-  optional drop reason, the drop recurrence scope and its validation,
-  `resolution_day`/`destination` in the responses, 400 validation, and the
-  check-back skip route).
+  semantic segments, `date` pass-through and device-token auth; the day review
+  (all items) and `/device/today` (actionable only), `POST /resolve` and its
+  item shape, optional reason, owner scoping/day assertion, 400 validation, and
+  the check-back skip route).
 - `backend/tests/domains/test_coaching_first_run.py` (threshold, zero data,
   consent/push gates, local-time evidence).
 - `backend/tests/domains/test_first_run_bell.py` (one-time staging, bell seams,
   hide-at-zero, approve seeding).
-- `backend/tests/domains/test_coaching_day_loop.py` (dispositions, owner scoping,
-  reasons (optional, still validated when given), the eight-value enum, the
-  owning-service writes, the #207 move matrix — one-off/recurring
-  `this|following|all`, task date/time and backlog, legacy moved without a
-  destination — the #223 drop matrix (optional reason; recurrence
-  `this|following|all`), day-scoped resolution, done-on-missed, drop-task, move
-  idempotence, no auto-miss sweep and plan-vs-actual arithmetic; the retired
-  day-close signal has no tests because it has no detector).
-- `backend/tests/domains/test_coaching_disposition_migration.py` (#207: both new
-  columns, the `date(resolved_at)` backfill and a clean downgrade on a scratch
-  DB).
+- `backend/tests/domains/test_coaching_day_items.py` (day items from the item's
+  own status/reason, cancelled blocks and skipped tasks visible, unresolved
+  filtering, plan-vs-actual arithmetic, and the resolver: done/dropped for
+  blocks and tasks, optional reason, owner scoping, day assertion, invalid
+  reason/outcome, idempotence; no auto-miss sweep).
+- `backend/tests/domains/test_item_reasons_migration.py` (ADR-0035: the
+  missed→planned backfill, the tightened block status constraint, the dropped
+  disposition table and `missed_reason` column, and a clean downgrade on a
+  scratch DB).
 - `backend/tests/domains/test_coaching_day_line.py` (counts, semantic segments,
   free window, hide at zero, no question).
 - `backend/tests/domains/test_coaching_weekly_review.py` (#188: counts not a
   score, pattern sample size, step order, exactly one series and contract, retry
   idempotence, owner scoping, empty week).
 - `backend/tests/test_capabilities_coaching_day.py` (`coaching.review_day`,
-  `coaching.disposition`, `coaching.plan_vs_actual`, routing, the view entry,
-  `context.today`).
+  `coaching.plan_vs_actual`, routing, the view entry, `context.today`).
 - `backend/tests/test_capabilities_coaching_review.py` (`coaching.review_week`
   read/advance, routing, the four-step completion).
 - `backend/tests/domains/test_journal_mining.py` (three-way split, one candidate
@@ -760,8 +740,9 @@ the `coaching` Effect); the coach never creates, moves or merges a task.
   delivery, retargeted to overdue tasks), #184 (CoachMethod), #185 (daily
   summary), #186 (daily digest), #187 (health and period context), #188 (weekly
   review + WOOP), #195/#197/#198 (detectors), #199/#203 (day line),
-  #206/#207/#208/#209/#210 (moment-of-truth check-in, real Move, day-scoped
-  dispositions, retired day-close signal); epic #164.
+  #206/#207/#208/#209/#210 (moment-of-truth check-in, retired day-close
+  signal); ADR-0034 (gesture is the record) and ADR-0035 (reasons on the item,
+  no disposition layer); epic #164.
   The commitment object (#176) and its promises/calibration surfaces (#189,
   #193) were deleted in the task-only redesign.
 - Design record `.scratch/coaching/HANDOFF.md` §5.5, §5.6, §5.7, §5.8, §5.11,

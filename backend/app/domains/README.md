@@ -12,7 +12,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [assistant_actions](./assistant_actions/README.md) | Persisted record of what the Assistant did: staged destructive Capabilities (`PendingAction`) and reversible writes with undo recipes (`AssistantAction`). |
 | [audit](./audit/README.md) | Per-user `ai_audit_logs` trail: one row per AI/assistant call with input summary, output, model, and user decision. |
 | [comments](./comments/README.md) | Per-task comments and their image attachments, including the direct-to-GCS signed-URL upload flow. |
-| [coaching](./coaching/README.md) | Coach foundations: the deterministic `Signal` framework and one-per-turn selection (#173), the day loop and dispositions (#182), and check-backs on overdue tasks (#183). No separate commitment object: a promise is an ordinary task. |
+| [coaching](./coaching/README.md) | Coach foundations: the deterministic `Signal` framework and one-per-turn selection (#173), the day loop with reasons on the item (#182/ADR-0035), and check-backs on overdue tasks (#183). No separate commitment object: a promise is an ordinary task. |
 | [conversation](./conversation/README.md) | The Conversation: the persistent thread of user and assistant turns, plus Capability execution, confirmation, approval, and undo. |
 | [daily_reflections](./daily_reflections/README.md) | The once-a-day AI reflection: a short narrative and one reflection question per local calendar date. |
 | [events](./events/README.md) | Generic, user-recorded dated `GenericEvent`s with a free-form JSON payload. |

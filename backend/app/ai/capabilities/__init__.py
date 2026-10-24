@@ -1,7 +1,6 @@
 """The Capability registry the Assistant resolves tools from."""
 
 from app.ai.capabilities.coaching import (
-    disposition_capability,
     plan_vs_actual_capability,
     review_day_capability,
     review_week_capability,
@@ -207,7 +206,6 @@ def build_default_registry() -> CapabilityRegistry:
         methods_capability,
         board_context_capability,
         review_day_capability,
-        disposition_capability,
         plan_vs_actual_capability,
         review_week_capability,
         log_workout_capability,

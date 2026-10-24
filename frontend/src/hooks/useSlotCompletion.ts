@@ -23,9 +23,13 @@ interface UseSlotCompletionArgs {
 /**
  * Owns the "a slot is done" behaviour. Marking a block complete routes through
  * the View Component action when a trust spine is present (a confirmation
- * outcome included) and falls back to the direct slot mutation otherwise.
- * Finishing a focus session opens the same finished-slot editor and optional
- * check-in, so both paths live here.
+ * outcome included) and falls back to the direct slot mutation otherwise. The
+ * momentum toast is the completion's witness in both paths.
+ *
+ * Ticking a planned focus block also opens the optional focus check-in form
+ * (`SessionFeedbackForm`), which the user can skip — the block is already done.
+ * Finishing a running focus session opens the finished-slot editor and then the
+ * same check-in, so both paths live here.
  */
 export function useSlotCompletion({
   completeSlotAsync,
@@ -38,6 +42,13 @@ export function useSlotCompletion({
   const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
   const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(
     null,
+  );
+
+  const showFocusCheckinIfFocus = useCallback(
+    (slot: TimeBlockOut | null | undefined) => {
+      if (slot?.block_type === "focus") setFocusCheckinBlockId(slot.id);
+    },
+    [],
   );
 
   const handleCompleteBlock = useCallback(
@@ -64,6 +75,7 @@ export function useSlotCompletion({
           showToast?.({
             message: milestone ? `${summary} ${milestone}` : summary,
           });
+          showFocusCheckinIfFocus(output.slot);
           return;
         }
 
@@ -75,6 +87,7 @@ export function useSlotCompletion({
             ? `${completion.summary} ${completion.milestone}`
             : completion.summary,
         });
+        showFocusCheckinIfFocus(completion.slot);
       } catch {
         showToast?.({
           message: "Couldn't mark that done. Try again.",
@@ -82,7 +95,7 @@ export function useSlotCompletion({
         });
       }
     },
-    [viewActions, showToast, completeSlotAsync],
+    [viewActions, showToast, completeSlotAsync, showFocusCheckinIfFocus],
   );
 
   const handleFinishFocus = useCallback(

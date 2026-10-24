@@ -115,7 +115,7 @@ COACH_METHOD_BY_KEY: dict[str, CoachMethod] = {method.key: method for method in 
 # imperative because the coach reads it as a constraint, not as advice.
 CORE_RULES: tuple[str, ...] = (
     "Ask, don't prescribe: offer a plan and ask; never hand one down.",
-    "Give every resolution a reason: done, moved or dropped — never left to lapse.",
+    "Take the user's gesture as the record: done or dropped; a reason is optional, never invented.",
     "Use honest numbers: any claim about behaviour states its sample size.",
     "No shame mechanics: no streaks, no scores, no debt.",
 )

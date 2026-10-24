@@ -3,8 +3,8 @@
 The review is a rewrite of the weekly surface, not a second review (design
 record §5.8, Slice 3). It is four steps and stops:
 
-1. **What happened** — counts of planned / done / moved / dropped / open. It is
-   never a score, a rate or a streak.
+1. **What happened** — counts of planned / done / dropped / open. It is never a
+   score, a rate or a streak.
 2. **One pattern** — a single observation with its sample size stated out loud
    (Ruling 3). The count is the honesty; there is no calendar window.
 3. **One change** — exactly one sentence, chosen by the user.
@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.core.time import week_span
-from app.domains.coaching import dispositions as dispositions_service
+from app.domains.coaching import day_items as day_items_service
 from app.domains.coaching.reasons import REASON_MEANINGS, Reason
 from app.domains.coaching.review_models import (
     REVIEW_COMPLETE_STEP,
@@ -72,7 +72,6 @@ class WeeklyReviewNumbers:
 
     planned: int
     done: int
-    moved: int
     dropped: int
     open: int
 
@@ -141,22 +140,14 @@ def _week_days(week_start: date) -> list[date]:
 # --- the read ----------------------------------------------------------------
 
 
-def _bucket(item: dispositions_service.DayItem) -> str:
-    """Exactly one bucket per item, matching the day loop's own resolution rule.
+def _bucket(item: day_items_service.DayItem) -> str:
+    """Exactly one bucket per item, from the item's own outcome (ADR-0035).
 
-    A disposition wins over the planner's guess (a block the sweep marked
-    ``missed`` but the user resolved ``done`` counts as done), mirroring
-    ``_is_resolved``.
+    Done stays done; a cancelled/skipped item is dropped; everything else is
+    still open. There is no separate resolution record to prefer or move bucket.
     """
-    if item.disposition is not None:
-        if item.disposition.status == "moved":
-            return "moved"
-        if item.disposition.status == "dropped":
-            return "dropped"
-        if item.disposition.status == "done":
-            return "done"
-    if item.status == "done":
-        return "done"
+    if item.status in ("done", "dropped"):
+        return item.status
     return "open"
 
 
@@ -165,27 +156,26 @@ async def _week_evidence(
 ) -> tuple[WeeklyReviewNumbers, WeeklyReviewPattern]:
     """Counts plus one honestly-sampled pattern, from the week's own records.
 
-    The pattern prefers the closed reason vocabulary (a dropped item always has
-    one), then the weekday the unfinished items fell on, then the plain
+    The pattern prefers the closed reason vocabulary carried by the items
+    themselves, then the weekday the unfinished items fell on, then the plain
     done-of-planned count. Every branch states its sample size; a silent week
     says so instead of inventing an observation.
     """
-    counts = {"done": 0, "moved": 0, "dropped": 0, "open": 0}
+    counts = {"done": 0, "dropped": 0, "open": 0}
     planned = 0
     reasons: list[Reason] = []
     unfinished_by_weekday: dict[int, int] = {}
 
     for day in _week_days(week_start):
-        for item in await dispositions_service.list_day_items(db, user_id, day):
+        for item in await day_items_service.list_day_items(db, user_id, day):
             planned += 1
             bucket = _bucket(item)
             counts[bucket] += 1
-            disposition = item.disposition
-            if bucket in ("moved", "dropped") and disposition is not None and disposition.reason:
+            if bucket == "dropped" and item.reason:
                 try:
-                    reasons.append(Reason(disposition.reason))
+                    reasons.append(Reason(item.reason))
                 except ValueError:
-                    logger.debug("Unknown stored reason %r", disposition.reason)
+                    logger.debug("Unknown stored reason %r", item.reason)
             if bucket != "done":
                 unfinished_by_weekday[day.weekday()] = (
                     unfinished_by_weekday.get(day.weekday(), 0) + 1
@@ -194,7 +184,6 @@ async def _week_evidence(
     numbers = WeeklyReviewNumbers(
         planned=planned,
         done=counts["done"],
-        moved=counts["moved"],
         dropped=counts["dropped"],
         open=counts["open"],
     )
@@ -270,7 +259,6 @@ async def _create_review(db: AsyncSession, user_id: str, week_start: date) -> Co
         numbers={
             "planned": numbers.planned,
             "done": numbers.done,
-            "moved": numbers.moved,
             "dropped": numbers.dropped,
             "open": numbers.open,
         },
@@ -290,7 +278,6 @@ def _numbers_from_row(row: CoachWeeklyReview) -> WeeklyReviewNumbers | None:
         planned=int(row.numbers.get("planned", 0)),
         # Pre-rename drafts stored the done count under "kept"; read it once.
         done=int(row.numbers.get("done", row.numbers.get("kept", 0))),
-        moved=int(row.numbers.get("moved", 0)),
         dropped=int(row.numbers.get("dropped", 0)),
         open=int(row.numbers.get("open", 0)),
     )
@@ -522,7 +509,6 @@ async def _ensure_numbers(db: AsyncSession, user_id: str, row: CoachWeeklyReview
     row.numbers = {
         "planned": numbers.planned,
         "done": numbers.done,
-        "moved": numbers.moved,
         "dropped": numbers.dropped,
         "open": numbers.open,
     }

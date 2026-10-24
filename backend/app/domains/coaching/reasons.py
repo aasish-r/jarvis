@@ -1,17 +1,14 @@
 """The coaching reason vocabulary — the single source of reasons.
 
 The eight reasons are the closed set from design record §5.11: a reason is not a
-label, it selects the intervention. The planner already ships a five-value
-vocabulary for missed focus sessions (``SessionMissedReason``); it is translated
-here, at the read boundary, so historical rows can be read without migrating
-stored values.
+label, it selects the intervention. Since ADR-0035 the reason lives on the item
+itself — a cancelled block's ``cancellation_reason``, a skipped task's event
+reason — so there is no stored vocabulary to translate at the read boundary.
 
-``chose_something_else`` maps to ``no-longer-matters``: legacy rows never
-captured a replacement, so the honest reading is "stopped mattering"; a named
-replacement is the disposition path that resolves ``replaced`` (#178 decision).
-
-The missed-reason mix is a ``SignalRead`` for the #173 framework. It states the
-dominant reason with its occurrence count and never uses a calendar window
+The missed-reason mix is a ``SignalRead`` for the #173 framework (the name is
+wire-stable). Since ADR-0035 it reads the reasons on dropped items — cancelled
+blocks and skipped tasks — rather than session-feedback missed reasons. It states
+the dominant reason with its occurrence count and never uses a calendar window
 (Ruling 3): the honesty lives in the number, not the elapsed time.
 """
 
@@ -20,14 +17,17 @@ from __future__ import annotations
 import enum
 from collections import Counter
 from collections.abc import Mapping
+from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.coaching.context import CoachContext
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
-from app.domains.planner.models import SessionFeedback, TimeBlock
+from app.domains.planner.models import TimeBlock
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.service import may_read
+from app.domains.tasks.events_models import TaskEvent
 
 
 class Reason(enum.StrEnum):
@@ -46,20 +46,6 @@ class Reason(enum.StrEnum):
 # Declaration order is the deterministic tie-break for equal-count reasons.
 REASONS: tuple[str, ...] = tuple(reason.value for reason in Reason)
 
-# The five values ``SessionFeedbackForm`` already collects
-# (``SessionMissedReason``), translated at the boundary. Stored rows are never
-# rewritten.
-LEGACY_MISSED_REASON_MAP: Mapping[str, Reason] = {
-    "tired": Reason.capacity,
-    "interrupted": Reason.context_changed,
-    "avoiding": Reason.avoidance,
-    "unclear_what_to_do": Reason.unclear,
-    # Decided on issue #178: legacy rows never captured a replacement, so the
-    # honest value is "stopped mattering"; a named replacement is the
-    # disposition path that resolves ``replaced``.
-    "chose_something_else": Reason.no_longer_matters,
-}
-
 # Occurrence-count sample for the mix; no calendar window (Ruling 3).
 MISSED_REASON_SAMPLE_SIZE = 8
 # Mirrors the repo's ≥5-per-category detector idiom.
@@ -68,13 +54,6 @@ MISSED_REASON_MINIMUM = 5
 MISSED_REASON_DOMINANCE = 0.6
 
 _REASON_ORDER: Mapping[Reason, int] = {reason: index for index, reason in enumerate(Reason)}
-
-
-def reason_from_legacy(value: str | None) -> Reason | None:
-    """Translate one legacy session-missed reason; unknown values map to ``None``."""
-    if not value:
-        return None
-    return LEGACY_MISSED_REASON_MAP.get(value)
 
 
 # The user-facing meaning of each reason (§5.11 "What it actually means").
@@ -113,29 +92,61 @@ def _dominant_reason(
     return max(counts.items(), key=lambda item: (item[1], -_REASON_ORDER[item[0]]))
 
 
-async def read_missed_reason_mix(ctx: CoachContext) -> list[Signal]:
-    """The dominant reason across the last classified misses, with its count.
+def _as_utc(value: datetime) -> datetime:
+    """Treat a naive stored timestamp as UTC, as the rest of the schema does."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
-    Consent: session feedback describes planner structure and the day plan, so
-    it sits under the ``calendar_timetable`` family; switching that off stops
-    this read without deleting anything.
+
+async def _recent_drop_reasons(db: AsyncSession, user_id: str) -> list[str]:
+    """The reasons on the most recent dropped items, newest event first.
+
+    A dropped block carries its reason on ``cancellation_reason``; a skipped task
+    carries it on the task event log. Both are the item's own write (ADR-0035), so
+    the mix reads the same facts the day view shows.
+    """
+    block_rows = (
+        await db.execute(
+            select(TimeBlock.starts_at, TimeBlock.cancellation_reason)
+            .where(
+                TimeBlock.user_id == user_id,
+                TimeBlock.status == "cancelled",
+                TimeBlock.cancellation_reason.is_not(None),
+            )
+            .order_by(TimeBlock.starts_at.desc(), TimeBlock.id.desc())
+            .limit(MISSED_REASON_SAMPLE_SIZE)
+        )
+    ).all()
+    event_rows = (
+        await db.execute(
+            select(TaskEvent.created_at, TaskEvent.reason)
+            .where(
+                TaskEvent.user_id == user_id,
+                TaskEvent.to_status == "skipped",
+                TaskEvent.reason.is_not(None),
+            )
+            .order_by(TaskEvent.created_at.desc(), TaskEvent.id.desc())
+            .limit(MISSED_REASON_SAMPLE_SIZE)
+        )
+    ).all()
+    rows = [(stamp, reason) for stamp, reason in block_rows + event_rows if stamp is not None]
+    rows.sort(key=lambda row: _as_utc(row[0]), reverse=True)
+    return [reason for _, reason in rows[:MISSED_REASON_SAMPLE_SIZE]]
+
+
+async def read_missed_reason_mix(ctx: CoachContext) -> list[Signal]:
+    """The dominant reason across the last dropped items, with its count.
+
+    Consent: the reasons on cancelled blocks and skipped tasks describe planner
+    structure and the day plan, so they sit under the ``calendar_timetable``
+    family; switching that off stops this read without deleting anything.
     """
     if not await may_read(ctx.db, ctx.user_id, ConsentFamily.CALENDAR_TIMETABLE):
         return []
 
-    result = await ctx.db.execute(
-        select(SessionFeedback.missed_reason)
-        .join(TimeBlock, TimeBlock.id == SessionFeedback.time_block_id)
-        .where(
-            SessionFeedback.user_id == ctx.user_id,
-            TimeBlock.status == "missed",
-            SessionFeedback.missed_reason.is_not(None),
-        )
-        .order_by(TimeBlock.starts_at.desc(), TimeBlock.id.desc())
-        .limit(MISSED_REASON_SAMPLE_SIZE)
-    )
-    sample = [row[0] for row in result.all()]
-    mapped = [reason for value in sample if (reason := reason_from_legacy(value)) is not None]
+    sample = await _recent_drop_reasons(ctx.db, ctx.user_id)
+    mapped = [reason for value in sample if (reason := _parse_reason(value)) is not None]
     if len(mapped) < MISSED_REASON_MINIMUM:
         return []
 
@@ -153,15 +164,23 @@ async def read_missed_reason_mix(ctx: CoachContext) -> list[Signal]:
             severity="info",
             sample_size=len(sample),
             minimum=MISSED_REASON_MINIMUM,
-            statement=(f"{count} of your last {len(sample)} misses say {REASON_MEANINGS[reason]}."),
+            statement=(
+                f"{count} of your last {len(sample)} dropped items say {REASON_MEANINGS[reason]}."
+            ),
             question=REASON_QUESTIONS[reason],
             cooldown=COOLDOWN_PATTERN,
         )
     ]
 
 
+def _parse_reason(value: str) -> Reason | None:
+    try:
+        return Reason(value)
+    except ValueError:
+        return None
+
+
 __all__ = [
-    "LEGACY_MISSED_REASON_MAP",
     "MISSED_REASON_DOMINANCE",
     "MISSED_REASON_MINIMUM",
     "MISSED_REASON_SAMPLE_SIZE",
@@ -170,5 +189,4 @@ __all__ = [
     "REASON_QUESTIONS",
     "Reason",
     "read_missed_reason_mix",
-    "reason_from_legacy",
 ]

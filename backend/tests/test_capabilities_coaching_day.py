@@ -1,4 +1,4 @@
-"""The day-loop Capabilities (#182): review, disposition, plan vs actual.
+"""The day-loop Capabilities (#182): review and plan vs actual.
 
 Routing is the point of the routing assertions: these are ordinary day questions
 ("close my day", "what did I miss yesterday"), so they carry their own vocabulary
@@ -11,21 +11,16 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-import pytest
-
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.coaching import (
-    DispositionInput,
     PlanVsActualInput,
     ReviewDayInput,
-    disposition_capability,
     plan_vs_actual_capability,
     review_day_capability,
 )
 from app.ai.capabilities.contract import CapabilityContext, CapabilityRegistry
 from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.capabilities.views import get_view_component_spec
-from app.domains.coaching import dispositions
 from app.domains.planner.models import TimeBlock
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -34,7 +29,7 @@ IST = ZoneInfo("Asia/Kolkata")
 TODAY = date(2026, 3, 4)
 YESTERDAY = TODAY - timedelta(days=1)
 
-DAY_CAPABILITIES = (review_day_capability, disposition_capability, plan_vs_actual_capability)
+DAY_CAPABILITIES = (review_day_capability, plan_vs_actual_capability)
 
 
 def _registry() -> CapabilityRegistry:
@@ -88,7 +83,6 @@ def _exposed(message: str) -> set[str]:
 def test_the_day_loop_capabilities_are_declared_as_expected():
     expected = {
         "coaching.review_day": "read",
-        "coaching.disposition": "write",
         "coaching.plan_vs_actual": "read",
     }
     for name, scope in expected.items():
@@ -103,10 +97,9 @@ def test_the_day_loop_capabilities_route_on_day_loop_language():
     for message in (
         "close my day",
         "what's still unfinished from yesterday",
-        "I want to record a disposition for my missed run",
+        "review my dropped workout",
     ):
         assert "coaching.review_day" in _exposed(message)
-        assert "coaching.disposition" in _exposed(message)
 
 
 def test_plan_vs_actual_routes_on_plan_language():
@@ -134,18 +127,22 @@ async def test_review_day_uses_the_turn_s_today_not_the_server_clock(db, sample_
     assert [item["ref_id"] for item in result.output["items"]] == [block.id]
     assert result.output["unresolved_count"] == 1
     assert result.output["plan_vs_actual"]["planned_minutes"] == 45
+    # The item carries its own status + reason, not a nested disposition (ADR-0035).
+    item = result.output["items"][0]
+    assert set(item) == {"ref_type", "ref_id", "title", "status", "minutes", "reason"}
+    assert item["reason"] is None
 
 
 async def test_review_day_can_review_another_day(db, sample_user):
-    db.add(_block(sample_user.id, day=YESTERDAY, status="missed"))
+    db.add(_block(sample_user.id, day=YESTERDAY, status="cancelled"))
     db.add(_block(sample_user.id, day=TODAY, status="planned"))
     await db.flush()
 
     result = await review_day_capability.run(_ctx(db, sample_user), ReviewDayInput(date=YESTERDAY))
 
     assert result.output["date"] == YESTERDAY.isoformat()
-    assert result.output["unresolved_count"] == 1
-    assert result.output["items"][0]["status"] == "missed"
+    assert result.output["unresolved_count"] == 0
+    assert result.output["items"][0]["status"] == "dropped"
 
 
 async def test_review_day_reports_plan_vs_actual_as_time_not_attention(db, sample_user):
@@ -157,107 +154,6 @@ async def test_review_day_reports_plan_vs_actual_as_time_not_attention(db, sampl
     report = result.output["plan_vs_actual"]
     assert report["away_of_planned_label"] == "away 0 of 45"
     assert "focused" not in str(report).lower()
-
-
-# --- disposition -------------------------------------------------------------
-
-
-async def test_disposition_capability_stores_and_returns_the_outcome(db, sample_user):
-    block = _block(sample_user.id)
-    db.add(block)
-    await db.flush()
-
-    result = await disposition_capability.run(
-        _ctx(db, sample_user),
-        DispositionInput(
-            ref_type="time_block",
-            ref_id=block.id,
-            status="done",
-            reason="no-cue",
-            note="moved the cue",
-        ),
-    )
-
-    assert result.output["status"] == "done"
-    assert result.output["reason"] == "no-cue"
-    assert result.output["note"] == "moved the cue"
-    assert block.status == "done"
-
-
-async def test_disposition_capability_rejects_a_reason_off_the_taxonomy(db, sample_user):
-    with pytest.raises(ValueError):
-        DispositionInput(
-            ref_type="time_block",
-            ref_id="block-1",
-            status="done",
-            reason="too-ambitious",
-        )
-
-
-async def test_disposition_capability_makes_a_reason_optional_for_every_outcome(db, sample_user):
-    """A reason is optional for moved and dropped alike (#207/#223)."""
-
-    block = _block(sample_user.id)
-    db.add(block)
-    await db.flush()
-
-    result = await disposition_capability.run(
-        _ctx(db, sample_user),
-        DispositionInput(
-            ref_type="time_block",
-            ref_id=block.id,
-            status="moved",
-        ),
-    )
-    assert result.output["status"] == "moved"
-    assert result.output["reason"] is None
-
-    other = _block(sample_user.id, hour=11)
-    db.add(other)
-    await db.flush()
-    dropped = await disposition_capability.run(
-        _ctx(db, sample_user),
-        DispositionInput(
-            ref_type="time_block",
-            ref_id=other.id,
-            status="dropped",
-        ),
-    )
-    assert dropped.output["status"] == "dropped"
-    assert dropped.output["reason"] is None
-    assert other.status == "cancelled"
-
-
-async def test_disposition_capability_rejects_a_status_outside_the_three(db, sample_user):
-    with pytest.raises(ValueError):
-        DispositionInput(
-            ref_type="time_block",
-            ref_id="block-1",
-            status="missed",
-            reason="capacity",
-        )
-
-
-async def test_disposition_capability_is_owner_scoped(db, sample_user):
-    from app.core.models import User
-
-    other = User(email="other@example.com", password_hash="x", name="Other")
-    db.add(other)
-    await db.flush()
-    block = _block(other.id)
-    db.add(block)
-    await db.flush()
-
-    with pytest.raises(ValueError, match="not found"):
-        await disposition_capability.run(
-            _ctx(db, sample_user),
-            DispositionInput(
-                ref_type="time_block",
-                ref_id=block.id,
-                status="done",
-                reason="capacity",
-            ),
-        )
 
 
 # --- plan vs actual ----------------------------------------------------------
@@ -289,16 +185,9 @@ async def test_plan_vs_actual_capability_defaults_to_the_turn_s_today(db, sample
 
 
 async def test_the_pane_and_the_tool_agree_on_the_numbers(db, sample_user):
-    db.add(_block(sample_user.id))
+    block = _block(sample_user.id, status="done")
+    db.add(block)
     await db.flush()
-    await dispositions.set_disposition(
-        db,
-        sample_user.id,
-        ref_type="time_block",
-        ref_id=(await dispositions.list_day_items(db, sample_user.id, TODAY))[0].ref_id,
-        status="done",
-        reason="no-cue",
-    )
 
     result = await plan_vs_actual_capability.run(_ctx(db, sample_user), PlanVsActualInput())
     review = await review_day_capability.run(_ctx(db, sample_user), ReviewDayInput())

@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CancelBlockPopover } from "../../components/CancelBlockPopover";
 import type { RecurrenceInput, TimeBlockOut } from "../../types/planner";
 
-const { createDispositionMock } = vi.hoisted(() => ({
-  createDispositionMock: vi.fn(),
+const { cancelSlotMock } = vi.hoisted(() => ({
+  cancelSlotMock: vi.fn(async () => ({})),
 }));
 
-vi.mock("../../api/coaching", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/coaching")>();
-  return { ...actual, createDisposition: createDispositionMock };
+vi.mock("../../api/planner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/planner")>();
+  return { ...actual, cancelSlot: cancelSlotMock };
 });
 
 const weekly: RecurrenceInput = {
@@ -67,23 +67,12 @@ function renderPopover(
 }
 
 beforeEach(() => {
-  createDispositionMock.mockReset();
-  createDispositionMock.mockResolvedValue({
-    item: {
-      ref_type: "time_block",
-      ref_id: "block-1",
-      title: "Draft the coaching summary",
-      status: "cancelled",
-      minutes: 60,
-      disposition: null,
-    },
-    next_step: "",
-    day_line: null,
-  });
+  cancelSlotMock.mockReset();
+  cancelSlotMock.mockResolvedValue({});
 });
 
 describe("CancelBlockPopover", () => {
-  it("drops with no reason, note, scope and the block's own day", async () => {
+  it("cancels with no reason through the planner route", async () => {
     const { onCommitted } = renderPopover();
 
     expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
@@ -91,39 +80,30 @@ describe("CancelBlockPopover", () => {
     fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(createDispositionMock).toHaveBeenCalledWith({
-        ref_type: "time_block",
-        ref_id: "block-1",
-        outcome: "dropped",
+      expect(cancelSlotMock).toHaveBeenCalledWith("block-1", {
         reason: undefined,
-        note: undefined,
         scope: "this",
-        day: "2026-10-22",
       }),
     );
     await waitFor(() => expect(onCommitted).toHaveBeenCalled());
   });
 
-  it("sends a chosen reason and a trimmed note", async () => {
+  it("sends a chosen reason and has no note field", async () => {
     renderPopover();
 
+    expect(screen.queryByLabelText("Note")).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId("cancel-reason-capacity"));
     expect(screen.getByTestId("cancel-reason-capacity")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    fireEvent.change(screen.getByLabelText("Note"), {
-      target: { value: "  travel week  " },
-    });
     fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(createDispositionMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          reason: "capacity",
-          note: "travel week",
-        }),
-      ),
+      expect(cancelSlotMock).toHaveBeenCalledWith("block-1", {
+        reason: "capacity",
+        scope: "this",
+      }),
     );
   });
 
@@ -144,20 +124,9 @@ describe("CancelBlockPopover", () => {
   });
 
   it("asks for a scope only on a recurring block", () => {
-    const { unmount } = render(
-      <QueryClientProvider client={new QueryClient()}>
-        <CancelBlockPopover
-          block={makeBlock()}
-          x={20}
-          y={20}
-          onDismiss={vi.fn()}
-          onCommitted={vi.fn()}
-        />
-      </QueryClientProvider>,
-    );
+    renderPopover();
 
     expect(screen.queryByTestId("cancel-scope-this")).not.toBeInTheDocument();
-    unmount();
   });
 
   it("defaults a recurring block's scope to this slot and sends a chosen scope", async () => {
@@ -172,7 +141,8 @@ describe("CancelBlockPopover", () => {
     fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(createDispositionMock).toHaveBeenCalledWith(
+      expect(cancelSlotMock).toHaveBeenCalledWith(
+        "block-1",
         expect.objectContaining({ scope: "all" }),
       ),
     );
@@ -183,7 +153,7 @@ describe("CancelBlockPopover", () => {
 
     fireEvent.mouseDown(document.body);
 
-    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(onDismiss).toHaveBeenCalled();
     expect(onCommitted).not.toHaveBeenCalled();
   });
@@ -193,12 +163,12 @@ describe("CancelBlockPopover", () => {
 
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(onDismiss).toHaveBeenCalled();
   });
 
   it("stays open and shows the server detail when the write fails", async () => {
-    createDispositionMock.mockRejectedValue({
+    cancelSlotMock.mockRejectedValue({
       response: { data: { detail: "That slot is already cancelled." } },
     });
     const { onCommitted } = renderPopover();

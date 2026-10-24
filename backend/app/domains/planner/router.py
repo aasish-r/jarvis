@@ -50,7 +50,6 @@ from app.domains.planner.service import (
     list_due_tasks,
     list_slots_for_day,
     mark_session_done,
-    mark_session_missed,
     momentum,
     snooze_slot,
     start_focus_session,
@@ -199,6 +198,7 @@ async def update_slot_route(
 async def cancel_slot_route(
     slot_id: str,
     scope: Literal["this", "following", "all"] = Query(default="this"),
+    reason: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -206,7 +206,7 @@ async def cancel_slot_route(
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     try:
-        await delete_slot(db, current_user.id, block, scope=scope)
+        await delete_slot(db, current_user.id, block, scope=scope, reason=reason)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     await db.commit()
@@ -287,14 +287,30 @@ async def _snooze_or_raise(db: AsyncSession, user_id: str, slot_id: str) -> Snoo
 
 
 async def _cancel_or_raise(
-    db: AsyncSession, user_id: str, slot_id: str, reason: str | None
+    db: AsyncSession,
+    user_id: str,
+    slot_id: str,
+    reason: str | None,
+    scope: str | None = None,
 ) -> TimeBlockOut:
+    """The cancel gesture: record the reason, and end the recurrence if asked.
+
+    ``this`` cancels the one occurrence; ``following``/``all`` also end the
+    series through the planner's own scoped delete, while the occurrence itself
+    keeps the cancelled status and reason (the gesture writes the record).
+    """
     block = await get_slot(db, user_id, slot_id)
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
     if block.status != "planned":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Slot already changed")
-    return await _slot_out(db, user_id, await cancel_slot(db, user_id, block, reason=reason))
+    try:
+        await cancel_slot(db, user_id, block, reason=reason)
+        if scope in ("following", "all"):
+            await delete_slot(db, user_id, block, scope=scope, reason=reason)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    return await _slot_out(db, user_id, block)
 
 
 @router.post("/slots/{slot_id}/snooze", response_model=SnoozeOut)
@@ -313,7 +329,8 @@ async def cancel_slot_action_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await _cancel_or_raise(db, current_user.id, slot_id, req.reason)
+    """Cancel a planned block, optionally recording why and ending the series."""
+    result = await _cancel_or_raise(db, current_user.id, slot_id, req.reason, req.scope)
     await db.commit()
     return result
 
@@ -431,7 +448,7 @@ async def device_cancel_route(
     device: WellbeingDevice = Depends(get_device_from_token),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await _cancel_or_raise(db, device.user_id, slot_id, req.reason)
+    result = await _cancel_or_raise(db, device.user_id, slot_id, req.reason, req.scope)
     await db.commit()
     return result
 
@@ -487,23 +504,6 @@ async def mark_done_route(
     return await _slot_out(db, current_user.id, updated)
 
 
-@router.post("/sessions/{block_id}/missed", response_model=TimeBlockOut)
-async def mark_missed_route(
-    block_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    block = await get_slot(db, current_user.id, block_id)
-    if not block:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Slot not found")
-    try:
-        updated = await mark_session_missed(db, current_user.id, block)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    await db.commit()
-    return await _slot_out(db, current_user.id, updated)
-
-
 @router.post("/sessions/{block_id}/feedback", response_model=SessionFeedbackOut)
 async def create_feedback_route(
     block_id: str,
@@ -528,7 +528,6 @@ async def create_feedback_route(
             block,
             focus_rating=req.focus_rating,
             work_rating=req.work_rating,
-            missed_reason=req.missed_reason,
             note=req.note,
         )
     except ValueError as e:
@@ -560,7 +559,6 @@ async def update_feedback_route(
         feedback,
         focus_rating=req.focus_rating,
         work_rating=req.work_rating,
-        missed_reason=req.missed_reason,
         note=req.note,
     )
     await db.commit()

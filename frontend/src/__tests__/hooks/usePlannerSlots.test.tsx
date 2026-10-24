@@ -23,7 +23,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../api/planner", () => ({
   createSlot: mocks.createSlot,
   updateSlot: vi.fn(),
-  deleteSlot: vi.fn(),
   fetchDayPlan: vi.fn(),
   generateAiPlan: vi.fn(),
   submitAiPlanFeedback: vi.fn(),

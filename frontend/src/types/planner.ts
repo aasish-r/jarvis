@@ -1,14 +1,10 @@
 import type { LifeArea } from "./api";
+import type { CoachingReason } from "./coaching";
 import type { GoalSummary } from "./goals";
 
 export type BlockType = "task" | "focus" | "break" | "personal" | "meeting";
 export type SlotSource = "manual" | "ai" | "telegram";
-export type SlotStatus =
-  | "planned"
-  | "in_progress"
-  | "done"
-  | "missed"
-  | "cancelled";
+export type SlotStatus = "planned" | "in_progress" | "done" | "cancelled";
 export type EffortCategory =
   | "deep_work"
   | "errand"
@@ -103,13 +99,6 @@ export interface MomentumOut {
   quiet_week: boolean;
 }
 
-export type SessionMissedReason =
-  | "tired"
-  | "interrupted"
-  | "avoiding"
-  | "unclear_what_to_do"
-  | "chose_something_else";
-
 export interface RealityOpen {
   at: string;
   label: string;
@@ -134,7 +123,6 @@ export interface SessionFeedbackOut {
   time_block_id: string;
   focus_rating: number;
   work_rating: number;
-  missed_reason: SessionMissedReason | null;
   note: string | null;
   learning_id: string | null;
 }
@@ -142,14 +130,12 @@ export interface SessionFeedbackOut {
 export interface SessionFeedbackCreate {
   focus_rating?: number | null;
   work_rating?: number | null;
-  missed_reason?: SessionMissedReason | null;
   note?: string | null;
 }
 
 export interface SessionFeedbackUpdate {
   focus_rating?: number;
   work_rating?: number;
-  missed_reason?: SessionMissedReason | null;
   note?: string | null;
 }
 
@@ -248,6 +234,16 @@ export interface SlotUpdateRequest {
   scope?: RecurrenceScope;
   clear_recurrence?: boolean;
   occurrence_date?: string;
+}
+
+/**
+ * The block's one cancel write (ADR-0034/0035): an optional reason from the
+ * eight and, for a recurring slot, which occurrences the cancellation covers.
+ * The backend stores the reason on the block; there is no disposition row.
+ */
+export interface SlotCancelRequest {
+  reason?: CoachingReason;
+  scope?: RecurrenceScope;
 }
 
 // ---- Suggested day plan (deterministic board handoff) ----

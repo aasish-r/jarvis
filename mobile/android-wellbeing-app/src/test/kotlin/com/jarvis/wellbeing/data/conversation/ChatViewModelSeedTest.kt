@@ -2,12 +2,14 @@ package com.jarvis.wellbeing.data.conversation
 
 import com.jarvis.wellbeing.data.coaching.CoachingActionSource
 import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
+import com.jarvis.wellbeing.data.coaching.CoachingDayItem
 import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
 import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionPhase
-import com.jarvis.wellbeing.data.coaching.DispositionRequest
-import com.jarvis.wellbeing.data.coaching.DispositionResult
+import com.jarvis.wellbeing.data.coaching.DispositionRefType
+import com.jarvis.wellbeing.data.coaching.ResolveRequest
+import com.jarvis.wellbeing.data.coaching.ResolveResult
 import com.jarvis.wellbeing.data.coaching.SeedPayload
 import com.jarvis.wellbeing.data.coaching.SkipResult
 import java.time.LocalDate
@@ -66,11 +68,7 @@ class ChatViewModelSeedTest {
         assertEquals("Run twice this week", state.seedCard!!.title)
         assertEquals("Due yesterday", state.seedCard!!.timingLine)
         assertEquals(
-            listOf(
-                DispositionOutcome.Done,
-                DispositionOutcome.Moved,
-                DispositionOutcome.Dropped,
-            ),
+            listOf(DispositionOutcome.Done, DispositionOutcome.Dropped),
             state.seedCard!!.outcomes,
         )
         assertNull(state.seedNotice)
@@ -175,50 +173,76 @@ class ChatViewModelSeedTest {
         vm.requestSeed(request())
         advanceUntilIdle()
 
-        vm.disposeSeed(DispositionOutcome.Done)
+        vm.resolveSeed(DispositionOutcome.Done)
         advanceUntilIdle()
 
         val card = vm.state.value.seedCard!!
         assertEquals(DispositionPhase.Saved, card.phase)
         assertEquals("Done", card.resolvedLabel)
         assertEquals("Shrink this week, or take a capacity week.", card.nextStep)
-        assertEquals(DispositionOutcome.Done, coaching.disposed.single().outcome)
-        assertNull(coaching.disposed.single().reason)
-        assertEquals("task:c1:done", coaching.disposed.single().clientActionId)
+        assertEquals(DispositionOutcome.Done, coaching.resolved.single().outcome)
+        assertNull(coaching.resolved.single().reason)
     }
 
     @Test
-    fun movedCarriesTheReasonAndItsOwnOutcome() = runTest(dispatcher) {
+    fun droppedCarriesAnOptionalReason() = runTest(dispatcher) {
         val coaching = FakeCoaching()
         val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
         vm.requestSeed(request())
         advanceUntilIdle()
 
-        vm.disposeSeed(DispositionOutcome.Moved, DispositionReason.Capacity, "work exploded")
+        vm.resolveSeed(DispositionOutcome.Dropped, DispositionReason.Capacity)
         advanceUntilIdle()
 
         val card = vm.state.value.seedCard!!
         assertEquals(DispositionPhase.Saved, card.phase)
-        assertEquals("Moved — Life got in the way", card.resolvedLabel)
-        val request = coaching.disposed.single()
-        assertEquals(DispositionOutcome.Moved, request.outcome)
-        assertEquals(DispositionReason.Capacity, request.reason)
-        assertEquals("work exploded", request.note)
-        assertEquals("task:c1:moved", request.clientActionId)
+        assertEquals("Dropped — Life got in the way", card.resolvedLabel)
+        val resolve = coaching.resolved.single()
+        assertEquals(DispositionOutcome.Dropped, resolve.outcome)
+        assertEquals(DispositionReason.Capacity, resolve.reason)
     }
 
     @Test
-    fun aNonDoneOutcomeWithoutAReasonWritesNothing() = runTest(dispatcher) {
+    fun aDropWithoutAReasonIsWrittenLikeAnyOtherResolve() = runTest(dispatcher) {
         val coaching = FakeCoaching()
         val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
         vm.requestSeed(request())
         advanceUntilIdle()
 
-        vm.disposeSeed(DispositionOutcome.Dropped, reason = null)
+        vm.resolveSeed(DispositionOutcome.Dropped, reason = null)
         advanceUntilIdle()
 
-        assertTrue(coaching.disposed.isEmpty())
-        assertEquals(DispositionPhase.Idle, vm.state.value.seedCard!!.phase)
+        val card = vm.state.value.seedCard!!
+        assertEquals(DispositionPhase.Saved, card.phase)
+        assertEquals("Dropped", card.resolvedLabel)
+        assertEquals(DispositionOutcome.Dropped, coaching.resolved.single().outcome)
+        assertNull(coaching.resolved.single().reason)
+    }
+
+    @Test
+    fun theResolvedLineIsRenderedFromTheServersItemNotTheLocalGuess() = runTest(dispatcher) {
+        // The item is the record: a status/reason pair the card did not compute
+        // must drive the resolved line.
+        val coaching = FakeCoaching(
+            resolvedItem = CoachingDayItem(
+                refType = DispositionRefType.Task,
+                refId = "c1",
+                title = "Run twice this week",
+                status = "dropped",
+                minutes = null,
+                reason = DispositionReason.ContextChanged,
+            ),
+        )
+        val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), coaching)
+        vm.requestSeed(request())
+        advanceUntilIdle()
+
+        vm.resolveSeed(DispositionOutcome.Dropped, DispositionReason.Capacity)
+        advanceUntilIdle()
+
+        val card = vm.state.value.seedCard!!
+        assertEquals("Dropped — Things changed", card.resolvedLabel)
+        assertEquals(DispositionReason.ContextChanged, card.reason)
     }
 
     @Test
@@ -228,7 +252,7 @@ class ChatViewModelSeedTest {
         vm.requestSeed(request())
         advanceUntilIdle()
 
-        vm.disposeSeed(DispositionOutcome.Done)
+        vm.resolveSeed(DispositionOutcome.Done)
         advanceUntilIdle()
 
         val card = vm.state.value.seedCard!!
@@ -236,11 +260,7 @@ class ChatViewModelSeedTest {
         assertNotNull(card.error)
         assertNull(card.resolvedLabel)
         assertEquals(
-            listOf(
-                DispositionOutcome.Done,
-                DispositionOutcome.Moved,
-                DispositionOutcome.Dropped,
-            ),
+            listOf(DispositionOutcome.Done, DispositionOutcome.Dropped),
             card.outcomes,
         )
     }
@@ -250,7 +270,7 @@ class ChatViewModelSeedTest {
         val vm = viewModel(ScriptedSource(emptyList()), FakeSeed(), FakeCoaching())
         vm.requestSeed(request())
         advanceUntilIdle()
-        vm.disposeSeed(DispositionOutcome.Done)
+        vm.resolveSeed(DispositionOutcome.Done)
         advanceUntilIdle()
 
         vm.talkItThroughSeed()
@@ -297,7 +317,6 @@ class ChatViewModelSeedTest {
             signalKind = "task_overdue",
             allowedOutcomes = listOf(
                 DispositionOutcome.Done,
-                DispositionOutcome.Moved,
                 DispositionOutcome.Dropped,
             ),
             oneTapDone = true,
@@ -324,14 +343,15 @@ class ChatViewModelSeedTest {
 
     private class FakeCoaching(
         private val failure: Throwable? = null,
+        private val resolvedItem: CoachingDayItem? = null,
     ) : CoachingActionSource {
-        val disposed = mutableListOf<DispositionRequest>()
+        val resolved = mutableListOf<ResolveRequest>()
 
-        override suspend fun dispose(request: DispositionRequest): DispositionResult {
+        override suspend fun resolve(request: ResolveRequest): ResolveResult {
             failure?.let { throw it }
-            disposed += request
-            return DispositionResult(
-                item = null,
+            resolved += request
+            return ResolveResult(
+                item = resolvedItem,
                 nextStep = request.reason?.nextStep
                     ?: "Shrink this week, or take a capacity week.",
                 dayLine = null,
@@ -345,7 +365,6 @@ class ChatViewModelSeedTest {
             itemId: String,
             outcome: DispositionOutcome,
             reason: DispositionReason?,
-            note: String?,
         ) = Unit
     }
 

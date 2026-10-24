@@ -20,7 +20,7 @@ const base = {
   week_start: "2026-10-12",
   week_end: "2026-10-18",
   as_of: "2026-10-20T09:00:00",
-  numbers: { planned: 9, done: 6, moved: 2, dropped: 1, open: 0 },
+  numbers: { planned: 9, done: 6, dropped: 1, open: 0 },
   pattern: { statement: "Thursday: 2 of the last 3 missed.", sample_size: 3 },
   change: null,
   behaviour: null,

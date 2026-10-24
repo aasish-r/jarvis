@@ -69,13 +69,6 @@ const MATRIX: MatrixRow[] = [
     canEdit: true,
   },
   {
-    status: "missed",
-    canComplete: true,
-    canReopen: false,
-    canDrag: false,
-    canEdit: true,
-  },
-  {
     status: "cancelled",
     canComplete: false,
     canReopen: false,
@@ -124,9 +117,8 @@ describe("the running-end rule", () => {
 });
 
 describe("resolved statuses", () => {
-  it("treats done, missed and cancelled as resolved", () => {
+  it("treats done and cancelled as resolved", () => {
     expect(isResolved(makeBlock("done"))).toBe(true);
-    expect(isResolved(makeBlock("missed"))).toBe(true);
     expect(isResolved(makeBlock("cancelled"))).toBe(true);
     expect(isResolved(makeBlock("planned"))).toBe(false);
     expect(isResolved(makeBlock("in_progress"))).toBe(false);
@@ -134,10 +126,9 @@ describe("resolved statuses", () => {
 
   it("distinguishes a recorded outcome from a cancellation", () => {
     expect(hasOutcome(makeBlock("done"))).toBe(true);
-    expect(hasOutcome(makeBlock("missed"))).toBe(true);
     expect(hasOutcome(makeBlock("cancelled"))).toBe(false);
     expect(isCancelled(makeBlock("cancelled"))).toBe(true);
-    expect(isCancelled(makeBlock("missed"))).toBe(false);
+    expect(isCancelled(makeBlock("done"))).toBe(false);
   });
 });
 
@@ -145,7 +136,6 @@ describe("the drag rule", () => {
   it("only a planned block may move or resize", () => {
     expect(canDrag(makeBlock("planned"))).toBe(true);
     expect(canDrag(makeBlock("done"))).toBe(false);
-    expect(canDrag(makeBlock("missed"))).toBe(false);
     expect(canDrag(makeBlock("cancelled"))).toBe(false);
     expect(canDrag(makeBlock("in_progress"))).toBe(false);
   });
@@ -159,25 +149,24 @@ describe("the drag rule", () => {
 });
 
 describe("the done reopen", () => {
-  it("allows a done block, but not a missed one, to reopen", () => {
+  it("allows a done block to reopen", () => {
     expect(canReopen(makeBlock("done"))).toBe(true);
-    expect(canReopen(makeBlock("missed"))).toBe(false);
+    expect(canReopen(makeBlock("planned"))).toBe(false);
     expect(canTransition("done", "planned")).toBe(true);
     expect(canTransition("planned", "done")).toBe(true);
   });
 });
 
 describe("the tick's completion rule", () => {
-  it("completes a planned or legacy missed block", () => {
+  it("completes only a planned block", () => {
     expect(canComplete(makeBlock("planned"))).toBe(true);
-    expect(canComplete(makeBlock("missed"))).toBe(true);
     expect(canComplete(makeBlock("done"))).toBe(false);
     expect(canComplete(makeBlock("cancelled"))).toBe(false);
     expect(canComplete(makeBlock("in_progress"))).toBe(false);
   });
 });
 
-describe("isUnanswered (derived missed)", () => {
+describe("isUnanswered", () => {
   it("is a planned block whose own end has passed", () => {
     expect(isUnanswered(makeBlock("planned"), NOW)).toBe(true);
   });
@@ -202,7 +191,6 @@ describe("isUnanswered (derived missed)", () => {
       isUnanswered(makeBlock("planned", { ends_at: "not-a-date" }), NOW),
     ).toBe(false);
     expect(isUnanswered(makeBlock("done"), NOW)).toBe(false);
-    expect(isUnanswered(makeBlock("missed"), NOW)).toBe(false);
     expect(isUnanswered(makeBlock("cancelled"), NOW)).toBe(false);
     expect(isUnanswered(makeBlock("in_progress"), NOW)).toBe(false);
   });

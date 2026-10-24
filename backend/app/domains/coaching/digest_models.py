@@ -27,8 +27,8 @@ class CoachingDigestItem(OwnedBase):
     Postgres (NULLs are distinct in both). ``status`` is ``pending`` until the
     user answers it, then ``answered``; an unanswered item is ``expired`` when
     the day closes. ``answer_reason`` is one of the closed eight coaching
-    reasons; the done/moved/dropped disposition itself is fed to the signal
-    framework, where the coach's outcome vocabulary lives.
+    reasons; the done/dropped outcome itself is fed to the signal framework,
+    where the coach's outcome vocabulary lives.
     """
 
     __tablename__ = "coaching_digest_items"

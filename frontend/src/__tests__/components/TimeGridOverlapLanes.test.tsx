@@ -62,7 +62,7 @@ describe("TimeGrid overlap lanes", () => {
             id: "b-ai",
             title: "Admin Block",
             source: "ai",
-            status: "missed",
+            status: "planned",
           }),
         ]}
         gcalEvents={[]}

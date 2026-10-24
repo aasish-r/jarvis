@@ -69,7 +69,6 @@ describe("planner.sessionResolution View Component", () => {
   it("invokes the allowlisted resolve action for a done session", async () => {
     const invokeAction = renderView();
 
-    fireEvent.click(screen.getByRole("button", { name: /^done$/i }));
     fireEvent.click(screen.getByRole("button", { name: "Focus quality 4" }));
     fireEvent.click(screen.getByRole("button", { name: "Work done 3" }));
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
@@ -83,30 +82,6 @@ describe("planner.sessionResolution View Component", () => {
           outcome: "done",
           focus_rating: 4,
           work_rating: 3,
-          missed_reason: null,
-          note: null,
-        },
-      ),
-    );
-  });
-
-  it("invokes the allowlisted resolve action for a missed session", async () => {
-    const invokeAction = renderView();
-
-    fireEvent.click(screen.getByRole("button", { name: /^missed$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /tired/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save/i }));
-
-    await waitFor(() =>
-      expect(invokeAction).toHaveBeenCalledWith(
-        "planner.sessionResolution",
-        "resolve",
-        {
-          block_id: "block-1",
-          outcome: "missed",
-          focus_rating: null,
-          work_rating: null,
-          missed_reason: "tired",
           note: null,
         },
       ),
@@ -122,7 +97,6 @@ describe("planner.sessionResolution View Component", () => {
         time_block_id: "block-1",
         focus_rating: 4,
         work_rating: 3,
-        missed_reason: null,
         note: "good session",
         learning_id: null,
       },

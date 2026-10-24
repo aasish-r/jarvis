@@ -150,7 +150,7 @@ class FocusTrendDay(BaseModel):
 
 class FocusFollowThrough(BaseModel):
     done: int
-    missed: int
+    dropped: int
     rate: float
 
 

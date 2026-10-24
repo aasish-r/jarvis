@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +38,6 @@ import com.jarvis.wellbeing.data.coaching.CoachingDigestItem
 import com.jarvis.wellbeing.data.coaching.CoachingTodayState
 import com.jarvis.wellbeing.data.coaching.DayLineDisplay
 import com.jarvis.wellbeing.data.coaching.DayLineRules
-import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionRefType
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.JarvisPill
@@ -49,26 +47,27 @@ import com.jarvis.wellbeing.ui.theme.TextOncardDark
 import java.time.LocalDate
 import java.time.OffsetDateTime
 
-/** What the reason sheet is being opened for: a day item or a digest answer. */
+/**
+ * What the optional-reason sheet is being opened for: a day item or a digest
+ * answer. Both are a drop: `Done` never opens it (or needs a reason), and the
+ * sheet may save with no reason at all (ADR-0035).
+ */
 sealed interface CoachingReasonTarget {
-    val outcome: DispositionOutcome
     val title: String
 
     data class Item(
         val refType: DispositionRefType,
         val refId: String,
-        override val outcome: DispositionOutcome,
         override val title: String,
     ) : CoachingReasonTarget
 
     data class Digest(
         val itemId: String,
-        override val outcome: DispositionOutcome,
         override val title: String,
     ) : CoachingReasonTarget
 }
 
-/** The quiet next-step line a disposition's reason selects. */
+/** The quiet next-step line a resolve's reason selects. */
 data class CoachingNextStep(val text: String)
 
 /**
@@ -134,7 +133,9 @@ fun CoachingTodayBlock(
             )
         }
 
-        val items = snapshot.unresolved
+        // The device-today read only carries items that still need a decision,
+        // so every row here is actionable (ADR-0035).
+        val items = snapshot.items
         if (items.isNotEmpty()) {
             Text(
                 text = "NEEDS A DECISION",
@@ -145,16 +146,15 @@ fun CoachingTodayBlock(
             items.forEach { item ->
                 CoachingDayItemRow(
                     item = item,
-                    enabled = actionsEnabled && item.canDispose,
+                    enabled = actionsEnabled && item.canResolve,
                     busy = busyRef == "${item.refType?.wire}:${item.refId}",
                     onDone = { onDone(item) },
-                    onReason = { outcome ->
+                    onDropped = {
                         val refType = item.refType ?: return@CoachingDayItemRow
                         onReason(
                             CoachingReasonTarget.Item(
                                 refType = refType,
                                 refId = item.refId,
-                                outcome = outcome,
                                 title = item.title,
                             ),
                         )
@@ -188,12 +188,11 @@ fun CoachingTodayBlock(
                 digestOpen = false
                 onDigestDone(item)
             },
-            onReason = { item, outcome ->
+            onDropped = { item ->
                 digestOpen = false
                 onReason(
                     CoachingReasonTarget.Digest(
                         itemId = item.id,
-                        outcome = outcome,
                         title = item.statement,
                     ),
                 )
@@ -234,7 +233,7 @@ private fun CoachingDayItemRow(
     enabled: Boolean,
     busy: Boolean,
     onDone: () -> Unit,
-    onReason: (DispositionOutcome) -> Unit,
+    onDropped: () -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
     val shape = RoundedCornerShape(8.dp)
@@ -268,17 +267,10 @@ private fun CoachingDayItemRow(
                 modifier = Modifier.testTag("coaching_item_done_${item.refId}"),
             )
             CoachingAction(
-                label = "Moved",
-                filled = false,
-                enabled = enabled && !busy,
-                onClick = { onReason(DispositionOutcome.Moved) },
-                modifier = Modifier.testTag("coaching_item_moved_${item.refId}"),
-            )
-            CoachingAction(
                 label = "Dropped",
                 filled = false,
                 enabled = enabled && !busy,
-                onClick = { onReason(DispositionOutcome.Dropped) },
+                onClick = onDropped,
                 modifier = Modifier.testTag("coaching_item_dropped_${item.refId}"),
             )
         }
@@ -360,7 +352,7 @@ private fun DigestSheet(
     enabled: Boolean,
     onDismiss: () -> Unit,
     onDone: (CoachingDigestItem) -> Unit,
-    onReason: (CoachingDigestItem, DispositionOutcome) -> Unit,
+    onDropped: (CoachingDigestItem) -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -437,17 +429,10 @@ private fun DigestSheet(
                                 modifier = Modifier.testTag("coaching_digest_done_${item.id}"),
                             )
                             CoachingAction(
-                                label = "Moved",
-                                filled = false,
-                                enabled = enabled,
-                                onClick = { onReason(item, DispositionOutcome.Moved) },
-                                modifier = Modifier.testTag("coaching_digest_moved_${item.id}"),
-                            )
-                            CoachingAction(
                                 label = "Dropped",
                                 filled = false,
                                 enabled = enabled,
-                                onClick = { onReason(item, DispositionOutcome.Dropped) },
+                                onClick = { onDropped(item) },
                                 modifier = Modifier.testTag("coaching_digest_dropped_${item.id}"),
                             )
                         }

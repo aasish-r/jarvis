@@ -12,7 +12,8 @@ import org.junit.Test
 /**
  * `GET /api/coaching/device/today` and the state Today may render: the server's
  * snapshot when it is today's, the same local day's last snapshot when offline,
- * and nothing otherwise. Never yesterday labelled as today.
+ * and nothing otherwise. Never yesterday labelled as today. Day items carry
+ * their own status and optional reason; there is no disposition layer.
  */
 class CoachingTodayTest {
     private val today = LocalDate.parse("2026-10-20")
@@ -30,18 +31,17 @@ class CoachingTodayTest {
         assertEquals(DispositionRefType.TimeBlock, block.refType)
         assertEquals("block-1", block.refId)
         assertEquals("Draft the brief", block.title)
+        assertEquals("planned", block.status)
         assertEquals(45, block.minutes)
-        assertTrue(block.isUnresolved)
-        assertTrue(block.canDispose)
+        assertNull(block.reason)
+        assertTrue(block.canResolve)
 
         val done = snapshot.items.last()
         assertEquals(DispositionRefType.Task, done.refType)
-        assertFalse(done.isUnresolved)
-        assertFalse(done.canDispose)
-        assertEquals(DispositionOutcome.Done.wire, done.disposition?.status)
-        assertEquals(DispositionReason.NoCue, done.disposition?.reason)
+        assertEquals("done", done.status)
+        assertEquals(DispositionReason.NoCue, done.reason)
+        assertTrue(done.canResolve)
 
-        assertEquals(1, snapshot.unresolved.size)
         assertEquals(1, snapshot.digest.pending.size)
         assertEquals("A late start", snapshot.digest.items.first().statement)
         assertEquals(DispositionReason.NoCue, snapshot.digest.items.first().answerReason)
@@ -58,6 +58,8 @@ class CoachingTodayTest {
         assertEquals(snapshot.dayLine?.line, restored.dayLine?.line)
         assertEquals(snapshot.items.size, restored.items.size)
         assertEquals(snapshot.items.first().refId, restored.items.first().refId)
+        // The reason lives on the item and survives the cache rewrite.
+        assertEquals(DispositionReason.NoCue, restored.items.last().reason)
         assertEquals(snapshot.digest.items.size, restored.digest.items.size)
         assertEquals(snapshot.digest.cap, restored.digest.cap)
     }
@@ -156,16 +158,16 @@ class CoachingTodayTest {
     }
 
     @Test
-    fun anItemWithoutARefCannotBeDisposed() {
+    fun anItemWithoutARefCannotBeResolved() {
         val item = CoachingDayItem(
             refType = null,
             refId = "",
             title = "Something",
             status = "planned",
             minutes = null,
-            disposition = null,
+            reason = null,
         )
-        assertFalse(item.canDispose)
+        assertFalse(item.canResolve)
         assertEquals("planned", item.detailLine())
     }
 
@@ -177,10 +179,10 @@ class CoachingTodayTest {
             title = "Run twice",
             status = "open",
             minutes = null,
-            disposition = null,
+            reason = null,
         )
         assertEquals("open", item.detailLine())
-        assertTrue(item.canDispose)
+        assertTrue(item.canResolve)
     }
 
     @Test
@@ -194,6 +196,19 @@ class CoachingTodayTest {
         assertFalse(snapshot.isFor(today))
     }
 
+    @Test
+    fun aDeletedOrReflessRowIsSkippedRatherThanInvented() {
+        val snapshot = CoachingTodaySnapshot.parse(
+            JSONObject(
+                """{"date":"2026-10-20","items":[
+                     {"ref_type":"task","ref_id":"","title":"No ref","status":"open"},
+                     {"ref_type":"task","ref_id":"t1","title":"Real","status":"open"}],
+                   "digest":{"cap":3,"items":[]}}""",
+            ),
+        )
+        assertEquals(listOf("t1"), snapshot.items.map { it.refId })
+    }
+
     private fun deviceToday(): JSONObject = JSONObject(
         """
         {
@@ -204,14 +219,13 @@ class CoachingTodayTest {
             "as_of": "2026-10-20T14:55:00+01:00",
             "line": "3 planned · 1 done",
             "zero": false,
-            "segments": [{"kind":"planned","text":"3 planned"},{"kind":"done","text":"1 done"}]
+            "segments": [{"kind":"done","text":"1 done"},{"kind":"free","text":"1h free"}]
           },
           "items": [
             {"ref_type":"time_block","ref_id":"block-1","title":"Draft the brief",
-             "status":"planned","minutes":45,"disposition":null},
+             "status":"planned","minutes":45,"reason":null},
             {"ref_type":"task","ref_id":"task-1","title":"Send the deck",
-             "status":"done","minutes":null,
-             "disposition":{"status":"done","reason":"no-cue","note":"forgot"}}
+             "status":"done","minutes":null,"reason":"no-cue"}
           ],
           "digest": {
             "cap": 3,

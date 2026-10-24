@@ -4,7 +4,6 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from app.core.effects import current_effects, drain_effects
 from app.domains.planner.recurrence import ensure_series_materialized
 from app.domains.planner.service import (
     complete_slot,
@@ -76,32 +75,13 @@ async def test_final_completion_uses_the_done_summary(db, sample_user):
     assert result.summary == "Done — that counts."
 
 
-async def test_one_tick_completes_a_legacy_missed_slot(db, sample_user):
-    """`missed` is a legacy row state; the tick is the resolution either way."""
-    await _utc(db, sample_user)
-    block = await _one_off(db, sample_user, 9)
-    block.status = "missed"
-    await db.flush()
-    drain_effects()
-
-    result = await complete_slot(db, sample_user.id, block)
-
-    assert result.slot.status == "done"
-    assert result.done_today == 1
-    assert result.planned_today == 1
-    assert result.summary == "Done — that counts."
-    assert result.milestone is None
-    assert "momentum:2026-09-14" in current_effects()
-    drain_effects()
-
-
 async def test_completing_a_cancelled_slot_is_rejected(db, sample_user):
     await _utc(db, sample_user)
     block = await _one_off(db, sample_user, 9)
     block.status = "cancelled"
     await db.flush()
 
-    with pytest.raises(ValueError, match="only a planned or legacy missed"):
+    with pytest.raises(ValueError, match="only planned"):
         await complete_slot(db, sample_user.id, block)
 
 
@@ -110,7 +90,7 @@ async def test_completing_an_already_done_slot_is_rejected(db, sample_user):
     block = await _one_off(db, sample_user, 9)
     await complete_slot(db, sample_user.id, block)
 
-    with pytest.raises(ValueError, match="only a planned or legacy missed"):
+    with pytest.raises(ValueError, match="only planned"):
         await complete_slot(db, sample_user.id, block)
 
 

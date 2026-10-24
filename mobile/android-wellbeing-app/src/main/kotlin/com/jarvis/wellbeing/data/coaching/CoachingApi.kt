@@ -1,7 +1,6 @@
 package com.jarvis.wellbeing.data.coaching
 
 import java.io.IOException
-import java.time.LocalDate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,17 +11,21 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 /**
- * The coaching device routes the phone writes to and reads from (ADR-0029):
- * dispositions, check-back skip, digest answers, the day line, today's snapshot
- * and the read-only preferences.
+ * The coaching device routes the phone writes to and reads from (ADR-0029,
+ * ADR-0035): resolves, check-back skip, digest answers, the day line, today's
+ * snapshot and the read-only preferences.
  *
  * The seed route lives under `/api/conversation`, so it stays on
  * [com.jarvis.wellbeing.data.conversation.ConversationClient]'s interface
  * (`CoachingSeedSource`) rather than being duplicated here.
  */
 interface CoachingActionSource {
-    /** Write one disposition; the server returns the next step and day line. */
-    suspend fun dispose(request: DispositionRequest): DispositionResult
+    /**
+     * Resolve one day item (`POST /api/coaching/resolve`): done or dropped, with
+     * an optional reason. The server returns the item as it now reads, the next
+     * step and the day line.
+     */
+    suspend fun resolve(request: ResolveRequest): ResolveResult
 
     /**
      * Defer one check-back by a day. Writes no status and no reason: "Not now"
@@ -30,12 +33,14 @@ interface CoachingActionSource {
      */
     suspend fun skipCheckBack(suggestionId: String): SkipResult
 
-    /** Answer one digest observation (`POST /api/coaching/digest/{id}/answer`). */
+    /**
+     * Answer one digest observation (`POST /api/coaching/digest/{id}/answer`):
+     * done or dropped, with an optional reason. No note is part of the payload.
+     */
     suspend fun answerDigest(
         itemId: String,
         outcome: DispositionOutcome,
         reason: DispositionReason? = null,
-        note: String? = null,
     )
 }
 
@@ -76,20 +81,16 @@ class CoachingApiClient(
 ) : CoachingActionSource, CoachingTodaySource, CoachingPreferencesSource {
     private val client = httpClient
 
-    override suspend fun dispose(request: DispositionRequest): DispositionResult {
+    override suspend fun resolve(request: ResolveRequest): ResolveResult {
         val body = JSONObject()
             .put("ref_type", request.refType.wire)
             .put("ref_id", request.refId)
             .put("outcome", request.outcome.wire)
-            .put("client_action_id", request.clientActionId)
-        // The server accepts a reason on every outcome, but a done outcome has
-        // none: the client sends one only for moved/dropped (§5.11).
-        if (request.outcome.requiresReason) {
-            request.reason?.let { body.put("reason", it.wire) }
-            request.note?.trim()?.takeIf { it.isNotEmpty() }?.let { body.put("note", it) }
-        }
-        val response = post("/api/coaching/dispositions", body)
-        return CoachingJson.parseDispositionResult(JSONObject(response))
+        // A reason is always optional (ADR-0035): done is one tap and a drop is
+        // the gesture. When the user picks one it must be the closed eight wire.
+        request.reason?.let { body.put("reason", it.wire) }
+        val response = post("/api/coaching/resolve", body)
+        return CoachingJson.parseResolveResult(JSONObject(response))
     }
 
     override suspend fun skipCheckBack(suggestionId: String): SkipResult {
@@ -104,14 +105,10 @@ class CoachingApiClient(
         itemId: String,
         outcome: DispositionOutcome,
         reason: DispositionReason?,
-        note: String?,
     ) {
         val body = JSONObject()
             .put("status", outcome.wire)
-        if (outcome.requiresReason) {
-            reason?.let { body.put("reason", it.wire) }
-            note?.trim()?.takeIf { it.isNotEmpty() }?.let { body.put("note", it) }
-        }
+        reason?.let { body.put("reason", it.wire) }
         post("/api/coaching/digest/${encode(itemId)}/answer", body)
     }
 
@@ -200,9 +197,9 @@ class CoachingApiClient(
  * server sent and nothing it did not.
  */
 object CoachingJson {
-    /** `POST /api/coaching/dispositions`' reply. */
-    fun parseDispositionResult(json: JSONObject): DispositionResult = DispositionResult(
-        item = json.optJSONObject("item")?.let(::parseItem),
+    /** `POST /api/coaching/resolve`'s reply. */
+    fun parseResolveResult(json: JSONObject): ResolveResult = ResolveResult(
+        item = json.optJSONObject("item")?.let(CoachingDayItem::parse),
         nextStep = json.optString("next_step"),
         dayLine = json.optStringOrNull("day_line"),
     )
@@ -252,15 +249,6 @@ object CoachingJson {
     fun parseSeed(json: JSONObject): SeedPayload = SeedPayload(
         messageId = json.optStringOrNull("message_id"),
         message = json.optString("message"),
-    )
-
-    private fun parseItem(json: JSONObject): DispositionItem = DispositionItem(
-        refType = DispositionRefType.fromWire(json.optStringOrNull("ref_type")),
-        refId = json.optString("ref_id"),
-        status = json.optString("status"),
-        reason = DispositionReason.fromWire(json.optStringOrNull("reason")),
-        title = json.optString("title"),
-        minutes = if (json.isNull("minutes")) null else json.optInt("minutes"),
     )
 }
 

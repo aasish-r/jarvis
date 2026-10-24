@@ -56,8 +56,8 @@ async def _seed_grounded(db, user_id: str) -> None:
     db.add_all(
         [
             _block(user_id, days_ago=1, hour=10, status="done"),
-            _block(user_id, days_ago=2, hour=15, status="missed"),
-            _block(user_id, days_ago=3, hour=16, status="missed"),
+            _block(user_id, days_ago=2, hour=15, status="cancelled"),
+            _block(user_id, days_ago=3, hour=16, status="cancelled"),
         ]
     )
     await db.flush()

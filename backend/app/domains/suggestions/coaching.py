@@ -63,8 +63,8 @@ CHECK_BACK_SIGNAL_KIND = TASK_OVERDUE_SIGNAL_KIND
 CANDIDATE_SIGNAL_KIND = "journal_candidate"
 DEFAULT_OFFER_SIGNAL_KIND = "plan_offer"
 
-# A check-back may be answered with any terminal task outcome.
-ALLOWED_OUTCOMES: tuple[str, ...] = ("done", "moved", "dropped")
+# A check-back may be answered with either terminal outcome; moving is a plan edit.
+ALLOWED_OUTCOMES: tuple[str, ...] = ("done", "dropped")
 
 # Task statuses that are no longer waiting for the coach's question.
 CHECK_BACK_EXCLUDED_TASK_STATUSES: tuple[str, ...] = ("done", "skipped")

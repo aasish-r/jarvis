@@ -5,11 +5,7 @@ import {
 } from "../components/SessionFeedbackForm";
 import { timeRangeOf } from "../lib/plannerSlots";
 import { hasOutcome } from "../lib/slotStatus";
-import type {
-  SessionMissedReason,
-  SessionFeedbackOut,
-  SlotStatus,
-} from "../types/planner";
+import type { SessionFeedbackOut, SlotStatus } from "../types/planner";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 
@@ -30,14 +26,6 @@ export interface SessionResolutionPayload extends Record<string, unknown> {
   feedback?: SessionFeedbackOut | null;
 }
 
-const MISSED_REASON_LABELS: Record<SessionMissedReason, string> = {
-  tired: "Tired",
-  interrupted: "Interrupted",
-  avoiding: "Avoiding",
-  unclear_what_to_do: "Unclear what to do",
-  chose_something_else: "Chose something else",
-};
-
 function meta(block: SessionResolutionBlock): string {
   const parts = [block.block_type.replace(/_/g, " ")];
   if (block.effort_category) {
@@ -47,25 +35,17 @@ function meta(block: SessionResolutionBlock): string {
 }
 
 function FeedbackSummary({
-  missed,
   feedback,
 }: {
-  missed: boolean;
   feedback: SessionResolutionPayload["feedback"];
 }) {
-  const reason = feedback?.missed_reason ?? null;
   return (
     <div className="space-y-2" data-testid="session-resolution-saved">
-      <p className="text-sm text-text-primary">
-        {missed ? "Marked missed" : "Marked done"}
-        {reason ? ` · ${MISSED_REASON_LABELS[reason]}` : ""}.
+      <p className="text-sm text-text-primary">Marked done.</p>
+      <p className="text-xs text-text-muted">
+        Focus {feedback?.focus_rating ?? "–"} / 5 · Work{" "}
+        {feedback?.work_rating ?? "–"} / 5
       </p>
-      {!missed && (
-        <p className="text-xs text-text-muted">
-          Focus {feedback?.focus_rating ?? "–"} / 5 · Work{" "}
-          {feedback?.work_rating ?? "–"} / 5
-        </p>
-      )}
       {feedback?.note && (
         <p className="text-xs italic text-text-muted">“{feedback.note}”</p>
       )}
@@ -74,10 +54,11 @@ function FeedbackSummary({
 }
 
 /**
- * The session-resolution Pane: mark a focus or task session done or missed from
- * the Conversation. The write is a single allowlisted action that runs through
- * the trust spine, so the component stays presentational and this flow has no
- * drill-down route.
+ * The session-resolution Pane: mark a focus or task session done from the
+ * Conversation. The write is a single allowlisted action that runs through the
+ * trust spine, so the component stays presentational and this flow has no
+ * drill-down route. There is no "missed" outcome — dropping a block is the
+ * block's own cancel gesture.
  */
 export function SessionResolutionView({
   payload,
@@ -87,31 +68,26 @@ export function SessionResolutionView({
   const viewActions = useViewActions();
   const block = payload.block;
   const canInvoke = Boolean(componentId && viewActions && actions?.resolve);
-  const [outcome, setOutcome] = useState<"done" | "missed" | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const alreadyResolved = hasOutcome(block);
-  const resolved =
-    outcome !== null || (alreadyResolved && payload.feedback != null);
-  const missed =
-    outcome === "missed" || (outcome === null && block.status === "missed");
+  const resolved = submitted || (hasOutcome(block) && payload.feedback != null);
 
   async function handleSubmit(submission: SessionResolutionSubmission) {
     if (!viewActions || !componentId || !actions?.resolve) return;
     setError(null);
     const result = await viewActions.invokeAction(componentId, "resolve", {
       block_id: block.id,
-      outcome: submission.outcome,
+      outcome: "done",
       focus_rating: submission.focus_rating,
       work_rating: submission.work_rating,
-      missed_reason: submission.missed_reason,
       note: submission.note,
     });
     if (result.status === "pending") {
       setError("Confirm this in the panel to finish.");
       return;
     }
-    setOutcome(submission.outcome);
+    setSubmitted(true);
   }
 
   return (
@@ -129,7 +105,7 @@ export function SessionResolutionView({
       </div>
 
       {resolved ? (
-        <FeedbackSummary missed={missed} feedback={payload.feedback} />
+        <FeedbackSummary feedback={payload.feedback} />
       ) : canInvoke ? (
         <SessionFeedbackForm
           blockId={block.id}

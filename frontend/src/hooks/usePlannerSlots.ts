@@ -1,15 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  cancelSlot,
   completeSlot,
   createSlot,
-  deleteSlot,
   updateSlot,
 } from "../api/planner";
 import { queryKeys } from "../lib/queryKeys";
 import { deriveTaskSlotTitle } from "../lib/plannerSlots";
 import type {
   DayPlan,
-  RecurrenceScope,
+  SlotCancelRequest,
   SlotCreateRequest,
   SlotUpdateRequest,
   TimeBlockOut,
@@ -130,46 +130,26 @@ export function usePlannerSlots(date: string) {
     mutationFn: (id: string) => completeSlot(id),
   });
 
-  const remove = useMutation({
-    mutationFn: ({ id, scope }: { id: string; scope?: RecurrenceScope }) =>
-      deleteSlot(id, scope),
-
-    onMutate: async ({ id }) => {
-      await queryClient.cancelQueries({ queryKey });
-      const prev = queryClient.getQueryData<DayPlan>(queryKey);
-
-      queryClient.setQueryData<DayPlan>(queryKey, (old) => {
-        if (!old) return old;
-        const removedBlock = old.scheduled_blocks.find((b) => b.id === id);
-        const tasksToRestore = removedBlock?.tasks ?? [];
-        return {
-          ...old,
-          scheduled_blocks: old.scheduled_blocks.filter((b) => b.id !== id),
-          unscheduled_tasks: [...old.unscheduled_tasks, ...tasksToRestore],
-        };
-      });
-
-      return { prev };
-    },
-
-    onError: (_err, _vars, context) => {
-      if (context?.prev) {
-        queryClient.setQueryData(queryKey, context.prev);
-      }
-    },
-  });
-
   return {
     createSlot: create.mutate,
     updateSlot: update.mutate,
     updateSlotAsync: update.mutateAsync,
-    deleteSlot: (id: string, scope?: RecurrenceScope) =>
-      remove.mutate({ id, scope }),
     completeSlot: complete.mutate,
     completeSlotAsync: complete.mutateAsync,
     isCreating: create.isPending,
     isUpdating: update.isPending,
-    isDeleting: remove.isPending,
     isCompleting: complete.isPending,
   };
+}
+
+/**
+ * The block's cancel write (the X gesture / the Pane and editor popovers). The
+ * server declares the affected `dayPlan:<date>` effect, so awaiting the
+ * mutation means the day's caches are already reconciled.
+ */
+export function useCancelSlot() {
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: SlotCancelRequest }) =>
+      cancelSlot(id, data),
+  });
 }

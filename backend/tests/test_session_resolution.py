@@ -117,23 +117,6 @@ async def test_session_resolution_payload_lists_the_slot_tasks(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_resolve_capability_marks_missed_with_reason(db, sample_user):
-    block = _block(sample_user.id, block_type="task")
-    db.add(block)
-    await db.flush()
-
-    capability = build_default_registry().get("planner.resolve_session")
-    result = await capability.run(
-        CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
-        ResolveSessionInput(block_id=block.id, outcome="missed", missed_reason="interrupted"),
-    )
-    await db.refresh(block)
-
-    assert block.status == "missed"
-    assert result.views[0].params["feedback"]["missed_reason"] == "interrupted"
-
-
-@pytest.mark.asyncio
 async def test_pane_action_resolves_a_session_through_the_trust_spine(client, db, sample_user):
     block = _block(sample_user.id)
     db.add(block)
@@ -145,7 +128,6 @@ async def test_pane_action_resolves_a_session_through_the_trust_spine(client, db
         action_id="resolve",
         params={
             "block_id": block.id,
-            "outcome": "done",
             "focus_rating": 3,
             "work_rating": 4,
             "note": None,
@@ -170,7 +152,7 @@ async def test_pane_action_rejects_unknown_params(client, db, sample_user):
         client,
         sample_user.id,
         action_id="resolve",
-        params={"block_id": block.id, "outcome": "done", "bogus": True},
+        params={"block_id": block.id, "focus_rating": 3, "bogus": True},
     )
 
     assert response.status_code == 422

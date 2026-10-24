@@ -41,8 +41,8 @@ from app.domains.timetable.schemas import RoutineWindowIn
 TimetableStatus = Literal["not_configured", "draft_from_inference", "declared"]
 SeedReason = Literal["seeded", "already_configured", "no_inference"]
 
-# Planner blocks that already claim time. Completed/missed blocks are in the
-# past; cancelled is gone; only these two describe committed future/focused time.
+# Planner blocks that already claim time. Completed blocks are in the past;
+# cancelled is gone; only these two describe committed future/focused time.
 _COMMITTED_BLOCK_STATUSES = frozenset({"planned", "in_progress"})
 
 

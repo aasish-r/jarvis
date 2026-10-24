@@ -13,7 +13,6 @@ from app.domains.planner.service import (
     extract_and_attach_learning,
     get_session_feedback,
     mark_session_done,
-    mark_session_missed,
     update_session_feedback,
 )
 
@@ -41,13 +40,6 @@ async def test_mark_session_done_sets_status(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_mark_session_missed_sets_status(db, sample_user):
-    block = await _block(db, sample_user)
-    out = await mark_session_missed(db, sample_user.id, block)
-    assert out.status == "missed"
-
-
-@pytest.mark.asyncio
 async def test_mark_done_rejects_non_planned(db, sample_user):
     block = await _block(db, sample_user, status="done")
     with pytest.raises(ValueError):
@@ -55,10 +47,10 @@ async def test_mark_done_rejects_non_planned(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_mark_missed_rejects_cancelled(db, sample_user):
+async def test_mark_done_rejects_cancelled(db, sample_user):
     block = await _block(db, sample_user, status="cancelled")
     with pytest.raises(ValueError):
-        await mark_session_missed(db, sample_user.id, block)
+        await mark_session_done(db, sample_user.id, block)
 
 
 @pytest.mark.asyncio
@@ -75,25 +67,16 @@ async def test_create_feedback_persists_ratings(db, sample_user):
     assert feedback.focus_rating == 4
     assert feedback.work_rating == 5
     assert feedback.time_block_id == block.id
-    assert feedback.missed_reason is None
     fetched = await get_session_feedback(db, sample_user.id, block.id)
     assert fetched is not None
     assert fetched.id == feedback.id
 
 
 @pytest.mark.asyncio
-async def test_create_missed_feedback_persists_reason(db, sample_user):
-    block = await _block(db, sample_user, status="missed")
-    feedback = await create_session_feedback(
-        db,
-        sample_user.id,
-        block,
-        missed_reason="avoiding",
-        note="could not start",
-    )
-    assert feedback.missed_reason == "avoiding"
-    assert feedback.focus_rating is None
-    assert feedback.work_rating is None
+async def test_create_feedback_requires_both_ratings(db, sample_user):
+    block = await _block(db, sample_user, status="done")
+    with pytest.raises(ValueError, match="focus and work ratings"):
+        await create_session_feedback(db, sample_user.id, block, note="no ratings")
 
 
 @pytest.mark.asyncio
@@ -126,12 +109,13 @@ async def test_create_feedback_rejects_break_block(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_update_feedback_changes_note(db, sample_user):
-    block = await _block(db, sample_user, status="missed")
+    block = await _block(db, sample_user, status="done")
     feedback = await create_session_feedback(
         db,
         sample_user.id,
         block,
-        missed_reason="interrupted",
+        focus_rating=3,
+        work_rating=4,
         note="old",
     )
     updated = await update_session_feedback(
@@ -143,7 +127,7 @@ async def test_update_feedback_changes_note(db, sample_user):
         note="new",
     )
     assert updated.note == "new"
-    assert updated.focus_rating is None
+    assert updated.focus_rating == 3
 
 
 @pytest.mark.asyncio
@@ -215,12 +199,13 @@ async def test_extract_attaches_learning_and_evidence(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_extract_no_learning_when_draft_is_none(db, sample_user):
-    block = await _block(db, sample_user, status="missed")
+    block = await _block(db, sample_user, status="done")
     feedback = await create_session_feedback(
         db,
         sample_user.id,
         block,
-        missed_reason="tired",
+        focus_rating=4,
+        work_rating=4,
         note="nothing generalisable here",
     )
 

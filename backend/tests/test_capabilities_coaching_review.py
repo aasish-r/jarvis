@@ -70,7 +70,7 @@ async def test_the_capability_reads_the_current_draft(db, sample_user):
     assert (
         result.output["week_start"] == (await _current_week_start(db, sample_user.id)).isoformat()
     )
-    assert set(result.output["numbers"]) == {"planned", "done", "moved", "dropped", "open"}
+    assert set(result.output["numbers"]) == {"planned", "done", "dropped", "open"}
     assert result.output["next_step"]
 
 

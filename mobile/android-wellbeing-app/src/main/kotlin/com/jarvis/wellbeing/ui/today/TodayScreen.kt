@@ -58,7 +58,7 @@ import com.jarvis.wellbeing.data.coaching.CoachingApiClient
 import com.jarvis.wellbeing.data.coaching.CoachingSnapshotStore
 import com.jarvis.wellbeing.data.coaching.CoachingTodayState
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
-import com.jarvis.wellbeing.data.coaching.DispositionRequest
+import com.jarvis.wellbeing.data.coaching.ResolveRequest
 import com.jarvis.wellbeing.data.coaching.todayCoachingState
 import com.jarvis.wellbeing.ui.coaching.CoachingDispositionSheet
 import com.jarvis.wellbeing.ui.coaching.CoachingNextStep
@@ -190,14 +190,17 @@ fun TodayScreen(
         load()
     }
 
-    /** Write one coaching disposition (a day item) or digest answer. */
-    fun disposeCoaching(
+    /**
+     * Resolve one coaching day item or answer one digest observation. `Done` is
+     * one tap; a drop may carry an optional reason, and the sheet may save with
+     * none at all (ADR-0035).
+     */
+    fun resolveCoaching(
         target: CoachingReasonTarget,
+        outcome: DispositionOutcome,
         reason: com.jarvis.wellbeing.data.coaching.DispositionReason? = null,
-        note: String? = null,
     ) {
         if (reasonSaving) return
-        if (target.outcome.requiresReason && reason == null) return
         reasonSaving = true
         reasonError = null
         coachingBusy = target.key()
@@ -205,22 +208,20 @@ fun TodayScreen(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     when (target) {
-                        is CoachingReasonTarget.Item -> coachingClient.dispose(
-                            DispositionRequest.forItem(
+                        is CoachingReasonTarget.Item -> coachingClient.resolve(
+                            ResolveRequest(
                                 refType = target.refType,
                                 refId = target.refId,
-                                outcome = target.outcome,
+                                outcome = outcome,
                                 reason = reason,
-                                note = note,
                             ),
                         )
 
                         is CoachingReasonTarget.Digest -> {
                             coachingClient.answerDigest(
                                 itemId = target.itemId,
-                                outcome = target.outcome,
+                                outcome = outcome,
                                 reason = reason,
-                                note = note,
                             )
                             null
                         }
@@ -230,10 +231,10 @@ fun TodayScreen(
             reasonSaving = false
             coachingBusy = null
             result.fold(
-                onSuccess = { disposed ->
+                onSuccess = { resolved ->
                     reasonTarget = null
                     coachingNotice = null
-                    coachingNextStep = disposed?.nextStep
+                    coachingNextStep = resolved?.nextStep
                         ?.takeIf { it.isNotBlank() }
                         ?.let(::CoachingNextStep)
                     loadCoaching()
@@ -258,24 +259,24 @@ fun TodayScreen(
             nextStep = coachingNextStep,
             onDone = { item ->
                 item.refType?.let { refType ->
-                    disposeCoaching(
+                    resolveCoaching(
                         CoachingReasonTarget.Item(
                             refType = refType,
                             refId = item.refId,
-                            outcome = DispositionOutcome.Done,
                             title = item.title,
                         ),
+                        DispositionOutcome.Done,
                     )
                 }
             },
             onReason = { reasonTarget = it },
             onDigestDone = { item ->
-                disposeCoaching(
+                resolveCoaching(
                     CoachingReasonTarget.Digest(
                         itemId = item.id,
-                        outcome = DispositionOutcome.Done,
                         title = item.statement,
                     ),
+                    DispositionOutcome.Done,
                 )
             },
             onTalkItThrough = {
@@ -288,18 +289,16 @@ fun TodayScreen(
 
     reasonTarget?.let { target ->
         CoachingDispositionSheet(
-            title = if (target.outcome == DispositionOutcome.Moved) {
-                "Where did it move to?"
-            } else {
-                "Why is it dropped?"
-            },
+            title = "Why is it dropped?",
             pending = reasonSaving,
             error = reasonError,
             onDismiss = {
                 reasonTarget = null
                 reasonError = null
             },
-            onSave = { reason, note -> disposeCoaching(target, reason, note) },
+            onSave = { reason ->
+                resolveCoaching(target, DispositionOutcome.Dropped, reason)
+            },
         )
     }
 

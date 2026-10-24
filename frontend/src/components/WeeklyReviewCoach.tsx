@@ -138,7 +138,6 @@ function StepNumbers({
   const rows: Array<[string, number]> = [
     ["Planned", numbers.planned],
     ["Done", numbers.done],
-    ["Moved", numbers.moved],
     ["Dropped", numbers.dropped],
     ["Still open", numbers.open],
   ];

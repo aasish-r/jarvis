@@ -107,7 +107,7 @@ async def test_an_overdue_task_is_staged_once_as_a_priority_bell_item(db, sample
     assert parsed["task_id"] == task.id
     assert parsed["signal_kind"] == "task_overdue"
     assert parsed["due_at"] == (TODAY - timedelta(days=1)).isoformat()
-    assert parsed["allowed_outcomes"] == ["done", "moved", "dropped"]
+    assert parsed["allowed_outcomes"] == ["done", "dropped"]
     assert parsed["one_tap_done"] is True
     # Instant tier + bell-only directive: a priority bell item, never a push.
     assert parsed["delivery"] == "priority_bell"

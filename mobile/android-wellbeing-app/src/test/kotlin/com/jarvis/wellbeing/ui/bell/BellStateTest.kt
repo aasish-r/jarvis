@@ -3,8 +3,8 @@ package com.jarvis.wellbeing.ui.bell
 import com.jarvis.wellbeing.data.coaching.CoachingActionSource
 import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
-import com.jarvis.wellbeing.data.coaching.DispositionRequest
-import com.jarvis.wellbeing.data.coaching.DispositionResult
+import com.jarvis.wellbeing.data.coaching.ResolveRequest
+import com.jarvis.wellbeing.data.coaching.ResolveResult
 import com.jarvis.wellbeing.data.coaching.SkipResult
 import com.jarvis.wellbeing.data.conversation.PendingSuggestion
 import com.jarvis.wellbeing.data.conversation.PendingSuggestionsSource
@@ -123,7 +123,7 @@ class BellStateTest {
     }
 
     @Test
-    fun aCheckBackDispositionWritesTheTaskAndReReadsTheAgenda() = runTest {
+    fun aCheckBackResolveWritesTheTaskAndReReadsTheAgenda() = runTest {
         val checkBack = checkBack("s1")
         val pending = FakePending(mutableListOf(checkBack))
         val coaching = FakeCoaching()
@@ -131,30 +131,37 @@ class BellStateTest {
         state.refresh()
         advanceUntilIdle()
 
-        val result = state.dispose(checkBack, DispositionOutcome.Done)
+        val result = state.resolve(checkBack, DispositionOutcome.Done)
         advanceUntilIdle()
 
         assertNotNull(result)
         assertTrue(result!!.exceptionOrNull().toString(), result.isSuccess)
-        assertEquals(DispositionOutcome.Done, coaching.disposed.single().outcome)
-        assertEquals("task", coaching.disposed.single().refType.wire)
-        assertEquals("c1", coaching.disposed.single().refId)
+        assertEquals(DispositionOutcome.Done, coaching.resolved.single().outcome)
+        assertEquals("task", coaching.resolved.single().refType.wire)
+        assertEquals("c1", coaching.resolved.single().refId)
+        assertNull(coaching.resolved.single().reason)
         // The agenda is re-read after the write; the server owns the removal.
         assertTrue(pending.loads >= 2)
     }
 
     @Test
-    fun aMovedDispositionWithoutAReasonWritesNothing() = runTest {
+    fun aDropWithoutAReasonIsWrittenLikeAnyOtherResolve() = runTest {
         val checkBack = checkBack("s1")
+        val pending = FakePending(mutableListOf(checkBack))
         val coaching = FakeCoaching()
-        val state = bell(FakePending(mutableListOf(checkBack)), coaching)
+        val state = bell(pending, coaching)
         state.refresh()
         advanceUntilIdle()
 
-        val result = state.dispose(checkBack, DispositionOutcome.Moved, reason = null)
+        val result = state.resolve(checkBack, DispositionOutcome.Dropped, reason = null)
+        advanceUntilIdle()
 
-        assertNull(result)
-        assertTrue(coaching.disposed.isEmpty())
+        assertNotNull(result)
+        assertTrue(result!!.isSuccess)
+        assertEquals(DispositionOutcome.Dropped, coaching.resolved.single().outcome)
+        assertNull(coaching.resolved.single().reason)
+        // The agenda is re-read after the ACK; the server owns the removal.
+        assertTrue(pending.loads >= 2)
     }
 
     @Test
@@ -166,12 +173,12 @@ class BellStateTest {
         state.refresh()
         advanceUntilIdle()
 
-        assertNull(state.dispose(checkBack, DispositionOutcome.Done))
-        val moved = state.dispose(checkBack, DispositionOutcome.Moved, DispositionReason.Capacity)
-        assertTrue(moved!!.isSuccess)
-        assertEquals(1, coaching.disposed.size)
-        assertEquals(DispositionOutcome.Moved, coaching.disposed.single().outcome)
-        assertEquals(DispositionReason.Capacity, coaching.disposed.single().reason)
+        assertNull(state.resolve(checkBack, DispositionOutcome.Done))
+        val dropped = state.resolve(checkBack, DispositionOutcome.Dropped, DispositionReason.Capacity)
+        assertTrue(dropped!!.isSuccess)
+        assertEquals(1, coaching.resolved.size)
+        assertEquals(DispositionOutcome.Dropped, coaching.resolved.single().outcome)
+        assertEquals(DispositionReason.Capacity, coaching.resolved.single().reason)
     }
 
     @Test
@@ -207,7 +214,7 @@ class BellStateTest {
             "task_id" to "c1",
             "what" to "Run twice",
             "expires_at" to "2026-10-20",
-            "allowed_outcomes" to listOf("done", "moved", "dropped"),
+            "allowed_outcomes" to listOf("done", "dropped"),
             "one_tap_done" to oneTapDone,
         ),
         createdAt = "2026-10-20T07:00:00Z",
@@ -252,12 +259,12 @@ class BellStateTest {
 
     private class FakeCoaching : CoachingActionSource {
         val skipped = mutableListOf<String>()
-        val disposed = mutableListOf<DispositionRequest>()
+        val resolved = mutableListOf<ResolveRequest>()
         val digested = mutableListOf<String>()
 
-        override suspend fun dispose(request: DispositionRequest): DispositionResult {
-            disposed += request
-            return DispositionResult(
+        override suspend fun resolve(request: ResolveRequest): ResolveResult {
+            resolved += request
+            return ResolveResult(
                 item = null,
                 nextStep = "Shrink this week.",
                 dayLine = "3 planned",
@@ -273,7 +280,6 @@ class BellStateTest {
             itemId: String,
             outcome: DispositionOutcome,
             reason: DispositionReason?,
-            note: String?,
         ) {
             digested += itemId
         }

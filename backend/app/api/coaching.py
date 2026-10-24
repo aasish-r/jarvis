@@ -31,18 +31,18 @@ from app.domains.coaching.board import (
     observe_board,
 )
 from app.domains.coaching.board_rank import rank_board_backlog
-from app.domains.coaching.day_line import day_line
-from app.domains.coaching.digest import pending_digest
-from app.domains.coaching.disposition_models import CoachingDisposition
-from app.domains.coaching.dispositions import (
+from app.domains.coaching.day_items import (
     DayItem,
     PlanVsActual,
     list_day_items,
     plan_vs_actual,
-    set_disposition,
     unresolved_day_items,
 )
+from app.domains.coaching.day_line import day_line
+from app.domains.coaching.digest import pending_digest
 from app.domains.coaching.methods import COACH_METHODS, method_is_enabled
+from app.domains.coaching.reasons import REASON_QUESTIONS, Reason
+from app.domains.coaching.resolve import resolve_item
 from app.domains.coaching.review import WeeklyReviewDraft
 from app.domains.coaching.review import answer_step as answer_review_step
 from app.domains.coaching.review import current_review as current_weekly_review
@@ -136,23 +136,15 @@ class BoardRankOut(BaseModel):
     generated_at: datetime
 
 
-class DispositionOut(BaseModel):
-    status: str
-    reason: str | None = None
-    note: str | None = None
-    resolved_at: str | None = None
-    # #207: which local day the outcome belongs to, and where a moved item went.
-    resolution_day: date | None = None
-    destination: dict[str, object] | None = None
-
-
 class DayItemOut(BaseModel):
+    """One day item with its own outcome and reason (ADR-0035: no disposition row)."""
+
     ref_type: str
     ref_id: str
     title: str
     status: str
     minutes: int | None = None
-    disposition: DispositionOut | None = None
+    reason: str | None = None
 
 
 class PlanVsActualOut(BaseModel):
@@ -172,45 +164,23 @@ class DayReviewOut(BaseModel):
     plan_vs_actual: PlanVsActualOut
 
 
-class MoveDestinationIn(BaseModel):
-    """Where a moved item goes; the shape follows the item's own ``ref_type``.
+class ResolveIn(BaseModel):
+    """Resolve one day item: done, or dropped with an optional reason.
 
-    Block: ``{starts_at, ends_at, scope?}``. Task: ``{scheduled_date,
-    scheduled_time?, backlog?}``. Offset-free datetimes are the user's local wall
-    clock, the same convention as ``SlotUpdateRequest``. The schema is deliberately
-    permissive and the domain validates: a bad destination is a 400 with a clear
-    message, never a 500.
+    There is no note and no destination — the reason is the item's own record and
+    a move is an ordinary plan edit (ADR-0035). ``ref_type`` may be omitted when
+    the item's own type is enough to tell.
     """
 
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
-    scope: str | None = None
-    scheduled_date: date | None = None
-    scheduled_time: str | None = None
-    backlog: bool = False
-
-
-class DispositionIn(BaseModel):
-    # ``ref_type`` may be omitted: the item's own type is inferred when it is missing.
-    ref_type: str | None = None
+    ref_type: Literal["time_block", "task"] | None = None
     ref_id: str
-    outcome: str
-    # Optional for every outcome: done is one tap, moved is a destination, and a
-    # cancel/drop is the gesture itself. When given it must be one of the eight.
+    outcome: Literal["done", "dropped"]
+    # Optional for both outcomes; when given it must be one of the eight.
     reason: str | None = None
-    note: str | None = Field(default=None, max_length=2000)
-    client_action_id: str | None = Field(default=None, max_length=200)
     day: date | None = None
-    # Recurrence scope for a cancel/drop only (this | following | all, default
-    # this). Sending it with done/moved is a 400. Optional at the schema level so
-    # Android's legacy ``moved`` still parses; the domain validates the value.
-    scope: str | None = None
-    # Optional at the schema level so Android's legacy ``moved`` still parses; the
-    # web owns the destination before it will call this route.
-    destination: MoveDestinationIn | None = None
 
 
-class DispositionResultOut(BaseModel):
+class ResolveResultOut(BaseModel):
     item: DayItemOut
     next_step: str
     day_line: str | None = None
@@ -269,7 +239,6 @@ class CoachPreferencesOut(BaseModel):
 class WeeklyReviewNumbersOut(BaseModel):
     planned: int
     done: int
-    moved: int
     dropped: int
     open: int
 
@@ -325,7 +294,6 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
             WeeklyReviewNumbersOut(
                 planned=draft.numbers.planned,
                 done=draft.numbers.done,
-                moved=draft.numbers.moved,
                 dropped=draft.numbers.dropped,
                 open=draft.numbers.open,
             )
@@ -358,41 +326,11 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
 
 NEXT_STEP: dict[str, str] = {
     "done": "That counts.",
-    "moved": "It moves with a reason, not silently.",
     "dropped": "Dropped cleanly. Name what replaces it if something does.",
 }
 
 
 # --- mappers -----------------------------------------------------------------
-
-
-def _disposition_out(disposition: CoachingDisposition | None) -> DispositionOut | None:
-    if disposition is None:
-        return None
-    return DispositionOut(
-        status=disposition.status,
-        reason=disposition.reason,
-        note=disposition.note,
-        resolved_at=disposition.resolved_at.isoformat() if disposition.resolved_at else None,
-        resolution_day=disposition.resolution_day,
-        destination=disposition.destination,
-    )
-
-
-def _destination_day(disposition: CoachingDisposition) -> date | None:
-    """The local day a moved item landed on, read from its stored destination.
-
-    ``destination`` stores local wall-clock values (#207), so the date half is
-    already the user-local day and needs no timezone conversion.
-    """
-    destination = disposition.destination or {}
-    scheduled = destination.get("scheduled_date")
-    if isinstance(scheduled, str) and scheduled:
-        return date.fromisoformat(scheduled)
-    starts_at = destination.get("starts_at")
-    if isinstance(starts_at, str) and len(starts_at) >= 10:
-        return date.fromisoformat(starts_at[:10])
-    return None
 
 
 def _item_out(item: DayItem) -> DayItemOut:
@@ -402,8 +340,18 @@ def _item_out(item: DayItem) -> DayItemOut:
         title=item.title,
         status=item.status,
         minutes=item.minutes,
-        disposition=_disposition_out(item.disposition),
+        reason=item.reason,
     )
+
+
+def _next_step(outcome: str, reason: str | None) -> str:
+    """The intervention line: the reason's own question when one was recorded."""
+    if reason:
+        try:
+            return REASON_QUESTIONS[Reason(reason)]
+        except ValueError:
+            pass
+    return NEXT_STEP.get(outcome, "Noted.")
 
 
 def _plan_out(plan: PlanVsActual) -> PlanVsActualOut:
@@ -465,7 +413,7 @@ async def get_day_route(
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ) -> DayReviewOut:
-    """The day's items with their dispositions and the honest plan-vs-actual."""
+    """All the day's items (including drops) with the honest plan-vs-actual."""
     on = await _resolve_date(db, current_user.id, date_)
     items = await list_day_items(db, current_user.id, on)
     unresolved = await unresolved_day_items(db, current_user.id, on)
@@ -488,78 +436,37 @@ async def get_plan_vs_actual_route(
     return _plan_out(await plan_vs_actual(db, current_user.id, on))
 
 
-@router.post("/dispositions", response_model=DispositionResultOut)
-async def create_disposition_route(
-    payload: DispositionIn,
+@router.post("/resolve", response_model=ResolveResultOut)
+async def resolve_item_route(
+    payload: ResolveIn,
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
-) -> DispositionResultOut:
-    """Resolve one item. ``done`` is one tap; a move may carry a destination.
+) -> ResolveResultOut:
+    """Resolve one item: ``done`` completes it, ``dropped`` cancels/skips it.
 
-    The reason is optional for every outcome. A cancel/drop may carry a
-    recurrence ``scope`` (``this | following | all``, default ``this``) so the
-    web's cancel popover ends one occurrence, this-and-following, or the whole
-    series in one write; sending a scope with ``done``/``moved`` is a 400, as is
-    an unknown scope. Validation (missing destination pieces, a bad scope, an
-    item from another day) is a 400 with the domain's own message. The legacy
-    Android ``moved`` without a destination is still accepted: it records the
-    outcome without rescheduling.
+    The reason is optional for both outcomes; when supplied it must be one of the
+    eight, otherwise the response is a 400. The write goes through the owning
+    planner/tasks service, so no resolution record is stored (ADR-0035). The
+    returned item carries the item's final ``status`` and ``reason``.
     """
-    destination = (
-        payload.destination.model_dump(mode="json") if payload.destination is not None else None
-    )
     try:
-        disposition = await set_disposition(
+        resolved = await resolve_item(
             db,
             current_user.id,
             ref_type=payload.ref_type,
             ref_id=payload.ref_id,
-            status=payload.outcome,
+            outcome=payload.outcome,
             reason=payload.reason,
-            note=payload.note,
             day=payload.day,
-            destination=destination,
-            scope=payload.scope,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.commit()
-    on = await _resolve_date(db, current_user.id, payload.day or disposition.resolution_day)
-    # A real move takes the item off the day it was resolved on, so the item may
-    # live on the destination day now. Read there too rather than answering with a
-    # placeholder row, and attach the outcome the caller just wrote.
-    candidate_days = [on]
-    destination_day = _destination_day(disposition)
-    if destination_day is not None and destination_day != on:
-        candidate_days.append(destination_day)
-    item = None
-    for candidate_day in candidate_days:
-        items = await list_day_items(db, current_user.id, candidate_day)
-        item = next(
-            (
-                candidate
-                for candidate in items
-                if candidate.ref_type == disposition.ref_type
-                and candidate.ref_id == disposition.ref_id
-            ),
-            None,
-        )
-        if item is not None:
-            break
-    item_out = _item_out(item) if item is not None else None
-    if item_out is None:
-        item_out = DayItemOut(
-            ref_type=disposition.ref_type,
-            ref_id=disposition.ref_id,
-            title=disposition.ref_type,
-            status=disposition.status,
-        )
-    if item_out.disposition is None:
-        item_out.disposition = _disposition_out(disposition)
+    on = payload.day if payload.day is not None else resolved.day
     line = await day_line(db, current_user.id, today=on)
-    return DispositionResultOut(
-        item=item_out,
-        next_step=NEXT_STEP.get(disposition.status, "Noted."),
+    return ResolveResultOut(
+        item=_item_out(resolved.item),
+        next_step=_next_step(payload.outcome, resolved.item.reason),
         day_line=line.text if line is not None else None,
     )
 

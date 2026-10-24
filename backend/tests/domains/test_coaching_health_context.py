@@ -2,9 +2,10 @@
 
 The coach may read health and sleep; it may not act on them without asking. The
 detector notices a period overlap or a short-sleep cluster among the user's last
-misses, states the count and asks — nothing else. These tests pin the consent
-gates (no read at all when either family is off), the question shape, the
-absence of any plan change or disposition write, and the framework integration.
+drops (cancelled blocks, the item's own outcome), states the count and asks —
+nothing else. These tests pin the consent gates (no read at all when either
+family is off), the question shape, the absence of any plan change or
+disposition write, and the framework integration.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from sqlalchemy import func, select
 
 from app.domains.coaching import health_context as health_context_module
 from app.domains.coaching.context import coach_context
-from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.health_context import (
     HEALTH_CONTEXT_KIND,
     HEALTH_CONTEXT_MINIMUM,
@@ -46,7 +46,7 @@ NORMAL_BED = time(23, 0)
 NORMAL_WAKE = time(6, 30)
 
 # Safe offsets: the night ending on D only counts once its 12:00 end is past.
-MISS_OFFSETS = (1, 2, 3)
+DROP_OFFSETS = (1, 2, 3)
 
 
 def _local_today() -> date:
@@ -68,7 +68,7 @@ async def _consent(db, user_id: str, **overrides: bool) -> None:
     await db.flush()
 
 
-def _miss(user_id: str, day: date, *, title: str = "Deep work") -> TimeBlock:
+def _drop(user_id: str, day: date, *, title: str = "Deep work") -> TimeBlock:
     start = _local(day)
     return TimeBlock(
         user_id=user_id,
@@ -78,12 +78,12 @@ def _miss(user_id: str, day: date, *, title: str = "Deep work") -> TimeBlock:
         source="manual",
         starts_at=start,
         ends_at=start + timedelta(minutes=45),
-        status="missed",
+        status="cancelled",
     )
 
 
-async def _misses(db, user_id: str, days: tuple[date, ...]) -> list[TimeBlock]:
-    blocks = [_miss(user_id, day) for day in days]
+async def _drops(db, user_id: str, days: tuple[date, ...]) -> list[TimeBlock]:
+    blocks = [_drop(user_id, day) for day in days]
     for block in blocks:
         db.add(block)
     await db.flush()
@@ -124,10 +124,10 @@ def _no_health_read(*_args, **_kwargs):
 
 
 @pytest.mark.asyncio
-async def test_misses_on_period_days_become_one_question(db, sample_user):
+async def test_drops_on_period_days_become_one_question(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, sample_user.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, sample_user.id, tuple(days))
     await _period(db, sample_user.id, start=days[1], end=days[0])
 
     signal = await health_context_observation(db, sample_user.id, today=_local_today())
@@ -137,7 +137,7 @@ async def test_misses_on_period_days_become_one_question(db, sample_user):
     assert signal.priority == PRIORITY_PATTERN
     assert signal.sample_size == 3
     assert signal.minimum == HEALTH_CONTEXT_MINIMUM
-    assert signal.statement == ("2 of your last 3 misses landed on a day your period was recorded.")
+    assert signal.statement == ("2 of your last 3 drops landed on a day your period was recorded.")
     assert signal.question == PERIOD_QUESTION
     assert signal.question.endswith("?")
     # Ref-less: the week's pattern is one condition, not one per day.
@@ -145,10 +145,10 @@ async def test_misses_on_period_days_become_one_question(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_a_single_miss_on_a_period_day_is_not_a_pattern(db, sample_user):
+async def test_a_single_drop_on_a_period_day_is_not_a_pattern(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, sample_user.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, sample_user.id, tuple(days))
     await _period(db, sample_user.id, start=days[0])
 
     assert await health_context_observation(db, sample_user.id, today=_local_today()) is None
@@ -157,17 +157,17 @@ async def test_a_single_miss_on_a_period_day_is_not_a_pattern(db, sample_user):
 @pytest.mark.asyncio
 async def test_short_sleep_nights_are_stated_with_their_count(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, sample_user.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, sample_user.id, tuple(days))
     await _sleep(
-        db, sample_user.id, (MISS_OFFSETS[0], MISS_OFFSETS[1]), bed=SHORT_BED, wake=SHORT_WAKE
+        db, sample_user.id, (DROP_OFFSETS[0], DROP_OFFSETS[1]), bed=SHORT_BED, wake=SHORT_WAKE
     )
 
     signal = await health_context_observation(db, sample_user.id, today=_local_today())
 
     assert signal is not None
     assert signal.statement == (
-        "2 of your last 3 misses landed on nights with under 6 hours' sleep."
+        "2 of your last 3 drops landed on nights with under 6 hours' sleep."
     )
     assert signal.question == SHORT_SLEEP_QUESTION
     assert "health_connect" not in signal.statement.lower()
@@ -178,9 +178,9 @@ async def test_short_sleep_nights_are_stated_with_their_count(db, sample_user):
 @pytest.mark.asyncio
 async def test_ordinary_sleep_nights_are_silent(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, sample_user.id, tuple(days))
-    await _sleep(db, sample_user.id, MISS_OFFSETS, bed=NORMAL_BED, wake=NORMAL_WAKE)
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, sample_user.id, tuple(days))
+    await _sleep(db, sample_user.id, DROP_OFFSETS, bed=NORMAL_BED, wake=NORMAL_WAKE)
 
     assert await health_context_observation(db, sample_user.id, today=_local_today()) is None
 
@@ -188,10 +188,10 @@ async def test_ordinary_sleep_nights_are_silent(db, sample_user):
 @pytest.mark.asyncio
 async def test_period_context_wins_when_both_are_true(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, sample_user.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, sample_user.id, tuple(days))
     await _period(db, sample_user.id, start=days[1], end=days[0])
-    await _sleep(db, sample_user.id, MISS_OFFSETS, bed=SHORT_BED, wake=SHORT_WAKE)
+    await _sleep(db, sample_user.id, DROP_OFFSETS, bed=SHORT_BED, wake=SHORT_WAKE)
 
     signal = await health_context_observation(db, sample_user.id, today=_local_today())
 
@@ -200,10 +200,10 @@ async def test_period_context_wins_when_both_are_true(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_no_misses_means_nothing_to_ask(db, sample_user):
+async def test_no_drops_means_nothing_to_ask(db, sample_user):
     await _consent(db, sample_user.id)
     await _period(db, sample_user.id, start=_day(2), end=_day(1))
-    await _sleep(db, sample_user.id, MISS_OFFSETS, bed=SHORT_BED, wake=SHORT_WAKE)
+    await _sleep(db, sample_user.id, DROP_OFFSETS, bed=SHORT_BED, wake=SHORT_WAKE)
 
     assert await health_context_observation(db, sample_user.id, today=_local_today()) is None
 
@@ -211,8 +211,8 @@ async def test_no_misses_means_nothing_to_ask(db, sample_user):
 @pytest.mark.asyncio
 async def test_the_observation_is_a_question_and_changes_no_plan(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    blocks = await _misses(db, sample_user.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    blocks = await _drops(db, sample_user.id, tuple(days))
     await _period(db, sample_user.id, start=days[1], end=days[0])
 
     signal = await health_context_observation(db, sample_user.id, today=_local_today())
@@ -220,17 +220,15 @@ async def test_the_observation_is_a_question_and_changes_no_plan(db, sample_user
     assert signal is not None
     assert signal.question.strip().endswith("?")
     # Ruling 17: notice and ask, never propose the plan change.
-    for verb in ("move", "reschedule", "cancel", "drop", "take a rest day"):
+    for verb in ("reschedule", "cancel", "take a rest day"):
         assert verb not in signal.statement.lower()
         assert verb not in signal.question.lower()
-    # A read writes nothing: no disposition, no signal-state row, no status flip.
-    dispositions = await db.scalar(select(func.count()).select_from(CoachingDisposition))
+    # A read writes nothing: no signal-state row, no status flip.
     states = await db.scalar(select(func.count()).select_from(CoachingSignalState))
-    assert dispositions == 0
     assert states == 0
     for block in blocks:
         await db.refresh(block)
-        assert block.status == "missed"
+        assert block.status == "cancelled"
 
 
 # --- consent -----------------------------------------------------------------
@@ -239,7 +237,7 @@ async def test_the_observation_is_a_question_and_changes_no_plan(db, sample_user
 @pytest.mark.asyncio
 async def test_without_activity_health_consent_no_health_read_happens(db, sample_user, monkeypatch):
     await _consent(db, sample_user.id, activity_health=False)
-    await _misses(db, sample_user.id, tuple(_day(offset) for offset in MISS_OFFSETS))
+    await _drops(db, sample_user.id, tuple(_day(offset) for offset in DROP_OFFSETS))
     await _period(db, sample_user.id, start=_day(3), end=_day(1))
     monkeypatch.setattr(health_context_module, "period_overlap", _no_health_read)
     monkeypatch.setattr(health_context_module, "read_sleep_inference", _no_health_read)
@@ -250,7 +248,7 @@ async def test_without_activity_health_consent_no_health_read_happens(db, sample
 @pytest.mark.asyncio
 async def test_without_cycle_consent_no_health_read_happens(db, sample_user, monkeypatch):
     await _consent(db, sample_user.id, cycle=False)
-    await _misses(db, sample_user.id, tuple(_day(offset) for offset in MISS_OFFSETS))
+    await _drops(db, sample_user.id, tuple(_day(offset) for offset in DROP_OFFSETS))
     monkeypatch.setattr(health_context_module, "period_overlap", _no_health_read)
     monkeypatch.setattr(health_context_module, "read_sleep_inference", _no_health_read)
 
@@ -269,7 +267,7 @@ async def test_without_planner_consent_no_health_read_happens(db, sample_user, m
 
 @pytest.mark.asyncio
 async def test_consent_defaults_off_so_a_fresh_user_reads_nothing(db, sample_user):
-    await _misses(db, sample_user.id, tuple(_day(offset) for offset in MISS_OFFSETS))
+    await _drops(db, sample_user.id, tuple(_day(offset) for offset in DROP_OFFSETS))
     await _period(db, sample_user.id, start=_day(3), end=_day(1))
 
     assert await health_context_observation(db, sample_user.id, today=_local_today()) is None
@@ -283,8 +281,8 @@ async def test_another_users_context_is_not_read(db, sample_user):
     db.add(other)
     await db.flush()
     await _consent(db, other.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, other.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, other.id, tuple(days))
     await _period(db, other.id, start=days[1], end=days[0])
     await _consent(db, sample_user.id)
 
@@ -297,8 +295,8 @@ async def test_another_users_context_is_not_read(db, sample_user):
 @pytest.mark.asyncio
 async def test_the_read_integrates_through_select_signal(db, sample_user):
     await _consent(db, sample_user.id)
-    days = [_day(offset) for offset in MISS_OFFSETS]
-    await _misses(db, sample_user.id, tuple(days))
+    days = [_day(offset) for offset in DROP_OFFSETS]
+    await _drops(db, sample_user.id, tuple(days))
     await _period(db, sample_user.id, start=days[1], end=days[0])
 
     selected = await select_signal(

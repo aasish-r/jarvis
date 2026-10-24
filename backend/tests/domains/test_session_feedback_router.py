@@ -63,36 +63,7 @@ async def test_post_feedback_creates(client, db):
     body = response.json()
     assert body["focus_rating"] == 4
     assert body["work_rating"] == 5
-    assert body["missed_reason"] is None
-
-
-@pytest.mark.asyncio
-async def test_post_missed_feedback_requires_reason(client, db):
-    headers, block_id = await _auth_and_block(client, db, status="missed")
-    response = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
-        headers=headers,
-        json={"note": "next time start earlier"},
-    )
-    assert response.status_code == 400, response.text
-
-
-@pytest.mark.asyncio
-async def test_post_missed_feedback_persists_reason(client, db):
-    headers, block_id = await _auth_and_block(client, db, status="missed")
-    response = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
-        headers=headers,
-        json={
-            "focus_rating": 2,
-            "work_rating": 2,
-            "missed_reason": "interrupted",
-            "note": "phone call took the slot",
-        },
-    )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["missed_reason"] == "interrupted"
+    assert "missed_reason" not in body
 
 
 @pytest.mark.asyncio
@@ -122,17 +93,17 @@ async def test_post_feedback_twice_is_409(client, db):
 
 @pytest.mark.asyncio
 async def test_get_feedback_returns_existing(client, db):
-    headers, block_id = await _auth_and_block(client, db, status="missed")
+    headers, block_id = await _auth_and_block(client, db, status="done")
     await client.post(
         f"/api/planner/sessions/{block_id}/feedback",
         headers=headers,
-        json={"missed_reason": "interrupted", "note": "phone call"},
+        json={"focus_rating": 3, "work_rating": 4, "note": "phone call"},
     )
     response = await client.get(f"/api/planner/sessions/{block_id}/feedback", headers=headers)
     assert response.status_code == 200
     body = response.json()
-    assert body["missed_reason"] == "interrupted"
-    assert body["focus_rating"] is None
+    assert body["focus_rating"] == 3
+    assert body["work_rating"] == 4
 
 
 @pytest.mark.asyncio

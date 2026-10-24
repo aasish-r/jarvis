@@ -4,7 +4,8 @@ Ruling 15: no onboarding screen. The coach introduces itself by noticing
 something true about data already in the system. The v1 detector is planner plan
 fidelity over the **seven completed user-local days** — the design record's own
 example ("you planned three deep-work blocks last week and finished none of them
-after 14:00 — want to look?").
+after 14:00 — want to look?"). Since ADR-0035 a block that did not happen is
+*cancelled*, not a stored miss, so the detector reads the item's own outcome.
 
 This module owns the detector only: gates, grounded threshold, wording and
 evidence. Staging the observation as a bell ``Suggestion`` lives in the
@@ -35,12 +36,12 @@ FIRST_OBSERVATION_KIND = "first_observation"
 FIRST_OBSERVATION_MIN_BLOCKS = 3
 #: The seven completed local days before today (today itself is still in flight).
 FIRST_OBSERVATION_WINDOW_DAYS = 7
-#: Local hour after which a miss is worth naming as a time-of-day pattern.
-MISSED_AFTER_HOUR = 14
+#: Local hour after which a cancellation is worth naming as a time-of-day pattern.
+DROPPED_AFTER_HOUR = 14
 #: One-shot by the delivery gate; a very long cooldown is belt-and-braces.
 FIRST_OBSERVATION_COOLDOWN = timedelta(days=3650)
 
-_GROUNDED_STATUSES = ("done", "missed")
+_GROUNDED_STATUSES = ("done", "cancelled")
 _COUNTED_BLOCK_TYPES = ("focus", "task")
 
 _SOFT_QUESTION = "Is that still the week you want?"
@@ -55,15 +56,17 @@ def _was(count: int) -> str:
     return "was" if count == 1 else "were"
 
 
-def _statement(finished: int, done: int, missed: int, after_14: int) -> str:
+def _statement(finished: int, done: int, dropped: int, after_14: int) -> str:
     """The evidence-bearing observation; deterministic, no LLM wording."""
     statement = (
         f"You planned {finished} focus and task {_plural(finished, 'block')} in the last "
         f"{FIRST_OBSERVATION_WINDOW_DAYS} days: {done} {_was(done)} finished and "
-        f"{missed} {_was(missed)} marked missed."
+        f"{dropped} {_was(dropped)} cancelled."
     )
     if after_14 >= 2:
-        statement += f" {after_14} of the {missed} misses started after {MISSED_AFTER_HOUR:02d}:00."
+        statement += (
+            f" {after_14} of the {dropped} cancellations started after {DROPPED_AFTER_HOUR:02d}:00."
+        )
     return statement
 
 
@@ -90,7 +93,8 @@ async def first_observation(
 
     Gates: the user must consent to the coach reading ``calendar_timetable``
     (#171) and the push level must allow unbidden initiation (#170). Zero data,
-    below-threshold data, weeks with nothing missed and detector failures all stay silent.
+    below-threshold data, weeks with nothing cancelled and detector failures all
+    stay silent.
     """
     if not await may_read(db, user_id, ConsentFamily.CALENDAR_TIMETABLE):
         return None
@@ -117,21 +121,21 @@ async def first_observation(
     if finished < FIRST_OBSERVATION_MIN_BLOCKS:
         return None
 
-    missed_rows = [row for row in rows if row.status == "missed"]
-    if not missed_rows:
+    dropped_rows = [row for row in rows if row.status == "cancelled"]
+    if not dropped_rows:
         return None
 
     after_14 = sum(
-        1 for row in missed_rows if to_local(row.starts_at, tz).hour >= MISSED_AFTER_HOUR
+        1 for row in dropped_rows if to_local(row.starts_at, tz).hour >= DROPPED_AFTER_HOUR
     )
-    done = finished - len(missed_rows)
+    done = finished - len(dropped_rows)
     return Signal(
         kind=FIRST_OBSERVATION_KIND,
         priority=PRIORITY_PATTERN,
         severity="info",
         sample_size=finished,
         minimum=FIRST_OBSERVATION_MIN_BLOCKS,
-        statement=_statement(finished, done, len(missed_rows), after_14),
+        statement=_statement(finished, done, len(dropped_rows), after_14),
         question=_question(push_level),
         cooldown=FIRST_OBSERVATION_COOLDOWN,
     )
@@ -141,7 +145,7 @@ __all__ = [
     "FIRST_OBSERVATION_COOLDOWN",
     "FIRST_OBSERVATION_KIND",
     "FIRST_OBSERVATION_MIN_BLOCKS",
+    "DROPPED_AFTER_HOUR",
     "FIRST_OBSERVATION_WINDOW_DAYS",
-    "MISSED_AFTER_HOUR",
     "first_observation",
 ]

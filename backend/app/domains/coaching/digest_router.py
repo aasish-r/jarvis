@@ -49,7 +49,7 @@ class DigestResponse(BaseModel):
 
 class DigestAnswerRequest(BaseModel):
     status: str
-    # ``done`` is reason-free (Ruling 1); moved and dropped must say why.
+    # Optional for both outcomes; when given it must be one of the eight.
     reason: str | None = None
 
 

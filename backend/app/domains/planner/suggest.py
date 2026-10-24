@@ -54,7 +54,7 @@ OTHER_DAY_START = time(9, 0)
 DAY_END = time(22, 0)
 SKIPPED_REASON = "No room left today."
 
-#: Slot statuses that reserve time. Done/missed/cancelled blocks are history.
+#: Slot statuses that reserve time. Done/cancelled blocks are history.
 _BLOCKING_STATUSES = frozenset({"planned", "in_progress"})
 
 Interval = tuple[datetime, datetime]

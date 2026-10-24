@@ -2,7 +2,7 @@ import type {
   CompletionOut,
   DayPlan,
   MomentumOut,
-  RecurrenceScope,
+  SlotCancelRequest,
   SlotCreateRequest,
   SlotUpdateRequest,
   SuggestedPlan,
@@ -31,15 +31,6 @@ export async function updateSlot(
   return res.data;
 }
 
-export async function deleteSlot(
-  id: string,
-  scope?: RecurrenceScope,
-): Promise<void> {
-  await api.delete(`/planner/slots/${id}`, {
-    params: scope ? { scope } : undefined,
-  });
-}
-
 export async function completeSlot(id: string): Promise<CompletionOut> {
   const res = await api.post<CompletionOut>(`/planner/slots/${id}/complete`);
   return awaitReconciled(res);
@@ -61,8 +52,17 @@ export async function snoozeSlot(
   return res.data;
 }
 
-export async function cancelSlot(id: string): Promise<void> {
-  await api.post(`/planner/slots/${id}/cancel`, {});
+/**
+ * Cancel one block (the X gesture). `reason` is one of the eight or omitted;
+ * `scope` says which occurrences a recurring slot's cancel covers. The write
+ * stores the reason on the block itself — there is no disposition row.
+ */
+export async function cancelSlot(
+  id: string,
+  data: SlotCancelRequest = {},
+): Promise<TimeBlockOut> {
+  const res = await api.post<TimeBlockOut>(`/planner/slots/${id}/cancel`, data);
+  return awaitReconciled(res);
 }
 
 export async function startFocusSession(): Promise<TimeBlockOut> {

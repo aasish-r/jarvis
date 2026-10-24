@@ -71,7 +71,7 @@ fun JarvisApp(
 
     // The one check-back Chat should open on first show.
     var chatSeed by remember { mutableStateOf<CoachingSeedRequest?>(null) }
-    // The bell's Moved/Dropped reason sheet; null means the agenda is showing.
+    // The bell's dropped reason sheet; null means the agenda is showing.
     var reasonTarget by remember { mutableStateOf<BellReasonRequest?>(null) }
     var reasonSaving by remember { mutableStateOf(false) }
     var reasonError by remember { mutableStateOf<String?>(null) }
@@ -94,16 +94,15 @@ fun JarvisApp(
         onSeedHandled()
     }
 
-    fun disposeFromBell(
+    fun resolveFromBell(
         suggestion: PendingSuggestion,
         outcome: DispositionOutcome,
         reason: DispositionReason? = null,
-        note: String? = null,
     ) {
         scope.launch {
             reasonSaving = true
             reasonError = null
-            val result = bell.dispose(suggestion, outcome, reason, note)
+            val result = bell.resolve(suggestion, outcome, reason)
             reasonSaving = false
             if (result == null) {
                 val message = "Couldn't save that. The card is still here."
@@ -112,8 +111,8 @@ fun JarvisApp(
                 return@launch
             }
             result.fold(
-                onSuccess = { disposed ->
-                    nextStep = disposed.nextStep.ifBlank { reason?.nextStep.orEmpty() }
+                onSuccess = { resolved ->
+                    nextStep = resolved.nextStep.ifBlank { reason?.nextStep.orEmpty() }
                         .takeIf { it.isNotBlank() }
                     reasonTarget = null
                     bell.notify(null)
@@ -193,10 +192,10 @@ fun JarvisApp(
             },
             onResolveCoaching = { suggestion, outcome ->
                 if (outcome == DispositionOutcome.Done) {
-                    disposeFromBell(suggestion, outcome)
+                    resolveFromBell(suggestion, outcome)
                 } else {
                     reasonError = null
-                    reasonTarget = BellReasonRequest(suggestion, outcome)
+                    reasonTarget = BellReasonRequest(suggestion)
                 }
             },
             onNotNow = bell::notNow,
@@ -210,30 +209,24 @@ fun JarvisApp(
     }
 
     reasonTarget?.let { target ->
-        val outcome = target.outcome
         CoachingDispositionSheet(
-            title = if (outcome == DispositionOutcome.Moved) {
-                "Where did it move to?"
-            } else {
-                "Why is it dropped?"
-            },
+            title = "Why is it dropped?",
             pending = reasonSaving,
             error = reasonError,
             onDismiss = {
                 reasonTarget = null
                 reasonError = null
             },
-            onSave = { reason, note ->
-                disposeFromBell(target.suggestion, outcome, reason, note)
+            onSave = { reason ->
+                resolveFromBell(target.suggestion, DispositionOutcome.Dropped, reason)
             },
         )
     }
 }
 
-/** The bell card whose reason sheet is open. */
+/** The bell card whose optional-reason sheet is open. */
 private data class BellReasonRequest(
     val suggestion: PendingSuggestion,
-    val outcome: DispositionOutcome,
 )
 
 /** The shell's device-token conversation client, read like the Chat screen does. */

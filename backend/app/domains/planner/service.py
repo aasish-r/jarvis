@@ -49,7 +49,7 @@ _DEFAULT_TITLES = {
     "personal": "Personal Block",
 }
 _FEEDBACK_BLOCK_TYPES = ("focus", "task")
-_FEEDBACK_STATUSES = ("done", "missed")
+_FEEDBACK_STATUSES = ("done",)
 #: Minutes after ``ends_at`` before the end-of-slot check-in push (#209). The
 #: grace keeps the ask out of the moment the block is still winding down.
 CHECKIN_GRACE_MINUTES = 10
@@ -775,9 +775,19 @@ async def delete_slot(
     return block
 
 
-async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> list[TimeBlock]:
-    """Return visible day slots whose starts_at falls within the user's local day."""
+async def list_slots_for_day(
+    db: AsyncSession, user_id: str, day: date_type, *, include_cancelled: bool = False
+) -> list[TimeBlock]:
+    """Return visible day slots whose starts_at falls within the user's local day.
+
+    ``include_cancelled`` widens the read for surfaces that show how the day
+    ended (the coaching day review); the planner's own grid keeps cancelled
+    blocks out of the plan.
+    """
     start_local, end_local = await day_bounds(db, user_id, day)
+    statuses = ["planned", "in_progress", "done"]
+    if include_cancelled:
+        statuses.append("cancelled")
     result = await db.execute(
         select(TimeBlock)
         .options(selectinload(TimeBlock.feedback), selectinload(TimeBlock.series))
@@ -785,7 +795,7 @@ async def list_slots_for_day(db: AsyncSession, user_id: str, day: date_type) -> 
             TimeBlock.user_id == user_id,
             TimeBlock.starts_at >= start_local,
             TimeBlock.starts_at < end_local,
-            TimeBlock.status.in_(["planned", "in_progress", "done", "missed"]),
+            TimeBlock.status.in_(statuses),
         )
         .order_by(TimeBlock.starts_at)
     )
@@ -1213,40 +1223,6 @@ async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) ->
     return block
 
 
-async def mark_missed_session_done(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
-    """Write the user's ``done`` over a legacy ``missed`` record (#207).
-
-    ``missed`` is a legacy planner state: no automated path writes it any more
-    (the retired auto-miss sweep used to), so this path mostly exists for rows
-    that already carry it. When the user says the work did happen, the record
-    follows the user. Only ``missed`` is accepted here — ``complete_slot`` owns
-    the ordinary planned/legacy-missed completion, so no other state becomes a
-    silent reopen.
-    """
-    if block.status != "missed":
-        raise ValueError(
-            f"Cannot mark a {block.status} block as done; only a missed block is reopened."
-        )
-    block.status = "done"
-    await db.flush()
-    await sync_slot_notifications(db, block)
-    await db.refresh(block)
-    logger.info("Missed session marked done id=%s user=%s", block.id, user_id)
-    await _emit_day_effects(db, user_id, block, momentum=True)
-    return block
-
-
-async def mark_session_missed(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
-    _assert_planned(block, "missed")
-    block.status = "missed"
-    await db.flush()
-    await sync_slot_notifications(db, block)
-    await db.refresh(block)
-    logger.info("Session marked missed id=%s user=%s", block.id, user_id)
-    await _emit_day_effects(db, user_id, block, momentum=True)
-    return block
-
-
 async def uncomplete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
     """Reopen a done slot, returning it to planned."""
     if block.status != "done":
@@ -1260,22 +1236,9 @@ async def uncomplete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> T
     return block
 
 
-def _assert_completable(block: TimeBlock) -> None:
-    """One tick completes a live block or a legacy missed row (#207)."""
-    if block.status not in ("planned", "missed"):
-        raise ValueError(
-            f"Cannot mark a {block.status} block as done; "
-            "only a planned or legacy missed block can be completed."
-        )
-
-
 async def complete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> CompletionResult:
-    """Mark a planned or legacy missed slot done and witness it with today's counts.
-
-    A legacy ``missed`` row (nothing writes ``missed`` any more) takes the same
-    path: the user's tick is the resolution, and it is witnessed the same way.
-    """
-    _assert_completable(block)
+    """Mark a planned slot done and witness it with today's counts."""
+    _assert_planned(block, "done")
     block.status = "done"
     await db.flush()
     await sync_slot_notifications(db, block)
@@ -1348,7 +1311,7 @@ async def momentum(db: AsyncSession, user_id: str, day: date_type) -> MomentumOu
         select(TimeBlock).where(
             TimeBlock.user_id == user_id,
             TimeBlock.series_id.is_not(None),
-            TimeBlock.status.in_(("planned", "done", "missed")),
+            TimeBlock.status.in_(("planned", "done")),
             TimeBlock.starts_at >= week_start_utc,
             TimeBlock.starts_at < week_end_utc,
         )
@@ -1397,7 +1360,7 @@ def assert_block_accepts_feedback(block: TimeBlock) -> None:
             f"Feedback is only available on focus/task blocks, not {block.block_type}."
         )
     if block.status not in _FEEDBACK_STATUSES:
-        raise ValueError(f"Feedback requires the session to be done or missed, not {block.status}.")
+        raise ValueError(f"Feedback requires the session to be done, not {block.status}.")
 
 
 async def get_session_feedback(
@@ -1419,27 +1382,17 @@ async def create_session_feedback(
     *,
     focus_rating: int | None = None,
     work_rating: int | None = None,
-    missed_reason: str | None = None,
     note: str | None,
 ) -> SessionFeedback:
     assert_block_accepts_feedback(block)
-    if block.status == "missed":
-        if not missed_reason:
-            raise ValueError("Missed sessions require a reason.")
-        focus_rating = None
-        work_rating = None
-    else:
-        if focus_rating is None or work_rating is None:
-            raise ValueError("Done sessions require focus and work ratings.")
-    if block.status == "done" and missed_reason is not None:
-        raise ValueError("Done sessions do not accept a missed reason.")
+    if focus_rating is None or work_rating is None:
+        raise ValueError("Done sessions require focus and work ratings.")
     feedback = SessionFeedback(
         id=str(uuid.uuid4()),
         user_id=user_id,
         time_block_id=block.id,
         focus_rating=focus_rating,
         work_rating=work_rating,
-        missed_reason=missed_reason,
         note=note,
     )
     db.add(feedback)
@@ -1483,19 +1436,12 @@ async def update_session_feedback(
     *,
     focus_rating: int | None = None,
     work_rating: int | None = None,
-    missed_reason: str | None = None,
     note: str | None,
 ) -> SessionFeedback:
-    if block.status == "missed" and not missed_reason and feedback.missed_reason is None:
-        raise ValueError("Missed sessions require a reason.")
-    if block.status == "done" and missed_reason is not None:
-        raise ValueError("Done sessions do not accept a missed reason.")
     if focus_rating is not None:
         feedback.focus_rating = focus_rating
     if work_rating is not None:
         feedback.work_rating = work_rating
-    if missed_reason is not None:
-        feedback.missed_reason = missed_reason
     if note is not None:
         feedback.note = note
     await db.flush()
@@ -1562,7 +1508,6 @@ async def extract_and_attach_learning(
     feedback_ctx = {
         "focus_rating": feedback.focus_rating,
         "work_rating": feedback.work_rating,
-        "missed_reason": feedback.missed_reason,
         "note": feedback.note,
     }
     draft = await extractor.extract(block_ctx, feedback_ctx)
@@ -1573,7 +1518,7 @@ async def extract_and_attach_learning(
     feedback.learning_id = learning.id
     await db.flush()
 
-    polarity = derive_polarity(feedback.focus_rating, feedback.work_rating, feedback.missed_reason)
+    polarity = derive_polarity(feedback.focus_rating, feedback.work_rating)
     await create_evidence(
         db,
         user_id,

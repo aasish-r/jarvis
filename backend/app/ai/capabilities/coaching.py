@@ -1,15 +1,18 @@
 """The coaching Capabilities: the day loop (#182).
 
-The day-loop tools (``coaching.review_day``, ``coaching.disposition``,
-``coaching.plan_vs_actual``) are routing-scoped: they are ordinary day questions
-("close my day", "what did I miss yesterday") whose vocabulary is carried in
-``route_tokens``. Their dates always come from ``CapabilityContext.today`` (the
-ADR-0008 seam), never a server clock, so a turn that crosses local midnight stays
-on one day.
+The day-loop tools (``coaching.review_day``, ``coaching.plan_vs_actual``) are
+routing-scoped: they are ordinary day questions ("close my day", "what did I
+miss yesterday") whose vocabulary is carried in ``route_tokens``. Their dates
+always come from ``CapabilityContext.today`` (the ADR-0008 seam), never a server
+clock, so a turn that crosses local midnight stays on one day.
 
-``coaching.plan_vs_actual`` renders the ``coaching.planVsActual`` Pane. The
-other two return structured JSON only: the day loop's confirmation is the
-coach's sentence, and the review is a list the conversation can read aloud.
+Since ADR-0035 there is no ``coaching.disposition`` capability: a day item's
+outcome and reason live on the item, written by the planner/tasks tools
+(``planner.complete_slot``, ``planner.delete_slot``, ``tasks.*``) the Assistant
+already has.
+
+``coaching.plan_vs_actual`` renders the ``coaching.planVsActual`` Pane; the
+others return structured JSON only, so the conversation can read them aloud.
 
 A promise the user makes is an ordinary task, so the assistant creates it with
 the ``tasks.*`` Capabilities; there is no separate commitment object to capture
@@ -20,7 +23,6 @@ from __future__ import annotations
 
 from datetime import date as date_type
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -32,14 +34,10 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.views import render
-from app.domains.coaching import dispositions
+from app.domains.coaching import day_items as day_items_service
 from app.domains.coaching import review as review_service
-from app.domains.coaching.reasons import Reason
 
 # --- the day loop (#182) -----------------------------------------------------
-
-DispositionStatus = Literal["done", "moved", "dropped"]
-DispositionRefType = Literal["time_block", "task"]
 
 
 class ReviewDayInput(BaseModel):
@@ -52,21 +50,15 @@ class ReviewDayInput(BaseModel):
     )
 
 
-class DispositionView(BaseModel):
-    """The stated outcome for one item, as stored."""
-
-    status: str
-    reason: str
-    note: str | None
-
-
 class DayItemView(BaseModel):
+    """One day item with its own outcome and reason (ADR-0035)."""
+
     ref_type: str
     ref_id: str
     title: str
     status: str
     minutes: int | None
-    disposition: DispositionView | None
+    reason: str | None
 
 
 class PlanVsActualView(BaseModel):
@@ -88,14 +80,6 @@ class ReviewDayOutput(BaseModel):
     plan_vs_actual: PlanVsActualView
 
 
-def _disposition_view(disposition) -> DispositionView | None:
-    if disposition is None:
-        return None
-    return DispositionView(
-        status=disposition.status, reason=disposition.reason, note=disposition.note
-    )
-
-
 def _item_view(item) -> DayItemView:
     return DayItemView(
         ref_type=item.ref_type,
@@ -103,7 +87,7 @@ def _item_view(item) -> DayItemView:
         title=item.title,
         status=item.status,
         minutes=item.minutes,
-        disposition=_disposition_view(item.disposition),
+        reason=item.reason,
     )
 
 
@@ -122,9 +106,9 @@ def _plan_vs_actual_view(report) -> PlanVsActualView:
 @typed_runner(ReviewDayInput)
 async def _run_review_day(context: CapabilityContext, params: ReviewDayInput) -> CapabilityResult:
     day = params.date or context.today
-    items = await dispositions.list_day_items(context.db, context.user_id, day)
-    unresolved = await dispositions.unresolved_day_items(context.db, context.user_id, day)
-    report = await dispositions.plan_vs_actual(context.db, context.user_id, day)
+    items = await day_items_service.list_day_items(context.db, context.user_id, day)
+    unresolved = await day_items_service.unresolved_day_items(context.db, context.user_id, day)
+    report = await day_items_service.plan_vs_actual(context.db, context.user_id, day)
     output = ReviewDayOutput(
         date=day,
         items=[_item_view(item) for item in items],
@@ -138,86 +122,17 @@ review_day_capability = Capability(
     name="coaching.review_day",
     description=(
         "Review a day's plan and how it ended: the focus/task blocks and scheduled "
-        "tasks due that day, each with its disposition, plus planned minutes "
-        "and calendar-away minutes. Use it whenever the user asks how a day "
-        "actually went, to review yesterday, or asks what is still unfinished. "
-        "Resolve each unresolved item with coaching.disposition — an item is never "
-        "left silently carried over."
+        "tasks due that day, each with its own status and reason, plus planned "
+        "minutes and calendar-away minutes. Use it whenever the user asks how a "
+        "day actually went, to review yesterday, or asks what is still "
+        "unfinished. Resolve an unfinished item with the planner/tasks tools the "
+        "Assistant already has — an item is never left silently carried over."
     ),
     input_schema=ReviewDayInput,
     output_schema=ReviewDayOutput,
     permission_scope=PermissionScope.read,
     run=_run_review_day,
-    route_tokens=frozenset(
-        {"day", "close", "closing", "disposition", "unfinished", "missed", "review"}
-    ),
-)
-
-
-class DispositionInput(BaseModel):
-    ref_type: DispositionRefType = Field(description="What is being resolved: time_block or task.")
-    ref_id: str = Field(description="Id of the block or task from review_day.")
-    status: DispositionStatus = Field(description="Outcome: done, moved or dropped.")
-    reason: Reason | None = Field(
-        default=None,
-        description=(
-            "Optional for every outcome: unnecessary for done, a nice-to-have for moved, "
-            "and optional for dropped. When given, one of: no-cue, capacity, too-hard, "
-            "unclear, avoidance, no-longer-matters, context-changed, replaced."
-        ),
-    )
-    note: str | None = Field(default=None, description="Optional free-text note.")
-
-
-class DispositionOutput(BaseModel):
-    ref_type: str
-    ref_id: str
-    status: str
-    reason: str | None
-    note: str | None
-    resolved_at: datetime
-
-
-@typed_runner(DispositionInput)
-async def _run_disposition(
-    context: CapabilityContext, params: DispositionInput
-) -> CapabilityResult:
-    disposition = await dispositions.set_disposition(
-        context.db,
-        context.user_id,
-        ref_type=params.ref_type,
-        ref_id=params.ref_id,
-        status=params.status,
-        reason=params.reason,
-        note=params.note,
-    )
-    output = DispositionOutput(
-        ref_type=disposition.ref_type,
-        ref_id=disposition.ref_id,
-        status=disposition.status,
-        reason=disposition.reason,
-        note=disposition.note,
-        resolved_at=disposition.resolved_at,
-    )
-    return CapabilityResult(output=output.model_dump(mode="json"))
-
-
-disposition_capability = Capability(
-    name="coaching.disposition",
-    description=(
-        "Resolve one day item with what happened: done, moved or dropped. Done completes "
-        "the block or task; moved records that it went somewhere (the web surface owns the "
-        "destination picker); dropped takes it off the plan. The reason is optional — "
-        "record one when the user gives it, never invent one. Call it once per unresolved "
-        "item the user accounts for."
-    ),
-    input_schema=DispositionInput,
-    output_schema=DispositionOutput,
-    permission_scope=PermissionScope.write,
-    run=_run_disposition,
-    route_tokens=frozenset(
-        {"day", "close", "closing", "disposition", "unfinished", "missed", "drop", "move"}
-    ),
+    route_tokens=frozenset({"day", "close", "closing", "unfinished", "review", "dropped"}),
 )
 
 
@@ -233,7 +148,7 @@ async def _run_plan_vs_actual(
     context: CapabilityContext, params: PlanVsActualInput
 ) -> CapabilityResult:
     day = params.date or context.today
-    report = await dispositions.plan_vs_actual(context.db, context.user_id, day)
+    report = await day_items_service.plan_vs_actual(context.db, context.user_id, day)
     output = _plan_vs_actual_view(report)
     return CapabilityResult(
         output=output.model_dump(mode="json"),
@@ -258,9 +173,7 @@ plan_vs_actual_capability = Capability(
     output_schema=PlanVsActualView,
     permission_scope=PermissionScope.read,
     run=_run_plan_vs_actual,
-    route_tokens=frozenset(
-        {"day", "planned", "actual", "away", "calendar", "plan", "missed", "disposition"}
-    ),
+    route_tokens=frozenset({"day", "planned", "actual", "away", "calendar", "plan"}),
 )
 
 
@@ -311,7 +224,6 @@ class ReviewWeekInput(BaseModel):
 class ReviewNumbersView(BaseModel):
     planned: int
     done: int
-    moved: int
     dropped: int
     open: int
 
@@ -353,7 +265,6 @@ def _review_view(draft: review_service.WeeklyReviewDraft) -> ReviewWeekOutput:
             ReviewNumbersView(
                 planned=draft.numbers.planned,
                 done=draft.numbers.done,
-                moved=draft.numbers.moved,
                 dropped=draft.numbers.dropped,
                 open=draft.numbers.open,
             )
@@ -405,7 +316,7 @@ review_week_capability = Capability(
     name="coaching.review_week",
     description=(
         "Run the weekly review: four steps and no more — 1 the week's numbers "
-        "(planned/done/moved/dropped/open, never a score), 2 one pattern with its "
+        "(planned/done/dropped/open, never a score), 2 one pattern with its "
         "sample size, 3 exactly one change, 4 next week's behaviour (the behaviour, "
         "its anchor, its bad-day minimum and its if–then). "
         "Call it to read the current draft; pass advance to answer the current step. "
