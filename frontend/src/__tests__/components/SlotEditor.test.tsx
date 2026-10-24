@@ -7,13 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
 import type { TimeBlockOut } from "../../types/planner";
 
-const { createDispositionMock } = vi.hoisted(() => ({
-  createDispositionMock: vi.fn(),
+const { cancelSlotMock } = vi.hoisted(() => ({
+  cancelSlotMock: vi.fn(async () => ({})),
 }));
 
-vi.mock("../../api/coaching", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/coaching")>();
-  return { ...actual, createDisposition: createDispositionMock };
+vi.mock("../../api/planner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/planner")>();
+  return { ...actual, cancelSlot: cancelSlotMock };
 });
 
 function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
@@ -56,7 +56,8 @@ function renderEditor(block: TimeBlockOut = makeBlock()) {
 
 describe("SlotEditor", () => {
   beforeEach(() => {
-    createDispositionMock.mockReset();
+    cancelSlotMock.mockReset();
+    cancelSlotMock.mockResolvedValue({});
   });
 
   it("caps the editor height based on its anchor position", () => {
@@ -143,36 +144,19 @@ describe("SlotEditor", () => {
   });
 
   it("opens the compact cancel popover from its cancel control and writes on commit", async () => {
-    createDispositionMock.mockResolvedValue({
-      item: {
-        ref_type: "time_block",
-        ref_id: "slot-1",
-        title: "Morning focus",
-        status: "cancelled",
-        minutes: 60,
-        disposition: null,
-      },
-      next_step: "",
-      day_line: null,
-    });
     const { onClose } = renderEditor();
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
 
     expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
-    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(cancelSlotMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(createDispositionMock).toHaveBeenCalledWith({
-        ref_type: "time_block",
-        ref_id: "slot-1",
-        outcome: "dropped",
+      expect(cancelSlotMock).toHaveBeenCalledWith("slot-1", {
         reason: undefined,
-        note: undefined,
         scope: "this",
-        day: "2026-05-28",
       }),
     );
     // A committed cancel closes the editor along with the popover.
@@ -187,7 +171,7 @@ describe("SlotEditor", () => {
 
     fireEvent.mouseDown(document.body);
 
-    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
     // The editor stays open: only the popover was dismissed.
     expect(
@@ -201,7 +185,7 @@ describe("SlotEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
     fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
     expect(
       screen.getByRole("dialog", { name: "Edit slot" }),

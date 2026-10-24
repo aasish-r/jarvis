@@ -5,17 +5,15 @@ import java.time.OffsetDateTime
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One stored disposition on a day item, exactly as the server returns it. */
-data class DayItemDisposition(
-    val status: String,
-    val reason: DispositionReason?,
-    val note: String?,
-)
-
 /**
- * One item from `GET /api/coaching/device/today` — something the day still needs
- * a decision on. [refType]/[refId] are what a disposition is written against;
- * the phone never synthesises either.
+ * One day item, exactly as the server returns it (`GET
+ * /api/coaching/device/today`, the day review, and the item inside a resolve
+ * reply).
+ *
+ * The item's own state is the record: [status] says how it ended and [reason] is
+ * the optional eight-reason wire. There is no nested disposition and no
+ * resolved flag (ADR-0035); the device-today read only sends the items that
+ * still need a decision, so every row is actionable.
  */
 data class CoachingDayItem(
     val refType: DispositionRefType?,
@@ -23,18 +21,31 @@ data class CoachingDayItem(
     val title: String,
     val status: String,
     val minutes: Int?,
-    val disposition: DayItemDisposition?,
+    val reason: DispositionReason?,
 ) {
-    val isUnresolved: Boolean get() = disposition == null
-
     /** `status · 45 min` — the quiet sub-line the day-close list shows. */
     fun detailLine(): String {
         val base = status.ifBlank { "open" }
         return minutes?.let { "$base · $it min" } ?: base
     }
 
-    /** The one-tap `Done` eligibility: a real ref and no decision yet. */
-    val canDispose: Boolean get() = refType != null && refId.isNotBlank() && isUnresolved
+    /** The resolve route needs a real ref; the phone never synthesises one. */
+    val canResolve: Boolean get() = refType != null && refId.isNotBlank()
+
+    companion object {
+        /**
+         * Parse one day item. Shared by the device-today list and the resolve
+         * reply so both read the same shape.
+         */
+        fun parse(json: JSONObject): CoachingDayItem = CoachingDayItem(
+            refType = DispositionRefType.fromWire(json.optStringOrNull("ref_type")),
+            refId = json.optString("ref_id"),
+            title = json.optString("title"),
+            status = json.optString("status"),
+            minutes = if (json.isNull("minutes")) null else json.optInt("minutes"),
+            reason = DispositionReason.fromWire(json.optStringOrNull("reason")),
+        )
+    }
 }
 
 /** One observation in the daily digest (#186). */
@@ -64,8 +75,9 @@ data class CoachingDigest(
 }
 
 /**
- * `GET /api/coaching/device/today`: the day line, the items needing a decision,
- * and the digest, all computed server-side from the same service the web uses.
+ * `GET /api/coaching/device/today`: the day line, the items still needing a
+ * decision, and the digest, all computed server-side from the same service the
+ * web uses.
  */
 data class CoachingTodaySnapshot(
     val date: LocalDate?,
@@ -74,8 +86,6 @@ data class CoachingTodaySnapshot(
     val items: List<CoachingDayItem>,
     val digest: CoachingDigest,
 ) {
-    val unresolved: List<CoachingDayItem> get() = items.filter { it.isUnresolved }
-
     fun isFor(today: LocalDate): Boolean = date == today
 
     /** The cached snapshot's wire shape, so a same-day snapshot can be re-read. */
@@ -94,15 +104,7 @@ data class CoachingTodaySnapshot(
                             .put("title", item.title)
                             .put("status", item.status)
                             .put("minutes", item.minutes)
-                            .put(
-                                "disposition",
-                                item.disposition?.let { disposition ->
-                                    JSONObject()
-                                        .put("status", disposition.status)
-                                        .put("reason", disposition.reason?.wire)
-                                        .put("note", disposition.note)
-                                },
-                            ),
+                            .put("reason", item.reason?.wire),
                     )
                 }
             },
@@ -208,23 +210,9 @@ private fun JSONArray?.toDayItems(): List<CoachingDayItem> {
     val out = ArrayList<CoachingDayItem>(length())
     for (i in 0 until length()) {
         val row = optJSONObject(i) ?: continue
-        val refId = row.optStringOrNull("ref_id") ?: continue
-        out.add(
-            CoachingDayItem(
-                refType = DispositionRefType.fromWire(row.optStringOrNull("ref_type")),
-                refId = refId,
-                title = row.optString("title"),
-                status = row.optString("status"),
-                minutes = if (row.isNull("minutes")) null else row.optInt("minutes"),
-                disposition = row.optJSONObject("disposition")?.let { disposition ->
-                    DayItemDisposition(
-                        status = disposition.optString("status"),
-                        reason = DispositionReason.fromWire(disposition.optStringOrNull("reason")),
-                        note = disposition.optStringOrNull("note"),
-                    )
-                },
-            ),
-        )
+        val item = CoachingDayItem.parse(row)
+        if (item.refId.isBlank()) continue
+        out.add(item)
     }
     return out
 }

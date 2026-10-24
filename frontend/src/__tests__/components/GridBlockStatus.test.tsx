@@ -5,13 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
 import type { TimeBlockOut } from "../../types/planner";
 
-const { createDispositionMock } = vi.hoisted(() => ({
-  createDispositionMock: vi.fn(),
+const { cancelSlotMock } = vi.hoisted(() => ({
+  cancelSlotMock: vi.fn(async () => ({})),
 }));
 
-vi.mock("../../api/coaching", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/coaching")>();
-  return { ...actual, createDisposition: createDispositionMock };
+vi.mock("../../api/planner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/planner")>();
+  return { ...actual, cancelSlot: cancelSlotMock };
 });
 
 const drag = vi.hoisted(() => ({ disabled: false }));
@@ -87,24 +87,7 @@ describe("GridBlock status cue", () => {
     expect(screen.getByLabelText("Done")).toBeDisabled();
   });
 
-  it("renders a ticking outline for stored missed and completes it", () => {
-    const onComplete = vi.fn();
-    render(
-      <GridBlock
-        block={makeBlock("missed")}
-        type="task"
-        gridStartHour={8}
-        now={AFTER_BLOCK}
-        onComplete={onComplete}
-      />,
-    );
-
-    expect(screen.getByText("Deep work").className).toMatch(/line-through/);
-    fireEvent.click(screen.getByLabelText("Mark missed as done"));
-    expect(onComplete).toHaveBeenCalledWith("b1");
-  });
-
-  it("renders a derived-missed planned block with the missed styling and completes it", () => {
+  it("renders an unanswered planned block with the missed styling and completes it", () => {
     const onComplete = vi.fn();
     const { container } = render(
       <GridBlock
@@ -178,7 +161,7 @@ describe("GridBlock drag rule", () => {
     expect(drag.disabled).toBe(false);
   });
 
-  it.each(["done", "missed", "cancelled", "in_progress"] as const)(
+  it.each(["done", "cancelled", "in_progress"] as const)(
     "refuses to drag a %s task block",
     (status) => {
       render(
@@ -231,19 +214,8 @@ function renderBlock(
 
 describe("GridBlock cancel X", () => {
   beforeEach(() => {
-    createDispositionMock.mockReset();
-    createDispositionMock.mockResolvedValue({
-      item: {
-        ref_type: "time_block",
-        ref_id: "b1",
-        title: "Deep work",
-        status: "cancelled",
-        minutes: 60,
-        disposition: null,
-      },
-      next_step: "",
-      day_line: null,
-    });
+    cancelSlotMock.mockReset();
+    cancelSlotMock.mockResolvedValue({});
   });
 
   it.each(["task", "focus"] as const)(
@@ -255,7 +227,7 @@ describe("GridBlock cancel X", () => {
       fireEvent.click(x);
 
       expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
-      expect(createDispositionMock).not.toHaveBeenCalled();
+      expect(cancelSlotMock).not.toHaveBeenCalled();
       expect(screen.getByRole("gridcell")).toBeInTheDocument();
     },
   );
@@ -271,7 +243,7 @@ describe("GridBlock cancel X", () => {
     },
   );
 
-  it("hides the X while the block is running or already cancelled", () => {
+  it("hides the X while the block is running, done or already cancelled", () => {
     const { unmount } = renderBlock(
       makeBlock("in_progress", { block_type: "focus", ends_at: null }),
     );
@@ -279,6 +251,12 @@ describe("GridBlock cancel X", () => {
       screen.queryByRole("button", { name: "Cancel block" }),
     ).not.toBeInTheDocument();
     unmount();
+
+    const done = renderBlock(makeBlock("done", { block_type: "task" }));
+    expect(
+      screen.queryByRole("button", { name: "Cancel block" }),
+    ).not.toBeInTheDocument();
+    done.unmount();
 
     renderBlock(makeBlock("cancelled", { block_type: "task" }));
     expect(
@@ -294,24 +272,21 @@ describe("GridBlock cancel X", () => {
 
     fireEvent.mouseDown(document.body);
 
-    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(cancelSlotMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
   });
 
-  it("writes one dropped disposition on commit", async () => {
+  it("writes one planner cancel on commit", async () => {
     renderBlock(makeBlock("planned", { block_type: "task" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
     fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(createDispositionMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ref_type: "time_block",
-          ref_id: "b1",
-          outcome: "dropped",
-        }),
-      ),
+      expect(cancelSlotMock).toHaveBeenCalledWith("b1", {
+        reason: undefined,
+        scope: "this",
+      }),
     );
   });
 });

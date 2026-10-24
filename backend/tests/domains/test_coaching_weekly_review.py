@@ -6,14 +6,13 @@ pattern carries a real sample size, steps cannot be skipped, and step four
 creates exactly one series and one contract — including on a retry.
 """
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import select
 
-from app.core.time import day_bounds, to_local, user_tz
+from app.core.time import day_bounds
 from app.core.time import today as user_today
-from app.domains.coaching.disposition_models import CoachingDisposition
 from app.domains.coaching.review import (
     _default_review_week,
     answer_step,
@@ -37,7 +36,15 @@ async def _local_start(db, user_id: str, day: date) -> datetime:
     return (start_utc + timedelta(hours=9)).replace(tzinfo=None)
 
 
-async def _block(db, user_id: str, day: date, *, title: str, status: str = "planned") -> TimeBlock:
+async def _block(
+    db,
+    user_id: str,
+    day: date,
+    *,
+    title: str,
+    status: str = "planned",
+    reason: str | None = None,
+) -> TimeBlock:
     starts_at = await _local_start(db, user_id, day)
     block = TimeBlock(
         user_id=user_id,
@@ -48,38 +55,33 @@ async def _block(db, user_id: str, day: date, *, title: str, status: str = "plan
         starts_at=starts_at,
         ends_at=starts_at + timedelta(minutes=45),
         status=status,
+        cancellation_reason=reason,
     )
     db.add(block)
     await db.flush()
     return block
 
 
-async def _disposition(
-    db, user_id: str, block: TimeBlock, *, status: str, reason: str | None
-) -> CoachingDisposition:
-    tz = await user_tz(db, user_id)
-    row = CoachingDisposition(
-        user_id=user_id,
-        ref_type="time_block",
-        ref_id=block.id,
-        status=status,
-        reason=reason,
-        resolved_at=datetime.now(UTC).replace(tzinfo=None),
-        resolution_day=to_local(block.starts_at, tz).date(),
-    )
-    db.add(row)
-    await db.flush()
-    return row
-
-
 async def _seed_week(db, user_id: str, week_start: date) -> None:
-    """One done, one moved, one dropped, one still open — four planned items."""
+    """One done, two dropped, one still open — four planned items."""
     done = await _block(db, user_id, week_start, title="Deep work", status="done")
-    moved = await _block(db, user_id, week_start + timedelta(days=1), title="Long run")
-    dropped = await _block(db, user_id, week_start + timedelta(days=2), title="Gym")
+    await _block(
+        db,
+        user_id,
+        week_start + timedelta(days=1),
+        title="Long run",
+        status="cancelled",
+        reason="capacity",
+    )
+    await _block(
+        db,
+        user_id,
+        week_start + timedelta(days=2),
+        title="Gym",
+        status="cancelled",
+        reason="capacity",
+    )
     await _block(db, user_id, week_start + timedelta(days=3), title="Reading")
-    await _disposition(db, user_id, moved, status="moved", reason="capacity")
-    await _disposition(db, user_id, dropped, status="dropped", reason="capacity")
     assert done.id
 
 
@@ -105,10 +107,9 @@ async def test_fresh_draft_starts_at_one_with_real_counts_not_a_score(db, sample
     assert (
         draft.numbers.planned,
         draft.numbers.done,
-        draft.numbers.moved,
         draft.numbers.dropped,
         draft.numbers.open,
-    ) == (4, 1, 1, 1, 1)
+    ) == (4, 1, 2, 1)
     assert draft.change is None
     assert draft.behaviour is None
     # Honest wording: counts and a sample size, never a grade.

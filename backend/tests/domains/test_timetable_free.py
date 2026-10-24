@@ -138,8 +138,8 @@ async def test_free_blocks_subtract_declared_calendar_and_committed(db, sample_u
     )
     await _seed_calendar(db, sample_user.id, {MONDAY: [(_at(MONDAY, 7, 30), _at(MONDAY, 8, 30))]})
     _add_committed_block(db, sample_user.id, _at(MONDAY, 18), _at(MONDAY, 19))
-    # A missed block is history, not committed time — it must not shrink free time.
-    _add_committed_block(db, sample_user.id, _at(MONDAY, 20), _at(MONDAY, 21), status="missed")
+    # A cancelled block is history, not committed time — it must not shrink free time.
+    _add_committed_block(db, sample_user.id, _at(MONDAY, 20), _at(MONDAY, 21), status="cancelled")
     await db.flush()
 
     result = await service.free_blocks(db, sample_user.id, MONDAY, days=1)

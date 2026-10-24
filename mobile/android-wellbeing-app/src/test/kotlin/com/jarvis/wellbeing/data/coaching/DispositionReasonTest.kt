@@ -1,7 +1,6 @@
 package com.jarvis.wellbeing.data.coaching
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,6 +9,9 @@ import org.junit.Test
  * The reason vocabulary is a closed, ordered set shared with the server and the
  * web (#178, design record §5.11). The picker order is part of the contract: "I
  * forgot" is first because it is the most common and the most fixable reason.
+ *
+ * The outcome vocabulary is two words — `done | dropped` — and neither needs a
+ * reason (ADR-0035). `moved` is not an outcome: rescheduling is a plan edit.
  */
 class DispositionReasonTest {
 
@@ -59,31 +61,53 @@ class DispositionReasonTest {
     }
 
     @Test
-    fun doneIsTheOnlyReasonFreeOutcome() {
+    fun theOnlyOutcomesAreDoneAndDropped() {
+        assertEquals(
+            listOf("done", "dropped"),
+            DispositionOutcome.entries.map { it.wire },
+        )
         assertEquals("Done", DispositionOutcome.Done.label)
-        assertEquals("done", DispositionOutcome.Done.wire)
-        assertFalse(DispositionOutcome.Done.requiresReason)
-        assertTrue(DispositionOutcome.Moved.requiresReason)
-        assertTrue(DispositionOutcome.Dropped.requiresReason)
+        assertEquals("Dropped", DispositionOutcome.Dropped.label)
     }
 
     @Test
-    fun outcomesParseFromTheWireAndRejectUnknowns() {
-        assertEquals(DispositionOutcome.Done, DispositionOutcome.fromWire("done"))
-        assertEquals(DispositionOutcome.Moved, DispositionOutcome.fromWire("moved"))
-        assertEquals(DispositionOutcome.Dropped, DispositionOutcome.fromWire("dropped"))
+    fun movedIsNoLongerAnOutcome() {
+        // A moved item is an ordinary reschedule and records no outcome.
+        assertNull(DispositionOutcome.fromWire("moved"))
         assertNull(DispositionOutcome.fromWire("postponed"))
         assertNull(DispositionOutcome.fromWire(null))
     }
 
     @Test
-    fun theClientActionIdMatchesTheWebSoRetriesDedupe() {
-        val request = DispositionRequest.forItem(
+    fun outcomesParseFromTheWire() {
+        assertEquals(DispositionOutcome.Done, DispositionOutcome.fromWire("done"))
+        assertEquals(DispositionOutcome.Dropped, DispositionOutcome.fromWire("dropped"))
+    }
+
+    @Test
+    fun bothOutcomesAllowNoReasonAndCarryOneWhenGiven() {
+        // Done is explicit about having none; a drop is allowed to record none.
+        val done = ResolveRequest(
             refType = DispositionRefType.Task,
             refId = "c1",
-            outcome = DispositionOutcome.Moved,
+            outcome = DispositionOutcome.Done,
+        )
+        assertNull(done.reason)
+
+        val dropped = ResolveRequest(
+            refType = DispositionRefType.Task,
+            refId = "c1",
+            outcome = DispositionOutcome.Dropped,
             reason = DispositionReason.Capacity,
         )
-        assertEquals("task:c1:moved", request.clientActionId)
+        assertEquals(DispositionOutcome.Dropped, dropped.outcome)
+        assertEquals(DispositionReason.Capacity, dropped.reason)
+
+        val droppedWithoutReason = ResolveRequest(
+            refType = DispositionRefType.TimeBlock,
+            refId = "b1",
+            outcome = DispositionOutcome.Dropped,
+        )
+        assertNull(droppedWithoutReason.reason)
     }
 }

@@ -192,7 +192,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
     ViewComponentSpec(
         id="planner.sessionResolution",
         title="Session check-in",
-        description="Resolve a focus or task session: mark it done or missed with a note.",
+        description="Complete a focus or task session with ratings and an optional note.",
         form="pane",
         actions={
             "resolve": ViewComponentAction("planner.resolve_session", "Resolve session"),
@@ -252,13 +252,11 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Plan vs actual",
         description=(
             "A day's planned minutes versus the minutes the calendar was busy inside "
-            "them, with each item's stated outcome and reason."
+            "them, with each item's own status and reason."
         ),
         form="pane",
-        # The natural action is `coaching.disposition` (the reason picker lives
-        # here), but this registry validates every action at import time and this
-        # branch does not own the Capability registry's `__init__.py`. The Lead
-        # adds the action together with the Capability registration.
+        # Read-only: the reason picker lives on the block's own cancel gesture
+        # (planner cancel endpoint), not in this Pane (ADR-0035).
     ),
 )
 

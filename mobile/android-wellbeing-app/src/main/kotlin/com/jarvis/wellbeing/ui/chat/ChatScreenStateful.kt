@@ -171,7 +171,7 @@ fun ChatScreen(
             }
         },
         onAttachmentCleared = viewModel::onAttachmentCleared,
-        onDisposeSeed = viewModel::disposeSeed,
+        onResolveSeed = viewModel::resolveSeed,
         onTalkItThroughSeed = viewModel::talkItThroughSeed,
         onDismissSeedCard = viewModel::dismissSeedCard,
         modifier = modifier,

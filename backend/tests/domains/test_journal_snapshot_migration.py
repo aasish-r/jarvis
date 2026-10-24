@@ -1,6 +1,6 @@
 """Migration up/down for the journal extraction snapshot (#212).
 
-Mirrors ``test_coaching_disposition_migration.py``: migrate a scratch DB to the
+Mirrors ``test_item_reasons_migration.py``: migrate a scratch DB to the
 parent revision, insert a historical row, migrate to head, prove the additive
 schema (snapshot column + the one-journal-row-per-user/type/date partial unique
 index), then downgrade to prove the rollback is real. No app session and no

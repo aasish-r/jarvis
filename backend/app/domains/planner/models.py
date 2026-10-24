@@ -27,14 +27,7 @@ if TYPE_CHECKING:
     from app.domains.tasks.models import Task
 
 LifeArea = Literal["work", "personal"]
-SessionStatus = Literal["planned", "in_progress", "done", "missed", "cancelled"]
-MissedReason = Literal[
-    "tired",
-    "interrupted",
-    "avoiding",
-    "unclear_what_to_do",
-    "chose_something_else",
-]
+SessionStatus = Literal["planned", "in_progress", "done", "cancelled"]
 
 # M:N junction table — no payload columns (D-08).
 time_block_tasks = Table(
@@ -95,7 +88,7 @@ class TimeBlock(Base):
     __tablename__ = "time_blocks"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('planned', 'in_progress', 'done', 'missed', 'cancelled')",
+            "status IN ('planned', 'in_progress', 'done', 'cancelled')",
             name="ck_time_blocks_status",
         ),
         Index("ix_time_blocks_user_starts", "user_id", "starts_at"),
@@ -190,7 +183,6 @@ class SessionFeedback(Base):
     )
     focus_rating: Mapped[int | None] = mapped_column(nullable=True)
     work_rating: Mapped[int | None] = mapped_column(nullable=True)
-    missed_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     learning_id: Mapped[str | None] = mapped_column(ForeignKey("learnings.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

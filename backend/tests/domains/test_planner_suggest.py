@@ -192,7 +192,7 @@ async def test_planned_and_in_progress_blocks_are_immovable(db, user):
     assert _windows(plan) == [("09:20", "09:50"), ("09:50", "10:20")]
 
 
-@pytest.mark.parametrize("status", ["done", "missed"])
+@pytest.mark.parametrize("status", ["done", "cancelled"])
 async def test_finished_blocks_do_not_block(db, user, status):
     # Only a planned/in_progress block occupies the future; history is history.
     await _block(db, user.id, starts_at="08:50", ends_at="09:20", status=status)

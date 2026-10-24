@@ -1,16 +1,15 @@
-"""Tests for the eight-reason taxonomy and the missed-reason-mix signal (#178).
+"""Tests for the eight-reason taxonomy and the reason-mix signal (#178).
 
-Covers the closed enum, the legacy ``SessionMissedReason`` boundary mapping (the
-existing data is never migrated), and the detector: occurrence-count sample,
-stated sample size, minimum/dominance thresholds, consent gating and the
-integration with the #173 signal framework. No surface is exercised because
-wave 2 keeps the loop dark.
+The reasons live on the item now (ADR-0035): a cancelled block's
+``cancellation_reason`` and a skipped task's event reason. The detector keeps its
+wire-stable kind while reading those, and these tests pin the occurrence-count
+sample, the stated sample size, the minimum/dominance thresholds, consent gating
+and the #173 signal-framework integration.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
-from typing import get_args
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -18,19 +17,18 @@ from sqlalchemy import select
 from app.domains.coaching.context import CoachContext
 from app.domains.coaching.models import CoachingSignalState
 from app.domains.coaching.reasons import (
-    LEGACY_MISSED_REASON_MAP,
     MISSED_REASON_MINIMUM,
     REASONS,
     Reason,
     read_missed_reason_mix,
-    reason_from_legacy,
 )
 from app.domains.coaching.service import select_signal
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN
-from app.domains.planner.models import SessionFeedback, TimeBlock
-from app.domains.planner.schemas import MissedReason
+from app.domains.planner.models import TimeBlock
 from app.domains.settings.consent import DEFAULT_COACH_SOURCES
 from app.domains.settings.models import UserSettings
+from app.domains.tasks.models import Task
+from app.domains.tasks.service import skip_task
 
 IST = ZoneInfo("Asia/Kolkata")
 NOW = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
@@ -58,44 +56,42 @@ def _day(offset: int) -> date:
     return TODAY - timedelta(days=offset)
 
 
-async def _seed_miss(
-    db,
-    user_id: str,
-    *,
-    reason: str | None,
-    offset: int,
-    hour: int = 9,
-    status: str = "missed",
-) -> None:
-    """One focus block plus its session feedback, oldest-first by ``offset`` days."""
+async def _seed_drop(
+    db, user_id: str, *, reason: str | None, offset: int, hour: int = 9
+) -> TimeBlock:
+    """One cancelled block, oldest-first by ``offset`` days."""
     starts_at = datetime.combine(_day(offset), time(hour), tzinfo=UTC)
     block = TimeBlock(
         user_id=user_id,
-        title="Focus session",
+        title="Dropped focus",
         block_type="focus",
         source="manual",
         starts_at=starts_at,
         ends_at=starts_at + timedelta(hours=1),
-        status=status,
+        status="cancelled",
+        cancellation_reason=reason,
     )
     db.add(block)
     await db.flush()
-    db.add(
-        SessionFeedback(
-            user_id=user_id,
-            time_block_id=block.id,
-            focus_rating=None,
-            work_rating=None,
-            missed_reason=reason,
-            note=None,
-        )
-    )
-    await db.flush()
+    return block
 
 
-async def _seed_misses(db, user_id: str, reasons: list[str | None], *, start_offset: int = 1):
+async def _seed_drops(db, user_id: str, reasons: list[str | None], *, start_offset: int = 1):
     for index, reason in enumerate(reasons):
-        await _seed_miss(db, user_id, reason=reason, offset=start_offset + index)
+        await _seed_drop(db, user_id, reason=reason, offset=start_offset + index)
+
+
+async def _seed_skipped_task(db, user_id: str, *, reason: str, offset: int = 1) -> Task:
+    task = Task(
+        user_id=user_id,
+        title="Skipped task",
+        status="confirmed",
+        scheduled_date=_day(offset),
+    )
+    db.add(task)
+    await db.flush()
+    await skip_task(db, task, reason=reason)
+    return task
 
 
 async def _state_kinds(db, user_id: str) -> set[str]:
@@ -111,60 +107,35 @@ def test_reason_taxonomy_is_the_closed_eight():
     assert len(REASONS) == len(set(REASONS)) == 8
 
 
-def test_legacy_reasons_map_onto_the_eight():
-    assert set(LEGACY_MISSED_REASON_MAP) == set(get_args(MissedReason))
-    assert {reason.value for reason in LEGACY_MISSED_REASON_MAP.values()} <= EXPECTED_REASONS
-
-
-def test_four_legacy_reasons_have_fixed_mappings():
-    assert reason_from_legacy("tired") is Reason.capacity
-    assert reason_from_legacy("interrupted") is Reason.context_changed
-    assert reason_from_legacy("avoiding") is Reason.avoidance
-    assert reason_from_legacy("unclear_what_to_do") is Reason.unclear
-
-
-def test_chose_something_else_maps_to_no_longer_matters():
-    # Decided on issue #178: legacy rows never captured a replacement, so the
-    # honest boundary value is "stopped mattering"; a named replacement is the
-    # future disposition's ``replaced`` path instead.
-    assert reason_from_legacy("chose_something_else") is (Reason.no_longer_matters)
-
-
-def test_unknown_or_missing_legacy_reason_maps_to_none():
-    assert reason_from_legacy(None) is None
-    assert reason_from_legacy("") is None
-    assert reason_from_legacy("burnout") is None
-
-
-async def test_missed_reason_mix_returns_nothing_without_data(db, sample_user):
+async def test_reason_mix_returns_nothing_without_data(db, sample_user):
     ctx = _ctx(db, sample_user)
 
     assert await read_missed_reason_mix(ctx) == []
 
 
-async def test_missed_reason_mix_needs_the_minimum_sample(db, sample_user):
-    await _seed_misses(db, sample_user.id, ["tired", "tired", "tired", "tired"])
+async def test_reason_mix_needs_the_minimum_sample(db, sample_user):
+    await _seed_drops(db, sample_user.id, ["capacity", "capacity", "capacity", "capacity"])
     ctx = _ctx(db, sample_user)
 
     assert await read_missed_reason_mix(ctx) == []
 
 
-async def test_missed_reason_mix_needs_a_dominant_reason(db, sample_user):
-    await _seed_misses(
+async def test_reason_mix_needs_a_dominant_reason(db, sample_user):
+    await _seed_drops(
         db,
         sample_user.id,
-        ["tired", "tired", "interrupted", "interrupted", "avoiding"],
+        ["capacity", "capacity", "context-changed", "context-changed", "avoidance"],
     )
     ctx = _ctx(db, sample_user)
 
     assert await read_missed_reason_mix(ctx) == []
 
 
-async def test_missed_reason_mix_states_its_sample_size(db, sample_user):
-    await _seed_misses(
+async def test_reason_mix_states_its_sample_size(db, sample_user):
+    await _seed_drops(
         db,
         sample_user.id,
-        ["tired", "tired", "tired", "tired", "tired", "tired", "interrupted", "interrupted"],
+        ["capacity"] * 6 + ["context-changed", "context-changed"],
     )
     ctx = _ctx(db, sample_user)
 
@@ -187,18 +158,18 @@ async def test_missed_reason_mix_states_its_sample_size(db, sample_user):
     assert "shrink" in signal.question.lower() or "capacity" in signal.question.lower()
 
 
-async def test_missed_reason_mix_considers_only_the_last_eight_misses(db, sample_user):
-    # Four older misses would change the denominator if the read had no sample cap.
-    await _seed_misses(
+async def test_reason_mix_considers_only_the_last_eight_drops(db, sample_user):
+    # Four older drops would change the denominator if the read had no sample cap.
+    await _seed_drops(
         db,
         sample_user.id,
         ["unclear", "unclear", "unclear", "unclear"],
         start_offset=20,
     )
-    await _seed_misses(
+    await _seed_drops(
         db,
         sample_user.id,
-        ["tired", "tired", "tired", "tired", "tired", "tired", "interrupted", "interrupted"],
+        ["capacity"] * 6 + ["context-changed", "context-changed"],
     )
     ctx = _ctx(db, sample_user)
 
@@ -210,12 +181,23 @@ async def test_missed_reason_mix_considers_only_the_last_eight_misses(db, sample
     assert "12" not in signals[0].statement
 
 
-async def test_missed_reason_mix_counts_only_missed_sessions_with_a_reason(db, sample_user):
-    await _seed_misses(db, sample_user.id, ["tired"] * 5)
-    # A completed session with feedback and a missed block with no feedback are not misses
-    # that can vote on a reason.
-    await _seed_miss(db, sample_user.id, reason=None, offset=6, status="done")
-    await _seed_miss(db, sample_user.id, reason=None, offset=7)
+async def test_reason_mix_counts_only_drops_that_carry_a_reason(db, sample_user):
+    await _seed_drops(db, sample_user.id, ["capacity"] * 5)
+    # A dropped block with no reason cannot vote; neither can a done block.
+    await _seed_drop(db, sample_user.id, reason=None, offset=6)
+    starts_at = datetime.combine(_day(7), time(9), tzinfo=UTC)
+    db.add(
+        TimeBlock(
+            user_id=sample_user.id,
+            title="Done focus",
+            block_type="focus",
+            source="manual",
+            starts_at=starts_at,
+            ends_at=starts_at + timedelta(hours=1),
+            status="done",
+        )
+    )
+    await db.flush()
     ctx = _ctx(db, sample_user)
 
     signals = await read_missed_reason_mix(ctx)
@@ -225,20 +207,33 @@ async def test_missed_reason_mix_counts_only_missed_sessions_with_a_reason(db, s
     assert "5" in signals[0].statement
 
 
-async def test_missed_reason_mix_skips_unmapped_legacy_values(db, sample_user):
-    await _seed_misses(db, sample_user.id, ["tired"] * 6 + ["burnout", "burnout"])
+async def test_reason_mix_reads_skipped_task_reasons_too(db, sample_user):
+    await _seed_drops(db, sample_user.id, ["capacity"] * 4)
+    await _seed_skipped_task(db, sample_user.id, reason="capacity", offset=5)
+    await _seed_skipped_task(db, sample_user.id, reason="capacity", offset=6)
     ctx = _ctx(db, sample_user)
 
     signals = await read_missed_reason_mix(ctx)
 
     assert len(signals) == 1
-    # The last eight misses are the sample even though two rows could not be classified.
+    assert signals[0].sample_size == 6
+    assert "6" in signals[0].statement
+
+
+async def test_reason_mix_skips_unclassifiable_stored_values(db, sample_user):
+    # Only values from the closed eight can vote, but they stay in the denominator.
+    await _seed_drops(db, sample_user.id, ["capacity"] * 6 + ["burnout", "burnout"])
+    ctx = _ctx(db, sample_user)
+
+    signals = await read_missed_reason_mix(ctx)
+
+    assert len(signals) == 1
     assert signals[0].sample_size == 8
     assert "6" in signals[0].statement
 
 
-async def test_missed_reason_mix_respects_calendar_timetable_consent(db, sample_user):
-    await _seed_misses(db, sample_user.id, ["tired"] * 6)
+async def test_reason_mix_respects_calendar_timetable_consent(db, sample_user):
+    await _seed_drops(db, sample_user.id, ["capacity"] * 6)
     db.add(
         UserSettings(
             user_id=sample_user.id,
@@ -251,8 +246,8 @@ async def test_missed_reason_mix_respects_calendar_timetable_consent(db, sample_
     assert await read_missed_reason_mix(ctx) == []
 
 
-async def test_missed_reason_mix_selects_through_the_signal_framework(db, sample_user):
-    await _seed_misses(db, sample_user.id, ["avoiding"] * 6)
+async def test_reason_mix_selects_through_the_signal_framework(db, sample_user):
+    await _seed_drops(db, sample_user.id, ["avoidance"] * 6)
     ctx = _ctx(db, sample_user)
 
     selected = await select_signal(ctx, reads=(read_missed_reason_mix,), now=NOW)

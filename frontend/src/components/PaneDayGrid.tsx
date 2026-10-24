@@ -114,15 +114,13 @@ function PaneGridBlock({
 }) {
   const isRunning = isRunningSlot(block);
   const isDone = block.status === "done";
-  const isMissed = block.status === "missed";
-  // A planned block whose end has passed reads as missed; the server no longer
-  // stores that guess, so the display derives it from the clock.
-  const isDerivedMissed = isUnanswered(block, now);
-  const showsMissed = isMissed || isDerivedMissed;
+  // A planned block whose end has passed reads as missed; the status no longer
+  // has a stored value for it.
+  const isUnansweredBlock = isUnanswered(block, now);
   const isCancelled = isCancelledSlot(block);
   const canDragBlock = canDrag(block);
   const showsCompletionCue =
-    canComplete(block) || canReopen(block) || showsMissed;
+    canComplete(block) || canReopen(block) || isUnansweredBlock;
   const endsAt = blockEnd(block, now);
   const topPx = timeToPixel(block.starts_at);
   const heightPx = Math.max(
@@ -159,7 +157,7 @@ function PaneGridBlock({
 
   const statusClasses = isDone
     ? "border-accent-gold-soft bg-accent-gold-pale/60"
-    : showsMissed
+    : isUnansweredBlock
       ? "border-dashed border-border-default bg-transparent"
       : isCancelled
         ? "border-border-subtle bg-transparent opacity-60"
@@ -167,7 +165,7 @@ function PaneGridBlock({
           ? "border-accent-gold bg-bg-card shadow-sm"
           : "border-accent-gold-pale bg-bg-card";
 
-  const titleClasses = showsMissed
+  const titleClasses = isUnansweredBlock
     ? "text-text-dim"
     : isCancelled
       ? "text-text-disabled"
@@ -188,7 +186,7 @@ function PaneGridBlock({
       aria-label={`${block.title}, ${formatTimeRange(block.starts_at, endsAt)}`}
       data-testid="pane-block"
       data-status={block.status}
-      data-unanswered={isDerivedMissed || undefined}
+      data-unanswered={isUnansweredBlock || undefined}
       className={`group absolute overflow-hidden rounded-md border ${statusClasses} ${
         isDragging ? "z-50 opacity-80" : "z-10"
       } ${canDragBlock ? "cursor-grab" : "cursor-default"}`}
@@ -215,7 +213,7 @@ function PaneGridBlock({
           {showsCompletionCue && (
             <CompleteCircle
               isDone={isDone}
-              isMissed={showsMissed}
+              isUnanswered={isUnansweredBlock}
               onComplete={() => onComplete(block.id)}
               onUncomplete={() => onUncomplete(block.id)}
             />
@@ -267,18 +265,18 @@ function PaneGridBlock({
 
 function CompleteCircle({
   isDone,
-  isMissed,
+  isUnanswered,
   onComplete,
   onUncomplete,
 }: {
   isDone: boolean;
-  isMissed: boolean;
+  isUnanswered: boolean;
   onComplete: () => void;
   onUncomplete: () => void;
 }) {
   const label = isDone
     ? "Mark as not done"
-    : isMissed
+    : isUnanswered
       ? "Mark missed as done"
       : "Mark as complete";
   return (
@@ -298,7 +296,7 @@ function CompleteCircle({
       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
         isDone
           ? "border-accent-gold bg-accent-gold text-text-oncard-dark hover:border-accent-gold-dark hover:bg-accent-gold-soft"
-          : isMissed
+          : isUnanswered
             ? "border-border-default bg-transparent text-text-dim hover:border-accent-gold"
             : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
       }`}

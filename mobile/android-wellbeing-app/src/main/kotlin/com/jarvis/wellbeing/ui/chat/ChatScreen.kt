@@ -108,7 +108,7 @@ fun ChatScreen(
     onAttachmentCleared: () -> Unit = {},
     onSeedConsumed: () -> Unit = {},
     onSeedRejected: (String) -> Unit = {},
-    onDisposeSeed: (DispositionOutcome, DispositionReason?, String?) -> Unit = { _, _, _ -> },
+    onResolveSeed: (DispositionOutcome, DispositionReason?) -> Unit = { _, _ -> },
     onTalkItThroughSeed: () -> Unit = {},
     onDismissSeedCard: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -182,14 +182,14 @@ fun ChatScreen(
                     )
                 }
             }
-            // The native disposition card sits under the seeded check-back (#190).
+            // The native resolve card sits under the seeded check-back (#190).
             // It is shown for as long as the seed is open, including while the
             // server confirms the write.
             uiState.seedCard?.let { card ->
                 item(key = "seed_card") {
                     CoachingSeedDispositionCard(
                         card = card,
-                        onDispose = onDisposeSeed,
+                        onResolve = onResolveSeed,
                         onTalkItThrough = onTalkItThroughSeed,
                         onLater = onDismissSeedCard,
                     )

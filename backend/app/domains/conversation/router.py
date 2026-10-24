@@ -298,7 +298,6 @@ async def seed_session_resolution_route(
     if block.block_type not in ("focus", "task") or block.status not in (
         "planned",
         "done",
-        "missed",
     ):
         raise HTTPException(
             status_code=409, detail="Session resolution is not available for this slot"

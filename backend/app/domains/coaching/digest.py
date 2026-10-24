@@ -54,19 +54,16 @@ from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
 #: The user definitely sees at most this many observations in one evening.
 DIGEST_CAP = 3
 
-#: Statuses stored on an item. The answer's done/moved/dropped disposition is
-#: not a stored status: it resolves the item (``answered``) and is recorded on
-#: the signal framework, whose outcome vocabulary owns dispositions.
+#: Statuses stored on an item. The answer's outcome is not a stored status: it
+#: resolves the item (``answered``) and is recorded on the signal framework.
 DIGEST_STATUSES: tuple[str, ...] = ("pending", "answered", "expired")
 
-#: One-tap dispositions accepted by the answer endpoint.
-DIGEST_ANSWER_STATUSES: tuple[str, ...] = ("done", "moved", "dropped")
+#: One-tap outcomes accepted by the answer endpoint (ADR-0035: no ``moved``).
+DIGEST_ANSWER_STATUSES: tuple[str, ...] = ("done", "dropped")
 
-# The framework outcome each answer feeds back. The three names are shared with
-# the disposition vocabulary.
+# The framework outcome each answer feeds back.
 _OUTCOME_FOR_ANSWER: dict[str, str] = {
     "done": "done",
-    "moved": "moved",
     "dropped": "dropped",
 }
 
@@ -282,16 +279,13 @@ async def answer_digest_item(
 ) -> CoachingDigestItem:
     """Resolve one item in one tap and teach the framework what happened.
 
-    ``status`` is the disposition (done/moved/dropped); the stored item becomes
-    ``answered`` with the closed eight-value ``reason``. ``done`` stays
-    reason-free; a moved or dropped item must say why, because the reason is what
-    selects the next move.
+    ``status`` is the outcome (``done | dropped``); the stored item becomes
+    ``answered``. The reason is optional for both outcomes; when given it must be
+    one of the closed eight, because the reason is what selects the next move.
     """
     if status not in DIGEST_ANSWER_STATUSES:
         raise ValueError(f"Unknown digest answer status: {status!r}")
-    if reason is None and status == "done":
-        pass
-    elif reason not in REASONS:
+    if reason is not None and reason not in REASONS:
         raise ValueError(f"Unknown coaching reason: {reason!r}")
 
     item = await get_digest_item(db, user_id, item_id)

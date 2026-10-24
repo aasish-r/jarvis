@@ -85,8 +85,8 @@ data class CoachingCheckBack(
 ) {
     /**
      * The outcomes the phone may offer. `Done` is one tap only when the server
-     * says the linked task makes it honestly one tap; otherwise only moved and
-     * dropped are offered inline.
+     * says the linked task makes it honestly one tap; otherwise only dropped is
+     * offered inline.
      */
     val outcomes: List<DispositionOutcome>
         get() = allowedOutcomes.filter { it != DispositionOutcome.Done || oneTapDone }
@@ -120,13 +120,11 @@ data class CoachingCheckBack(
                 expiresAt = data.date("expires_at"),
                 signalKind = data.string("signal_kind"),
                 // The domain constant is the full set; an absent field is not a
-                // reason to hide an outcome the server will accept.
+                // reason to hide an outcome the server will accept. `moved` is no
+                // longer a vocabulary word (ADR-0035), so a legacy payload that
+                // still carries it just parses away.
                 allowedOutcomes = allowed.ifEmpty {
-                    listOf(
-                        DispositionOutcome.Done,
-                        DispositionOutcome.Moved,
-                        DispositionOutcome.Dropped,
-                    )
+                    listOf(DispositionOutcome.Done, DispositionOutcome.Dropped)
                 },
                 oneTapDone = data["one_tap_done"] as? Boolean ?: false,
                 delivery = data.string("delivery"),

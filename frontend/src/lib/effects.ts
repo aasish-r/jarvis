@@ -64,9 +64,9 @@ export const EFFECT_RESOURCES = {
   guidelines: () => [queryKeys.guidelines()],
   limitations: () => [queryKeys.limitations()],
   mental: () => [queryKeys.mental.all()],
-  // The coach's own reads. A disposition or digest answer declares `coaching`,
-  // which invalidates the day line and the plan-vs-actual together so no two
-  // surfaces can disagree about the same day.
+  // The coach's own reads. A digest or weekly-review answer declares
+  // `coaching`, which invalidates the day line and the plan-vs-actual together
+  // so no two surfaces can disagree about the same day.
   coaching: () => [
     queryKeys.coaching.dayLine(),
     queryKeys.coaching.planVsActual(),

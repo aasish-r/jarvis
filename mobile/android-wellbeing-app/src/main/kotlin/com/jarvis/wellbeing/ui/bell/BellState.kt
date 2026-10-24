@@ -10,9 +10,9 @@ import com.jarvis.wellbeing.data.coaching.CoachingActionSource
 import com.jarvis.wellbeing.data.coaching.CoachingCheckBack
 import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
-import com.jarvis.wellbeing.data.coaching.DispositionRequest
 import com.jarvis.wellbeing.data.coaching.DispositionRefType
-import com.jarvis.wellbeing.data.coaching.DispositionResult
+import com.jarvis.wellbeing.data.coaching.ResolveRequest
+import com.jarvis.wellbeing.data.coaching.ResolveResult
 import com.jarvis.wellbeing.data.coaching.bellAgenda
 import com.jarvis.wellbeing.data.conversation.PendingSuggestion
 import com.jarvis.wellbeing.data.conversation.PendingSuggestionsSource
@@ -154,28 +154,26 @@ class BellState(
     }
 
     /**
-     * Write a disposition from a bell card. Returns the server's result so the
-     * caller can show the reason's next step; null means nothing was written.
+     * Resolve a check-back's task from a bell card. Returns the server's result
+     * so the caller can show the reason's next step; null means nothing was
+     * written. Both outcomes may carry no reason (ADR-0035).
      */
-    suspend fun dispose(
+    suspend fun resolve(
         suggestion: PendingSuggestion,
         outcome: DispositionOutcome,
         reason: DispositionReason? = null,
-        note: String? = null,
-    ): Result<DispositionResult>? {
+    ): Result<ResolveResult>? {
         val checkBack = CoachingCheckBack.from(suggestion) ?: return null
         val source = coaching ?: return null
-        if (outcome.requiresReason && reason == null) return null
         if (outcome !in checkBack.outcomes) return null
         resolving = resolving + suggestion.id
         return try {
-            val result = source.dispose(
-                DispositionRequest.forItem(
+            val result = source.resolve(
+                ResolveRequest(
                     refType = DispositionRefType.Task,
                     refId = checkBack.taskId,
                     outcome = outcome,
                     reason = reason,
-                    note = note,
                 ),
             )
             // The server ACKed: the task this card asked about is resolved,

@@ -35,7 +35,6 @@ from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.models import SessionFeedback, TimeBlock
 from app.domains.planner.schemas import (
     CompletionOut,
-    MissedReason,
     RecurrenceInput,
     TimeBlockOut,
 )
@@ -51,7 +50,6 @@ from app.domains.planner.service import (
     get_slot,
     list_slots_for_day,
     mark_session_done,
-    mark_session_missed,
     restore_session,
     restore_slot,
     start_focus_session,
@@ -60,7 +58,7 @@ from app.domains.planner.service import (
     update_slot,
 )
 
-_RESOLVABLE_STATUSES = ("planned", "done", "missed")
+_RESOLVABLE_STATUSES = ("planned", "done")
 _RESOLVABLE_BLOCK_TYPES = ("focus", "task")
 
 # Feedback columns a session restore does not put back; the rest are derived.
@@ -104,7 +102,6 @@ def build_session_resolution_payload(
             else {
                 "focus_rating": feedback.focus_rating,
                 "work_rating": feedback.work_rating,
-                "missed_reason": feedback.missed_reason,
                 "note": feedback.note,
             }
         ),
@@ -134,13 +131,9 @@ async def _local_day(context: CapabilityContext, block: TimeBlock) -> date_type:
 
 
 class ResolveSessionInput(BaseModel):
-    block_id: str = Field(description="Id of the slot/session to resolve.")
-    outcome: Literal["done", "missed"] = Field(
-        description="Whether the session was completed or missed."
-    )
+    block_id: str = Field(description="Id of the slot/session to complete.")
     focus_rating: int | None = Field(default=None, ge=1, le=5)
     work_rating: int | None = Field(default=None, ge=1, le=5)
-    missed_reason: MissedReason | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 
@@ -179,10 +172,7 @@ async def _run_resolve_session(
     )
 
     if block.status == "planned":
-        if params.outcome == "done":
-            await mark_session_done(context.db, context.user_id, block)
-        else:
-            await mark_session_missed(context.db, context.user_id, block)
+        await mark_session_done(context.db, context.user_id, block)
 
     existing = prior
     if existing is not None:
@@ -192,7 +182,6 @@ async def _run_resolve_session(
             existing,
             focus_rating=params.focus_rating,
             work_rating=params.work_rating,
-            missed_reason=params.missed_reason,
             note=params.note,
         )
     else:
@@ -202,7 +191,6 @@ async def _run_resolve_session(
             block,
             focus_rating=params.focus_rating,
             work_rating=params.work_rating,
-            missed_reason=params.missed_reason,
             note=params.note,
         )
 
@@ -218,10 +206,10 @@ async def _run_resolve_session(
 resolve_session_capability = Capability(
     name="planner.resolve_session",
     description=(
-        "Resolve a focus or task session from its check-in: mark it done or missed, "
-        "with ratings, a missed reason, and an optional note. The write applies "
-        "immediately and refreshes the session-resolution Pane. Invoked by the "
-        "session-resolution View Component rather than the model."
+        "Complete a focus or task session from its check-in: mark it done with "
+        "ratings and an optional note. The write applies immediately and refreshes "
+        "the session-resolution Pane. Invoked by the session-resolution View "
+        "Component rather than the model."
     ),
     input_schema=ResolveSessionInput,
     output_schema=ResolveSessionOutput,
@@ -514,7 +502,6 @@ async def _run_restore_session(
         feedback={
             "focus_rating": params.focus_rating,
             "work_rating": params.work_rating,
-            "missed_reason": params.missed_reason,
             "note": params.note,
         },
     )
@@ -650,9 +637,8 @@ async def _run_complete_slot(
 complete_slot_capability = Capability(
     name="planner.complete_slot",
     description=(
-        "Mark a slot done and witness it. Works on any slot that is still "
-        "planned (including slots the user created manually), and on a legacy "
-        "missed row — one tick completes either. Use when the user says they "
+        "Mark a slot done and witness it. Works on any slot that is still planned, "
+        "including slots the user created manually. Use when the user says they "
         "finished a slot."
     ),
     input_schema=CompleteSlotInput,

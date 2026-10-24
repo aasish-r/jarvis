@@ -93,7 +93,7 @@ async def test_check_back_shape_and_idempotency(db, sample_user):
     assert parsed["signal_kind"] == "task_overdue"
     assert parsed["due_at"] == (TODAY - timedelta(days=1)).isoformat()
     assert parsed["expires_at"] == TODAY.isoformat()
-    assert parsed["allowed_outcomes"] == ["done", "moved", "dropped"]
+    assert parsed["allowed_outcomes"] == ["done", "dropped"]
     assert parsed["one_tap_done"] is True
     assert parsed["delivery"] == "priority_bell"
     assert first.goal_id is None

@@ -205,8 +205,9 @@ export function DayCalendarPane({
 
   /**
    * The block popover's delete control is the cancel gesture's anchor: it hands
-   * over to the compact reason popover, which writes the one `dropped`
-   * disposition. The old `delete_slot` view action is no longer invoked here.
+   * over to the compact reason popover, which writes the one planner cancel
+   * (reason stored on the block). The old `delete_slot` view action is no
+   * longer invoked here.
    */
   function openCancel(block: TimeBlockOut, anchor: HTMLElement) {
     const rect = anchor.getBoundingClientRect();
@@ -333,16 +334,20 @@ export function DayCalendarPane({
                 ))}
               </ul>
             )}
-            <div className="flex justify-end pt-1">
-              <Button
-                variant="danger"
-                size="sm"
-                data-testid="slot-cancel"
-                onClick={(event) => openCancel(open.block, event.currentTarget)}
-              >
-                Cancel block
-              </Button>
-            </div>
+            {open.block.status === "planned" && (
+              <div className="flex justify-end pt-1">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  data-testid="slot-cancel"
+                  onClick={(event) =>
+                    openCancel(open.block, event.currentTarget)
+                  }
+                >
+                  Cancel block
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Popover>

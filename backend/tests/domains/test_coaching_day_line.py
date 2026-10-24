@@ -2,7 +2,8 @@
 
 The line is not a signal and not the digest. These tests pin the vocabulary it
 may use (counts and one free window), the hide-at-zero rule, and that it never
-turns into a question or a nag.
+turns into a question or a nag. Since ADR-0035 the counts come from the items'
+own outcomes — done, or dropped via a cancelled block/skipped task.
 """
 
 from __future__ import annotations
@@ -13,11 +14,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 
 from app.core.time import today as user_today
-from app.domains.coaching import dispositions
 from app.domains.coaching.day_line import DayLineSegment, day_line
-from app.domains.coaching.disposition_models import CoachingDisposition
+from app.domains.coaching.models import CoachingSignalState
 from app.domains.gcal.models import GCalBusyDay, GCalConnection
 from app.domains.planner.models import TimeBlock
+from app.domains.tasks.models import Task
 from app.domains.timetable.schemas import RoutineWindowIn
 from app.domains.timetable.service import replace_timetable
 
@@ -37,6 +38,7 @@ def _block(
     minutes: int = 45,
     status: str = "planned",
     title: str = "Deep work",
+    reason: str | None = None,
 ) -> TimeBlock:
     start = _local(day, hour)
     return TimeBlock(
@@ -47,6 +49,17 @@ def _block(
         starts_at=start.astimezone(UTC),
         ends_at=(start + timedelta(minutes=minutes)).astimezone(UTC),
         status=status,
+        cancellation_reason=reason,
+    )
+
+
+def _task(user_id: str, *, day: date = TODAY, status: str = "skipped") -> Task:
+    return Task(
+        user_id=user_id,
+        title="Write the report",
+        status=status,
+        scheduled_date=day,
+        estimated_minutes=30,
     )
 
 
@@ -79,19 +92,12 @@ async def _seed_free_calendar(db, user_id: str, day: date) -> None:
     await db.flush()
 
 
-async def _day_with_resolutions(db, user_id: str) -> None:
-    """Two done blocks, one moved block, and a declared timetable with a gap."""
-    done = [_block(user_id, hour=9), _block(user_id, hour=11)]
-    moved = _block(user_id, hour=13, status="missed")
-    db.add_all([*done, moved])
+async def _day_with_gestures(db, user_id: str) -> None:
+    """Two done blocks, one dropped block, and a declared timetable with a gap."""
+    done = [_block(user_id, hour=9, status="done"), _block(user_id, hour=11, status="done")]
+    dropped = _block(user_id, hour=13, status="cancelled", reason="capacity")
+    db.add_all([*done, dropped])
     await db.flush()
-    for block in done:
-        await dispositions.set_disposition(
-            db, user_id, ref_type="time_block", ref_id=block.id, status="done", reason="no-cue"
-        )
-    await dispositions.set_disposition(
-        db, user_id, ref_type="time_block", ref_id=moved.id, status="moved", reason="capacity"
-    )
     await _declare(
         db,
         user_id,
@@ -107,18 +113,18 @@ async def _day_with_resolutions(db, user_id: str) -> None:
     await _seed_free_calendar(db, user_id, TODAY)
 
 
-async def test_day_line_counts_resolutions_and_names_the_free_window(db, sample_user):
-    await _day_with_resolutions(db, sample_user.id)
+async def test_day_line_counts_gestures_and_names_the_free_window(db, sample_user):
+    await _day_with_gestures(db, sample_user.id)
 
     line = await day_line(db, sample_user.id, today=TODAY)
 
     assert line is not None
-    assert line.text == "2 done · 1 moved · free 15:00–22:30"
+    assert line.text == "2 done · 1 dropped · free 15:00–22:30"
     assert line.has_activity is True
     # The segments name each fact; the count is its value, never its kind.
     assert line.segments == (
         DayLineSegment(kind="done", text="2 done"),
-        DayLineSegment(kind="moved", text="1 moved"),
+        DayLineSegment(kind="dropped", text="1 dropped"),
         DayLineSegment(kind="free", text="free 15:00–22:30"),
     )
 
@@ -127,21 +133,11 @@ async def test_day_line_hides_entirely_at_zero(db, sample_user):
     assert await day_line(db, sample_user.id, today=TODAY) is None
 
 
-async def test_day_line_counts_a_drop(db, sample_user):
-    # A dropped block leaves the planner's day list when it is cancelled, so the
-    # count comes from its disposition's resolution_day.
+async def test_day_line_counts_a_dropped_block(db, sample_user):
     today = await user_today(db, sample_user.id)
-    block = _block(sample_user.id, day=today)
+    block = _block(sample_user.id, day=today, status="cancelled", reason="no-longer-matters")
     db.add(block)
     await db.flush()
-    await dispositions.set_disposition(
-        db,
-        sample_user.id,
-        ref_type="time_block",
-        ref_id=block.id,
-        status="dropped",
-        reason="no-longer-matters",
-    )
 
     line = await day_line(db, sample_user.id, today=today)
 
@@ -149,56 +145,39 @@ async def test_day_line_counts_a_drop(db, sample_user):
     assert line.text == "1 dropped"
 
 
-async def test_a_real_move_counts_moved_on_the_source_day(db, sample_user):
-    """The move belongs to the day it was made on; the destination day is plan."""
-    block = _block(sample_user.id)
-    db.add(block)
+async def test_day_line_counts_a_skipped_task_as_dropped(db, sample_user):
+    today = await user_today(db, sample_user.id)
+    db.add(_task(sample_user.id, day=today))
     await db.flush()
-    tomorrow = TODAY + timedelta(days=1)
 
-    await dispositions.set_disposition(
-        db,
-        sample_user.id,
-        ref_type="time_block",
-        ref_id=block.id,
-        status="moved",
-        reason=None,
-        day=TODAY,
-        destination={
-            "starts_at": _local(tomorrow, 11),
-            "ends_at": _local(tomorrow, 11, 45),
-        },
-    )
+    line = await day_line(db, sample_user.id, today=today)
 
-    source = await day_line(db, sample_user.id, today=TODAY)
-    assert source is not None
-    assert source.text == "1 moved"
-    # The destination day has ordinary unresolved plan, not a moved count.
-    assert await day_line(db, sample_user.id, today=tomorrow) is None
+    assert line is not None
+    assert line.text == "1 dropped"
 
 
 async def test_day_line_never_asks_a_question_or_raises_a_signal(db, sample_user):
-    await _day_with_resolutions(db, sample_user.id)
+    await _day_with_gestures(db, sample_user.id)
 
     line = await day_line(db, sample_user.id, today=TODAY)
 
     assert line is not None
     assert "?" not in line.text
     # No signal state is written by a read surface.
-    rows = (
+    states = (
         (
             await db.execute(
-                select(CoachingDisposition).where(CoachingDisposition.user_id == sample_user.id)
+                select(CoachingSignalState).where(CoachingSignalState.user_id == sample_user.id)
             )
         )
         .scalars()
         .all()
     )
-    assert len(rows) == 3
+    assert states == []
 
 
 async def test_day_line_is_quiet_about_unresolved_work(db, sample_user):
-    db.add(_block(sample_user.id, status="missed"))
+    db.add(_block(sample_user.id))
     await db.flush()
 
     assert await day_line(db, sample_user.id, today=TODAY) is None
@@ -217,11 +196,7 @@ async def test_day_line_survives_a_broken_calendar_read(db, sample_user, monkeyp
         raise RuntimeError("calendar cache is gone")
 
     monkeypatch.setattr("app.domains.coaching.day_line.free_blocks", _boom)
-    block = _block(sample_user.id)
-    db.add(block)
+    db.add(_block(sample_user.id, status="done"))
     await db.flush()
-    await dispositions.set_disposition(
-        db, sample_user.id, ref_type="time_block", ref_id=block.id, status="done", reason="no-cue"
-    )
 
     assert await day_line(db, sample_user.id, today=TODAY) is None

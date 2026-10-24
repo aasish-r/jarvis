@@ -457,15 +457,15 @@ async def compute_follow_through(
             TimeBlock.block_type.in_(TREND_BLOCK_TYPES),
             TimeBlock.starts_at >= start_utc,
             TimeBlock.starts_at < end_utc,
-            TimeBlock.status.in_(["done", "missed"]),
+            TimeBlock.status.in_(["done", "cancelled"]),
         )
         .group_by(TimeBlock.status)
     )
     counts = {status: count for status, count in rows.all()}
     done = int(counts.get("done", 0))
-    missed = int(counts.get("missed", 0))
-    total = done + missed
-    return FocusFollowThrough(done=done, missed=missed, rate=(done / total) if total else 0.0)
+    dropped = int(counts.get("cancelled", 0))
+    total = done + dropped
+    return FocusFollowThrough(done=done, dropped=dropped, rate=(done / total) if total else 0.0)
 
 
 async def _day_ratings(

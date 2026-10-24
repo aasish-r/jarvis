@@ -8,7 +8,7 @@ import java.time.format.DateTimeFormatter
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One composed segment of the day line; `kind` is `free` for declared free time. */
+/** One composed segment of the day line; `kind` is `done`, `dropped` or `free`. */
 data class DayLineSegment(val kind: String, val text: String) {
     val isFree: Boolean get() = kind == "free"
 }

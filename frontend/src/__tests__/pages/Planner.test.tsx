@@ -24,7 +24,7 @@ Object.defineProperty(window, "matchMedia", {
 const mocks = vi.hoisted(() => ({
   createSlot: vi.fn(),
   updateSlot: vi.fn(),
-  deleteSlot: vi.fn(),
+  completeSlot: vi.fn(),
   startFocus: vi.fn(),
   finishFocus: vi.fn(),
   suggest: vi.fn(),
@@ -105,6 +105,7 @@ vi.mock("../../components/TimeGrid", () => ({
     acceptingBlockIndices,
     taskMap,
     highlightBlockId,
+    onCompleteBlock,
   }: {
     scheduledBlocks: Array<{
       id: string;
@@ -122,6 +123,7 @@ vi.mock("../../components/TimeGrid", () => ({
     acceptingBlockIndices?: number[];
     taskMap?: Record<string, string>;
     highlightBlockId?: string | null;
+    onCompleteBlock?: (id: string) => void;
   }) => {
     grid.taskMap = taskMap ?? null;
     return (
@@ -136,7 +138,16 @@ vi.mock("../../components/TimeGrid", () => ({
         data-highlight={highlightBlockId ?? ""}
       >
         {scheduledBlocks.map((block) => (
-          <span key={block.id}>{block.title}</span>
+          <span key={block.id}>
+            {block.title}
+            <button
+              type="button"
+              aria-label={`tick ${block.id}`}
+              onClick={() => onCompleteBlock?.(block.id)}
+            >
+              tick
+            </button>
+          </span>
         ))}
         {(suggestedBlocks ?? []).map((_block, index) => (
           <span key={`suggested-action-${index}`}>
@@ -195,7 +206,7 @@ vi.mock("../../hooks/usePlannerSlots", () => ({
     createSlot: mocks.createSlot,
     updateSlot: mocks.updateSlot,
     updateSlotAsync: mocks.updateSlot,
-    deleteSlot: mocks.deleteSlot,
+    completeSlotAsync: mocks.completeSlot,
   }),
 }));
 
@@ -284,7 +295,7 @@ const suggestedPlan: SuggestedPlan = {
 beforeEach(() => {
   mocks.createSlot.mockReset();
   mocks.updateSlot.mockReset();
-  mocks.deleteSlot.mockReset();
+  mocks.completeSlot.mockReset();
   mocks.startFocus.mockReset();
   mocks.finishFocus.mockReset();
   mocks.suggest.mockReset();
@@ -444,6 +455,48 @@ describe("Planner", () => {
     ).toHaveTextContent("focus_checkin");
   });
 
+  it("ticking a planned focus block completes it and opens the skippable check-in", async () => {
+    const focusBlock: TimeBlockOut = {
+      id: "block-focus",
+      title: "Focus session",
+      starts_at: `${todayLocalIso()}T09:00:00`,
+      ends_at: `${todayLocalIso()}T09:30:00`,
+      block_type: "focus",
+      source: "manual",
+      status: "planned",
+      life_area: "personal",
+      effort_category: null,
+      notes: null,
+      tasks: [],
+    };
+    mocks.dayPlan.dayPlan?.scheduled_blocks.push(focusBlock);
+    mocks.completeSlot.mockResolvedValue({
+      slot: { ...focusBlock, status: "done" },
+      summary: "That's 1 of 2 today.",
+      done_today: 1,
+      planned_today: 2,
+      milestone: null,
+    });
+
+    renderPlanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "tick block-focus" }));
+
+    expect(mocks.completeSlot).toHaveBeenCalledWith("block-focus");
+    expect(
+      await screen.findByRole("dialog", { name: "Focus check-in" }),
+    ).toHaveTextContent("focus_checkin");
+
+    // Skipping the optional check-in does not undo the completion.
+    fireEvent.click(screen.getByRole("button", { name: "Close check-in" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Focus check-in" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(mocks.updateSlot).not.toHaveBeenCalled();
+  });
+
   it("closing finished details or its check-in does not remove the completed block", async () => {
     const completedFocus: TimeBlockOut = {
       id: "focus-running",
@@ -473,7 +526,6 @@ describe("Planner", () => {
       await screen.findByRole("button", { name: "Close slot editor" }),
     );
 
-    expect(mocks.deleteSlot).not.toHaveBeenCalled();
     expect(mocks.dayPlan.refetch).toHaveBeenCalled();
   });
 

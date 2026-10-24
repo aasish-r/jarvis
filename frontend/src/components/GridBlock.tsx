@@ -9,7 +9,6 @@ import {
   canComplete as canCompleteSlot,
   canDrag,
   canEdit,
-  isCancelled as isCancelledSlot,
   isResolved as isResolvedSlot,
   isRunning as isRunningSlot,
   isUnanswered,
@@ -207,12 +206,10 @@ export function GridBlock({
   const status = plannerBlock?.status ?? "planned";
   const isRunning = plannerBlock ? isRunningSlot(plannerBlock) : false;
   const isDone = status === "done";
-  const isMissed = status === "missed";
-  // A planned block whose own end passed reads as missed, derived from the
-  // clock — the server never stores the guess any more.
-  const isDerivedMissed =
+  // A planned block whose own end passed reads as unanswered, derived from the
+  // clock — the status no longer has a stored missed value.
+  const isUnansweredBlock =
     plannerBlock != null && isUnanswered(plannerBlock, now);
-  const showsMissed = isMissed || isDerivedMissed;
   const endsAt = plannerBlock
     ? blockEnd(plannerBlock, now)
     : (persistedEndsAt ?? startsAt);
@@ -230,22 +227,23 @@ export function GridBlock({
   const canDragBlock = plannerBlock != null && canDrag(plannerBlock);
   const canEditBlock = plannerBlock != null && canEdit(plannerBlock);
   // The X is the cancel anchor for the two day-loop block types the owner
-  // asked for; it never deletes directly, it opens the reason popover.
+  // asked for; it never deletes directly, it opens the reason popover. The
+  // planner's cancel route accepts a planned block only, so a done block has no
+  // X (and a running or already-cancelled one does not either).
   const canCancelBlock =
     plannerBlock != null &&
     (isTaskBlock || isFocusBlock) &&
-    !isRunning &&
-    !isCancelledSlot(plannerBlock);
+    plannerBlock.status === "planned";
   // The tick is the one completion gesture, for every block type in the
-  // workspace — planned, legacy missed, and derived missed.
+  // workspace — planned, and derived-unanswered once its end has passed.
   const showsCompletionCue =
-    plannerBlock != null && (canComplete || isDone || showsMissed);
+    plannerBlock != null && (canComplete || isDone || isUnansweredBlock);
   const tickLabel = isDone
     ? "Done"
-    : showsMissed
+    : isUnansweredBlock
       ? "Mark missed as done"
       : "Mark as complete";
-  const titleClassName = showsMissed
+  const titleClassName = isUnansweredBlock
     ? "line-through text-text-dim"
     : isResolved
       ? "text-text-dim"
@@ -379,7 +377,7 @@ export function GridBlock({
           ? `border group ${
               isDone
                 ? "border-accent-gold-soft bg-accent-gold-pale/60"
-                : showsMissed
+                : isUnansweredBlock
                   ? "border-dashed border-border-default bg-transparent"
                   : `border-accent-gold-pale bg-bg-card ${
                       !canDragBlock
@@ -446,7 +444,7 @@ export function GridBlock({
               className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
                 isDone
                   ? "border-accent-gold bg-accent-gold text-white"
-                  : showsMissed
+                  : isUnansweredBlock
                     ? "border-border-default bg-transparent text-text-dim"
                     : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
               }`}

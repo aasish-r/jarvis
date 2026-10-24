@@ -52,11 +52,7 @@ class CoachingSuggestionTest {
         assertEquals("task_overdue", checkBack.signalKind)
         assertEquals("priority_bell", checkBack.delivery)
         assertEquals(
-            listOf(
-                DispositionOutcome.Done,
-                DispositionOutcome.Moved,
-                DispositionOutcome.Dropped,
-            ),
+            listOf(DispositionOutcome.Done, DispositionOutcome.Dropped),
             checkBack.allowedOutcomes,
         )
         assertTrue(checkBack.canOneTapDone)
@@ -79,13 +75,34 @@ class CoachingSuggestionTest {
         assertTrue(oneTap.canOneTapDone)
 
         val twoTap = checkBack(oneTapDone = false)
-        // The task needs the conversation to be marked done; only moved/dropped
-        // are honest inline outcomes.
-        assertEquals(
-            listOf(DispositionOutcome.Moved, DispositionOutcome.Dropped),
-            twoTap.outcomes,
-        )
+        // The task needs the conversation to be marked done; only dropped is an
+        // honest inline outcome.
+        assertEquals(listOf(DispositionOutcome.Dropped), twoTap.outcomes)
         assertFalse(twoTap.canOneTapDone)
+    }
+
+    @Test
+    fun aLegacyMovedWireIsNotOfferedAsAnOutcome() {
+        // The server no longer sends moved, but an old payload (or a cached bell)
+        // must not grow a third button just because it names one (ADR-0035).
+        assertEquals(
+            listOf(DispositionOutcome.Done, DispositionOutcome.Dropped),
+            checkBack(oneTapDone = true, allowedWires = listOf("done", "moved", "dropped"))
+                .allowedOutcomes,
+        )
+    }
+
+    @Test
+    fun anAbsentOutcomeListFallsBackToDoneAndDropped() {
+        val suggestion = pending(
+            """{"id":"s1","type":"coaching_check_back","body_text":"x",
+                "parsed_data":{"task_id":"t1","what":"Run twice","one_tap_done":true},
+                "created_at":"2026-10-20T07:00:00Z"}""",
+        )
+        assertEquals(
+            listOf(DispositionOutcome.Done, DispositionOutcome.Dropped),
+            CoachingCheckBack.from(suggestion)!!.allowedOutcomes,
+        )
     }
 
     @Test
@@ -202,12 +219,15 @@ class CoachingSuggestionTest {
         assertEquals("task", coachingTypeLabel(task.type))
     }
 
-    private fun checkBack(oneTapDone: Boolean): CoachingCheckBack = CoachingCheckBack.from(
+    private fun checkBack(
+        oneTapDone: Boolean,
+        allowedWires: List<String> = listOf("done", "dropped"),
+    ): CoachingCheckBack = CoachingCheckBack.from(
         pending(
             """{"id":"s1","type":"coaching_check_back","body_text":"x",
                 "parsed_data":{"task_id":"t1","what":"Run twice",
                   "due_at":"2026-10-19","expires_at":"2026-10-20",
-                  "allowed_outcomes":["done","moved","dropped"],
+                  "allowed_outcomes":${allowedWires.joinToString(",", "[", "]") { "\"$it\"" }},
                   "one_tap_done":$oneTapDone},
                 "created_at":"2026-10-20T07:00:00Z"}""",
         ),

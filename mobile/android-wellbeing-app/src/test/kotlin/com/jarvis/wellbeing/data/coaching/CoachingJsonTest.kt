@@ -8,17 +8,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The HTTP-free parsing seams for every coaching route (#190/#191): the
- * disposition result, skip, seed, day line, today and preferences payloads. No
- * test touches a socket.
+ * The HTTP-free parsing seams for every coaching route (#190/#191): the resolve
+ * result, skip, seed, day line, today and preferences payloads. No test touches
+ * a socket.
  */
 class CoachingJsonTest {
 
     @Test
-    fun parsesADispositionResultWithItsItemNextStepAndDayLine() {
-        val result = CoachingJson.parseDispositionResult(
+    fun parsesAResolveResultWithItsItemNextStepAndDayLine() {
+        val result = CoachingJson.parseResolveResult(
             JSONObject(
-                """{"item":{"ref_type":"task","ref_id":"c1","status":"moved",
+                """{"item":{"ref_type":"task","ref_id":"c1","status":"dropped",
                     "reason":"capacity","title":"Run twice","minutes":null},
                    "next_step":"Shrink next week, or take a capacity week.",
                    "day_line":"3 planned · 1 done"}""",
@@ -26,7 +26,7 @@ class CoachingJsonTest {
         )
         assertEquals(DispositionRefType.Task, result.item?.refType)
         assertEquals("c1", result.item?.refId)
-        assertEquals("moved", result.item?.status)
+        assertEquals("dropped", result.item?.status)
         assertEquals(DispositionReason.Capacity, result.item?.reason)
         assertEquals("Run twice", result.item?.title)
         assertNull(result.item?.minutes)
@@ -35,13 +35,35 @@ class CoachingJsonTest {
     }
 
     @Test
-    fun aDispositionResultWithoutADayLineIsNullNotInvented() {
-        val result = CoachingJson.parseDispositionResult(
+    fun aResolveResultWithoutADayLineIsNullNotInvented() {
+        val result = CoachingJson.parseResolveResult(
             JSONObject("""{"next_step":"One line"}"""),
         )
         assertNull(result.item)
         assertNull(result.dayLine)
         assertEquals("One line", result.nextStep)
+    }
+
+    @Test
+    fun aResolvedItemWithoutAReasonHasNone() {
+        // The reason is optional and lives on the item itself; there is no nested
+        // disposition object to read (ADR-0035).
+        val result = CoachingJson.parseResolveResult(
+            JSONObject(
+                """{"item":{"ref_type":"time_block","ref_id":"b1","status":"planned",
+                    "title":"Draft the brief","minutes":45},"next_step":""}""",
+            ),
+        )
+        assertEquals("planned", result.item?.status)
+        assertNull(result.item?.reason)
+        assertEquals(45, result.item?.minutes)
+        assertNull(result.dayLine)
+    }
+
+    @Test
+    fun anUnknownOutcomeWireIsNotInvented() {
+        assertNull(DispositionOutcome.fromWire("moved"))
+        assertNull(DispositionOutcome.fromWire("late"))
     }
 
     @Test
@@ -92,11 +114,11 @@ class CoachingJsonTest {
             JSONObject(
                 """{"date":"2026-10-20","as_of":"2026-10-20T14:55:00+01:00",
                     "day_line":{"date":"2026-10-20","as_of":"2026-10-20T14:55:00+01:00",
-                      "line":"3 planned","zero":false,"segments":[]},
+                      "line":"2 planned","zero":false,"segments":[]},
                     "items":[],"digest":{"cap":3,"items":[]}}""",
             ),
         )
-        assertEquals("3 planned", snapshot.dayLine?.line)
+        assertEquals("2 planned", snapshot.dayLine?.line)
         assertTrue(snapshot.items.isEmpty())
         assertTrue(snapshot.digest.isEmpty)
     }

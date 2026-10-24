@@ -1,10 +1,9 @@
 import { useState } from "react";
 import type { CoachingReason } from "../types/coaching";
 import type { RecurrenceScope, TimeBlockOut } from "../types/planner";
-import { useDisposition } from "../hooks/useCoaching";
+import { useCancelSlot } from "../hooks/usePlannerSlots";
 import { COACHING_REASONS } from "../lib/coachingReasons";
-import { localDate } from "../lib/plannerSlots";
-import { Banner, Button, Popover, SectionLabel, Text, Textarea } from "../ui";
+import { Banner, Button, Popover, SectionLabel, Text } from "../ui";
 
 const SCOPE_OPTIONS: Array<{ scope: RecurrenceScope; label: string }> = [
   { scope: "this", label: "This slot" },
@@ -14,12 +13,12 @@ const SCOPE_OPTIONS: Array<{ scope: RecurrenceScope; label: string }> = [
 
 interface Props {
   block: TimeBlockOut;
-  /** Viewport coordinates of the delete control this popover is anchored to. */
+  /** Viewport coordinates of the X this popover is anchored to. */
   x: number;
   y: number;
   /** Click-away or Escape. Writes nothing. */
   onDismiss(): void;
-  /** The disposition was written; the caller closes the surface it opened from. */
+  /** The block was cancelled; the caller closes the surface it opened from. */
   onCommitted(): void;
 }
 
@@ -32,15 +31,14 @@ function serverDetail(error: unknown): string {
 }
 
 /**
- * The block's cancel gesture: one compact popover with an optional reason, an
- * optional note, and — for a recurring slot — the scope the cancellation
- * applies to. Dismissing it writes nothing; the single commit button writes one
- * `dropped` disposition (the backend cancels the block and records the reason
- * if there is one).
+ * The block's cancel gesture: one compact popover with an optional reason and —
+ * for a recurring slot — the scope the cancellation applies to. Dismissing it
+ * writes nothing; the single commit button cancels the block through the
+ * planner route, which stores the reason on the block itself (there is no
+ * disposition row).
  *
- * It is not a workflow: there is no outcome step, no Resolve button and no
- * second surface. The block's tick and its time edit already cover done and
- * move; this covers dropped.
+ * It is not a workflow: no outcome step, no Resolve button, no second surface.
+ * The tick covers done; this covers dropped.
  */
 export function CancelBlockPopover({
   block,
@@ -49,9 +47,8 @@ export function CancelBlockPopover({
   onDismiss,
   onCommitted,
 }: Props) {
-  const disposition = useDisposition();
+  const cancel = useCancelSlot();
   const [reason, setReason] = useState<CoachingReason | null>(null);
-  const [note, setNote] = useState("");
   const [scope, setScope] = useState<RecurrenceScope>("this");
   const [error, setError] = useState<string | null>(null);
   const recurring = Boolean(block.series_id);
@@ -59,14 +56,9 @@ export function CancelBlockPopover({
   async function commit() {
     setError(null);
     try {
-      await disposition.mutateAsync({
-        ref_type: "time_block",
-        ref_id: block.id,
-        outcome: "dropped",
-        reason: reason ?? undefined,
-        note: note.trim() || undefined,
-        scope,
-        day: localDate(block.starts_at) ?? undefined,
+      await cancel.mutateAsync({
+        id: block.id,
+        data: { reason: reason ?? undefined, scope },
       });
       onCommitted();
     } catch (writeError) {
@@ -138,14 +130,6 @@ export function CancelBlockPopover({
           </div>
         )}
 
-        <Textarea
-          aria-label="Note"
-          rows={2}
-          placeholder="Note (optional)"
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
-
         {error && (
           <Banner tone="danger">
             <Text as="p" variant="body">
@@ -158,7 +142,7 @@ export function CancelBlockPopover({
           <Button
             size="sm"
             variant="danger"
-            loading={disposition.isPending}
+            loading={cancel.isPending}
             data-testid="cancel-submit"
             onClick={() => void commit()}
           >

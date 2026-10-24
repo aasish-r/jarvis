@@ -10,8 +10,8 @@ import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
 import com.jarvis.wellbeing.data.coaching.DispositionReason
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.DispositionPhase
-import com.jarvis.wellbeing.data.coaching.DispositionRequest
 import com.jarvis.wellbeing.data.coaching.DispositionRefType
+import com.jarvis.wellbeing.data.coaching.ResolveRequest
 import com.jarvis.wellbeing.data.coaching.SeedDispositionCard
 import com.jarvis.wellbeing.data.coaching.seedCardFor
 import java.time.LocalDate
@@ -62,7 +62,7 @@ class ChatViewModel(
      * wiring.
      */
     private val seedSource: CoachingSeedSource? = client as? CoachingSeedSource,
-    /** The disposition write behind the native card (#191). Null = card read-only. */
+    /** The resolve write behind the native card (#191). Null = card read-only. */
     private val coachingSource: CoachingActionSource? = null,
 ) : ViewModel() {
 
@@ -349,30 +349,29 @@ class ChatViewModel(
         startSeed(next)
     }
 
-    /** One tap on `Done`, or the reason sheet's save for `Moved`/`Dropped`. */
-    fun disposeSeed(
+    /**
+     * Resolve the seeded check-back: `Done` is one tap, or the optional-reason
+     * sheet saves `Dropped` (with no reason when none is picked). The resolved
+     * line is rendered from the item the server returns, never a local guess.
+     */
+    fun resolveSeed(
         outcome: DispositionOutcome,
         reason: DispositionReason? = null,
-        note: String? = null,
     ) {
         val source = coachingSource ?: return
         val card = _state.value.seedCard ?: return
         if (card.phase == DispositionPhase.Saving) return
-        // A non-done outcome cannot be written without a reason (Ruling 1); the
-        // sheet enforces it and this guard keeps the write honest too.
-        if (outcome.requiresReason && reason == null) return
         if (outcome !in card.outcomes) return
         val taskId = card.taskId ?: return
         _state.update { it.copy(seedCard = card.saving(outcome, reason), seedNotice = null) }
         viewModelScope.launch {
             try {
-                val result = source.dispose(
-                    DispositionRequest.forItem(
+                val result = source.resolve(
+                    ResolveRequest(
                         refType = DispositionRefType.Task,
                         refId = taskId,
                         outcome = outcome,
                         reason = reason,
-                        note = note,
                     ),
                 )
                 _state.update { current ->
@@ -382,7 +381,7 @@ class ChatViewModel(
                     val nextStep = result.nextStep.ifBlank {
                         reason?.nextStep.orEmpty()
                     }
-                    current.copy(seedCard = active.saved(nextStep), seedNotice = null)
+                    current.copy(seedCard = active.saved(result.item, nextStep), seedNotice = null)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

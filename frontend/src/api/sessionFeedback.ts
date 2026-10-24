@@ -11,15 +11,6 @@ export async function markSessionDone(blockId: string): Promise<TimeBlockOut> {
   return res.data;
 }
 
-export async function markSessionMissed(
-  blockId: string,
-): Promise<TimeBlockOut> {
-  const res = await api.post<TimeBlockOut>(
-    `/planner/sessions/${blockId}/missed`,
-  );
-  return res.data;
-}
-
 export async function createSessionFeedback(
   blockId: string,
   payload: SessionFeedbackCreate,

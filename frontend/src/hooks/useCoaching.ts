@@ -2,13 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   answerDigestItem,
   answerWeeklyReview,
-  createDisposition,
   getDayLine,
   getDigest,
   getPlanVsActual,
   getWeeklyReview,
   startWeeklyReview,
-  type DispositionInput,
+  type DigestAnswerOutcome,
 } from "../api/coaching";
 import { queryKeys } from "../lib/queryKeys";
 
@@ -66,14 +65,6 @@ function useInvalidateCoaching() {
     );
 }
 
-export function useDisposition() {
-  const invalidate = useInvalidateCoaching();
-  return useMutation({
-    mutationFn: (input: DispositionInput) => createDisposition(input),
-    onSuccess: () => invalidate(),
-  });
-}
-
 export function useDigestAnswer() {
   const invalidate = useInvalidateCoaching();
   return useMutation({
@@ -84,7 +75,7 @@ export function useDigestAnswer() {
       note,
     }: {
       itemId: string;
-      outcome: "done" | "moved" | "dropped";
+      outcome: DigestAnswerOutcome;
       reason?: Parameters<typeof answerDigestItem>[2];
       note?: string;
     }) => answerDigestItem(itemId, outcome, reason, note),

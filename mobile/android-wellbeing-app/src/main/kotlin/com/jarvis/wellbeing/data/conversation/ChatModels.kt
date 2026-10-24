@@ -134,7 +134,7 @@ data class ChatUiState(
      */
     val offline: Boolean = false,
     /**
-     * The native disposition card under a seeded check-back (#190/#191). Null
+     * The native resolve card under a seeded check-back (#190/#191). Null
      * when no check-back is open; never fabricated from the bell alone.
      */
     val seedCard: SeedDispositionCard? = null,

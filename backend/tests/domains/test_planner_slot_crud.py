@@ -732,8 +732,8 @@ async def test_complete_slot_declares_day_plan_and_momentum(client, auth_and_use
     assert "momentum:2026-05-26" in effects
 
 
-async def test_complete_route_accepts_a_legacy_missed_block(client, auth_and_user, db):
-    """#223: one tick completes any ended block, including a legacy missed row."""
+async def test_cancel_route_stores_the_reason(client, auth_and_user, db):
+    """The web's cancel popover writes the reason onto the block itself (#223)."""
     headers, _ = auth_and_user
     create_res = await client.post(
         "/api/planner/slots",
@@ -746,18 +746,54 @@ async def test_complete_route_accepts_a_legacy_missed_block(client, auth_and_use
     )
     assert create_res.status_code == 200, create_res.text
     slot_id = create_res.json()["id"]
+
+    res = await client.post(
+        f"/api/planner/slots/{slot_id}/cancel",
+        headers=headers,
+        json={"reason": "capacity"},
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["status"] == "cancelled"
+    assert body["cancellation_reason"] == "capacity"
     block = await db.get(TimeBlock, slot_id)
-    block.status = "missed"
-    await db.flush()
+    await db.refresh(block)
+    assert block.status == "cancelled"
+    assert block.cancellation_reason == "capacity"
 
-    done_res = await client.post(f"/api/planner/slots/{slot_id}/complete", headers=headers)
 
-    assert done_res.status_code == 200, done_res.text
-    body = done_res.json()
-    assert body["slot"]["status"] == "done"
-    assert body["summary"] == "Done — that counts."
-    assert body["done_today"] == 1
-    assert body["planned_today"] == 1
-    effects = done_res.headers.get("x-data-effects", "").split(",")
-    assert "dayPlan:2026-05-26" in effects
-    assert "momentum:2026-05-26" in effects
+async def test_cancel_route_with_a_series_scope_ends_the_series(client, auth_and_user, db):
+    """``scope=all`` cancels this occurrence and deletes the series in one write."""
+    from app.domains.planner.models import SlotSeries
+
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "title": "Morning writing",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+            "recurrence": {"freq": "weekly", "weekdays": [1, 2, 3, 4, 5]},
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    slot_id = create_res.json()["id"]
+
+    res = await client.post(
+        f"/api/planner/slots/{slot_id}/cancel",
+        headers=headers,
+        json={"reason": "no-longer-matters", "scope": "all"},
+    )
+
+    assert res.status_code == 200, res.text
+    block = await db.get(TimeBlock, slot_id)
+    await db.refresh(block)
+    assert block.status == "cancelled"
+    assert block.cancellation_reason == "no-longer-matters"
+    series = await db.execute(
+        SlotSeries.__table__.select().where(SlotSeries.user_id == block.user_id)
+    )
+    assert series.first() is None

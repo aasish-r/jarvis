@@ -30,9 +30,9 @@ interface SlotEditorProps {
 
 /**
  * The block's only editor. It owns the time/title edit (a silent plan edit —
- * saving writes a slot update, never a disposition) and the block's cancel
- * control, which opens the compact reason popover. Completion is the block's
- * tick in the grid, not a control here.
+ * saving writes a slot update, never a cancel) and the block's cancel control,
+ * which opens the compact reason popover. Completion is the block's tick in the
+ * grid, not a control here.
  */
 export function SlotEditor({
   block,
@@ -169,15 +169,19 @@ export function SlotEditor({
         />
 
         <div className="mt-3 flex items-center justify-between gap-2">
-          <Button
-            ref={cancelButtonRef}
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={openCancel}
-          >
-            Cancel slot
-          </Button>
+          {block.status === "planned" ? (
+            <Button
+              ref={cancelButtonRef}
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={openCancel}
+            >
+              Cancel slot
+            </Button>
+          ) : (
+            <span />
+          )}
           <Button type="submit" variant="gold" size="sm">
             Save changes
           </Button>

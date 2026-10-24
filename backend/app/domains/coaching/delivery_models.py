@@ -26,7 +26,7 @@ from app.core.effects import EffectResource, write_effect
 from app.core.models import OwnedBase
 
 #: The closed event vocabulary. ``changed`` accompanies ``answered`` when the
-#: terminal status is ``moved`` or ``dropped`` — the answer that changed the plan.
+#: terminal status is ``dropped`` — the answer that changed the plan.
 DELIVERY_EVENTS: tuple[str, ...] = (
     "sent",
     "opened",

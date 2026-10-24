@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
 import type { RecurrenceInput, TimeBlockOut } from "../../types/planner";
 
-const { createDispositionMock } = vi.hoisted(() => ({
-  createDispositionMock: vi.fn(),
+const { cancelSlotMock } = vi.hoisted(() => ({
+  cancelSlotMock: vi.fn(async () => ({})),
 }));
 
-vi.mock("../../api/coaching", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../api/coaching")>();
-  return { ...actual, createDisposition: createDispositionMock };
+vi.mock("../../api/planner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/planner")>();
+  return { ...actual, cancelSlot: cancelSlotMock };
 });
 
 const weekly: RecurrenceInput = {
@@ -91,18 +91,8 @@ describe("SlotEditor recurrence scope flow", () => {
   });
 
   it("offers the recurrence scope in the cancel popover, defaulting to this slot", async () => {
-    createDispositionMock.mockResolvedValue({
-      item: {
-        ref_type: "time_block",
-        ref_id: "slot-1",
-        title: "Morning writing",
-        status: "cancelled",
-        minutes: 60,
-        disposition: null,
-      },
-      next_step: "",
-      day_line: null,
-    });
+    cancelSlotMock.mockReset();
+    cancelSlotMock.mockResolvedValue({});
     renderEditor(makeBlock({ series_id: "series-1", recurrence: weekly }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
@@ -116,13 +106,10 @@ describe("SlotEditor recurrence scope flow", () => {
     fireEvent.click(screen.getByTestId("cancel-submit"));
 
     await waitFor(() =>
-      expect(createDispositionMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          outcome: "dropped",
-          scope: "following",
-          day: "2026-09-21",
-        }),
-      ),
+      expect(cancelSlotMock).toHaveBeenCalledWith("slot-1", {
+        reason: undefined,
+        scope: "following",
+      }),
     );
   });
 

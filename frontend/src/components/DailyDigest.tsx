@@ -13,10 +13,7 @@ import { ReasonSheet } from "./ReasonSheet";
 export function DailyDigest({ date }: { date?: string }) {
   const { data } = useDigest(date);
   const answer = useDigestAnswer();
-  const [reasonFor, setReasonFor] = useState<{
-    item: DigestItem;
-    outcome: "moved" | "dropped";
-  } | null>(null);
+  const [reasonFor, setReasonFor] = useState<DigestItem | null>(null);
 
   if (!data || data.items.length === 0) return null;
   const pending = data.items.filter((item) => item.status === "pending");
@@ -31,8 +28,8 @@ export function DailyDigest({ date }: { date?: string }) {
   function confirmReason(reason: CoachingReason, note?: string) {
     if (!reasonFor) return;
     answer.mutate({
-      itemId: reasonFor.item.id,
-      outcome: reasonFor.outcome,
+      itemId: reasonFor.id,
+      outcome: "dropped",
       reason,
       note,
     });
@@ -76,15 +73,7 @@ export function DailyDigest({ date }: { date?: string }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => setReasonFor({ item, outcome: "moved" })}
-                  disabled={answer.isPending}
-                >
-                  Moved
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setReasonFor({ item, outcome: "dropped" })}
+                  onClick={() => setReasonFor(item)}
                   disabled={answer.isPending}
                 >
                   Dropped
@@ -100,11 +89,7 @@ export function DailyDigest({ date }: { date?: string }) {
       </div>
       <ReasonSheet
         open={reasonFor !== null}
-        title={
-          reasonFor?.outcome === "moved"
-            ? "Where did it move to?"
-            : "Why is it dropped?"
-        }
+        title="Why is it dropped?"
         pending={answer.isPending}
         onCancel={() => setReasonFor(null)}
         onConfirm={confirmReason}

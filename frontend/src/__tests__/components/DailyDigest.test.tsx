@@ -28,7 +28,7 @@ const digest = {
     },
     {
       id: "item-2",
-      kind: "missed_reason_mix",
+      kind: "drop_reason_mix",
       statement: "5 of the last 8 misses said work got heavy.",
       question: "Is the plan sized for this month?",
       status: "pending" as const,
@@ -66,9 +66,9 @@ describe("DailyDigest", () => {
     });
   });
 
-  it("asks for a reason before Moved or Dropped", async () => {
+  it("asks for a reason before Dropped", async () => {
     render(<DailyDigest date="2026-10-20" />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Moved" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Dropped" })[0]);
     fireEvent.click(
       await screen.findByRole("radio", { name: /Things changed/ }),
     );
@@ -77,11 +77,17 @@ describe("DailyDigest", () => {
       expect(mutateMock).toHaveBeenCalledWith(
         expect.objectContaining({
           itemId: "item-1",
-          outcome: "moved",
+          outcome: "dropped",
           reason: "context-changed",
         }),
       ),
     );
+  });
+
+  it("offers no Moved answer", () => {
+    render(<DailyDigest date="2026-10-20" />);
+
+    expect(screen.queryByRole("button", { name: "Moved" })).toBeNull();
   });
 
   it("renders nothing when the digest is empty", () => {

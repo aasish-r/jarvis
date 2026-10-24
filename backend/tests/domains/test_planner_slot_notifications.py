@@ -266,8 +266,8 @@ async def test_resolving_a_slot_suppresses_its_pending_notifications(db, sample_
 
 @pytest.mark.asyncio
 async def test_resolving_an_item_cancels_its_pending_checkins(db, sample_user):
-    """A resolved item has no check-in left to send (#207, the #209 seam)."""
-    from app.domains.coaching.dispositions import set_disposition
+    """A resolved item has no check-in left to send (#209, ADR-0035)."""
+    from app.domains.coaching.resolve import resolve_item
     from app.domains.notifications.models import Notification
     from app.domains.planner.models import TimeBlock
     from app.domains.planner.service import sync_slot_notifications
@@ -296,12 +296,12 @@ async def test_resolving_an_item_cancels_its_pending_checkins(db, sample_user):
     )
     await db.flush()
 
-    await set_disposition(
+    await resolve_item(
         db,
         sample_user.id,
         ref_type="time_block",
         ref_id=block.id,
-        status="moved",
+        outcome="dropped",
         reason="capacity",
     )
 

@@ -1,6 +1,6 @@
 """Migration up/down for the board columns (#219).
 
-Mirrors ``test_coaching_disposition_migration.py``: migrate a scratch DB to the
+Mirrors ``test_item_reasons_migration.py``: migrate a scratch DB to the
 parent revision, insert a historical row, migrate to head, prove the additive
 schema, then downgrade to prove the rollback is real. The three columns are
 nullable with no backfill, so a task that existed before the migration keeps

@@ -69,8 +69,8 @@ async def test_grounded_observation_reports_counts_and_time_of_day(db, sample_us
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
-            _block(sample_user.id, days_ago=2, hour=15, status="missed"),
-            _block(sample_user.id, days_ago=4, hour=16, status="missed"),
+            _block(sample_user.id, days_ago=2, hour=15, status="cancelled"),
+            _block(sample_user.id, days_ago=4, hour=16, status="cancelled"),
         ]
     )
     await db.flush()
@@ -84,8 +84,8 @@ async def test_grounded_observation_reports_counts_and_time_of_day(db, sample_us
     assert signal.ref_type is None and signal.ref_id is None
     assert "3 focus and task blocks" in signal.statement
     assert "1 was finished" in signal.statement
-    assert "2 were marked missed" in signal.statement
-    assert "2 of the 2 misses started after 14:00" in signal.statement
+    assert "2 were cancelled" in signal.statement
+    assert "2 of the 2 cancellations started after 14:00" in signal.statement
     assert signal.question
 
 
@@ -97,7 +97,7 @@ async def test_fewer_than_three_finished_blocks_is_silent(db, sample_user):
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
-            _block(sample_user.id, days_ago=2, hour=15, status="missed"),
+            _block(sample_user.id, days_ago=2, hour=15, status="cancelled"),
         ]
     )
     await db.flush()
@@ -112,14 +112,14 @@ async def test_an_unfinished_week_is_not_a_first_observation(db, sample_user):
     assert await first_observation(db, sample_user.id, today=TODAY) is None
 
 
-async def test_planned_and_cancelled_blocks_do_not_count(db, sample_user):
+async def test_planned_blocks_do_not_count_but_cancelled_ones_do(db, sample_user):
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
             _block(sample_user.id, days_ago=2, hour=10, status="done"),
-            _block(sample_user.id, days_ago=3, hour=10, status="missed"),
+            _block(sample_user.id, days_ago=3, hour=10, status="cancelled"),
             _block(sample_user.id, days_ago=4, hour=10, status="planned"),
-            _block(sample_user.id, days_ago=5, hour=10, status="cancelled"),
+            _block(sample_user.id, days_ago=5, hour=10, status="planned"),
         ]
     )
     await db.flush()
@@ -127,6 +127,7 @@ async def test_planned_and_cancelled_blocks_do_not_count(db, sample_user):
     signal = await first_observation(db, sample_user.id, today=TODAY)
     assert signal is not None
     assert signal.sample_size == 3
+    assert "1 was cancelled" in signal.statement
 
 
 async def test_blocks_outside_the_seven_completed_days_do_not_count(db, sample_user):
@@ -149,8 +150,8 @@ async def test_calendar_timetable_consent_off_hides_the_observation(db, sample_u
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
-            _block(sample_user.id, days_ago=2, hour=15, status="missed"),
-            _block(sample_user.id, days_ago=3, hour=15, status="missed"),
+            _block(sample_user.id, days_ago=2, hour=15, status="cancelled"),
+            _block(sample_user.id, days_ago=3, hour=15, status="cancelled"),
         ]
     )
     await db.flush()
@@ -164,8 +165,8 @@ async def test_push_level_one_hides_the_observation(db, sample_user):
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
-            _block(sample_user.id, days_ago=2, hour=15, status="missed"),
-            _block(sample_user.id, days_ago=3, hour=15, status="missed"),
+            _block(sample_user.id, days_ago=2, hour=15, status="cancelled"),
+            _block(sample_user.id, days_ago=3, hour=15, status="cancelled"),
         ]
     )
     await db.flush()
@@ -181,8 +182,8 @@ async def test_time_of_day_is_bucketed_in_the_users_local_clock(db, sample_user)
     # 10:30 and 16:30 UTC are both after 14:00 in IST (16:00 / 22:00).
     db.add_all(
         [
-            _block(sample_user.id, days_ago=1, hour=10, minute=30, tz=UTC_ZONE, status="missed"),
-            _block(sample_user.id, days_ago=2, hour=16, minute=30, tz=UTC_ZONE, status="missed"),
+            _block(sample_user.id, days_ago=1, hour=10, minute=30, tz=UTC_ZONE, status="cancelled"),
+            _block(sample_user.id, days_ago=2, hour=16, minute=30, tz=UTC_ZONE, status="cancelled"),
             _block(sample_user.id, days_ago=3, hour=9, tz=UTC_ZONE, status="done"),
         ]
     )
@@ -190,7 +191,7 @@ async def test_time_of_day_is_bucketed_in_the_users_local_clock(db, sample_user)
 
     ist_signal = await first_observation(db, sample_user.id, today=TODAY)
     assert ist_signal is not None
-    assert "2 of the 2 misses started after 14:00" in ist_signal.statement
+    assert "2 of the 2 cancellations started after 14:00" in ist_signal.statement
 
     # The same stored instants are before 14:00 for a UTC user (only one is after).
     sample_user.timezone = "UTC"
@@ -204,8 +205,8 @@ async def test_question_strength_follows_push_level(db, sample_user):
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
-            _block(sample_user.id, days_ago=2, hour=15, status="missed"),
-            _block(sample_user.id, days_ago=3, hour=15, status="missed"),
+            _block(sample_user.id, days_ago=2, hour=15, status="cancelled"),
+            _block(sample_user.id, days_ago=3, hour=15, status="cancelled"),
         ]
     )
     await db.flush()
@@ -224,8 +225,8 @@ async def test_settings_row_defaults_are_used_for_gates(db, sample_user):
     db.add_all(
         [
             _block(sample_user.id, days_ago=1, hour=10, status="done"),
-            _block(sample_user.id, days_ago=2, hour=15, status="missed"),
-            _block(sample_user.id, days_ago=3, hour=15, status="missed"),
+            _block(sample_user.id, days_ago=2, hour=15, status="cancelled"),
+            _block(sample_user.id, days_ago=3, hour=15, status="cancelled"),
         ]
     )
     await db.flush()
