@@ -52,6 +52,12 @@ push and no prompt are wired here.
   (unscheduled or carried) at least 14 days or explicitly moved at least three
   times, stated with the real number, at priority 250 and a seven-day cooldown.
   It reads the tasks models only (coaching -> tasks).
+- The assistant-facing read `coaching.board_context` lives in
+  `backend/app/ai/capabilities/coaching_board.py`: `{date?}` → `{date, counts,
+  today, someday, coach_order}` from the whiteboard read (read-only,
+  owner-scoped). The Assistant prompt tells it to call this when the user opens
+  a discussion about the board or a coach suggestion, then give one concrete
+  recommendation naming the task.
 - `board_rank.py` — the model-ranked Coach order for the SOMEDAY drawer (#6,
   round 2): grounded facts for every owned SOMEDAY card, one validated LLM call,
   strict exact-id coverage, and the deterministic whiteboard coach order as the
@@ -573,6 +579,14 @@ state row, the delivery path owns the raise).
   deliberately no plan-changing tool for this context.
 
 ## Board coach surface (#222)
+
+Board suggestions are structured for the client's Discuss message (#3, round
+3): `{id, title, reason, kind: carried|quick_win|stale|overcommitted, task_title,
+task_id}`. `task_title` is the real card title and is null only for the
+overcommitted day-shape suggestion; reasons are plain human phrases ("carried 3
+days", "quick win · 25 min", "parked 21 days · moved 4×", "5 cards · about 150
+min"). The client composes the chat message; no instruction sentence is ever
+passed as a task name.
 
 `POST /api/coaching/board/rank` (`{date?}`) returns the drawer's intelligent
 Coach order `{date, source: "model"|"fallback", ranking: [{task_id, reason}],
