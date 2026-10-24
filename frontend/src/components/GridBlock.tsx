@@ -9,17 +9,19 @@ import {
   canComplete as canCompleteSlot,
   canDrag,
   canEdit,
+  isCancelled as isCancelledSlot,
   isResolved as isResolvedSlot,
   isRunning as isRunningSlot,
+  isUnanswered,
 } from "../lib/slotStatus";
 import { laneInsets } from "../lib/blockLanes";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
-import { Chip } from "../ui";
+import { Chip, IconButton } from "../ui";
+import { CancelBlockPopover } from "./CancelBlockPopover";
 import { LifeAreaChip } from "./LifeAreaChip";
 import type { GoalResponse } from "../types/goals";
 import type {
   GCalEvent,
-  RecurrenceScope,
   SlotUpdateRequest,
   TaskSummaryOut,
   TimeBlockOut,
@@ -34,12 +36,9 @@ interface Props {
   tasks?: TaskSummaryOut[];
   goals?: GoalResponse[];
   otherLinkedIds?: Set<string>;
-  onDelete?: (id: string, scope?: RecurrenceScope) => void;
   onResize?: (id: string, newEndsAt: string) => void;
   onUpdate?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onComplete?: (id: string) => void;
-  /** Opens the resolution sheet for an ended, unresolved block (#208). */
-  onResolve?: (block: TimeBlockOut) => void;
   openEditor?: boolean;
   onFinishedEditorClosed?: () => void;
   now?: Date;
@@ -47,6 +46,11 @@ interface Props {
   lane?: number;
   /** Columns in this block's overlap group; 1 means full width. */
   laneCount?: number;
+  /**
+   * A block to flash and scroll into view (the `?action=resolve` deep link).
+   * The grid compares it against its own block id.
+   */
+  highlightBlockId?: string | null;
 }
 
 function getBlockTimes(
@@ -180,16 +184,15 @@ export function GridBlock({
   tasks: linkableTasks = [],
   goals = [],
   otherLinkedIds,
-  onDelete,
   onResize,
   onUpdate,
   onComplete,
-  onResolve,
   openEditor = false,
   onFinishedEditorClosed,
   now = new Date(),
   lane = 0,
   laneCount = 1,
+  highlightBlockId = null,
 }: Props) {
   const { startsAt, endsAt: persistedEndsAt } = getBlockTimes(block, type);
   const blockId = getBlockId(block, type);
@@ -205,33 +208,57 @@ export function GridBlock({
   const isRunning = plannerBlock ? isRunningSlot(plannerBlock) : false;
   const isDone = status === "done";
   const isMissed = status === "missed";
+  // A planned block whose own end passed reads as missed, derived from the
+  // clock — the server never stores the guess any more.
+  const isDerivedMissed =
+    plannerBlock != null && isUnanswered(plannerBlock, now);
+  const showsMissed = isMissed || isDerivedMissed;
   const endsAt = plannerBlock
     ? blockEnd(plannerBlock, now)
     : (persistedEndsAt ?? startsAt);
   const recurrence = plannerBlock?.recurrence ?? null;
   const canComplete =
-    isTask &&
     plannerBlock != null &&
     canCompleteSlot(plannerBlock) &&
     Boolean(onComplete);
   const isResolved = plannerBlock ? isResolvedSlot(plannerBlock) : false;
-  const canDragBlock = isTask && plannerBlock != null && canDrag(plannerBlock);
-  const canEditBlock = isTask && plannerBlock != null && canEdit(plannerBlock);
-  const titleClassName =
-    status === "missed"
-      ? "line-through text-text-dim"
-      : isResolved
-        ? "text-text-dim"
-        : isTask
-          ? "font-medium text-text-primary"
-          : "font-normal text-text-muted";
+  // `type === "task"` means "planner block" here (GCal is `"gcal"`), so every
+  // planner block — focus/personal/break/meeting included — stays draggable and
+  // click-to-editable, as before this feature. `canDrag` itself is planned-only.
+  const isTaskBlock = plannerBlock?.block_type === "task";
+  const isFocusBlock = plannerBlock?.block_type === "focus";
+  const canDragBlock = plannerBlock != null && canDrag(plannerBlock);
+  const canEditBlock = plannerBlock != null && canEdit(plannerBlock);
+  // The X is the cancel anchor for the two day-loop block types the owner
+  // asked for; it never deletes directly, it opens the reason popover.
+  const canCancelBlock =
+    plannerBlock != null &&
+    (isTaskBlock || isFocusBlock) &&
+    !isRunning &&
+    !isCancelledSlot(plannerBlock);
+  // The tick is the one completion gesture, for every block type in the
+  // workspace — planned, legacy missed, and derived missed.
+  const showsCompletionCue =
+    plannerBlock != null && (canComplete || isDone || showsMissed);
+  const tickLabel = isDone
+    ? "Done"
+    : showsMissed
+      ? "Mark missed as done"
+      : "Mark as complete";
+  const titleClassName = showsMissed
+    ? "line-through text-text-dim"
+    : isResolved
+      ? "text-text-dim"
+      : isTask
+        ? "font-medium text-text-primary"
+        : "font-normal text-text-muted";
+  const isHighlighted =
+    plannerBlock != null && highlightBlockId === plannerBlock.id;
 
   const topPx = timeToPixel(startsAt);
   const bottomPx = timeToPixel(endsAt);
   const heightPx = Math.max(bottomPx - topPx, MIN_TIME_BLOCK_HEIGHT_PX);
 
-  const [isHovered, setIsHovered] = useState(false);
-  const [isFlyingBack, setIsFlyingBack] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [editorRect, setEditorRect] = useState<{
     top: number;
@@ -239,11 +266,15 @@ export function GridBlock({
     left: number;
     width: number;
   } | null>(null);
+  const [cancelAnchor, setCancelAnchor] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
   const blockRef = useRef<HTMLDivElement>(null);
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const autoOpenedRef = useRef(false);
 
-  // Only task blocks are draggable
+  // Only planned task blocks are draggable; a move is a silent plan edit.
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({
       id: `block-${blockId}`,
@@ -259,38 +290,15 @@ export function GridBlock({
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const handleDelete = useCallback(
-    (id: string = blockId, scope?: RecurrenceScope) => {
-      if (isRunning) return;
-      if (!onDelete) return;
-
-      // A recurring occurrence may still be cancelled by the scope dialog, so
-      // leave it visible and let the page ask which slots to remove.
-      if (scope || plannerBlock?.series_id) {
-        onDelete(id, scope);
-        return;
-      }
-
-      if (prefersReducedMotion) {
-        // Skip animation, delete immediately
-        onDelete(id, scope);
-        return;
-      }
-
-      // Play fly-back animation then delete
-      setIsFlyingBack(true);
-      setTimeout(() => {
-        onDelete(id, scope);
-      }, 200);
-    },
-    [
-      onDelete,
-      blockId,
-      prefersReducedMotion,
-      isRunning,
-      plannerBlock?.series_id,
-    ],
-  );
+  // The deep-link highlight scrolls its block into view once, without motion
+  // when the user asked for reduced motion.
+  useEffect(() => {
+    if (!isHighlighted || !blockRef.current) return;
+    blockRef.current.scrollIntoView?.({
+      block: "center",
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+    });
+  }, [isHighlighted, prefersReducedMotion]);
 
   const handleResizeUpdate = useCallback(
     (id: string, next: { starts_at?: string; ends_at?: string }) => {
@@ -350,6 +358,14 @@ export function GridBlock({
     autoOpenedRef.current = true;
   }, [canEditBlock, openEditor]);
 
+  function openCancel(event: React.MouseEvent<HTMLButtonElement>) {
+    // The X belongs to the cancel gesture, not to the block's open-editor click
+    // or its drag surface.
+    event.stopPropagation();
+    const rect = event.currentTarget.getBoundingClientRect();
+    setCancelAnchor({ x: rect.left, y: rect.bottom + 4 });
+  }
+
   return (
     <div
       ref={(node) => {
@@ -363,7 +379,7 @@ export function GridBlock({
           ? `border group ${
               isDone
                 ? "border-accent-gold-soft bg-accent-gold-pale/60"
-                : isMissed
+                : showsMissed
                   ? "border-dashed border-border-default bg-transparent"
                   : `border-accent-gold-pale bg-bg-card ${
                       !canDragBlock
@@ -374,7 +390,11 @@ export function GridBlock({
                     }`
             }`
           : "bg-bg-page border border-border-default cursor-default"
-      } ${isDragging ? "opacity-50" : ""} ${isFlyingBack ? "animate-flyback" : ""}`}
+      } ${isDragging ? "opacity-50" : ""} ${
+        isHighlighted
+          ? `ring-2 ring-accent-gold ${prefersReducedMotion ? "" : "animate-pulse"}`
+          : ""
+      }`}
       style={{
         top: topPx,
         height: heightPx,
@@ -382,25 +402,17 @@ export function GridBlock({
         borderLeftWidth: 3,
         borderLeftColor: isTask ? lifeAreaBorderColor(lifeArea) : "#bdbdbd",
         transition: prefersReducedMotion ? "none" : "all 120ms ease-out",
-        zIndex: isDragging ? 50 : 10,
+        zIndex: isDragging ? 50 : isHighlighted ? 30 : 10,
         ...dragStyle,
       }}
       role="gridcell"
       aria-label={`${title}, ${formatTimeRange(startsAt, endsAt)}`}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      data-highlighted={isHighlighted || undefined}
       onPointerDown={canEditBlock ? handlePointerDown : undefined}
       onClick={canEditBlock ? handleClick : undefined}
     >
-      {/* Fly-back animation keyframes */}
+      {/* Hover cue keyframes; the deep-link ring is a ui token class. */}
       <style>{`
-        @keyframes flyback {
-          from { opacity: 1; transform: translateX(0) scale(1); }
-          to { opacity: 0; transform: translateX(-100px) scale(0.8); }
-        }
-        .animate-flyback {
-          animation: flyback 200ms ease-out forwards;
-        }
         .group:hover {
           box-shadow: 0 4px 12px rgba(45, 42, 38, 0.08);
           transform: ${prefersReducedMotion ? "none" : "translateY(-1px)"};
@@ -420,12 +432,11 @@ export function GridBlock({
           >
             {title}
           </span>
-          {isTask && (canComplete || isDone || isMissed) && (
+          {showsCompletionCue && (
             <button
               type="button"
-              aria-label={
-                isDone ? "Done" : isMissed ? "Missed" : "Mark as complete"
-              }
+              aria-label={tickLabel}
+              title={tickLabel}
               disabled={!canComplete}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
@@ -435,12 +446,12 @@ export function GridBlock({
               className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
                 isDone
                   ? "border-accent-gold bg-accent-gold text-white"
-                  : isMissed
+                  : showsMissed
                     ? "border-border-default bg-transparent text-text-dim"
                     : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
               }`}
             >
-              {isDone ? "✓" : isMissed ? "" : "✓"}
+              ✓
             </button>
           )}
         </div>
@@ -502,30 +513,17 @@ export function GridBlock({
             : formatTimeRange(startsAt, endsAt)}
         </span>
 
-        {/* Delete icon — visible on hover, task blocks only */}
-        {isTask && !isRunning && isHovered && !isFlyingBack && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleDelete();
-            }}
-            className="absolute bottom-1 right-1 w-4 h-4 flex items-center justify-center rounded text-text-dim hover:text-accent-red transition-colors"
-            aria-label="Remove from schedule"
+        {/* The block's cancel gesture: hover/focus reveals the X, which opens
+            the reason popover instead of deleting anything itself. */}
+        {canCancelBlock && (
+          <IconButton
+            label="Cancel block"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={openCancel}
+            className="absolute right-1 bottom-1 z-20 border border-border-subtle bg-bg-card opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
           >
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            >
-              <line x1="2" y1="2" x2="8" y2="8" />
-              <line x1="8" y1="2" x2="2" y2="8" />
-            </svg>
-          </button>
+            ×
+          </IconButton>
         )}
       </div>
 
@@ -568,15 +566,6 @@ export function GridBlock({
                 return onResize(id, data.ends_at);
               }
             }}
-            onDelete={handleDelete}
-            onResolve={
-              onResolve
-                ? (target) => {
-                    setShowEditor(false);
-                    onResolve(target);
-                  }
-                : undefined
-            }
             onClose={() => {
               setShowEditor(false);
               if (openEditor) onFinishedEditorClosed?.();
@@ -584,6 +573,17 @@ export function GridBlock({
           />,
           document.body,
         )}
+
+      {/* The block X: same compact cancel popover the Pane and editor use. */}
+      {plannerBlock && canCancelBlock && cancelAnchor && (
+        <CancelBlockPopover
+          block={plannerBlock}
+          x={cancelAnchor.x}
+          y={cancelAnchor.y}
+          onDismiss={() => setCancelAnchor(null)}
+          onCommitted={() => setCancelAnchor(null)}
+        />
+      )}
     </div>
   );
 }

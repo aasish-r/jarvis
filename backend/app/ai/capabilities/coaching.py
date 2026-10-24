@@ -161,9 +161,9 @@ class DispositionInput(BaseModel):
     reason: Reason | None = Field(
         default=None,
         description=(
-            "Required for dropped; optional for moved (the reason says why it moved) and "
-            "unnecessary for done. One of: no-cue, capacity, too-hard, unclear, avoidance, "
-            "no-longer-matters, context-changed, replaced."
+            "Optional for every outcome: unnecessary for done, a nice-to-have for moved, "
+            "and optional for dropped. When given, one of: no-cue, capacity, too-hard, "
+            "unclear, avoidance, no-longer-matters, context-changed, replaced."
         ),
     )
     note: str | None = Field(default=None, description="Optional free-text note.")
@@ -207,9 +207,9 @@ disposition_capability = Capability(
     description=(
         "Resolve one day item with what happened: done, moved or dropped. Done completes "
         "the block or task; moved records that it went somewhere (the web surface owns the "
-        "destination picker); dropped takes it off the plan and needs one of the eight "
-        "reasons. Call it once per unresolved item the user accounts for; never invent a "
-        "reason the user did not give."
+        "destination picker); dropped takes it off the plan. The reason is optional — "
+        "record one when the user gives it, never invent one. Call it once per unresolved "
+        "item the user accounts for."
     ),
     input_schema=DispositionInput,
     output_schema=DispositionOutput,

@@ -4,7 +4,6 @@ import type {
   GCalEvent,
   PlannerDigitalWellbeing,
   SuggestedBlock,
-  RecurrenceScope,
   SlotCreateRequest,
   SlotUpdateRequest,
   TimeBlockOut,
@@ -26,11 +25,11 @@ interface Props {
   digitalWellbeing?: PlannerDigitalWellbeing;
   selectedDate: string;
   onCreateSlot?: (data: SlotCreateRequest) => void;
-  onDeleteBlock?: (id: string, scope?: RecurrenceScope) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
   onUpdateBlock?: (id: string, data: SlotUpdateRequest) => void | Promise<void>;
   onCompleteBlock?: (id: string) => void;
-  onResolveBlock?: (block: TimeBlockOut) => void;
+  /** Block to flash and scroll into view (the `?action=resolve` deep link). */
+  highlightBlockId?: string | null;
   finishedBlockId?: string | null;
   onFinishedEditorClosed?: () => void;
   onFinishedSlotUpdate?: (id: string, data: SlotUpdateRequest) => Promise<void>;
@@ -63,11 +62,10 @@ export function TimeGrid({
   digitalWellbeing,
   selectedDate,
   onCreateSlot,
-  onDeleteBlock,
   onResizeBlock,
   onUpdateBlock,
   onCompleteBlock,
-  onResolveBlock,
+  highlightBlockId,
   finishedBlockId,
   onFinishedEditorClosed,
   onFinishedSlotUpdate,
@@ -314,7 +312,6 @@ export function TimeGrid({
             tasks={openTasks}
             goals={goals ?? []}
             otherLinkedIds={otherLinkedIds}
-            onDelete={onDeleteBlock}
             onResize={onResizeBlock}
             onUpdate={
               finishedBlockId === block.id && onFinishedSlotUpdate
@@ -322,10 +319,10 @@ export function TimeGrid({
                 : onUpdateBlock
             }
             onComplete={onCompleteBlock}
-            onResolve={onResolveBlock}
             openEditor={finishedBlockId === block.id}
             onFinishedEditorClosed={onFinishedEditorClosed}
             now={now}
+            highlightBlockId={highlightBlockId}
           />
         ))}
 

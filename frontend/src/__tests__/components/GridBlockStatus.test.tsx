@@ -1,16 +1,32 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GridBlock } from "../../components/GridBlock";
 import type { TimeBlockOut } from "../../types/planner";
 
+const { createDispositionMock } = vi.hoisted(() => ({
+  createDispositionMock: vi.fn(),
+}));
+
+vi.mock("../../api/coaching", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/coaching")>();
+  return { ...actual, createDisposition: createDispositionMock };
+});
+
+const drag = vi.hoisted(() => ({ disabled: false }));
+
 vi.mock("@dnd-kit/core", () => ({
-  useDraggable: () => ({
-    attributes: {},
-    listeners: {},
-    setNodeRef: vi.fn(),
-    transform: null,
-    isDragging: false,
-  }),
+  useDraggable: (args: { disabled?: boolean }) => {
+    drag.disabled = args.disabled ?? false;
+    return {
+      attributes: {},
+      listeners: {},
+      setNodeRef: vi.fn(),
+      transform: null,
+      isDragging: false,
+    };
+  },
 }));
 
 Object.defineProperty(window, "matchMedia", {
@@ -25,7 +41,16 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
-function makeBlock(status: TimeBlockOut["status"]): TimeBlockOut {
+// happy-dom has no layout; the highlight effect scrolls the block into view.
+Element.prototype.scrollIntoView = vi.fn();
+
+const BEFORE_BLOCK = new Date("2026-07-03T08:00:00");
+const AFTER_BLOCK = new Date("2026-07-03T12:00:00");
+
+function makeBlock(
+  status: TimeBlockOut["status"],
+  overrides: Partial<TimeBlockOut> = {},
+): TimeBlockOut {
   return {
     id: "b1",
     title: "Deep work",
@@ -39,32 +64,325 @@ function makeBlock(status: TimeBlockOut["status"]): TimeBlockOut {
     notes: null,
     goal: null,
     tasks: [],
+    ...overrides,
   };
 }
 
 describe("GridBlock status cue", () => {
-  it("renders a checkmark for done", () => {
-    render(
-      <GridBlock block={makeBlock("done")} type="task" gridStartHour={8} />,
-    );
-
-    expect(screen.getByLabelText(/done/i)).toBeInTheDocument();
+  beforeEach(() => {
+    drag.disabled = false;
+    vi.mocked(Element.prototype.scrollIntoView).mockClear();
   });
 
-  it("applies strikethrough for missed", () => {
+  it("renders a disabled checkmark for done", () => {
     render(
-      <GridBlock block={makeBlock("missed")} type="task" gridStartHour={8} />,
+      <GridBlock
+        block={makeBlock("done")}
+        type="task"
+        gridStartHour={8}
+        now={AFTER_BLOCK}
+      />,
+    );
+
+    expect(screen.getByLabelText("Done")).toBeDisabled();
+  });
+
+  it("renders a ticking outline for stored missed and completes it", () => {
+    const onComplete = vi.fn();
+    render(
+      <GridBlock
+        block={makeBlock("missed")}
+        type="task"
+        gridStartHour={8}
+        now={AFTER_BLOCK}
+        onComplete={onComplete}
+      />,
     );
 
     expect(screen.getByText("Deep work").className).toMatch(/line-through/);
+    fireEvent.click(screen.getByLabelText("Mark missed as done"));
+    expect(onComplete).toHaveBeenCalledWith("b1");
   });
 
-  it("renders no cue for planned", () => {
-    render(
-      <GridBlock block={makeBlock("planned")} type="task" gridStartHour={8} />,
+  it("renders a derived-missed planned block with the missed styling and completes it", () => {
+    const onComplete = vi.fn();
+    const { container } = render(
+      <GridBlock
+        block={makeBlock("planned")}
+        type="task"
+        gridStartHour={8}
+        now={AFTER_BLOCK}
+        onComplete={onComplete}
+      />,
     );
 
-    expect(screen.queryByLabelText(/done/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/missed/i)).not.toBeInTheDocument();
+    const block = container.firstChild as HTMLElement;
+    expect(block.className).toMatch(/border-dashed/);
+    expect(block).not.toHaveAttribute("data-highlighted");
+    expect(screen.getByText("Deep work").className).toMatch(/line-through/);
+    fireEvent.click(screen.getByLabelText("Mark missed as done"));
+    expect(onComplete).toHaveBeenCalledWith("b1");
+  });
+
+  it("does not mark a planned block that has not ended yet", () => {
+    const { container } = render(
+      <GridBlock
+        block={makeBlock("planned")}
+        type="task"
+        gridStartHour={8}
+        now={BEFORE_BLOCK}
+      />,
+    );
+
+    const block = container.firstChild as HTMLElement;
+    expect(block.className).not.toMatch(/border-dashed/);
+    expect(
+      screen.queryByLabelText(/Mark missed as done/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("completes any block type from the tick", () => {
+    const onComplete = vi.fn();
+    render(
+      <GridBlock
+        block={makeBlock("planned", {
+          block_type: "meeting",
+          title: "Team sync",
+        })}
+        type="task"
+        gridStartHour={8}
+        now={BEFORE_BLOCK}
+        onComplete={onComplete}
+      />,
+    );
+
+    // Every block type in the workspace gets the one completion gesture.
+    fireEvent.click(screen.getByLabelText("Mark as complete"));
+    expect(onComplete).toHaveBeenCalledWith("b1");
+  });
+});
+
+describe("GridBlock drag rule", () => {
+  beforeEach(() => {
+    drag.disabled = false;
+  });
+
+  it("a planned task block is draggable", () => {
+    render(
+      <GridBlock
+        block={makeBlock("planned", { block_type: "task" })}
+        type="task"
+        now={BEFORE_BLOCK}
+      />,
+    );
+    expect(drag.disabled).toBe(false);
+  });
+
+  it.each(["done", "missed", "cancelled", "in_progress"] as const)(
+    "refuses to drag a %s task block",
+    (status) => {
+      render(
+        <GridBlock
+          block={makeBlock(status, {
+            block_type: "task",
+            ...(status === "in_progress" ? { ends_at: null } : {}),
+          })}
+          type="task"
+          now={AFTER_BLOCK}
+        />,
+      );
+      expect(drag.disabled).toBe(true);
+    },
+  );
+
+  it.each(["focus", "personal", "break", "meeting"] as const)(
+    "a planned %s planner block is still draggable",
+    (blockType) => {
+      render(
+        <GridBlock
+          block={makeBlock("planned", { block_type: blockType })}
+          type="task"
+          now={BEFORE_BLOCK}
+        />,
+      );
+      expect(drag.disabled).toBe(false);
+      expect(screen.getByRole("gridcell").className).toMatch(/cursor-grab/);
+    },
+  );
+});
+
+function renderBlock(
+  block: TimeBlockOut,
+  props: Partial<ComponentProps<typeof GridBlock>> = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <GridBlock block={block} type="task" now={BEFORE_BLOCK} {...props} />
+    </QueryClientProvider>,
+  );
+  return { ...view, queryClient };
+}
+
+describe("GridBlock cancel X", () => {
+  beforeEach(() => {
+    createDispositionMock.mockReset();
+    createDispositionMock.mockResolvedValue({
+      item: {
+        ref_type: "time_block",
+        ref_id: "b1",
+        title: "Deep work",
+        status: "cancelled",
+        minutes: 60,
+        disposition: null,
+      },
+      next_step: "",
+      day_line: null,
+    });
+  });
+
+  it.each(["task", "focus"] as const)(
+    "shows the X on a %s block and opens the cancel popover without writing",
+    (blockType) => {
+      renderBlock(makeBlock("planned", { block_type: blockType }));
+
+      const x = screen.getByRole("button", { name: "Cancel block" });
+      fireEvent.click(x);
+
+      expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
+      expect(createDispositionMock).not.toHaveBeenCalled();
+      expect(screen.getByRole("gridcell")).toBeInTheDocument();
+    },
+  );
+
+  it.each(["personal", "break", "meeting"] as const)(
+    "shows no X on a %s block",
+    (blockType) => {
+      renderBlock(makeBlock("planned", { block_type: blockType }));
+
+      expect(
+        screen.queryByRole("button", { name: "Cancel block" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("hides the X while the block is running or already cancelled", () => {
+    const { unmount } = renderBlock(
+      makeBlock("in_progress", { block_type: "focus", ends_at: null }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Cancel block" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderBlock(makeBlock("cancelled", { block_type: "task" }));
+    expect(
+      screen.queryByRole("button", { name: "Cancel block" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("writes nothing when the cancel popover is dismissed", () => {
+    renderBlock(makeBlock("planned", { block_type: "task" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
+    expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+
+    expect(createDispositionMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("cancel-popover")).not.toBeInTheDocument();
+  });
+
+  it("writes one dropped disposition on commit", async () => {
+    renderBlock(makeBlock("planned", { block_type: "task" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
+    fireEvent.click(screen.getByTestId("cancel-submit"));
+
+    await waitFor(() =>
+      expect(createDispositionMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ref_type: "time_block",
+          ref_id: "b1",
+          outcome: "dropped",
+        }),
+      ),
+    );
+  });
+});
+
+describe("GridBlock planner-block edit gating", () => {
+  it.each(["task", "focus", "personal", "break", "meeting"] as const)(
+    "a planned %s block opens the editor on click",
+    (blockType) => {
+      const { unmount } = renderBlock(
+        makeBlock("planned", { block_type: blockType }),
+      );
+      fireEvent.click(screen.getByRole("gridcell"));
+      expect(
+        screen.getByRole("dialog", { name: "Edit slot" }),
+      ).toBeInTheDocument();
+      unmount();
+    },
+  );
+
+  it.each(["task", "focus", "personal"] as const)(
+    "a planned %s block renders both resize handles",
+    (blockType) => {
+      const { unmount } = renderBlock(
+        makeBlock("planned", { block_type: blockType }),
+      );
+      expect(
+        screen.getAllByLabelText(/Resize block (start|end) time/),
+      ).toHaveLength(2);
+      unmount();
+    },
+  );
+
+  it("keeps a done task block click-to-editable but not draggable", () => {
+    renderBlock(makeBlock("done", { block_type: "task" }));
+    fireEvent.click(screen.getByRole("gridcell"));
+    expect(
+      screen.getByRole("dialog", { name: "Edit slot" }),
+    ).toBeInTheDocument();
+    expect(drag.disabled).toBe(true);
+  });
+});
+
+describe("GridBlock deep-link highlight", () => {
+  it("rings and scrolls the matching block into view", () => {
+    render(
+      <GridBlock
+        block={makeBlock("planned")}
+        type="task"
+        now={BEFORE_BLOCK}
+        highlightBlockId="b1"
+      />,
+    );
+
+    const block = screen.getByRole("gridcell");
+    expect(block.className).toMatch(/ring-accent-gold/);
+    expect(block).toHaveAttribute("data-highlighted", "true");
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("does not highlight a different block", () => {
+    render(
+      <GridBlock
+        block={makeBlock("planned")}
+        type="task"
+        now={BEFORE_BLOCK}
+        highlightBlockId="another-block"
+      />,
+    );
+
+    expect(screen.getByRole("gridcell").className).not.toMatch(
+      /ring-accent-gold/,
+    );
   });
 });

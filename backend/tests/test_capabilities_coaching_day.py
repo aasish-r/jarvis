@@ -194,8 +194,8 @@ async def test_disposition_capability_rejects_a_reason_off_the_taxonomy(db, samp
         )
 
 
-async def test_disposition_capability_makes_a_move_reason_optional(db, sample_user):
-    """A move's reason is optional; a drop still needs one (#207)."""
+async def test_disposition_capability_makes_a_reason_optional_for_every_outcome(db, sample_user):
+    """A reason is optional for moved and dropped alike (#207/#223)."""
 
     block = _block(sample_user.id)
     db.add(block)
@@ -215,15 +215,17 @@ async def test_disposition_capability_makes_a_move_reason_optional(db, sample_us
     other = _block(sample_user.id, hour=11)
     db.add(other)
     await db.flush()
-    with pytest.raises(ValueError, match="reason"):
-        await disposition_capability.run(
-            _ctx(db, sample_user),
-            DispositionInput(
-                ref_type="time_block",
-                ref_id=other.id,
-                status="dropped",
-            ),
-        )
+    dropped = await disposition_capability.run(
+        _ctx(db, sample_user),
+        DispositionInput(
+            ref_type="time_block",
+            ref_id=other.id,
+            status="dropped",
+        ),
+    )
+    assert dropped.output["status"] == "dropped"
+    assert dropped.output["reason"] is None
+    assert other.status == "cancelled"
 
 
 async def test_disposition_capability_rejects_a_status_outside_the_three(db, sample_user):
