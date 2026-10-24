@@ -1,6 +1,9 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from app.domains.goals.models import Goal
+from app.domains.suggestions.models import Suggestion
 
 
 class _FailingComposer:
@@ -193,3 +196,141 @@ async def test_composer_failure_falls_back_to_template(db, auth_and_user, monkey
     nudges = await generate_goal_nudges(db, user_id)
     # Fallback template still fires with the goal name in the body
     assert any("Read more" in n.body_text for n in nudges)
+
+
+# --- Honest approve and the resolved-nudge cooldown --------------------------
+#
+# Approving a "keep it active or park it?" nudge means KEEP: the goal stays (or
+# becomes) active. "Park" is not implemented and approving must never resolve
+# the suggestion while doing nothing. A resolved nudge (approved or dismissed)
+# silences the same goal's nudge for GOAL_NUDGE_COOLDOWN_DAYS, so the coach does
+# not immediately re-ask the question the user just answered.
+
+
+async def test_approve_park_or_keep_nudge_keeps_goal_active(db, auth_and_user, monkeypatch):
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Learn driving", category="personal", status="active")
+    goal.finished_at = datetime(2026, 1, 1, tzinfo=UTC)
+    db.add(goal)
+    await db.flush()
+    monkeypatch.setattr("app.domains.suggestions.service.GoalNudgeComposer", _FailingComposer)
+
+    from app.domains.suggestions.service import approve_suggestion, generate_goal_nudges
+
+    nudges = await generate_goal_nudges(db, user_id)
+    nudge = next(n for n in nudges if n.goal_id == goal.id)
+    assert nudge.parsed_data["action"] == "park_or_keep"
+
+    result = await approve_suggestion(db, nudge)
+
+    assert result["table"] == "goals"
+    assert nudge.status == "approved"
+    assert nudge.resolved_at is not None
+    await db.refresh(goal)
+    assert goal.status == "active"
+    assert goal.finished_at is None
+
+
+async def test_approve_park_or_keep_nudge_is_idempotent(db, auth_and_user, monkeypatch):
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Learn woodwork", category="personal", status="active")
+    db.add(goal)
+    await db.flush()
+    monkeypatch.setattr("app.domains.suggestions.service.GoalNudgeComposer", _FailingComposer)
+
+    from app.domains.suggestions.service import approve_suggestion, generate_goal_nudges
+
+    nudges = await generate_goal_nudges(db, user_id)
+    nudge = next(n for n in nudges if n.goal_id == goal.id)
+
+    await approve_suggestion(db, nudge)
+    again = await approve_suggestion(db, nudge)
+
+    assert again["table"] == "goals"
+    await db.refresh(goal)
+    assert goal.status == "active"
+    assert goal.finished_at is None
+
+
+async def test_unsupported_goal_nudge_action_fails_instead_of_approving(
+    db,
+    auth_and_user,
+):
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Learn chess", category="personal", status="active")
+    db.add(goal)
+    await db.flush()
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="goal_nudge",
+        body_text="Park Learn chess?",
+        parsed_data={"action": "park", "target_goal_id": goal.id},
+        goal_id=goal.id,
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    from app.domains.suggestions.service import approve_suggestion
+
+    with pytest.raises(ValueError):
+        await approve_suggestion(db, suggestion)
+
+    # The no-op is not reported as success: the row stays pending and no effect
+    # claims the goal changed.
+    assert suggestion.status == "pending"
+    assert suggestion.resolved_at is None
+    await db.refresh(goal)
+    assert goal.status == "active"
+
+
+async def test_approved_nudge_is_not_restaged_within_cooldown(db, auth_and_user, monkeypatch):
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Learn sailing", category="personal", status="active")
+    db.add(goal)
+    await db.flush()
+    monkeypatch.setattr("app.domains.suggestions.service.GoalNudgeComposer", _FailingComposer)
+
+    from app.domains.suggestions.service import (
+        GOAL_NUDGE_COOLDOWN_DAYS,
+        approve_suggestion,
+        generate_goal_nudges,
+    )
+
+    nudges = await generate_goal_nudges(db, user_id)
+    assert [n.goal_id for n in nudges] == [goal.id]
+    await approve_suggestion(db, nudges[0])
+
+    # Still active and still without recent progress, but the user answered.
+    assert await generate_goal_nudges(db, user_id) == []
+
+    # After the cooldown the stale goal may be raised again.
+    nudges[0].resolved_at = datetime.now(UTC) - timedelta(days=GOAL_NUDGE_COOLDOWN_DAYS + 1)
+    await db.flush()
+    assert len(await generate_goal_nudges(db, user_id)) == 1
+
+
+async def test_dismissed_nudge_is_not_restaged_within_cooldown(db, auth_and_user, monkeypatch):
+    _, user_id = auth_and_user
+    goal = Goal(user_id=user_id, name="Learn guitar", category="personal", status="active")
+    db.add(goal)
+    await db.flush()
+    monkeypatch.setattr("app.domains.suggestions.service.GoalNudgeComposer", _FailingComposer)
+
+    from app.domains.suggestions.service import (
+        GOAL_NUDGE_COOLDOWN_DAYS,
+        dismiss_suggestion,
+        generate_goal_nudges,
+    )
+
+    nudges = await generate_goal_nudges(db, user_id)
+    assert [n.goal_id for n in nudges] == [goal.id]
+    await dismiss_suggestion(db, nudges[0])
+
+    # Dismiss leaves the goal alone ("park" is not wired) but stops the re-ask.
+    await db.refresh(goal)
+    assert goal.status == "active"
+    assert await generate_goal_nudges(db, user_id) == []
+
+    nudges[0].resolved_at = datetime.now(UTC) - timedelta(days=GOAL_NUDGE_COOLDOWN_DAYS + 1)
+    await db.flush()
+    assert len(await generate_goal_nudges(db, user_id)) == 1
