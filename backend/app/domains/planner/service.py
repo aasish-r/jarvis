@@ -5,6 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from datetime import date as date_type
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -955,7 +956,10 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     recurrence = data.pop("recurrence", None)
     task_ids: list[str] = data.pop("task_ids", [])
     if recurrence and task_ids:
-        raise ValueError("Recurring slots can't link tasks yet.")
+        raise ValueError(
+            "Recurring slots can't link tasks at creation. Create the repeat first, "
+            "then add tasks to a single occurrence."
+        )
     requested_title = data.pop("title", None)
     requested_life_area = data.pop("life_area", None)
     requested_goal_id: str | None = data.pop("goal_id", None)
@@ -1007,9 +1011,38 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
     return block
 
 
+async def _replace_occurrence_tasks(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    task_ids: list[str],
+    tz: ZoneInfo,
+) -> list[Task]:
+    """Replace one occurrence's attached tasks.
+
+    Task links are the occurrence's content, not the series' metadata, so this
+    is applied to the edited occurrence on every update path — the plain slot
+    update and the recurrence-scope path both call it. Each attached task is
+    mirrored to the slot's local day (D-14).
+    """
+    await db.execute(time_block_tasks.delete().where(time_block_tasks.c.time_block_id == block.id))
+    result = await db.execute(select(Task).where(Task.id.in_(task_ids), Task.user_id == user_id))
+    tasks = list(result.scalars().all())
+    for task in tasks:
+        await db.execute(time_block_tasks.insert().values(time_block_id=block.id, task_id=task.id))
+        await schedule_task(
+            db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
+        )
+    return tasks
+
+
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
     tz = await user_tz(db, user_id)
+    # Detach task links up front: they belong to the occurrence, so every path
+    # below (including a scoped series edit) must apply them rather than let the
+    # series operation silently discard them.
+    task_ids: list[str] | None = data.pop("task_ids", None)
     recurrence_present = data.get("recurrence") is not None
     recurrence = data.pop("recurrence", None)
     scope = data.pop("scope", None)
@@ -1030,12 +1063,15 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             clear_recurrence=clear_recurrence,
             occurrence_date=occurrence,
         )
-        await _emit_day_effects(db, user_id, updated)
+        if task_ids is not None:
+            await _replace_occurrence_tasks(db, user_id, updated, task_ids, tz)
+            await db.flush()
+            await db.refresh(updated)
+        await _emit_day_effects(db, user_id, updated, tasks=task_ids is not None)
         return updated
     if data.get("ends_at", _UNSET) is None:
         raise ValueError("ends_at is required for slot updates")
     await _normalize_slot_datetimes(db, user_id, data)
-    task_ids: list[str] | None = data.pop("task_ids", None)
     requested_life_area = data.pop("life_area", None) if "life_area" in data else None
 
     requested_goal_id: str | None | object = _UNSET
@@ -1054,21 +1090,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             setattr(block, key, value)
 
     if task_ids is not None:
-        # Replace junction: delete old, insert new.
-        await db.execute(
-            time_block_tasks.delete().where(time_block_tasks.c.time_block_id == block.id)
-        )
-        result = await db.execute(
-            select(Task).where(Task.id.in_(task_ids), Task.user_id == user_id)
-        )
-        tasks = list(result.scalars().all())
-        for task in tasks:
-            await db.execute(
-                time_block_tasks.insert().values(time_block_id=block.id, task_id=task.id)
-            )
-            await schedule_task(
-                db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
-            )
+        tasks = await _replace_occurrence_tasks(db, user_id, block, task_ids, tz)
 
         # Resolve goal_id changes
         if requested_goal_id is not _UNSET:

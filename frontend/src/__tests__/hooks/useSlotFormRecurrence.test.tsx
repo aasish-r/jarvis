@@ -2,7 +2,11 @@ import { act, renderHook } from "@testing-library/react";
 import type { FormEvent } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { useSlotForm } from "../../hooks/useSlotForm";
-import type { RecurrenceInput, TimeBlockOut } from "../../types/planner";
+import type {
+  RecurrenceInput,
+  TaskSummaryOut,
+  TimeBlockOut,
+} from "../../types/planner";
 
 function submitEvent(): FormEvent {
   return { preventDefault: vi.fn() } as unknown as FormEvent;
@@ -33,6 +37,21 @@ const weekly: RecurrenceInput = {
   until: "2026-12-20",
   count: null,
 };
+
+function makeTask(overrides: Partial<TaskSummaryOut> = {}): TaskSummaryOut {
+  return {
+    id: "task-1",
+    title: "Write intro",
+    priority: 2,
+    effort_category: null,
+    goal_id: null,
+    life_area: "personal",
+    due_date: null,
+    estimated_minutes: null,
+    completed_at: null,
+    ...overrides,
+  };
+}
 
 describe("useSlotForm recurrence payload", () => {
   it("sends the rule and drops linked tasks on create", async () => {
@@ -220,5 +239,98 @@ describe("useSlotForm recurrence payload", () => {
 
     expect(result.current.error).toBe("Pick at least one weekday.");
     expect(onCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("useSlotForm occurrence task content", () => {
+  it("saves a task-only change on a series occurrence through the plain update", async () => {
+    const task = makeTask();
+    const onUpdate = vi.fn();
+    const onClose = vi.fn();
+    const requestScope = vi.fn().mockResolvedValue("this");
+    const { result } = renderHook(() =>
+      useSlotForm({
+        mode: "edit",
+        tasks: [task],
+        block: makeBlock({
+          series_id: "series-1",
+          recurrence: weekly,
+          tasks: [task],
+        }),
+        onUpdate,
+        requestScope,
+        onClose,
+      }),
+    );
+
+    act(() => result.current.setSelectedTaskIds([]));
+    await act(async () => {
+      await result.current.handleSubmit(submitEvent());
+    });
+
+    expect(requestScope).not.toHaveBeenCalled();
+    expect(onUpdate).toHaveBeenCalledWith("slot-1", {
+      title: "Morning writing",
+      task_ids: [],
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("does not unlink a series occurrence's tasks on a metadata-only edit", async () => {
+    const task = makeTask();
+    const onUpdate = vi.fn();
+    const { result } = renderHook(() =>
+      useSlotForm({
+        mode: "edit",
+        tasks: [task],
+        block: makeBlock({
+          series_id: "series-1",
+          recurrence: weekly,
+          tasks: [task],
+        }),
+        onUpdate,
+        requestScope: vi.fn().mockResolvedValue("all"),
+        onClose: vi.fn(),
+      }),
+    );
+
+    act(() => result.current.setTitle("Renamed series"));
+    await act(async () => {
+      await result.current.handleSubmit(submitEvent());
+    });
+
+    const payload = onUpdate.mock.calls[0][1];
+    expect(payload).toEqual(
+      expect.objectContaining({ scope: "all", recurrence: weekly }),
+    );
+    expect(payload).not.toHaveProperty("task_ids");
+  });
+
+  it("offers the picker for a recurring occurrence but not for a new repeat", () => {
+    const edit = renderHook(() =>
+      useSlotForm({
+        mode: "edit",
+        tasks: [],
+        block: makeBlock({ series_id: "series-1", recurrence: weekly }),
+        onUpdate: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    expect(edit.result.current.canLinkTasks).toBe(true);
+
+    const create = renderHook(() =>
+      useSlotForm({
+        mode: "create",
+        tasks: [],
+        selectedDate: "2026-09-21",
+        initialStartTime: "09:00",
+        initialEndTime: "10:00",
+        onCreate: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    expect(create.result.current.canLinkTasks).toBe(true);
+    act(() => create.result.current.setRecurrence(weekly));
+    expect(create.result.current.canLinkTasks).toBe(false);
   });
 });

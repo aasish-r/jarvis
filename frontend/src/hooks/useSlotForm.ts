@@ -16,7 +16,7 @@ import {
   normalizeSlotTitle,
   timePart,
 } from "../lib/plannerSlots";
-import { validateRecurrence } from "../lib/recurrence";
+import { recurrenceEquals, validateRecurrence } from "../lib/recurrence";
 import type { LifeArea } from "../types/api";
 import type {
   RecurrenceInput,
@@ -54,6 +54,45 @@ export const CREATE_BLOCK_TYPES: BlockTypeOption[] = [
 
 export function datePartFromDateTime(startsAt: string): string {
   return localDate(startsAt) ?? new Date().toISOString().slice(0, 10);
+}
+
+function defaultEndTime(startsAt: string, endsAt: string | null): string {
+  const start = timePart(startsAt);
+  const end = timePart(endsAt ?? startsAt);
+  return compareTimes(start, end) >= 0 ? addMinutesToTime(start, 1) : end;
+}
+
+function sameTaskIds(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return left.every((id, index) => id === right[index]);
+}
+
+interface SlotMetadataValues {
+  title: string;
+  startTime: string;
+  endTime: string;
+  blockType: BlockTypeValue;
+  lifeArea: LifeArea;
+  goalId: string | null;
+  recurrence: RecurrenceInput | null;
+}
+
+/** Whether the editor's non-task fields still match the saved occurrence. */
+function sameSlotMetadata(
+  block: TimeBlockOut,
+  values: SlotMetadataValues,
+): boolean {
+  return (
+    values.title === normalizeSlotTitle(block.title) &&
+    values.startTime === timePart(block.starts_at) &&
+    values.endTime === defaultEndTime(block.starts_at, block.ends_at) &&
+    values.blockType === block.block_type &&
+    values.lifeArea === (block.life_area ?? "personal") &&
+    values.goalId === (block.goal?.id ?? null) &&
+    recurrenceEquals(values.recurrence, block.recurrence ?? null)
+  );
 }
 
 interface EditorAnchor {
@@ -174,6 +213,11 @@ export interface SlotForm {
   selectedTaskIds: string[];
   selectedGoalId: string | null;
   recurrence: RecurrenceInput | null;
+  /**
+   * Whether the task picker may be used. Recurring *occurrences* hold tasks;
+   * a brand-new repeat is created content-free and gets its content afterwards.
+   */
+  canLinkTasks: boolean;
   /** The date the slot belongs to (`YYYY-MM-DD`), used to seed a repeat rule. */
   slotDate: string;
   error: string | null;
@@ -218,14 +262,11 @@ export function useSlotForm({
   const [startTime, setStartTimeState] = useState(() =>
     block ? timePart(block.starts_at) : (initialStartTime ?? ""),
   );
-  const [endTime, setEndTimeState] = useState(() => {
-    if (block) {
-      const start = timePart(block.starts_at);
-      const end = timePart(block.ends_at ?? block.starts_at);
-      return compareTimes(start, end) >= 0 ? addMinutesToTime(start, 1) : end;
-    }
-    return initialEndTime ?? "";
-  });
+  const [endTime, setEndTimeState] = useState(() =>
+    block
+      ? defaultEndTime(block.starts_at, block.ends_at)
+      : (initialEndTime ?? ""),
+  );
   const [blockType, setBlockType] = useState<BlockTypeValue>(
     () => block?.block_type ?? "focus",
   );
@@ -244,12 +285,16 @@ export function useSlotForm({
   );
   const [error, setError] = useState<string | null>(null);
 
-  const setRecurrence = useCallback((rule: RecurrenceInput | null) => {
-    setRecurrenceState(rule);
-    // Recurring slots do not attach tasks in v1.
-    if (rule) setSelectedTaskIds([]);
-    setError(null);
-  }, []);
+  const setRecurrence = useCallback(
+    (rule: RecurrenceInput | null) => {
+      setRecurrenceState(rule);
+      // A brand-new repeat is created content-free; its tasks are attached to
+      // individual occurrences after the repeat exists.
+      if (rule && isCreate) setSelectedTaskIds([]);
+      setError(null);
+    },
+    [isCreate],
+  );
 
   const setTitle = useCallback((value: string) => {
     setTitleState(value);
@@ -328,6 +373,8 @@ export function useSlotForm({
     selectedTaskIds.length > 0 && autoDerivedGoalId !== null;
   const effectiveGoalId = isGoalReadOnly ? autoDerivedGoalId : selectedGoalId;
 
+  const canLinkTasks = isCreate ? recurrence === null : true;
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const normalizedTitle = normalizeSlotTitle(title);
@@ -342,6 +389,35 @@ export function useSlotForm({
 
     if (block && datePart) {
       try {
+        const taskIdsChanged = !sameTaskIds(
+          selectedTaskIds,
+          block.tasks.map((task) => task.id),
+        );
+        // A series *occurrence* can hold its own tasks. When only its content
+        // changed, save through the plain slot update: a series edit would ask
+        // for a scope the user did not mean and could detach the occurrence.
+        const taskContentOnlyEdit =
+          Boolean(block.series_id) &&
+          taskIdsChanged &&
+          sameSlotMetadata(block, {
+            title: normalizedTitle,
+            startTime,
+            endTime,
+            blockType,
+            lifeArea,
+            goalId: selectedGoalId,
+            recurrence,
+          });
+
+        if (taskContentOnlyEdit) {
+          await onUpdate?.(block.id, {
+            title: normalizedTitle,
+            task_ids: selectedTaskIds,
+          });
+          onClose();
+          return;
+        }
+
         let scope: RecurrenceScope | undefined;
         if (block.series_id && requestScope) {
           const chosen = await requestScope();
@@ -354,13 +430,17 @@ export function useSlotForm({
           ends_at: buildDateTime(datePart, endTime),
           block_type: blockType,
           life_area: resolvedLifeArea,
-          task_ids: recurrence ? [] : selectedTaskIds,
           goal_id: effectiveGoalId,
           effort_category:
             blockType === "task"
               ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
               : null,
         };
+        // Leave the occurrence's attached work alone unless it changed: a
+        // series edit must not silently unlink the tasks on this occurrence.
+        if (taskIdsChanged || !recurrence) {
+          payload.task_ids = selectedTaskIds;
+        }
         if (recurrence) {
           payload.recurrence = recurrence;
         } else if (block.recurrence) {
@@ -411,6 +491,7 @@ export function useSlotForm({
     selectedTaskIds,
     selectedGoalId,
     recurrence,
+    canLinkTasks,
     slotDate,
     error,
     tasksById,

@@ -2,7 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SlotEditor } from "../../components/SlotEditor";
-import type { RecurrenceInput, TimeBlockOut } from "../../types/planner";
+import type {
+  RecurrenceInput,
+  TaskSummaryOut,
+  TimeBlockOut,
+} from "../../types/planner";
 
 const { cancelSlotMock } = vi.hoisted(() => ({
   cancelSlotMock: vi.fn(async () => ({})),
@@ -39,7 +43,22 @@ function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   };
 }
 
-function renderEditor(block: TimeBlockOut) {
+function makeTask(overrides: Partial<TaskSummaryOut> = {}): TaskSummaryOut {
+  return {
+    id: "task-1",
+    title: "Write intro",
+    priority: 2,
+    effort_category: null,
+    goal_id: null,
+    life_area: "personal",
+    due_date: null,
+    estimated_minutes: null,
+    completed_at: null,
+    ...overrides,
+  };
+}
+
+function renderEditor(block: TimeBlockOut, tasks: TaskSummaryOut[] = []) {
   const onUpdate = vi.fn();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -50,7 +69,7 @@ function renderEditor(block: TimeBlockOut) {
         block={block}
         anchorRect={{ top: 10, left: 10, width: 260 }}
         goals={[]}
-        tasks={[]}
+        tasks={tasks}
         onUpdate={onUpdate}
         onClose={vi.fn()}
       />
@@ -119,5 +138,94 @@ describe("SlotEditor recurrence scope flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel slot" }));
 
     expect(screen.queryByTestId("cancel-scope-this")).not.toBeInTheDocument();
+  });
+});
+
+describe("SlotEditor task content on a recurring occurrence", () => {
+  it("shows the task picker for an existing series occurrence", () => {
+    renderEditor(makeBlock({ series_id: "series-1", recurrence: weekly }));
+
+    expect(screen.getByLabelText("Search tasks")).toBeInTheDocument();
+    expect(screen.queryByText(/can't link tasks/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/can't be linked to a repeating slot/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the repeat control usable when the occurrence has tasks", () => {
+    const task = makeTask();
+    renderEditor(
+      makeBlock({
+        series_id: "series-1",
+        recurrence: weekly,
+        tasks: [task],
+      }),
+      [task],
+    );
+
+    expect(screen.getByRole("button", { name: "Repeat" })).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Unlink tasks to add a repeat/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("saves a task-only change through the plain update, keeping the series", async () => {
+    const task = makeTask();
+    const { onUpdate } = renderEditor(
+      makeBlock({ series_id: "series-1", recurrence: weekly }),
+      [task],
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: task.title }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("scope-option-this")).not.toBeInTheDocument();
+
+    const [id, payload] = onUpdate.mock.calls[0];
+    expect(id).toBe("slot-1");
+    expect(payload.task_ids).toEqual([task.id]);
+    expect(payload).not.toHaveProperty("recurrence");
+    expect(payload).not.toHaveProperty("scope");
+    expect(payload).not.toHaveProperty("clear_recurrence");
+    expect(payload).not.toHaveProperty("occurrence_date");
+  });
+
+  it("saves unlinking the occurrence's tasks without a scope question", async () => {
+    const task = makeTask();
+    const { onUpdate } = renderEditor(
+      makeBlock({
+        series_id: "series-1",
+        recurrence: weekly,
+        tasks: [task],
+      }),
+      [task],
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Unlink ${task.title}` }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("scope-option-this")).not.toBeInTheDocument();
+    expect(onUpdate.mock.calls[0][1]).toEqual({
+      title: "Morning writing",
+      task_ids: [],
+    });
+  });
+
+  it("still asks for a scope when the occurrence's own fields change", async () => {
+    const { onUpdate } = renderEditor(
+      makeBlock({ series_id: "series-1", recurrence: weekly }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Slot title"), {
+      target: { value: "Renamed occurrence" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(screen.getByTestId("scope-option-this")).toBeInTheDocument();
+    expect(onUpdate).not.toHaveBeenCalled();
   });
 });

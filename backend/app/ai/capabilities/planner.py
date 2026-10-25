@@ -313,7 +313,11 @@ class CreateSlotInput(BaseModel):
     task_ids: list[str] = Field(default_factory=list, description="Tasks to attach to the slot.")
     goal_id: str | None = Field(default=None, description="Optional goal to link the slot to.")
     recurrence: RecurrenceInput | None = Field(
-        default=None, description="Optional repeat rule. Recurring slots can't link tasks."
+        default=None,
+        description=(
+            "Optional repeat rule. A new repeating slot is created without tasks; "
+            "tasks can be attached to a single occurrence afterwards."
+        ),
     )
 
 

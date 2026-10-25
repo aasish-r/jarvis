@@ -145,7 +145,7 @@ export function SlotFormFields({
         </p>
       )}
 
-      {!hasLinkedTasks && (
+      {(!hasLinkedTasks || form.recurrence) && (
         <div className="mb-3">
           <button
             type="button"
@@ -165,7 +165,7 @@ export function SlotFormFields({
         </div>
       )}
 
-      {!hasLinkedTasks && (
+      {(!hasLinkedTasks || form.recurrence) && (
         <Modal
           open={repeatOpen}
           onClose={() => setRepeatOpen(false)}
@@ -190,14 +190,14 @@ export function SlotFormFields({
         </Modal>
       )}
 
-      {hasLinkedTasks && (
+      {hasLinkedTasks && !form.recurrence && (
         <p className="mb-3 text-tiny italic text-text-dim">
-          Repeating slots can&apos;t link tasks yet. Unlink tasks to add a
-          repeat.
+          Unlink tasks to add a repeat; tasks can be attached to a single
+          occurrence afterwards.
         </p>
       )}
 
-      {showTaskPicker && !form.recurrence && (
+      {showTaskPicker && form.canLinkTasks && (
         <div className="mb-3">
           <TaskLinkPicker
             tasks={form.pickerTasks}
@@ -208,9 +208,10 @@ export function SlotFormFields({
         </div>
       )}
 
-      {showTaskPicker && form.recurrence && (
+      {showTaskPicker && !form.canLinkTasks && (
         <p className="mb-3 text-tiny italic text-text-dim">
-          Tasks can&apos;t be linked to a repeating slot yet.
+          Tasks can be attached to a single occurrence after you save this
+          repeat.
         </p>
       )}
 
