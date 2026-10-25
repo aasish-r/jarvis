@@ -25,6 +25,8 @@ import { Journal } from "./pages/Journal";
 import { Learnings } from "./pages/Learnings";
 import { Limitations } from "./pages/Limitations";
 import { Login } from "./pages/Login";
+import { ForgotPassword } from "./pages/ForgotPassword";
+import { ChangePassword } from "./pages/ChangePassword";
 import { Planner } from "./pages/Planner";
 import { Progress } from "./pages/Progress";
 import { Register } from "./pages/Register";
@@ -39,7 +41,16 @@ const DesignSystem = import.meta.env.DEV
   : null;
 
 function App() {
-  const { user, loading, login, register, logout } = useAuth();
+  const {
+    user,
+    loading,
+    login,
+    register,
+    logout,
+    mustChangePassword,
+    requestPasswordReset,
+    changePassword,
+  } = useAuth();
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -63,6 +74,27 @@ function App() {
                   )
                 }
               />
+              <Route
+                path="/forgot-password"
+                element={
+                  user ? (
+                    <Navigate to="/" replace />
+                  ) : (
+                    <ForgotPassword onRequestReset={requestPasswordReset} />
+                  )
+                }
+              />
+              <Route
+                path="/change-password"
+                element={
+                  <ProtectedRoute user={user} loading={loading}>
+                    <ChangePassword
+                      onChangePassword={changePassword}
+                      onSignOut={logout}
+                    />
+                  </ProtectedRoute>
+                }
+              />
               {DesignSystem ? (
                 <Route
                   path="/design-system"
@@ -75,7 +107,11 @@ function App() {
               ) : null}
               <Route
                 element={
-                  <ProtectedRoute user={user} loading={loading}>
+                  <ProtectedRoute
+                    user={user}
+                    loading={loading}
+                    mustChangePassword={mustChangePassword}
+                  >
                     <AppShell userName={user?.name ?? ""} onLogout={logout} />
                   </ProtectedRoute>
                 }

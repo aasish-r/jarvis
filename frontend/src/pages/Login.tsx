@@ -56,6 +56,14 @@ export function Login({ onLogin }: Props) {
             {loading ? "Signing in…" : "Sign in"}
           </button>
         </form>
+        <p className="text-xs text-text-dim text-center mt-4">
+          <Link
+            to="/forgot-password"
+            className="text-accent-gold hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </p>
         <p className="text-xs text-text-dim text-center mt-6">
           No account?{" "}
           <Link to="/register" className="text-accent-gold hover:underline">
