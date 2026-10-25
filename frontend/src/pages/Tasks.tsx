@@ -142,11 +142,10 @@ export function Tasks() {
       days.map((date) => [date, []]),
     );
     for (const task of tasks) {
-      if (
-        task.status !== "skipped" &&
-        task.scheduled_date &&
-        result[task.scheduled_date]
-      )
+      // Week is the adherence surface: a system-closed (Missed) occurrence keeps
+      // its day's evidence, while a user's own skip keeps today's hiding.
+      const hiddenUserSkip = task.status === "skipped" && task.missed !== true;
+      if (!hiddenUserSkip && task.scheduled_date && result[task.scheduled_date])
         result[task.scheduled_date].push(task);
     }
     return result;

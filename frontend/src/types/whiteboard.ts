@@ -51,6 +51,11 @@ export interface BoardCard {
   board_rank: number | null;
   note_color: NoteColor | null;
   added_by: "user" | "assistant" | null;
+  /**
+   * The quiet repeat badge label ("Daily", "Mon, Wed, Fri") for a recurring
+   * occurrence; null for a one-off card. The rule itself is never exposed.
+   */
+  repeat_label?: string | null;
 }
 
 /** One coach-order entry: the card and its one-line, non-shaming reason. */

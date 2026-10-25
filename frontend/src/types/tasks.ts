@@ -1,5 +1,22 @@
 import type { LifeArea } from "./api";
 
+/**
+ * A recurring occurrence's repeat rule, echoed read-only from the internal
+ * series anchor. The anchor itself is never a user-visible noun.
+ */
+export interface TaskRepeatRule {
+  freq: string;
+  interval: number;
+  /** Weekday indexes, 0 = Monday … 6 = Sunday. */
+  weekdays: number[];
+  month_day: number | null;
+  /** Inclusive end date, `YYYY-MM-DD`. */
+  until: string | null;
+  count: number | null;
+  /** The anchor's first rule date. */
+  start_date: string | null;
+}
+
 export interface TaskResponse {
   id: string;
   user_id: string;
@@ -25,6 +42,13 @@ export interface TaskResponse {
   created_at: string;
   updated_at: string;
   goal_name?: string | null;
+  // Recurring-task read contract (T2): the occurrence's series identity, the
+  // rule it follows, its human cadence label and the derived Missed flag.
+  // Optional so lighter payloads that predate recurrence still type-check.
+  series_id?: string | null;
+  repeat?: TaskRepeatRule | null;
+  repeat_label?: string | null;
+  missed?: boolean;
 }
 
 /**
@@ -53,6 +77,8 @@ export interface TaskFilter {
   created_after?: string;
   /** Only tasks with no scheduled date. */
   unscheduled?: boolean;
+  /** Only recurring occurrences (true) or only one-off tasks (false). */
+  recurring?: boolean;
   /** Free text matched against the title and description. */
   q?: string;
 }

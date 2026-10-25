@@ -126,6 +126,19 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
             {badgeFor("goal")?.label}
           </span>
         )}
+        {badgeFor("repeat") && (
+          <span
+            className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted"
+            aria-label={badgeFor("repeat")?.ariaLabel}
+          >
+            {badgeFor("repeat")?.label}
+          </span>
+        )}
+        {badgeFor("missed") && (
+          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-dim">
+            {badgeFor("missed")?.label}
+          </span>
+        )}
         <LifeAreaChip lifeArea={lifeArea} />
       </div>
 

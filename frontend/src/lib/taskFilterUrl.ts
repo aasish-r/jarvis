@@ -24,6 +24,7 @@ export const FILTER_PARAM_KEYS = [
   "created_after",
   "created_before",
   "unscheduled",
+  "recurring",
   "q",
 ] as const;
 
@@ -70,6 +71,7 @@ type FilterUrlKey =
   | "created_after"
   | "created_before"
   | "unscheduled"
+  | "recurring"
   | "q";
 
 const FILTER_PARAM_BY_KEY = {
@@ -83,6 +85,7 @@ const FILTER_PARAM_BY_KEY = {
   created_after: "created_after",
   created_before: "created_before",
   unscheduled: "unscheduled",
+  recurring: "recurring",
   q: "q",
 } as const satisfies Record<keyof TaskFilter, FilterUrlKey>;
 
@@ -143,6 +146,10 @@ export function parseTaskFilterParams(
   }
 
   if (params.get("unscheduled") === "true") filter.unscheduled = true;
+
+  const recurring = params.get("recurring");
+  if (recurring === "true") filter.recurring = true;
+  else if (recurring === "false") filter.recurring = false;
 
   const search = params.get("q") ?? "";
   const q = search.trim();

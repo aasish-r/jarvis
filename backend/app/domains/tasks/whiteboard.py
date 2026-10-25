@@ -162,6 +162,9 @@ def _card(task: Task, zone: BoardZone, day: date, tz: ZoneInfo) -> BoardCard:
         board_rank=task.board_rank,
         note_color=cast(NoteColor | None, task.note_color),
         added_by=cast(AddedBy | None, task.added_by),
+        # A recurring occurrence says so, quietly. The property reads the eagerly
+        # loaded anchor and never triggers IO.
+        repeat_label=task.repeat_label,
     )
 
 

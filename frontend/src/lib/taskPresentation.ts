@@ -16,6 +16,32 @@ export interface TaskPresentationInput {
   effort_level?: string | null;
   effort_category?: string | null;
   comment_count?: number | null;
+  /** The human cadence for a recurring occurrence, e.g. `Daily`; null otherwise. */
+  repeat_label?: string | null;
+  /** True only for a system-skipped (Missed) occurrence. */
+  missed?: boolean | null;
+}
+
+/**
+ * The quiet label a Missed (system-skipped) occurrence shows. Never red, never
+ * counted, never shaming: the product witnesses the day, it does not score it.
+ */
+export const MISSED_LABEL = "Missed";
+
+/**
+ * The one muted detail line a Missed occurrence shows in its detail/history.
+ * The wording stays factual — no "overdue", no guilt, no streak language.
+ */
+export const MISSED_DETAIL_LABEL = "Missed · no entry within 2 days";
+
+/**
+ * The quiet repeat badge text ("↻ Daily", "↻ Mon, Wed, Fri"), or null when the
+ * row does not repeat. Renderers share this so web, board and Assistant agree.
+ */
+export function repeatBadgeLabel(task: {
+  repeat_label?: string | null;
+}): string | null {
+  return task.repeat_label ? `↻ ${task.repeat_label}` : null;
 }
 
 export type TaskBorderWeight = "thin" | "thick";
@@ -81,10 +107,12 @@ export function taskBorder(
 export type TaskBadgeId =
   | "priority"
   | "goal"
+  | "repeat"
   | "effort"
   | "estimate"
   | "comments"
-  | "status";
+  | "status"
+  | "missed";
 
 export interface TaskBadge {
   id: TaskBadgeId;
@@ -130,6 +158,15 @@ export function taskBadges(
     badges.push({ id: "goal", label: "↳ goal" });
   }
 
+  const repeat = repeatBadgeLabel(task);
+  if (includeBadge("repeat") && repeat) {
+    badges.push({
+      id: "repeat",
+      label: repeat,
+      ariaLabel: `Repeats ${task.repeat_label}`,
+    });
+  }
+
   if (includeBadge("effort") && task.effort_level && task.effort_category) {
     badges.push({
       id: "effort",
@@ -157,6 +194,10 @@ export function taskBadges(
       id: "status",
       label: taskStatusLabel(task.status),
     });
+  }
+
+  if (includeBadge("missed") && task.missed === true) {
+    badges.push({ id: "missed", label: MISSED_LABEL });
   }
 
   return badges;
