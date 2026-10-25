@@ -28,6 +28,10 @@ _Avoid_: Disposition (the deleted row and workflow), resolution (the removed sur
 A planned block whose own end has passed and which has no `done`/`cancelled` statement. It is **derived for display**, never stored, and there is no `missed` status in the schema: the auto-miss sweep was removed in ADR-0034 and the last stored values were migrated in ADR-0035. The tick or the cancel control answers it.
 _Avoid_: Auto-missed, failure (nothing was failed; the item is unresolved).
 
+**Missed**:
+A recurring occurrence whose scheduled day plus a two-day grace passed without the user marking it, so the product closed it as skipped. Shown quietly as "Missed" with its own provenance; a user's own skip stays "Skipped". The only machine-written outcome in the product, and only for recurring occurrences (ADR-0037, a narrow exception to ADR-0034).
+_Avoid_: Failed, lapsed, broke the streak, overdue (that is the due-date signal).
+
 **Deferral**:
 A task-level decision to move a task to a later day (`tasks.defer_task`). There is no block-level deferral: rescheduling a block is a plan edit, snoozing is a nudge, and a block that did not happen is cancelled. "Moved" is not an outcome, so a deferral is never counted as a resolution.
 _Avoid_: Moved (the removed disposition outcome), carry-over.
@@ -106,8 +110,20 @@ The former right-hand stack of read-only Widgets, deleted in the refactor (ADR-0
 _Avoid_: Rail (when it could be confused with the Conversation).
 
 **Task Filter**:
-The one declarative task predicate — status, priority, life area, goal, due/created/scheduled windows, free text, or an explicit set of task ids — consumed by every task read and by bulk writes. The same value the Assistant fills as tool arguments and that natural-language search parses a sentence into.
+The one declarative task predicate — status, priority, life area, goal, due/created/scheduled windows, free text, recurring or not, or an explicit set of task ids — consumed by every task read and by bulk writes. The same value the Assistant fills as tool arguments and that natural-language search parses a sentence into.
 _Avoid_: Query, criteria, view (a Filter is one value; a view is a rendering of it).
+
+**Recurring task**:
+A task that comes back on a schedule: a repeat rule plus one ordinary task for each scheduled day. Every day's task is its own record, so whether the task was done that day is visible; the rule itself lives on an internal anchor the user never sees.
+_Avoid_: Habit, routine (as an object), series (as a user-visible noun), repeating commitment.
+
+**Occurrence**:
+The ordinary task that stands for one scheduled day of a recurring task. It is a task in every respect — status, reference number, reminders, soft delete — and is never a separate user-visible object.
+_Avoid_: Instance, clone, series item.
+
+**Repeat rule**:
+The schedule behind a recurring task: daily, weekly by weekday, or monthly by day of month, with an interval and an optional end (a date or a count). It is edited through the task's repeat control; clearing it stops future occurrences.
+_Avoid_: Recurrence, RRULE, template.
 
 **Soft delete**:
 Removing a task by stamping `deleted_at` rather than deleting the row, so it leaves every read but stays restorable until purge. The Conversation's undo and the Trash are the recovery paths.
