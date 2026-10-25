@@ -560,6 +560,11 @@ async def _apply_status_transition(
     if new_status is not None and new_status != old_status:
         task.completed_at = completed_at_for_status(old_status, new_status, task.completed_at)
         await log_event(db, task.id, task.user_id, old_status, new_status)
+    if new_status == "done":
+        # A late completion through an ordinary update clears the Missed mark; the
+        # historical auto-skip event stays in the task's history. ``complete_task``
+        # applies the same rule at the dedicated completion seam (T4 #247).
+        task.auto_skipped_at = None
 
 
 async def _finish_task_write(db: AsyncSession, task: Task) -> None:
@@ -808,6 +813,10 @@ async def complete_task(db: AsyncSession, task: Task) -> Task:
     old_status = task.status
     task.status = "done"
     task.completed_at = datetime.now(UTC)
+    # Completing an already-Missed occurrence later is still possible through
+    # REST/Assistant: it writes done and clears the provenance, while the
+    # historical auto-skip event stays in the task's history (T4 #247).
+    task.auto_skipped_at = None
     await db.flush()
     await log_event(db, task.id, task.user_id, old_status, "done")
     await db.refresh(task)
