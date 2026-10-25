@@ -7,7 +7,7 @@ import {
   validateRecurrence,
   type RecurrenceEndMode,
 } from "../lib/recurrence";
-import type { RecurrenceFreq, RecurrenceInput } from "../types/planner";
+import type { RecurrenceFreq, RecurrenceInput } from "../types/recurrence";
 
 const FREQUENCIES: Array<{ value: RecurrenceFreq; label: string }> = [
   { value: "daily", label: "Daily" },
@@ -29,6 +29,11 @@ interface Props {
   onRemove: () => void;
   onCancel: () => void;
   presentation?: "inline" | "modal";
+  /**
+   * Quiet copy explaining what stopping the repeat leaves behind. The task
+   * surfaces pass it; the Planner's inline editor leaves it unset.
+   */
+  removeHint?: string;
 }
 
 function SegmentedRow<T extends string>({
@@ -75,6 +80,7 @@ export function RepeatEditor({
   onRemove,
   onCancel,
   presentation = "inline",
+  removeHint,
 }: Props) {
   const error = validateRecurrence(value);
   const endMode = recurrenceEndMode(value);
@@ -269,6 +275,10 @@ export function RepeatEditor({
           </Button>
         </div>
       </div>
+
+      {removeHint && (
+        <p className="mt-2 text-tiny italic text-text-dim">{removeHint}</p>
+      )}
     </div>
   );
 }

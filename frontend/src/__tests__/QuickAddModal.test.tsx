@@ -69,6 +69,35 @@ function renderModal() {
   return { ...utils, onClose, onCreated };
 }
 
+function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
+  return {
+    id: "task-1",
+    user_id: "u1",
+    reference_number: 1000,
+    title: "Workout",
+    description: null,
+    priority: 3,
+    status: "scheduled",
+    due_date: null,
+    goal_id: null,
+    life_area: "personal",
+    source_id: null,
+    ai_reasoning: null,
+    estimated_minutes: null,
+    effort_level: null,
+    effort_category: null,
+    scheduled_date: null,
+    scheduled_time: null,
+    completed_at: null,
+    deferred_count: 0,
+    comment_count: 0,
+    sort_rank: 1000,
+    created_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 describe("QuickAddModal goal-link pill", () => {
   beforeEach(() => {
     vi.mocked(parseTask).mockReset();
@@ -201,5 +230,85 @@ describe("QuickAddModal goal-link pill", () => {
       goal_id: "g2",
       life_area: "personal",
     });
+  });
+});
+
+describe("QuickAddModal repeat create", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask).mockReset().mockResolvedValue(makeTask());
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  async function openPreview() {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    const rendered = renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Workout" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+    return rendered;
+  }
+
+  it("offers a repeat row and sends the rule from the shipped editor", async () => {
+    const { onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Daily" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ Every day",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const payload = vi.mocked(createTask).mock.calls[0][0];
+    expect(payload.repeat).toEqual({ freq: "daily", interval: 1 });
+    expect(payload.repeat).not.toHaveProperty("weekdays");
+    expect(payload.repeat).not.toHaveProperty("month_day");
+    expect(onCreated).toHaveBeenCalled();
+  });
+
+  it("reports a future-start series' first occurrence instead of a task creation", async () => {
+    vi.mocked(createTask).mockResolvedValue({
+      series_id: "series-1",
+      repeat: {
+        freq: "monthly",
+        interval: 1,
+        weekdays: [],
+        month_day: 1,
+        until: null,
+        count: null,
+        start_date: "2026-11-01",
+      },
+      repeat_label: "Monthly on the 1st",
+      first_occurrence_date: "2026-11-01",
+    });
+    const { onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Monthly" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("series-created")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("series-first-date")).toHaveTextContent(
+      "Nov 1, 2026",
+    );
+    expect(screen.getByText(/Monthly on the 1st/)).toBeInTheDocument();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onCreated).toHaveBeenCalled();
   });
 });

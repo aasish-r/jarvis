@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskEvent, TaskResponse } from "../types/tasks";
 
@@ -22,7 +22,7 @@ vi.mock("../api/comments", () => ({
   listComments: vi.fn().mockResolvedValue([]),
 }));
 
-import { getTaskEvents } from "../api/tasks";
+import { getTaskEvents, updateTask } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { ConfirmProvider } from "../ui";
@@ -56,21 +56,43 @@ function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   };
 }
 
-function renderModal(task: TaskResponse) {
+function renderModal(task: TaskResponse, onUpdate = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <ConfirmProvider>
-        <TaskDetailModal task={task} onClose={vi.fn()} onUpdate={vi.fn()} />
+        <TaskDetailModal task={task} onClose={vi.fn()} onUpdate={onUpdate} />
       </ConfirmProvider>
     </QueryClientProvider>,
   );
+  return { onUpdate };
 }
+
+const dailyRule = {
+  freq: "daily" as const,
+  interval: 1,
+  weekdays: [],
+  month_day: null,
+  until: null,
+  count: null,
+  start_date: "2026-10-26",
+};
+
+const weeklyRule = {
+  freq: "weekly" as const,
+  interval: 1,
+  weekdays: [0, 2, 4],
+  month_day: null,
+  until: null,
+  count: null,
+  start_date: "2026-10-26",
+};
 
 beforeEach(() => {
   vi.mocked(getTaskEvents).mockReset().mockResolvedValue([]);
+  vi.mocked(updateTask).mockReset();
   vi.mocked(useGoals).mockReturnValue({
     data: [],
     isLoading: false,
@@ -122,5 +144,103 @@ describe("TaskDetailModal recurring surfaces", () => {
     expect(
       screen.queryByText("Missed · no entry within 2 days"),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("TaskDetailModal repeat editor", () => {
+  it("edits the repeat rule from now through the ordinary task update", async () => {
+    vi.mocked(updateTask).mockResolvedValue(
+      makeTask({ repeat: weeklyRule, repeat_label: "Mon, Wed, Fri" }),
+    );
+    const { onUpdate } = renderModal(
+      makeTask({
+        status: "scheduled",
+        repeat: dailyRule,
+        repeat_label: "Every day",
+        scheduled_date: "2026-10-26",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", {
+        repeat: { freq: "weekly", interval: 1, weekdays: [0] },
+      }),
+    );
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(
+      screen.queryByRole("button", { name: "Save repeat" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("removes the repeat with quiet copy that future days stop", async () => {
+    vi.mocked(updateTask).mockResolvedValue(
+      makeTask({ repeat: null, repeat_label: null }),
+    );
+    const { onUpdate } = renderModal(
+      makeTask({
+        status: "scheduled",
+        repeat: dailyRule,
+        repeat_label: "Every day",
+        scheduled_date: "2026-10-26",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit repeat" }));
+    expect(
+      screen.getByText("Future days stop; past days stay."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove repeat" }));
+
+    await waitFor(() =>
+      expect(updateTask).toHaveBeenCalledWith("task-1", { repeat: null }),
+    );
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+  });
+
+  it("blocks saving and shows the shipped validation message on an invalid rule", () => {
+    renderModal(
+      makeTask({
+        status: "scheduled",
+        repeat: dailyRule,
+        repeat_label: "Every day",
+        scheduled_date: "2026-10-26",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
+    fireEvent.click(screen.getByLabelText("Day 0"));
+
+    expect(screen.getByText("Pick at least one weekday.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save repeat" })).toBeDisabled();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it("does not offer the series write on a resolved occurrence", () => {
+    renderModal(
+      makeTask({
+        status: "done",
+        repeat: dailyRule,
+        repeat_label: "Every day",
+      }),
+    );
+
+    expect(screen.getByText("Every day")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit repeat" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("leaves a one-off task's repeat row read-only", () => {
+    renderModal(makeTask());
+
+    expect(
+      screen.queryByRole("button", { name: "Edit repeat" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Repeat cadence")).toHaveTextContent("—");
   });
 });

@@ -1,6 +1,17 @@
 import type { LifeArea } from "./api";
 import type { CoachingReason } from "./coaching";
 import type { GoalSummary } from "./goals";
+import type { RecurrenceInput, RecurrenceOut } from "./recurrence";
+
+// The recurrence input/read types are shared with the task repeat UI; the
+// Planner re-exports them so existing Planner imports stay untouched while the
+// task surfaces import from `types/recurrence` directly.
+export type {
+  RecurrenceFreq,
+  RecurrenceInput,
+  RecurrenceOut,
+  WeekdayIndex,
+} from "./recurrence";
 
 export type BlockType = "task" | "focus" | "break" | "personal" | "meeting";
 export type SlotSource = "manual" | "ai" | "telegram";
@@ -15,26 +26,7 @@ export type EffortCategory =
 
 // ---- Recurring slot series ----
 
-export type RecurrenceFreq = "daily" | "weekly" | "monthly";
 export type RecurrenceScope = "this" | "following" | "all";
-
-/** 0 = Monday … 6 = Sunday, matching the backend `dow_mask`. */
-export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-
-export interface RecurrenceInput {
-  freq: RecurrenceFreq;
-  interval: number;
-  weekdays: number[];
-  month_day: number | null;
-  until: string | null;
-  count: number | null;
-}
-
-/** The rule echoed back on a materialized occurrence. */
-export interface RecurrenceOut extends RecurrenceInput {
-  start_date?: string | null;
-  end_date?: string | null;
-}
 
 // ---- Planner API types (Phase 10 — DayPlan boundary) ----
 

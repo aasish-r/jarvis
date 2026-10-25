@@ -4,6 +4,7 @@ import type {
   ParsedTaskResponse,
   PlanWeekResponse,
   TaskCreate,
+  TaskCreateResponse,
   TaskEvent,
   TaskFilter,
   TaskInsight,
@@ -77,8 +78,15 @@ export async function listCompletedTasksByDate(
   return res.data;
 }
 
-export async function createTask(data: TaskCreate): Promise<TaskResponse> {
-  const res = await api.post<TaskResponse>("/tasks", data);
+/**
+ * Create a task. A repeating rule may create only the internal series anchor
+ * when its first occurrence is in the future, so the response is either the
+ * ordinary task or the future-start series payload.
+ */
+export async function createTask(
+  data: TaskCreate,
+): Promise<TaskCreateResponse> {
+  const res = await api.post<TaskCreateResponse>("/tasks", data);
   return res.data;
 }
 

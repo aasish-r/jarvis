@@ -1,21 +1,12 @@
 import type { LifeArea } from "./api";
+import type { RecurrenceOut, RecurrenceWireInput } from "./recurrence";
 
 /**
  * A recurring occurrence's repeat rule, echoed read-only from the internal
- * series anchor. The anchor itself is never a user-visible noun.
+ * series anchor. The anchor itself is never a user-visible noun. The rule shape
+ * is shared with the Planner's slot series (`types/recurrence`).
  */
-export interface TaskRepeatRule {
-  freq: string;
-  interval: number;
-  /** Weekday indexes, 0 = Monday … 6 = Sunday. */
-  weekdays: number[];
-  month_day: number | null;
-  /** Inclusive end date, `YYYY-MM-DD`. */
-  until: string | null;
-  count: number | null;
-  /** The anchor's first rule date. */
-  start_date: string | null;
-}
+export type TaskRepeatRule = RecurrenceOut;
 
 export interface TaskResponse {
   id: string;
@@ -125,9 +116,32 @@ export interface TaskCreate {
   effort_category?: string;
   scheduled_date?: string;
   scheduled_time?: string;
+  /** A repeat rule creates the internal series anchor; absent means one-off. */
+  repeat?: RecurrenceWireInput;
 }
 
-export type TaskUpdate = Partial<TaskResponse>;
+/**
+ * The update payload. `repeat` is the write rule (a `null` stops the series)
+ * rather than the read rule echoed on a task. Omitted fields are unchanged.
+ */
+export type TaskUpdate = Omit<Partial<TaskResponse>, "repeat"> & {
+  repeat?: RecurrenceWireInput | null;
+};
+
+/**
+ * The create response when a repeat rule's first occurrence is in the future:
+ * no task row exists yet, so the API returns the series identity and the first
+ * date instead of inventing a task (the design forbids future rows).
+ */
+export interface TaskSeriesCreatedResponse {
+  series_id: string;
+  repeat: TaskRepeatRule;
+  repeat_label: string;
+  first_occurrence_date: string;
+}
+
+/** `POST /tasks` returns today's ordinary task or the future-start series. */
+export type TaskCreateResponse = TaskResponse | TaskSeriesCreatedResponse;
 
 export interface TaskEvent {
   id: string;

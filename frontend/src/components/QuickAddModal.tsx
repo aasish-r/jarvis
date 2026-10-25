@@ -1,9 +1,20 @@
 import { useMemo, useRef, useState } from "react";
 import { createTask, parseTask } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
+import { todayLocalIso } from "../lib/dates";
 import { lifeAreaLabel } from "../lib/lifeArea";
-import type { ParsedTaskResponse } from "../types/tasks";
+import {
+  cadenceLabel,
+  defaultRecurrence,
+  taskRepeatPayload,
+} from "../lib/recurrence";
+import type { RecurrenceInput } from "../types/recurrence";
+import type {
+  ParsedTaskResponse,
+  TaskSeriesCreatedResponse,
+} from "../types/tasks";
 import { Button, Modal } from "../ui";
+import { RepeatEditor } from "./RepeatEditor";
 import {
   CyclePill,
   EstimatePill,
@@ -23,6 +34,17 @@ const EFFORT_CATEGORIES = [
   "exercise",
 ] as const;
 const LIFE_AREAS = ["work", "personal"] as const;
+
+/** The first future occurrence, shown when a new repeat starts on a later day. */
+function formatFirstOccurrence(iso: string): string {
+  const parsed = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
 
 interface Props {
   onClose: () => void;
@@ -44,6 +66,19 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
   const [lifeArea, setLifeArea] =
     useState<(typeof LIFE_AREAS)[number]>("personal");
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
+  // The repeat rule is an optional part of the draft; the shipped editor owns
+  // its validation and end-mode handling.
+  const [repeat, setRepeat] = useState<RecurrenceInput | null>(null);
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const [repeatDraft, setRepeatDraft] = useState<RecurrenceInput>(() =>
+    defaultRecurrence(todayLocalIso()),
+  );
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  // A future-start rule creates no row today, so the create reports the first
+  // occurrence date instead of closing as if a task appeared.
+  const [seriesCreated, setSeriesCreated] =
+    useState<TaskSeriesCreatedResponse | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
   const activeGoals = useMemo(
@@ -84,22 +119,53 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
     }
   }
 
+  const repeatStartDate = scheduleDate || todayLocalIso();
+
+  function openRepeat() {
+    setRepeatDraft(repeat ?? defaultRecurrence(repeatStartDate));
+    setRepeatOpen(true);
+  }
+
+  function saveRepeat() {
+    setRepeat(repeatDraft);
+    setRepeatOpen(false);
+  }
+
+  function removeRepeat() {
+    setRepeat(null);
+    setRepeatOpen(false);
+  }
+
   async function handleConfirm() {
-    if (!preview) return;
-    await createTask({
-      title: preview.title,
-      description: preview.description ?? undefined,
-      priority,
-      due_date: dueDate || undefined,
-      goal_id: goalId ?? undefined,
-      life_area: lifeArea,
-      estimated_minutes: estimate ?? undefined,
-      effort_level: effortLevel ?? undefined,
-      effort_category: effortCategory ?? undefined,
-      scheduled_date: scheduleDate || undefined,
-      scheduled_time: scheduleTime || undefined,
-    });
-    onCreated();
+    if (!preview || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const created = await createTask({
+        title: preview.title,
+        description: preview.description ?? undefined,
+        priority,
+        due_date: dueDate || undefined,
+        goal_id: goalId ?? undefined,
+        life_area: lifeArea,
+        estimated_minutes: estimate ?? undefined,
+        effort_level: effortLevel ?? undefined,
+        effort_category: effortCategory ?? undefined,
+        scheduled_date: scheduleDate || undefined,
+        scheduled_time: scheduleTime || undefined,
+        ...(repeat ? { repeat: taskRepeatPayload(repeat) } : {}),
+      });
+      if ("first_occurrence_date" in created) {
+        // No row exists yet; report the schedule, then close like a create.
+        setSeriesCreated(created);
+        return;
+      }
+      onCreated();
+    } catch {
+      setCreateError("Could not add the task. Try again.");
+    } finally {
+      setCreating(false);
+    }
   }
 
   const formatCategory = (v: string) => v.replace(/_/g, " ");
@@ -113,33 +179,57 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       initialFocusRef={inputRef}
     >
       <div className="space-y-4">
-        <div className="flex gap-2 items-stretch">
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              if (preview) setPreview(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !preview) handleParse();
-              if (e.key === "Enter" && preview) handleConfirm();
-            }}
-            placeholder='Type naturally: "call amma tomorrow ~15m"'
-            className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
-          />
-          {!preview && (
-            <Button
-              onClick={handleParse}
-              disabled={!text.trim() || parsing}
-              loading={parsing}
-            >
-              Parse
-            </Button>
-          )}
-        </div>
+        {seriesCreated && (
+          <div
+            className="space-y-2 rounded-lg border border-border-subtle bg-bg-page p-4"
+            data-testid="series-created"
+          >
+            <p className="text-sm font-medium text-text-primary">
+              Repeat created
+            </p>
+            <p className="text-xs text-text-muted">
+              The first task appears on{" "}
+              <span data-testid="series-first-date">
+                {formatFirstOccurrence(seriesCreated.first_occurrence_date)}
+              </span>
+              . Days after that follow the repeat.
+            </p>
+            <p className="text-label text-text-dim">
+              ↻ {seriesCreated.repeat_label}
+            </p>
+            <Button onClick={onCreated}>Done</Button>
+          </div>
+        )}
 
-        {preview && (
+        {!seriesCreated && (
+          <div className="flex gap-2 items-stretch">
+            <input
+              ref={inputRef}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (preview) setPreview(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !preview) handleParse();
+                if (e.key === "Enter" && preview) handleConfirm();
+              }}
+              placeholder='Type naturally: "call amma tomorrow ~15m"'
+              className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
+            />
+            {!preview && (
+              <Button
+                onClick={handleParse}
+                disabled={!text.trim() || parsing}
+                loading={parsing}
+              >
+                Parse
+              </Button>
+            )}
+          </div>
+        )}
+
+        {!seriesCreated && preview && (
           <div className="bg-bg-page border border-border-subtle rounded-lg p-4 space-y-3">
             <p className="text-sm text-text-primary font-medium">
               {preview.title}
@@ -228,8 +318,39 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
               </div>
             </div>
 
+            <div>
+              <button
+                type="button"
+                aria-label="Repeat"
+                onClick={openRepeat}
+                className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-tiny text-text-primary transition-colors hover:border-accent-gold-pale"
+              >
+                <span className="text-micro uppercase tracking-label text-text-dim">
+                  Repeat
+                </span>
+                <span>
+                  {repeat ? `↻ ${cadenceLabel(repeat)}` : "Does not repeat"}
+                </span>
+              </button>
+            </div>
+
+            {repeatOpen && (
+              <RepeatEditor
+                value={repeatDraft}
+                startDate={repeatStartDate}
+                onChange={setRepeatDraft}
+                onSave={saveRepeat}
+                onRemove={removeRepeat}
+                onCancel={() => setRepeatOpen(false)}
+              />
+            )}
+
+            {createError && (
+              <p className="text-tiny text-accent-red">{createError}</p>
+            )}
+
             <div className="flex gap-2 pt-1">
-              <Button onClick={handleConfirm}>
+              <Button onClick={handleConfirm} disabled={creating}>
                 {scheduleDate ? "Add & Schedule" : "Add to Backlog"}
               </Button>
               <Button

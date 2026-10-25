@@ -5,6 +5,8 @@ import {
   defaultRecurrence,
   isWeekdayPreset,
   normalizeRecurrence,
+  recurrenceEditorInput,
+  taskRepeatPayload,
   validateRecurrence,
 } from "../../lib/recurrence";
 import type { RecurrenceInput } from "../../types/planner";
@@ -148,5 +150,55 @@ describe("changeFrequency and normalizeRecurrence", () => {
   it("sorts and de-duplicates weekdays", () => {
     const normalized = normalizeRecurrence(rule({ weekdays: [4, 0, 4, 2] }));
     expect(normalized.weekdays).toEqual([0, 2, 4]);
+  });
+});
+
+describe("task repeat wire payload", () => {
+  it("sends only the fields that apply to a daily rule", () => {
+    const payload = taskRepeatPayload(
+      rule({ freq: "daily", weekdays: [], month_day: null }),
+    );
+
+    expect(payload).toEqual({ freq: "daily", interval: 1 });
+    expect(payload).not.toHaveProperty("weekdays");
+    expect(payload).not.toHaveProperty("month_day");
+  });
+
+  it("keeps a sorted weekday list for a weekly rule", () => {
+    expect(taskRepeatPayload(rule({ weekdays: [4, 0, 4] }))).toEqual({
+      freq: "weekly",
+      interval: 1,
+      weekdays: [0, 4],
+    });
+  });
+
+  it("sends the day of month for a monthly rule without a mask", () => {
+    const payload = taskRepeatPayload(
+      rule({ freq: "monthly", weekdays: [], month_day: 1 }),
+    );
+
+    expect(payload).toEqual({ freq: "monthly", interval: 1, month_day: 1 });
+    expect(payload).not.toHaveProperty("weekdays");
+  });
+
+  it("carries the selected end condition and omits an unset one", () => {
+    expect(
+      taskRepeatPayload(rule({ until: "2026-12-31", count: null })),
+    ).toMatchObject({ until: "2026-12-31" });
+    expect(taskRepeatPayload(rule({ until: null, count: 10 }))).toMatchObject({
+      count: 10,
+    });
+    const never = taskRepeatPayload(rule());
+    expect(never).not.toHaveProperty("until");
+    expect(never).not.toHaveProperty("count");
+  });
+
+  it("strips the read-only anchor dates when seeding the editor", () => {
+    const read = {
+      ...rule(),
+      start_date: "2026-09-21",
+      end_date: "2027-01-01",
+    };
+    expect(recurrenceEditorInput(read)).toEqual(rule());
   });
 });

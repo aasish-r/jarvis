@@ -1,4 +1,8 @@
-import type { RecurrenceFreq, RecurrenceInput } from "../types/planner";
+import type {
+  RecurrenceFreq,
+  RecurrenceInput,
+  RecurrenceWireInput,
+} from "../types/recurrence";
 
 /** 0 = Monday … 6 = Sunday, matching the backend `dow_mask`. */
 export const WEEKDAY_ABBR = [
@@ -184,4 +188,40 @@ export function changeFrequency(
         ? [weekdayIndex(startDate)]
         : [];
   return normalizeRecurrence({ ...rule, freq, weekdays, month_day: null });
+}
+
+/**
+ * The rule a repeat editor starts from when opening a read rule. Picks only the
+ * editable fields, dropping the read-only anchor dates.
+ */
+export function recurrenceEditorInput(rule: RecurrenceInput): RecurrenceInput {
+  return {
+    freq: rule.freq,
+    interval: rule.interval,
+    weekdays: [...rule.weekdays],
+    month_day: rule.month_day,
+    until: rule.until,
+    count: rule.count,
+  };
+}
+
+/**
+ * The repeat payload a task create/update sends. The task API validates the
+ * rule strictly (`daily`/`monthly` must not carry a weekday mask, `weekly` must
+ * carry at least one), so only the fields that apply to the frequency are sent;
+ * an unset end is the absence of both `until` and `count`.
+ */
+export function taskRepeatPayload(rule: RecurrenceInput): RecurrenceWireInput {
+  const normalized = normalizeRecurrence(rule);
+  const payload: RecurrenceWireInput = {
+    freq: normalized.freq,
+    interval: normalized.interval,
+  };
+  if (normalized.freq === "weekly") payload.weekdays = normalized.weekdays;
+  if (normalized.freq === "monthly" && normalized.month_day !== null) {
+    payload.month_day = normalized.month_day;
+  }
+  if (normalized.until) payload.until = normalized.until;
+  if (normalized.count !== null) payload.count = normalized.count;
+  return payload;
 }
