@@ -216,3 +216,24 @@ describe("BoardCard selection", () => {
     expect(onOpen).toHaveBeenCalledWith(task);
   });
 });
+
+describe("BoardCard recurring badges", () => {
+  it("keeps the shared repeat badge for a recurring occurrence", () => {
+    renderCard({ task: makeTask({ repeat_label: "Daily" }) });
+
+    expect(screen.getByLabelText("Repeats Daily")).toBeInTheDocument();
+  });
+
+  it("never renders a Missed badge: Missed rows are skipped, not on the board", () => {
+    renderCard({
+      task: makeTask({
+        status: "skipped",
+        missed: true,
+        repeat_label: "Daily",
+      }),
+    });
+
+    expect(screen.queryByText("Missed")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Repeats Daily")).toBeInTheDocument();
+  });
+});

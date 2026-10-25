@@ -368,21 +368,23 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
               </div>
             </div>
 
-            <div>
-              <button
-                type="button"
-                aria-label="Repeat"
-                onClick={openRepeat}
-                className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-tiny text-text-primary transition-colors hover:border-accent-gold-pale"
-              >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              fullWidth
+              aria-label="Repeat"
+              onClick={openRepeat}
+            >
+              <span className="flex w-full items-center justify-between">
                 <span className="text-micro uppercase tracking-label text-text-dim">
                   Repeat
                 </span>
-                <span>
+                <span className="text-text-primary">
                   {repeat ? `↻ ${cadenceLabel(repeat)}` : "Does not repeat"}
                 </span>
-              </button>
-            </div>
+              </span>
+            </Button>
 
             {repeatOpen && (
               <RepeatEditor
