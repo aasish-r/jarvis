@@ -40,6 +40,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 ## Behavior and gotchas
 
 - `/turn` persists the turn before the client learns about its Effects; because SSE cannot carry the `X-Data-Effects` header, declared Effects ride a `data_changed` event after commit.
+- `/turn` emits an SSE comment frame (`: keep-alive`, `router.TURN_HEARTBEAT_SECONDS` = 5s) whenever the model is silent for longer than that interval, so a client with a short idle read timeout (Android OkHttp's 10s) never aborts a long Assistant step; comment frames are not events, so both clients ignore them.
 - An attached image is stored on the user `Message` (`attachments`) and re-attached to the model payload by `app/ai/assistant.py::_to_chat_messages` as a base64 `image_url` part, so a vision-capable model can use it without a separate upload path (#147).
 - The turn loop lives in `app/ai/assistant.py::stream_turn`; its cross-cutting decisions are named policies (`ClaimCorrection`, `LimitationCapture`, `ViewDedup`, ADR-0015) and relative times are grounded with the user-local clock (`app/core/time.py`, ADR-0008). The confirmation card is built by one `confirmation_view(pending)` shared with `/actions/invoke` (ADR-0015).
 - `/actions/invoke`: the View Component's registry entry is the allowlist; unknown params return `422`; reversible writes record an `AssistantAction` and leave a marker message for undo; destructive writes stage a `PendingAction` and return a confirmation View Reference.
@@ -59,4 +60,4 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 ## Tests
 
-- Backend: `backend/tests/test_conversation.py`, `test_session_resolution.py`, `test_pane_actions.py`, `test_assistant_trust.py`, `test_conversation_coaching_seed.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.
+- Backend: `backend/tests/test_conversation.py`, `test_conversation_turn_heartbeat.py`, `test_session_resolution.py`, `test_pane_actions.py`, `test_assistant_trust.py`, `test_conversation_coaching_seed.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.
