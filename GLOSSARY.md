@@ -29,7 +29,7 @@ A planned block whose own end has passed and which has no `done`/`cancelled` sta
 _Avoid_: Auto-missed, failure (nothing was failed; the item is unresolved).
 
 **Missed**:
-A recurring occurrence whose scheduled day plus a two-day grace passed without the user marking it, so the product closed it as skipped. Shown quietly as "Missed" with its own provenance; a user's own skip stays "Skipped". The only machine-written outcome in the product, and only for recurring occurrences (ADR-0037, a narrow exception to ADR-0034).
+A recurring occurrence whose scheduled day plus a two-day grace passed without the user marking it, so the product closed it as skipped. Shown quietly as "Missed" with its own provenance; a user's own skip stays "Skipped". The only machine-written outcome in the product, and only for recurring occurrences (ADR-0038, a narrow exception to ADR-0034).
 _Avoid_: Failed, lapsed, broke the streak, overdue (that is the due-date signal).
 
 **Deferral**:

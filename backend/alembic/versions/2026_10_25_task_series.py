@@ -10,7 +10,7 @@ materializer. No backfill: existing tasks keep ``series_id``/``auto_skipped_at``
 NULL, so every one-off task behaves exactly as before.
 
 Revision ID: 2026_10_25_task_series
-Revises: 2026_10_24_item_reasons
+Revises: 2026_10_25_password_reset
 """
 
 from collections.abc import Sequence
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_10_25_task_series"
-down_revision: str | Sequence[str] | None = "2026_10_24_item_reasons"
+down_revision: str | Sequence[str] | None = "2026_10_25_password_reset"
 branch_labels = None
 depends_on = None
 

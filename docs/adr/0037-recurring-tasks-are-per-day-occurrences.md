@@ -77,7 +77,7 @@ Rejected alternatives, in order of how tempting they were:
 - The anchor is invisible in the product. Any future surface that would expose a "series" must be
   treated as a new noun decision.
 - Goal effort counts each completed occurrence once and never counts open or Missed rows.
-- The Missed close is a separate decision: [ADR-0037](0037-missed-occurrences-auto-close.md), which
+- The Missed close is a separate decision: [ADR-0038](0038-missed-occurrences-auto-close.md), which
   carries the deliberate exception to [ADR-0034](0034-one-status-one-gesture.md).
 - Hidden undo capabilities (`tasks.restore_series`, `tasks.restore_occurrence`, and
   `tasks.discard_series` for undoing a repeating create) are the only new capability surface; they
