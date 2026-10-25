@@ -176,10 +176,38 @@ prune-dry:
 prune:
 	deploy/scripts/ssh.sh --command='sudo docker image prune -af && sudo docker system df && df -h /'
 
+# Quote a secret value for the shell. `$(value ...)` reads the command-line
+# value verbatim — `$(VALUE)` would make make expand `$` and backticks itself —
+# and the subst escapes single quotes so the result can sit inside the
+# single-quoted shell word in the recipe.
+SECRET_SQ := '
+SECRET_VALUE = $(subst $(SECRET_SQ),$(SECRET_SQ)\$(SECRET_SQ)$(SECRET_SQ),$(value VALUE))
+
+# Set or rotate a secret, then refresh the VM env and restart the service.
+# If the Secret Manager secret does not exist yet it is created first and the
+# VM service account is granted access to it: Terraform only binds the secrets
+# it manages itself, so a manually created SMTP secret would otherwise be
+# invisible to /opt/jarvis/load-env.sh. The binding is idempotent, so existing
+# secrets keep the old path (new version, restart) plus a harmless re-grant.
+# VALUE is passed verbatim, including `$`, spaces, backticks and quotes (but
+# not newlines): e.g. make secret-set KEY=SMTP_PASSWORD VALUE='p@ss$word'
 secret-set:
-	@[ -n "$(KEY)" ] && [ -n "$(VALUE)" ] || (echo "Usage: make secret-set KEY=LLM_API_KEY VALUE=sk-..."; exit 1)
-	@SECRET_NAME=jarvis-$$(echo $(KEY) | tr '[:upper:]_' '[:lower:]-'); \
-	printf '%s' "$(VALUE)" | gcloud secrets versions add $$SECRET_NAME --data-file=- && \
+	@[ -n '$(KEY)' ] && [ -n '$(SECRET_VALUE)' ] || (echo "Usage: make secret-set KEY=LLM_API_KEY VALUE=sk-..."; exit 1)
+	@SECRET_NAME=jarvis-$$(echo '$(KEY)' | tr '[:upper:]_' '[:lower:]-'); \
+	if ! gcloud secrets describe $$SECRET_NAME >/dev/null 2>&1; then \
+	  gcloud secrets create $$SECRET_NAME --replication-policy=automatic >/dev/null && \
+	  echo "Created $$SECRET_NAME"; \
+	fi; \
+	VM_SA=$$(gcloud compute instances describe "$$(cd deploy/terraform && terraform output -raw vm_name)" \
+	  --zone="$$(cd deploy/terraform && terraform output -raw vm_zone)" \
+	  --format='value(serviceAccounts[0].email)'); \
+	if [ -n "$$VM_SA" ]; then \
+	  gcloud secrets add-iam-policy-binding $$SECRET_NAME \
+	    --member="serviceAccount:$$VM_SA" \
+	    --role="roles/secretmanager.secretAccessor" >/dev/null && \
+	  echo "Granted secretAccessor on $$SECRET_NAME to $$VM_SA"; \
+	fi; \
+	printf '%s' '$(SECRET_VALUE)' | gcloud secrets versions add $$SECRET_NAME --data-file=- && \
 	echo "Updated $$SECRET_NAME" && \
 	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
 

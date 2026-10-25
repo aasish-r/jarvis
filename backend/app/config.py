@@ -38,6 +38,23 @@ class Settings(BaseSettings):
     # via Caddy). Set to e.g. "http://localhost:5173" in dev .env so the
     # callback served by uvicorn on :8000 hops the user to vite on :5173.
     frontend_origin: str = ""
+    # Outbound email. With `smtp_host` empty nothing can be delivered over the
+    # network; `email_outbox_dir` (dev/test) captures messages as .eml files
+    # instead. With neither set, forgot-password refuses to reset the password
+    # (so the account cannot be locked out) and logs a warning.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "Jarvis <no-reply@jarvis.local>"
+    smtp_starttls: bool = True
+    smtp_ssl: bool = False
+    email_outbox_dir: str = ""
+    # Forced password change: a temporary-password login yields a token scoped
+    # to the change-password flow only, and this is how long that token lives.
+    password_change_token_expiry_minutes: int = 30
+    # Minimum gap between two temporary passwords for the same account.
+    password_reset_cooldown_seconds: int = 60
 
     @property
     def extraction_model(self) -> str:

@@ -23,6 +23,35 @@ SECRETS=(
   "VAPID_SUBJECT:jarvis-vapid-subject"
 )
 
+# Password-reset email (SMTP) is optional: a fresh deploy must keep working
+# before the operator creates these secrets (the app then logs a warning and
+# sends no mail). Only write a key when its secret exists; absent secrets are
+# silently skipped rather than failing the env write.
+OPTIONAL_SECRETS=(
+  "SMTP_HOST:jarvis-smtp-host"
+  "SMTP_PORT:jarvis-smtp-port"
+  "SMTP_USERNAME:jarvis-smtp-username"
+  "SMTP_PASSWORD:jarvis-smtp-password"
+  "SMTP_FROM:jarvis-smtp-from"
+  "SMTP_STARTTLS:jarvis-smtp-starttls"
+  "SMTP_SSL:jarvis-smtp-ssl"
+)
+
+# True when the named Secret Manager secret exists. A missing secret (or a
+# missing permission) is not an error: optional config is simply omitted.
+secret_exists() {
+  gcloud secrets describe "$1" >/dev/null 2>&1
+}
+
+# Emit KEY=value for an optional secret. Prints nothing when the operator has
+# not created it yet, or when it has no enabled version.
+optional() {
+  local key="$1" name="$2" value
+  secret_exists "$name" || return 0
+  value="$(gcloud secrets versions access latest --secret="$name" 2>/dev/null)" || return 0
+  printf '%s=%s\n' "$key" "$value"
+}
+
 mkdir -p "$(dirname "$ENV_FILE")"
 
 {
@@ -31,6 +60,9 @@ mkdir -p "$(dirname "$ENV_FILE")"
     name="${entry##*:}"
     value="$(gcloud secrets versions access latest --secret="$name")"
     printf '%s=%s\n' "$key" "$value"
+  done
+  for entry in "${OPTIONAL_SECRETS[@]}"; do
+    optional "${entry%%:*}" "${entry##*:}"
   done
 } > "$TMP"
 
