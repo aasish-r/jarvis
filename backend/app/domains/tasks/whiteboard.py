@@ -7,8 +7,10 @@ SOMEDAY, the deterministic Coach comparator below), and tint from
 per-zone order, the drawer's derived mode and its one-line reasons — so later
 board tickets (#220–#223) can reuse the helpers without growing ``service.py``.
 
-It is a named read (like ``service.plannable_tasks``): it performs no writes,
-creates no signal state, calls no LLM, and imports no coaching.
+It is a named read (like ``service.plannable_tasks``): besides the lazy
+recurring-occurrence catch-up it performs no writes, creates no signal state,
+calls no LLM, and imports no coaching. The catch-up declares no data effect, so
+a board GET cannot start a query-invalidation loop.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -182,8 +184,13 @@ async def read_whiteboard(
     ``day`` defaults to the user-local today through the Clock; an explicit date
     is still interpreted as that user-local day. ``order`` is the caller's
     override; when omitted it is derived — My order once any SOMEDAY card has a
-    rank, otherwise Coach order. Nothing here writes.
+    rank, otherwise Coach order. Lazy recurring catch-up runs first (no effect
+    token, the Planner's materializer precedent), so the board always answers
+    with the occurrences that should exist through today; nothing else writes.
     """
+    from app.domains.tasks.materialization import materialize_occurrences
+
+    await materialize_occurrences(db, user_id)
     tz = await user_tz(db, user_id)
     if day is None:
         day = await today_helper(db, user_id)
