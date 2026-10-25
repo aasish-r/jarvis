@@ -16,7 +16,8 @@ from app.domains.comments.models import TaskComment
 from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.recurrence import anchored_rule_from_repeat
 from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
@@ -140,6 +141,10 @@ def _apply_task_filter(query, filters: TaskFilter | None):
         )
     if filters.unscheduled:
         query = query.where(Task.scheduled_date.is_(None))
+    if filters.recurring is True:
+        query = query.where(Task.series_id.is_not(None))
+    elif filters.recurring is False:
+        query = query.where(Task.series_id.is_(None))
     if filters.query:
         pattern = f"%{filters.query}%"
         query = query.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
@@ -306,14 +311,19 @@ def _plannable_day_predicate(day: date):
     date comparisons are half-open (``<``), so a task due or scheduled *on*
     ``day`` belongs to that day's plan rather than to the "owed" rail.
 
+    A skipped task is never owed: the user (or the system, for a missed
+    occurrence) already closed that day, so only the two *dated* branches need
+    the guard — the unscheduled branch is already limited to open statuses.
+
     This OR shape cannot be expressed as a ``TaskFilter``, which is why the day
     read is a named read rather than a filter field (ADR-0024 exception; see
     ``tasks/README.md``). It is the only place this predicate may be written.
     """
+    not_skipped = Task.status != "skipped"
     return or_(
         (Task.scheduled_date.is_(None)) & (Task.status.in_(PLANNABLE_STATUSES)),
-        Task.due_date < day,
-        Task.scheduled_date < day,
+        not_skipped & (Task.due_date < day),
+        not_skipped & (Task.scheduled_date < day),
     )
 
 
@@ -372,6 +382,138 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     await sync_task_notifications(db, task)
     write_effect(EffectResource.tasks)
     return task
+
+
+# --- Repeating tasks: the internal series anchor ------------------------------
+#
+# The anchor is never a user-visible noun. It carries the repeat rule and the
+# template fields each occurrence copies; every scheduled day gets its own
+# ordinary Task row (materialization after today belongs to the lazy
+# catch-up/auto-skip tickets). T2 owns only the anchor + today's first row.
+
+
+def _occurrence_data(series: TaskSeries, on: date) -> dict:
+    """The ordinary-task fields one occurrence copies from its anchor."""
+    return {
+        "title": series.title,
+        "description": series.description,
+        "priority": series.priority,
+        "life_area": series.life_area,
+        "goal_id": series.goal_id,
+        "estimated_minutes": series.estimated_minutes,
+        "effort_level": series.effort_level,
+        "effort_category": series.effort_category,
+        "scheduled_date": on,
+        "scheduled_time": series.scheduled_time,
+        "status": "scheduled",
+        "series_id": series.id,
+    }
+
+
+async def create_task_series(db: AsyncSession, user_id: str, data: dict, repeat) -> TaskSeries:
+    """Create the internal anchor for a repeat rule.
+
+    The first occurrence is the first rule date on or after the user-local
+    creation day (never forced to the creation day, so a monthly rule created on
+    the 20th starts on the 1st), and that date becomes the anchor the interval
+    grid steps from.
+    """
+    today_d = await today_helper(db, user_id)
+    rule, first = anchored_rule_from_repeat(repeat, today=today_d)
+    life_area = await _resolve_task_life_area(db, user_id, dict(data))
+    series = TaskSeries(
+        user_id=user_id,
+        title=data["title"],
+        description=data.get("description"),
+        priority=data.get("priority", 3),
+        life_area=life_area,
+        goal_id=data.get("goal_id"),
+        estimated_minutes=data.get("estimated_minutes"),
+        effort_level=data.get("effort_level"),
+        effort_category=data.get("effort_category"),
+        scheduled_time=data.get("scheduled_time"),
+        source=data.get("source", "manual"),
+        freq=rule.freq,
+        interval=rule.interval,
+        dow_mask=rule.dow_mask,
+        month_day=rule.month_day,
+        until=rule.until,
+        count=rule.count,
+        start_date=first,
+    )
+    db.add(series)
+    await db.flush()
+    logger.info("Task series created id=%s user=%s freq=%s", series.id, user_id, series.freq)
+    return series
+
+
+async def create_task_with_repeat(
+    db: AsyncSession, user_id: str, data: dict, repeat
+) -> tuple[Task | None, TaskSeries]:
+    """Create the anchor and today's occurrence when the rule matches today.
+
+    Returns ``(None, series)`` for a future-start rule: no task row is invented,
+    exactly as the spec requires ("rent on the 1st" has no row until the 1st).
+    ``materialized_through`` advances to today either way, so later
+    materialization resumes from the day the series was created.
+    """
+    today_d = await today_helper(db, user_id)
+    series = await create_task_series(db, user_id, data, repeat)
+    task: Task | None = None
+    if series.start_date == today_d:
+        task = await create_task(db, user_id, _occurrence_data(series, today_d))
+    series.materialized_through = today_d
+    await db.flush()
+    return task, series
+
+
+async def _load_owned_series(db: AsyncSession, user_id: str, series_id: str) -> TaskSeries:
+    result = await db.execute(
+        select(TaskSeries).where(TaskSeries.id == series_id, TaskSeries.user_id == user_id)
+    )
+    series = result.scalar_one_or_none()
+    if series is None:
+        raise ValueError("repeating series not found for this task")
+    return series
+
+
+async def update_task_repeat(
+    db: AsyncSession, user_id: str, task: Task, repeat
+) -> TaskSeries | None:
+    """Apply a ``repeat`` value from an update action.
+
+    ``repeat`` present with a rule changes the anchor's rule *from now* (already
+    materialized rows keep their dates); ``repeat: null`` on a repeating task is
+    the stop signal, stored as ``ended_at``. Full stop/undo semantics belong to
+    the lifecycle ticket; this only stores the intent.
+    """
+    if task.series_id is None:
+        if repeat is None:
+            return None
+        raise ValueError("this task is not part of a repeating series")
+    series = await _load_owned_series(db, user_id, task.series_id)
+    if repeat is None:
+        series.ended_at = datetime.now(UTC)
+        await db.flush()
+        write_effect(EffectResource.tasks)
+        logger.info("Task series stopped id=%s user=%s", series.id, user_id)
+        return series
+
+    today_d = await today_helper(db, user_id)
+    rule, first = anchored_rule_from_repeat(repeat, today=today_d)
+    series.freq = rule.freq
+    series.interval = rule.interval
+    series.dow_mask = rule.dow_mask
+    series.month_day = rule.month_day
+    series.until = rule.until
+    series.count = rule.count
+    series.start_date = first
+    if series.materialized_through is None:
+        series.materialized_through = today_d
+    await db.flush()
+    write_effect(EffectResource.tasks)
+    logger.info("Task series rule updated id=%s user=%s freq=%s", series.id, user_id, series.freq)
+    return series
 
 
 def completed_at_for_status(

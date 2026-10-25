@@ -234,3 +234,12 @@ async def test_filter_parse_endpoint_falls_back_to_query(client, db):
 
     assert res.status_code == 200
     assert res.json()["query"] == "just some words"
+
+
+async def test_parse_maps_recurring_on_and_off():
+    """/filter/parse inherits the shared filter's recurring predicate (T2 #240)."""
+    recurring = await _parse({"recurring": True}, text="show my repeating tasks")
+    one_off = await _parse({"recurring": False}, text="show one-off tasks")
+
+    assert recurring.recurring is True
+    assert one_off.recurring is False

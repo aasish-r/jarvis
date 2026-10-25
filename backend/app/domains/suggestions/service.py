@@ -396,6 +396,10 @@ async def _materialize_task(
     # ``done`` is passed explicitly.
     if parsed.get("status") == "done":
         data["status"] = "done"
+    # A parsed repeat rule rides the same create seam, so a suggestion can
+    # create a repeating task once extraction surfaces one.
+    if parsed.get("repeat"):
+        data["repeat"] = parsed["repeat"]
     detail = await apply_task_action(db, user_id, action="create", payload=data, record_audit=False)
     return _created(await get_task(db, user_id, detail["task_id"]))
 

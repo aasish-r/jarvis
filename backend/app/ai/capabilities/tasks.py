@@ -41,7 +41,7 @@ from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task
-from app.domains.tasks.schemas import LifeArea, TaskFilter
+from app.domains.tasks.schemas import LifeArea, RepeatRuleInput, TaskFilter
 
 TaskView = Literal["list", "board", "backlog", "today"]
 
@@ -85,6 +85,10 @@ class ListTasksInput(BaseModel):
         default=None, description="Only tasks scheduled before this date (exclusive)."
     )
     unscheduled: bool | None = Field(default=None, description="Only tasks with no scheduled date.")
+    recurring: bool | None = Field(
+        default=None,
+        description="true for repeating tasks, false for one-off tasks (omitted for both).",
+    )
     query: str | None = Field(
         default=None,
         description="Free text matched case-insensitively against task title and description.",
@@ -117,6 +121,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
         scheduled_after=params.scheduled_after,
         scheduled_before=params.scheduled_before,
         unscheduled=params.unscheduled,
+        recurring=params.recurring,
         query=params.query,
     )
     if params.view == "board":
@@ -196,11 +201,29 @@ class CreateTaskInput(BaseModel):
     due_date: date | None = Field(default=None, description="Optional due date.")
     scheduled_date: date | None = Field(default=None, description="Optional scheduled date.")
     estimated_minutes: int | None = Field(default=None, ge=1, description="Optional estimate.")
+    repeat: RepeatRuleInput | None = Field(
+        default=None,
+        description=(
+            "Optional repeat rule (freq daily/weekly/monthly, interval, weekdays, "
+            "month_day, until, count). The task then repeats as one ordinary task "
+            "per scheduled day; a future first occurrence creates no task today."
+        ),
+    )
 
 
 class CreateTaskOutput(BaseModel):
-    task_id: str
-    title: str
+    """A created task id (normal case) or the created series' identity.
+
+    A future-start rule ("pay rent on the 1st" created on the 20th) creates no
+    task row yet, so the output carries the read-only series identity and its
+    first occurrence date instead of inventing a future task.
+    """
+
+    task_id: str | None = None
+    title: str | None = None
+    series_id: str | None = None
+    repeat_label: str | None = None
+    first_occurrence_date: date | None = None
 
 
 @typed_runner(CreateTaskInput)
@@ -214,6 +237,13 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         auto_applied=True,
         record_audit=False,
     )
+    if "task_id" not in detail:
+        output = CreateTaskOutput(
+            series_id=detail["series_id"],
+            repeat_label=detail["repeat_label"],
+            first_occurrence_date=detail["first_occurrence_date"],
+        )
+        return CapabilityResult(output=output.model_dump(mode="json"))
     output = CreateTaskOutput(task_id=detail["task_id"], title=detail["title"])
     return CapabilityResult(
         output=output.model_dump(),
@@ -331,6 +361,13 @@ class UpdateTaskInput(BaseModel):
     life_area: str | None = Field(default=None, description="'work' or 'personal'.")
     due_date: date | None = None
     estimated_minutes: int | None = Field(default=None, ge=1)
+    repeat: RepeatRuleInput | None = Field(
+        default=None,
+        description=(
+            "Change the repeat rule from now, or send null to stop repeating. "
+            "Only a task that already belongs to a repeating series may change it."
+        ),
+    )
 
 
 @typed_runner(UpdateTaskInput)

@@ -32,9 +32,11 @@ from app.domains.tasks.schemas import (
     ScheduleRequest,
     SkipRequest,
     TaskCreate,
+    TaskCreateResponse,
     TaskEventResponse,
     TaskFilter,
     TaskResponse,
+    TaskSeriesCreatedResponse,
     TaskUpdate,
     WhiteboardRead,
 )
@@ -329,12 +331,20 @@ async def plan_week_route(
     return PlanWeekResponse.model_validate(result)
 
 
-@router.post("", response_model=TaskResponse)
+@router.post("", response_model=TaskCreateResponse)
 async def create_task_route(
     req: TaskCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create a task; a ``repeat`` payload creates an internal series anchor.
+
+    A one-off create (no ``repeat``) always returns the ordinary ``TaskResponse``,
+    so existing clients are untouched. A repeating create returns today's
+    ordinary task when the rule matches today, and the documented
+    ``TaskSeriesCreatedResponse`` when the first occurrence is in the future —
+    the spec forbids inventing a future row.
+    """
     data = req.model_dump(exclude_unset=True)
     try:
         detail = await apply_task_action(
@@ -342,6 +352,14 @@ async def create_task_route(
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    if "task_id" not in detail:
+        await db.commit()
+        return TaskSeriesCreatedResponse(
+            series_id=detail["series_id"],
+            repeat=detail["repeat"],
+            repeat_label=detail["repeat_label"],
+            first_occurrence_date=detail["first_occurrence_date"],
+        )
     task = await get_task(db, current_user.id, detail["task_id"])
     await db.commit()
     return TaskResponse.model_validate(task)

@@ -37,7 +37,8 @@ TASK_FILTER_PARSE_SYSTEM = (
     "- due_before: upper bound on the due date, 'YYYY-MM-DD' or a relative phrase\n"
     "- scheduled_after: lower bound on the scheduled date, 'YYYY-MM-DD' or a relative phrase\n"
     "- scheduled_before: upper bound on the scheduled date, 'YYYY-MM-DD' or a relative phrase\n"
-    "- unscheduled: true to match tasks with no scheduled date\n\n"
+    "- unscheduled: true to match tasks with no scheduled date\n"
+    "- recurring: true to match repeating tasks, false to match one-off tasks\n\n"
     "Use scheduled_after/scheduled_before when the sentence refers to when a task "
     "is scheduled; use due_after/due_before when it refers to a due date. "
     "Never invent goal ids. Today's date and the user's active goals are provided; "
@@ -59,6 +60,7 @@ class TaskFilterDraft(BaseModel):
     scheduled_after: str | None = None
     scheduled_before: str | None = None
     unscheduled: bool | None = None
+    recurring: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -285,6 +287,7 @@ def _to_task_filter(payload: _FilterParseInput, draft: TaskFilterDraft) -> TaskF
             date.fromisoformat(draft.scheduled_before) if draft.scheduled_before else None
         ),
         unscheduled=draft.unscheduled,
+        recurring=draft.recurring,
         query=draft.query,
     )
     # A sentence that yields no structured narrowing is a plain text search,

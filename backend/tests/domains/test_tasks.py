@@ -1082,6 +1082,7 @@ def test_get_reads_document_the_shared_query_params():
         "scheduled_after",
         "scheduled_before",
         "unscheduled",
+        "recurring",
         "q",
     }
 
@@ -1112,7 +1113,7 @@ async def test_every_task_view_accepts_the_shared_narrowing_params(client, auth_
         "&due_after=2020-01-01&due_before=2030-01-01"
         "&created_after=2020-01-01&created_before=2030-01-01"
         "&scheduled_after=2020-01-01&scheduled_before=2030-01-01"
-        "&unscheduled=true&q=shared"
+        "&unscheduled=true&recurring=false&q=shared"
     )
     for url in (
         f"/api/tasks?{narrowing}",

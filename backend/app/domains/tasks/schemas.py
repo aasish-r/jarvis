@@ -24,6 +24,12 @@ class TaskFilter(BaseModel):
     scheduled_after: date | None = None
     scheduled_before: date | None = None
     unscheduled: bool | None = None
+    recurring: bool | None = None
+    """True matches rows that belong to a repeating series, False one-off rows.
+
+    Matched on the read-only series identity, so it is one predicate over the
+    same column the response exposes and every task read inherits it.
+    """
     query: str | None = Field(
         default=None,
         alias="q",
@@ -45,6 +51,39 @@ class TaskFilter(BaseModel):
     """
 
 
+class RepeatRuleInput(BaseModel):
+    """The repeat rule accepted on task create/update.
+
+    Permissive on purpose: field-level consistency (frequency vs. mask/day,
+    interval/count positivity, past end dates) is validated by the single task
+    dispatcher through the core helper, so every write path returns the same
+    clear 4xx instead of a schema error. ``weekdays`` is a Mon-first list of
+    indexes; the stored form is the Planner-compatible ``MTWTFSS`` mask.
+    """
+
+    freq: str = Field(description="daily, weekly, or monthly.")
+    interval: int = Field(default=1, description="Repeat every N periods (minimum 1).")
+    weekdays: list[int] | None = Field(
+        default=None, description="Weekly only: weekday indexes, Monday=0 through Sunday=6."
+    )
+    month_day: int | None = Field(default=None, description="Monthly only: day of the month, 1-31.")
+    until: date | None = Field(default=None, description="Inclusive last allowed occurrence.")
+    count: int | None = Field(default=None, description="Total occurrences allowed (minimum 1).")
+
+
+class RepeatRule(BaseModel):
+    """The repeat rule echoed on a task read and on the series-created response."""
+
+    freq: str
+    interval: int
+    weekdays: list[int]
+    month_day: int | None
+    until: date | None
+    count: int | None
+    start_date: date
+    """The anchor's first rule date (the interval grid steps from here)."""
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     description: str | None = None
@@ -60,6 +99,7 @@ class TaskCreate(BaseModel):
     effort_category: str | None = None
     scheduled_date: date | None = None
     scheduled_time: time | None = None
+    repeat: RepeatRuleInput | None = None
 
 
 class TaskUpdate(BaseModel):
@@ -77,6 +117,7 @@ class TaskUpdate(BaseModel):
     effort_category: str | None = None
     scheduled_date: date | None = None
     scheduled_time: time | None = None
+    repeat: RepeatRuleInput | None = None
 
 
 class TaskResponse(BaseModel):
@@ -104,8 +145,36 @@ class TaskResponse(BaseModel):
     comment_count: int = 0
     created_at: datetime
     updated_at: datetime
+    # Recurring-task read contract: the internal anchor is never a noun, only
+    # these read-only fields ride the ordinary task. ``missed`` is derived from
+    # the auto-skip provenance timestamp (user skips stay false).
+    series_id: str | None = None
+    repeat: RepeatRule | None = None
+    repeat_label: str | None = None
+    missed: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class TaskSeriesCreatedResponse(BaseModel):
+    """The documented create response when a series has no occurrence today.
+
+    A future-start rule ("pay rent on the 1st" created on the 20th) creates the
+    internal anchor and no task row, so the ordinary ``TaskResponse`` would have
+    to invent a future task. This additive payload carries the read-only series
+    identity and the first date the series will produce a row instead.
+    """
+
+    series_id: str
+    repeat: RepeatRule
+    repeat_label: str
+    first_occurrence_date: date
+
+
+#: ``POST /api/tasks`` returns today's ordinary task, or the series-created
+#: payload when the first rule date is in the future. One-off creates always
+#: return the plain ``TaskResponse``, so existing clients are untouched.
+TaskCreateResponse = TaskResponse | TaskSeriesCreatedResponse
 
 
 class ScheduleRequest(BaseModel):

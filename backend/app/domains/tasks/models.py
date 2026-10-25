@@ -5,6 +5,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -14,16 +15,69 @@ from sqlalchemy import (
     func,
     select,
 )
-from sqlalchemy.orm import Mapped, Session, mapped_column
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.core.models import OwnedBase, TimestampMixin
 
 LifeArea = Literal["work", "personal"]
 
 
+class TaskSeries(OwnedBase, TimestampMixin):
+    """The internal anchor of a repeating task (never a user-visible noun).
+
+    It stores the repeat rule plus the template fields every occurrence copies.
+    It has no status lifecycle: each scheduled day gets its own ordinary ``Task``
+    row linked through ``Task.series_id``. ``ended_at`` is the stop signal and
+    ``materialized_through`` the last date considered by the materializer.
+    """
+
+    __tablename__ = "task_series"
+    __table_args__ = (Index("ix_task_series_user_start", "user_id", "start_date"),)
+
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=3, server_default="3")
+    life_area: Mapped[LifeArea] = mapped_column(
+        String(20), nullable=False, default="personal", server_default="personal"
+    )
+    goal_id: Mapped[str | None] = mapped_column(
+        ForeignKey("goals.id", ondelete="SET NULL"), nullable=True
+    )
+    estimated_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    effort_level: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    effort_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    scheduled_time: Mapped[time | None] = mapped_column(Time, nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(50), nullable=False, default="manual", server_default="manual"
+    )
+
+    # The rule, in the Planner's stored vocabulary (``MTWTFSS`` mask, Mon-first).
+    freq: Mapped[str] = mapped_column(String(20), nullable=False)
+    interval: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    dow_mask: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    month_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: First rule date on/after the creation day: the interval grid steps from here.
+    start_date: Mapped[date] = mapped_column(Date, nullable=False)
+    #: "Stop repeating": no occurrence is created after this write.
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: Watermark: the last date whose occurrences were considered.
+    materialized_through: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
 class Task(OwnedBase, TimestampMixin):
     __tablename__ = "tasks"
-    __table_args__ = (UniqueConstraint("user_id", "reference_number"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "reference_number"),
+        # One occurrence per series per scheduled day. Deliberately a plain
+        # unique index, NOT filtered by ``deleted_at``: a soft-deleted (or not
+        # yet purged) occurrence keeps occupying its slot, so the materializer
+        # can never silently re-create a day the user removed. One-off rows
+        # (``series_id`` NULL) are unaffected because SQL treats NULLs as
+        # distinct in a unique index.
+        Index("uq_tasks_series_scheduled_date", "series_id", "scheduled_date", unique=True),
+    )
 
     reference_number: Mapped[int] = mapped_column(Integer, nullable=False)
     source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
@@ -55,8 +109,38 @@ class Task(OwnedBase, TimestampMixin):
     note_color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     added_by: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
+    # Recurring-task linkage (T2 #240). NULL = one-off task. The internal anchor
+    # is loaded eagerly so a read can echo the rule without an implicit async
+    # lazy load; the property readers below never trigger IO.
+    series_id: Mapped[str | None] = mapped_column(
+        ForeignKey("task_series.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    series: Mapped[TaskSeries | None] = relationship("TaskSeries", lazy="selectin")
+    #: Set only when the system closes a missed occurrence; NULL means a user
+    #: skip or a normal task. "missed" is derived from this, never a status.
+    auto_skipped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     # Populated dynamically by service.py for response serialization. Not a column.
     comment_count: int = 0  # type: ignore[assignment]
+
+    @property
+    def repeat(self) -> dict | None:
+        """The series rule echoed on a read, or None for one-off/stopped rows."""
+        from app.domains.tasks.recurrence import repeat_payload
+
+        return repeat_payload(self.__dict__.get("series"))
+
+    @property
+    def repeat_label(self) -> str | None:
+        """The human cadence label for the row's series, or None."""
+        from app.domains.tasks.recurrence import repeat_label
+
+        return repeat_label(self.__dict__.get("series"))
+
+    @property
+    def missed(self) -> bool:
+        """True only for a system-closed (auto-skipped) occurrence."""
+        return self.auto_skipped_at is not None
 
 
 @event.listens_for(Session, "before_flush")
