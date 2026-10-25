@@ -10,8 +10,21 @@ import {
   updateTask,
 } from "../api/tasks";
 import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
+import { todayLocalIso } from "../lib/dates";
+import {
+  defaultRecurrence,
+  recurrenceEditorInput,
+  taskRepeatPayload,
+  validateRecurrence,
+} from "../lib/recurrence";
 import { reactivateMove, taskStatusMenuMoves } from "../lib/taskStatus";
-import type { BoardStatus, TaskEvent, TaskResponse } from "../types/tasks";
+import type { RecurrenceInput } from "../types/recurrence";
+import type {
+  BoardStatus,
+  TaskEvent,
+  TaskResponse,
+  TaskUpdate,
+} from "../types/tasks";
 import { useGoals } from "./useGoals";
 
 type OpenForm = "defer" | "skip" | "schedule" | null;
@@ -61,6 +74,15 @@ export function useTaskDetailModal({
   const [localTask, setLocalTask] = useState<TaskResponse>(task);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
+  // The repeat editor. Only an open occurrence may change the series rule:
+  // "from now" is the only meaning this model has, and a resolved row's edit
+  // changes that history only, so it is not offered the series write.
+  const [repeatOpen, setRepeatOpen] = useState(false);
+  const [repeatDraft, setRepeatDraft] = useState<RecurrenceInput>(() =>
+    defaultRecurrence(),
+  );
+  const [repeatError, setRepeatError] = useState<string | null>(null);
+  const [repeatSaving, setRepeatSaving] = useState(false);
   // Reset local edit state when the parent swaps to a different task
   // (modal reused). Resetting during render is the canonical React pattern
   // for "derive state from prop change" without a useEffect-driven sync.
@@ -71,6 +93,8 @@ export function useTaskDetailModal({
     setEditingField(null);
     setSaveError(null);
     setLifeAreaTouched(false);
+    setRepeatOpen(false);
+    setRepeatError(null);
   }
 
   const { data: goalList = [] } = useGoals();
@@ -103,9 +127,11 @@ export function useTaskDetailModal({
 
   // Optimistic update for click-to-edit fields. On success, parent refetches
   // via onUpdate(); on failure, revert localTask and surface an inline alert.
-  async function commitPatch(patch: Partial<TaskResponse>) {
+  async function commitPatch(patch: TaskUpdate) {
     const before = localTask;
-    setLocalTask({ ...localTask, ...patch });
+    // The optimistic snapshot only carries task fields; a repeat write has its
+    // own path below because it changes the series, not just this row.
+    setLocalTask({ ...localTask, ...patch } as TaskResponse);
     setEditingField(null);
     setSaveError(null);
     try {
@@ -121,7 +147,68 @@ export function useTaskDetailModal({
     field: K,
     newValue: TaskResponse[K],
   ) {
-    await commitPatch({ [field]: newValue } as Partial<TaskResponse>);
+    await commitPatch({ [field]: newValue } as TaskUpdate);
+  }
+
+  const canEditRepeat =
+    localTask.repeat != null &&
+    localTask.status !== "done" &&
+    localTask.status !== "skipped";
+  const repeatStartDate =
+    localTask.repeat?.start_date ?? localTask.scheduled_date ?? todayLocalIso();
+
+  function openRepeatEditor() {
+    if (!localTask.repeat) return;
+    setRepeatDraft(recurrenceEditorInput(localTask.repeat));
+    setRepeatError(null);
+    setRepeatOpen(true);
+  }
+
+  function closeRepeatEditor() {
+    setRepeatOpen(false);
+    setRepeatError(null);
+  }
+
+  // A rule edit changes the series from now; already-materialized days keep
+  // their own rows. The response is the fresh occurrence, so the local repeat
+  // label updates without a guess, and onUpdate() refreshes the list cards.
+  async function saveRepeat() {
+    const error = validateRecurrence(repeatDraft);
+    if (error) {
+      setRepeatError(error);
+      return;
+    }
+    setRepeatSaving(true);
+    setRepeatError(null);
+    try {
+      const updated = await updateTask(task.id, {
+        repeat: taskRepeatPayload(repeatDraft),
+      });
+      setLocalTask(updated);
+      setRepeatOpen(false);
+      onUpdate();
+    } catch {
+      setRepeatError("Could not change the repeat. Try again.");
+    } finally {
+      setRepeatSaving(false);
+    }
+  }
+
+  // Removing the repeat stops future days through the ordinary update; the
+  // past days already materialized stay ordinary tasks.
+  async function removeRepeat() {
+    setRepeatSaving(true);
+    setRepeatError(null);
+    try {
+      const updated = await updateTask(task.id, { repeat: null });
+      setLocalTask(updated);
+      setRepeatOpen(false);
+      onUpdate();
+    } catch {
+      setRepeatError("Could not stop the repeat. Try again.");
+    } finally {
+      setRepeatSaving(false);
+    }
   }
 
   // Confirmation is a UI concern: the surface calls useConfirm() first and
@@ -260,5 +347,16 @@ export function useTaskDetailModal({
     submitSkip,
     changeGoal,
     changeLifeArea,
+    repeatOpen,
+    repeatDraft,
+    setRepeatDraft,
+    repeatError,
+    repeatSaving,
+    canEditRepeat,
+    repeatStartDate,
+    openRepeatEditor,
+    closeRepeatEditor,
+    saveRepeat,
+    removeRepeat,
   };
 }

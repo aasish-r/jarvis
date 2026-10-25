@@ -14,6 +14,7 @@ import {
 import { ClickToEditField } from "./ClickToEditField";
 import { CommentThread } from "./CommentThread";
 import { CyclePill, GoalSelectPill, SelectPill } from "./pills";
+import { RepeatEditor } from "./RepeatEditor";
 import { StatusMenu } from "./StatusMenu";
 
 interface Props {
@@ -54,6 +55,17 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
     submitSkip,
     changeGoal,
     changeLifeArea,
+    repeatOpen,
+    repeatDraft,
+    setRepeatDraft,
+    repeatError,
+    repeatSaving,
+    canEditRepeat,
+    repeatStartDate,
+    openRepeatEditor,
+    closeRepeatEditor,
+    saveRepeat,
+    removeRepeat,
   } = useTaskDetailModal({ task, onClose, onUpdate });
 
   const primary = primaryAction();
@@ -71,7 +83,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={repeatOpen ? closeRepeatEditor : onClose}
       size="md"
       ariaLabel={`Task #${localTask.reference_number}`}
       eyebrow={`#${localTask.reference_number}`}
@@ -388,9 +400,21 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             <Text variant="label" className="mb-1 block">
               Repeat
             </Text>
-            <Text variant="body" aria-label="Repeat cadence">
-              {localTask.repeat_label ?? "—"}
-            </Text>
+            {canEditRepeat ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Edit repeat"
+                onClick={openRepeatEditor}
+                className="px-2 py-0.5 text-tiny"
+              >
+                {localTask.repeat_label}
+              </Button>
+            ) : (
+              <Text variant="body" aria-label="Repeat cadence">
+                {localTask.repeat_label ?? "—"}
+              </Text>
+            )}
           </div>
           <div>
             <Text variant="label" className="mb-1 block">
@@ -442,6 +466,27 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           </div>
         )}
       </div>
+
+      {repeatOpen && (
+        <Modal open onClose={closeRepeatEditor} title="Repeat" size="sm">
+          <RepeatEditor
+            presentation="modal"
+            value={repeatDraft}
+            startDate={repeatStartDate}
+            onChange={setRepeatDraft}
+            onSave={() => void saveRepeat()}
+            onRemove={() => void removeRepeat()}
+            onCancel={closeRepeatEditor}
+            removeHint="Future days stop; past days stay."
+          />
+          {repeatError && (
+            <p className="mt-2 text-tiny text-accent-red">{repeatError}</p>
+          )}
+          {repeatSaving && (
+            <p className="mt-2 text-tiny text-text-dim">Saving…</p>
+          )}
+        </Modal>
+      )}
     </Modal>
   );
 }
