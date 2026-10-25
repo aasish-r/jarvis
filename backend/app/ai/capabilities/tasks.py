@@ -10,7 +10,7 @@ different capability.
 """
 
 from datetime import date, time
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -40,7 +40,7 @@ from app.ai.serialization import restore_input_model
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import Task, TaskSeries
 from app.domains.tasks.schemas import LifeArea, RepeatRuleInput, TaskFilter
 
 TaskView = Literal["list", "board", "backlog", "today"]
@@ -589,6 +589,103 @@ restore_task_capability = Capability(
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
     run=_run_restore,
+    hidden=True,
+)
+
+
+# --- Hidden series undo (rule edit / stop / from-now composite) --------------
+#
+# The internal series anchor is never a user-visible noun, so these inverses are
+# hidden from the model: they exist only so an ordinary task write's UndoSpec can
+# put the series back. No route, no confirmation, no capability description is
+# routable (T8 owns any future copy).
+
+SERIES_NON_RESTORABLE: frozenset[str] = frozenset()
+
+RestoreSeriesInput = restore_input_model(
+    TaskSeries,
+    id_field="series_id",
+    name="RestoreSeriesInput",
+    exclude=SERIES_NON_RESTORABLE,
+)
+
+
+class RestoreSeriesOutput(BaseModel):
+    series_id: str
+
+
+@typed_runner(RestoreSeriesInput)
+async def _run_restore_series(
+    context: CapabilityContext, params: RestoreSeriesInput
+) -> CapabilityResult:
+    series = await tasks_service.get_owned_series(context.db, context.user_id, params.series_id)
+    data = params.model_dump(exclude_unset=True, exclude={"series_id"})
+    await tasks_service.restore_series(context.db, series, data)
+    return CapabilityResult(output=RestoreSeriesOutput(series_id=series.id).model_dump(mode="json"))
+
+
+restore_series_capability = Capability(
+    name="tasks.restore_series",
+    description=(
+        "Internal: restore a repeating series' rule anchor to a previously "
+        "captured state. Used only to undo a rule edit or a stop, never called "
+        "directly."
+    ),
+    input_schema=RestoreSeriesInput,
+    output_schema=RestoreSeriesOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_series,
+    hidden=True,
+)
+
+
+# Composite inverse for a from-now edit: the named row snapshot plus the anchor
+# snapshot, so one undo restores both halves coherently.
+RestoreOccurrenceInput = restore_input_model(
+    Task,
+    id_field="task_id",
+    name="RestoreOccurrenceInput",
+    exclude=TASK_NON_RESTORABLE,
+    extra_fields={
+        "series_id": (str | None, None),
+        "series": (dict[str, Any] | None, None),
+    },
+)
+
+
+@typed_runner(RestoreOccurrenceInput)
+async def _run_restore_occurrence(
+    context: CapabilityContext, params: RestoreOccurrenceInput
+) -> CapabilityResult:
+    task = await load_task(context, params.task_id)
+    data = params.model_dump(exclude_unset=True, exclude={"task_id", "series_id", "series"})
+    await tasks_service.restore_task(context.db, task, data)
+    if params.series_id and params.series is not None:
+        series_input = RestoreSeriesInput.model_validate(
+            {"series_id": params.series_id, **params.series}
+        )
+        series = await tasks_service.get_owned_series(
+            context.db, context.user_id, series_input.series_id
+        )
+        await tasks_service.restore_series(
+            context.db,
+            series,
+            series_input.model_dump(exclude_unset=True, exclude={"series_id"}),
+        )
+    updated = await load_task(context, params.task_id)
+    return CapabilityResult(output=task_output(updated))
+
+
+restore_occurrence_capability = Capability(
+    name="tasks.restore_occurrence",
+    description=(
+        "Internal: restore a from-now occurrence edit, both the row and its "
+        "series anchor. Used only to undo a write and never called directly."
+    ),
+    input_schema=RestoreOccurrenceInput,
+    output_schema=TaskMutationOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_occurrence,
     hidden=True,
 )
 

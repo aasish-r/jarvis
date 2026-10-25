@@ -512,14 +512,20 @@ async def defer_task_route(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     new_date = req.new_date if req else None
     reason = req.reason if req else None
-    await apply_task_action(
-        db,
-        current_user.id,
-        action="defer",
-        target_task_id=task_id,
-        payload={"defer_until": new_date, "defer_reason": reason},
-        record_audit=False,
-    )
+    try:
+        await apply_task_action(
+            db,
+            current_user.id,
+            action="defer",
+            target_task_id=task_id,
+            payload={"defer_until": new_date, "defer_reason": reason},
+            record_audit=False,
+        )
+    except ValueError as e:
+        # Deferring an occurrence onto a date its series already occupies is a
+        # validation error (the unique index would otherwise raise): report it
+        # as 422 so the UI can point at the collision instead of dropping it.
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
     updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)

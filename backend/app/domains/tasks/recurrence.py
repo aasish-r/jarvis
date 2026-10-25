@@ -28,6 +28,37 @@ if TYPE_CHECKING:
 #: Weekday index range accepted from the wire (Mon=0 .. Sun=6).
 WEEKDAY_COUNT = 7
 
+#: Anchor template columns a from-now occurrence edit propagates to the series,
+#: so future occurrences inherit the change.
+OCCURRENCE_TEMPLATE_FIELDS: frozenset[str] = frozenset(
+    {
+        "title",
+        "description",
+        "priority",
+        "life_area",
+        "goal_id",
+        "estimated_minutes",
+        "effort_level",
+        "effort_category",
+        "scheduled_time",
+    }
+)
+
+#: Anchor columns a repeat-rule edit or a stop rewrites; the undo snapshot set.
+SERIES_RULE_FIELDS: frozenset[str] = frozenset(
+    {
+        "freq",
+        "interval",
+        "dow_mask",
+        "month_day",
+        "until",
+        "count",
+        "start_date",
+        "materialized_through",
+        "ended_at",
+    }
+)
+
 
 def parse_repeat(repeat: RepeatRuleInput | dict[str, Any]) -> RepeatRuleInput:
     """Accept either the typed model (Capability) or a JSON dict (REST/dispatcher)."""
