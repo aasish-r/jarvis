@@ -288,6 +288,41 @@ async def _coaching_check_backs_job() -> None:
         logger.exception("Coaching check-back staging job failed")
 
 
+async def materialize_recurring_for_user(user_id: str, local_day: date) -> None:
+    """Materialize one user's occurrences and apply the Missed rule (#247).
+
+    Runs both task-domain passes for one user in one session, then commits per
+    user, so a bad row in one user's run cannot roll back the rest of the run.
+    This is a write: both passes are asked to declare the ``tasks`` effect (the
+    read paths call the same idempotent functions with no effect token).
+    """
+    from app.core.db import async_session
+    from app.domains.tasks.auto_skip import auto_skip_missed_occurrences
+    from app.domains.tasks.materialization import materialize_occurrences
+
+    async with async_session() as db:
+        await materialize_occurrences(db, user_id, through=local_day, emit_effect=True)
+        await auto_skip_missed_occurrences(db, user_id, emit_effect=True)
+        await db.commit()
+
+
+async def _recurring_occurrences_job(now: datetime | None = None) -> None:
+    """Hourly: give every user their local day's occurrences and mark misses (#247).
+
+    Users' local midnights differ, so the job is hourly and resolves each user's
+    local day from the run instant; a missed run self-heals on the next one.
+    Per-user failures are logged and swallowed (scheduler convention): one user's
+    bad data must not cost every other user their day.
+    """
+    instant = now or datetime.now(UTC)
+    for user_id, _user_name, timezone_name in await list_user_timezones():
+        try:
+            local_day = instant.astimezone(ZoneInfo(timezone_name)).date()
+            await materialize_recurring_for_user(user_id, local_day)
+        except Exception:
+            logger.exception("Recurring occurrences job failed user=%s", user_id)
+
+
 async def _dispatch_notifications_job() -> None:
     try:
         from app.core.db import async_session
@@ -340,6 +375,14 @@ def register_jobs() -> None:
         _coaching_check_backs_job,
         trigger=CronTrigger.from_crontab("10 * * * *"),
         id="coaching_check_backs",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _recurring_occurrences_job,
+        trigger=CronTrigger.from_crontab("7 * * * *"),
+        id="recurring_occurrences",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

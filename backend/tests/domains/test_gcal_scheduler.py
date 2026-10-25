@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from apscheduler.triggers.cron import CronTrigger
@@ -280,3 +280,147 @@ def test_gcal_router_exports_expected_paths():
 def test_scheduler_module_logger_present():
     """Defensive — module exposes logger so tests can spy if needed."""
     assert hasattr(scheduler_module, "logger")
+
+
+# --- #247: the hourly per-user-local recurring-occurrences job ---------------
+
+
+def test_recurring_occurrences_registered_hourly_with_safety_flags():
+    register_jobs()
+    job = scheduler.get_job("recurring_occurrences")
+    assert job is not None
+    assert isinstance(job.trigger, CronTrigger)
+    assert job.max_instances == 1
+    assert job.coalesce is True
+    # ``7 * * * *``: seven minutes past every hour (users' local midnights differ).
+    trigger = str(job.trigger)
+    assert "minute='7'" in trigger
+    assert "hour='*'" in trigger
+
+
+@pytest.mark.asyncio
+async def test_recurring_occurrences_job_uses_each_users_local_day(monkeypatch):
+    sync = AsyncMock()
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(
+            return_value=[
+                ("ist", "Isha", "Asia/Kolkata"),
+                ("la", "Lee", "America/Los_Angeles"),
+            ]
+        ),
+    )
+    monkeypatch.setattr(scheduler_module, "materialize_recurring_for_user", sync)
+
+    # 02:07 UTC is 07:37 on Oct 21 in Kolkata but 19:07 on Oct 20 in Los Angeles.
+    await scheduler_module._recurring_occurrences_job(now=datetime(2026, 10, 21, 2, 7, tzinfo=UTC))
+
+    assert sync.await_args_list == [
+        call("ist", date(2026, 10, 21)),
+        call("la", date(2026, 10, 20)),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_recurring_occurrences_job_continues_after_one_user_fails(monkeypatch):
+    """A missed run self-heals; one user's failure must not cost the others."""
+    sync = AsyncMock(side_effect=[RuntimeError("boom"), None])
+    monkeypatch.setattr(
+        scheduler_module,
+        "list_user_timezones",
+        AsyncMock(return_value=[("one", "One", "UTC"), ("two", "Two", "UTC")]),
+    )
+    monkeypatch.setattr(scheduler_module, "materialize_recurring_for_user", sync)
+
+    # Should NOT raise.
+    await scheduler_module._recurring_occurrences_job(now=datetime(2026, 10, 21, 2, 7, tzinfo=UTC))
+
+    assert sync.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_materialize_recurring_for_user_runs_both_steps_and_commits(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from app.core import db as db_module
+    from app.domains.tasks import auto_skip as auto_skip_module
+    from app.domains.tasks import materialization as materialization_module
+
+    session = SimpleNamespace(commit=AsyncMock())
+    materialize = AsyncMock(return_value=3)
+    auto_skip = AsyncMock(return_value=2)
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    monkeypatch.setattr(db_module, "async_session", session_factory)
+    monkeypatch.setattr(materialization_module, "materialize_occurrences", materialize)
+    monkeypatch.setattr(auto_skip_module, "auto_skip_missed_occurrences", auto_skip)
+
+    await scheduler_module.materialize_recurring_for_user("user-id", date(2026, 10, 21))
+
+    materialize.assert_awaited_once_with(
+        session, "user-id", through=date(2026, 10, 21), emit_effect=True
+    )
+    auto_skip.assert_awaited_once_with(session, "user-id", emit_effect=True)
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_job_materializes_and_marks_missed_for_an_unopened_app(db, sample_user, monkeypatch):
+    """The job alone keeps the trail honest: today exists, old days are Missed."""
+    from contextlib import asynccontextmanager
+
+    from sqlalchemy import select
+
+    from app.core import db as db_module
+    from app.core.time import today as today_helper
+    from app.domains.tasks.models import Task, TaskSeries
+
+    today_d = await today_helper(db, sample_user.id)
+    start = today_d - timedelta(days=5)
+    series = TaskSeries(
+        user_id=sample_user.id,
+        title="Work out",
+        priority=3,
+        life_area="personal",
+        source="manual",
+        freq="daily",
+        interval=1,
+        start_date=start,
+        materialized_through=start - timedelta(days=1),
+    )
+    db.add(series)
+    await db.flush()
+
+    @asynccontextmanager
+    async def session_factory():
+        yield db
+
+    monkeypatch.setattr(db_module, "async_session", session_factory)
+
+    await scheduler_module.materialize_recurring_for_user(sample_user.id, today_d)
+
+    rows = list(
+        (
+            await db.execute(
+                select(Task).where(Task.series_id == series.id).order_by(Task.scheduled_date)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [row.scheduled_date for row in rows] == [
+        start + timedelta(days=offset) for offset in range(6)
+    ]
+    grace_cutoff = today_d - timedelta(days=2)
+    missed = [row for row in rows if row.scheduled_date <= grace_cutoff]
+    still_open = [row for row in rows if row.scheduled_date > grace_cutoff]
+    assert missed and all(row.status == "skipped" and row.missed for row in missed)
+    assert [row.scheduled_date for row in still_open] == [
+        today_d - timedelta(days=1),
+        today_d,
+    ]
+    assert all(row.status == "scheduled" for row in still_open)

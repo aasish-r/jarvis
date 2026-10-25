@@ -13,9 +13,12 @@ a caller passes a later ``through``. One call considers at most
 drops dates older than that so reopening after a long absence cannot flood the
 table; the watermark still advances, so there is no retry loop.
 
-Read-triggered passes (``emit_effect=False``) declare no data effect, matching
-the Planner's materializer: a GET must never start a query-invalidation loop.
-The hourly job and other writes pass ``emit_effect=True`` to declare ``tasks``.
+Every pass ends by applying the Missed rule (``auto_skip_missed_occurrences``),
+so the rows a long absence backfills are closed as Missed instead of landing as a
+pile of open cards. Read-triggered passes (``emit_effect=False``) declare no data
+effect for either step, matching the Planner's materializer: a GET must never
+start a query-invalidation loop. The hourly job passes ``emit_effect=True`` and
+gets one ``tasks`` token when either step changed a row.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.recurrence import occurrence_dates
 from app.core.time import today as today_helper
+from app.domains.tasks.auto_skip import auto_skip_missed_occurrences
 from app.domains.tasks.models import Task, TaskSeries
 from app.domains.tasks.recurrence import series_rule
 from app.domains.tasks.service import _occurrence_data, create_task
@@ -114,8 +118,9 @@ async def materialize_occurrences(
 
     ``through`` defaults to the user's local today and is never allowed past it,
     so no future row can be created. Returns the number of task rows created. The
-    ``tasks`` effect is declared only when ``emit_effect`` is true and at least
-    one row was created — never on a read path.
+    Missed rule runs at the end of the pass, so backfilled old days are closed
+    rather than left open. The ``tasks`` effect is declared only when
+    ``emit_effect`` is true and a step changed something — never on a read path.
     """
     today_d = await today_helper(db, user_id)
     if through is None or through > today_d:
@@ -134,6 +139,10 @@ async def materialize_occurrences(
 
     if created and emit_effect:
         write_effect(EffectResource.tasks)
+    # Every lazy pass ends by applying the Missed rule: a long absence backfills
+    # old days as Missed, not as open cards. Read-path callers pass no effect, so
+    # neither step declares one; the job asks for both and gets one ``tasks`` token.
+    await auto_skip_missed_occurrences(db, user_id, emit_effect=emit_effect)
     logger.debug(
         "Materialized occurrences user=%s through=%s created=%d", user_id, through, created
     )
