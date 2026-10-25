@@ -96,6 +96,22 @@ def test_cadence_labels():
     assert cadence_label(_S(freq="monthly", month_day=22)) == "Monthly on the 22nd"
 
 
+def test_cadence_labels_keep_planner_interval_forms():
+    class _S:
+        def __init__(self, **kw):
+            self.freq = kw.get("freq", "weekly")
+            self.interval = kw.get("interval", 1)
+            self.dow_mask = kw.get("dow_mask")
+            self.month_day = kw.get("month_day")
+
+    assert cadence_label(_S(freq="daily", interval=2)) == "Every 2 days"
+    assert cadence_label(_S(dow_mask="M-W-F--", interval=2)) == "Every 2 weeks · Mon, Wed, Fri"
+    assert cadence_label(_S(dow_mask="MTWTF--", interval=2)) == "Every 2 weeks · Weekdays"
+    assert cadence_label(_S(freq="monthly", month_day=1, interval=2)) == (
+        "Every 2 months on the 1st"
+    )
+
+
 def test_daily_occurrences_honour_interval_until_and_count():
     dates = occurrence_dates(
         freq="daily",

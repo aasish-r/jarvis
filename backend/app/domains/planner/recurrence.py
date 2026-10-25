@@ -1,14 +1,15 @@
 """Recurrence rules and lazy series materialization.
 
 Occurrences are ordinary ``time_blocks`` rows linked back to a ``slot_series``.
-This module owns the pure occurrence math and the materializer that turns a
-series into rows on demand; reads call it before listing a day so the grid and
-the next day's reminders always exist.
+The pure rule math (weekday masks, occurrence dates, next occurrence, validation
+and the cadence label) lives once in ``app.core.recurrence``; this module keeps
+the planner-shaped adapters over it plus the materializer that turns a series
+into rows on demand. Reads call the materializer before listing a day so the grid
+and the next day's reminders always exist.
 """
 
 from __future__ import annotations
 
-import calendar
 import logging
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
@@ -17,62 +18,51 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import recurrence as core_recurrence
+from app.core.recurrence import FREQUENCIES, RecurrenceRule
 from app.core.time import user_tz
 from app.domains.planner.models import SlotSeries, TimeBlock
 
 logger = logging.getLogger(__name__)
 
-_WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-_WEEKDAY_PRESET = [0, 1, 2, 3, 4]
-_MASK_CHARS = "MTWTFSS"
 MATERIALIZATION_CAP_DAYS = 366
 
+# The shared rule math is re-exported so callers have one import for it; the
+# Planner-shaped adapters below only add the shipped start-date and label forms.
+mask_from_weekdays = core_recurrence.mask_from_weekdays
+weekdays_from_mask = core_recurrence.weekdays_from_mask
+next_occurrence = core_recurrence.next_occurrence
+validate_rule = core_recurrence.validate_rule
 
-def weekdays_from_mask(mask: str | None) -> list[int]:
-    """The weekday indexes (0=Mon) a ``MTWTFSS`` mask turns on."""
-    if not mask:
-        return []
-    return [index for index, char in enumerate(mask) if char != "-"]
-
-
-def mask_from_weekdays(weekdays: list[int]) -> str:
-    """The ``MTWTFSS`` mask for a set of weekday indexes (0=Mon)."""
-    selected = set(weekdays)
-    return "".join(_MASK_CHARS[index] if index in selected else "-" for index in range(7))
-
-
-def _ordinal(value: int) -> str:
-    suffix = "th" if 10 <= value % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(value % 10, "th")
-    return f"{value}{suffix}"
+__all__ = [
+    "MATERIALIZATION_CAP_DAYS",
+    "RecurrenceRule",
+    "cadence_label",
+    "ensure_series_materialized",
+    "mask_from_weekdays",
+    "next_occurrence",
+    "occurrence_dates",
+    "validate_rule",
+    "weekdays_from_mask",
+]
 
 
 def cadence_label(series: SlotSeries) -> str:
-    """A short human label for a series' rule, e.g. ``Mon, Wed, Fri``."""
-    if series.freq == "daily":
-        return "Daily" if series.interval == 1 else f"Every {series.interval} days"
-    if series.freq == "weekly":
-        weekdays = weekdays_from_mask(series.dow_mask)
-        if weekdays == _WEEKDAY_PRESET:
-            label = "Weekdays"
-        else:
-            label = ", ".join(_WEEKDAY_LABELS[day] for day in weekdays) or "Weekly"
-        if series.interval > 1:
-            return f"Every {series.interval} weeks · {label}"
-        return label
-    if series.freq == "monthly":
-        if series.month_day is None:
-            return "Monthly"
-        if series.interval == 1:
-            return f"Monthly on the {_ordinal(series.month_day)}"
-        return f"Every {series.interval} months on the {_ordinal(series.month_day)}"
-    return series.freq.title()
+    """A short human label for a series' rule, e.g. ``Mon, Wed, Fri``.
 
-
-def _month_day_or_none(year: int, month: int, day: int) -> date | None:
-    last = calendar.monthrange(year, month)[1]
-    if day > last:
-        return None
-    return date(year, month, day)
+    The shared label omits weekday detail on interval forms (``Every 2 weeks``);
+    the Planner has always appended it, so that shipped form is kept here.
+    """
+    rule = RecurrenceRule(
+        freq=series.freq,
+        interval=series.interval,
+        dow_mask=series.dow_mask,
+        month_day=series.month_day,
+    )
+    if series.freq == "weekly" and max(1, series.interval) > 1:
+        summary = core_recurrence.weekday_summary(series.dow_mask)
+        return f"Every {max(1, series.interval)} weeks · {summary}"
+    return core_recurrence.cadence_label(rule)
 
 
 def occurrence_dates(
@@ -86,58 +76,33 @@ def occurrence_dates(
     count: int | None,
     through: date,
 ) -> list[date]:
-    """Every occurrence date in ``[start_date, through]`` for a rule.
+    """Every occurrence date in ``[start_date, through]`` for a series rule.
 
-    ``end_date`` (inclusive) and ``count`` both bound the rule; months without a
-    monthly ``month_day`` are skipped.
+    The shared math yields the plain rule dates; the Planner keeps RFC 5545's
+    "start date is always the first occurrence" around it (a Wednesday slot
+    repeating Mon/Fri still occurs on its Wednesday start). ``end_date``
+    (inclusive) and ``count`` both bound the rule.
     """
-    interval = max(1, interval)
+    # A rule the shared math does not generate from produces nothing at all; the
+    # start-date rule only applies to a rule that actually produces dates.
+    if freq not in FREQUENCIES or (freq == "monthly" and month_day is None):
+        return []
+    rule = RecurrenceRule(
+        freq=freq,
+        interval=interval,
+        dow_mask=dow_mask,
+        month_day=month_day,
+        until=end_date,
+        count=count,
+        start_date=start_date,
+    )
+    dates = core_recurrence.occurrence_dates(rule, through)
     window_end = through
     if end_date is not None and end_date < window_end:
         window_end = end_date
-    if window_end < start_date:
-        return []
-
-    dates: list[date] = []
-    if freq == "daily":
-        current = start_date
-        while current <= window_end:
-            dates.append(current)
-            current += timedelta(days=interval)
-    elif freq == "weekly":
-        weekdays = weekdays_from_mask(dow_mask) or [start_date.weekday()]
-        week_start = start_date - timedelta(days=start_date.weekday())
-        while week_start <= window_end:
-            for weekday in sorted(weekdays):
-                candidate = week_start + timedelta(days=weekday)
-                if start_date <= candidate <= window_end:
-                    dates.append(candidate)
-            week_start += timedelta(weeks=interval)
-        dates.sort()
-    elif freq == "monthly":
-        if month_day is None:
-            return []
-        year, month = start_date.year, start_date.month
-        while date(year, month, 1) <= window_end:
-            candidate = _month_day_or_none(year, month, month_day)
-            if candidate is not None and start_date <= candidate <= window_end:
-                dates.append(candidate)
-            month += interval
-            while month > 12:
-                month -= 12
-                year += 1
-        dates.sort()
-    else:
-        return []
-
-    # RFC 5545: the start date is always the first occurrence, even when the
-    # rule's weekday/day-of-month does not fall on it (e.g. a Wednesday slot
-    # that repeats Mon/Fri). Without this the series has no occurrence on its
-    # start date and creation fails.
     if start_date <= window_end and start_date not in dates:
         dates.append(start_date)
         dates.sort()
-
     if count is not None:
         dates = dates[: max(0, count)]
     return dates
