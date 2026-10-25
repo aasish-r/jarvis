@@ -1,5 +1,9 @@
 import type { LifeArea } from "./api";
-import type { RecurrenceOut, RecurrenceWireInput } from "./recurrence";
+import type {
+  RecurrenceFreq,
+  RecurrenceOut,
+  RecurrenceWireInput,
+} from "./recurrence";
 
 /**
  * A recurring occurrence's repeat rule, echoed read-only from the internal
@@ -153,6 +157,20 @@ export interface TaskEvent {
   created_at: string;
 }
 
+/**
+ * The optional schedule rule the task parser recognises in quick-add text
+ * (T9 #245). Mirrors the backend `RepeatRuleInput` on the parse response; every
+ * field except `freq` may be null/omitted when the model was unsure.
+ */
+export interface ParsedTaskRepeat {
+  freq: RecurrenceFreq;
+  interval?: number | null;
+  weekdays?: number[] | null;
+  month_day?: number | null;
+  until?: string | null;
+  count?: number | null;
+}
+
 export interface ParsedTaskResponse {
   title: string;
   description: string | null;
@@ -166,6 +184,8 @@ export interface ParsedTaskResponse {
   goal_id: string | null;
   life_area?: LifeArea;
   ai_reasoning: string | null;
+  /** The parsed repeat draft; null/absent for sentences with no schedule. */
+  repeat?: ParsedTaskRepeat | null;
 }
 
 export interface ArrangementItem {

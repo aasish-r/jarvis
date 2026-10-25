@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 LifeArea = Literal["work", "personal"]
 
@@ -229,6 +229,24 @@ class ParsedTaskResponse(BaseModel):
     effort_category: str | None = None
     goal_id: str | None = None
     ai_reasoning: str | None = None
+    #: Optional repeat rule recognised in the input (T9 #245). Additive: absent
+    #: for every sentence without schedule language, exactly as before.
+    repeat: RepeatRuleInput | None = None
+
+    @field_validator("repeat", mode="before")
+    @classmethod
+    def _normalize_repeat(cls, value):
+        """Keep the response additive and never fail a parse on a weak repeat.
+
+        The parser already drops unusable rules; this is the wire contract's own
+        guard, so a lighter/alternate parser returning explicit nulls (or no
+        usable frequency) degrades to "no repeat" instead of a 500 that would
+        block quick-add.
+        """
+        if not isinstance(value, dict):
+            return None
+        cleaned = {key: item for key, item in value.items() if item is not None}
+        return cleaned if cleaned.get("freq") else None
 
 
 class PlanWeekResponse(BaseModel):

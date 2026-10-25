@@ -10,6 +10,7 @@ import {
 } from "../lib/recurrence";
 import type { RecurrenceInput } from "../types/recurrence";
 import type {
+  ParsedTaskRepeat,
   ParsedTaskResponse,
   TaskSeriesCreatedResponse,
 } from "../types/tasks";
@@ -44,6 +45,51 @@ function formatFirstOccurrence(iso: string): string {
     day: "numeric",
     year: "numeric",
   });
+}
+
+/**
+ * The editable draft a parsed repeat becomes for the shipped RepeatEditor.
+ *
+ * The parser already drops unusable rules; this only fills the editor's shape
+ * and re-checks the frequency-specific fields, so a weak guess still degrades
+ * to "no repeat" instead of blocking quick-add. The user can then adjust the
+ * rule in the same repeat control before confirming.
+ */
+function parsedRepeatToInput(rule: ParsedTaskRepeat): RecurrenceInput | null {
+  if (
+    rule.freq !== "daily" &&
+    rule.freq !== "weekly" &&
+    rule.freq !== "monthly"
+  ) {
+    return null;
+  }
+  const weekdays = (rule.weekdays ?? []).filter(
+    (day) => Number.isInteger(day) && day >= 0 && day <= 6,
+  );
+  const monthDay =
+    typeof rule.month_day === "number" &&
+    rule.month_day >= 1 &&
+    rule.month_day <= 31
+      ? rule.month_day
+      : null;
+  if (rule.freq === "weekly" && weekdays.length === 0) return null;
+  if (rule.freq === "monthly" && monthDay === null) return null;
+  return {
+    freq: rule.freq,
+    interval:
+      typeof rule.interval === "number" && rule.interval >= 1
+        ? rule.interval
+        : 1,
+    weekdays: rule.freq === "weekly" ? weekdays : [],
+    month_day: rule.freq === "monthly" ? monthDay : null,
+    until: rule.until ?? null,
+    count:
+      typeof rule.count === "number" &&
+      Number.isInteger(rule.count) &&
+      rule.count >= 1
+        ? rule.count
+        : null,
+  };
 }
 
 interface Props {
@@ -114,6 +160,10 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
       setLifeAreaTouched(false);
       if (parsed.scheduled_date) setScheduleDate(parsed.scheduled_date);
       if (parsed.scheduled_time) setScheduleTime(parsed.scheduled_time);
+      // A schedule in the sentence becomes the repeat control's editable draft;
+      // without one the row stays "Does not repeat", exactly as before.
+      setRepeat(parsed.repeat ? parsedRepeatToInput(parsed.repeat) : null);
+      setRepeatOpen(false);
     } finally {
       setParsing(false);
     }

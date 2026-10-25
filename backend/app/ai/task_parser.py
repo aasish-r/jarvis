@@ -1,10 +1,11 @@
 import json
 import logging
 from dataclasses import dataclass
+from datetime import date
 
 from app.ai.llm import LLMClient
 from app.ai.runner import LLMTask, Prompt
-from app.ai.schemas import ParsedTask
+from app.ai.schemas import ParsedRepeat, ParsedTask
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +25,21 @@ TASK_PARSE_SYSTEM = (
     "- effort_category: one of 'deep_work', 'errand', 'admin', 'creative', 'social', 'exercise'\n"
     "- goal_id: if the task clearly relates to a user goal, include the goal id. Otherwise null.\n"
     "- life_area: 'work' or 'personal'. If a matching goal has a life_area, use it.\n"
+    "- repeat: the task's schedule when the input says it comes back around, else null. "
+    "An object with freq ('daily', 'weekly' or 'monthly'), interval (repeat every N periods, "
+    "default 1), weekdays (weekly only: weekday indexes Monday=0 through Sunday=6), "
+    "month_day (monthly only: day of the month 1-31), until (YYYY-MM-DD inclusive or null) "
+    "and count (total occurrences or null). "
+    "Examples: 'work out every day' and 'meditate every day' → "
+    '{"freq":"daily"}; \'pay rent on the 1st\' → {"freq":"monthly","month_day":1}; '
+    '\'meditate on weekdays\' → {"freq":"weekly","weekdays":[0,1,2,3,4]}. '
+    "Never invent a repeat when the input has no schedule language.\n"
     "- ai_reasoning: brief explanation of how you parsed the input\n\n"
     "Today's date context will be provided. Use it for relative dates ('tomorrow', 'next week')."
 )
+
+_PARSE_FREQS = frozenset({"daily", "weekly", "monthly"})
+_WEEKDAY_INDEXES = frozenset(range(7))
 
 
 def _normalize_life_area(value: str | None) -> str:
@@ -41,6 +54,50 @@ def _life_area_from_goals(goal_id: str | None, goals: list[dict] | None) -> str:
             if goal.get("id") == goal_id:
                 return _normalize_life_area(goal.get("life_area"))
     return "personal"
+
+
+def _normalize_repeat(repeat: ParsedRepeat | None) -> dict | None:
+    """Coerce the model's schedule guess into the task repeat vocabulary, or drop it.
+
+    Invalid or ambiguous schedule language must never block quick-add: anything
+    the shipped repeat control cannot represent becomes ``None``, so the user
+    gets the ordinary editable draft and can add a rule themselves. Additive: no
+    repeat language means no rule, and every other parsed field is untouched.
+    """
+    if repeat is None:
+        return None
+    freq = (repeat.freq or "").strip().lower()
+    if freq not in _PARSE_FREQS:
+        logger.info("Dropping unsupported parsed repeat freq=%r", repeat.freq)
+        return None
+    interval = repeat.interval if isinstance(repeat.interval, int) and repeat.interval >= 1 else 1
+    weekdays: list[int] | None = None
+    month_day: int | None = None
+    if freq == "weekly":
+        weekdays = sorted({day for day in (repeat.weekdays or []) if day in _WEEKDAY_INDEXES})
+        if not weekdays:
+            logger.info("Dropping parsed weekly repeat without weekdays")
+            return None
+    elif freq == "monthly":
+        if not isinstance(repeat.month_day, int) or not 1 <= repeat.month_day <= 31:
+            logger.info("Dropping parsed monthly repeat month_day=%r", repeat.month_day)
+            return None
+        month_day = repeat.month_day
+    until: str | None = None
+    if repeat.until:
+        try:
+            until = date.fromisoformat(repeat.until).isoformat()
+        except ValueError:
+            logger.info("Ignoring unparseable parsed repeat until=%r", repeat.until)
+    count = repeat.count if isinstance(repeat.count, int) and repeat.count >= 1 else None
+    return {
+        "freq": freq,
+        "interval": interval,
+        "weekdays": weekdays,
+        "month_day": month_day,
+        "until": until,
+        "count": count,
+    }
 
 
 @dataclass(frozen=True)
@@ -62,7 +119,9 @@ def _render_task_parse(payload: _TaskParseInput) -> Prompt:
 
 def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTask:
     life_area = _life_area_from_goals(result.goal_id, payload.goals)
-    return result.model_copy(update={"life_area": life_area})
+    return result.model_copy(
+        update={"life_area": life_area, "repeat": _normalize_repeat(result.repeat)}
+    )
 
 
 _PARSE_TASK = LLMTask(
