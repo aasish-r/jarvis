@@ -17,7 +17,11 @@ from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task, TaskSeries
-from app.domains.tasks.recurrence import OCCURRENCE_TEMPLATE_FIELDS, anchored_rule_from_repeat
+from app.domains.tasks.recurrence import (
+    OCCURRENCE_TEMPLATE_FIELDS,
+    SERIES_RULE_FIELDS,
+    anchored_rule_from_repeat,
+)
 from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
@@ -533,15 +537,32 @@ async def update_task_repeat(
 
     today_d = await today_helper(db, user_id)
     rule, first = anchored_rule_from_repeat(repeat, today=today_d)
+    count = rule.count
+    if count is not None:
+        # ``count`` is a whole-series budget, not a per-anchor one: occurrences
+        # already created before the new anchor are already spent. Keeping the
+        # remaining budget (at least one, so the edit cannot kill the series)
+        # stops a rule edit from restarting a count-limited series.
+        spent_result = await db.execute(
+            select(sa_func.count())
+            .select_from(Task)
+            .where(Task.series_id == series.id, Task.scheduled_date < first)
+        )
+        spent = int(spent_result.scalar_one())
+        count = max(1, count - spent)
     series.freq = rule.freq
     series.interval = rule.interval
     series.dow_mask = rule.dow_mask
     series.month_day = rule.month_day
     series.until = rule.until
-    series.count = rule.count
+    series.count = count
     series.start_date = first
-    if series.materialized_through is None:
-        series.materialized_through = today_d
+    # Reconsider today: the new rule's first date may be today, and the old
+    # watermark would otherwise skip it. Existing rows are skipped by the
+    # materializer's date-idempotency, so winding back is safe.
+    reconsider_from = today_d - timedelta(days=1)
+    if series.materialized_through is None or series.materialized_through > reconsider_from:
+        series.materialized_through = reconsider_from
     await db.flush()
     write_effect(EffectResource.tasks)
     logger.info("Task series rule updated id=%s user=%s freq=%s", series.id, user_id, series.freq)
@@ -553,13 +574,43 @@ async def restore_series(db: AsyncSession, series: TaskSeries, data: dict) -> Ta
 
     The inverse of a rule edit, a stop or a from-now template propagation: it
     sets the captured anchor columns directly and declares the ``tasks`` effect.
+    Only the rule/end columns and the occurrence template fields are ever
+    applied, so a malformed snapshot cannot rewrite ownership or bookkeeping.
     """
-    for key, value in data.items():
-        setattr(series, key, value)
+    allowed = SERIES_RULE_FIELDS | OCCURRENCE_TEMPLATE_FIELDS
+    for key in data.keys() & allowed:
+        setattr(series, key, data[key])
     await db.flush()
     logger.info("Task series restored id=%s user=%s", series.id, series.user_id)
     write_effect(EffectResource.tasks)
     return series
+
+
+async def discard_series(db: AsyncSession, user_id: str, series_id: str) -> list[Task]:
+    """Undo the creation of a repeating series: remove its rows and end it.
+
+    The inverse of creating a series (the Assistant create undo) and never a user
+    gesture: every not-deleted occurrence is soft-deleted through the ordinary
+    ``delete_task`` obligations (reminders cancelled, tasks effect) and the
+    anchor's end marker stops the materializer for good. Idempotent by design —
+    a second discard finds no live rows and leaves the anchor ended.
+    """
+    series = await get_owned_series(db, user_id, series_id)
+    result = await db.execute(
+        select(Task).where(
+            Task.user_id == user_id,
+            Task.series_id == series.id,
+            Task.deleted_at.is_(None),
+        )
+    )
+    rows = list(result.scalars().all())
+    for task in rows:
+        await delete_task(db, task)
+    if series.ended_at is None:
+        series.ended_at = datetime.now(UTC)
+    await db.flush()
+    logger.info("Task series discarded id=%s user=%s rows=%d", series.id, user_id, len(rows))
+    return rows
 
 
 def completed_at_for_status(
@@ -613,6 +664,30 @@ async def _finish_task_write(db: AsyncSession, task: Task) -> None:
     write_effect(EffectResource.tasks)
 
 
+async def _assert_series_date_free(
+    db: AsyncSession, task: Task, scheduled_date: date | None
+) -> None:
+    """Reject an occurrence date already occupied by another row of the series.
+
+    The unique ``(series_id, scheduled_date)`` index deliberately counts
+    soft-deleted rows, so this check does too. Raising ``ValueError`` keeps the
+    router's 4xx mapping in charge instead of leaking an IntegrityError as a 500.
+    """
+    if task.series_id is None or scheduled_date is None or scheduled_date == task.scheduled_date:
+        return
+    clash = await db.execute(
+        select(Task.id).where(
+            Task.series_id == task.series_id,
+            Task.scheduled_date == scheduled_date,
+            Task.id != task.id,
+        )
+    )
+    if clash.first() is not None:
+        raise ValueError(
+            f"{scheduled_date.isoformat()} already has an occurrence of this repeating task"
+        )
+
+
 async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     old_status = task.status
     new_status = data.get("status")
@@ -626,6 +701,9 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
 
     if goal_changed or "life_area" in data:
         data["life_area"] = await _resolve_task_life_area(db, task.user_id, data, task.goal_id)
+
+    if "scheduled_date" in data:
+        await _assert_series_date_free(db, task, data.get("scheduled_date"))
 
     # "Edit from now": a template-field edit on an *open* occurrence also writes
     # the anchor, so future days inherit the change. A resolved row (done,
@@ -827,6 +905,7 @@ async def sync_task_notifications(
 async def schedule_task(
     db: AsyncSession, task: Task, scheduled_date: date, scheduled_time: time | None = None
 ) -> Task:
+    await _assert_series_date_free(db, task, scheduled_date)
     old_status = task.status
     task.scheduled_date = scheduled_date
     task.scheduled_time = scheduled_time
@@ -886,21 +965,7 @@ async def defer_task(
 ) -> Task:
     old_status = task.status
     original_date = str(task.scheduled_date) if task.scheduled_date else None
-    if new_date is not None and task.series_id is not None and new_date != task.scheduled_date:
-        # The (series_id, scheduled_date) unique index — which includes
-        # soft-deleted rows — makes a collision a hard error; check first so the
-        # caller gets a clear validation error instead of an IntegrityError.
-        clash = await db.execute(
-            select(Task.id).where(
-                Task.series_id == task.series_id,
-                Task.scheduled_date == new_date,
-                Task.id != task.id,
-            )
-        )
-        if clash.first() is not None:
-            raise ValueError(
-                f"{new_date.isoformat()} already has an occurrence of this repeating task"
-            )
+    await _assert_series_date_free(db, task, new_date)
     task.deferred_count += 1
     if new_date:
         task.scheduled_date = new_date

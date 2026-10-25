@@ -254,6 +254,8 @@ def test_next_occurrence_matches_scanning_the_rule_window():
         rule("daily", until=TODAY),
         rule("daily", count=1),
         rule("weekly", dow_mask="MTWTFSS", until=TODAY),
+        rule("daily", start=TODAY, until=TODAY),  # same-day end is valid
+        rule("weekly", start=date(2026, 9, 21), until=date(2026, 9, 28), dow_mask="M------"),
     ],
 )
 def test_validate_rule_accepts_consistent_rules(consistent):
@@ -280,6 +282,12 @@ def test_validate_rule_accepts_consistent_rules(consistent):
         (rule("daily", count=0), "count"),
         (rule("daily", count=-3), "count"),
         (rule("daily", until=date(2026, 9, 13)), "past"),
+        # A future end date can still precede the rule's first occurrence: the
+        # rule could never produce a date, so validation rejects it up front.
+        (
+            rule("weekly", start=date(2026, 9, 21), until=date(2026, 9, 18), dow_mask="M------"),
+            "first occurrence",
+        ),
         (RecurrenceRule(freq="yearly"), "frequency"),
     ],
 )

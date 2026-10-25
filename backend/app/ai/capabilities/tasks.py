@@ -229,6 +229,7 @@ class CreateTaskOutput(BaseModel):
     title: str | None = None
     series_id: str | None = None
     repeat_label: str | None = None
+    missed: bool = False
     first_occurrence_date: date | None = None
 
 
@@ -249,12 +250,35 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
             repeat_label=detail["repeat_label"],
             first_occurrence_date=detail["first_occurrence_date"],
         )
-        return CapabilityResult(output=output.model_dump(mode="json"))
-    output = CreateTaskOutput(task_id=detail["task_id"], title=detail["title"])
-    return CapabilityResult(
-        output=output.model_dump(),
-        undo=UndoSpec(capability="tasks.delete", params={"task_id": detail["task_id"]}),
+        return CapabilityResult(
+            output=output.model_dump(mode="json"),
+            undo=UndoSpec(
+                capability="tasks.discard_series",
+                params={"series_id": detail["series_id"], "occurrence_ids": []},
+            ),
+        )
+    created = await tasks_service.get_task(context.db, context.user_id, detail["task_id"])
+    if created is None:
+        raise LookupError(f"Task not found: {detail['task_id']}")
+    summary = summarize_task(created)
+    output = CreateTaskOutput(
+        task_id=summary.id,
+        title=summary.title,
+        series_id=summary.series_id,
+        repeat_label=summary.repeat_label,
+        missed=summary.missed,
     )
+    series_id = detail.get("series_id")
+    if series_id is not None:
+        # A repeating create is one write: undo removes the whole creation (its
+        # occurrence rows plus the generating anchor), not just today's row.
+        undo = UndoSpec(
+            capability="tasks.discard_series",
+            params={"series_id": series_id, "occurrence_ids": [detail["task_id"]]},
+        )
+    else:
+        undo = UndoSpec(capability="tasks.delete", params={"task_id": detail["task_id"]})
+    return CapabilityResult(output=output.model_dump(), undo=undo)
 
 
 create_task_capability = Capability(
@@ -636,13 +660,10 @@ restore_task_capability = Capability(
 # put the series back. No route, no confirmation, no capability description is
 # routable (T8 owns any future copy).
 
-SERIES_NON_RESTORABLE: frozenset[str] = frozenset()
-
 RestoreSeriesInput = restore_input_model(
     TaskSeries,
     id_field="series_id",
     name="RestoreSeriesInput",
-    exclude=SERIES_NON_RESTORABLE,
 )
 
 
@@ -722,6 +743,46 @@ restore_occurrence_capability = Capability(
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
     run=_run_restore_occurrence,
+    hidden=True,
+)
+
+
+# Internal inverse of a repeating-task create: the whole series is discarded,
+# not one day (the user-visible delete) and not stopped (the user-visible update
+# with a null repeat). Hidden: only a create's UndoSpec names it.
+class DiscardSeriesInput(BaseModel):
+    series_id: str = Field(description="Id of the internal repeating series to discard.")
+    occurrence_ids: list[str] = Field(
+        default_factory=list,
+        description="Occurrence rows the create produced; informational, they are re-queried.",
+    )
+
+
+class DiscardSeriesOutput(BaseModel):
+    series_id: str
+    task_ids: list[str]
+
+
+@typed_runner(DiscardSeriesInput)
+async def _run_discard_series(
+    context: CapabilityContext, params: DiscardSeriesInput
+) -> CapabilityResult:
+    removed = await tasks_service.discard_series(context.db, context.user_id, params.series_id)
+    output = DiscardSeriesOutput(series_id=params.series_id, task_ids=[task.id for task in removed])
+    return CapabilityResult(output=output.model_dump(mode="json"))
+
+
+discard_series_capability = Capability(
+    name="tasks.discard_series",
+    description=(
+        "Internal: undo the creation of a repeating task series by removing its "
+        "occurrences and ending the anchor so no future day is generated. Used "
+        "only to undo a create and never called directly."
+    ),
+    input_schema=DiscardSeriesInput,
+    output_schema=DiscardSeriesOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_discard_series,
     hidden=True,
 )
 

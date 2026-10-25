@@ -194,26 +194,54 @@ async def test_long_absence_backfills_at_most_backfill_days_and_advances_waterma
     assert min(dates) == today_d - timedelta(days=BACKFILL_DAYS)
     assert today_d in dates
     assert created == BACKFILL_DAYS + 1
-    # The watermark jumps to the window end, so there is no retry loop.
+    # The watermark jumps to the considered day, so there is no retry loop.
     assert series.materialized_through == today_d
     assert await materialize_occurrences(db, sample_user.id) == 0
 
 
-async def test_per_call_window_is_capped_at_materialization_cap_days(db, sample_user):
+async def test_stale_watermark_still_materializes_today_on_the_first_call(db, sample_user):
+    """A watermark more than one materialization window in the past must not
+    starve today's row: the first read after a long absence reaches local today
+    (the old behaviour capped the window at watermark+366, still in the past, and
+    then dropped every date as older than the backfill cap)."""
     today_d = await today_helper(db, sample_user.id)
-    start = today_d - timedelta(days=400)
-    series = await _make_series(db, sample_user.id, start_date=start, watermark=None)
-
-    await materialize_occurrences(db, sample_user.id)
-
-    # One call considers only 366 days from the effective start.
-    assert series.materialized_through == (
-        start - timedelta(days=1) + timedelta(days=MATERIALIZATION_CAP_DAYS)
+    watermark = today_d - timedelta(days=400)
+    series = await _make_series(
+        db, sample_user.id, start_date=watermark - timedelta(days=10), watermark=watermark
     )
-    assert series.materialized_through < today_d
-    # The next call resumes from the watermark and finishes the catch-up.
-    await materialize_occurrences(db, sample_user.id)
+
+    created = await materialize_occurrences(db, sample_user.id)
+
+    rows = await _rows(db, series.id)
+    dates = _dates(rows)
+    assert today_d in dates
+    assert max(dates) == today_d
+    # The retroactive cap still bounds the history: at most BACKFILL_DAYS rows
+    # before today, no matter how stale the watermark is.
+    retroactive = [day for day in dates if day < today_d]
+    assert len(retroactive) == BACKFILL_DAYS
+    assert min(dates) == today_d - timedelta(days=BACKFILL_DAYS)
+    assert created == BACKFILL_DAYS + 1
     assert series.materialized_through == today_d
+    # The watermark has passed every considered date: no retry loop.
+    assert await materialize_occurrences(db, sample_user.id) == 0
+
+
+async def test_materialization_work_stays_bounded_by_the_per_call_window(db, sample_user):
+    """One call considers at most ``MATERIALIZATION_CAP_DAYS`` of rule history,
+    so an ancient series cannot make a single read generate years of dates."""
+    today_d = await today_helper(db, sample_user.id)
+    watermark = today_d - timedelta(days=MATERIALIZATION_CAP_DAYS + 500)
+    series = await _make_series(
+        db, sample_user.id, start_date=watermark - timedelta(days=10), watermark=watermark
+    )
+
+    created = await materialize_occurrences(db, sample_user.id)
+
+    assert series.materialized_through == today_d
+    assert today_d in _dates(await _rows(db, series.id))
+    # Rows are the backfill tail only; older candidate dates were dropped.
+    assert created == BACKFILL_DAYS + 1
 
 
 async def test_explicit_future_through_never_creates_a_future_row(db, sample_user):

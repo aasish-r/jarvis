@@ -44,6 +44,9 @@ class TaskSummary(BaseModel):
     due_date: date | None = None
     scheduled_date: date | None = None
     estimated_minutes: int | None = None
+    series_id: str | None = None
+    repeat_label: str | None = None
+    missed: bool = False
 
 
 class TaskMutationOutput(TaskSummary):
@@ -62,6 +65,9 @@ def summarize_task(task: Task) -> TaskSummary:
         due_date=task.due_date,
         scheduled_date=task.scheduled_date,
         estimated_minutes=task.estimated_minutes,
+        series_id=task.series_id,
+        repeat_label=task.repeat_label,
+        missed=task.missed,
     )
 
 
