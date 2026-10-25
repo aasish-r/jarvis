@@ -2,9 +2,11 @@
 
 ## Context
 
-ADR-0034 removed the auto-miss sweep: the gesture that ends an item writes the record, a planned
-block whose end passed is displayed as missed/unanswered **derived** and never stored, and no state
-is machine-guessed. ADR-0035 removed the separate disposition layer for the same reason.
+[ADR-0034](0034-one-status-one-gesture.md) removed the auto-miss sweep: the gesture that ends an
+item writes the record, a planned block whose end passed is displayed as missed/unanswered
+**derived** and never stored, and no state is machine-guessed.
+[ADR-0035](0035-reasons-live-on-the-item.md) removed the separate disposition layer for the same
+reason.
 
 Recurring tasks add a case ADR-0034 did not have: a rule creates one task row per scheduled day, so
 an untouched occurrence is a real plan row rather than a moving card. The user's directive for the
@@ -24,7 +26,9 @@ That is a machine-written outcome, which is exactly what ADR-0034 forbade. This 
    derive `missed` and a user's own skip (timestamp `NULL`) remains "Skipped".
 3. **The write is complete and legible.** The close sets the status, the provenance instant,
    cancels a pending reminder, and logs a task event with the reason "not marked within 2 days" plus
-   auto-skip metadata. It is idempotent and declares the `tasks` effect only when it changed a row.
+   auto-skip metadata. It is idempotent. The `tasks` effect is declared only when the caller asks for
+   it (the hourly job does) and only if a row changed; lazy read-path passes apply the rule with no
+   effect token, so a GET cannot start an invalidation loop.
 4. **Copy stays witness-first.** The UI shows a quiet "Missed · no entry within 2 days" in muted
    text: no red, no counts, no streaks, never a push. The mark exists to witness, not to score.
 5. **Scope is only rule-created occurrences.** One-off tasks keep the existing no-machine-guess
@@ -33,9 +37,10 @@ That is a machine-written outcome, which is exactly what ADR-0034 forbade. This 
    normal `done` with no late marker. Completing an already-Missed row later writes `done`, clears
    the provenance, and leaves the auto-skip event in the row's history; undoing that late completion
    restores the provenance mark through the completion undo snapshot.
-7. **It runs where rows exist.** The hourly per-user-local job and the end of every lazy
+7. **It runs where rows exist.** The hourly per-user-local job (a write) and the end of every lazy
    materialization pass apply the rule, so a long absence backfills old days as Missed rather than
-   leaving a pile of open cards. Read-path passes declare no effect, as they do for materialization.
+   leaving a pile of open cards. The job's pass declares `tasks` when a row changed; the read-path
+   passes emit no effect token, exactly as they do for materialization.
 
 Rejected alternatives:
 
@@ -54,6 +59,8 @@ Rejected alternatives:
   visible, and the label is distinct from a user's choice.
 - ADR-0034 still governs everything else — planner blocks and one-off tasks remain derived-missed
   and never auto-closed. This ADR does not reopen the auto-miss sweep.
+- The per-day occurrence rows this rule closes are the shape decided in
+  [ADR-0036](0036-recurring-tasks-are-per-day-occurrences.md); the two decisions ship together.
 - Provenance makes honest "how many days did I miss" questions answerable later without adding a
   score, streak or push mechanism.
 - A completed-then-undone late completion round-trips the Missed mark because the provenance
@@ -63,6 +70,6 @@ Rejected alternatives:
 
 ## Status
 
-Proposed 2026-10-25 for the approval gate of #238 (spec: recurring tasks — one task per scheduled
-day). Becomes Accepted on sign-off. A narrow amendment to ADR-0034 for recurring occurrences only;
-the no-machine-guess rule stands everywhere else.
+Accepted 2026-10-25. Implemented and shipped on main by #247 with the recurring-tasks feature (#238).
+A narrow amendment to [ADR-0034](0034-one-status-one-gesture.md) for recurring occurrences only; the
+no-machine-guess rule stands everywhere else.
