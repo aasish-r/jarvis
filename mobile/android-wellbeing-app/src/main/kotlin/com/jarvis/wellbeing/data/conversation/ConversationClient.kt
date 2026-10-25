@@ -4,6 +4,7 @@ import com.jarvis.wellbeing.data.coaching.CoachingJson
 import com.jarvis.wellbeing.data.coaching.SeedPayload
 import java.io.IOException
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -154,6 +155,23 @@ class ConversationClient(
     private val client = httpClient
 
     /**
+     * The client used only for the turn stream.
+     *
+     * A turn is SSE, and a healthy stream can sit quiet for a long time while
+     * the model thinks: the server's own LLM timeout is 30s and it retries, so
+     * prod has shown 47s stalls between events. OkHttp's default 10s read
+     * timeout would abort such a turn mid-thought (`SocketTimeoutException:
+     * timeout`), the server would cancel and roll back, and the action would
+     * never execute. 120s tolerates any legitimate quiet period while still
+     * bounding a truly dead connection. Derived from the injected client so its
+     * connection pool, interceptors, connect and call timeouts still apply;
+     * every unary call keeps using the injected client unchanged.
+     */
+    private val streamClient = httpClient.newBuilder()
+        .readTimeout(STREAM_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
+    /**
      * @throws ConversationException when the device is unpaired, the server
      *   rejects the turn, or the stream breaks mid-read.
      */
@@ -186,7 +204,7 @@ class ConversationClient(
             .build()
 
         val failure = withContext(ioDispatcher) {
-            client.newCall(request).execute().use { response ->
+            streamClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val detail = response.body?.string().orEmpty()
                     return@use ConversationException(
@@ -452,6 +470,13 @@ class ConversationClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
+
+        /**
+         * How long the turn stream may go quiet between reads before the
+         * connection is considered dead. See [streamClient] for why this is far
+         * above OkHttp's 10s default.
+         */
+        private const val STREAM_READ_TIMEOUT_SECONDS = 120L
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder().build()
 
