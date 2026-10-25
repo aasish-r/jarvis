@@ -27,6 +27,11 @@ async def spa_client():
 
     import app.main as main_module
 
+    # Everything else imports `app` from this module (conftest's client fixture
+    # serves that instance). `reload` rebinds the module attribute, so restore it
+    # afterwards — otherwise a later test that does `from app.main import app`
+    # inside its body would override dependencies on an app nothing serves.
+    original_app = main_module.app
     reload(main_module)
     try:
         transport = ASGITransport(app=main_module.app)
@@ -36,6 +41,7 @@ async def spa_client():
         if created:
             shutil.rmtree(static_dir)
         reload(main_module)
+        main_module.app = original_app
 
 
 async def test_spa_fallback_serves_index_for_unknown_path(spa_client):
