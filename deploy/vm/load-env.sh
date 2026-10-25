@@ -37,18 +37,15 @@ OPTIONAL_SECRETS=(
   "SMTP_SSL:jarvis-smtp-ssl"
 )
 
-# True when the named Secret Manager secret exists. A missing secret (or a
-# missing permission) is not an error: optional config is simply omitted.
-secret_exists() {
-  gcloud secrets describe "$1" >/dev/null 2>&1
-}
-
-# Emit KEY=value for an optional secret. Prints nothing when the operator has
-# not created it yet, or when it has no enabled version.
+# Emit KEY=value for an optional secret. A missing secret, one with no
+# enabled version, and one the VM service account cannot read are all silently
+# skipped. Probe with `versions access`, never `secrets describe`: the VM role
+# is secretAccessor, which can read versions but cannot get the secret itself,
+# so a describe probe would hide every optional value.
 optional() {
   local key="$1" name="$2" value
-  secret_exists "$name" || return 0
   value="$(gcloud secrets versions access latest --secret="$name" 2>/dev/null)" || return 0
+  [ -n "$value" ] || return 0
   printf '%s=%s\n' "$key" "$value"
 }
 
