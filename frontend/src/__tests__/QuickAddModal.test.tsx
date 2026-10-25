@@ -312,3 +312,116 @@ describe("QuickAddModal repeat create", () => {
     expect(onCreated).toHaveBeenCalled();
   });
 });
+
+// --- T9 (#245): a parsed schedule lands in the shipped repeat control --------
+
+describe("QuickAddModal parsed repeat", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask).mockReset().mockResolvedValue(makeTask());
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  async function openPreviewWith(overrides: Partial<ParsedTaskResponse>) {
+    const title = overrides.title ?? "Work out";
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title, ...overrides }));
+    const rendered = renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "work out every day" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() => expect(screen.getByText(title)).toBeInTheDocument());
+    return rendered;
+  }
+
+  it("shows a parsed daily rule as an editable draft and creates with it", async () => {
+    const { onCreated } = await openPreviewWith({
+      repeat: { freq: "daily", interval: 1 },
+    });
+
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ Every day",
+    );
+    // The shipped editor opens on the parsed rule (an editable draft).
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    expect(screen.getByRole("button", { name: "Daily" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const payload = vi.mocked(createTask).mock.calls[0][0];
+    expect(payload.repeat).toEqual({ freq: "daily", interval: 1 });
+    expect(onCreated).toHaveBeenCalled();
+  });
+
+  it("shows the monthly anchor phrase as monthly on the 1st", async () => {
+    await openPreviewWith({
+      title: "Pay rent",
+      repeat: { freq: "monthly", interval: 1, month_day: 1 },
+    });
+
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ Monthly on the 1st",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByLabelText("Day of month")).toHaveValue(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0].repeat).toEqual({
+      freq: "monthly",
+      interval: 1,
+      month_day: 1,
+    });
+  });
+
+  it("shows a parsed weekday rule with its days selected", async () => {
+    await openPreviewWith({
+      title: "Meditate",
+      repeat: { freq: "weekly", interval: 1, weekdays: [0, 2, 4] },
+    });
+
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ Mon, Wed, Fri",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    for (const day of [0, 2, 4]) {
+      expect(
+        screen.getByRole("button", { name: `Day ${day}` }),
+      ).toHaveAttribute("aria-pressed", "true");
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0].repeat).toEqual({
+      freq: "weekly",
+      interval: 1,
+      weekdays: [0, 2, 4],
+    });
+  });
+
+  it("leaves a sentence without schedule language exactly as before", async () => {
+    await openPreviewWith({ title: "Call amma", repeat: null });
+
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "Does not repeat",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0]).not.toHaveProperty("repeat");
+  });
+});

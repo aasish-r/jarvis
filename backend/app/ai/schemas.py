@@ -174,6 +174,23 @@ class WeeklySummaryResult(BaseModel):
     reflection_question: str
 
 
+class ParsedRepeat(BaseModel):
+    """The schedule language a quick-add sentence may carry (T9 #245).
+
+    Deliberately loose: the task parser's audit step normalises this against the
+    task domain's repeat vocabulary and drops anything unusable, so a malformed
+    guess degrades to a draft the user can edit in the repeat control instead of
+    blocking quick-add. Absent/null means the sentence had no schedule language.
+    """
+
+    freq: str | None = None
+    interval: int | None = None
+    weekdays: list[int] | None = None
+    month_day: int | None = None
+    until: str | None = None
+    count: int | None = None
+
+
 class ParsedTask(BaseModel):
     title: str
     priority: int = 3
@@ -186,6 +203,8 @@ class ParsedTask(BaseModel):
     goal_id: str | None = None
     life_area: LifeArea = "personal"
     ai_reasoning: str | None = None
+    #: Optional repeat rule derived from schedule language ("work out every day").
+    repeat: ParsedRepeat | None = None
 
 
 class ArrangementItem(BaseModel):
