@@ -310,20 +310,23 @@ deploy/scripts/ssh.sh --command='\
 This is the same "VM-side code does not auto-deploy" rule documented in
 `deploy/runbooks/gcal-oauth.md`.
 
-**4. Verify.** The env file should contain the non-secret SMTP keys, and the
+**4. Verify.** The env file should contain the seven `SMTP_*` keys, and the
 running container should see them:
 
 ```bash
-deploy/scripts/ssh.sh --command='sudo grep -E "^SMTP_(HOST|PORT|FROM)=" /etc/jarvis/.env'
+deploy/scripts/ssh.sh --command='sudo grep -c "^SMTP_" /etc/jarvis/.env'
 deploy/scripts/ssh.sh --command='sudo docker exec jarvis-jarvis-1 python -c "from app.config import settings; print(1 if settings.smtp_host else 0)"'
 ```
 
-The last command prints `1`. Then trigger `POST /api/auth/forgot-password` from
-the login page and expect the temporary-password mail. If it prints `0`, either
-the secret is missing/has no enabled version, the VM service account lacks
-`secretAccessor` (re-run `make secret-set` for that key, which re-applies the
-binding), or `/opt/jarvis/load-env.sh` is stale because the script changed and
-was not re-provisioned (step 3).
+The first command prints `7` and the second prints `1`. Then trigger
+`POST /api/auth/forgot-password` from the login page and expect the
+temporary-password mail. If it prints `0`, either the secret is missing/has no
+enabled version, the VM service account lacks `secretAccessor` (re-run
+`make secret-set` for that key, which re-applies the binding), or
+`/opt/jarvis/load-env.sh` is stale because the script changed and was not
+re-provisioned (step 3). A stale script that probes optional secrets with
+`gcloud secrets describe` also prints `0`: the VM role can read secret versions
+but not the secret metadata, so re-provision from this checkout.
 
 **Behaviour without a delivery path (no SMTP host, no outbox).** Deploys and
 login keep working. `POST /api/auth/forgot-password` still returns its generic
