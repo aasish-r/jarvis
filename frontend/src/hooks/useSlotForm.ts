@@ -396,6 +396,15 @@ export function useSlotForm({
         // A series *occurrence* can hold its own tasks. When only its content
         // changed, save through the plain slot update: a series edit would ask
         // for a scope the user did not mean and could detach the occurrence.
+        //
+        // The goal the write will actually use is the effective one: an
+        // occurrence whose goal is derived from its tasks has not had a goal
+        // edit just because the derived goal moved with the task change. The
+        // read-only picker therefore compares against its untouched baseline,
+        // while a user-chosen goal compares as the effective goal.
+        const goalIdForComparison = isGoalReadOnly
+          ? (block.goal?.id ?? null)
+          : effectiveGoalId;
         const taskContentOnlyEdit =
           Boolean(block.series_id) &&
           taskIdsChanged &&
@@ -405,7 +414,7 @@ export function useSlotForm({
             endTime,
             blockType,
             lifeArea,
-            goalId: selectedGoalId,
+            goalId: goalIdForComparison,
             recurrence,
           });
 

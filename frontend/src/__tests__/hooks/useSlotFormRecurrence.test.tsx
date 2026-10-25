@@ -306,6 +306,45 @@ describe("useSlotForm occurrence task content", () => {
     expect(payload).not.toHaveProperty("task_ids");
   });
 
+  it("keeps a derived-goal occurrence's task-only save on the plain path", async () => {
+    const first = makeTask({ id: "task-1", goal_id: "goal-7" });
+    const second = makeTask({
+      id: "task-2",
+      title: "Review PR",
+      goal_id: "goal-7",
+    });
+    const onUpdate = vi.fn();
+    const requestScope = vi.fn().mockResolvedValue("this");
+    const { result } = renderHook(() =>
+      useSlotForm({
+        mode: "edit",
+        tasks: [first, second],
+        // The occurrence's goal is derived from its tasks (the block carries no
+        // goal of its own), so the write's effective goal moves with the task
+        // edit and is not a metadata change.
+        block: makeBlock({
+          series_id: "series-1",
+          recurrence: weekly,
+          tasks: [first],
+        }),
+        onUpdate,
+        requestScope,
+        onClose: vi.fn(),
+      }),
+    );
+
+    act(() => result.current.setSelectedTaskIds(["task-1", "task-2"]));
+    await act(async () => {
+      await result.current.handleSubmit(submitEvent());
+    });
+
+    expect(requestScope).not.toHaveBeenCalled();
+    expect(onUpdate).toHaveBeenCalledWith("slot-1", {
+      title: "Morning writing",
+      task_ids: ["task-1", "task-2"],
+    });
+  });
+
   it("offers the picker for a recurring occurrence but not for a new repeat", () => {
     const edit = renderHook(() =>
       useSlotForm({
