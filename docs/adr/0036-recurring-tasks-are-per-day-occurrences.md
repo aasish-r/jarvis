@@ -11,7 +11,10 @@ visible per day, and an unmarked occurrence is marked skipped after about two da
 The design is constrained by the decisions that removed the old commitment object: no universal
 commitment noun, no second lifecycle inside `tasks`, and no provenance flag on tasks (#205). It also
 had to keep the product's one user-visible noun — task — and the existing one-gesture lifecycle
-(ADR-0034), shared task filter (ADR-0024), soft delete (ADR-0023) and user-local clock (ADR-0008).
+([ADR-0034](0034-one-status-one-gesture.md)), shared task filter
+([ADR-0024](0024-one-task-filter.md)), soft delete
+([ADR-0023](0023-task-deletion-is-soft.md)) and user-local clock
+([ADR-0008](0008-user-local-clock-contract.md)).
 
 The Planner already ships exactly this shape for calendar slots: an internal series anchor holding
 the rule plus ordinary, materialized occurrence rows, with a watermark instead of future-time
@@ -74,13 +77,14 @@ Rejected alternatives, in order of how tempting they were:
 - The anchor is invisible in the product. Any future surface that would expose a "series" must be
   treated as a new noun decision.
 - Goal effort counts each completed occurrence once and never counts open or Missed rows.
-- The Missed close is a separate decision: ADR-0037, which carries the deliberate exception to
-  ADR-0034.
-- Hidden undo capabilities (`tasks.restore_series`, `tasks.restore_occurrence`) are the only new
-  capability surface; they exist because an open occurrence edit can rewrite the anchor.
+- The Missed close is a separate decision: [ADR-0037](0037-missed-occurrences-auto-close.md), which
+  carries the deliberate exception to [ADR-0034](0034-one-status-one-gesture.md).
+- Hidden undo capabilities (`tasks.restore_series`, `tasks.restore_occurrence`, and
+  `tasks.discard_series` for undoing a repeating create) are the only new capability surface; they
+  exist because an open occurrence edit can rewrite the anchor.
 
 ## Status
 
-Proposed 2026-10-25 for the approval gate of #238 (spec: recurring tasks — one task per scheduled
-day). Becomes Accepted on sign-off. Supersedes the earlier draft decision (one open occurrence at a
-time, no materializer), which was never implemented.
+Accepted 2026-10-25. Implemented and shipped on main by #239–#248 (spec #238: recurring tasks — one
+task per scheduled day). The earlier draft decision (one open occurrence at a time, no materializer)
+was superseded before implementation.
