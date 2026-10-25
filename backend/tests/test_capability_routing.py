@@ -365,3 +365,59 @@ def test_projected_route_tokens_contain_no_duplicates():
 
     assert len(tokens) == len(set(tokens))
     assert tokens == {"dinner", "protein-shake"} | NAMESPACE_ROUTING_KEYWORDS["nutrition"]
+
+
+# --- Recurring-task capture (ticket #244) -----------------------------------
+#
+# The task namespace had no schedule vocabulary: "repeat"/"recurring"/"weekly"
+# sat in the planner namespace, so "meditate every day" matched mental only and
+# the model never saw tasks.create. The vocabulary is additive per namespace, so
+# the domain the sentence is actually about stays exposed alongside tasks.
+SCHEDULE_CAPTURE_MESSAGES = (
+    "I want to work out every day",
+    "meditate every day",
+    "pay rent on the 1st",
+)
+
+
+@pytest.mark.parametrize("message", SCHEDULE_CAPTURE_MESSAGES)
+def test_schedule_language_exposes_task_capture(message):
+    decision = CapabilityRouter().route(message, build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "tasks" in decision.namespaces, message
+    assert "tasks.create" in exposed, message
+
+
+def test_stop_repeat_language_exposes_the_task_capabilities():
+    decision = CapabilityRouter().route("stop my daily workout", build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert "tasks" in decision.namespaces
+    assert {"tasks.update", "tasks.delete"} <= exposed
+
+
+def test_schedule_language_does_not_starve_the_other_namespace_it_names():
+    decision = CapabilityRouter().route("meditate every day", build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    assert {"tasks", "mental"} <= set(decision.namespaces)
+    assert "tasks.create" in exposed
+    assert "mental.log_session" in exposed
+
+
+@pytest.mark.parametrize("message", ("I slept badly last night", "had pasta for dinner"))
+def test_schedule_keywords_do_not_pull_tasks_into_unrelated_turns(message):
+    decision = CapabilityRouter().route(message, build_default_registry())
+
+    assert "tasks" not in decision.namespaces, message
+
+
+def test_recurring_tasks_request_exposes_task_reading():
+    decision = CapabilityRouter().route("show my recurring tasks", build_default_registry())
+
+    exposed = {capability.name for capability in decision.capabilities}
+    # "recurring" is planner vocabulary too: matching stays per-namespace and
+    # additive, so adding it to tasks does not starve the planner.
+    assert {"tasks", "planner"} <= set(decision.namespaces)
+    assert "tasks.list" in exposed

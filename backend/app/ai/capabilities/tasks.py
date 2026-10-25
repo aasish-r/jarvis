@@ -41,6 +41,7 @@ from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.recurrence import repeat_label
 from app.domains.tasks.schemas import LifeArea, RepeatRuleInput, TaskFilter
 
 TaskView = Literal["list", "board", "backlog", "today"]
@@ -178,10 +179,11 @@ list_tasks_capability = Capability(
     name="tasks.list",
     description=(
         "List the user's tasks, optionally narrowed by status, priority, life "
-        "area, goal, due window, scheduled state, or free text, and render them "
-        "as a list, board, backlog, or today view. Use this whenever the user "
-        "asks to see, find, or review their tasks, and before acting on a task "
-        "the user referred to by description rather than id."
+        "area, goal, due window, scheduled state, repeating vs one-off tasks, or "
+        "free text, and render them as a list, board, backlog, or today view. "
+        "Use this whenever the user asks to see, find, or review their tasks "
+        "(including their repeating tasks), and before acting on a task the "
+        "user referred to by description rather than id."
     ),
     input_schema=ListTasksInput,
     output_schema=ListTasksOutput,
@@ -198,6 +200,10 @@ class CreateTaskInput(BaseModel):
     description: str | None = Field(default=None, description="Optional longer detail.")
     priority: int | None = Field(default=None, ge=1, le=5, description="Priority 1-5.")
     life_area: str | None = Field(default=None, description="'work' or 'personal'.")
+    goal_id: str | None = Field(
+        default=None,
+        description="Optional id of the goal to link, when the user names a goal.",
+    )
     due_date: date | None = Field(default=None, description="Optional due date.")
     scheduled_date: date | None = Field(default=None, description="Optional scheduled date.")
     estimated_minutes: int | None = Field(default=None, ge=1, description="Optional estimate.")
@@ -255,7 +261,13 @@ create_task_capability = Capability(
     name="tasks.create",
     description=(
         "Create a new task. Use this when the user asks to add, capture, or "
-        "remember a task. The write applies immediately and can be undone."
+        "remember a task. When the user describes a schedule that comes back "
+        '("work out every day", "pay rent on the 1st"), set repeat with '
+        "the matching frequency and interval: the task becomes one ordinary "
+        "task per scheduled day, and a future first occurrence returns the "
+        "series identity and first_occurrence_date instead of a task today. "
+        "Link a goal the user names with goal_id. The write applies immediately "
+        "and can be undone."
     ),
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
@@ -290,6 +302,24 @@ async def _run_delete(context: CapabilityContext, params: DeleteTaskInput) -> Ca
     )
 
 
+def _delete_summary(task: Task) -> str:
+    """Context-aware delete copy: one day of a repeat, a stopped series, or a one-off.
+
+    The internal series is never a noun the user edits, so the copy describes
+    what the user experiences: deleting a live occurrence removes that day and
+    the repeat continues; a stopped series' occurrence is just a day; a one-off
+    is the task itself.
+    """
+    series = task.__dict__.get("series")
+    if task.series_id is None or series is None:
+        return f"Delete '{task.title}'"
+    if series.ended_at is not None:
+        return f"Delete this day's occurrence of '{task.title}' — the repeat has already stopped."
+    label = repeat_label(series)
+    cadence = f" ({label})" if label else ""
+    return f"Delete this day's occurrence of '{task.title}'{cadence} — the repeat continues."
+
+
 @typed_previewer(DeleteTaskInput)
 async def _preview_delete(context: CapabilityContext, params: DeleteTaskInput) -> CapabilityPreview:
     task = await tasks_service.get_task(context.db, context.user_id, params.task_id)
@@ -301,7 +331,7 @@ async def _preview_delete(context: CapabilityContext, params: DeleteTaskInput) -
             stage=False,
         )
     return CapabilityPreview(
-        summary=f"Delete '{task.title}'",
+        summary=_delete_summary(task),
         items=[ConfirmationItem(id=task.id, label=task.title)],
     )
 
@@ -309,8 +339,11 @@ async def _preview_delete(context: CapabilityContext, params: DeleteTaskInput) -
 delete_task_capability = Capability(
     name="tasks.delete",
     description=(
-        "Delete a task. This is destructive, so it always requires the user's "
-        "confirmation, but it can be undone."
+        "Delete a task. Deleting one day's occurrence of a repeating task "
+        "removes only that day — the repeat continues; to stop future "
+        "occurrences, update the task with repeat null instead. This is "
+        "destructive, so it always requires the user's confirmation, but it "
+        "can be undone."
     ),
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
@@ -384,7 +417,10 @@ update_task_capability = Capability(
     name="tasks.update",
     description=(
         "Update a task's title, description, priority, life area, due date, or "
-        "estimate. Apps immediately and can be undone."
+        "estimate. For a repeating task, set repeat to change the rule "
+        "from now (already-created days keep their dates), or send repeat null "
+        "to stop future occurrences while past days stay. Apps immediately and "
+        "can be undone."
     ),
     input_schema=UpdateTaskInput,
     output_schema=TaskMutationOutput,
