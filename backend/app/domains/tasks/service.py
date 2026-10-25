@@ -347,7 +347,14 @@ async def plannable_tasks(
     planner passes the tasks already on the day's grid. ``filters`` composes the
     shared ``TaskFilter`` narrowing on top of the day predicate, so a caller that
     later wants to narrow (life area, priority, text) does not need a new read.
+
+    Lazy catch-up runs first, with no effect token: the rail always sees the
+    rows that should exist today even when the app was closed (the planner's
+    materializer precedent). This domain's read is also the Android Today path.
     """
+    from app.domains.tasks.materialization import materialize_occurrences
+
+    await materialize_occurrences(db, user_id)
     query = _tasks_query(user_id).where(Task.completed_at.is_(None), _plannable_day_predicate(day))
     query = _apply_task_filter(query, filters)
     if exclude_ids:
@@ -370,7 +377,9 @@ async def get_task(db: AsyncSession, user_id: str, task_id: str) -> Task | None:
     return task
 
 
-async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
+async def create_task(
+    db: AsyncSession, user_id: str, data: dict, *, emit_effect: bool = True
+) -> Task:
     priority = data.get("priority", 3)
     data["sort_rank"] = await assign_initial_rank(db, user_id, priority)
     data["life_area"] = await _resolve_task_life_area(db, user_id, data)
@@ -380,7 +389,11 @@ async def create_task(db: AsyncSession, user_id: str, data: dict) -> Task:
     logger.info("Task created id=%s user=%s rank=%d", task.id, user_id, task.sort_rank)
     await db.refresh(task)
     await sync_task_notifications(db, task)
-    write_effect(EffectResource.tasks)
+    # The lazy materializer creates occurrences from read paths, where declaring
+    # a data effect would start a GET-driven invalidation loop; it declares one
+    # ``tasks`` effect itself when a job/write asks for it.
+    if emit_effect:
+        write_effect(EffectResource.tasks)
     return task
 
 
@@ -994,6 +1007,14 @@ async def reorder_task(
 async def list_tasks_for_week(
     db: AsyncSession, user_id: str, week_start: date, filters: TaskFilter | None = None
 ) -> list[Task]:
+    """The Tasks week read.
+
+    Lazy catch-up runs first (no effect token) so the week the user opens always
+    contains the recurring occurrences that should exist through today.
+    """
+    from app.domains.tasks.materialization import materialize_occurrences
+
+    await materialize_occurrences(db, user_id)
     query = _apply_task_filter(_week_query(user_id, week_start), filters).order_by(
         Task.scheduled_date, Task.priority, Task.sort_rank
     )
