@@ -1,15 +1,26 @@
 import { render, screen } from "@testing-library/react";
 import { Outlet } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+
+const auth = vi.hoisted(() => ({
+  user: { id: "user-1", name: "Test User" } as {
+    id: string;
+    name: string;
+  } | null,
+  mustChangePassword: false,
+}));
 
 vi.mock("../hooks/useAuth", () => ({
   useAuth: () => ({
-    user: { id: "user-1", name: "Test User" },
+    user: auth.user,
     loading: false,
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
+    mustChangePassword: auth.mustChangePassword,
+    requestPasswordReset: vi.fn(),
+    changePassword: vi.fn(),
   }),
 }));
 
@@ -22,6 +33,11 @@ vi.mock("../pages/HealthVisitBrief", () => ({
 }));
 
 describe("App", () => {
+  beforeEach(() => {
+    auth.user = { id: "user-1", name: "Test User" };
+    auth.mustChangePassword = false;
+  });
+
   it("routes authenticated visit briefs to their page", () => {
     window.history.pushState({}, "", "/health/visit-brief?domain=physical");
 
@@ -49,5 +65,27 @@ describe("App", () => {
 
     expect(screen.queryByText("Loading session...")).not.toBeInTheDocument();
     expect(screen.queryByText("Post-session check-in")).not.toBeInTheDocument();
+  });
+
+  it("renders forgot-password for logged-out visitors", () => {
+    auth.user = null;
+    window.history.pushState({}, "", "/forgot-password");
+
+    render(<App />);
+
+    expect(
+      screen.getByRole("heading", { name: "Forgot password" }),
+    ).toBeInTheDocument();
+  });
+
+  it("sends a forced-change user to the change-password page", () => {
+    auth.mustChangePassword = true;
+    window.history.pushState({}, "", "/");
+
+    render(<App />);
+
+    expect(
+      screen.getByRole("heading", { name: "Choose a new password" }),
+    ).toBeInTheDocument();
   });
 });

@@ -4,7 +4,12 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.service import decode_token, get_user_by_id
+from app.core.auth.service import (
+    PASSWORD_CHANGE_SCOPE,
+    as_utc,
+    decode_token,
+    get_user_by_id,
+)
 from app.core.db import get_db
 from app.core.models import User
 
@@ -12,37 +17,69 @@ logger = logging.getLogger(__name__)
 
 security = HTTPBearer()
 
+# 403, not 401: the SPA logs out and redirects on 401, which would hide the
+# forced password-change screen the scoped token exists to power.
+PASSWORD_CHANGE_REQUIRED_DETAIL = "Password change required"
 
-async def resolve_user_from_jwt(db: AsyncSession, raw_token: str) -> tuple[User | None, str]:
-    """Resolve a raw bearer token to a User, or return ``(None, detail)``.
 
-    One JWT verification path shared by ``get_current_user`` and the combined
-    JWT-or-device dependency (ADR-0029). The warning log lines are the ones
-    ``get_current_user`` has always emitted.
+def _require_password_change_scope_not_used(scope: str | None) -> None:
+    if scope == PASSWORD_CHANGE_SCOPE:
+        logger.info("Auth rejected: password-change-scoped token used on a normal route")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=PASSWORD_CHANGE_REQUIRED_DETAIL
+        )
+
+
+async def resolve_user_from_jwt(
+    db: AsyncSession, raw_token: str
+) -> tuple[User | None, str, str | None]:
+    """Resolve a raw bearer token to ``(User | None, detail, token_scope)``.
+
+    One JWT verification path shared by the auth dependencies (ADR-0029). The
+    warning log lines are the ones ``get_current_user`` has always emitted.
+    ``detail`` is empty on success; ``token_scope`` is ``None`` for an ordinary
+    token and ``PASSWORD_CHANGE_SCOPE`` for a forced-change token.
     """
     token_data = decode_token(raw_token)
     if token_data is None:
         logger.warning("Auth failed: invalid token")
-        return None, "Invalid token"
+        return None, "Invalid token", None
     user = await get_user_by_id(db, token_data["sub"])
     if user is None:
         logger.warning("Auth failed: user not found id=%s", token_data["sub"])
-        return None, "User not found"
+        return None, "User not found", None
     if (
         user.password_changed_at
         and token_data.get("iat")
-        and token_data["iat"] < int(user.password_changed_at.timestamp())
+        and token_data["iat"] < int(as_utc(user.password_changed_at).timestamp())
     ):
         logger.warning("Auth failed: token issued before password change user=%s", user.id)
-        return None, "Password changed, please log in again"
-    return user, ""
+        return None, "Password changed, please log in again", None
+    return user, "", token_data.get("scope")
 
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    user, detail = await resolve_user_from_jwt(db, credentials.credentials)
+    """The ordinary auth dependency: a password-change-scoped token is rejected."""
+    user, detail, scope = await resolve_user_from_jwt(db, credentials.credentials)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+    _require_password_change_scope_not_used(scope)
+    return user
+
+
+async def get_current_user_allow_password_change(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Accept an ordinary token or a password-change-scoped one.
+
+    Used only by ``GET /api/auth/me`` and ``POST /api/auth/change-password``,
+    the two routes the forced-change screen needs.
+    """
+    user, detail, _scope = await resolve_user_from_jwt(db, credentials.credentials)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
     return user
@@ -67,9 +104,10 @@ async def get_user_from_jwt_or_device(
     """
     if decode_token(credentials.credentials) is not None:
         # A valid JWT: behave exactly like get_current_user; never fall back.
-        user, detail = await resolve_user_from_jwt(db, credentials.credentials)
+        user, detail, scope = await resolve_user_from_jwt(db, credentials.credentials)
         if user is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail)
+        _require_password_change_scope_not_used(scope)
         return user
 
     # Not a valid JWT -> try a paired device token. Imported lazily so this

@@ -39,7 +39,7 @@ GCE e2-micro VM (us-central1, always-free tier)
 
 Supporting GCP resources (all in one project):
   Artifact Registry ─ Docker image repo (private, regional)
-  Secret Manager   ─ JWT_SECRET, LLM_API_KEY, LLM_MODEL, DUCKDNS_TOKEN, DUCKDNS_SUBDOMAIN
+  Secret Manager   ─ JWT_SECRET, LLM_API_KEY, LLM_MODEL, DUCKDNS_TOKEN, DUCKDNS_SUBDOMAIN, SMTP_* (optional)
   GCS bucket        ─ jarvis-<you>-backups  (14-day lifecycle, versioned)
   GCS bucket        ─ jarvis-<you>-tfstate  (Terraform remote state, versioned)
   Service accounts  ─ jarvis-vm (runtime), github-actions (WIF identity)
@@ -78,6 +78,21 @@ Supporting GCP resources (all in one project):
 - VM service account has `roles/secretmanager.secretAccessor` scoped to only these secrets.
 - `load-env.sh` on boot (and on systemctl restart) writes `/etc/jarvis/.env` from Secret Manager.
 - Rotating a secret = update in Secret Manager + `make secret-rotate`.
+
+### SMTP over env, not a transactional-email vendor
+
+- Password reset emails a temporary password, so the VM needs outbound SMTP.
+  Delivery is configured entirely by env vars (`SMTP_*`) sourced from Secret
+  Manager — no vendor SDK, no API key beyond an SMTP credential. See
+  `docs/adr/0036-temporary-password-reset.md`.
+- SMTP is **optional at deploy time**: `load-env.sh` only writes the `SMTP_*`
+  keys whose Secret Manager secret exists, so a deploy for an operator who has
+  not configured email still succeeds. With no delivery path (no SMTP host and
+  no outbox) `forgot-password` still returns its generic success, but the reset
+  is a no-op: no temporary password is issued, the old password keeps working,
+  and a warning is logged.
+- Dev never touches a real server: `EMAIL_OUTBOX_DIR` writes each message as a
+  `.eml` file instead.
 
 ### Workload Identity Federation for GitHub Actions
 
@@ -173,7 +188,7 @@ jarvis/
 
 | Target | Purpose |
 |---|---|
-| `make secret-set KEY=LLM_API_KEY VALUE=sk-...` | Update secret + restart VM |
+| `make secret-set KEY=LLM_API_KEY VALUE=sk-...` | Create (if missing) or update a secret, then restart the VM |
 | `make secret-rotate-jwt` | Generate new JWT, update, restart (invalidates sessions) |
 
 ## Deploy flow (push to main → staging; tag → production)
@@ -217,8 +232,129 @@ Cloud-init is idempotent: safe to re-run (e.g., on `terraform taint` of the VM w
 | `LLM_MODEL` | Secret Manager | App config (existing) |
 | `DUCKDNS_TOKEN` | Secret Manager | `duckdns-update.sh` |
 | `DUCKDNS_SUBDOMAIN` | Secret Manager | `duckdns-update.sh`, Caddyfile template |
+| `SMTP_HOST` | Secret Manager (operator-created, optional) | Password-reset email |
+| `SMTP_PORT` | Secret Manager (operator-created, optional) | Password-reset email |
+| `SMTP_USERNAME` | Secret Manager (operator-created, optional) | Password-reset email |
+| `SMTP_PASSWORD` | Secret Manager (operator-created, optional) | Password-reset email |
+| `SMTP_FROM` | Secret Manager (operator-created, optional) | Password-reset email |
+| `SMTP_STARTTLS` | Secret Manager (operator-created, optional) | Password-reset email |
+| `SMTP_SSL` | Secret Manager (operator-created, optional) | Password-reset email |
 
 `terraform.tfvars` is the only place these are plaintext on disk, and it's `.gitignored`. Alternative: `TF_VAR_llm_api_key=...` env vars, which never touch disk.
+
+The `SMTP_*` secrets are outside Terraform on purpose: email is optional, so
+`make secret-set` creates them (and grants the VM service account access) only
+when the operator configures a provider. See below.
+
+## Email (SMTP) for password reset
+
+Forgot-password emails a temporary password (ADR-0036), so production needs an
+SMTP credential. Any provider works — a personal mailbox with an app password is
+enough; `.env.example` lists Gmail / Fastmail / Postmark examples. The five
+required secrets are `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`
+and `SMTP_FROM`; `SMTP_STARTTLS` (default `true`) and `SMTP_SSL` (default
+`false`) are optional overrides.
+
+Each `make secret-set` call creates the Secret Manager secret if it is missing,
+grants the VM service account `secretAccessor` on it (Terraform only binds
+secrets Terraform manages), writes the new version, then runs `load-env.sh` and
+restarts `jarvis.service` on the VM. Wrap `VALUE` in single quotes so your own
+shell does not expand `$` or backticks; the target passes the value through
+verbatim (`$`, spaces, quotes).
+
+**1. Create the required secrets** (once, from a laptop with GCP access):
+
+```bash
+make secret-set KEY=SMTP_HOST     VALUE=smtp.fastmail.com
+make secret-set KEY=SMTP_PORT     VALUE=587
+make secret-set KEY=SMTP_USERNAME VALUE=you@example.com
+make secret-set KEY=SMTP_PASSWORD VALUE='app-password-here'
+make secret-set KEY=SMTP_FROM     VALUE='Jarvis <you@example.com>'
+```
+
+Use an app password, not your mailbox login password. Setting `SMTP_PASSWORD`
+puts the value in shell history; prefix the command with a space (or set
+`HISTCONTROL=ignorespace`) if that matters.
+
+**2. Optional provider overrides.** Only when the provider differs from the
+defaults (port 587 with STARTTLS, no implicit TLS):
+
+```bash
+make secret-set KEY=SMTP_STARTTLS VALUE=false   # e.g. port 465 implicit TLS
+make secret-set KEY=SMTP_SSL      VALUE=true
+```
+
+**3. Re-provision the env scripts if they changed.** `make deploy` ships the
+container image, not VM-side files; cloud-init only writes
+`/opt/jarvis/load-env.sh` and `/opt/jarvis-staging/load-env.sh` on first boot.
+SMTP support lives in those scripts, so after deploying a change to them, run:
+
+```bash
+VM_NAME=$(cd deploy/terraform && terraform output -raw vm_name)
+VM_ZONE=$(cd deploy/terraform && terraform output -raw vm_zone)
+
+gcloud compute scp deploy/vm/load-env.sh \
+  "${VM_NAME}:/tmp/load-env.sh.new" --zone="${VM_ZONE}" --tunnel-through-iap
+gcloud compute scp deploy/vm/load-env-staging.sh \
+  "${VM_NAME}:/tmp/load-env-staging.sh.new" --zone="${VM_ZONE}" --tunnel-through-iap
+
+deploy/scripts/ssh.sh --command='\
+  sudo install -m 0755 /tmp/load-env.sh.new /opt/jarvis/load-env.sh && \
+  sudo install -m 0755 /tmp/load-env-staging.sh.new /opt/jarvis-staging/load-env.sh && \
+  rm -f /tmp/load-env.sh.new /tmp/load-env-staging.sh.new && \
+  sudo /opt/jarvis/load-env.sh && \
+  sudo /opt/jarvis-staging/load-env.sh && \
+  sudo systemctl restart jarvis.service jarvis-staging.service'
+```
+
+This is the same "VM-side code does not auto-deploy" rule documented in
+`deploy/runbooks/gcal-oauth.md`.
+
+**4. Verify.** The env file should contain the non-secret SMTP keys, and the
+running container should see them:
+
+```bash
+deploy/scripts/ssh.sh --command='sudo grep -E "^SMTP_(HOST|PORT|FROM)=" /etc/jarvis/.env'
+deploy/scripts/ssh.sh --command='sudo docker exec jarvis-jarvis-1 python -c "from app.config import settings; print(1 if settings.smtp_host else 0)"'
+```
+
+The last command prints `1`. Then trigger `POST /api/auth/forgot-password` from
+the login page and expect the temporary-password mail. If it prints `0`, either
+the secret is missing/has no enabled version, the VM service account lacks
+`secretAccessor` (re-run `make secret-set` for that key, which re-applies the
+binding), or `/opt/jarvis/load-env.sh` is stale because the script changed and
+was not re-provisioned (step 3).
+
+**Behaviour without a delivery path (no SMTP host, no outbox).** Deploys and
+login keep working. `POST /api/auth/forgot-password` still returns its generic
+200 (it must never reveal whether an account exists), but the reset is a
+**no-op**: no mail is sent, no temporary password is generated, and the password
+hash is left untouched, so the user's current password keeps working. A warning
+is logged (without the message body). The reset only starts taking effect once
+`SMTP_HOST` or `EMAIL_OUTBOX_DIR` is configured.
+
+A *configured but broken* SMTP is different: the password is replaced before the
+send fails, so a wrong credential or host can leave the user without the
+temporary password they need. Verify with step 4 right after configuring.
+
+**Local testing.** Set `EMAIL_OUTBOX_DIR` in your dev `.env` to a directory;
+each outbound message is written there as a `.eml` file (openable in any mail
+client) instead of being sent. The outbox counts as a delivery path, so resets
+do change the password locally. Clear it between runs.
+
+`PASSWORD_CHANGE_TOKEN_EXPIRY_MINUTES` (30) and
+`PASSWORD_RESET_COOLDOWN_SECONDS` (60) are ordinary settings with defaults, not
+secrets — override them in a dev `.env`; a production override would have to be
+added to `deploy/vm/load-env.sh` (and re-provisioned).
+
+Staging shares the same SMTP secrets (`load-env-staging.sh` reads them), so the
+flow can be exercised at `https://staging.jarvis-assist.help` before a release.
+Restart `jarvis-staging.service` after creating the secrets — its
+`ExecStartPre` is what rewrites `/etc/jarvis-staging/.env`.
+
+The five required secrets are five extra active Secret Manager versions; the
+free tier covers six active versions, and beyond that they cost roughly
+$0.06/version/month.
 
 ## Git / GitHub
 

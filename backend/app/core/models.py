@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -37,6 +37,13 @@ class User(Base):
     profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set when an emailed temporary password is issued; the login flow then hands
+    # out a token scoped to /change-password only.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("0")
+    )
+    # When the last temporary password was emailed, for the reset cooldown.
+    password_reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     timezone: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
