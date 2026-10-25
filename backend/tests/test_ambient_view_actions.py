@@ -226,8 +226,11 @@ async def test_invalid_board_gesture_is_422_without_a_partial_write(client, db, 
 
 
 async def test_cross_zone_neighbour_is_422_without_a_partial_write(client, db, sample_user):
+    # Anchor to the user's real today: the board's zones are relative to it, so a
+    # fixed date would drift out of the week window and stop being cross-zone.
+    day = await today_helper(db, sample_user.id)
     neighbour = await _task(
-        db, sample_user.id, status="scheduled", scheduled_date=DAY + timedelta(days=2)
+        db, sample_user.id, status="scheduled", scheduled_date=day + timedelta(days=2)
     )
     moving = await _task(db, sample_user.id)
 
