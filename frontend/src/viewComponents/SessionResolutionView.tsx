@@ -5,7 +5,11 @@ import {
 } from "../components/SessionFeedbackForm";
 import { timeRangeOf } from "../lib/plannerSlots";
 import { hasOutcome } from "../lib/slotStatus";
-import type { SessionFeedbackOut, SlotStatus } from "../types/planner";
+import type {
+  SessionFeedbackOut,
+  SlotStatus,
+  SlotTaskRef,
+} from "../types/planner";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 
@@ -19,6 +23,8 @@ export interface SessionResolutionBlock {
   life_area?: string;
   status: SlotStatus;
   notes: string | null;
+  /** The occurrence's attached tasks; the check-in lists them read-only (#236). */
+  tasks?: SlotTaskRef[];
 }
 
 export interface SessionResolutionPayload extends Record<string, unknown> {
@@ -111,6 +117,7 @@ export function SessionResolutionView({
           blockId={block.id}
           blockStatus="planned"
           mode="resolution"
+          tasks={block.tasks}
           onSubmit={handleSubmit}
         />
       ) : (

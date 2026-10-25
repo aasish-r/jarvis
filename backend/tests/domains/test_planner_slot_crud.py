@@ -797,3 +797,163 @@ async def test_cancel_route_with_a_series_scope_ends_the_series(client, auth_and
         SlotSeries.__table__.select().where(SlotSeries.user_id == block.user_id)
     )
     assert series.first() is None
+
+
+# ---- Recurring occurrence task content (#235) ----
+
+
+@pytest.fixture
+def mock_gcal_empty(monkeypatch):
+    """Keep the day reads off the Google Calendar client."""
+
+    async def _mock(db, user_id, d):
+        return []
+
+    monkeypatch.setattr("app.domains.planner.compute_day.gcal_list_events", _mock)
+
+
+async def test_update_series_occurrence_task_ids_keeps_the_series(
+    client, auth_and_user, mock_gcal_empty
+):
+    """A task-only write on one occurrence is content, not a series edit."""
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "title": "Morning writing",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+            "recurrence": {"freq": "daily", "interval": 1},
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    occurrence = create_res.json()
+    series_id = occurrence["series_id"]
+    assert series_id is not None
+
+    task_res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Write intro", "priority": 2},
+    )
+    assert task_res.status_code == 200, task_res.text
+    task_id = task_res.json()["id"]
+
+    # The task is on the day's unscheduled rail before it is attached.
+    before = await client.get("/api/planner/day?date=2026-05-26", headers=headers)
+    assert before.status_code == 200, before.text
+    assert task_id in [task["id"] for task in before.json()["unscheduled_tasks"]]
+
+    patch_res = await client.patch(
+        f"/api/planner/slots/{occurrence['id']}",
+        headers=headers,
+        json={"title": "Morning writing", "task_ids": [task_id]},
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    body = patch_res.json()
+    assert body["series_id"] == series_id
+    assert [task["id"] for task in body["tasks"]] == [task_id]
+    assert body["title"] == "Morning writing"
+    assert body["recurrence"]["freq"] == "daily"
+    assert body["recurrence"]["interval"] == 1
+
+    # The sibling occurrence is created empty: the series stays content-free.
+    next_day = await client.get("/api/planner/day?date=2026-05-27", headers=headers)
+    assert next_day.status_code == 200, next_day.text
+    siblings = [
+        block for block in next_day.json()["scheduled_blocks"] if block["series_id"] == series_id
+    ]
+    assert len(siblings) == 1
+    assert siblings[0]["id"] != occurrence["id"]
+    assert siblings[0]["tasks"] == []
+
+    # The attached task is on the grid, so the day's rail no longer offers it.
+    same_day = await client.get("/api/planner/day?date=2026-05-26", headers=headers)
+    assert same_day.status_code == 200, same_day.text
+    assert task_id not in [task["id"] for task in same_day.json()["unscheduled_tasks"]]
+
+
+async def test_create_recurring_slot_with_tasks_is_rejected(client, auth_and_user):
+    """A brand-new repeat cannot take resources; the copy points at an occurrence."""
+    headers, _ = auth_and_user
+    task_res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Write intro", "priority": 2},
+    )
+    assert task_res.status_code == 200, task_res.text
+
+    res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "title": "Morning writing",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+            "task_ids": [task_res.json()["id"]],
+            "recurrence": {"freq": "daily"},
+        },
+    )
+
+    assert res.status_code == 400, res.text
+    detail = res.json()["detail"]
+    assert "can't link tasks" in detail
+    assert "single occurrence" in detail
+
+
+async def test_scope_all_occurrence_edit_applies_task_ids_to_the_occurrence(client, auth_and_user):
+    """A scoped series edit keeps occurrence task content instead of dropping it."""
+    headers, _ = auth_and_user
+    create_res = await client.post(
+        "/api/planner/slots",
+        headers=headers,
+        json={
+            "block_type": "focus",
+            "title": "Morning writing",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+            "recurrence": {"freq": "daily", "interval": 1},
+        },
+    )
+    assert create_res.status_code == 200, create_res.text
+    occurrence = create_res.json()
+
+    task_res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Write intro", "priority": 2},
+    )
+    assert task_res.status_code == 200, task_res.text
+    task_id = task_res.json()["id"]
+
+    patch_res = await client.patch(
+        f"/api/planner/slots/{occurrence['id']}",
+        headers=headers,
+        json={
+            "title": "Renamed series",
+            "starts_at": "2026-05-26T09:00:00",
+            "ends_at": "2026-05-26T10:00:00",
+            "recurrence": {"freq": "daily", "interval": 1},
+            "scope": "all",
+            "task_ids": [task_id],
+        },
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    body = patch_res.json()
+    assert body["series_id"] == occurrence["series_id"]
+    assert body["title"] == "Renamed series"
+    assert [task["id"] for task in body["tasks"]] == [task_id]
+
+    # The occurrence's content is not a series default: the sibling stays empty.
+    next_day = await client.get("/api/planner/day?date=2026-05-27", headers=headers)
+    assert next_day.status_code == 200, next_day.text
+    sibling = next(
+        block
+        for block in next_day.json()["scheduled_blocks"]
+        if block["series_id"] == occurrence["series_id"]
+    )
+    assert sibling["tasks"] == []
+    assert sibling["title"] == "Renamed series"

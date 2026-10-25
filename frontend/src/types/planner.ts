@@ -50,6 +50,12 @@ export interface TaskSummaryOut {
   completed_at: string | null;
 }
 
+/** A task attached to a time block, as rendered on check-in surfaces. */
+export interface SlotTaskRef {
+  id: string;
+  title: string;
+}
+
 export interface TimeBlockOut {
   id: string;
   title: string;

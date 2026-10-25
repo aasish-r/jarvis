@@ -59,6 +59,37 @@ describe("planner.sessionResolution View Component", () => {
     expect(screen.getByText(/09:00 – 10:00/)).toBeInTheDocument();
   });
 
+  it("lists the block's attached tasks above the check-in ratings", () => {
+    renderView(undefined, {
+      ...payload(),
+      block: {
+        ...payload().block,
+        tasks: [
+          { id: "t1", title: "Write intro" },
+          { id: "t2", title: "Review the PR" },
+        ],
+      },
+    });
+
+    const list = screen.getByTestId("session-tasks");
+    expect(list).toHaveTextContent("Write intro");
+    expect(list).toHaveTextContent("Review the PR");
+
+    const ratings = screen.getByText("Focus quality");
+    expect(
+      list.compareDocumentPosition(ratings) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("renders the unchanged check-in when the block has no tasks", () => {
+    renderView();
+
+    expect(screen.queryByTestId("session-tasks")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Focus quality 4" }),
+    ).toBeInTheDocument();
+  });
+
   it("declares its resolve action in the registry", () => {
     const def = getViewComponent("planner.sessionResolution");
 

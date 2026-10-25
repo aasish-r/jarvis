@@ -52,6 +52,25 @@ export function normalizeRecurrence(rule: RecurrenceInput): RecurrenceInput {
   };
 }
 
+/** Whether two rules mean the same schedule, after frequency normalization. */
+export function recurrenceEquals(
+  a: RecurrenceInput | null,
+  b: RecurrenceInput | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  const left = normalizeRecurrence(a);
+  const right = normalizeRecurrence(b);
+  return (
+    left.freq === right.freq &&
+    left.interval === right.interval &&
+    left.month_day === right.month_day &&
+    left.until === right.until &&
+    left.count === right.count &&
+    left.weekdays.length === right.weekdays.length &&
+    left.weekdays.every((day, index) => day === right.weekdays[index])
+  );
+}
+
 export function isWeekdayPreset(rule: RecurrenceInput): boolean {
   return (
     rule.freq === "weekly" &&

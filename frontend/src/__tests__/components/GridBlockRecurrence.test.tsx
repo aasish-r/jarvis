@@ -73,6 +73,40 @@ describe("GridBlock recurrence", () => {
     expect(screen.queryByTestId("repeat-chip")).not.toBeInTheDocument();
   });
 
+  it("renders an occurrence's attached tasks as chips, keeping the repeat chip", () => {
+    render(
+      <GridBlock
+        block={makeBlock({
+          starts_at: "2026-09-21T07:00:00",
+          ends_at: "2026-09-21T08:00:00",
+          recurrence: weekly,
+          series_id: "series-1",
+          tasks: [
+            {
+              id: "t1",
+              title: "Write intro",
+              priority: 2,
+              effort_category: null,
+              goal_id: null,
+              life_area: "personal",
+              due_date: null,
+              estimated_minutes: null,
+              completed_at: null,
+            },
+          ],
+        })}
+        type="task"
+        gridStartHour={8}
+      />,
+    );
+
+    expect(screen.getByText("Write intro")).toBeInTheDocument();
+    expect(screen.getByTestId("repeat-chip")).toHaveTextContent(
+      "↻ Mon, Wed, Fri",
+    );
+    expect(screen.getByText("Focus")).toBeInTheDocument();
+  });
+
   it("completes a planned slot from the check circle", () => {
     const onComplete = vi.fn();
     render(

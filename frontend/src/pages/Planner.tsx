@@ -213,6 +213,16 @@ export function Planner() {
     refetch,
   });
 
+  // The focus check-in names the block's attached tasks; the block is looked up
+  // in the loaded day plan (the hook only hands back its id).
+  const focusCheckinBlock = useMemo(
+    () =>
+      dayPlan?.scheduled_blocks.find(
+        (block) => block.id === focusCheckinBlockId,
+      ) ?? null,
+    [dayPlan, focusCheckinBlockId],
+  );
+
   const {
     notificationMessage,
     setNotificationMessage,
@@ -638,6 +648,7 @@ export function Planner() {
             <SessionFeedbackForm
               blockId={notificationBlock.id}
               mode="focus_checkin"
+              tasks={notificationBlock.tasks}
               onSaved={() => {
                 setNotificationMessage("Focus check-in saved.");
                 clearAction();
@@ -654,6 +665,7 @@ export function Planner() {
             <SessionFeedbackForm
               blockId={focusCheckinBlockId}
               mode="focus_checkin"
+              tasks={focusCheckinBlock?.tasks}
               onSaved={() => {
                 setNotificationMessage("Focus check-in saved.");
                 clearFocusCheckin();

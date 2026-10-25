@@ -4,7 +4,12 @@ import {
   createSessionFeedback,
   markSessionDone,
 } from "../api/sessionFeedback";
-import type { SessionFeedbackOut, TimeBlockOut } from "../types/planner";
+import { SectionLabel, Text } from "../ui";
+import type {
+  SessionFeedbackOut,
+  SlotTaskRef,
+  TimeBlockOut,
+} from "../types/planner";
 
 export interface SessionResolutionSubmission {
   /** The session was done; a drop is the block's own cancel gesture. */
@@ -18,6 +23,8 @@ interface Props {
   blockId: string;
   blockStatus?: TimeBlockOut["status"];
   mode?: "resolution" | "focus_checkin";
+  /** The block's attached tasks, shown read-only above the ratings. */
+  tasks?: SlotTaskRef[];
   /**
    * When provided, the form hands the resolution to the caller instead of
    * writing through the direct session-feedback API. The session-resolution
@@ -73,6 +80,7 @@ export function SessionFeedbackForm({
   blockId,
   blockStatus = "planned",
   mode = "resolution",
+  tasks = [],
   onSubmit,
   onSaved,
   onClose,
@@ -128,6 +136,24 @@ export function SessionFeedbackForm({
 
   return (
     <div className="rounded-lg border border-border-default bg-bg-card p-4 md:p-5">
+      {tasks.length > 0 && (
+        <div className="mb-4" data-testid="session-tasks">
+          <SectionLabel className="mb-1">In this block</SectionLabel>
+          <ul className="space-y-0.5">
+            {tasks.map((task) => (
+              <Text
+                as="li"
+                key={task.id}
+                variant="body-strong"
+                className="truncate"
+                title={task.title}
+              >
+                {task.title}
+              </Text>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <RatingRow label="Focus quality" value={focus} onChange={setFocus} />
