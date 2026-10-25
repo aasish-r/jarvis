@@ -60,7 +60,7 @@ Rejected alternatives:
 - ADR-0034 still governs everything else — planner blocks and one-off tasks remain derived-missed
   and never auto-closed. This ADR does not reopen the auto-miss sweep.
 - The per-day occurrence rows this rule closes are the shape decided in
-  [ADR-0036](0036-recurring-tasks-are-per-day-occurrences.md); the two decisions ship together.
+  [ADR-0037](0037-recurring-tasks-are-per-day-occurrences.md); the two decisions ship together.
 - Provenance makes honest "how many days did I miss" questions answerable later without adding a
   score, streak or push mechanism.
 - A completed-then-undone late completion round-trips the Missed mark because the provenance
