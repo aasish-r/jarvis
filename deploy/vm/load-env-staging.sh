@@ -22,16 +22,15 @@ get() {
 # credentials so reset mail can be exercised before release; when the operator
 # has not created the secrets yet, the keys are omitted and the app logs a
 # warning instead of sending. Never fail the env write on a missing secret.
-secret_exists() {
-  gcloud secrets describe "$1" >/dev/null 2>&1
-}
-
-# Emit KEY=value for an optional secret; prints nothing when it is absent or
-# has no enabled version.
+# Emit KEY=value for an optional secret. A missing secret, one with no
+# enabled version, and one the VM service account cannot read are all silently
+# skipped. Probe with `versions access`, never `secrets describe`: the VM role
+# is secretAccessor, which can read versions but cannot get the secret itself,
+# so a describe probe would hide every optional value.
 optional() {
   local key="$1" name="$2" value
-  secret_exists "$name" || return 0
   value="$(gcloud secrets versions access latest --secret="$name" 2>/dev/null)" || return 0
+  [ -n "$value" ] || return 0
   printf '%s=%s\n' "$key" "$value"
 }
 
