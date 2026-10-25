@@ -84,6 +84,7 @@ TASK_NON_RESTORABLE = frozenset(
         "reference_number",
         "source_id",
         "goal_id",
+        "series_id",
         "ai_reasoning",
         "effort_level",
         "effort_category",

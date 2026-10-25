@@ -13,10 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.serialization import jsonable
 from app.domains.audit.models import AiAuditLog
 from app.domains.comments.service import create_comment
+from app.domains.tasks.recurrence import repeat_label, repeat_payload
 from app.domains.tasks.service import (
     complete_task,
     completed_at_for_status,
     create_task,
+    create_task_with_repeat,
     defer_task,
     delete_task,
     get_task,
@@ -25,6 +27,7 @@ from app.domains.tasks.service import (
     skip_task,
     start_task,
     update_task,
+    update_task_repeat,
 )
 
 logger = logging.getLogger(__name__)
@@ -136,6 +139,25 @@ async def _handle_create(db, user_id, task_id, payload):
     if not data.get("title"):
         raise ValueError("title required for create action")
     _coerce_dates(data)
+    # A repeat rule creates the internal series anchor (and today's ordinary
+    # row when the rule matches today). The create-response contract: a row is
+    # returned as the normal task payload; a future-start rule returns the
+    # documented series-created payload instead of inventing a future row.
+    repeat = payload.get("repeat")
+    if repeat is not None:
+        task, series = await create_task_with_repeat(db, user_id, data, repeat)
+        if task is None:
+            return {
+                "series_id": series.id,
+                "repeat": repeat_payload(series),
+                "repeat_label": repeat_label(series),
+                "first_occurrence_date": series.start_date.isoformat(),
+            }
+        return {
+            "task_id": task.id,
+            "title": task.title,
+            "series_id": task.series_id,
+        }
     # The create seam owns the status default and the done-stamp so every
     # caller (REST/JWT, device, Capability, suggestion materializer) gets the
     # same rules without restating them.
@@ -149,9 +171,13 @@ async def _handle_create(db, user_id, task_id, payload):
 async def _handle_update(db, user_id, task_id, payload):
     task = await _load_task(db, user_id, task_id)
     data = {key: value for key, value in payload.items() if key in _WRITE_FIELDS}
+    # ``repeat`` is not a task column: a rule updates the internal anchor from
+    # now, and an explicit null is the stop signal (stored as ``ended_at``).
+    if "repeat" in payload:
+        await update_task_repeat(db, user_id, task, payload.get("repeat"))
     if data:
         await update_task(db, task, _coerce_dates(data))
-    return {"task_id": task.id, "title": task.title}
+    return {"task_id": task.id, "title": task.title, "series_id": task.series_id}
 
 
 async def _handle_start(db, user_id, task_id, payload):
