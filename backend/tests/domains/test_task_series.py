@@ -439,7 +439,11 @@ async def test_create_capability_accepts_repeat_and_returns_todays_task(db, samp
     )
 
     assert result.output["task_id"]
-    assert result.undo is not None and result.undo.capability == "tasks.delete"
+    # A repeating create is one write: undo discards the row and the series.
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.discard_series"
+    assert result.undo.params["series_id"]
+    assert result.undo.params["occurrence_ids"] == [result.output["task_id"]]
     tasks = await _tasks(db, sample_user.id)
     assert len(tasks) == 1
     assert tasks[0].scheduled_date == today_d
@@ -466,7 +470,10 @@ async def test_create_capability_reports_a_future_start_series_without_a_row(db,
     assert result.output["series_id"]
     assert result.output["first_occurrence_date"] == expected_first.isoformat()
     assert result.output["repeat_label"] == f"Monthly on the {_ordinal(month_day)}"
-    assert result.undo is None
+    # No row yet, but the creation is still undoable (discard the series).
+    assert result.undo is not None
+    assert result.undo.capability == "tasks.discard_series"
+    assert result.undo.params == {"series_id": result.output["series_id"], "occurrence_ids": []}
     assert await _tasks(db, sample_user.id) == []
 
 

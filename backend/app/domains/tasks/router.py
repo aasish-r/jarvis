@@ -429,14 +429,17 @@ async def schedule_task_route(
     task = await get_task(db, current_user.id, task_id)
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    await apply_task_action(
-        db,
-        current_user.id,
-        action="schedule",
-        target_task_id=task_id,
-        payload={"schedule_date": req.scheduled_date, "schedule_time": req.scheduled_time},
-        record_audit=False,
-    )
+    try:
+        await apply_task_action(
+            db,
+            current_user.id,
+            action="schedule",
+            target_task_id=task_id,
+            payload={"schedule_date": req.scheduled_date, "schedule_time": req.scheduled_time},
+            record_audit=False,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)

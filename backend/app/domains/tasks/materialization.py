@@ -8,10 +8,13 @@ already exist (including soft-deleted ones), copies the anchor template through
 the ordinary create seam, and advances the watermark.
 
 **Never a future row.** Materialization stops at the user's local today even when
-a caller passes a later ``through``. One call considers at most
-``MATERIALIZATION_CAP_DAYS`` days, and a retroactive cap (``BACKFILL_DAYS``)
-drops dates older than that so reopening after a long absence cannot flood the
-table; the watermark still advances, so there is no retry loop.
+a caller passes a later ``through``. One call always reaches the user's local
+today, however stale the watermark is: the considered window is anchored at
+``through`` (capped to ``MATERIALIZATION_CAP_DAYS`` of rule history per call), so
+a >366-day gap cannot leave today's occurrence missing until later passes. A
+retroactive cap (``BACKFILL_DAYS``) writes only the recent tail, so reopening
+after a long absence creates at most ~60 past rows; the watermark jumps to today,
+so there is no retry loop.
 
 Every pass ends by applying the Missed rule (``auto_skip_missed_occurrences``),
 so the rows a long absence backfills are closed as Missed instead of landing as a
@@ -31,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
-from app.core.recurrence import occurrence_dates
+from app.core.recurrence import RecurrenceRule, next_occurrence
 from app.core.time import today as today_helper
 from app.domains.tasks.auto_skip import auto_skip_missed_occurrences
 from app.domains.tasks.models import Task, TaskSeries
@@ -40,16 +43,41 @@ from app.domains.tasks.service import _occurrence_data, create_task
 
 logger = logging.getLogger(__name__)
 
-#: One call never considers more than a year of rule dates (Planner parity).
+#: One call considers at most this many days of rule history. The retroactive
+#: backfill cap below is tighter (only ~60 rows are ever written), but this
+#: window keeps a single call's rule-date generation bounded even when the
+#: watermark is years stale, and is the binding limit if the backfill cap grows.
 MATERIALIZATION_CAP_DAYS = 366
 #: Dates older than this many days before ``through`` are dropped, never written.
 BACKFILL_DAYS = 60
 
 
-def _window_end(effective_start: date, through: date) -> date:
-    """The last date one call considers, capped at ``MATERIALIZATION_CAP_DAYS``."""
-    cap = effective_start + timedelta(days=MATERIALIZATION_CAP_DAYS)
-    return min(through, cap)
+def _window_start(effective_start: date, through: date) -> date:
+    """The first date one call may consider: at most a year of rule history.
+
+    Anchored at ``through`` rather than at the watermark, so one pass always
+    reaches the user's local today however stale the watermark is; the watermark
+    only ever lowers how much history the pass scans.
+    """
+    cap_start = through - timedelta(days=MATERIALIZATION_CAP_DAYS)
+    return max(effective_start, cap_start)
+
+
+def _rule_dates_between(rule: RecurrenceRule, *, after: date, through: date) -> list[date]:
+    """Rule dates in ``(after, through]``, generated forward from ``after``.
+
+    ``next_occurrence`` applies ``until``/``count`` and skips months without a
+    monthly day, so this never scans rule history before the window.
+    """
+    dates: list[date] = []
+    cursor = after
+    while cursor < through:
+        nxt = next_occurrence(rule, cursor + timedelta(days=1))
+        if nxt is None or nxt > through:
+            break
+        dates.append(nxt)
+        cursor = nxt
+    return dates
 
 
 async def _existing_dates(db: AsyncSession, series_id: str) -> set[date]:
@@ -73,15 +101,14 @@ async def _materialize_series(
     if through <= effective_start:
         return 0
 
-    window_end = _window_end(effective_start, through)
-    dates = occurrence_dates(series_rule(series), window_end)
-    dates = [day for day in dates if day > effective_start]
+    window_start = _window_start(effective_start, through)
+    dates = _rule_dates_between(series_rule(series), after=window_start, through=through)
 
-    # Retroactive backfill cap: a long absence writes only the recent tail, and
-    # the watermark below still advances past the dropped dates.
+    # Retroactive backfill cap: a long absence writes only the recent tail. The
+    # watermark still jumps to ``through``, so no dropped date is retried.
     cutoff = through - timedelta(days=BACKFILL_DAYS)
     dates = [day for day in dates if day >= cutoff]
-    series.materialized_through = window_end
+    series.materialized_through = through
 
     if not dates:
         await db.flush()

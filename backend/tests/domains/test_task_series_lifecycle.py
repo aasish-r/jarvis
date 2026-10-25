@@ -645,3 +645,190 @@ async def test_undo_of_a_late_completion_restores_the_missed_provenance(db, samp
     assert restored.auto_skipped_at is not None
     assert restored.missed is True
     assert restored.completed_at is None
+
+
+# --- Series-date collision safety (#task-21) ---------------------------------
+#
+# The (series_id, scheduled_date) unique index includes soft-deleted rows, so a
+# second row for the same day can never be written. The routes must report that
+# as a clear 4xx, not leak an unhandled IntegrityError as a 500.
+
+
+async def _collision_rows(db, user_id: str) -> tuple[Task, Task]:
+    today_d = await today_helper(db, user_id)
+    yesterday = today_d - timedelta(days=1)
+    series = await _make_anchor(db, user_id, start_date=yesterday, watermark=None)
+    await _make_occurrence(db, user_id, series, yesterday)
+    row = await _make_occurrence(db, user_id, series, today_d)
+    return row, series
+
+
+async def test_update_date_onto_an_occupied_series_day_is_a_clear_400(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    today_d = await today_helper(db, user_id)
+    row, _ = await _collision_rows(db, user_id)
+
+    res = await client.patch(
+        f"/api/tasks/{row.id}",
+        headers=headers,
+        json={"scheduled_date": (today_d - timedelta(days=1)).isoformat()},
+    )
+
+    assert res.status_code == 400, res.text
+    assert "already has an occurrence" in res.json()["detail"]
+    assert (await db.get(Task, row.id)).scheduled_date == today_d
+
+
+async def test_schedule_onto_an_occupied_series_day_is_a_clear_400(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    today_d = await today_helper(db, user_id)
+    row, _ = await _collision_rows(db, user_id)
+
+    res = await client.patch(
+        f"/api/tasks/{row.id}/schedule",
+        headers=headers,
+        json={"scheduled_date": (today_d - timedelta(days=1)).isoformat()},
+    )
+
+    assert res.status_code == 400, res.text
+    assert "already has an occurrence" in res.json()["detail"]
+    assert (await db.get(Task, row.id)).scheduled_date == today_d
+
+
+async def test_soft_deleted_series_day_still_occupies_its_slot(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    today_d = await today_helper(db, user_id)
+    row, _ = await _collision_rows(db, user_id)
+    yesterday_row = [
+        task
+        for task in await _tasks(db, user_id)
+        if task.scheduled_date == today_d - timedelta(days=1)
+    ][0]
+    await client.delete(f"/api/tasks/{yesterday_row.id}", headers=headers)
+
+    res = await client.patch(
+        f"/api/tasks/{row.id}/schedule",
+        headers=headers,
+        json={"scheduled_date": (today_d - timedelta(days=1)).isoformat()},
+    )
+
+    assert res.status_code == 400, res.text
+    assert "already has an occurrence" in res.json()["detail"]
+
+
+async def test_moving_an_occurrence_to_a_free_day_still_works(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    today_d = await today_helper(db, user_id)
+    row, _ = await _collision_rows(db, user_id)
+    free_day = today_d + timedelta(days=1)
+
+    res = await client.patch(
+        f"/api/tasks/{row.id}/schedule",
+        headers=headers,
+        json={"scheduled_date": free_day.isoformat()},
+    )
+
+    assert res.status_code == 200, res.text
+    assert (await db.get(Task, row.id)).scheduled_date == free_day
+
+
+# --- Rule edit: count budget and today's row ---------------------------------
+
+
+async def test_rule_edit_preserves_the_remaining_count_budget(
+    client, auth_and_user, db, monkeypatch
+):
+    headers, user_id = auth_and_user
+    today_d = await today_helper(db, user_id)
+    yesterday = today_d - timedelta(days=1)
+    await _make_anchor(
+        db, user_id, start_date=yesterday, watermark=yesterday - timedelta(days=1), count=3
+    )
+    assert await materialize_occurrences(db, user_id) == 2  # yesterday today
+    rows = await _tasks(db, user_id)
+    yesterday_row = next(row for row in rows if row.scheduled_date == yesterday)
+    today_row = next(row for row in rows if row.scheduled_date == today_d)
+
+    from app.domains.tasks.service import complete_task
+
+    await complete_task(db, yesterday_row)  # one occurrence of the budget is spent
+
+    res = await client.patch(
+        f"/api/tasks/{today_row.id}",
+        headers=headers,
+        json={"repeat": {"freq": "daily", "count": 3}},
+    )
+    assert res.status_code == 200, res.text
+    # Requested 3 total, one occurrence already created before the new anchor.
+    assert (await _series_row(db, user_id)).count == 2
+
+    tomorrow = today_d + timedelta(days=1)
+
+    async def _tomorrow(_db, _user_id):
+        return tomorrow
+
+    monkeypatch.setattr("app.domains.tasks.materialization.today_helper", _tomorrow)
+    assert await materialize_occurrences(db, user_id) == 1  # second remaining occurrence
+
+    async def _day_after(_db, _user_id):
+        return tomorrow + timedelta(days=1)
+
+    monkeypatch.setattr("app.domains.tasks.materialization.today_helper", _day_after)
+    assert await materialize_occurrences(db, user_id) == 0  # budget exhausted
+
+    assert {row.scheduled_date for row in await _tasks(db, user_id)} == {
+        yesterday,
+        today_d,
+        tomorrow,
+    }
+
+
+async def test_rule_edit_from_a_past_occurrence_creates_todays_row(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    today_d = await today_helper(db, user_id)
+    yesterday = today_d - timedelta(days=1)
+    mask = "".join("MTWTFSS"[day] if day == yesterday.weekday() else "-" for day in range(7))
+    series = await _make_anchor(
+        db,
+        user_id,
+        start_date=yesterday,
+        watermark=today_d,
+        freq="weekly",
+        dow_mask=mask,
+    )
+    past_row = await _make_occurrence(db, user_id, series, yesterday)
+
+    res = await client.patch(
+        f"/api/tasks/{past_row.id}", headers=headers, json={"repeat": {"freq": "daily"}}
+    )
+    assert res.status_code == 200, res.text
+
+    await materialize_occurrences(db, user_id)
+
+    today_rows = [row for row in await _tasks(db, user_id) if row.scheduled_date == today_d]
+    assert len(today_rows) == 1
+
+
+# --- Hidden series undo: allowlisted columns only ----------------------------
+
+
+async def test_restore_series_applies_only_allowlisted_anchor_columns(db, sample_user):
+    from app.domains.tasks.service import restore_series
+
+    today_d = await today_helper(db, sample_user.id)
+    series = await _make_anchor(db, sample_user.id, start_date=today_d, watermark=today_d)
+
+    await restore_series(
+        db,
+        series,
+        {
+            "freq": "weekly",
+            "title": "Restored title",
+            "user_id": "someone-else",
+            "created_at": datetime.now(UTC),
+        },
+    )
+
+    assert series.freq == "weekly"
+    assert series.title == "Restored title"
+    assert series.user_id == sample_user.id

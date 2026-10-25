@@ -1321,3 +1321,38 @@ async def test_dismiss_declares_suggestions_effect(client, seed_suggestions):
     assert res.status_code == 200, res.text
     effects = res.headers.get("x-data-effects", "").split(",")
     assert "suggestions" in effects
+
+
+@pytest.mark.asyncio
+async def test_task_suggestion_with_a_stray_repeat_payload_cannot_crash_the_materializer(
+    db, sample_user
+):
+    """Extraction never emits ``repeat`` (the task parsed-data spec has no such
+    field), and a recurring create whose first date is in the future returns the
+    series-created payload instead of a task id. The materializer must not
+    forward a stray repeat: it creates the ordinary one-off task it always did."""
+    from app.domains.suggestions.service import approve_suggestion
+    from app.domains.tasks.models import TaskSeries
+    from app.domains.tasks.service import list_tasks
+
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Pay rent on the 1st",
+        parsed_data={
+            "title": "Pay rent",
+            "repeat": {"freq": "monthly", "month_day": 1},
+        },
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    payload = await approve_suggestion(db, suggestion)
+
+    assert payload["table"] == "tasks"
+    tasks = await list_tasks(db, sample_user.id)
+    assert [task.title for task in tasks] == ["Pay rent"]
+    assert tasks[0].series_id is None
+    series = await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id))
+    assert list(series.scalars().all()) == []

@@ -279,7 +279,9 @@ def validate_rule(rule: RecurrenceRule, *, today: date) -> None:
 
     Field-level consistency only: frequency vs. mask/day, mask format, interval
     and count positivity, and an end date that has not already passed (``until``
-    is inclusive, so ``today`` is still a valid end date).
+    is inclusive, so ``today`` is still a valid end date) and is not before the
+    rule's first occurrence (``until`` before ``start_date`` could never produce
+    a date, so it is rejected up front rather than silently yielding nothing).
     """
     if rule.freq not in FREQUENCIES:
         raise ValueError(f"unknown repeat frequency {rule.freq!r}")
@@ -306,6 +308,8 @@ def validate_rule(rule: RecurrenceRule, *, today: date) -> None:
         raise ValueError("repeat count must be at least 1")
     if rule.until is not None and rule.until < today:
         raise ValueError("repeat end date must not be in the past")
+    if rule.until is not None and rule.start_date is not None and rule.until < rule.start_date:
+        raise ValueError("repeat end date must not be before its first occurrence")
 
 
 __all__ = [
