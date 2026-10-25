@@ -18,6 +18,7 @@ interface Props {
 
 export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const isDone = task.status === "done";
+  const isMissed = task.missed === true;
   const isAiSuggested = task.ai_reasoning !== null;
   const lifeArea = task.life_area ?? "personal";
   const badges = taskBadges(task);
@@ -50,7 +51,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   };
 
   async function handleCheck() {
-    if (isDone) return;
+    if (isDone || isMissed) return;
     try {
       await completeTask(task.id);
     } catch {
@@ -69,7 +70,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       style={style}
       {...listeners}
       {...attributes}
-      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isDragging ? "opacity-50" : ""}`}
+      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isMissed ? "opacity-60" : ""} ${isDragging ? "opacity-50" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
@@ -87,26 +88,32 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         }
       }}
     >
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          handleCheck();
-        }}
-        className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
-          isDone
-            ? "bg-accent-gold border-accent-gold"
-            : "border-border-default hover:border-accent-gold"
-        }`}
-      >
-        {isDone && <span className="text-white text-tiny">&#10003;</span>}
-      </button>
+      {isMissed ? (
+        // A Missed day is already closed by the system: no completion checkbox,
+        // just a spacer so the row keeps the card's alignment.
+        <span aria-hidden="true" className="w-[18px] shrink-0 mt-0.5" />
+      ) : (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            handleCheck();
+          }}
+          className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
+            isDone
+              ? "bg-accent-gold border-accent-gold"
+              : "border-border-default hover:border-accent-gold"
+          }`}
+        >
+          {isDone && <span className="text-white text-tiny">&#10003;</span>}
+        </button>
+      )}
 
       <div className="flex-1 min-w-0">
         <p className="text-tiny tracking-wide text-text-dim">
           #{task.reference_number}
         </p>
         <p
-          className={`text-body-sm leading-snug ${isDone ? "line-through text-text-dim" : "text-text-primary"}`}
+          className={`text-body-sm leading-snug ${isDone ? "line-through text-text-dim" : isMissed ? "text-text-dim" : "text-text-primary"}`}
         >
           {task.title}
         </p>
@@ -120,6 +127,19 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
           {badgeFor("goal") && (
             <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
               {badgeFor("goal")?.label}
+            </span>
+          )}
+          {badgeFor("repeat") && (
+            <span
+              className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted"
+              aria-label={badgeFor("repeat")?.ariaLabel}
+            >
+              {badgeFor("repeat")?.label}
+            </span>
+          )}
+          {badgeFor("missed") && (
+            <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-dim">
+              {badgeFor("missed")?.label}
             </span>
           )}
           <LifeAreaChip lifeArea={lifeArea} />

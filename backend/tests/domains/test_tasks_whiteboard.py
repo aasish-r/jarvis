@@ -181,6 +181,8 @@ async def test_card_matches_the_web_contract(client, db, sample_user):
         "board_rank": 2,
         "note_color": "clay",
         "added_by": "assistant",
+        # T6 (#242): a one-off card never carries a repeat label.
+        "repeat_label": None,
     }
     assert body["date"] == DAY.isoformat()
     assert body["order_mode"] in {"coach", "mine"}

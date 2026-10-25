@@ -1,5 +1,6 @@
 import type { TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
+import { MISSED_DETAIL_LABEL } from "../lib/taskPresentation";
 import { useTaskDetailModal } from "../hooks/useTaskDetailModal";
 import {
   Button,
@@ -120,6 +121,18 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             ) : null}
             <StatusMenu items={statusMenuItems()} />
           </div>
+
+          {localTask.missed && (
+            <Text
+              as="p"
+              variant="muted"
+              className="mt-2"
+              role="status"
+              aria-label="Missed occurrence"
+            >
+              {MISSED_DETAIL_LABEL}
+            </Text>
+          )}
 
           {openForm === "schedule" && (
             <div className="mt-3 space-y-2 rounded border border-border-subtle bg-bg-page p-3">
@@ -370,6 +383,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 void changeLifeArea(v);
               }}
             />
+          </div>
+          <div>
+            <Text variant="label" className="mb-1 block">
+              Repeat
+            </Text>
+            <Text variant="body" aria-label="Repeat cadence">
+              {localTask.repeat_label ?? "—"}
+            </Text>
           </div>
           <div>
             <Text variant="label" className="mb-1 block">

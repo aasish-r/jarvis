@@ -22,6 +22,7 @@ import type {
   BoardZone,
   NoteColor,
 } from "../types/whiteboard";
+import { repeatBadgeLabel } from "../lib/taskPresentation";
 
 /**
  * Automatic zone tint. Warm paper only: TODAY butter, THIS WEEK sand,
@@ -160,6 +161,7 @@ export function WhiteboardCard({
   const assistant = card.added_by === "assistant";
   const canvas = layout === "canvas";
   const draggable = Boolean(dragSurfaceProps);
+  const repeatBadge = repeatBadgeLabel(card);
   const effectiveTint = card.note_color
     ? NOTE_TINT[card.note_color]
     : ZONE_TINT[card.zone];
@@ -336,6 +338,7 @@ export function WhiteboardCard({
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <LifeAreaChip lifeArea={card.life_area} />
+        {repeatBadge ? <Text variant="label">{repeatBadge}</Text> : null}
         {card.estimated_minutes !== null ? (
           <Text variant="micro">{card.estimated_minutes} min</Text>
         ) : null}

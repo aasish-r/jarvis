@@ -274,6 +274,10 @@ class BoardCard(BaseModel):
     board_rank: int | None
     note_color: NoteColor | None
     added_by: AddedBy | None
+    #: The quiet repeat badge's human label ("Daily", "Mon, Wed, Fri"), or None
+    #: for a one-off/stopped row. The board renders it; the rule itself stays an
+    #: internal anchor the card never exposes.
+    repeat_label: str | None = None
 
 
 class CoachOrderEntry(BaseModel):
