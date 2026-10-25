@@ -17,7 +17,7 @@ from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task, TaskSeries
-from app.domains.tasks.recurrence import anchored_rule_from_repeat
+from app.domains.tasks.recurrence import OCCURRENCE_TEMPLATE_FIELDS, anchored_rule_from_repeat
 from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
@@ -35,6 +35,19 @@ _TASK_REMINDER_BODIES = {
 
 #: Statuses a task can still carry while unscheduled and owed by a day.
 PLANNABLE_STATUSES = ("pending_review", "confirmed")
+#: Statuses that close an occurrence's day: the row is evidence, not editable plan.
+OCCURRENCE_RESOLVED_STATUSES = ("done", "skipped")
+
+
+def is_open_occurrence(task: Task) -> bool:
+    """True when ``task`` is a rule-created occurrence whose day is still open.
+
+    Only an open occurrence's repeat rule / template fields may change the
+    series; a resolved row (done, skipped or Missed) edits its own history only.
+    """
+    return task.series_id is not None and task.status not in OCCURRENCE_RESOLVED_STATUSES
+
+
 #: Canonical order of the plannable day read: priority, then soonest due (undated
 #: last), then the board's within-band rank as a deterministic tie-break.
 PLANNABLE_ORDER = (Task.priority.asc(), Task.due_date.asc().nulls_last(), Task.sort_rank.asc())
@@ -480,7 +493,8 @@ async def create_task_with_repeat(
     return task, series
 
 
-async def _load_owned_series(db: AsyncSession, user_id: str, series_id: str) -> TaskSeries:
+async def get_owned_series(db: AsyncSession, user_id: str, series_id: str) -> TaskSeries:
+    """Load a series anchor the user owns (internal; hidden undo needs it too)."""
     result = await db.execute(
         select(TaskSeries).where(TaskSeries.id == series_id, TaskSeries.user_id == user_id)
     )
@@ -504,7 +518,12 @@ async def update_task_repeat(
         if repeat is None:
             return None
         raise ValueError("this task is not part of a repeating series")
-    series = await _load_owned_series(db, user_id, task.series_id)
+    if not is_open_occurrence(task):
+        raise ValueError(
+            "the repeat rule can only be changed on an open occurrence; "
+            "editing this day changes its history only"
+        )
+    series = await get_owned_series(db, user_id, task.series_id)
     if repeat is None:
         series.ended_at = datetime.now(UTC)
         await db.flush()
@@ -526,6 +545,20 @@ async def update_task_repeat(
     await db.flush()
     write_effect(EffectResource.tasks)
     logger.info("Task series rule updated id=%s user=%s freq=%s", series.id, user_id, series.freq)
+    return series
+
+
+async def restore_series(db: AsyncSession, series: TaskSeries, data: dict) -> TaskSeries:
+    """Put the internal anchor back into a previously captured state (hidden undo).
+
+    The inverse of a rule edit, a stop or a from-now template propagation: it
+    sets the captured anchor columns directly and declares the ``tasks`` effect.
+    """
+    for key, value in data.items():
+        setattr(series, key, value)
+    await db.flush()
+    logger.info("Task series restored id=%s user=%s", series.id, series.user_id)
+    write_effect(EffectResource.tasks)
     return series
 
 
@@ -594,8 +627,18 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     if goal_changed or "life_area" in data:
         data["life_area"] = await _resolve_task_life_area(db, task.user_id, data, task.goal_id)
 
+    # "Edit from now": a template-field edit on an *open* occurrence also writes
+    # the anchor, so future days inherit the change. A resolved row (done,
+    # skipped or Missed) is evidence: the write changes that history only.
+    propagate_template = is_open_occurrence(task) and bool(set(data) & OCCURRENCE_TEMPLATE_FIELDS)
+
     for key, value in data.items():
         setattr(task, key, value)
+
+    if propagate_template:
+        series = await get_owned_series(db, task.user_id, task.series_id)
+        for key in set(data) & OCCURRENCE_TEMPLATE_FIELDS:
+            setattr(series, key, getattr(task, key))
 
     await _apply_status_transition(db, task, old_status, new_status)
     await _finish_task_write(db, task)
@@ -843,6 +886,21 @@ async def defer_task(
 ) -> Task:
     old_status = task.status
     original_date = str(task.scheduled_date) if task.scheduled_date else None
+    if new_date is not None and task.series_id is not None and new_date != task.scheduled_date:
+        # The (series_id, scheduled_date) unique index — which includes
+        # soft-deleted rows — makes a collision a hard error; check first so the
+        # caller gets a clear validation error instead of an IntegrityError.
+        clash = await db.execute(
+            select(Task.id).where(
+                Task.series_id == task.series_id,
+                Task.scheduled_date == new_date,
+                Task.id != task.id,
+            )
+        )
+        if clash.first() is not None:
+            raise ValueError(
+                f"{new_date.isoformat()} already has an occurrence of this repeating task"
+            )
     task.deferred_count += 1
     if new_date:
         task.scheduled_date = new_date

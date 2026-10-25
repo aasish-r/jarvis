@@ -31,7 +31,8 @@ from app.ai.capabilities.contract import CapabilityContext, CapabilityResult, Un
 from app.ai.serialization import snapshot_touched
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.recurrence import OCCURRENCE_TEMPLATE_FIELDS, SERIES_RULE_FIELDS
 
 
 class TaskSummary(BaseModel):
@@ -97,6 +98,28 @@ TASK_NON_RESTORABLE = frozenset(
 NON_UNDOABLE_TASK_ACTIONS = frozenset({"create", "delete", "comment"})
 
 
+def series_touched(action: str, payload: Mapping[str, Any] | None) -> frozenset[str]:
+    """The anchor columns an update action will rewrite for ``payload``.
+
+    A ``repeat`` payload rewrites the rule (or, with null, only the end marker);
+    a template field on an open occurrence propagates to the anchor. Anything
+    else leaves the internal series untouched, so its undo is the plain row
+    restore.
+    """
+    if action != "update":
+        return frozenset()
+    present = set(payload or {})
+    touched = set(present & OCCURRENCE_TEMPLATE_FIELDS)
+    if "repeat" in present:
+        touched |= SERIES_RULE_FIELDS
+    return frozenset(touched)
+
+
+def series_undo_params(series: TaskSeries, touched: frozenset[str]) -> dict[str, Any]:
+    """JSON-safe snapshot of the anchor columns a write is about to change."""
+    return snapshot_touched(series, touched)
+
+
 @dataclass(frozen=True)
 class TaskWriteRule:
     """What one task action writes, and therefore what its undo restores.
@@ -145,8 +168,10 @@ TASK_WRITE_RULES: Mapping[str, TaskWriteRule] = MappingProxyType(
             fields=frozenset({"status", "scheduled_date", "scheduled_time"}),
         ),
         "complete": TaskWriteRule(
+            # ``auto_skipped_at`` joins the restorable set: undoing a late
+            # completion of a Missed occurrence puts the provenance mark back.
             action="complete",
-            fields=frozenset({"status", "completed_at"}),
+            fields=frozenset({"status", "completed_at", "auto_skipped_at"}),
         ),
         "skip": TaskWriteRule(action="skip", fields=frozenset({"status"})),
         "start": TaskWriteRule(action="start", fields=frozenset({"status"})),
@@ -194,17 +219,47 @@ async def task_write(
     Loads the owned task (raising ``LookupError`` for a 404), snapshots the
     columns the action writes, dispatches through ``apply_task_action``,
     reloads, and returns a ``TaskMutationOutput``-shaped result whose
-    ``UndoSpec`` restores the captured row through ``tasks.restore``.
+    ``UndoSpec`` restores the captured state through ``tasks.restore`` (or the
+    series-aware inverses for an open occurrence update).
     """
+    payload = payload or {}
     task = await load_task(context, task_id)
+    # A from-now edit or a rule/stop gesture also rewrites the internal anchor,
+    # so its undo is a composite (row + anchor) or an anchor-only snapshot. A
+    # resolved row never touches the anchor, and keeps the plain row restore.
+    anchor_touched: frozenset[str] = frozenset()
+    series: TaskSeries | None = None
+    anchor_undo: dict[str, Any] | None = None
+    if tasks_service.is_open_occurrence(task):
+        anchor_touched = series_touched(action, payload)
+        if anchor_touched:
+            series = await tasks_service.get_owned_series(
+                context.db, context.user_id, task.series_id
+            )
+            anchor_undo = series_undo_params(series, anchor_touched)
     undo = task_undo_params(action, task, payload)
     await apply_task_action(
         context.db,
         context.user_id,
         action=action,
         target_task_id=task_id,
-        payload=payload or {},
+        payload=payload,
         record_audit=False,
     )
     updated = await load_task(context, task_id)
-    return CapabilityResult(output=task_output(updated), undo=UndoSpec("tasks.restore", undo))
+    output = task_output(updated)
+    if series is not None and anchor_undo is not None:
+        row_fields = {key: value for key, value in undo.items() if key != "task_id"}
+        if row_fields:
+            return CapabilityResult(
+                output=output,
+                undo=UndoSpec(
+                    "tasks.restore_occurrence",
+                    {**undo, "series_id": series.id, "series": anchor_undo},
+                ),
+            )
+        return CapabilityResult(
+            output=output,
+            undo=UndoSpec("tasks.restore_series", {"series_id": series.id, **anchor_undo}),
+        )
+    return CapabilityResult(output=output, undo=UndoSpec("tasks.restore", undo))
