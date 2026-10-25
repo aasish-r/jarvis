@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -55,6 +57,13 @@ from app.domains.suggestions.first_run import ensure_first_observation
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/conversation", tags=["conversation"])
+
+# Longest the SSE stream may stay silent while Assistant work is in flight. A
+# model step can take longer than a client's idle read timeout (Android's OkHttp
+# defaults to 10s) and abort the turn; an SSE comment frame is a byte that
+# resets that timeout and that every client ignores as a non-event.
+TURN_HEARTBEAT_SECONDS = 5.0
+_SSE_KEEPALIVE_FRAME = ": keep-alive\n\n"
 
 
 def _action_out(action: AssistantAction) -> ActionOut:
@@ -252,15 +261,43 @@ async def turn_route(
     registry=Depends(get_capability_registry),
 ):
     async def event_stream() -> AsyncIterator[str]:
-        async for event in stream_turn(
+        events = stream_turn(
             db,
             current_user.id,
             req.message,
             llm,
             registry,
             attachment=req.attachment.model_dump() if req.attachment else None,
-        ):
-            yield _format_sse(event)
+        )
+        # Pull one event at a time through a pending task so a slow model step
+        # can be interrupted by a comment frame. `wait_for(anext(events))` is not
+        # usable here: its timeout cancels the underlying generator, aborting
+        # the turn (and rolling back its writes) instead of keeping it alive.
+        pending: asyncio.Task | None = None
+        try:
+            while True:
+                if pending is None:
+                    pending = asyncio.ensure_future(anext(events))
+                done, _ = await asyncio.wait({pending}, timeout=TURN_HEARTBEAT_SECONDS)
+                if not done:
+                    yield _SSE_KEEPALIVE_FRAME
+                    continue
+                current, pending = pending, None
+                try:
+                    event = current.result()
+                except StopAsyncIteration:
+                    break
+                yield _format_sse(event)
+        finally:
+            # A client disconnect cancels this generator mid-wait: cancel the
+            # in-flight model step and close the turn generator, so the turn
+            # unwinds (and its session rolls back) instead of leaking.
+            if pending is not None:
+                pending.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await pending
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await events.aclose()
         # Persist the turn before the client learns about its effects, so a
         # refetch triggered by those effects cannot race the commit.
         await db.commit()
