@@ -68,6 +68,7 @@ The data layer is **60+ user-scoped tables** built by **Alembic migrations** (`b
 - `owner_scoped.py` — generic CRUD/window persistence for owned, date-stamped rows; an optional `EffectResource` makes each write declare its own staleness.
 - `resource_router.py::owned_resource_router` — builds the standard list/create/get/update/delete routes for an `OwnerScopedResource` from one line of configuration (schemas, path, effect), so log routers keep exact paths and shapes without restating the get/404/commit dance (ADR-0021).
 - `cross_domain_reads.py` — the one explicit seam for cross-domain reads, depending only on leaf models/helpers so the domain import graph stays acyclic (ADR-0020).
+- `email.py` — the outbound email seam (SMTP, or a dev `.eml` outbox) used by the temporary-password reset flow (ADR-0036).
 
 Database, auth, logging, and the in-process scheduler also live under `core/`.
 
