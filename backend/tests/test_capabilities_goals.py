@@ -9,6 +9,7 @@ executable. The underlying service already has its own suite under
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
@@ -246,6 +247,49 @@ async def test_delete_goal_capability_removes_the_goal(db, sample_user):
     assert await get_goal(db, sample_user.id, goal.id) is None
     assert result.output["goal_id"] == goal.id
     assert result.output["name"] == "Delete me"
+
+
+async def test_delete_goal_preview_names_the_commitments_that_keep_running(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Read more")
+    await _create_commitment(db, sample_user, goal.id, title="Read 10 pages")
+
+    capability = build_default_registry().get("goals.delete")
+    preview = await capability.preview(_ctx(db, sample_user), DeleteGoalInput(goal_id=goal.id))
+
+    assert preview.stage is True
+    assert "1 commitment" in preview.summary
+    assert "keep repeating as ordinary tasks" in preview.summary
+    assert [item.label for item in preview.items] == ["Read more"]
+
+
+async def test_delete_goal_preview_reports_a_missing_goal_without_staging(db, sample_user):
+    capability = build_default_registry().get("goals.delete")
+    preview = await capability.preview(_ctx(db, sample_user), DeleteGoalInput(goal_id="nope"))
+
+    assert preview.stage is False
+
+
+async def test_delete_goal_detaches_commitments_and_keeps_them_repeating(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Read more")
+    await _create_commitment(db, sample_user, goal.id, title="Read 10 pages")
+
+    capability = build_default_registry().get("goals.delete")
+    result = await capability.run(_ctx(db, sample_user), DeleteGoalInput(goal_id=goal.id))
+
+    assert result.output["commitments_detached"] == 1
+    assert await get_goal(db, sample_user.id, goal.id) is None
+    series_rows = (
+        (await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert [row.goal_id for row in series_rows] == [None]
+    assert series_rows[0].ended_at is None  # still repeating, now as an ordinary task
+    occurrences = (
+        (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    )
+    assert occurrences
+    assert all(row.goal_id is None for row in occurrences)
 
 
 class _ToolCallingLLM:

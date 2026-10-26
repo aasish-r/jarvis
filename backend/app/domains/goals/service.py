@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
+from app.domains.goals.aggregation import detach_goal_tasks
 from app.domains.goals.models import Goal
 
 logger = logging.getLogger(__name__)
@@ -109,8 +110,14 @@ async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> G
     return goal
 
 
-async def delete_goal(db: AsyncSession, goal: Goal) -> None:
-    logger.info("Goal deleted id=%s user=%s", goal.id, goal.user_id)
+async def delete_goal(db: AsyncSession, goal: Goal) -> int:
+    """Delete the goal and detach its commitments; returns how many kept running."""
+    detached = await detach_goal_tasks(db, goal.user_id, goal.id)
+    logger.info(
+        "Goal deleted id=%s user=%s detached_commitments=%s", goal.id, goal.user_id, detached
+    )
     await db.delete(goal)
     await db.flush()
     write_effect(EffectResource.goals)
+    write_effect(EffectResource.tasks)
+    return detached

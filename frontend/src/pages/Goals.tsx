@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { createGoal, listGoals, updateGoal } from "../api/goals";
+import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createGoal, updateGoal } from "../api/goals";
+import { useGoals } from "../hooks/useGoals";
+import { queryKeys } from "../lib/queryKeys";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
 import { QuickAddModal } from "../components/QuickAddModal";
@@ -32,24 +35,21 @@ function toViewItem(goal: GoalWithCommitments): GoalListViewItem {
 }
 
 export function Goals() {
-  const [goals, setGoals] = useState<GoalWithCommitments[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const goalsQuery = useGoals();
+  const goals = (goalsQuery.data ?? []) as GoalWithCommitments[];
+  const loading = goalsQuery.isPending;
   const [creating, setCreating] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [addingCommitmentTo, setAddingCommitmentTo] = useState<string | null>(
     null,
   );
 
+  // A task tick or an Assistant write declares its effects; the shared query
+  // key is what makes this page reconcile with them instead of going stale.
   const refresh = useCallback(() => {
-    listGoals()
-      .then(setGoals)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
+  }, [queryClient]);
 
   async function handleCreate({
     name,
