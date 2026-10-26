@@ -7,12 +7,33 @@ from datetime import date
 from app.ai.extractors.generic import GenericExtractor
 from app.ai.extractors.meal import MealExtractor
 from app.ai.llm import LLMClient
-from app.ai.prompts import extraction_prompt, triage_prompt
+from app.ai.prompts import EXTRACTION_ITEM_TYPES, extraction_prompt, triage_prompt
 from app.ai.schemas import ExtractedItem, FullExtractionResult, TriageResult
 from app.core.time import today as today_helper
 from app.domains.learnings.service import active_learnings_context
 
 logger = logging.getLogger(__name__)
+
+
+def _drop_unknown_item_types(result: FullExtractionResult) -> FullExtractionResult:
+    """Keep only items whose type the prompt actually offered.
+
+    The model is asked for one of ``EXTRACTION_ITEM_TYPES`` but can return
+    anything: on 2026-10-26 it echoed the triage flag ``journal_reflection``
+    back as an item type, and the materializer registry raised "Unknown
+    extraction type", aborting the entry's whole run (500 on a manual rebuild).
+    A hallucinated type is worth at most that item, so filter it here — the
+    boundary where untrusted LLM output enters — and log what was dropped.
+    """
+    rejected = [item for item in result.items if item.type not in EXTRACTION_ITEM_TYPES]
+    if rejected:
+        logger.warning(
+            "Dropping %d extracted item(s) with unknown type(s): %s",
+            len(rejected),
+            sorted({item.type for item in rejected}),
+        )
+    result.items = [item for item in result.items if item.type in EXTRACTION_ITEM_TYPES]
+    return result
 
 
 class ExtractionEngine:
@@ -73,6 +94,7 @@ class ExtractionEngine:
         result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
         )
+        result = _drop_unknown_item_types(result)
         logger.info("Extraction complete items=%d", len(result.items))
         return result
 
@@ -164,8 +186,9 @@ class ExtractionEngine:
 
         results = await asyncio.gather(*tasks, return_exceptions=False)
         items = [item for r in results for item in r.items]
-        logger.info("Extraction complete items=%d", len(items))
-        return FullExtractionResult(items=items)
+        result = _drop_unknown_item_types(FullExtractionResult(items=items))
+        logger.info("Extraction complete items=%d", len(result.items))
+        return result
 
     async def reparse(
         self,
