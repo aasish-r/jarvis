@@ -5,6 +5,7 @@ list Capability surfaces the `goals.list` View Component from real goal rows, an
 the write Capabilities declare an ``UndoSpec`` so the Assistant can offer undo.
 """
 
+from collections import defaultdict
 from datetime import date
 from typing import Literal
 
@@ -20,7 +21,11 @@ from app.ai.capabilities.contract import (
 )
 from app.ai.capabilities.views import render
 from app.ai.serialization import jsonable
+from app.core.time import today as today_helper
+from app.core.time import week_span
 from app.domains.goals import service as goals_service
+from app.domains.goals.aggregation import list_goal_commitments
+from app.domains.goals.schemas import GoalCommitment
 
 LifeArea = Literal["work", "personal"]
 
@@ -47,6 +52,7 @@ class GoalSummary(BaseModel):
     target_value: float | None = None
     target_unit: str | None = None
     deadline: date | None = None
+    commitments: list[GoalCommitment] = Field(default_factory=list)
 
 
 class ListGoalsOutput(BaseModel):
@@ -58,6 +64,23 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
     goals = await goals_service.list_goals(context.db, context.user_id)
     if params.status is not None:
         goals = [goal for goal in goals if goal.status == params.status]
+
+    # One batched read for every listed goal: the page and the Pane share this
+    # payload, so a goal's week can never disagree between the two.
+    today_d = await today_helper(context.db, context.user_id)
+    week_start, week_end = week_span(today_d)
+    commitments = await list_goal_commitments(
+        context.db,
+        context.user_id,
+        [goal.id for goal in goals],
+        week_start=week_start,
+        week_end=week_end,
+        today=today_d,
+    )
+    commitments_by_goal: dict[str, list[dict]] = defaultdict(list)
+    for commitment in commitments:
+        commitments_by_goal[commitment["goal_id"]].append(commitment)
+
     summaries = [
         GoalSummary(
             id=goal.id,
@@ -72,6 +95,7 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
             target_value=goal.target_value,
             target_unit=goal.target_unit,
             deadline=goal.deadline,
+            commitments=commitments_by_goal.get(goal.id, []),
         )
         for goal in goals
     ]

@@ -7,7 +7,11 @@ states derived from rows for the past and from the rule for the future.
 
 from datetime import UTC, date, datetime, timedelta
 
+from app.core.auth.service import create_token
+from app.core.time import today as today_helper
+from app.core.time import week_span
 from app.domains.goals.aggregation import list_goal_commitments
+from app.domains.goals.models import Goal
 from app.domains.tasks.models import Task, TaskSeries
 
 # A fixed mid-week Thursday, so the week always has elapsed and future days.
@@ -315,3 +319,27 @@ async def test_other_users_series_are_invisible(db, sample_user):
     [entry] = await _read(db, user.id)
 
     assert entry["series_id"] == other.id
+
+
+async def test_goals_list_route_carries_the_week_commitments(db, client, sample_user):
+    """The Goals page reads the REST list, so the week read rides that payload too."""
+    user = sample_user
+    goal = Goal(user_id=user.id, name="Learn RL", category="learning", description="", why="")
+    db.add(goal)
+    await db.flush()
+
+    today_d = await today_helper(db, user.id)
+    week_start, _ = week_span(today_d)
+    series = await _series(db, user.id, goal_id=goal.id, start_date=week_start)
+    await _row(db, user.id, series, today_d, status="done", completed_at=datetime.now(UTC))
+
+    response = await client.get(
+        "/api/goals", headers={"Authorization": f"Bearer {create_token(user.id)}"}
+    )
+
+    assert response.status_code == 200, response.text
+    entry = next(item for item in response.json() if item["id"] == goal.id)
+    [commitment] = entry["commitments"]
+    assert commitment["series_id"] == series.id
+    assert commitment["done_this_week"] == 1
+    assert len(commitment["states"]) == 7

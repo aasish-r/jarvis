@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
+import type { GoalCommitment } from "../types/goals";
 import { Button } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -17,6 +18,8 @@ export interface GoalListViewItem {
   target_value?: number | null;
   target_unit?: string | null;
   deadline?: string | null;
+  /** Additive week read; absent on older payloads (#263). */
+  commitments?: GoalCommitment[];
 }
 
 export interface GoalListViewPayload extends Record<string, unknown> {

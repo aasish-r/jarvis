@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,8 +7,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.core.time import today as today_helper
+from app.core.time import week_span
+from app.domains.goals.aggregation import list_goal_commitments
 from app.domains.goals.progress_service import create_progress, list_progress
 from app.domains.goals.schemas import (
+    GoalCommitment,
     GoalCreate,
     GoalProgressCreate,
     GoalProgressResponse,
@@ -35,7 +40,28 @@ async def list_goals_route(
     db: AsyncSession = Depends(get_db),
 ):
     goals = await list_goals(db, current_user.id)
-    return [GoalResponse.model_validate(g) for g in goals]
+    # One batched week read for the page (and anything else reading the list):
+    # a commitment is a view over goal-linked repeating tasks, no extra store.
+    today_d = await today_helper(db, current_user.id)
+    week_start, week_end = week_span(today_d)
+    entries = await list_goal_commitments(
+        db,
+        current_user.id,
+        [goal.id for goal in goals],
+        week_start=week_start,
+        week_end=week_end,
+        today=today_d,
+    )
+    commitments_by_goal: dict[str, list[GoalCommitment]] = defaultdict(list)
+    for entry in entries:
+        commitments_by_goal[entry["goal_id"]].append(GoalCommitment.model_validate(entry))
+
+    responses: list[GoalResponse] = []
+    for goal in goals:
+        response = GoalResponse.model_validate(goal)
+        response.commitments = commitments_by_goal.get(goal.id, [])
+        responses.append(response)
+    return responses
 
 
 @router.post("", response_model=GoalResponse)
