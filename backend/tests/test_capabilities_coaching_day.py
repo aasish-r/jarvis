@@ -1,9 +1,9 @@
 """The day-loop Capabilities (#182): review and plan vs actual.
 
-Routing is the point of the routing assertions: these are ordinary day questions
-("close my day", "what did I miss yesterday"), so they carry their own vocabulary
-and are not ``always_available``. The runs are exercised against the real test
-database, and every date comes from the turn's ``context.today``.
+These are ordinary day questions ("close my day", "what did I miss yesterday")
+and are exposed every turn like every other visible Capability (ADR-0041). The
+runs are exercised against the real test database, and every date comes from the
+turn's ``context.today``.
 """
 
 from __future__ import annotations
@@ -11,15 +11,13 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.coaching import (
     PlanVsActualInput,
     ReviewDayInput,
     plan_vs_actual_capability,
     review_day_capability,
 )
-from app.ai.capabilities.contract import CapabilityContext, CapabilityRegistry
-from app.ai.capabilities.routing import CapabilityRouter
+from app.ai.capabilities.contract import CapabilityContext
 from app.ai.capabilities.views import get_view_component_spec
 from app.domains.planner.models import TimeBlock
 
@@ -30,18 +28,6 @@ TODAY = date(2026, 3, 4)
 YESTERDAY = TODAY - timedelta(days=1)
 
 DAY_CAPABILITIES = (review_day_capability, plan_vs_actual_capability)
-
-
-def _registry() -> CapabilityRegistry:
-    """The product registry with this lane's Capabilities merged in by name.
-
-    Merge-by-name keeps the file valid both before and after the Lead wires the
-    imports into ``app/ai/capabilities/__init__.py``.
-    """
-    by_name = {capability.name: capability for capability in build_default_registry().all()}
-    for capability in DAY_CAPABILITIES:
-        by_name[capability.name] = capability
-    return CapabilityRegistry(list(by_name.values()))
 
 
 def _ctx(db, user, *, today: date = TODAY) -> CapabilityContext:
@@ -72,11 +58,6 @@ def _block(
     )
 
 
-def _exposed(message: str) -> set[str]:
-    decision = CapabilityRouter().route(message, _registry())
-    return {capability.name for capability in decision.capabilities}
-
-
 # --- declarations ------------------------------------------------------------
 
 
@@ -88,22 +69,8 @@ def test_the_day_loop_capabilities_are_declared_as_expected():
     for name, scope in expected.items():
         capability = {c.name: c for c in DAY_CAPABILITIES}[name]
         assert capability.permission_scope.value == scope
-        assert capability.always_available is False
         assert capability.input_schema is not None
         assert capability.output_schema is not None
-
-
-def test_the_day_loop_capabilities_route_on_day_loop_language():
-    for message in (
-        "close my day",
-        "what's still unfinished from yesterday",
-        "review my dropped workout",
-    ):
-        assert "coaching.review_day" in _exposed(message)
-
-
-def test_plan_vs_actual_routes_on_plan_language():
-    assert "coaching.plan_vs_actual" in _exposed("how much of my planned day actually happened")
 
 
 def test_the_plan_vs_actual_view_component_is_registered_as_a_pane():

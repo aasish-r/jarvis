@@ -1,0 +1,123 @@
+# Harden and slim the Assistant tool surface
+
+## Context
+
+[ADR-0041](0041-expose-full-capability-catalog.md) deleted per-turn keyword routing, so every model
+step of every Conversation turn now receives the full visible Capability catalog as function
+definitions. Measured on `origin/main` `fda8bdf7` (2026-10-26), that catalog is **67 tools /
+76,079 chars of serialized JSON** — roughly **20.6k tokens at ~3.7 chars/token**. A turn may take up
+to `MAX_CAPABILITY_STEPS = 5` model steps, so tool definitions alone can cost up to ~380k chars
+(~103k tokens) per turn. This is the largest fixed input cost of the product's primary interface,
+paid on every request.
+
+Production use is narrower than the catalog: `assistant_actions` records writes (not reads), and in
+5+ weeks the Assistant used only ~15 distinct write capabilities — `tasks.create` 72, `notes.add` 22,
+`planner.start_focus` 17, `planner.create_slot` 15, `nutrition.log_meal` 14,
+`planner.complete_slot` 13, `planner.finish_focus` 11, `tasks.bulk_complete` 7, `tasks.complete` 5,
+… The catalog should stay wide (selection safety is ADR-0041's point), but its per-tool definition
+is far more expensive than the model needs: verbose prose, pydantic's human-facing schema keys, and
+developer docstrings were all being paid for on every step.
+
+Two coherence defects surfaced while measuring: the system prompt said "Prefer those over
+`view__show`", and the `fitness.weight_trend` description said "do not also call view.show for it" —
+both name a Capability (`view.show`) that is `hidden=True` and therefore never offered. The model was
+being pointed at a tool it cannot call.
+
+## Decision
+
+**Keep the full visible catalog and make each definition cheaper.** Nothing is hidden, deleted, or
+routed to save space (ADR-0041 stands). Three levers, in order of size:
+
+1. **Transport-normalize the input schema** in `Capability.tool_definition()` (`_provider_schema` in
+   `capabilities/contract.py`). The provider-facing JSON schema drops pydantic's human-facing
+   `title` keys (410 of them), redundant `"default": null` entries on optional fields, and model
+   docstrings (the schema root's and each `$defs` entry's `description`, which are notes for
+   developers reading pydantic). This is not contract: the pydantic model still supplies the defaults
+   and validates every argument, so parameter names, types, defaults, `required` lists, bounds,
+   enums, formats and field descriptions behave identically. **−16,205 chars (−21.3%).**
+2. **Diet the prose.** Every visible `Capability.description` and the verbose `Field(description=...)`
+   strings were rewritten to the shortest form that keeps the action, the user vocabulary that
+   selects it, permission/undo semantics, destructive confirmation behaviour, and the guidance a
+   model needs to fill parameters. Top-level description prose went from 13,090 to 8,988 chars;
+   parameter prose from 10,875 to 6,307. The edit removed 8,670 chars of prose and added ~1,800
+   chars of new disambiguation and immediate/undoable guidance, a **net −6,881 chars**.
+3. **Disambiguate overlapping tools** with one short clause each, using provider tool names so the
+   prompt, the descriptions and the offered tools all agree (`tasks__update`, `planner__show_day`, …):
+   - `tasks.complete` ↔ `planner.complete_slot`; `tasks.start` ↔ `planner.start_focus`;
+   - `tasks.defer` ↔ `tasks.reschedule` ↔ `planner.update_slot`;
+   - `notes.add` ↔ `journal.append`, `notes.search` ↔ `journal.append`;
+   - each bulk verb ↔ its single-task counterpart (`tasks.bulk_*` operate on a filter, not an id).
+4. **Fix prompt coherence.** The `ASSISTANT_SYSTEM_PROMPT` sentence now says to call the domain tools
+   that render their own view directly, and the `fitness.weight_trend` description no longer names
+   `view.show`. `view.show` stays hidden (ADR-0001/0041).
+5. **Pin the win.** `tests/test_tool_surface_budget.py` fails if the serialized catalog exceeds
+   **54,600 chars** (+3% headroom over the measured 52,969) and if the 30% hardening win is given
+   back; `tests/test_assistant_prompt_coherence.py` fails if the prompt or any visible tool
+   description names a tool that is not offered.
+
+### Measurement (same script, same serializer, before → after)
+
+| Metric | Before | After | Change |
+| --- | --- | --- | --- |
+| Visible tools | 67 | 67 | — |
+| Serialized tool-definition JSON | 76,079 chars | 52,969 chars | **−30.38%** |
+| Approx. tokens per model step | 20.6k | 14.3k | −6.2k |
+| Approx. tokens per 5-step turn (definitions only) | ~103k | ~72k | −31k |
+
+Top offenders before → after (chars): `tasks.create` 4,182 → 2,441; `tasks.bulk_update` 3,493 →
+2,124; `tasks.list` 3,272 → 2,163; `planner.update_slot` 3,069 → 2,268;
+`planner.create_slot` 2,990 → 2,113; `settings.update` 2,736 → 2,000; `tasks.update` 3,019 → 1,732;
+`planner.create_focus_session` 2,303 → 1,508.
+
+Tool count, permission scopes, output schemas, `UndoSpec`s, the trust/pending-confirmation path and
+the View Component action allowlist in `capabilities/views.py` are unchanged. This is a description
+and serialization change only.
+
+## Rejected alternatives
+
+- **Merge the write-scope bulk verbs** (`tasks.bulk_update`, `tasks.bulk_reschedule`,
+  `tasks.bulk_defer`). Not genuinely clean: each is a first-class action in the View Components'
+  shared `_BULK_TASK_ACTIONS` allowlist, in `frontend/src/viewComponents/index.ts`, and in
+  `frontend/src/pages/Tasks.tsx`'s bulk bar (distinct action ids map to distinct Capability names);
+  their shapes differ (`bulk_update` sets `set_*` values, `bulk_reschedule` requires a date,
+  `bulk_defer` takes an optional date with a backlog fallback). A merged tool needs an action
+  discriminator, changes parameter names/types, and would orphan in-flight pending actions and undo
+  rows keyed by `capability_name` while rippling through the frontend action ids — all to save
+  ~1.5k chars. Trimming was the cheaper, safer fix.
+- **Merge `tasks.bulk_complete` into `tasks.bulk_update` via a status field.** Adds an enum field and
+  a completed special case to an already-large schema, and the views expose Complete as its own
+  button; net saving after the added semantics is near zero.
+- **Merge destructive `tasks.bulk_delete` with a write verb.** It stages a confirmation and is the
+  only bulk tool with a preview/`items` card; merging would put a destructive branch inside an
+  auto-applying write and break the trust model (ADR-0002).
+- **Hide rarely used tools** (board, reorder, delete-log variants) to save space. Hiding is permanent
+  starvation for the user who asks for that action — the exact failure ADR-0041 removed.
+- **Collapse nullable `anyOf` wrappers into `"type": ["string", "null"]`** (−~6.5k chars, the biggest
+  remaining lever). Semantically identical JSON Schema, but it changes the schema dialect sent to
+  DeepSeek via LiteLLM; a provider that rejects the shape breaks every tool call for a few KB. Kept
+  the portable `anyOf` form.
+- **Drop `format: date` / `date-time` annotations** (−~1.4k chars). `format` is the model's only
+  signal that a string parameter is an ISO date; removing it trades argument reliability for bytes.
+- **Drop bounds (`ge`/`le`, `min_length`/`max_length`).** Real argument guidance that the pydantic
+  model validates; kept.
+- **A generic dispatch/meta-tool.** A different agent design, not a description diet (also rejected in
+  ADR-0041).
+
+## Consequences
+
+- Every model step of every turn sends 30% fewer tool-definition tokens, with no change in tool
+  count, permissions, outputs, undo behaviour or view actions. The saving compounds with turn length
+  (up to ~5 steps).
+- Descriptions are terser for human readers too; the actionable parts live in the Capability
+  description (where the model reads them) instead of in the pydantic docstrings that no longer
+  ship per step.
+- Adding a tool, or re-verbosing a definition, now hits a guard test: either trim elsewhere or raise
+  `BUDGET_CHARS` deliberately (with a recorded reason). The prompt/description coherence tests make a
+  dangling hidden-tool reference a test failure rather than a silent quality regression.
+- Hidden `view.show` remains hidden and resolvable for view actions; the prompt no longer mentions
+  it.
+- No domain README update: capability *behaviour* is unchanged (only prose and serialization), and
+  `docs/architecture.md` is owned by a separate workstream. The decision lives here.
+- Follow-up (inherited from ADR-0041): measure production per-turn tokens and latency after deploy;
+  revisit tool selection or a context budget only if the slimmer surface is still a measured
+  problem.

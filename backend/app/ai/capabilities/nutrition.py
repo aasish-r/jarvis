@@ -94,9 +94,9 @@ class LogMealInput(BaseModel):
     )
     meal_type: str = Field(
         default="meal",
-        description="One of 'breakfast', 'lunch', 'dinner', 'snack', or 'meal' if unsure.",
+        description="breakfast, lunch, dinner, snack, or meal if unsure.",
     )
-    date: Date | None = Field(default=None, description="Date of the meal; defaults to today.")
+    date: Date | None = Field(default=None, description="Date; defaults to today.")
     total_kcal: float | None = Field(default=None, ge=0, description="Calorie estimate if known.")
     total_protein_g: float | None = Field(default=None, ge=0)
     total_carbs_g: float | None = Field(default=None, ge=0)
@@ -237,9 +237,8 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
 log_meal_capability = Capability(
     name="nutrition.log_meal",
     description=(
-        "Log a breakfast, lunch, dinner, meal, snack, or drink the user ate. Use this whenever "
-        "the user describes food they ate or want to record what they consumed. "
-        "The write applies immediately and can be undone, and the nutrition log view is shown."
+        "Log food or drink the user ate. Use whenever the user describes what they "
+        "ate; shows the nutrition log. Applies immediately; undoable."
     ),
     input_schema=LogMealInput,
     output_schema=LogMealOutput,
@@ -298,9 +297,9 @@ async def _run_update_log(
 update_nutrition_log_capability = Capability(
     name="nutrition.update_log",
     description=(
-        "Update a logged meal — its description, meal type, time, macros, notes, or "
-        "status. Use this to correct or edit what the user ate. The write applies "
-        "immediately and can be undone."
+        "Update a logged meal (description, type, time, macros, notes, status). "
+        "Resolve the meal id with nutrition__log first. Applies immediately; "
+        "undoable."
     ),
     input_schema=UpdateNutritionLogInput,
     output_schema=UpdateNutritionLogOutput,
@@ -311,9 +310,7 @@ update_nutrition_log_capability = Capability(
 
 class SkipMealInput(BaseModel):
     date: Date = Field(description="Date of the skipped meal.")
-    meal_type: str = Field(
-        description="Meal slot to skip: 'breakfast', 'lunch', 'dinner', or 'snack'."
-    )
+    meal_type: str = Field(description="breakfast, lunch, dinner, or snack.")
 
 
 @typed_runner(SkipMealInput)
@@ -331,8 +328,8 @@ async def _run_skip_meal(context: CapabilityContext, params: SkipMealInput) -> C
 skip_meal_capability = Capability(
     name="nutrition.skip_meal",
     description=(
-        "Mark a meal slot as skipped for a day, e.g. skipping breakfast. Use this when "
-        "the user says they skipped a meal. The write applies immediately and can be undone."
+        "Mark a meal slot skipped for a day (e.g. skipped breakfast). Applies "
+        "immediately; undoable."
     ),
     input_schema=SkipMealInput,
     output_schema=LogMealOutput,
@@ -354,10 +351,7 @@ async def _run_nutrition_log(
 
 nutrition_log_capability = Capability(
     name="nutrition.log",
-    description=(
-        "Show the user's nutrition log for a day as a list of meals. Use this when the "
-        "user asks to see what they ate, their meals, or their nutrition."
-    ),
+    description=("Show the user's nutrition log for a day as a list of meals."),
     input_schema=NutritionLogInput,
     output_schema=NutritionLogView,
     permission_scope=PermissionScope.read,
@@ -389,8 +383,8 @@ async def _run_delete_nutrition_log(
 delete_nutrition_log_capability = Capability(
     name="nutrition.delete_log",
     description=(
-        "Permanently delete a logged meal. This is destructive and cannot be undone, so "
-        "it always requires the user's confirmation. Used to undo a meal log."
+        "Delete a logged meal. Destructive: requires confirmation; cannot be "
+        "undone. It is the undo of a meal log."
     ),
     input_schema=DeleteNutritionLogInput,
     output_schema=DeleteNutritionLogOutput,
