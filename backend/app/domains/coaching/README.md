@@ -28,8 +28,10 @@ outcome vocabulary is `done | dropped`, and a move is an ordinary plan edit.
 The plan-vs-actual read, `GET /api/coaching/day-line` (#199) and the one
 `POST /api/coaching/resolve` resolver remain. #210 retired the batch day-close
 signal and card, so `SIGNAL_READS` has no day-close detector.
-Journal mining (#181) produces task candidates for the user to approve; #184 is
-the method contract. #186 adds the daily digest (digest-tier signals batched
+Journal action items are the LLM extraction engine's job, not this domain's:
+#181's mining and the `coaching_candidate` bell type are deleted (ADR-0040), so
+see the Journal and Suggestions READMEs. #184 is the method contract. #186 adds
+the daily digest (digest-tier signals batched
 into the 22:00-local daily summary, answerable one tap at a time) and #188 the
 four-step weekly review with its behaviour contract. A promise is an ordinary
 task, so this domain has no commitment model, status, signal or Capability. No
@@ -127,15 +129,10 @@ push and no prompt are wired here.
   device token: `GET /api/coaching/day-line` returns the one snapshot both
   clients read (`date`, `as_of`, `line`, `segments`, `zero`). The digest route
   belongs to its own lane.
-- `journal_mining.py` — journal mining (#181): the deterministic three-way
-  classifier, `mine_entry`, the content-hash dedupe and the nightly batch
-  `mine_pending_journals`.
 - `methods.py` — the coach's method as data (#184): `CoachMethod`,
   `COACH_METHODS`, the fixed `CORE_RULES`, `enabled_methods`,
   `method_is_enabled`, `describe_enabled_methods`.
 - `models.py` — `CoachingSignalState`.
-- `mining_models.py` — `JournalMineMarker`, the per-entry content-hash dedupe row
-  (#181); imported from the package initializer so `create_all` sees it.
 - `health_context.py` — the `health_context` detector (#187): period overlap and
   short-sleep clusters among the last drops (cancelled blocks), asked as one
   question, gated on both off-by-default health families.
@@ -211,54 +208,6 @@ returns one `Signal` (`kind="first_observation"`, pattern priority, ref-less) or
   `CoachingSignalState` row (`kind="first_observation"`, ref-less) via
   `record_signal_raised`; the bell `coaching_offer` is the user-visible audit.
   No migration.
-
-## Journal mining (#181)
-
-Ruling 9: the journal is a first-class capture source, quoted and not audited.
-It is also the only source that needs a filter — most of what is written there
-is thinking out loud, not an intention. `journal_mining.mine_entry(db, user_id,
-entry, *, today=None)` classifies each sentence deterministically (no LLM) and
-takes **at most one candidate per entry**:
-
-| Sentence | Treated as | Stored as |
-| --- | --- | --- |
-| "I'll run Tuesday and Thursday" | explicit intention | one bell `coaching_candidate` |
-| "I should probably get back into running" | ambiguous intention | one bell `coaching_candidate` |
-| "This week was brutal" | reflection | nothing (the coach may still offer a plan) |
-
-- **Explicit** means a first-person future claim (`I'll`, `I will`, `I'm going
-  to`, `I plan to`, `I intend to`, `I promise`). `Maybe I'll…` is deliberately a
-  hedge, not a claim. The first such sentence wins; an earlier hedge does not
-  outrank a later explicit intention.
-- **Ambiguous** means `I should`, `I want to`, `maybe I'll`, `I've been meaning
-  to`. Both kinds become a candidate whose body is exactly "You wrote: “…” — add
-  this as a task?" (never "you promised"). Nothing is stored as a task until the
-  user approves the candidate; the `what` stored for approval strips the hedge
-  ("get back into running").
-- **Reflection** is everything else, including entries with no sentences. It is
-  processed and marked, but creates no candidate.
-- **Provenance** is the point: the candidate carries `input_source_id` (the
-  `input_sources` row), the `quote` (the sentence) and `source_date` (the entry
-  date), so the bell can say "you wrote on Tuesday…" and approval creates a Task
-  with `source_id` set. `due_date` comes from the shared deterministic parser in
-  `app/ai/journal_intent_text.py`.
-- **Dedupe** has two layers: the candidate creator dedupes `(journal source,
-  quote)` while pending, and `JournalMineMarker(user_id, input_source_id,
-  content_hash)` means an unchanged entry is never mined twice. Editing the
-  entry changes the hash, so only that entry is re-mined.
-- **Consent**: the batch pass checks the `journal` consent family once per user.
-  Switching it off stops new candidates and deletes nothing.
-- **Batching**: `mine_pending_journals(db, *, today=None)` scans entries with
-  `extraction_status` in `pending | stale | extracted`, skips entries whose
-  marker already matches, commits **per entry**, and swallows/logs a failure so
-  one bad entry cannot roll back the rest. It returns the number of entries
-  processed. The scheduler calls it after `extract_journal_for_user`;
-  `journal/` imports no suggestions and saving an entry costs nothing extra.
-- **Boundary note**: `suggestions/journal_mining.py` stages the candidate through
-  `suggestions.coaching.create_coaching_candidate`, the bell adapter. Approving a
-  candidate creates a Task through the tasks create seam, so the upward edge is
-  `suggestions -> tasks`; it is recorded in `tests/test_domain_import_graph.py`
-  the same way #179 recorded `conversation <-> suggestions`.
 
 ## CoachMethod (#184)
 
@@ -733,11 +682,6 @@ mutation.
   `coaching.plan_vs_actual`, routing, the view entry, `context.today`).
 - `backend/tests/test_capabilities_coaching_review.py` (`coaching.review_week`
   read/advance, routing, the four-step completion).
-- `backend/tests/domains/test_journal_mining.py` (three-way split, one candidate
-  per entry, marker/no-op, edited re-mine, extractor dedupe, batch isolation,
-  consent).
-- `backend/tests/test_journal_intent_text.py` (the deterministic sentence and
-  due-date parser journal mining reuses).
 - `backend/tests/domains/test_coach_methods.py` (catalogue, defaults, switch-off,
   core rules fixed, deterministic prose).
 - `backend/tests/test_capabilities_coaching_methods.py` (`coaching.methods`
@@ -748,7 +692,7 @@ mutation.
 ## References
 
 - Issues #173 (framework), #177 (delivery policy), #178 (reason taxonomy), #180
-  (first observation), #181 (journal mining), #182 (day loop), #183 (check-back
+  (first observation), #182 (day loop), #183 (check-back
   delivery, retargeted to overdue tasks), #184 (CoachMethod), #185 (daily
   summary), #186 (daily digest), #187 (health and period context), #188 (weekly
   review + WOOP), #195/#197/#198 (detectors), #199/#203 (day line),
@@ -756,7 +700,9 @@ mutation.
   signal); ADR-0034 (gesture is the record) and ADR-0035 (reasons on the item,
   no disposition layer); epic #164.
   The commitment object (#176) and its promises/calibration surfaces (#189,
-  #193) were deleted in the task-only redesign.
+  #193) were deleted in the task-only redesign; journal mining (#181) and the
+  `coaching_candidate` type were deleted with ADR-0040 (journal action items are
+  the extraction engine's job).
 - Design record `.scratch/coaching/HANDOFF.md` §5.5, §5.6, §5.7, §5.8, §5.11,
   §5.12, §5.13, §16 (Rulings 1, 2, 3, 9, 17, 20–22), §12 B2/I6/I8/I12.
 - ADR-0008 (user-local clock), ADR-0007 (effect token amendment for `coaching`).

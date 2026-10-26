@@ -2426,56 +2426,6 @@ async def test_rebuild_declares_effects_for_cleared_and_recreated_resources(
     ) == "extracted"
 
 
-# ---- Journal-mined coaching candidates across a manual rebuild --------------
-#
-# Journal mining stages a ``coaching_candidate`` (a different pipeline and copy
-# from the extraction engine's items), and approving it creates a task with
-# ``source_id = the journal entry``. The rebuild clears that task like any other
-# derived row, so the approved candidate must be replayed too — otherwise the
-# user's accepted task silently disappears while the candidate stays "approved".
-
-
-async def _seed_approved_journal_candidate(
-    client, auth_headers, db, *, entry_date: date, text: str
-):
-    """Save an entry, mine it, and approve the candidate the mining staged."""
-    from sqlalchemy import select
-
-    from app.core.models import User
-    from app.domains.journal.service import get_entry
-    from app.domains.suggestions import journal_mining
-    from app.domains.suggestions.models import Suggestion
-
-    await client.put(
-        f"/api/journal/{entry_date.isoformat()}",
-        headers=auth_headers,
-        json={"text": text},
-    )
-    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
-    entry = await get_entry(db, user_id, entry_date)
-    assert entry is not None
-    mined = await journal_mining.mine_entry(db, user_id, entry, today=entry_date)
-    assert mined.kind == "candidate"
-    candidate = await db.scalar(
-        select(Suggestion).where(
-            Suggestion.user_id == user_id,
-            Suggestion.type == "coaching_candidate",
-        )
-    )
-    assert candidate is not None
-    approved = await client.post(f"/api/suggestions/{candidate.id}/approve", headers=auth_headers)
-    assert approved.status_code == 200, approved.text
-    return user_id, entry, candidate
-
-
-async def _user_tasks(db, user_id: str):
-    from sqlalchemy import select
-
-    from app.domains.tasks.models import Task
-
-    return list((await db.scalars(select(Task).where(Task.user_id == user_id))).all())
-
-
 def _rebuild_with_no_extracted_items():
     from app.ai.schemas import FullExtractionResult
 
@@ -2483,82 +2433,6 @@ def _rebuild_with_no_extracted_items():
         "app.ai.extraction.ExtractionEngine.run",
         AsyncMock(return_value=FullExtractionResult(items=[])),
     )
-
-
-async def test_rebuild_preserves_an_approved_journal_mined_candidate(client, auth_headers, db):
-    """An accepted mined intention keeps its task through a rebuild, once."""
-    user_id, _entry, candidate = await _seed_approved_journal_candidate(
-        client,
-        auth_headers,
-        db,
-        entry_date=date(2026, 7, 5),
-        text="A long day. I'll run tomorrow.",
-    )
-    tasks = await _user_tasks(db, user_id)
-    assert [task.title for task in tasks] == ["run tomorrow"]
-    assert tasks[0].due_date == date(2026, 7, 6)
-
-    from app.core.effects import begin_effects, drain_effects
-    from app.domains.journal.service import get_entry, rebuild_extraction
-
-    entry = await get_entry(db, user_id, date(2026, 7, 5))
-    begin_effects()
-    with _rebuild_with_no_extracted_items():
-        await rebuild_extraction(db, user_id, entry)
-    effects = drain_effects()
-
-    # The cleared task is re-created through the task domain, which declares it.
-    assert "tasks" in effects
-    tasks = await _user_tasks(db, user_id)
-    assert [task.title for task in tasks] == ["run tomorrow"]
-    assert tasks[0].due_date == date(2026, 7, 6)
-    await db.refresh(candidate)
-    assert candidate.status == "approved"
-
-
-async def test_rebuild_drops_a_candidate_whose_quote_was_deleted(client, auth_headers, db):
-    """Deleting the journalled sentence still takes its approved task with it."""
-    user_id, _entry, candidate = await _seed_approved_journal_candidate(
-        client,
-        auth_headers,
-        db,
-        entry_date=date(2026, 7, 6),
-        text="A long day. I'll run tomorrow.",
-    )
-    assert [task.title for task in await _user_tasks(db, user_id)] == ["run tomorrow"]
-
-    await client.put(
-        "/api/journal/2026-07-06",
-        headers=auth_headers,
-        json={"text": "Just a quiet day."},
-    )
-    with _rebuild_with_no_extracted_items():
-        rebuilt = await client.post("/api/journal/2026-07-06/extract", headers=auth_headers)
-
-    assert rebuilt.status_code == 200, rebuilt.text
-    assert await _user_tasks(db, user_id) == []
-    await db.refresh(candidate)
-    assert candidate.status == "approved"
-
-
-async def test_rebuild_of_an_approved_candidate_is_retry_safe(client, auth_headers, db):
-    """Rebuilding twice keeps exactly one task, never a duplicate."""
-    user_id, _entry, _candidate = await _seed_approved_journal_candidate(
-        client,
-        auth_headers,
-        db,
-        entry_date=date(2026, 7, 7),
-        text="A long day. I'll run tomorrow.",
-    )
-
-    for _ in range(2):
-        with _rebuild_with_no_extracted_items():
-            rebuilt = await client.post("/api/journal/2026-07-07/extract", headers=auth_headers)
-        assert rebuilt.status_code == 200, rebuilt.text
-        tasks = await _user_tasks(db, user_id)
-        assert [task.title for task in tasks] == ["run tomorrow"]
-
-    assert len(await _user_tasks(db, user_id)) == 1
 
 
 async def test_rebuild_still_never_replays_a_task_update(client, auth_headers, db):

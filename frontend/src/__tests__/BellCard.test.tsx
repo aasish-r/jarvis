@@ -35,6 +35,7 @@ describe("BellCard", () => {
       screen.getByRole("button", { name: /task: write the quarterly report/i }),
     );
     expect(onOpen).toHaveBeenCalledOnce();
+    expect(screen.getByText(/from journal/)).toBeInTheDocument();
   });
 
   it("keeps task details available for the review modal", () => {
@@ -108,23 +109,6 @@ describe("BellCard coaching items (#179)", () => {
     expect(
       screen.getByRole("button", { name: /^Check-back: You said/ }),
     ).toBeInTheDocument();
-  });
-
-  it("labels a candidate and keeps its journal provenance", () => {
-    render(
-      <BellCard
-        suggestion={makeSuggestion({
-          type: "coaching_candidate",
-          body_text: "You wrote: “I should run more”",
-          input_source_id: "journal-1",
-          parsed_data: { expires_at: "2099-01-01" },
-        })}
-        onOpen={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("Candidate")).toBeInTheDocument();
-    expect(screen.getByText(/from journal/)).toBeInTheDocument();
   });
 
   it("labels an offer", () => {

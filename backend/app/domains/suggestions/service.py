@@ -63,6 +63,11 @@ AUTO_MATERIALIZE_CONFIDENCE = 0.70
 #: enough that a genuinely slipping goal is raised again.
 GOAL_NUDGE_COOLDOWN_DAYS = 14
 
+# Types retired from the product. A pending row can only exist in a database
+# that has not run the retirement migration; reads hide it rather than render a
+# dead affordance, and the migration dismisses it.
+RETIRED_SUGGESTION_TYPES: tuple[str, ...] = ("coaching_candidate",)
+
 #: Approving a goal nudge is the "keep it active" answer for both generated
 #: variants: ``activate`` (inactive goal) and ``park_or_keep`` (slipping active
 #: goal). Parking is not a goal status and is not implemented by approving.
@@ -87,7 +92,11 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     result = await db.execute(
         select(Suggestion, Goal.name.label("goal_name"))
         .outerjoin(Goal, Goal.id == Suggestion.goal_id)
-        .where(Suggestion.user_id == user_id, Suggestion.status == "pending")
+        .where(
+            Suggestion.user_id == user_id,
+            Suggestion.status == "pending",
+            Suggestion.type.not_in(RETIRED_SUGGESTION_TYPES),
+        )
         .order_by(Suggestion.created_at.desc())
     )
     suggestions = []
@@ -1005,14 +1014,6 @@ def _validate_coaching_check_back(suggestion: Suggestion, source_date: date) -> 
         raise ValueError("A check-back requires the task's due date")
 
 
-def _validate_coaching_candidate(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    if not str(parsed.get("what") or "").strip():
-        raise ValueError("A candidate requires the task it would create")
-    if not str(parsed.get("quote") or "").strip():
-        raise ValueError("A candidate requires the journal quote it came from")
-
-
 def _validate_coaching_offer(suggestion: Suggestion, source_date: date) -> None:
     parsed = suggestion.parsed_data or {}
     if not parsed.get("signal_kind"):
@@ -1025,30 +1026,6 @@ async def _materialize_coaching_check_back(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
     raise ValueError("A check-back is opened from the bell, not approved")
-
-
-async def _materialize_coaching_candidate(
-    db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> MaterializeResult:
-    """Approve a journalled intention by creating an ordinary task.
-
-    The task enters the user's real planning surface (board/backlog/today); no
-    second object is created. The journal source is kept as provenance, and a
-    date the sentence named becomes the task's ``due_date`` — an undated
-    intention lands in the backlog.
-    """
-    from app.domains.tasks.actions import apply_task_action
-    from app.domains.tasks.service import get_task
-
-    parsed = suggestion.parsed_data or {}
-    data = {
-        "source_id": suggestion.input_source_id,
-        "title": str(parsed["what"]),
-        "due_date": coaching_suggestions.parse_date(parsed.get("due_at")),
-        "priority": 3,
-    }
-    detail = await apply_task_action(db, user_id, action="create", payload=data, record_audit=False)
-    return _created(await get_task(db, user_id, detail["task_id"]))
 
 
 async def _materialize_coaching_offer(
@@ -1129,12 +1106,6 @@ REGISTRY: dict[str, Materializer] = {
     ),
     coaching_suggestions.COACHING_CHECK_BACK: Materializer(
         "conversation", None, _validate_coaching_check_back, _materialize_coaching_check_back
-    ),
-    coaching_suggestions.COACHING_CANDIDATE: Materializer(
-        "tasks",
-        None,
-        _validate_coaching_candidate,
-        _materialize_coaching_candidate,
     ),
     coaching_suggestions.COACHING_OFFER: Materializer(
         "messages", None, _validate_coaching_offer, _materialize_coaching_offer
