@@ -4,7 +4,7 @@ Owns read-only aggregation for the Progress page's **Transformation Calendar** �
 
 ## Files
 
-- `schemas.py` — response models (`TransformationCalendarResponse`, `ProgressDay`, `ProgressFront`, `ProgressWin`, …).
+- `schemas.py` — response models (`TransformationCalendarResponse`, `ProgressDay`, `ProgressFront`, `ProgressWin`, `ProgressCommitment`, …).
 - `service.py` — goal selection and the calendar builder that cross-reads goals, tasks, planner slots, and the mental focus dashboard.
 - `router.py` — HTTP surface, mounted at `/api/progress`.
 
@@ -14,10 +14,12 @@ Owns read-only aggregation for the Progress page's **Transformation Calendar** �
 - Goal selection (`resolve_selected_goal`): an explicit `goal_id` must be `active`, else first `active` parent that has `active` children, else first `active` goal; `None` when the user has no active goals.
 - A **front** is an active child goal; a flat goal with no active children is its own front.
 - `ProgressDay` carries the day's `front_ids`, quality flags, `caption`, `wins`, and `challenge`.
+- The calendar payload also carries an additive `commitments` list: one `ProgressCommitment` per goal-linked recurring task in the selected goals, with the same per-day `states` the Goals card uses (`done | skipped | missed | open | planned | not_planned`). It is computed once for the requested month and rendered only in the **day detail** — there is deliberately no Commitments panel above the calendar (ADR-0044).
 
 ## Endpoints (`/api/progress`)
 
 - `GET /transformation-calendar?goal_id&start&end` — the calendar for an inclusive `[start, end]`; defaults to the current calendar month when either bound is omitted. Returns an empty-state payload when no goal is selected.
+- The commitments block is derived by `app.domains.goals.aggregation.list_goal_commitments` (the one counting contract); progress only places each series' states onto the requested days.
 
 ## Behavior and gotchas
 
@@ -31,8 +33,9 @@ Owns read-only aggregation for the Progress page's **Transformation Calendar** �
 
 - `frontend/src/pages/Progress.tsx` (route `/progress`), `frontend/src/api/progress.ts`, `frontend/src/types/progress.ts`.
 - Components: `ProgressTransformationCalendar.tsx`, `ProgressSidePanel.tsx`; helpers in `frontend/src/lib/progressCalendar.ts`.
-- Effect token: `progress:transformation-calendar` (`frontend/src/lib/effects.ts`).
+- Effect token: `progress:transformation-calendar` (`frontend/src/lib/effects.ts`); a task write (a commitment tick) also invalidates it, so the day detail cannot disagree with Today.
 
 ## Tests
 
-- `backend/tests/domains/test_progress_calendar.py` — empty state, future-day blanking, parent-goal selection and evidence.
+- `backend/tests/domains/test_progress_calendar.py` — empty state, future-day blanking, parent-goal selection and evidence, the additive commitments block.
+- Commitments contract lives in `backend/tests/domains/test_goal_commitments.py`.

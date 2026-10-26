@@ -8,7 +8,7 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `schemas.py` — `GoalCreate`, `GoalUpdate`, `GoalStatusUpdate`, and progress payloads.
 - `service.py` — goal CRUD, parent validation, status/`finished_at` handling; Effects.
 - `progress_service.py` — progress entry create/list; Effects.
-- `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) read by the `open_goals` and `momentum` widgets. Its "today" / last-week windows resolve through `app.core.time.today` (ADR-0008).
+- `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) read by the `open_goals` and `momentum` widgets, plus the commitments read (below). Its "today" / last-week windows resolve through `app.core.time.today` (ADR-0008).
 - `router.py` — HTTP surface, mounted at `/api/goals`.
 
 ## Model and invariants
@@ -20,16 +20,37 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `GoalProgress` fields: `note`, `sentiment` (default 3), `date`, `status` (default `confirmed`), optional `source_id` (FK to `input_sources`).
 - `list_progress` returns entries for a goal, newest `date` first.
 
+### Commitments (a derived view)
+
+A **Commitment** is not a noun in this domain: it is an ordinary recurring task whose `goal_id` is set (see `GLOSSARY.md`, ADR-0044). Nothing about it is stored — no table, column, status or counter.
+
+`list_goal_commitments(db, user_id, goal_ids, week_start, week_end, today)` returns one entry per goal-linked series with `series_id`, `goal_id`, `title`, `cadence`, `since`, `stopped_at`, `planned_this_week`, `done_this_week`, `left_this_week` and seven `states` (`done | skipped | missed | open | planned | not_planned`). The counting contract:
+
+- The week is the user's **local** Monday-anchored span (`core.time.week_span`) supplied by the caller; never a server date.
+- The **past** comes from occurrence rows bucketed by `scheduled_date` — a late tick inside the two-day grace still scores its planned day.
+- The **future** is derived from the series' repeat rule. No future row is ever created (ADR-0037).
+- A **soft-deleted** occurrence is not part of the plan and is never re-derived from the rule, even for today or later.
+- **Missed** (system auto-close) and **skipped** (user) stay distinct (ADR-0038); neither counts as done.
+- `planned_this_week` is the whole plan; `left_this_week` is only what is still actionable (today and later), so a past Missed day never reads as "left".
+- A **stopped** series keeps its history and gets no future expectation.
+- Each series and its occurrences are read in two batched queries, not per goal.
+
+The read is surfaced by the REST list route (`GET /api/goals` adds `commitments` per goal) and by the `goals.list` Capability payload; the Progress day detail reuses it via its own additive block.
+
+## Goal delete
+
+Deleting a goal is a hard delete, but its commitments keep running as ordinary recurring tasks: SQLite does not enforce the anchor's `ON DELETE SET NULL` (`PRAGMA foreign_keys` is off), so `delete_goal` explicitly clears `goal_id` on the goal's series and occurrences, emits both the `goals` and `tasks` Effects, and returns how many series were detached. The `goals.delete` Capability preview names that count before confirmation ("Its 2 commitments will keep repeating as ordinary tasks"). History is never deleted with the goal.
+
 ## Endpoints (`/api/goals`)
 
 - `GET ""`, `POST ""` — list/create goals.
-- `GET/PATCH/DELETE /{goal_id}` — read/update/hard-delete.
+- `GET/PATCH/DELETE /{goal_id}` — read/update/hard-delete (delete detaches commitments, keeping them repeating).
 - `PATCH /{goal_id}/status` — set `active | inactive | completed`.
 - `GET/POST /{goal_id}/progress` — list/create progress entries.
 
 ## Behavior and gotchas
 
-- Goal writes emit the `goals` Effect; progress writes emit both `goals` and `progress`.
+- Goal writes emit the `goals` Effect; progress writes emit both `goals` and `progress`. A goal delete also emits `tasks` because it detaches the goal's recurring tasks.
 - `update_goal` resolves the parent (and thus `life_area`) only when `parent_goal_id` is in the patch; PATCH accepts a free-text `status`, so prefer the status endpoint for the guarded transition.
 - Downstream: tasks infer their `life_area` from an owned goal; progress is read by progress/monthly-reflection services and can be created by suggestion materialization.
 - Orphan `goal_progress` extractions are demoted to events by the suggestions domain rather than stored against a goal.
@@ -44,3 +65,4 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 
 - Backend: `backend/tests/domains/test_goals.py`, `test_goal_progress.py`, `test_goal_status.py`, `test_goals_why.py`, `test_goal_context_why.py`; `backend/tests/test_capabilities_goals.py`, `test_goal_decomposer.py`, `test_goal_nudge_composer.py`, `test_goal_nudges.py`.
 - Frontend: `frontend/src/__tests__/pages/Goals.test.tsx`, `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`.
+- Commitments: `backend/tests/domains/test_goal_commitments.py`, `backend/tests/test_capabilities_goals.py`; frontend `viewComponents/GoalListView.test.tsx` and `components/ProgressCalendar.test.tsx`.
