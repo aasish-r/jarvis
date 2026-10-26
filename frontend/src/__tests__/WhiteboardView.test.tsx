@@ -168,7 +168,12 @@ describe("WhiteboardView", () => {
 
     fireEvent.click(fold);
 
-    expect(fold).toHaveAttribute("aria-expanded", "true");
+    // The open row is only the way back: the two panels carry the headings.
+    expect(screen.queryByText("This week & Someday")).not.toBeInTheDocument();
+    const hide = screen.getByRole("button", {
+      name: /hide this week and someday/i,
+    });
+    expect(hide).toHaveAttribute("aria-expanded", "true");
     expect(regionNames()).toEqual([
       "Today",
       "Crossed off",
@@ -178,9 +183,12 @@ describe("WhiteboardView", () => {
     expect(screen.getByText("Book the dentist")).toBeInTheDocument();
     expect(screen.getByText("Learn to solder")).toBeInTheDocument();
 
-    fireEvent.click(fold);
+    fireEvent.click(hide);
 
-    expect(fold).toHaveAttribute("aria-expanded", "false");
+    const foldedAgain = screen.getByRole("button", {
+      name: /this week & someday/i,
+    });
+    expect(foldedAgain).toHaveAttribute("aria-expanded", "false");
     expect(regionNames()).toEqual(["Today", "Crossed off"]);
     expect(screen.queryByText("Book the dentist")).not.toBeInTheDocument();
   });
@@ -264,7 +272,11 @@ describe("WhiteboardView", () => {
     const fold = screen.getByRole("button", { name: /this week & someday/i });
     expect(fold).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(fold);
-    expect(fold).toHaveAttribute("aria-expanded", "true");
+    // Open, the row is only the way back; the section labels carry the heading.
+    expect(screen.queryByText("This week & Someday")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /hide this week and someday/i }),
+    ).toHaveAttribute("aria-expanded", "true");
     expect(regionNames()).toEqual([
       "Today",
       "Crossed off",
