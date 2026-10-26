@@ -60,10 +60,9 @@ async def _run_methods(context: CapabilityContext, params: MethodsInput) -> Capa
 methods_capability = Capability(
     name="coaching.methods",
     description=(
-        "Read which coaching strategies the user allows (anchoring with if–then, "
-        "smallest step, obstacle contrast, coping plan, fresh start) and the core "
-        "rules that always apply. Check this before proposing a plan so you never "
-        "use a method the user switched off."
+        "Read the coaching strategies the user allows plus the core rules that "
+        "always apply. Check before proposing a plan so you never use a "
+        "switched-off method."
     ),
     input_schema=MethodsInput,
     output_schema=MethodsOutput,

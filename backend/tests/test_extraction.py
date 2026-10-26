@@ -481,7 +481,25 @@ async def test_run_with_targets_uses_full_entry_as_context_and_segments_as_targe
 # ---------------------------------------------------------------------------
 
 
-async def test_orchestrator_drops_unknown_item_type(caplog):
+class _MessageListHandler(logging.Handler):
+    """Collects rendered messages from a logger directly.
+
+    ``caplog`` on the root logger is not reliable here: the alembic migration
+    tests earlier in the suite run ``fileConfig(disable_existing_loggers=True)``,
+    which leaves loggers disabled for later tests on the same xdist worker. A
+    handler on the target logger plus ``disabled = False`` keeps this assertion
+    independent of suite ordering and worker distribution.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+async def test_orchestrator_drops_unknown_item_type():
     """One hallucinated type costs only that item, not the whole run.
 
     Prod 2026-10-26: the model echoed the triage flag ``journal_reflection``
@@ -511,11 +529,26 @@ async def test_orchestrator_drops_unknown_item_type(caplog):
         )
     )
 
-    with caplog.at_level(logging.WARNING, logger="app.ai.extraction"):
+    extraction_logger = logging.getLogger("app.ai.extraction")
+    handler = _MessageListHandler()
+    previous_handlers = extraction_logger.handlers[:]
+    previous_level = extraction_logger.level
+    previous_propagate = extraction_logger.propagate
+    previous_disabled = extraction_logger.disabled
+    extraction_logger.handlers = [handler]
+    extraction_logger.setLevel(logging.INFO)
+    extraction_logger.propagate = False
+    extraction_logger.disabled = False
+    try:
         result = await engine.run("call mom and reflect")
+    finally:
+        extraction_logger.handlers = previous_handlers
+        extraction_logger.setLevel(previous_level)
+        extraction_logger.propagate = previous_propagate
+        extraction_logger.disabled = previous_disabled
 
     assert [item.type for item in result.items] == ["task"]
-    assert "journal_reflection" in caplog.text
+    assert "journal_reflection" in "\n".join(handler.messages)
 
 
 async def test_extract_from_triage_drops_unknown_item_type():

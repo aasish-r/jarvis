@@ -28,8 +28,17 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     ["tasks", "whiteboard"],
     ["tasks"],
     ["tasks", "detail"],
+    // A task write can be a commitment tick, so the goal week read and the
+    // Progress calendar/day detail must reconcile with it.
+    ["goals"],
+    ["progress", "transformation-calendar"],
+    ["goal-progress"],
   ],
-  goals: [["goals"]],
+  goals: [
+    ["goals"],
+    ["progress", "transformation-calendar"],
+    ["goal-progress"],
+  ],
   notes: [["notes"], ["noteLists"], ["noteTags"]],
   progress: [["progress", "transformation-calendar"], ["goal-progress"]],
   fitness: [["fitness"]],

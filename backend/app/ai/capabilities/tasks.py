@@ -59,49 +59,31 @@ def _task_payloads(tasks) -> list[dict]:
 class ListTasksInput(BaseModel):
     status: str | None = Field(
         default=None,
-        description=(
-            "Optional status filter: 'open' for everything not done, or one of "
-            "'confirmed', 'scheduled', 'in_progress', 'done', 'skipped'."
-        ),
+        description="Status filter: 'open' (all not done) or a status name.",
     )
-    priority: int | None = Field(default=None, ge=1, le=5, description="Optional priority 1-5.")
-    life_area: LifeArea | None = Field(
-        default=None, description="Only tasks in 'work' or 'personal'."
-    )
-    goal_id: str | None = Field(default=None, description="Only tasks linked to this goal id.")
-    due_after: date | None = Field(
-        default=None, description="Only tasks due on or after this date (inclusive)."
-    )
-    due_before: date | None = Field(
-        default=None, description="Only tasks due before this date (exclusive)."
-    )
-    created_after: date | None = Field(
-        default=None, description="Only tasks created on or after this date (inclusive)."
-    )
-    created_before: date | None = Field(
-        default=None, description="Only tasks created before this date (exclusive)."
-    )
+    priority: int | None = Field(default=None, ge=1, le=5, description="Priority 1-5.")
+    life_area: LifeArea | None = Field(default=None, description="Only 'work' or 'personal' tasks.")
+    goal_id: str | None = Field(default=None, description="Only tasks linked to this goal.")
+    due_after: date | None = Field(default=None, description="Due on or after (inclusive).")
+    due_before: date | None = Field(default=None, description="Due before (exclusive).")
+    created_after: date | None = Field(default=None, description="Created on or after (inclusive).")
+    created_before: date | None = Field(default=None, description="Created before (exclusive).")
     scheduled_after: date | None = Field(
-        default=None, description="Only tasks scheduled on or after this date (inclusive)."
+        default=None, description="Scheduled on or after (inclusive)."
     )
-    scheduled_before: date | None = Field(
-        default=None, description="Only tasks scheduled before this date (exclusive)."
-    )
+    scheduled_before: date | None = Field(default=None, description="Scheduled before (exclusive).")
     unscheduled: bool | None = Field(default=None, description="Only tasks with no scheduled date.")
     recurring: bool | None = Field(
         default=None,
-        description="true for repeating tasks, false for one-off tasks (omitted for both).",
+        description="true = repeating, false = one-off.",
     )
     query: str | None = Field(
         default=None,
-        description="Free text matched case-insensitively against task title and description.",
+        description="Free text over title and description.",
     )
     view: TaskView = Field(
         default="list",
-        description=(
-            "Which task view to render: 'list' (flat list), 'board' (status "
-            "columns), 'backlog' (unscheduled/overdue work), or 'today'."
-        ),
+        description="'list', 'board', 'backlog', or 'today'.",
     )
 
 
@@ -180,12 +162,10 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
 list_tasks_capability = Capability(
     name="tasks.list",
     description=(
-        "List the user's tasks, optionally narrowed by status, priority, life "
-        "area, goal, due window, scheduled state, repeating vs one-off tasks, or "
-        "free text, and render them as a list, board, backlog, or today view. "
-        "Use this whenever the user asks to see, find, or review their tasks "
-        "(including their repeating tasks), and before acting on a task the "
-        "user referred to by description rather than id."
+        "List tasks as a list, board, backlog, or today view. Filter by status, "
+        "priority, life area, goal, date windows, unscheduled, repeating, or free "
+        "text. Use to see, find, or review tasks, and before acting on a task named "
+        "by description rather than id."
     ),
     input_schema=ListTasksInput,
     output_schema=ListTasksOutput,
@@ -204,7 +184,7 @@ class CreateTaskInput(BaseModel):
     life_area: str | None = Field(default=None, description="'work' or 'personal'.")
     goal_id: str | None = Field(
         default=None,
-        description="Optional id of the goal to link, when the user names a goal.",
+        description="Goal id to link.",
     )
     due_date: date | None = Field(default=None, description="Optional due date.")
     scheduled_date: date | None = Field(default=None, description="Optional scheduled date.")
@@ -212,20 +192,15 @@ class CreateTaskInput(BaseModel):
     repeat: RepeatRuleInput | None = Field(
         default=None,
         description=(
-            "Optional repeat rule (freq daily/weekly/monthly, interval, weekdays, "
-            "month_day, until, count). The task then repeats as one ordinary task "
-            "per scheduled day; a future first occurrence creates no task today. "
-            "For 'N times a week' language, set freq weekly with N weekdays spread "
-            "across the week (2 → [1,4]; 3 → [0,2,4]; 4 → [0,2,4,6]) and tell the "
-            "user which days were chosen so they can change them."
+            "Repeat rule (freq, interval, weekdays, month_day, until, count): one "
+            "ordinary task per scheduled day. For 'N times a week', set weekly "
+            "with N spread weekdays (2→[1,4]; 3→[0,2,4]; 4→[0,2,4,6]) and say "
+            "which days."
         ),
     )
     confirm_similar: bool = Field(
         default=False,
-        description=(
-            "Set true only after the user has seen an existing task with the same "
-            "meaning and explicitly said to create another one."
-        ),
+        description="Only after the user agrees to create another.",
     )
 
 
@@ -332,18 +307,14 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
 create_task_capability = Capability(
     name="tasks.create",
     description=(
-        "Create a new task. Use this when the user asks to add, capture, or "
-        "remember a task. When the user describes a schedule that comes back "
-        '("work out every day", "pay rent on the 1st"), set repeat with '
-        "the matching frequency and interval: the task becomes one ordinary "
-        "task per scheduled day, and a future first occurrence returns the "
-        "series identity and first_occurrence_date instead of a task today. "
-        "Link a goal the user names with goal_id. The write applies immediately "
-        "and can be undone. If the user already has a task with the same "
-        "meaning, nothing is created: the result has needs_clarification true "
-        "and lists similar_tasks. Tell the user which task it matches and ask "
-        "whether to create another; only call again with confirm_similar true "
-        "after they say yes."
+        "Create a task ('add', 'capture', 'remember'). Repeat schedules ('work out "
+        "every day', 'pay rent on the 1st') go in repeat: one ordinary task per "
+        "scheduled day; a future first occurrence returns the series identity and "
+        "first_occurrence_date instead of a task today. Link a named goal with "
+        "goal_id. If a task with the same meaning exists, nothing is created "
+        "(needs_clarification + similar_tasks): name it, ask, re-call with "
+        "confirm_similar true only after the user agrees. Applies immediately; "
+        "undoable."
     ),
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
@@ -415,11 +386,9 @@ async def _preview_delete(context: CapabilityContext, params: DeleteTaskInput) -
 delete_task_capability = Capability(
     name="tasks.delete",
     description=(
-        "Delete a task. Deleting one day's occurrence of a repeating task "
-        "removes only that day — the repeat continues; to stop future "
-        "occurrences, update the task with repeat null instead. This is "
-        "destructive, so it always requires the user's confirmation, but it "
-        "can be undone."
+        "Delete a task. For one day of a repeating task removes only that day and "
+        "the repeat continues; to stop the series use tasks__update with repeat "
+        "null. Destructive: requires confirmation; undoable."
     ),
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
@@ -472,10 +441,7 @@ class UpdateTaskInput(BaseModel):
     estimated_minutes: int | None = Field(default=None, ge=1)
     repeat: RepeatRuleInput | None = Field(
         default=None,
-        description=(
-            "Change the repeat rule from now, or send null to stop repeating. "
-            "Only a task that already belongs to a repeating series may change it."
-        ),
+        description="Rule from now, or null to end it. Repeating tasks only.",
     )
 
 
@@ -493,10 +459,8 @@ update_task_capability = Capability(
     name="tasks.update",
     description=(
         "Update a task's title, description, priority, life area, due date, or "
-        "estimate. For a repeating task, set repeat to change the rule "
-        "from now (already-created days keep their dates), or send repeat null "
-        "to stop future occurrences while past days stay. Apps immediately and "
-        "can be undone."
+        "estimate. repeat changes the rule from now; null stops it. For planner "
+        "slots use planner__update_slot. Applies immediately; undoable."
     ),
     input_schema=UpdateTaskInput,
     output_schema=TaskMutationOutput,
@@ -507,7 +471,7 @@ update_task_capability = Capability(
 
 class RescheduleTaskInput(BaseModel):
     task_id: str = Field(description="Id of the task to reschedule.")
-    scheduled_date: date = Field(description="The new date to schedule the task for.")
+    scheduled_date: date = Field(description="Date to schedule the task for.")
     scheduled_time: time | None = Field(default=None, description="Optional time of day.")
 
 
@@ -529,8 +493,8 @@ async def _run_reschedule(
 reschedule_task_capability = Capability(
     name="tasks.reschedule",
     description=(
-        "Reschedule a task to a specific date (and optional time). Apps "
-        "immediately and can be undone."
+        "Reschedule a task to a specific date and optional time. For a later date "
+        "or the backlog use tasks__defer. Applies immediately; undoable."
     ),
     input_schema=RescheduleTaskInput,
     output_schema=TaskMutationOutput,
@@ -550,7 +514,10 @@ async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -
 
 complete_task_capability = Capability(
     name="tasks.complete",
-    description=("Mark a task complete. Apps immediately and can be undone."),
+    description=(
+        "Mark a task complete. For a planner slot use planner__complete_slot "
+        "instead. Applies immediately; undoable."
+    ),
     input_schema=CompleteTaskInput,
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
@@ -575,7 +542,7 @@ async def _run_skip(context: CapabilityContext, params: SkipTaskInput) -> Capabi
 
 skip_task_capability = Capability(
     name="tasks.skip",
-    description=("Skip a task without completing it. Apps immediately and can be undone."),
+    description=("Skip a task without completing it. Applies immediately; undoable."),
     input_schema=SkipTaskInput,
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
@@ -595,7 +562,8 @@ async def _run_start(context: CapabilityContext, params: StartTaskInput) -> Capa
 start_task_capability = Capability(
     name="tasks.start",
     description=(
-        "Start working on a task by moving it to in progress. Apps immediately and can be undone."
+        "Move a task to in progress. For a focus session use planner__start_focus "
+        "instead. Applies immediately; undoable."
     ),
     input_schema=StartTaskInput,
     output_schema=TaskMutationOutput,
@@ -608,7 +576,7 @@ class DeferTaskInput(BaseModel):
     task_id: str = Field(description="Id of the task to defer.")
     new_date: date | None = Field(
         default=None,
-        description="The date to defer to. Omit to push the task back to the backlog.",
+        description="Defer to this date; omit to move it to the backlog.",
     )
     reason: str | None = Field(default=None, description="Optional reason for deferring.")
 
@@ -627,7 +595,8 @@ defer_task_capability = Capability(
     name="tasks.defer",
     description=(
         "Defer a task to a later date, or back to the backlog when no date is "
-        "given. Apps immediately and can be undone."
+        "given. For an exact date use tasks__reschedule. Applies immediately; "
+        "undoable."
     ),
     input_schema=DeferTaskInput,
     output_schema=TaskMutationOutput,
@@ -662,9 +631,8 @@ async def _run_reorder(context: CapabilityContext, params: ReorderTaskInput) -> 
 reorder_task_capability = Capability(
     name="tasks.reorder",
     description=(
-        "Reorder a task relative to another task, moving it before or after "
-        "that task. Provide exactly one of before_task_id or after_task_id. "
-        "Apps immediately and can be undone."
+        "Reorder a task just before or after another task: pass exactly one of "
+        "before_task_id or after_task_id. Applies immediately; undoable."
     ),
     input_schema=ReorderTaskInput,
     output_schema=TaskMutationOutput,
@@ -958,10 +926,8 @@ async def _preview_bulk_delete(
 bulk_delete_capability = Capability(
     name="tasks.bulk_delete",
     description=(
-        "Delete every task matching a filter in one action. Use this to clear a "
-        "set ('clear the backlog', 'delete everything due before Friday'). This "
-        "is destructive, so it always requires the user's confirmation and can "
-        "be undone."
+        "Delete every task matching a filter ('clear the backlog'). For one task "
+        "by id use tasks__delete. Destructive: requires confirmation; undoable."
     ),
     input_schema=BulkDeleteInput,
     output_schema=BulkMutationOutput,
@@ -998,9 +964,9 @@ async def _run_bulk_complete(
 bulk_complete_capability = Capability(
     name="tasks.bulk_complete",
     description=(
-        "Mark every task matching a filter complete in one action ('mark "
-        "everything from today done'). Apps immediately and can be undone as a "
-        "batch."
+        "Mark every task matching a filter complete ('mark everything from today "
+        "done'). For one task use tasks__complete. Applies immediately; undoable as "
+        "a batch."
     ),
     input_schema=BulkCompleteInput,
     output_schema=BulkMutationOutput,
@@ -1043,7 +1009,7 @@ class BulkUpdateInput(TaskFilter):
     set_due_date: date | None = None
     set_estimated_minutes: int | None = Field(default=None, ge=1)
     clear_fields: list[Literal["description", "due_date", "estimated_minutes"]] | None = Field(
-        default=None, description="Fields to clear on every match."
+        default=None, description="Nullable fields to clear."
     )
 
 
@@ -1083,9 +1049,9 @@ async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) 
 bulk_update_capability = Capability(
     name="tasks.bulk_update",
     description=(
-        "Update every task matching a filter at once: set priority, life area, "
-        "due date, title, description, or estimate, or clear a nullable field. "
-        "Apps immediately and can be undone as a batch."
+        "Set fields on every task matching a filter: set_* are new values, "
+        "clear_fields clears, other fields only filter. Applies immediately; "
+        "undoable as a batch."
     ),
     input_schema=BulkUpdateInput,
     output_schema=BulkMutationOutput,
@@ -1101,7 +1067,7 @@ bulk_update_capability = Capability(
 class BulkRescheduleInput(TaskFilter):
     """Schedule every task matching the filter for one date."""
 
-    scheduled_date: date = Field(description="The new date to schedule every match for.")
+    scheduled_date: date = Field(description="New date for every match.")
     scheduled_time: time | None = Field(default=None, description="Optional time of day.")
 
 
@@ -1126,8 +1092,8 @@ async def _run_bulk_reschedule(
 bulk_reschedule_capability = Capability(
     name="tasks.bulk_reschedule",
     description=(
-        "Reschedule every task matching a filter to one date and optional time. "
-        "Apps immediately and can be undone as a batch."
+        "Reschedule all tasks matching a filter to one date and time. For later "
+        "dates or the backlog use tasks__bulk_defer. Applies immediately; undoable."
     ),
     input_schema=BulkRescheduleInput,
     output_schema=BulkMutationOutput,
@@ -1145,7 +1111,7 @@ class BulkDeferInput(TaskFilter):
 
     new_date: date | None = Field(
         default=None,
-        description="The date to defer every match to. Omit to push them back to the backlog.",
+        description="Defer to this date; omit for the backlog.",
     )
     reason: str | None = Field(default=None, description="Optional reason for deferring.")
 
@@ -1171,9 +1137,8 @@ async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) ->
 bulk_defer_capability = Capability(
     name="tasks.bulk_defer",
     description=(
-        "Defer every task matching a filter, optionally to a new date, or back "
-        "to the backlog when no date is given. Apps immediately and can be "
-        "undone as a batch."
+        "Defer every task matching a filter to a later date, or to the backlog "
+        "when no date is given. Applies immediately; undoable."
     ),
     input_schema=BulkDeferInput,
     output_schema=BulkMutationOutput,

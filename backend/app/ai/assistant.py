@@ -17,10 +17,9 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import trust
+from app.ai import tool_discovery, trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
-from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.capabilities.views import render
 from app.ai.llm import LLMClient, ToolCall, get_llm_client
 from app.config import settings
@@ -53,7 +52,7 @@ ASSISTANT_SYSTEM_PROMPT = (
     "change a task, always say which task you acted on by name so the user knows "
     "exactly what changed. Some tools already render their own view component: "
     "fitness__weight_trend shows the weight chart and fitness__log_weight logs a "
-    "weigh-in and refreshes it. Prefer those over view__show, and never render the "
+    "weigh-in and refreshes it. Prefer calling those directly, and never render the "
     "same view twice in one answer. Never invent data a tool can provide. If the "
     "user asks for something "
     "none of your tools can do, first call assistant__report_limitation with a short "
@@ -92,7 +91,7 @@ ASSISTANT_SYSTEM_PROMPT = (
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused
-# model from looping forever; later tickets add trust routing and limitations.
+# model from looping forever; later tickets add the trust spine and limitations.
 MAX_CAPABILITY_STEPS = 5
 
 # Function-calling models occasionally narrate a write ("Logged your snack: ...")
@@ -144,7 +143,14 @@ def _system_prompt_for(current_time: datetime) -> str:
         f"{ASSISTANT_SYSTEM_PROMPT} The user's current local date and time is "
         f"{stamp} ({offset}). Resolve relative times such as 'in 30 minutes', "
         "'tomorrow', or 'next week' against this. When a tool expects a datetime, "
-        "give the user's local time, not a UTC conversion."
+        "give the user's local time, not a UTC conversion. "
+        "You start every turn with the core everyday tools already loaded. To do "
+        "anything else, call assistant__search_tools with a short query to load "
+        "the matching tools, or with no query to list every tool by domain; a "
+        "loaded tool becomes callable on your next step, so search first, then "
+        "call it, then answer. Never tell the user a capability does not exist, "
+        "and never call assistant__report_limitation, until you have searched and "
+        "found nothing."
     )
 
 
@@ -351,11 +357,9 @@ async def stream_turn(
     message: str,
     llm,
     registry: CapabilityRegistry | None = None,
-    router: CapabilityRouter | None = None,
     attachment: dict | None = None,
 ) -> AsyncIterator[AssistantEvent]:
     registry = registry or build_default_registry()
-    router = router or CapabilityRouter()
     conversation = await get_or_create_active(db, user_id)
     # The image rides on the persisted user message (#147): it renders in the
     # transcript and `_to_chat_messages` re-attaches it to the model payload.
@@ -372,10 +376,13 @@ async def stream_turn(
     chat_messages = _to_chat_messages(history)
     now_local = await local_now(db, user_id)
     system_prompt = _system_prompt_for(now_local)
-    # Route the turn to the Capability namespaces the message is about and expose
-    # only their tools, so the active tool set stays small as the catalog grows.
-    decision = router.route(message, registry)
-    tools = [capability.tool_definition() for capability in decision.capabilities]
+    # A turn starts with the always-on core plus the discovery meta-tool
+    # (ADR-0043). Every visible Capability stays reachable through
+    # assistant__search_tools, so this is additive discovery, never the
+    # silent keyword prefilter ADR-0041 deleted: a tool the model names without
+    # loading it still resolves below.
+    discovery = tool_discovery.ToolDiscovery(registry)
+    tools = discovery.tool_definitions()
 
     claim_correction = ClaimCorrection()
     limitations = LimitationCapture()
@@ -422,6 +429,28 @@ async def stream_turn(
 
             chat_messages.append(_assistant_tool_call_message(text, tool_calls))
             for call in tool_calls:
+                if tool_discovery.is_search_tool_call(call.name):
+                    # The meta-tool is loop-level, not a registry Capability: it
+                    # expands the next step's tool array and returns a compact
+                    # result. It never runs through the trust spine and never
+                    # touches audit/limitation paths.
+                    search_result = discovery.search(call.arguments)
+                    logger.info(
+                        "Assistant search_tools user=%s status=%s loaded=%d",
+                        user_id,
+                        search_result.get("status"),
+                        len(discovery.loaded_names),
+                    )
+                    chat_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "name": tool_discovery.SEARCH_TOOL_NAME,
+                            "content": json.dumps(search_result),
+                        }
+                    )
+                    tools = discovery.tool_definitions()
+                    continue
                 outcome, error = await _execute_capability(
                     registry,
                     db,
@@ -514,14 +543,11 @@ async def run_turn(
     message: str,
     llm,
     registry: CapabilityRegistry | None = None,
-    router: CapabilityRouter | None = None,
     attachment: dict | None = None,
 ) -> Message | None:
     """Run a full turn and return the persisted assistant message."""
     assistant_message: Message | None = None
-    async for event in stream_turn(
-        db, user_id, message, llm, registry, router, attachment=attachment
-    ):
+    async for event in stream_turn(db, user_id, message, llm, registry, attachment=attachment):
         if event.type == "done":
             assistant_message = event.message
     return assistant_message

@@ -123,8 +123,8 @@ async def _run_read(context: CapabilityContext, params: BaseModel) -> Capability
 read_settings_capability = Capability(
     name="settings.read",
     description=(
-        "Read the user's current settings, preferences, and profile details. "
-        "Use this whenever the user asks what their settings or preferences are."
+        "Read settings, preferences, and profile details (push level, name, "
+        "timezone, widgets, health inputs)."
     ),
     input_schema=ReadSettingsInput,
     output_schema=ReadSettingsOutput,
@@ -138,10 +138,7 @@ class UpdateSettingsInput(BaseModel):
         default=None,
         ge=1,
         le=5,
-        description=(
-            "Global coach push level 1-5: how often and how directly the coach "
-            "initiates unprompted contact."
-        ),
+        description=("Coach push level 1-5: how often and directly the coach reaches out."),
     )
     enabled_widgets: list[str] | None = Field(
         default=None, description="Widget ids enabled in the Companion Rail."
@@ -153,12 +150,10 @@ class UpdateSettingsInput(BaseModel):
         default=None, description="Whether to show the planner setup hint."
     )
     name: str | None = Field(default=None, description="The user's display name.")
-    timezone: str | None = Field(
-        default=None, description="IANA timezone, for example 'Asia/Kolkata'."
-    )
+    timezone: str | None = Field(default=None, description="IANA timezone, e.g. 'Asia/Kolkata'.")
     preferences: dict | None = Field(
         default=None,
-        description="Preference keys to merge into the user's existing preferences.",
+        description="Preference keys to merge.",
     )
     sex_at_birth: str | None = Field(default=None, description="'male' or 'female'.")
     birth_year: int | None = Field(default=None, description="Year of birth.")
@@ -171,7 +166,7 @@ class UpdateSettingsInput(BaseModel):
     )
     replace_preferences: bool = Field(
         default=False,
-        description="Internal: replace the preferences object instead of merging. Leave false.",
+        description="Internal: replace the preferences object. Leave false.",
     )
 
 
@@ -228,9 +223,8 @@ async def _run_update(context: CapabilityContext, params: UpdateSettingsInput) -
 update_settings_capability = Capability(
     name="settings.update",
     description=(
-        "Update low-risk settings, preferences, and profile details such as the "
-        "push level, display name, timezone, widgets, or health inputs. These "
-        "changes apply immediately and can be undone."
+        "Update low-risk settings or profile: coach push level, display name, "
+        "timezone, widgets, health inputs. Applies immediately; undoable."
     ),
     input_schema=UpdateSettingsInput,
     output_schema=UpdateSettingsOutput,
