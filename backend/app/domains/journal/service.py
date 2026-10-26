@@ -487,7 +487,11 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
 
 
 async def _recover_stuck_extractions(
-    db: AsyncSession, user_id: str, *, now: datetime | None = None
+    db: AsyncSession,
+    user_id: str,
+    *,
+    now: datetime | None = None,
+    oldest_date: date | None = None,
 ) -> int:
     """Reset extraction runs whose process died mid-flight.
 
@@ -501,18 +505,15 @@ async def _recover_stuck_extractions(
     stale_before = (now or datetime.now(UTC).replace(tzinfo=None)) - timedelta(
         minutes=settings.journal_extraction_stuck_minutes
     )
-    entries = list(
-        (
-            await db.scalars(
-                select(InputSource).where(
-                    InputSource.user_id == user_id,
-                    InputSource.type == "journal",
-                    InputSource.extraction_status == "extracting",
-                    InputSource.updated_at < stale_before,
-                )
-            )
-        ).all()
+    query = select(InputSource).where(
+        InputSource.user_id == user_id,
+        InputSource.type == "journal",
+        InputSource.extraction_status == "extracting",
+        InputSource.updated_at < stale_before,
     )
+    if oldest_date is not None:
+        query = query.where(InputSource.date >= oldest_date)
+    entries = list((await db.scalars(query)).all())
     for entry in entries:
         entry.extraction_status = "pending"
     if entries:
@@ -527,22 +528,26 @@ _MINEABLE_STATUSES = ("pending", "stale", "failed")
 async def extract_journal_backlog_for_user(
     db: AsyncSession, user_id: str, *, today: date | None = None
 ) -> dict[str, int]:
-    """Extract one user's unextracted journal entries, newest first, bounded.
+    """Extract one user's recent unextracted journal entries, newest first.
 
     Extraction used to run only at write time and in a today-only nightly sweep,
-    so an entry whose run never completed — the feature shipped after the entry
-    was written, a deploy killed the run, the run failed — stayed unread forever.
-    That is exactly where a user's good intentions were being lost. This pass is
-    the durable backstop: ``pending``/``stale``/``failed`` entries are extracted
-    at any age, in bounded slices, so a first deployment cannot flood the bell.
+    so an entry whose run never completed — a deploy killed the run, the run
+    failed — stayed unread forever. This pass is the durable backstop for those
+    recent misses: ``pending``/``stale``/``failed`` entries within
+    ``journal_backlog_max_age_days`` (7) are extracted in bounded slices, so a
+    first deployment cannot flood the bell.
 
-    An entry older than the user's today reconciles in ``backfill`` mode: its
-    pending action items become ordinary bell suggestions and its already-past
-    dates are dropped. Today's entry (when still unextracted) keeps the live
-    path. Each entry commits on its own, so one failure never aborts the pass.
+    Journal history is deliberately **not** replayed: an entry older than the
+    window stays unextracted (the per-entry "Extract insights" rebuild is the
+    explicit way to process it). An entry older than the user's today but inside
+    the window reconciles in ``backfill`` mode: its pending action items become
+    ordinary bell suggestions and its already-past dates are dropped. Today's
+    entry keeps the live path. Each entry commits on its own, so one failure
+    never aborts the pass.
     """
     on = today if today is not None else await user_today(db, user_id)
-    recovered = await _recover_stuck_extractions(db, user_id)
+    oldest_date = on - timedelta(days=settings.journal_backlog_max_age_days)
+    recovered = await _recover_stuck_extractions(db, user_id, oldest_date=oldest_date)
     if recovered:
         await db.commit()
 
@@ -554,6 +559,7 @@ async def extract_journal_backlog_for_user(
                     InputSource.user_id == user_id,
                     InputSource.type == "journal",
                     InputSource.extraction_status.in_(_MINEABLE_STATUSES),
+                    InputSource.date >= oldest_date,
                 )
                 .order_by(InputSource.date.desc(), InputSource.id.desc())
                 .limit(settings.journal_backlog_entries_per_pass)

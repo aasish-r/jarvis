@@ -124,7 +124,7 @@ async def _tasks(db, user_id: str) -> list[Task]:
 
 
 @pytest.mark.asyncio
-async def test_old_entry_backfills_only_pending_action_items_with_past_dates_dropped(
+async def test_recent_uncaptured_entry_backfills_pending_items_with_past_dates_dropped(
     db, sample_user
 ):
     """A months-old entry becomes reviewable suggestions, never history."""
@@ -132,7 +132,7 @@ async def test_old_entry_backfills_only_pending_action_items_with_past_dates_dro
         db,
         sample_user.id,
         "Finished a lot today. Tomorrow I'll go to bits and finish the report.",
-        entry_date=date(2026, 5, 28),
+        entry_date=date(2026, 10, 23),
     )
     llm = _FakeLLM(
         _TRIAGE_TASKS,
@@ -141,8 +141,8 @@ async def test_old_entry_backfills_only_pending_action_items_with_past_dates_dro
                 _task_item(
                     "Go to Bits",
                     # Both resolved against the entry's own day, months ago.
-                    scheduled_date="2026-05-29",
-                    due_date="2026-05-29",
+                    scheduled_date="2026-10-24",
+                    due_date="2026-10-24",
                     confidence=0.95,  # above AUTO_MATERIALIZE_CONFIDENCE
                 ),
                 _task_item("Move to DeepSeek models", status="done"),
@@ -172,9 +172,9 @@ async def test_old_entry_backfills_only_pending_action_items_with_past_dates_dro
     parsed = suggestion.parsed_data
     assert parsed["backfill"] is True
     assert parsed["scheduled_date"] is None
-    assert parsed["original_scheduled_date"] == "2026-05-29"
+    assert parsed["original_scheduled_date"] == "2026-10-24"
     assert parsed["due_date"] is None
-    assert parsed["original_due_date"] == "2026-05-29"
+    assert parsed["original_due_date"] == "2026-10-24"
     assert suggestion.input_source_id == entry.id
     # Backfill is review, never silent materialization — including confident items.
     assert await _tasks(db, sample_user.id) == []
@@ -187,7 +187,7 @@ async def test_backfill_skips_items_this_entry_already_produced(db, sample_user)
         db,
         sample_user.id,
         "A long day. I'll run tomorrow.",
-        entry_date=date(2026, 5, 28),
+        entry_date=date(2026, 10, 23),
         status="extracted",
     )
     existing = Task(
@@ -225,7 +225,7 @@ async def test_backfill_card_uses_the_engine_title_and_keeps_the_source_sentence
         db,
         sample_user.id,
         "Tomorrow I'll go to bits and make good progress on the repo agent readiness.",
-        entry_date=date(2026, 5, 28),
+        entry_date=date(2026, 10, 23),
     )
     llm = _FakeLLM(
         _TRIAGE_TASKS,
@@ -264,7 +264,7 @@ async def test_backfill_does_not_let_a_dismissed_junk_row_veto_its_clean_replace
         db,
         sample_user.id,
         "Tomorrow I'll go to bits and make good progress on the repo agent readiness.",
-        entry_date=date(2026, 5, 28),
+        entry_date=date(2026, 10, 23),
     )
     junk = Suggestion(
         user_id=sample_user.id,
@@ -309,7 +309,7 @@ async def test_backfill_drops_weak_items_below_its_confidence_gate(db, sample_us
         db,
         sample_user.id,
         "I might try listening to songs instead of scrolling in bed.",
-        entry_date=date(2026, 5, 18),
+        entry_date=date(2026, 10, 22),
     )
     llm = _FakeLLM(
         _TRIAGE_TASKS,
@@ -338,7 +338,7 @@ async def test_approving_a_backfill_suggestion_creates_an_undated_task(db, sampl
         db,
         sample_user.id,
         "Tomorrow I'll go to bits and finish the report.",
-        entry_date=date(2026, 5, 28),
+        entry_date=date(2026, 10, 23),
     )
     llm = _FakeLLM(
         _TRIAGE_TASKS,
@@ -346,8 +346,8 @@ async def test_approving_a_backfill_suggestion_creates_an_undated_task(db, sampl
             [
                 _task_item(
                     "Go to Bits and finish the report",
-                    scheduled_date="2026-05-29",
-                    due_date="2026-05-29",
+                    scheduled_date="2026-10-24",
+                    due_date="2026-10-24",
                     confidence=0.9,
                 )
             ]
@@ -367,6 +367,29 @@ async def test_approving_a_backfill_suggestion_creates_an_undated_task(db, sampl
     assert suggestion.status == "approved"
 
 
+@pytest.mark.asyncio
+async def test_historical_entries_are_never_replayed(db, sample_user, monkeypatch):
+    """Journal history is not a backlog: entries older than the window stay unread."""
+    old = await _entry(
+        db,
+        sample_user.id,
+        "Tomorrow I'll go to bits and make good progress on the repo agent readiness.",
+        entry_date=date(2026, 5, 28),
+    )
+
+    async def must_not_run(*args, **kwargs):  # pragma: no cover - assertion
+        raise AssertionError("historical entries must not be extracted")
+
+    monkeypatch.setattr(journal_service, "_extract_items", must_not_run)
+
+    result = await extract_journal_backlog_for_user(db, sample_user.id, today=TODAY)
+
+    assert result == {"entries": 0, "staged": 0, "recovered": 0}
+    await db.refresh(old)
+    assert old.extraction_status == "pending"
+    assert await _suggestions(db, sample_user.id) == []
+
+
 # --- selection, caps and recovery ------------------------------------------
 
 
@@ -380,7 +403,7 @@ async def test_backlog_orders_newest_first_and_respects_the_entry_cap(db, sample
 
     monkeypatch.setattr(journal_service, "_extract_items", fake_extract)
     for offset, day in enumerate(
-        [date(2026, 5, 1), date(2026, 6, 1), date(2026, 7, 1), date(2026, 8, 1)]
+        [date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 24), date(2026, 10, 25)]
     ):
         await _entry(db, sample_user.id, f"entry {offset}", entry_date=day)
 
@@ -388,13 +411,13 @@ async def test_backlog_orders_newest_first_and_respects_the_entry_cap(db, sample
 
     # Default cap is 3 entries per pass; the newest three are taken.
     assert result["entries"] == 3
-    assert seen == [date(2026, 8, 1), date(2026, 7, 1), date(2026, 6, 1)]
+    assert seen == [date(2026, 10, 25), date(2026, 10, 24), date(2026, 10, 23)]
     remaining = list(
         (
             await db.scalars(select(InputSource).where(InputSource.extraction_status == "pending"))
         ).all()
     )
-    assert [entry.date for entry in remaining] == [date(2026, 5, 1)]
+    assert [entry.date for entry in remaining] == [date(2026, 10, 22)]
 
 
 @pytest.mark.asyncio
@@ -424,8 +447,10 @@ async def test_backlog_recovers_a_stuck_extracting_entry(db, sample_user, monkey
 
 @pytest.mark.asyncio
 async def test_backlog_isolates_a_failing_entry(db, sample_user, monkeypatch):
-    broken = await _entry(db, sample_user.id, "first", entry_date=date(2026, 9, 1), status="failed")
-    good = await _entry(db, sample_user.id, "second", entry_date=date(2026, 9, 2))
+    broken = await _entry(
+        db, sample_user.id, "first", entry_date=date(2026, 10, 20), status="failed"
+    )
+    good = await _entry(db, sample_user.id, "second", entry_date=date(2026, 10, 21))
 
     async def flaky_extract(db_session, user_id, entry, targets):
         if entry.id == broken.id:
@@ -465,7 +490,7 @@ async def test_backlog_runs_todays_entry_on_the_live_path(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_backlog_marks_an_empty_entry_extracted(db, sample_user, monkeypatch):
-    entry = await _entry(db, sample_user.id, "   ", entry_date=date(2026, 8, 31))
+    entry = await _entry(db, sample_user.id, "   ", entry_date=date(2026, 10, 21))
 
     async def must_not_run(*args, **kwargs):  # pragma: no cover - assertion
         raise AssertionError("empty entry must not call the engine")
