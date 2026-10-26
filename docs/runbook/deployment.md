@@ -219,12 +219,18 @@ pull and the app's boot dominate, not the build.
 
 Notes on the deploy step's non-obvious behaviours:
 
-- **The pre-pull is bounded and retried.** docker occasionally leaves its registry
-  request waiting on a ~300s internal deadline (no logs, no bytes, then it
-  finishes in seconds) — observed in roughly 60% of deploys. `remote-deploy.sh`
-  therefore gives the first pull attempt a 90s client-side deadline and retries
-  once with 300s, turning a 5-minute stall into ~1–2 minutes. The pull is
-  idempotent and the restart only happens after a successful pull.
+- **The pre-pull is bounded and retried.** Roughly 60% of historical deploys hit
+  a ~300s stall where Artifact Registry leaves a single registry request
+  unanswered on a healthy connection (no bytes, no daemon log), then the retried
+  request succeeds in seconds. RCA on 2026-10-26 ruled out a stale connection
+  pool, MTU blackholes and memory pressure — AR even closes idle connections at
+  ~240s, so pooled connections cannot go stale over hours. `remote-deploy.sh`
+  therefore gives attempts 60s / 120s / 120s deadlines (≤300s total): a stall
+  now costs ~60s instead of ~320s, while a genuine cold pull of large layers can
+  still finish across retries. Timed-out attempts drop socket/daemon state to
+  `/var/log/jarvis-pull-diag-*.log` (registry IP, `ss -tinp`, docker journal) —
+  collect those plus the run ID if opening a GCP support case. The unit is never
+  restarted until a pull succeeds.
 - **Registry auth skips gcloud.** The pull uses a short-lived OAuth token from the
   metadata server, written to a private `/run` Docker config, instead of
   `docker-credential-gcloud`: gcloud on this VM is a snap whose cold start costs

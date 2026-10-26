@@ -55,24 +55,52 @@ else
 fi
 
 # ── pull ──────────────────────────────────────────────────────────────────
-# dockerd occasionally leaves the registry request waiting for its own ~300s
-# deadline: the daemon logs nothing, transfers nothing, then finishes the pull
-# in seconds once it unblocks (seen in ~60% of deploys, slow runs cluster at
-# 312-321s). Neither the CLI nor the daemon bounds that wait, so we do: shoot
-# the stalled attempt after 90s and retry. The pull is idempotent, so a retry
-# either completes it or changes nothing. The second attempt gets a longer
-# deadline so a genuine cold pull of a large layer (new dependencies) can
-# still finish.
+# RCA (2026-10-26): the ~300s stall is NOT a stale connection pool, MTU or
+# memory pressure. Artifact Registry closes idle connections at ~240s, the VM
+# holds no pooled registry sockets, and the peer is ACKed but silent for ~207s
+# before the request resolves — i.e. a single registry request that Google's
+# frontend occasionally leaves unanswered. The retry after it always succeeds
+# in seconds, so a short first deadline turns a ~320s stall into ~60s. Later
+# attempts get more headroom so a genuine cold pull of large layers can still
+# finish (already-downloaded blobs persist, so retries continue the pull).
+diagnose_pull() {
+  # Capture the socket/daemon state of a timed-out attempt so the next
+  # occurrence can be correlated with a registry frontend IP (GCP support
+  # evidence). Never fail the deploy from here.
+  local attempt="$1" log
+  log="/var/log/jarvis-pull-diag-$(date -u +%Y%m%dT%H%M%SZ)-attempt${attempt}.log"
+  {
+    echo "== pull attempt ${attempt} timed out at $(date -u +%FT%TZ); image ${image}"
+    echo "== resolved registry addresses"
+    getent ahostsv4 "${registry%%:*}" 2>/dev/null | head -4
+    uptime
+    free -m
+    echo "== established :443 sockets"
+    ss -tinp state established '( dport = :443 )' 2>/dev/null | head -40
+    echo "== docker journal (last 40 lines)"
+    journalctl -u docker --no-pager -n 40 2>/dev/null
+    echo "== dmesg tail"
+    dmesg -T 2>/dev/null | tail -20
+  } > "$log" 2>&1 || true
+  echo "!! stalled-pull diagnostics written to ${log}"
+  grep -m6 -E 'bytes_received|lastsnd|retrans' "$log" 2>/dev/null || true
+}
+
 export IMAGE="$image"
 pulled=0
-for attempt in 1 2; do
-  if [[ "$attempt" -eq 1 ]]; then deadline=90; else deadline=300; fi
-  echo "==> pull: attempt ${attempt}/2 (${deadline}s deadline)"
+deadlines=(60 120 120) # ~300s total, and a stall costs only the first 60s
+for attempt in 1 2 3; do
+  deadline="${deadlines[$((attempt - 1))]}"
+  started="$(date +%s)"
+  echo "==> pull: attempt ${attempt}/3 (deadline ${deadline}s, registry ${registry})"
   if timeout "$deadline" docker compose -p "$project" -f "$compose_file" pull; then
     pulled=1
     break
+  else
+    rc=$?
   fi
-  echo "!! pull attempt ${attempt} failed or stalled"
+  echo "!! pull attempt ${attempt} failed (rc=${rc}) after $(( $(date +%s) - started ))s"
+  if [[ "$rc" -eq 124 ]]; then diagnose_pull "$attempt"; fi
   sleep 2
 done
 
