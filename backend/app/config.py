@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # bounded slices so a first deployment cannot flood the bell in one night.
     journal_backlog_entries_per_pass: int = 3
     journal_backlog_items_per_pass: int = 12
+    # Only recent misses are recovered automatically. Journal history is not
+    # replayed: an entry older than this stays unextracted (the per-entry
+    # "Extract insights" rebuild is the explicit way to process it).
+    journal_backlog_max_age_days: int = 7
     # An entry stuck in ``extracting`` longer than this is a crashed run, not an
     # in-flight one: reset it to ``pending`` so a later pass retries it.
     journal_extraction_stuck_minutes: int = 30

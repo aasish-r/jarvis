@@ -40,13 +40,15 @@ backfill" non-goal left the older entries stranded.
    suggestion type everywhere it appears: constant, bell rank, TTL, creator, materializer,
    validator, rebuild replay, frontend card/labels and tests. This overturns #181's "coaching owns
    promise extraction" split: one extractor now owns journal action items.
-2. **A durable extraction backlog.** A nightly per-user pass,
+2. **A durable extraction backlog for recent misses.** A nightly per-user pass,
    `journal.service.extract_journal_backlog_for_user`, is called by `extract_journal_backlog` in
    `app/core/scheduler.py` from `_scheduled_reflections_job` at the user's local 23:00, **after**
    that day's extraction. It selects journal entries whose `extraction_status` is `pending`,
-   `stale` or `failed` at **any age**, newest entry date first, and re-reads each under the
-   per-entry lock so a debounced run that finished it first makes the backlog skip it. This
-   overturns #211's "no historical backfill" non-goal.
+   `stale` or `failed` and whose `date` is within `journal_backlog_max_age_days` (7) of the user's
+   today, newest entry date first, and re-reads each under the per-entry lock so a debounced run
+   that finished it first makes the backlog skip it. **Journal history is not replayed:** an older
+   entry stays unextracted, and the per-entry "Extract insights" rebuild is the explicit way to
+   process it. This narrows #211's "no historical backfill" non-goal to a recent-miss backstop.
 3. **Bounded per pass, isolated per entry.** At most `journal_backlog_entries_per_pass` entries (3)
    and `journal_backlog_items_per_pass` staged items (12) per user per night, so a long absence
    drains a few entries a night instead of flooding the bell; the item cap is checked between
@@ -122,9 +124,10 @@ Rejected alternatives:
   `test_coaching_suggestions.py` / `test_journal.py` / `test_first_run_bell.py`. The bell keeps two
   coaching types (check-back and offer) instead of three leading ranks; the new behaviour is
   pinned by `backend/tests/domains/test_journal_backlog.py`.
-- **Old entries are recovered at any age.** The 16-entry production backlog drains newest-first at
-  up to 3 entries a night (about six nights for those entries, longer if the item cap binds), so
-  recent material recovers first and the bell never floods.
+- **History is not replayed.** Only entries within a 7-day window are recovered automatically; the
+  months-old production backlog stays unextracted rather than being surfaced as stale suggestions.
+  Recent misses (a crashed run, a deploy mid-run) drain newest-first at up to 3 entries a night, so
+  the bell cannot flood.
 - **Volume is bounded per night.** At most 3 extraction runs per user per night plus judge calls;
   one failure cannot abort the pass, and stuck entries self-heal after 30 minutes.
 - **Today is unchanged.** Today's entry keeps the live path (auto-materialize when confident, stage
