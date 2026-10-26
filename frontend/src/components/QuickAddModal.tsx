@@ -102,10 +102,24 @@ interface Props {
    * promise is reported inside the candidates panel and the draft stays open.
    */
   onOpenTask?: (taskId: string) => void | Promise<void>;
+  /**
+   * Pre-fill the draft's goal (for example, from a goal card's "Add
+   * commitment"). Pre-fill only: the goal chip stays editable and a parse that
+   * names a different goal wins.
+   */
+  initialGoalId?: string | null;
+  /** Pre-fill the draft's text input; no parse happens until the user asks. */
+  initialTitle?: string;
 }
 
-export function QuickAddModal({ onClose, onCreated, onOpenTask }: Props) {
-  const [text, setText] = useState("");
+export function QuickAddModal({
+  onClose,
+  onCreated,
+  onOpenTask,
+  initialGoalId = null,
+  initialTitle = "",
+}: Props) {
+  const [text, setText] = useState(initialTitle);
   const [preview, setPreview] = useState<ParsedTaskResponse | null>(null);
   const [parsing, setParsing] = useState(false);
   const [scheduleDate, setScheduleDate] = useState("");
@@ -115,7 +129,7 @@ export function QuickAddModal({ onClose, onCreated, onOpenTask }: Props) {
   const [effortLevel, setEffortLevel] = useState<string | null>(null);
   const [effortCategory, setEffortCategory] = useState<string | null>(null);
   const [dueDate, setDueDate] = useState("");
-  const [goalId, setGoalId] = useState<string | null>(null);
+  const [goalId, setGoalId] = useState<string | null>(initialGoalId);
   const [lifeArea, setLifeArea] =
     useState<(typeof LIFE_AREAS)[number]>("personal");
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
@@ -144,8 +158,11 @@ export function QuickAddModal({ onClose, onCreated, onOpenTask }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
   const activeGoals = useMemo(
-    () => goalList.filter((g) => g.status !== "completed"),
-    [goalList],
+    () =>
+      goalList.filter(
+        (g) => g.status !== "completed" || g.id === initialGoalId,
+      ),
+    [goalList, initialGoalId],
   );
   const goalLifeAreaById = useMemo(
     () =>
@@ -175,8 +192,11 @@ export function QuickAddModal({ onClose, onCreated, onOpenTask }: Props) {
       setEffortLevel(parsed.effort_level);
       setEffortCategory(parsed.effort_category);
       setDueDate(parsed.due_date ?? "");
-      setGoalId(parsed.goal_id ?? null);
-      setLifeArea(parsed.life_area ?? defaultLifeAreaForGoal(parsed.goal_id));
+      // A pre-filled goal survives a parse that named none (the "Add
+      // commitment" path); a goal the sentence names still wins.
+      const parsedGoalId = parsed.goal_id ?? initialGoalId ?? null;
+      setGoalId(parsedGoalId);
+      setLifeArea(parsed.life_area ?? defaultLifeAreaForGoal(parsedGoalId));
       setLifeAreaTouched(false);
       if (parsed.scheduled_date) setScheduleDate(parsed.scheduled_date);
       if (parsed.scheduled_time) setScheduleTime(parsed.scheduled_time);

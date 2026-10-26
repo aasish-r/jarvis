@@ -1,12 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
-import { createGoal, listGoals, updateGoal } from "../api/goals";
+import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createGoal, updateGoal } from "../api/goals";
+import { useGoals } from "../hooks/useGoals";
+import { queryKeys } from "../lib/queryKeys";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
+import { QuickAddModal } from "../components/QuickAddModal";
 import { Heading } from "../ui";
 import { ViewComponentHost, type GoalListViewItem } from "../viewComponents";
-import type { GoalResponse } from "../types/goals";
+import type { GoalCommitment, GoalResponse } from "../types/goals";
 
-function toViewItem(goal: GoalResponse): GoalListViewItem {
+/**
+ * The REST list carries the additive commitments read (#263) even though the
+ * shared `GoalResponse` still describes the single-goal shape.
+ */
+type GoalWithCommitments = GoalResponse & { commitments?: GoalCommitment[] };
+
+function toViewItem(goal: GoalWithCommitments): GoalListViewItem {
   return {
     id: goal.id,
     name: goal.name,
@@ -20,25 +30,26 @@ function toViewItem(goal: GoalResponse): GoalListViewItem {
     target_value: goal.target_value,
     target_unit: goal.unit,
     deadline: goal.deadline,
+    commitments: goal.commitments,
   };
 }
 
 export function Goals() {
-  const [goals, setGoals] = useState<GoalResponse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const goalsQuery = useGoals();
+  const goals = (goalsQuery.data ?? []) as GoalWithCommitments[];
+  const loading = goalsQuery.isPending;
   const [creating, setCreating] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [addingCommitmentTo, setAddingCommitmentTo] = useState<string | null>(
+    null,
+  );
 
+  // A task tick or an Assistant write declares its effects; the shared query
+  // key is what makes this page reconcile with them instead of going stale.
   const refresh = useCallback(() => {
-    listGoals()
-      .then(setGoals)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+    void queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
+  }, [queryClient]);
 
   async function handleCreate({
     name,
@@ -113,7 +124,21 @@ export function Goals() {
           payload={{ goals: goals.map(toViewItem) }}
           nested
           onEdit={(goal: GoalListViewItem) => setEditingGoalId(goal.id)}
+          onAddCommitment={(goal: GoalListViewItem) =>
+            setAddingCommitmentTo(goal.id)
+          }
           onActionComplete={refresh}
+        />
+      )}
+
+      {addingCommitmentTo && (
+        <QuickAddModal
+          initialGoalId={addingCommitmentTo}
+          onClose={() => setAddingCommitmentTo(null)}
+          onCreated={() => {
+            setAddingCommitmentTo(null);
+            refresh();
+          }}
         />
       )}
     </div>

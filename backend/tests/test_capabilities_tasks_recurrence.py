@@ -570,3 +570,13 @@ async def test_list_capability_summaries_carry_series_fields_and_missed(db, samp
     assert summary["series_id"] == series.id
     assert summary["repeat_label"] == "Daily"
     assert summary["missed"] is True
+
+
+def test_create_task_repeat_description_explains_count_per_week():
+    """The Assistant's tool schema has to say how "3 times a week" is captured."""
+    from app.ai.capabilities.tasks import CreateTaskInput
+
+    description = CreateTaskInput.model_fields["repeat"].description or ""
+    assert "times a week" in description
+    assert "weekly" in description
+    assert "which days" in description

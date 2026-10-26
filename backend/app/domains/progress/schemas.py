@@ -1,6 +1,6 @@
 from datetime import date
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ProgressGoal(BaseModel):
@@ -50,6 +50,26 @@ class ProgressDay(BaseModel):
     challenge: str | None = None
 
 
+class CommitmentDayState(BaseModel):
+    date: date
+    state: str
+
+
+class ProgressCommitment(BaseModel):
+    """A goal-linked repeating task, with per-day states for the calendar window.
+
+    Additive to the calendar response (#263): the day detail reads a day's state
+    straight from this block, so selecting a day costs no extra request.
+    """
+
+    series_id: str
+    goal_id: str
+    title: str
+    cadence: str
+    stopped_at: date | None = None
+    states: list[CommitmentDayState] = Field(default_factory=list)
+
+
 class TransformationCalendarResponse(BaseModel):
     goal: ProgressGoal | None
     fronts: list[ProgressFront]
@@ -57,3 +77,4 @@ class TransformationCalendarResponse(BaseModel):
     days: list[ProgressDay]
     weekly_wins: list[ProgressWin]
     recovery_notes: list[ProgressRecoveryNote]
+    commitments: list[ProgressCommitment] = Field(default_factory=list)

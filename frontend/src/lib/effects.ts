@@ -26,8 +26,17 @@ export const EFFECT_RESOURCES = {
     queryKeys.tasks.whiteboard(),
     queryKeys.tasks.completedByDate(),
     queryKeys.tasks.detail(),
+    // A task write can be a commitment tick, so the goal week read and the
+    // Progress calendar/day detail would otherwise disagree with Today.
+    queryKeys.goals(),
+    queryKeys.progress.transformationCalendar(),
+    queryKeys.goalProgress(),
   ],
-  goals: () => [queryKeys.goals()],
+  goals: () => [
+    queryKeys.goals(),
+    queryKeys.progress.transformationCalendar(),
+    queryKeys.goalProgress(),
+  ],
   notes: () => [
     queryKeys.notes.list(),
     queryKeys.notes.lists(),

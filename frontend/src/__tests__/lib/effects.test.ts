@@ -62,4 +62,30 @@ describe("applyEffects", () => {
     expect(client.getQueryState(tasksKey)?.isInvalidated).toBe(true);
     expect(client.getQueryState(goalProgressKey)?.isInvalidated).toBe(true);
   });
+
+  it("refreshes the goal week and progress reads on a task write", async () => {
+    const client = new QueryClient();
+    const spy = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    await applyEffects(client, ["tasks"]);
+    const keys = spy.mock.calls.map(
+      ([arg]) => (arg as { queryKey: unknown[] }).queryKey,
+    );
+    // A task write can be a commitment tick, so the Goals card's week read and
+    // the Progress calendar must reconcile with it.
+    expect(keys).toContainEqual(queryKeys.goals());
+    expect(keys).toContainEqual(queryKeys.progress.transformationCalendar());
+    expect(keys).toContainEqual(queryKeys.goalProgress());
+  });
+
+  it("refreshes the progress reads on a goal write", async () => {
+    const client = new QueryClient();
+    const spy = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    await applyEffects(client, ["goals"]);
+    const keys = spy.mock.calls.map(
+      ([arg]) => (arg as { queryKey: unknown[] }).queryKey,
+    );
+    expect(keys).toContainEqual(queryKeys.goals());
+    expect(keys).toContainEqual(queryKeys.progress.transformationCalendar());
+    expect(keys).toContainEqual(queryKeys.goalProgress());
+  });
 });

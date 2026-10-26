@@ -6,9 +6,10 @@ executable. The underlying service already has its own suite under
 `tests/domains/test_goals.py`.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 
 from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
@@ -25,8 +26,11 @@ from app.ai.capabilities.goals import (
 from app.ai.capabilities.views import ShowViewInput
 from app.ai.llm import ChatChunk, ToolCall
 from app.ai.trust import run_capability
+from app.core.time import today as today_helper
+from app.core.time import week_span
 from app.domains.goals import service as goals_service
 from app.domains.goals.service import get_goal
+from app.domains.tasks.models import Task, TaskSeries
 
 
 def _ctx(db, user):
@@ -36,6 +40,48 @@ def _ctx(db, user):
 async def _create_goal(db, user, **fields):
     data = {"category": "general", **fields}
     return await goals_service.create_goal(db, user.id, data)
+
+
+async def _create_commitment(db, user, goal_id, *, title="Study 1 lecture"):
+    """A goal-linked daily series with every elapsed day of the week planned."""
+    today_d = await today_helper(db, user.id)
+    week_start, _ = week_span(today_d)
+    series = TaskSeries(
+        user_id=user.id,
+        title=title,
+        freq="daily",
+        interval=1,
+        start_date=week_start,
+        goal_id=goal_id,
+    )
+    db.add(series)
+    await db.flush()
+    # Earlier this week reads as a user skip; today is done, and the rest of the
+    # week derives from the rule.
+    for offset in range(today_d.weekday()):
+        db.add(
+            Task(
+                user_id=user.id,
+                title=title,
+                status="skipped",
+                scheduled_date=week_start + timedelta(days=offset),
+                series_id=series.id,
+                goal_id=goal_id,
+            )
+        )
+    db.add(
+        Task(
+            user_id=user.id,
+            title=title,
+            status="done",
+            scheduled_date=today_d,
+            series_id=series.id,
+            goal_id=goal_id,
+            completed_at=datetime.now(UTC),
+        )
+    )
+    await db.flush()
+    return series
 
 
 async def _undo(db, user, result):
@@ -87,6 +133,39 @@ async def test_list_goals_capability_reads_goals_and_surfaces_a_view(db, sample_
     assert result.views[0].component_id == "goals.list"
     assert result.views[0].params["goals"][0]["name"] == "Run a marathon"
     assert result.views[0].params["goals"][0]["target_value"] == 42.2
+    # Additive: a goal with no commitment still carries an explicit empty list.
+    assert result.views[0].params["goals"][0]["commitments"] == []
+
+
+@pytest.mark.asyncio
+async def test_list_goals_capability_includes_week_commitments(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Learn RL")
+    series = await _create_commitment(db, sample_user, goal.id)
+    await _create_goal(db, sample_user, name="No commitments")
+
+    capability = build_default_registry().get("goals.list")
+    result = await capability.run(_ctx(db, sample_user), ListGoalsInput())
+
+    goals = result.output["goals"]
+    learn = next(goal for goal in goals if goal["name"] == "Learn RL")
+    plain = next(goal for goal in goals if goal["name"] == "No commitments")
+    [commitment] = learn["commitments"]
+    today_d = await today_helper(db, sample_user.id)
+    assert commitment["series_id"] == series.id
+    assert commitment["goal_id"] == goal.id
+    assert commitment["title"] == "Study 1 lecture"
+    assert commitment["cadence"] == "Daily"
+    assert commitment["since"] == series.start_date.isoformat()
+    assert commitment["stopped_at"] is None
+    assert commitment["planned_this_week"] == 7
+    assert commitment["done_this_week"] == 1
+    # Today is done, so only the remaining days of the week are still left.
+    assert commitment["left_this_week"] == 6 - today_d.weekday()
+    assert len(commitment["states"]) == 7
+    assert any(state["state"] == "done" for state in commitment["states"])
+    assert plain["commitments"] == []
+    # The Pane and the Goals page read the same payload.
+    assert result.views[0].params["goals"] == goals
 
 
 @pytest.mark.asyncio
@@ -170,6 +249,49 @@ async def test_delete_goal_capability_removes_the_goal(db, sample_user):
     assert result.output["name"] == "Delete me"
 
 
+async def test_delete_goal_preview_names_the_commitments_that_keep_running(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Read more")
+    await _create_commitment(db, sample_user, goal.id, title="Read 10 pages")
+
+    capability = build_default_registry().get("goals.delete")
+    preview = await capability.preview(_ctx(db, sample_user), DeleteGoalInput(goal_id=goal.id))
+
+    assert preview.stage is True
+    assert "1 commitment" in preview.summary
+    assert "keep repeating as ordinary tasks" in preview.summary
+    assert [item.label for item in preview.items] == ["Read more"]
+
+
+async def test_delete_goal_preview_reports_a_missing_goal_without_staging(db, sample_user):
+    capability = build_default_registry().get("goals.delete")
+    preview = await capability.preview(_ctx(db, sample_user), DeleteGoalInput(goal_id="nope"))
+
+    assert preview.stage is False
+
+
+async def test_delete_goal_detaches_commitments_and_keeps_them_repeating(db, sample_user):
+    goal = await _create_goal(db, sample_user, name="Read more")
+    await _create_commitment(db, sample_user, goal.id, title="Read 10 pages")
+
+    capability = build_default_registry().get("goals.delete")
+    result = await capability.run(_ctx(db, sample_user), DeleteGoalInput(goal_id=goal.id))
+
+    assert result.output["commitments_detached"] == 1
+    assert await get_goal(db, sample_user.id, goal.id) is None
+    series_rows = (
+        (await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert [row.goal_id for row in series_rows] == [None]
+    assert series_rows[0].ended_at is None  # still repeating, now as an ordinary task
+    occurrences = (
+        (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
+    )
+    assert occurrences
+    assert all(row.goal_id is None for row in occurrences)
+
+
 class _ToolCallingLLM:
     """Scripted model: first step calls the Capability, second answers in prose."""
 
@@ -204,3 +326,11 @@ async def test_goals_are_reachable_conversationally_and_render_a_view(db, sample
     assert len(view_events) == 1
     assert view_events[0].view.component_id == "goals.list"
     assert view_events[0].view.params["goals"][0]["name"] == "Run a marathon"
+
+
+def test_goals_list_description_mentions_the_week_commitments():
+    """The Assistant's tool schema must say the payload can answer "how's it going?"."""
+    from app.ai.capabilities.goals import list_goals_capability
+
+    assert "commitments" in list_goals_capability.description
+    assert "week" in list_goals_capability.description

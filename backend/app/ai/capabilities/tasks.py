@@ -192,8 +192,10 @@ class CreateTaskInput(BaseModel):
     repeat: RepeatRuleInput | None = Field(
         default=None,
         description=(
-            "Repeat rule: freq, interval, weekdays, month_day, until, count. One "
-            "task per scheduled day."
+            "Repeat rule (freq, interval, weekdays, month_day, until, count): one "
+            "ordinary task per scheduled day. For 'N times a week', set weekly "
+            "with N spread weekdays (2→[1,4]; 3→[0,2,4]; 4→[0,2,4,6]) and say "
+            "which days."
         ),
     )
     confirm_similar: bool = Field(

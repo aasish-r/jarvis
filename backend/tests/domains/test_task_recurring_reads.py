@@ -231,6 +231,15 @@ async def test_momentum_counts_completed_occurrences_inside_each_week(db, sample
         scheduled_date=current_week_start - timedelta(days=1),
         completed_at=previous_week_completion,
     )
+    # Any unresolved past day works; avoid the two dates already seeded above so
+    # the fixture does not collide with the (series_id, scheduled_date) unique
+    # index on the days where today-2 lands on last Sunday.
+    seeded_days = {today_d, current_week_start - timedelta(days=1)}
+    open_day = next(
+        day
+        for day in (today_d - timedelta(days=offset) for offset in range(2, 7))
+        if day not in seeded_days
+    )
     await _task(
         db,
         user.id,
@@ -238,7 +247,7 @@ async def test_momentum_counts_completed_occurrences_inside_each_week(db, sample
         status="scheduled",
         goal_id=goal.id,
         series_id=series.id,
-        scheduled_date=today_d - timedelta(days=2),
+        scheduled_date=open_day,
     )
 
     momentum = await list_momentum(db, user.id)
