@@ -13,7 +13,10 @@ from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.domains.goals.service import list_goals
 from app.domains.journal.diff import compute_extraction_targets
-from app.domains.suggestions.service import materialize_or_stage_extracted_item
+from app.domains.suggestions.service import (
+    create_suggestion,
+    materialize_or_stage_extracted_item,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -385,6 +388,22 @@ def _dedupe_items(items: list) -> list:
     return deduped
 
 
+def _pending_similar_task_ids(suggestions: list) -> set[str]:
+    """Task ids already named by a pending duplicate-review suggestion.
+
+    A cross-day duplicate is staged once per user; re-running extraction (a
+    rebuild or an edit) must not add a second identical pending review item.
+    """
+    ids: set[str] = set()
+    for suggestion in suggestions:
+        if suggestion.type != "task":
+            continue
+        similar_task = (suggestion.parsed_data or {}).get("similar_task")
+        if isinstance(similar_task, dict) and similar_task.get("id"):
+            ids.add(similar_task["id"])
+    return ids
+
+
 async def _extract_items(
     db: AsyncSession, user_id: str, entry: InputSource, targets: list[str]
 ) -> list:
@@ -479,21 +498,32 @@ async def _reconcile_items(
     """
     from app.ai.schemas import JudgeDecision
     from app.ai.suggestion_judge import SuggestionJudge
-    from app.domains.suggestions.service import list_by_input_source, update_suggestion
+    from app.domains.suggestions.service import (
+        list_by_input_source,
+        list_pending,
+        update_suggestion,
+    )
 
     existing = await list_by_input_source(db, user_id, entry.id)
     records = await _dedup_records_context(db, user_id, entry.id)
     active_tasks = None
     if any(item.type == "task" for item in items):
-        from app.ai.active_tasks_context import get_active_tasks_context
+        # Cross-day dedupe sees active work *and* work recently closed, so a
+        # chore mentioned again after completion is not re-created.
+        from app.ai.active_tasks_context import get_duplicate_check_tasks_context
 
         try:
-            active_tasks = await get_active_tasks_context(db, user_id)
+            active_tasks = await get_duplicate_check_tasks_context(db, user_id)
         except Exception:
-            logger.exception("Failed to load active tasks context user=%s", user_id)
+            logger.exception("Failed to load duplicate-check tasks context user=%s", user_id)
             active_tasks = None
 
-    judge_called = bool(items) and (bool(existing) or bool(records) or bool(active_tasks))
+    # The judge must also run for a multi-item batch: one engine response can
+    # carry the same intent twice, and that is only detectable by comparing the
+    # new items with each other.
+    judge_called = bool(items) and (
+        bool(existing) or bool(records) or bool(active_tasks) or len(items) > 1
+    )
     if judge_called:
         judge_llm = get_llm_client(settings.simple_model)
         judge = SuggestionJudge(judge_llm)
@@ -542,10 +572,15 @@ async def _reconcile_items(
         "skipped_dismissed": 0,
         "skipped_record": 0,
         "replaced_record": 0,
+        "skipped_duplicate": 0,
+        "staged_duplicate": 0,
     }
 
     valid_record_ids = {(r["kind"], r["id"]) for r in records}
     valid_task_ids = {t["id"] for t in (active_tasks or [])}
+    # Staging a cross-day duplicate must be idempotent across runs; resolved
+    # lazily on the first duplicate so ordinary runs pay no extra query.
+    pending_similar_task_ids: set[str] | None = None
 
     def _matched_is_valid(matched: dict) -> bool:
         kind = matched.get("kind")
@@ -560,6 +595,11 @@ async def _reconcile_items(
         decision = decisions_by_index.get(i) or JudgeDecision(
             new_index=i, match_id=None, merge_preferred=None
         )
+        if decision.duplicate_of_new_index is not None:
+            # An earlier item in this batch owns the row; never materialize the
+            # same intent twice in one run.
+            counters["skipped_duplicate"] += 1
+            continue
         match = next((s for s in existing if s.id == decision.match_id), None)
 
         if match is not None:
@@ -590,6 +630,44 @@ async def _reconcile_items(
         matched = decision.matched_record
         if matched and _matched_is_valid(matched):
             kind = matched["kind"]
+            if kind == "task" and ("task", matched["id"]) not in valid_record_ids:
+                # Cross-day duplicate: the matched task lives outside this
+                # entry, so it is neither re-created nor silently dropped —
+                # stage a pending suggestion the user can approve or dismiss.
+                if pending_similar_task_ids is None:
+                    pending_similar_task_ids = _pending_similar_task_ids(
+                        await list_pending(db, user_id)
+                    )
+                if matched["id"] in pending_similar_task_ids:
+                    # The same duplicate is already waiting in the bell.
+                    counters["skipped_pending"] += 1
+                    continue
+                matched_task = next(
+                    (t for t in (active_tasks or []) if t["id"] == matched["id"]), {}
+                )
+                parsed_data = dict(item.parsed_data or {})
+                parsed_data["title"] = parsed_data.get("title") or item.body_text
+                parsed_data["similar_task"] = {
+                    "id": matched["id"],
+                    "reference_number": matched_task.get("reference_number"),
+                    "title": matched_task.get("title"),
+                    "status": matched_task.get("status"),
+                }
+                await create_suggestion(
+                    db,
+                    user_id,
+                    {
+                        "input_source_id": entry.id,
+                        "type": "task",
+                        "body_text": item.body_text,
+                        "parsed_data": parsed_data,
+                        "goal_id": item.goal_id,
+                        "confidence": item.confidence,
+                    },
+                )
+                pending_similar_task_ids.add(matched["id"])
+                counters["staged_duplicate"] += 1
+                continue
             if kind in MEASUREMENT_KINDS and decision.merge_preferred == "new":
                 row = await _fetch_owned_record(db, user_id, entry.id, kind, matched["id"])
                 if row is not None:
@@ -608,7 +686,8 @@ async def _reconcile_items(
     logger.info(
         "Extraction complete entry=%s user=%s created=%d updated=%d "
         "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d "
-        "skipped_record=%d replaced_record=%d",
+        "skipped_record=%d replaced_record=%d skipped_duplicate=%d "
+        "staged_duplicate=%d",
         entry.id,
         user_id,
         counters["new_created"],
@@ -618,6 +697,8 @@ async def _reconcile_items(
         counters["skipped_dismissed"],
         counters["skipped_record"],
         counters["replaced_record"],
+        counters["skipped_duplicate"],
+        counters["staged_duplicate"],
     )
 
     # Only log a judge audit entry when we actually called the judge
@@ -656,7 +737,7 @@ async def _reconcile_items(
 
     write_effect(EffectResource.journal)
     write_effect(EffectResource.suggestions)
-    return counters["new_created"] + counters["updated_in_place"]
+    return counters["new_created"] + counters["updated_in_place"] + counters["staged_duplicate"]
 
 
 async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:

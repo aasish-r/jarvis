@@ -266,6 +266,18 @@ function FitnessMilestoneDetails({
   );
 }
 
+/**
+ * The label for a journal-extracted task that looks like an existing one, or
+ * null when the extraction carried no such reference.
+ */
+function similarTaskLabel(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (!("reference_number" in value) || !("title" in value)) return null;
+  if (typeof value.reference_number !== "number") return null;
+  if (typeof value.title !== "string") return null;
+  return `#${value.reference_number} ${value.title}`;
+}
+
 function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
   const priority = parsedData["priority"];
   const estimate = parsedData["estimated_minutes"];
@@ -275,6 +287,7 @@ function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
   const scheduledDate = parsedData["scheduled_date"];
   const scheduledTime = parsedData["scheduled_time"];
   const reasoning = parsedData["ai_reasoning"];
+  const similarTask = similarTaskLabel(parsedData["similar_task"]);
 
   const effortDisplay =
     level && category ? `${String(level)} · ${String(category)}` : "—";
@@ -295,6 +308,11 @@ function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
         <Field label="Due date" value={dueDate ? String(dueDate) : "—"} />
         <Field label="Scheduled" value={scheduledDisplay} />
       </div>
+      {similarTask && (
+        <p className="mt-3 text-tiny text-text-dim">
+          Similar to existing task {similarTask}
+        </p>
+      )}
       {typeof reasoning === "string" && reasoning.length > 0 && (
         <div className="mt-3">
           <SectionLabel className="mb-1">AI Reasoning</SectionLabel>

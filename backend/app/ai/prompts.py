@@ -565,14 +565,17 @@ def suggestion_judge_prompt(
     decision_lines = [
         "- new_index: the item's index in the new_items list",
         "- match_id: the id of an existing item it duplicates, or null if it is genuinely new",
+        "- duplicate_of_new_index: when the item duplicates an EARLIER item in "
+        "new_items (same type and same underlying intent), that earlier item's "
+        "index; otherwise null. This is the intra-run duplicate check.",
     ]
     if extended:
         decision_lines.append(
             '- matched_record: {"kind": <kind>, "id": <row id>} when the item '
             "duplicates a record already materialized for this journal day (see "
-            "EXISTING RECORDS) or an ACTIVE TASK, or null. kind is one of task, "
+            "EXISTING RECORDS) or an EXISTING TASK, or null. kind is one of task, "
             "workout, weight, meal, sleep, mood, event, goal_progress, learning, "
-            'health. An item that duplicates an ACTIVE TASK uses kind "task" and '
+            'health. An item that duplicates an EXISTING TASK uses kind "task" and '
             "that task's id."
         )
     merge_line = (
@@ -593,11 +596,15 @@ def suggestion_judge_prompt(
     constraints = [
         "- Every new_index MUST appear exactly once in decisions.",
         "- match_id MUST be one of the ids in the existing list, or null. Never invent ids.",
+        "- duplicate_of_new_index MUST be the index of an EARLIER new item (a "
+        "lower new_index), or null. Never point at itself or a later item.",
+        "- At most one of match_id, matched_record and duplicate_of_new_index "
+        "may be set for one decision.",
     ]
     if extended:
         constraints.append(
             "- matched_record MUST reference a kind:id that appears in the "
-            "EXISTING RECORDS or ACTIVE TASKS sections below, or be null. Never "
+            "EXISTING RECORDS or EXISTING TASKS sections below, or be null. Never "
             "invent ids."
         )
         constraints.append(
@@ -608,7 +615,9 @@ def suggestion_judge_prompt(
     system = (
         f"{WITNESS_FRAMING}\n\n"
         "You decide whether newly-extracted items from a journal entry are "
-        "duplicates of suggestions that already exist for the same entry.\n\n"
+        "duplicates of something that already exists: an earlier item in the "
+        "same extraction batch, a suggestion from an earlier run, a record "
+        "already materialized for the day, or an existing task.\n\n"
         "Two items are the same if they refer to the same underlying intent "
         "or activity, even if reworded. Only match items of the same `type`. "
         "Never match across types (e.g. do not match a task to a workout).\n\n"
@@ -630,5 +639,46 @@ def suggestion_judge_prompt(
         )
     if active_tasks:
         lines = [f"{t.get('id')} | {t.get('title')} | {t.get('status')}" for t in active_tasks]
-        user += "\n\nACTIVE TASKS (cross-day, for task items):\n" + "\n".join(lines)
+        user += "\n\nEXISTING TASKS (active or recently completed; for task items):\n" + "\n".join(
+            lines
+        )
+    return system, user
+
+
+def task_similarity_prompt(
+    new_task: dict,
+    candidates: list[dict],
+) -> tuple[str, str]:
+    """Judge whether a task the user is about to create already exists.
+
+    The candidate list is the user's real tasks (active, plus recently resolved)
+    ranked and capped by the caller. A "match" is a same-intent task, not a
+    related one: the caller uses it to stop a silent duplicate and ask the user.
+    """
+    system = (
+        f"{WITNESS_FRAMING}\n\n"
+        "You decide whether a task the user is about to create already exists "
+        "in their task list.\n\n"
+        "Two tasks are the same when they describe the same concrete action or "
+        "outcome, even when worded differently ('Finalise maid' / 'Finish the "
+        "maid work' / 'Get the maid sorted'). Judge the underlying intent, not "
+        "shared words.\n\n"
+        "Do NOT match when the tasks are merely in the same life area or goal, "
+        "are loosely related, or one is a broad project and the other a small "
+        "unrelated step. When in doubt, do not match: a missed duplicate is "
+        "cheaper than blocking a genuinely new task.\n\n"
+        "An existing task's status matters: an active task is a duplicate when "
+        "adding the new task would put the same work on the list twice; a "
+        "completed or skipped task is still a duplicate when re-adding it would "
+        "only recreate work already closed out recently.\n\n"
+        'Return JSON: {"matches": [{"task_id": <id from the candidate list>, '
+        '"confidence": 0.0-1.0, "reason": "one short line"}]}.\n'
+        "Only include candidates you judge to be the same task, with "
+        'confidence >= 0.6. Return {"matches": []} when none match. Never '
+        "invent ids."
+    )
+    user = (
+        f"New task:\n{json.dumps(new_task, indent=2, default=str)}\n\n"
+        f"Existing tasks:\n{json.dumps(candidates, indent=2, default=str)}"
+    )
     return system, user

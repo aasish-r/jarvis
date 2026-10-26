@@ -2,12 +2,20 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoalResponse } from "../types/goals";
-import type { ParsedTaskResponse, TaskResponse } from "../types/tasks";
+import type {
+  ParsedTaskResponse,
+  SimilarTaskSummary,
+  TaskResponse,
+} from "../types/tasks";
 
-vi.mock("../api/tasks", () => ({
-  parseTask: vi.fn(),
-  createTask: vi.fn(),
-}));
+vi.mock("../api/tasks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/tasks")>();
+  return {
+    ...actual,
+    parseTask: vi.fn(),
+    createTask: vi.fn(),
+  };
+});
 
 vi.mock("../hooks/useGoals", () => ({
   useGoals: vi.fn(),
@@ -55,7 +63,11 @@ function makeParsed(
   };
 }
 
-function renderModal() {
+interface RenderModalOptions {
+  onOpenTask?: (taskId: string) => void | Promise<void>;
+}
+
+function renderModal({ onOpenTask }: RenderModalOptions = {}) {
   const onClose = vi.fn();
   const onCreated = vi.fn();
   const client = new QueryClient({
@@ -63,7 +75,11 @@ function renderModal() {
   });
   const utils = render(
     <QueryClientProvider client={client}>
-      <QuickAddModal onClose={onClose} onCreated={onCreated} />
+      <QuickAddModal
+        onClose={onClose}
+        onCreated={onCreated}
+        onOpenTask={onOpenTask}
+      />
     </QueryClientProvider>,
   );
   return { ...utils, onClose, onCreated };
@@ -96,6 +112,30 @@ function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
     updated_at: "2026-05-01T00:00:00Z",
     ...overrides,
   };
+}
+
+function makeSimilarTasks(): SimilarTaskSummary[] {
+  return [
+    {
+      id: "task-1",
+      reference_number: 1116,
+      title: "Finalise maid",
+      status: "scheduled",
+      scheduled_date: "2026-05-12",
+      completed_at: null,
+    },
+  ];
+}
+
+/** The 409 axios rejects with when the create route finds similar tasks. */
+function similarConflict(tasks: SimilarTaskSummary[]) {
+  return Object.assign(new Error("Conflict"), {
+    isAxiosError: true,
+    response: {
+      status: 409,
+      data: { detail: { code: "similar_tasks", tasks } },
+    },
+  });
 }
 
 describe("QuickAddModal goal-link pill", () => {
@@ -423,5 +463,122 @@ describe("QuickAddModal parsed repeat", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
     await waitFor(() => expect(createTask).toHaveBeenCalled());
     expect(vi.mocked(createTask).mock.calls[0][0]).not.toHaveProperty("repeat");
+  });
+});
+
+// --- duplicate prevention: show similar tasks before creating ---------------
+
+describe("QuickAddModal similar tasks", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask).mockReset();
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  async function openPreview(options: RenderModalOptions = {}) {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    const rendered = renderModal(options);
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Workout" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+    return rendered;
+  }
+
+  it("shows the similar tasks and keeps the preview open on a 409", async () => {
+    vi.mocked(createTask).mockRejectedValueOnce(
+      similarConflict(makeSimilarTasks()),
+    );
+    const { onClose, onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("similar-tasks")).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByText(/Looks like you already have this/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("#1116 · Finalise maid · scheduled"),
+    ).toBeInTheDocument();
+    // The draft is still on screen, so "Create anyway" can retry it.
+    expect(screen.getByText("Workout")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  it("retries the create with confirm_similar from 'Create anyway'", async () => {
+    vi.mocked(createTask)
+      .mockRejectedValueOnce(similarConflict(makeSimilarTasks()))
+      .mockResolvedValueOnce(makeTask());
+    const { onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create anyway" }),
+    );
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls).toHaveLength(2);
+    expect(vi.mocked(createTask).mock.calls[1][0]).toMatchObject({
+      title: "Workout",
+      confirm_similar: true,
+    });
+  });
+
+  it("opens a similar task through onOpenTask", async () => {
+    const onOpenTask = vi.fn();
+    vi.mocked(createTask).mockRejectedValueOnce(
+      similarConflict(makeSimilarTasks()),
+    );
+    await openPreview({ onOpenTask });
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open task" }));
+
+    expect(onOpenTask).toHaveBeenCalledWith("task-1");
+  });
+
+  it("shows an inline error and keeps the draft open when opening a task fails", async () => {
+    const onOpenTask = vi.fn().mockRejectedValue(new Error("not found"));
+    vi.mocked(createTask).mockRejectedValueOnce(
+      similarConflict(makeSimilarTasks()),
+    );
+    const { onClose } = await openPreview({ onOpenTask });
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open task" }));
+
+    expect(
+      await screen.findByText("Couldn't open that task. Try again."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("similar-tasks")).toBeInTheDocument();
+    expect(screen.getByText("Workout")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the add dialog when the user keeps the existing task", async () => {
+    vi.mocked(createTask).mockRejectedValueOnce(
+      similarConflict(makeSimilarTasks()),
+    );
+    const { onClose, onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Keep existing" }),
+    );
+
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("similar-tasks")).not.toBeInTheDocument();
   });
 });

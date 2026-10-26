@@ -185,3 +185,27 @@ async def test_meal_extractor_live(case):
     extractor = MealExtractor(llm)
     out = await extractor.extract(case["text"])
     assert out.items, "no items extracted"
+
+
+async def test_meal_extractor_drops_non_meal_items():
+    """A nutrition-only run must not materialize tasks the shared prompt allows.
+
+    The generic extractor reuses the same prompt (and its task schema), so the
+    meal extractor filters to meal types. A 2026-10-03 journal entry produced
+    every task twice because the meal run also returned task items.
+    """
+    meal = ExtractedItem(
+        type="meal", body_text="lunch: dal and rice", parsed_data={}, confidence=0.9
+    )
+    task = ExtractedItem(
+        type="task",
+        body_text="Finalise maid",
+        parsed_data={"title": "Finalise maid"},
+        confidence=0.9,
+    )
+    llm = AsyncMock()
+    llm.complete = AsyncMock(return_value=FullExtractionResult(items=[meal, task]))
+
+    out = await MealExtractor(llm).extract("lunch: dal and rice. Finalise maid")
+
+    assert [item.type for item in out.items] == ["meal"]

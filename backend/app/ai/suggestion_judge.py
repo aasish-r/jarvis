@@ -14,7 +14,7 @@ def _validate_decisions(
     existing: list,
     new_items: list[ExtractedItem],
     shared_types: set[str],
-    extended: bool,
+    include_all: bool,
     valid_records: set[tuple[str, str]],
     valid_task_ids: set[str],
 ) -> list[JudgeDecision]:
@@ -22,10 +22,11 @@ def _validate_decisions(
     seen_indices: set[int] = set()
     cleaned: list[JudgeDecision] = []
 
-    # Build set of indices that were sent to the LLM. In extended mode every
-    # item is sent (records/active tasks may match any type); otherwise only
+    # Build set of indices that were sent to the LLM. In extended/intra-batch
+    # mode every item is sent (records/active tasks may match any type, and an
+    # intra-batch duplicate may point at any earlier item); otherwise only
     # items of shared types.
-    if extended:
+    if include_all:
         eligible_indices = set(range(len(new_items)))
     else:
         eligible_indices = {i for i, item in enumerate(new_items) if item.type in shared_types}
@@ -36,8 +37,18 @@ def _validate_decisions(
         if d.new_index not in eligible_indices:
             continue  # LLM returned an index we didn't ask about
         seen_indices.add(d.new_index)
+        item_type = new_items[d.new_index].type
         match_id = d.match_id if d.match_id in existing_ids else None
-        matched_record = _validated_matched_record(d.matched_record, valid_records, valid_task_ids)
+        matched_record = _validated_matched_record(
+            d.matched_record, item_type, valid_records, valid_task_ids
+        )
+        duplicate_of = _validated_duplicate_index(d.duplicate_of_new_index, d.new_index, new_items)
+        # At most one signal per decision, in preference order.
+        if match_id is not None:
+            matched_record = None
+            duplicate_of = None
+        elif matched_record is not None:
+            duplicate_of = None
         merge_preferred = None if match_id is None and matched_record is None else d.merge_preferred
         cleaned.append(
             JudgeDecision(
@@ -45,6 +56,7 @@ def _validate_decisions(
                 match_id=match_id,
                 merge_preferred=merge_preferred,
                 matched_record=matched_record,
+                duplicate_of_new_index=duplicate_of,
             )
         )
 
@@ -69,21 +81,48 @@ def _validate_decisions(
 
 def _validated_matched_record(
     matched_record: dict | None,
+    item_type: str,
     valid_records: set[tuple[str, str]],
     valid_task_ids: set[str],
 ) -> dict | None:
-    """Drop a matched_record the model invented, mirroring match_id validation."""
+    """Drop a matched_record the model invented, mirroring match_id validation.
+
+    A task match is only meaningful for a ``task`` item: a cross-type match the
+    model hallucinated must never create or stage a task.
+    """
     if not matched_record:
         return None
     kind = matched_record.get("kind")
     record_id = matched_record.get("id")
     if not kind or not record_id:
         return None
-    if kind == "task" and record_id in valid_task_ids:
-        return {"kind": "task", "id": record_id}
+    if kind == "task":
+        if item_type != "task":
+            return None
+        if record_id in valid_task_ids or ("task", record_id) in valid_records:
+            return {"kind": "task", "id": record_id}
+        return None
     if (kind, record_id) in valid_records:
         return {"kind": kind, "id": record_id}
     return None
+
+
+def _validated_duplicate_index(
+    value: int | None, new_index: int, new_items: list[ExtractedItem]
+) -> int | None:
+    """Keep an intra-batch duplicate only when it points at an EARLIER item of the same type.
+
+    The prompt asks for a lower ``new_index`` of the same type; a self/later/
+    out-of-range index or a cross-type answer is ignored rather than trusted,
+    mirroring the hallucinated-id guards above.
+    """
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not 0 <= value < new_index:
+        return None
+    if new_items[value].type != new_items[new_index].type:
+        return None
+    return value
 
 
 @dataclass(frozen=True)
@@ -91,7 +130,7 @@ class _JudgeInput:
     existing: list
     new_items: list[ExtractedItem]
     shared_types: set[str]
-    extended: bool
+    include_all: bool
     valid_records: set[tuple[str, str]]
     valid_task_ids: set[str]
     existing_payload: list[dict]
@@ -117,7 +156,7 @@ def _audit_judge(payload: _JudgeInput, result: JudgeResult) -> JudgeResult:
             payload.existing,
             payload.new_items,
             payload.shared_types,
-            payload.extended,
+            payload.include_all,
             payload.valid_records,
             payload.valid_task_ids,
         )
@@ -144,25 +183,30 @@ class SuggestionJudge:
         records = records or []
         active_tasks = active_tasks or []
         extended = bool(records) or bool(active_tasks)
+        # Intra-batch duplicate detection: one engine response can carry the
+        # same intent twice (different body_text), so a batch of two or more
+        # items needs the judge even when nothing pre-exists.
+        include_all = extended or len(new_items) > 1
 
         existing_types = {s.type for s in existing}
         new_types = {item.type for item in new_items}
         shared_types = existing_types & new_types
-        if not shared_types and not extended:
+        if not shared_types and not include_all:
             logger.info(
                 "Judge skipped: no shared types (existing=%s new=%s)",
                 existing_types,
                 new_types,
             )
             return []
-        if not existing and not extended:
+        if not existing and not include_all:
             return []
 
-        # In extended mode every item is sent, because records and active tasks
-        # are not suggestions and may match any item type. Otherwise only items
-        # whose type appears on both sides are sent, to keep the prompt small.
+        # In extended/intra-batch mode every item is sent: records and active
+        # tasks may match any item type, and an intra-batch duplicate can point
+        # at any earlier item. Otherwise only items whose type appears on both
+        # sides are sent, to keep the prompt small.
         def _keep(item_type: str) -> bool:
-            return extended or item_type in shared_types
+            return include_all or item_type in shared_types
 
         existing_payload = [
             {
@@ -188,19 +232,21 @@ class SuggestionJudge:
 
         if not new_payload:
             return []
-        if not existing_payload and not extended:
+        if not existing_payload and not include_all:
             return []
 
         valid_records = {(r["kind"], r["id"]) for r in records}
         valid_task_ids = {t["id"] for t in active_tasks}
 
         logger.info(
-            "Judge calling LLM existing=%d new=%d records=%d active_tasks=%d shared_types=%s",
+            "Judge calling LLM existing=%d new=%d records=%d active_tasks=%d "
+            "shared_types=%s include_all=%s",
             len(existing_payload),
             len(new_payload),
             len(records),
             len(active_tasks),
             shared_types,
+            include_all,
         )
         result = await _JUDGE.run(
             self.llm,
@@ -208,7 +254,7 @@ class SuggestionJudge:
                 existing=existing,
                 new_items=new_items,
                 shared_types=shared_types,
-                extended=extended,
+                include_all=include_all,
                 valid_records=valid_records,
                 valid_task_ids=valid_task_ids,
                 existing_payload=existing_payload,
