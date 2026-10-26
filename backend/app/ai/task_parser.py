@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -33,6 +34,9 @@ TASK_PARSE_SYSTEM = (
     "Examples: 'work out every day' and 'meditate every day' → "
     '{"freq":"daily"}; \'pay rent on the 1st\' → {"freq":"monthly","month_day":1}; '
     '\'meditate on weekdays\' → {"freq":"weekly","weekdays":[0,1,2,3,4]}. '
+    "For 'N times a week' language ('three times a week'), use a weekly rule with N "
+    "weekdays spread across the week (2 → [1,4]; 3 → [0,2,4]; 4 → [0,2,4,6]) — never "
+    "daily, because the user plans specific days and the UI shows them. "
     "Never invent a repeat when the input has no schedule language.\n"
     "- ai_reasoning: brief explanation of how you parsed the input\n\n"
     "Today's date context will be provided. Use it for relative dates ('tomorrow', 'next week')."
@@ -40,6 +44,52 @@ TASK_PARSE_SYSTEM = (
 
 _PARSE_FREQS = frozenset({"daily", "weekly", "monthly"})
 _WEEKDAY_INDEXES = frozenset(range(7))
+
+#: "three times a week" / "2x a week" / "once per week". The deterministic pass
+#: below owns this phrase so the rule never depends on the model translating it.
+_COUNT_PER_WEEK = re.compile(
+    r"\b(\d+|once|one|twice|two|three|four|five|six|seven)"
+    r"(?:\s*times?|\s*x)?\s*(?:a|per|each)\s*week\b",
+    re.IGNORECASE,
+)
+_COUNT_WORDS = {
+    "once": 1,
+    "one": 1,
+    "twice": 2,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+}
+#: Spread the planned days apart, so "3 times" is Mon/Wed/Fri, not Tue/Wed/Thu.
+_COUNT_WEEKDAY_SPREAD: dict[int, list[int]] = {
+    1: [2],
+    2: [1, 4],
+    3: [0, 2, 4],
+    4: [0, 2, 4, 6],
+    5: [0, 1, 2, 3, 4],
+    6: [0, 1, 2, 3, 4, 5],
+    7: [0, 1, 2, 3, 4, 5, 6],
+}
+
+
+def _count_per_week_weekdays(text: str) -> list[int] | None:
+    """The planned weekdays for explicit "N times a week" language, if any.
+
+    Fixed-day cadence is the v1 compromise (a free-day quota is issue #205): the
+    phrase becomes N spread days, which the create sheet and the Assistant show
+    to the user so they can change any day.
+    """
+    match = _COUNT_PER_WEEK.search(text)
+    if match is None:
+        return None
+    raw = match.group(1).lower()
+    count = int(raw) if raw.isdigit() else _COUNT_WORDS.get(raw)
+    if count is None or count < 1 or count > 7:
+        return None
+    return list(_COUNT_WEEKDAY_SPREAD[count])
 
 
 def _normalize_life_area(value: str | None) -> str:
@@ -119,9 +169,20 @@ def _render_task_parse(payload: _TaskParseInput) -> Prompt:
 
 def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTask:
     life_area = _life_area_from_goals(result.goal_id, payload.goals)
-    return result.model_copy(
-        update={"life_area": life_area, "repeat": _normalize_repeat(result.repeat)}
-    )
+    normalized = _normalize_repeat(result.repeat)
+    spread = _count_per_week_weekdays(payload.text)
+    if spread is not None:
+        # Explicit "N times a week" wins over a model guess (including a wrong
+        # daily rule); keep only the model's end bound, which this pass ignores.
+        normalized = {
+            "freq": "weekly",
+            "interval": 1,
+            "weekdays": spread,
+            "month_day": None,
+            "until": (normalized or {}).get("until"),
+            "count": None,
+        }
+    return result.model_copy(update={"life_area": life_area, "repeat": normalized})
 
 
 _PARSE_TASK = LLMTask(

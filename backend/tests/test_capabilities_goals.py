@@ -282,3 +282,11 @@ async def test_goals_are_reachable_conversationally_and_render_a_view(db, sample
     assert len(view_events) == 1
     assert view_events[0].view.component_id == "goals.list"
     assert view_events[0].view.params["goals"][0]["name"] == "Run a marathon"
+
+
+def test_goals_list_description_mentions_the_week_commitments():
+    """The Assistant's tool schema must say the payload can answer "how's it going?"."""
+    from app.ai.capabilities.goals import list_goals_capability
+
+    assert "commitments" in list_goals_capability.description
+    assert "week" in list_goals_capability.description
