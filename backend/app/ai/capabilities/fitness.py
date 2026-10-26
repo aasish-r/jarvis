@@ -36,18 +36,14 @@ from app.domains.fitness.weight_service import (
 
 
 class LogWorkoutInput(BaseModel):
-    log_type: str = Field(
-        description="Kind of activity, e.g. 'run', 'strength training', 'walk', 'cycling'."
-    )
+    log_type: str = Field(description="Activity kind, e.g. 'run', 'strength training', 'cycling'.")
     exercise_name: str | None = Field(
-        default=None, description="Specific exercise if the user named one, e.g. '5k run'."
+        default=None, description="Specific exercise if named, e.g. '5k run'."
     )
     duration_minutes: int | None = Field(default=None, ge=1, description="Workout length.")
-    value: float | None = Field(
-        default=None, description="Optional quantity such as distance or steps."
-    )
+    value: float | None = Field(default=None, description="Quantity such as distance or steps.")
     unit: str | None = Field(default=None, description="Unit for value, e.g. 'km' or 'steps'.")
-    date: Date | None = Field(default=None, description="Date of the workout; defaults to today.")
+    date: Date | None = Field(default=None, description="Date; defaults to today.")
     notes: str | None = Field(default=None, description="Optional note.")
 
 
@@ -87,9 +83,8 @@ async def _run_log_workout(context: CapabilityContext, params: LogWorkoutInput) 
 log_workout_capability = Capability(
     name="fitness.log_workout",
     description=(
-        "Log a workout or physical activity for the user (a run, walk, gym session, "
-        "cycling, steps). Use this whenever the user says they exercised, trained, or "
-        "moved. The write applies immediately and can be undone."
+        "Log a workout or activity (run, walk, gym, cycling, steps). Use when the "
+        "user says they exercised. Applies immediately; undoable."
     ),
     input_schema=LogWorkoutInput,
     output_schema=LogWorkoutOutput,
@@ -102,7 +97,7 @@ class WeightTrendInput(BaseModel):
     window: str = Field(
         default="30d",
         pattern="^(30d|90d|1y)$",
-        description="How far back to show the weight trend.",
+        description="How far back: 30d, 90d, or 1y.",
     )
 
 
@@ -138,9 +133,8 @@ async def _run_weight_trend(
 weight_trend_capability = Capability(
     name="fitness.weight_trend",
     description=(
-        "Show the user's weight trend over time as a chart. Use this when the user asks "
-        "to see their weight, weight trend, or progress on the scale. This tool renders "
-        "the chart itself, so do not also call view.show for it."
+        "Show the user's weight trend as a chart. The tool renders the chart "
+        "itself, so do not call another view tool for it."
     ),
     input_schema=WeightTrendInput,
     output_schema=WeightTrendOutput,
@@ -153,7 +147,7 @@ class DeficitInput(BaseModel):
     window: str = Field(
         default="7d",
         pattern="^(7d|30d|90d)$",
-        description="How far back to show the calorie-deficit summary.",
+        description="How far back: 7d, 30d, or 90d.",
     )
 
 
@@ -189,8 +183,8 @@ async def _run_deficit(context: CapabilityContext, params: DeficitInput) -> Capa
 deficit_capability = Capability(
     name="fitness.deficit",
     description=(
-        "Show the user's calorie deficit or surplus over time, including diet and activity "
-        "contributions. Use this when the user asks how their calorie deficit is going."
+        "Show the user's calorie deficit or surplus over time, split into diet and "
+        "activity contributions."
     ),
     input_schema=DeficitInput,
     output_schema=DeficitOutput,
@@ -200,9 +194,9 @@ deficit_capability = Capability(
 
 
 class LogWeightInput(BaseModel):
-    weight_kg: float = Field(description="The user's body weight in kilograms.")
+    weight_kg: float = Field(description="Body weight in kilograms.")
     date: Date | None = Field(default=None, description="Date of the weigh-in; defaults to today.")
-    notes: str | None = Field(default=None, description="Optional note about the weigh-in.")
+    notes: str | None = Field(default=None, description="Optional note.")
 
 
 class LogWeightOutput(BaseModel):
@@ -258,9 +252,8 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
 log_weight_capability = Capability(
     name="fitness.log_weight",
     description=(
-        "Log the user's body weight (a weigh-in) for a given day. Use this whenever the "
-        "user says they weighed themselves or gives their weight for today. The write "
-        "applies immediately and surfaces the updated weight trend."
+        "Log the user's body weight (a weigh-in) for a day and refresh the weight "
+        "trend. Applies immediately; undoable."
     ),
     input_schema=LogWeightInput,
     output_schema=LogWeightOutput,
@@ -293,8 +286,8 @@ async def _run_delete_fitness_log(
 delete_fitness_log_capability = Capability(
     name="fitness.delete_log",
     description=(
-        "Permanently delete a workout log. This is destructive and cannot be undone, "
-        "so it always requires the user's confirmation. Used to undo a log."
+        "Delete a workout log. Destructive: requires confirmation; cannot be "
+        "undone. It is the undo of a workout log."
     ),
     input_schema=DeleteFitnessLogInput,
     output_schema=DeleteFitnessLogOutput,

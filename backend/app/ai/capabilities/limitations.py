@@ -19,17 +19,11 @@ from app.domains.limitations import service as limitations_service
 
 class ReportLimitationInput(BaseModel):
     intent: str = Field(
-        description=(
-            "A short, third-person summary of what the user asked for that no "
-            "available tool can do, e.g. 'log a meal from the conversation'."
-        ),
+        description="Short third-person summary of the unmet request.",
     )
     capability_key: str | None = Field(
         default=None,
-        description=(
-            "Optional normalized capability key when the request maps to an "
-            "obvious missing capability, e.g. 'nutrition.log_meal'. Omit otherwise."
-        ),
+        description=("Key of the missing capability, e.g. 'nutrition.log_meal'; omit otherwise."),
     )
 
 
@@ -50,9 +44,8 @@ async def _run(context: CapabilityContext, params: ReportLimitationInput) -> Cap
 report_limitation_capability = Capability(
     name="assistant.report_limitation",
     description=(
-        "Record that the user asked for something none of your other tools can do, "
-        "then tell them clearly you cannot help with that yet. Use this whenever the "
-        "request is unmet; never invent data or a tool to cover for it."
+        "Record an unmet request when no other tool can do it, then tell the user "
+        "plainly you cannot help yet. Never invent data or a tool."
     ),
     input_schema=ReportLimitationInput,
     output_schema=ReportLimitationOutput,
