@@ -368,9 +368,22 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
     first_extraction = FullExtractionResult(items=[small_batches, close_loops])
     second_extraction = FullExtractionResult(items=[close_loops, small_batches])
 
-    with patch(
-        "app.ai.extraction.ExtractionEngine.run",
-        AsyncMock(return_value=first_extraction),
+    # A multi-item batch now runs the intra-batch duplicate judge even with no
+    # prior context; stub it so this test never reaches a real model.
+    with (
+        patch(
+            "app.ai.extraction.ExtractionEngine.run",
+            AsyncMock(return_value=first_extraction),
+        ),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(
+                return_value=[
+                    JudgeDecision(new_index=0),
+                    JudgeDecision(new_index=1),
+                ]
+            ),
+        ),
     ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
 
