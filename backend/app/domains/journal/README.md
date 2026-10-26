@@ -1,6 +1,6 @@
 # Journal domain
 
-Owns the daily journal entry and the extraction run that turns it into suggestions. **Legacy path:** there is no `models.py`; entries live in the shared `input_sources` table as `InputSource(type="journal")`, and extraction is driven by the legacy `app.ai.extraction.ExtractionEngine` rather than this domain's own models. The LLM `ExtractionEngine` is the **single** journal extractor (ADR-0040): there is no deterministic mining path, and entries are extracted at any age by the durable backlog below. This README is the living record of what the domain does; update it when behavior changes.
+Owns the daily journal entry and the extraction run that turns it into suggestions. **Legacy path:** there is no `models.py`; entries live in the shared `input_sources` table as `InputSource(type="journal")`, and extraction is driven by the legacy `app.ai.extraction.ExtractionEngine` rather than this domain's own models. The LLM `ExtractionEngine` is the **single** journal extractor (ADR-0040): there is no deterministic mining path, and recent missed entries are extracted by the durable backlog below (journal history is deliberately not replayed). This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
@@ -40,14 +40,17 @@ in `app/core/scheduler.py` calls it from `_scheduled_reflections_job` at the
 user's local 23:00, **after** that day's extraction:
 
 - **Selection.** Entries whose `extraction_status` is `pending`, `stale` or
-  `failed`, at any age, newest entry date first. Each is re-read under
+  `failed` and whose `date` is within `journal_backlog_max_age_days` (7) of the
+  user's today, newest entry date first. **Journal history is not replayed:**
+  an older entry stays unextracted (the per-entry "Extract insights" rebuild is
+  the explicit way to process it). Each is re-read under
   `extraction_lock` before running, so the debounced job finishing it first
   makes the backlog skip it. An empty entry (or one with no extractable delta)
   is marked `extracted` with no LLM call.
-- **Stuck recovery.** An entry left in `extracting` for more than
+- **Stuck recovery.** A *recent* entry left in `extracting` for more than
   `journal_extraction_stuck_minutes` (30) is reset to `pending` before the pass
   (its `updated_at` is the in-flight mark), so a crashed run cannot pin it
-  forever.
+  forever. Entries outside the age window are never touched.
 - **Caps.** At most `journal_backlog_entries_per_pass` entries (3) and
   `journal_backlog_items_per_pass` staged items (12) per user per night, so a
   long absence drains gradually instead of flooding the bell. The item cap is
