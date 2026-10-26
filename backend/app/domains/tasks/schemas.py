@@ -62,13 +62,11 @@ class RepeatRuleInput(BaseModel):
     """
 
     freq: str = Field(description="daily, weekly, or monthly.")
-    interval: int = Field(default=1, description="Repeat every N periods (minimum 1).")
-    weekdays: list[int] | None = Field(
-        default=None, description="Weekly only: weekday indexes, Monday=0 through Sunday=6."
-    )
-    month_day: int | None = Field(default=None, description="Monthly only: day of the month, 1-31.")
-    until: date | None = Field(default=None, description="Inclusive last allowed occurrence.")
-    count: int | None = Field(default=None, description="Total occurrences allowed (minimum 1).")
+    interval: int = Field(default=1, description="Every N periods.")
+    weekdays: list[int] | None = Field(default=None, description="Weekly: Mon=0 through Sun=6.")
+    month_day: int | None = Field(default=None, description="Monthly: day 1-31.")
+    until: date | None = Field(default=None, description="Last occurrence allowed.")
+    count: int | None = Field(default=None, description="Occurrences allowed.")
 
 
 class RepeatRule(BaseModel):

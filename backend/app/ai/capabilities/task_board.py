@@ -31,36 +31,29 @@ from app.domains.tasks import board as board_service
 class BoardUpdateInput(BaseModel):
     """One board gesture. The gesture decides which of the other fields are legal."""
 
-    task_id: str = Field(description="Id of the task to move, colour or restore.")
+    task_id: str = Field(description="Id of the card's task.")
     gesture: Literal["place", "color", "restore"] = Field(
-        description="The single board gesture to apply."
+        description="The single gesture to apply."
     )
     zone: Literal["today", "this_week", "someday"] | None = Field(
         default=None,
-        description="Destination zone when placing: 'today', 'this_week' or 'someday'.",
+        description="Destination zone when placing.",
     )
     before_task_id: str | None = Field(
         default=None,
-        description="Optional neighbour below the dropped card (the card it should come before).",
+        description="Neighbour below the card: it goes before this task.",
     )
     after_task_id: str | None = Field(
         default=None,
-        description="Optional neighbour above the dropped card (the card it should come after).",
+        description="Neighbour above the card: it goes after this task.",
     )
     color: Literal["cream", "butter", "clay", "sage"] | None = Field(
         default=None,
-        description=(
-            "Card tint when colouring: 'cream', 'butter', 'clay' or 'sage'. The "
-            "field must be present; null restores the automatic zone tint."
-        ),
+        description="Card tint; null restores the zone tint. Required for the color gesture.",
     )
     on_date: date | None = Field(
         default=None,
-        description=(
-            "Optional target day when placing in 'this_week': it must be after "
-            "the board's day and inside the next seven days. Omit for the "
-            "board's default (tomorrow) and for every other zone."
-        ),
+        description="Target day for this_week placement, within seven days.",
     )
 
     @model_validator(mode="after")
@@ -113,10 +106,9 @@ async def _run_board_update(
 board_update_capability = Capability(
     name="tasks.board_update",
     description=(
-        "Move one board card into today, this week (optionally onto a named "
-        "day inside the next seven days) or someday, reorder it among its "
-        "neighbours, set or clear its colour, or restore a crossed-off card. "
-        "Applies immediately and can be undone."
+        "Move a board card to today, this week (a named day within seven days), or "
+        "someday; reorder it; set or clear colour; or restore a crossed-off card. "
+        "One gesture per call. Applies immediately; undoable."
     ),
     input_schema=BoardUpdateInput,
     output_schema=TaskMutationOutput,

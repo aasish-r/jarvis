@@ -198,6 +198,41 @@ def typed_runner(
     return decorate
 
 
+def _strip_schema_noise(value: Any) -> Any:
+    """Drop pydantic's human-facing schema keys from a JSON-schema subtree.
+
+    ``title`` is a humanized property name and ``default: null`` restates that
+    an ``anyOf`` branch already makes a field optional. Neither is contract:
+    the pydantic model still supplies the default and validates the same
+    arguments, so the tool call behaves identically without them.
+    """
+    if isinstance(value, dict):
+        return {
+            key: _strip_schema_noise(item)
+            for key, item in value.items()
+            if key != "title" and not (key == "default" and item is None)
+        }
+    if isinstance(value, list):
+        return [_strip_schema_noise(item) for item in value]
+    return value
+
+
+def _provider_schema(input_schema: type[BaseModel]) -> dict[str, Any]:
+    """The input schema exactly as a model provider needs to see it.
+
+    Also drops model docstrings (the schema root's and each ``$defs`` entry's
+    ``description``): those are notes for developers reading pydantic, and the
+    actionable text belongs in the Capability description where the model reads
+    it. Field descriptions are kept. The tool surface ships on every model step,
+    so this trimming compounds per turn (ADR-0042).
+    """
+    schema = _strip_schema_noise(input_schema.model_json_schema())
+    schema.pop("description", None)
+    for definition in schema.get("$defs", {}).values():
+        definition.pop("description", None)
+    return schema
+
+
 @dataclass(frozen=True)
 class Capability:
     """A declared, runnable action the Assistant can take."""
@@ -229,7 +264,7 @@ class Capability:
             "function": {
                 "name": self.tool_name,
                 "description": self.description,
-                "parameters": self.input_schema.model_json_schema(),
+                "parameters": _provider_schema(self.input_schema),
             },
         }
 

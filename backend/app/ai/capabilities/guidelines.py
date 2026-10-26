@@ -23,8 +23,7 @@ from app.domains.guidelines import service as guidelines_service
 
 class ListGuidelinesInput(BaseModel):
     status: str | None = Field(
-        default=None,
-        description="Optional status filter: 'active' or 'archived'. Omit for all.",
+        default=None, description="Optional status filter: active or archived."
     )
 
 
@@ -70,8 +69,7 @@ async def _run_list(context: CapabilityContext, params: ListGuidelinesInput) -> 
 list_guidelines_capability = Capability(
     name="guidelines.list",
     description=(
-        "List the user's guidelines, optionally filtered by status. Use this "
-        "whenever the user asks to see, find, or review their guidelines or rules."
+        "List the user's guidelines (rules the planner respects), optionally filtered by status."
     ),
     input_schema=ListGuidelinesInput,
     output_schema=ListGuidelinesOutput,
@@ -82,18 +80,15 @@ list_guidelines_capability = Capability(
 
 class CreateGuidelineInput(BaseModel):
     text: str = Field(
-        min_length=3, description="The guideline in plain language, e.g. 'No caffeine after 2pm'."
+        min_length=3, description="The rule in plain language, e.g. 'No caffeine after 2pm'."
     )
     is_hard: bool = Field(
         default=False,
-        description="True makes it a hard rule the planner must not violate.",
+        description="Hard rules cannot be violated by the planner.",
     )
     dow_mask: str = Field(
         default="MTWTFSS",
-        description=(
-            "Seven characters in MTWTFSS order; use '-' for off days, e.g. "
-            "'MTWTF--' for weekdays only."
-        ),
+        description="Seven chars MTWTFSS order; '-' for off days ('MTWTF--').",
     )
 
 
@@ -120,9 +115,8 @@ async def _run_create(context: CapabilityContext, params: CreateGuidelineInput) 
 create_guideline_capability = Capability(
     name="guidelines.create",
     description=(
-        "Create a new guideline or rule. Use this when the user asks to add a "
-        "rule they want the planner to respect. The write applies immediately "
-        "and can be undone."
+        "Create a guideline or rule the planner should respect ('no caffeine after "
+        "2pm'). Applies immediately; undoable."
     ),
     input_schema=CreateGuidelineInput,
     output_schema=CreateGuidelineOutput,
@@ -137,7 +131,7 @@ class UpdateGuidelineInput(BaseModel):
     is_hard: bool | None = None
     dow_mask: str | None = Field(
         default=None,
-        description="Seven characters in MTWTFSS order; '-' for off days.",
+        description="Seven chars MTWTFSS order; '-' for off days.",
     )
     status: Literal["active", "archived"] | None = None
 
@@ -175,8 +169,7 @@ async def _run_update(context: CapabilityContext, params: UpdateGuidelineInput) 
 update_guideline_capability = Capability(
     name="guidelines.update",
     description=(
-        "Update an existing guideline's text, strictness, days, or status. The "
-        "write applies immediately and can be undone."
+        "Update a guideline's text, strictness, days, or status. Applies immediately; undoable."
     ),
     input_schema=UpdateGuidelineInput,
     output_schema=UpdateGuidelineOutput,
@@ -220,8 +213,8 @@ async def _run_archive(
 archive_guideline_capability = Capability(
     name="guidelines.archive",
     description=(
-        "Archive a guideline so it no longer applies, without deleting its "
-        "history. The write applies immediately and can be undone."
+        "Archive a guideline so it no longer applies, keeping its history. "
+        "Applies immediately; undoable."
     ),
     input_schema=ArchiveGuidelineInput,
     output_schema=ArchiveGuidelineOutput,

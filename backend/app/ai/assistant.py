@@ -52,7 +52,7 @@ ASSISTANT_SYSTEM_PROMPT = (
     "change a task, always say which task you acted on by name so the user knows "
     "exactly what changed. Some tools already render their own view component: "
     "fitness__weight_trend shows the weight chart and fitness__log_weight logs a "
-    "weigh-in and refreshes it. Prefer those over view__show, and never render the "
+    "weigh-in and refreshes it. Prefer calling those directly, and never render the "
     "same view twice in one answer. Never invent data a tool can provide. If the "
     "user asks for something "
     "none of your tools can do, first call assistant__report_limitation with a short "
