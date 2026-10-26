@@ -2485,3 +2485,67 @@ async def test_rebuild_still_never_replays_a_task_update(client, auth_headers, d
     assert rebuilt.status_code == 200, rebuilt.text
     await db.refresh(task)
     assert (task.priority, task.effort_category) == (3, "admin")
+
+
+# --- reliability: an invented item type must not abort the entry ------------
+
+
+async def test_rebuild_drops_unknown_item_type_instead_of_failing(client, auth_headers, db):
+    """Prod 2026-10-26: a hallucinated ``journal_reflection`` type 500'd a rebuild.
+
+    The model echoes triage flag names back as item types. One bad type must
+    cost only that item: the rest of the run still materializes and the entry
+    lands ``extracted`` instead of 500'ing the route.
+    """
+    from sqlalchemy import select
+
+    from app.core.models import InputSource, User
+
+    await client.put(
+        "/api/journal/2026-10-26",
+        headers=auth_headers,
+        json={"text": "I want to take action instead of staying stuck."},
+    )
+
+    triage = json.dumps({"has_tasks": True, "has_journal_reflection": True})
+    extraction = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "journal_reflection",
+                    "body_text": "a reflection",
+                    "parsed_data": {},
+                    "confidence": 0.9,
+                },
+                {
+                    "type": "task",
+                    "body_text": "Take action",
+                    "parsed_data": {"title": "Take action", "priority": 3},
+                    "confidence": 0.5,
+                },
+            ]
+        }
+    )
+    calls = 0
+
+    async def _queued(**kwargs):
+        nonlocal calls
+        calls += 1
+        return _mock_llm_response(triage if calls == 1 else extraction)
+
+    with patch("app.ai.llm.acompletion", side_effect=_queued):
+        res = await client.post("/api/journal/2026-10-26/extract", headers=auth_headers)
+
+    assert res.status_code == 200, res.text
+    suggestions = await client.get("/api/suggestions", headers=auth_headers)
+    assert "Take action" in [s["body_text"] for s in suggestions.json()]
+
+    user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
+    status = await db.scalar(
+        select(InputSource.extraction_status).where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date == date(2026, 10, 26),
+        )
+    )
+    assert status == "extracted"
