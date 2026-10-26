@@ -32,6 +32,33 @@ class GoalUpdate(BaseModel):
     status: str | None = None
 
 
+class CommitmentDayState(BaseModel):
+    """One planned day's state for a commitment (user-local ISO date)."""
+
+    date: date
+    state: str
+
+
+class GoalCommitment(BaseModel):
+    """A goal-linked repeating task, as of one week (#263).
+
+    A commitment is a view over an ordinary ``TaskSeries`` plus its occurrence
+    rows, so this model mirrors the domain read and stores nothing. Additive on
+    the goal payload: older responses simply omit it.
+    """
+
+    series_id: str
+    goal_id: str
+    title: str
+    cadence: str
+    since: date
+    stopped_at: date | None = None
+    planned_this_week: int
+    done_this_week: int
+    left_this_week: int
+    states: list[CommitmentDayState] = Field(default_factory=list)
+
+
 class GoalResponse(BaseModel):
     id: str
     name: str
@@ -48,6 +75,8 @@ class GoalResponse(BaseModel):
     finished_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    #: Populated by the list route only; single-goal responses omit it.
+    commitments: list[GoalCommitment] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

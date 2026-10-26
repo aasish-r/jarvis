@@ -5,6 +5,7 @@ list Capability surfaces the `goals.list` View Component from real goal rows, an
 the write Capabilities declare an ``UndoSpec`` so the Assistant can offer undo.
 """
 
+from collections import defaultdict
 from datetime import date
 from typing import Literal
 
@@ -13,14 +14,21 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityPreview,
     CapabilityResult,
+    ConfirmationItem,
     PermissionScope,
     UndoSpec,
+    typed_previewer,
     typed_runner,
 )
 from app.ai.capabilities.views import render
 from app.ai.serialization import jsonable
+from app.core.time import today as today_helper
+from app.core.time import week_span
 from app.domains.goals import service as goals_service
+from app.domains.goals.aggregation import count_live_commitments, list_goal_commitments
+from app.domains.goals.schemas import GoalCommitment
 
 LifeArea = Literal["work", "personal"]
 
@@ -45,6 +53,7 @@ class GoalSummary(BaseModel):
     target_value: float | None = None
     target_unit: str | None = None
     deadline: date | None = None
+    commitments: list[GoalCommitment] = Field(default_factory=list)
 
 
 class ListGoalsOutput(BaseModel):
@@ -56,6 +65,23 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
     goals = await goals_service.list_goals(context.db, context.user_id)
     if params.status is not None:
         goals = [goal for goal in goals if goal.status == params.status]
+
+    # One batched read for every listed goal: the page and the Pane share this
+    # payload, so a goal's week can never disagree between the two.
+    today_d = await today_helper(context.db, context.user_id)
+    week_start, week_end = week_span(today_d)
+    commitments = await list_goal_commitments(
+        context.db,
+        context.user_id,
+        [goal.id for goal in goals],
+        week_start=week_start,
+        week_end=week_end,
+        today=today_d,
+    )
+    commitments_by_goal: dict[str, list[dict]] = defaultdict(list)
+    for commitment in commitments:
+        commitments_by_goal[commitment["goal_id"]].append(commitment)
+
     summaries = [
         GoalSummary(
             id=goal.id,
@@ -70,6 +96,7 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
             target_value=goal.target_value,
             target_unit=goal.target_unit,
             deadline=goal.deadline,
+            commitments=commitments_by_goal.get(goal.id, []),
         )
         for goal in goals
     ]
@@ -87,7 +114,10 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
 
 list_goals_capability = Capability(
     name="goals.list",
-    description=("List the user's goals with status and progress, optionally filtered by status."),
+    description=(
+        "List goals with status, progress, and this week's commitments "
+        "(goal-linked repeating tasks: cadence, done/planned, per-day states)."
+    ),
     input_schema=ListGoalsInput,
     output_schema=ListGoalsOutput,
     permission_scope=PermissionScope.read,
@@ -200,6 +230,31 @@ class DeleteGoalInput(BaseModel):
 class DeleteGoalOutput(BaseModel):
     goal_id: str
     name: str
+    commitments_detached: int = 0
+
+
+@typed_previewer(DeleteGoalInput)
+async def _preview_delete(context: CapabilityContext, params: DeleteGoalInput) -> CapabilityPreview:
+    goal = await goals_service.get_goal(context.db, context.user_id, params.goal_id)
+    if goal is None:
+        return CapabilityPreview(
+            summary="That goal no longer exists, so there is nothing to delete.",
+            stage=False,
+        )
+    commitments = await count_live_commitments(context.db, context.user_id, goal.id)
+    if commitments:
+        noun = "commitment" if commitments == 1 else "commitments"
+        return CapabilityPreview(
+            summary=(
+                f"Delete '{goal.name}'? Its {commitments} {noun} will keep repeating "
+                "as ordinary tasks."
+            ),
+            items=[ConfirmationItem(id=goal.id, label=goal.name)],
+        )
+    return CapabilityPreview(
+        summary=f"Delete '{goal.name}'? This cannot be undone.",
+        items=[ConfirmationItem(id=goal.id, label=goal.name)],
+    )
 
 
 @typed_runner(DeleteGoalInput)
@@ -208,8 +263,8 @@ async def _run_delete(context: CapabilityContext, params: DeleteGoalInput) -> Ca
     if goal is None:
         raise ValueError(f"goal '{params.goal_id}' not found")
     name = goal.name
-    await goals_service.delete_goal(context.db, goal)
-    output = DeleteGoalOutput(goal_id=params.goal_id, name=name)
+    detached = await goals_service.delete_goal(context.db, goal)
+    output = DeleteGoalOutput(goal_id=params.goal_id, name=name, commitments_detached=detached)
     return CapabilityResult(output=output.model_dump())
 
 
@@ -219,5 +274,6 @@ delete_goal_capability = Capability(
     input_schema=DeleteGoalInput,
     output_schema=DeleteGoalOutput,
     permission_scope=PermissionScope.destructive,
+    preview=_preview_delete,
     run=_run_delete,
 )

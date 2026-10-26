@@ -10,10 +10,13 @@ from sqlalchemy.orm import selectinload
 
 from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
+from app.domains.goals.aggregation import list_goal_commitments
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.mental.service import get_focus_dashboard
 from app.domains.planner.models import TimeBlock
 from app.domains.progress.schemas import (
+    CommitmentDayState,
+    ProgressCommitment,
     ProgressDay,
     ProgressDayQuality,
     ProgressFront,
@@ -121,6 +124,7 @@ async def build_empty_transformation_calendar(
         days=days,
         weekly_wins=[],
         recovery_notes=[],
+        commitments=[],
     )
 
 
@@ -201,6 +205,29 @@ async def build_transformation_calendar(
     front_ids = {front.id for front in fronts}
     relevant_goal_ids = front_ids | {goal.id}
 
+    # One bulk commitments read for the whole window (never per day): the day
+    # detail picks its state out of this block instead of fetching again.
+    today = await today_helper(db, user_id)
+    commitment_entries = await list_goal_commitments(
+        db,
+        user_id,
+        sorted(relevant_goal_ids),
+        week_start=start,
+        week_end=end + timedelta(days=1),
+        today=today,
+    )
+    commitments = [
+        ProgressCommitment(
+            series_id=entry["series_id"],
+            goal_id=entry["goal_id"],
+            title=entry["title"],
+            cadence=entry["cadence"],
+            stopped_at=entry["stopped_at"],
+            states=[CommitmentDayState(**state) for state in entry["states"]],
+        )
+        for entry in commitment_entries
+    ]
+
     progress_entries = await _load_goal_progress(db, user_id, relevant_goal_ids, start, end)
     completed_tasks = await _load_completed_tasks(db, user_id, relevant_goal_ids)
     slots = await _load_slots(db, user_id, start, end)
@@ -227,7 +254,6 @@ async def build_transformation_calendar(
     recovery_days = 0
     protected_focus_minutes = 0
     last_proof_day: date | None = None
-    today = await today_helper(db, user_id)
 
     for offset in range((end - start).days + 1):
         current = start + timedelta(days=offset)
@@ -379,4 +405,5 @@ async def build_transformation_calendar(
         days=days,
         weekly_wins=list(weekly_wins_by_front.values()),
         recovery_notes=recovery_notes,
+        commitments=commitments,
     )

@@ -114,14 +114,17 @@ The one declarative task predicate — status, priority, life area, goal, due/cr
 _Avoid_: Query, criteria, view (a Filter is one value; a view is a rendering of it).
 
 **Recurring task**:
-A task that comes back on a schedule: a repeat rule plus one ordinary task for each scheduled day. Every day's task is its own record, so whether the task was done that day is visible; the rule itself lives on an internal anchor the user never sees.
+A task that comes back on a schedule: a repeat rule plus one ordinary task for each scheduled day. Every day's task is its own record, so whether the task was done that day is visible; the rule itself lives on an internal anchor the user never sees. When it is linked to a goal it is presented as that goal's **Commitment**.
 _Avoid_: Habit, routine (as an object), series (as a user-visible noun), repeating commitment.
 
 **Occurrence**:
 The ordinary task that stands for one scheduled day of a recurring task. It is a task in every respect — status, reference number, reminders, soft delete — and is never a separate user-visible object.
 _Avoid_: Instance, clone, series item.
 
-**Repeat rule**:
+**Commitment**:
+A recurring task linked to a goal, presented as that goal's commitment — the days it plans this week, the days done, and the days left. It is a **view**, never a table, status or column: every number is derived from the goal-linked series and its occurrence rows. A one-off task is not a commitment. Stopping the repeat (or deleting the goal) ends the commitment while the history stays.
+_Avoid_: Habit (as an object), tracker, streak, quota, habit log.
+
 The schedule behind a recurring task: daily, weekly by weekday, or monthly by day of month, with an interval and an optional end (a date or a count). It is edited through the task's repeat control; clearing it stops future occurrences.
 _Avoid_: Recurrence, RRULE, template.
 

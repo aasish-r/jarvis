@@ -3,15 +3,21 @@
  *
  * Click any day to see what happened:
  * - Learning outcomes (evidence of applying lessons)
+ * - Commitments (the selected goal's repeating tasks and their day state)
  * - Completed tasks
  * - Wins logged
  */
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { GoalProgressResponse, GoalResponse } from "../types/goals";
+import type {
+  CommitmentDayState,
+  GoalProgressResponse,
+  GoalResponse,
+} from "../types/goals";
 import type {
   TransformationCalendarResponse,
+  ProgressCommitment,
   ProgressDay,
 } from "../types/progress";
 import {
@@ -39,6 +45,46 @@ function sentimentEmoji(sentiment: number): string {
   if (sentiment === 3) return "😐";
   if (sentiment === 4) return "🙂";
   return "😄";
+}
+
+/**
+ * The honest, score-free copy for one commitment on one day. A `missed` day was
+ * closed by the system after the grace window; a `skipped` day was the user's
+ * own choice, so the two never share a word.
+ */
+const COMMITMENT_STATE_COPY: Record<CommitmentDayState, string> = {
+  done: "done",
+  open: "still open",
+  not_planned: "not a repeat day",
+  missed: "closed quietly after 2 days",
+  skipped: "skipped by you",
+  planned: "planned",
+};
+
+function commitmentStateCopy(
+  commitment: ProgressCommitment,
+  state: CommitmentDayState,
+  selectedDate: string,
+): string {
+  if (state !== "not_planned") return COMMITMENT_STATE_COPY[state];
+  // An off-plan day still points forward to the next planned day in the
+  // requested window rather than reading as "not done".
+  const next = commitment.states.find(
+    (entry) => entry.date > selectedDate && entry.state === "planned",
+  );
+  const base = `${COMMITMENT_STATE_COPY.not_planned} · ${commitment.cadence}`;
+  return next ? `${base} · next ${format(parseISO(next.date), "EEE")}` : base;
+}
+
+interface DayCommitment {
+  commitment: ProgressCommitment;
+  state: CommitmentDayState;
+}
+
+interface CommitmentGroup {
+  goalId: string;
+  name: string;
+  entries: DayCommitment[];
 }
 
 interface Props {
@@ -142,6 +188,58 @@ export function ProgressCalendar({
 
   // Map goal ids to names for labelling goal progress notes.
   const goalNameById = new Map(goals.map((goal) => [goal.id, goal.name]));
+
+  // The selected day's commitments come from the calendar response, so a day
+  // click never triggers an extra request.
+  const dayCommitments: DayCommitment[] = (response?.commitments ?? []).flatMap(
+    (commitment) => {
+      const state = commitment.states.find(
+        (entry) => entry.date === selectedDate,
+      );
+      return state ? [{ commitment, state: state.state }] : [];
+    },
+  );
+
+  // A parent selection carries its children's commitments; group them by goal
+  // name so the day reads as sub-goals rather than one merged list. A single
+  // goal selection needs no labels.
+  const frontNameById = new Map(
+    (response?.fronts ?? []).map((front) => [front.id, front.name]),
+  );
+  const commitmentGroups: CommitmentGroup[] = [];
+  for (const entry of dayCommitments) {
+    const goalId = entry.commitment.goal_id;
+    let group = commitmentGroups.find(
+      (candidate) => candidate.goalId === goalId,
+    );
+    if (!group) {
+      group = {
+        goalId,
+        name:
+          frontNameById.get(goalId) ?? goalNameById.get(goalId) ?? "Sub-goal",
+        entries: [],
+      };
+      commitmentGroups.push(group);
+    }
+    group.entries.push(entry);
+  }
+  const showCommitmentGroups = commitmentGroups.some(
+    (group) => group.goalId !== response?.goal?.id,
+  );
+  if (showCommitmentGroups) {
+    // Keep the selected goal's own commitments first, so the quiet overflow
+    // line always counts sub-goals rather than the goal the user picked.
+    commitmentGroups.sort((a, b) => {
+      if (a.goalId === response?.goal?.id) return -1;
+      if (b.goalId === response?.goal?.id) return 1;
+      return 0;
+    });
+  }
+  const visibleCommitmentGroups = showCommitmentGroups
+    ? commitmentGroups.slice(0, 2)
+    : commitmentGroups;
+  const hiddenCommitmentGroupCount =
+    commitmentGroups.length - visibleCommitmentGroups.length;
 
   // Build calendar data
   const daysWithActivity = new Set(
@@ -368,6 +466,53 @@ export function ProgressCalendar({
                 </div>
               )}
 
+              {/* Commitments for the day (hidden when the goal has none) */}
+              {dayCommitments.length > 0 && (
+                <div>
+                  <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
+                    <span className="text-lg">↻</span>
+                    Commitments
+                  </h4>
+                  <div className="space-y-3">
+                    {visibleCommitmentGroups.map((group) => (
+                      <div key={group.goalId}>
+                        {showCommitmentGroups && (
+                          <Text as="div" variant="micro" className="mb-2">
+                            {group.name}
+                          </Text>
+                        )}
+                        <ul className="space-y-2">
+                          {group.entries.map(({ commitment, state }) => (
+                            <li
+                              key={commitment.series_id}
+                              className="p-3 rounded-lg bg-bg-pale"
+                            >
+                              <Text className="font-medium">
+                                {commitment.title}
+                              </Text>
+                              <div className="mt-1 text-label text-text-dim">
+                                {selectedDate &&
+                                  commitmentStateCopy(
+                                    commitment,
+                                    state,
+                                    selectedDate,
+                                  )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                  {showCommitmentGroups && hiddenCommitmentGroupCount > 0 && (
+                    <div className="mt-2 text-label text-text-dim">
+                      …and {hiddenCommitmentGroupCount} more sub-goal
+                      {hiddenCommitmentGroupCount === 1 ? "" : "s"}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Completed tasks for the day (hidden when empty) */}
               {(isLoadingTasks || dayTasks.length > 0) && (
                 <div>
@@ -521,6 +666,7 @@ export function ProgressCalendar({
                 dayTasks.length === 0 &&
                 dayGoalProgress.length === 0 &&
                 dayWins.length === 0 &&
+                dayCommitments.length === 0 &&
                 !selectedDay?.quality.goal_evidence &&
                 !selectedDay?.quality.plan_integrity &&
                 !selectedDay?.quality.focus_depth &&

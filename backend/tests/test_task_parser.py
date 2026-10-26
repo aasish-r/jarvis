@@ -214,6 +214,95 @@ async def test_parse_exposes_the_schedule_language_as_an_optional_repeat(
     assert result.effort_category == "exercise"
 
 
+@pytest.mark.parametrize(
+    ("text", "llm_repeat", "expected"),
+    [
+        # "N times a week" becomes N spread fixed days (free-day quotas are #205);
+        # the create sheet shows the days so the user can change them.
+        (
+            "work out three times a week",
+            None,
+            {
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [0, 2, 4],
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+        (
+            "run two times a week",
+            {"freq": "daily"},
+            {
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [1, 4],
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+        (
+            "run twice a week",
+            None,
+            {
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [1, 4],
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+        (
+            "read 4x per week",
+            None,
+            {
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [0, 2, 4, 6],
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+        (
+            "swim five times each week",
+            None,
+            {
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [0, 1, 2, 3, 4],
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+        # The deterministic phrase keeps an end bound the model parsed.
+        (
+            "study three times a week until 2026-12-01",
+            {"freq": "weekly", "weekdays": [0, 1, 2], "until": "2026-12-01"},
+            {
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [0, 2, 4],
+                "month_day": None,
+                "until": "2026-12-01",
+                "count": None,
+            },
+        ),
+    ],
+)
+async def test_count_per_week_language_plans_spread_fixed_days(text, llm_repeat, expected):
+    result = await _parse(_base_parsed(repeat=llm_repeat), text)
+
+    assert result.repeat == expected
+    # Everything else still parses exactly as before.
+    assert result.title == "Work out"
+    assert result.estimated_minutes == 30
+
+
 async def test_parse_without_schedule_language_has_no_repeat_and_is_unchanged():
     result = await _parse(_base_parsed(title="Call amma"), "call amma tomorrow ~15m")
 
@@ -257,7 +346,15 @@ async def test_malformed_schedule_language_degrades_to_an_editable_draft(bad_rep
 def test_parse_prompt_documents_the_optional_repeat_rule():
     from app.ai.task_parser import TASK_PARSE_SYSTEM
 
-    for token in ("repeat", "daily", "weekly", "monthly", "weekdays", "month_day"):
+    for token in (
+        "repeat",
+        "daily",
+        "weekly",
+        "monthly",
+        "weekdays",
+        "month_day",
+        "times a week",
+    ):
         assert token in TASK_PARSE_SYSTEM
 
 

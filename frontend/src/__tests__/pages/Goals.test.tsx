@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/goals", () => ({
@@ -7,11 +8,23 @@ vi.mock("../../api/goals", () => ({
   updateGoal: vi.fn(),
 }));
 
-import { listGoals } from "../../api/goals";
-import { Goals } from "../../pages/Goals";
-import type { GoalResponse } from "../../types/goals";
+vi.mock("../../api/tasks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/tasks")>();
+  return { ...actual, parseTask: vi.fn(), createTask: vi.fn() };
+});
 
-function makeGoal(overrides: Partial<GoalResponse>): GoalResponse {
+import { listGoals } from "../../api/goals";
+import { createTask, parseTask } from "../../api/tasks";
+import { Goals } from "../../pages/Goals";
+import type { GoalCommitment, GoalResponse } from "../../types/goals";
+import type { ParsedTaskResponse, TaskResponse } from "../../types/tasks";
+
+/** The REST list's additive commitments field (#263). */
+type GoalWithCommitments = GoalResponse & { commitments?: GoalCommitment[] };
+
+function makeGoal(
+  overrides: Partial<GoalWithCommitments>,
+): GoalWithCommitments {
   return {
     id: "g1",
     name: "Parent goal",
@@ -27,8 +40,18 @@ function makeGoal(overrides: Partial<GoalResponse>): GoalResponse {
     updated_at: "2026-05-01T00:00:00Z",
     life_area: "personal",
     parent_goal_id: null,
+    commitments: [],
     ...overrides,
   };
+}
+
+function renderGoals() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <Goals />
+    </QueryClientProvider>,
+  );
 }
 
 describe("Goals Workspace", () => {
@@ -38,7 +61,7 @@ describe("Goals Workspace", () => {
       makeGoal({ id: "g-inactive", name: "Inactive goal", status: "inactive" }),
     ]);
 
-    render(<Goals />);
+    renderGoals();
 
     const list = await screen.findByTestId("goals-list-view");
     expect(list).toHaveTextContent("Parent goal");
@@ -55,7 +78,7 @@ describe("Goals Workspace", () => {
       }),
     ]);
 
-    render(<Goals />);
+    renderGoals();
 
     const list = await screen.findByTestId("goals-list-view");
     expect(list).toHaveTextContent("Parent goal");
@@ -70,10 +93,91 @@ describe("Goals Workspace", () => {
       makeGoal({ id: "g1", name: "Parent goal" }),
     ]);
 
-    render(<Goals />);
+    renderGoals();
 
     fireEvent.click(await screen.findByTestId("goal-action-edit-g1"));
 
     expect(await screen.findByDisplayValue("Parent goal")).toBeInTheDocument();
+  });
+});
+
+describe("Goals commitments", () => {
+  function renderPage() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <Goals />
+      </QueryClientProvider>,
+    );
+  }
+
+  function makeParsed(
+    overrides: Partial<ParsedTaskResponse> = {},
+  ): ParsedTaskResponse {
+    return {
+      title: "Workout",
+      description: null,
+      priority: 3,
+      due_date: null,
+      scheduled_date: null,
+      scheduled_time: null,
+      estimated_minutes: null,
+      effort_level: null,
+      effort_category: null,
+      goal_id: null,
+      ai_reasoning: null,
+      ...overrides,
+    };
+  }
+
+  it("opens quick-add prefilled from a goal and refreshes on create", async () => {
+    vi.mocked(listGoals).mockResolvedValue([
+      makeGoal({ id: "g1", name: "Run a marathon" }),
+    ]);
+    vi.mocked(parseTask).mockResolvedValue(makeParsed());
+    vi.mocked(createTask).mockResolvedValue({
+      id: "t1",
+      title: "Workout",
+    } as TaskResponse);
+
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId("goal-add-commitment-g1"));
+    expect(screen.getByPlaceholderText(/Type naturally/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Workout" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/select goal/i).textContent).toBe(
+        "Run a marathon",
+      ),
+    );
+
+    const goalReadsBeforeCreate = vi.mocked(listGoals).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
+      title: "Workout",
+      goal_id: "g1",
+    });
+    await waitFor(() =>
+      expect(vi.mocked(listGoals).mock.calls.length).toBe(
+        goalReadsBeforeCreate + 1,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByPlaceholderText(/Type naturally/i),
+      ).not.toBeInTheDocument(),
+    );
   });
 });
