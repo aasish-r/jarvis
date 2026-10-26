@@ -582,3 +582,54 @@ describe("QuickAddModal similar tasks", () => {
     expect(screen.queryByTestId("similar-tasks")).not.toBeInTheDocument();
   });
 });
+
+describe("QuickAddModal prefill", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask)
+      .mockReset()
+      .mockResolvedValue({} as TaskResponse);
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [makeGoal({ id: "g1", name: "Marathon" })],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  it("pre-fills a commitment's goal and keeps it through a parse", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    const onCreated = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <QuickAddModal
+          onClose={vi.fn()}
+          onCreated={onCreated}
+          initialGoalId="g1"
+          initialTitle="Workout"
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByPlaceholderText(/Type naturally/i)).toHaveValue(
+      "Workout",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText(/select goal/i).textContent).toBe("Marathon");
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
+      title: "Workout",
+      goal_id: "g1",
+    });
+    expect(onCreated).toHaveBeenCalled();
+  });
+});

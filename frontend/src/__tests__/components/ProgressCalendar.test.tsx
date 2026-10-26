@@ -1,9 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { format } from "date-fns";
-import type { GoalResponse } from "../../types/goals";
-import type { TransformationCalendarResponse } from "../../types/progress";
+import { addDays, format, parseISO } from "date-fns";
+import type { CommitmentDayState, GoalResponse } from "../../types/goals";
+import type {
+  ProgressCommitment,
+  TransformationCalendarResponse,
+} from "../../types/progress";
+import type { TaskResponse } from "../../types/tasks";
 
 vi.mock("../../api/learnings", () => ({
   listLearningEvidenceByDate: vi.fn(),
@@ -62,15 +66,27 @@ function baseResponse(
   };
 }
 
-function renderCalendar(response: TransformationCalendarResponse) {
+function renderCalendar(
+  response: TransformationCalendarResponse,
+  overrides: {
+    goals?: GoalResponse[];
+    parentGoals?: GoalResponse[];
+    currentChildren?: GoalResponse[];
+  } = {},
+) {
+  const {
+    goals = [goal],
+    parentGoals = [goal],
+    currentChildren = [],
+  } = overrides;
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ProgressCalendar
-        goals={[goal]}
-        parentGoals={[goal]}
-        currentChildren={[]}
-        effectiveParentId={goal.id}
+        goals={goals}
+        parentGoals={parentGoals}
+        currentChildren={currentChildren}
+        effectiveParentId={goals[0]?.id ?? null}
         response={response}
         loading={false}
         effectiveMonth={format(new Date(), "yyyy-MM")}
@@ -87,6 +103,82 @@ function currentMonthDate(day: number): string {
   const now = new Date();
   return format(new Date(now.getFullYear(), now.getMonth(), day), "yyyy-MM-dd");
 }
+
+function todayDate(): string {
+  return format(new Date(), "yyyy-MM-dd");
+}
+
+function stateFor(
+  date: string,
+  state: CommitmentDayState,
+): ProgressCommitment["states"][number] {
+  return { date, state };
+}
+
+function commitment(
+  overrides: Partial<ProgressCommitment> & Pick<ProgressCommitment, "states">,
+): ProgressCommitment {
+  return {
+    series_id: "series-1",
+    goal_id: goal.id,
+    title: "Commitment",
+    cadence: "Mon, Wed, Fri",
+    stopped_at: null,
+    ...overrides,
+  };
+}
+
+const parent: GoalResponse = {
+  ...goal,
+  id: "parent-1",
+  name: "Become an ML engineer",
+};
+
+const childA: GoalResponse = {
+  ...goal,
+  id: "child-a",
+  name: "Finish the RL course",
+  parent_goal_id: parent.id,
+};
+
+const childB: GoalResponse = {
+  ...goal,
+  id: "child-b",
+  name: "Get fit",
+  parent_goal_id: parent.id,
+};
+
+const childC: GoalResponse = {
+  ...goal,
+  id: "child-c",
+  name: "Read every night",
+  parent_goal_id: parent.id,
+};
+
+const completedTask: TaskResponse = {
+  id: "task-1",
+  user_id: "user-1",
+  reference_number: 1,
+  title: "Buy lifting shoes",
+  description: null,
+  priority: 2,
+  status: "done",
+  due_date: null,
+  goal_id: goal.id,
+  source_id: null,
+  ai_reasoning: null,
+  estimated_minutes: null,
+  effort_level: null,
+  effort_category: null,
+  scheduled_date: todayDate(),
+  scheduled_time: null,
+  completed_at: null,
+  deferred_count: 0,
+  sort_rank: 0,
+  comment_count: 0,
+  created_at: "2026-05-16T09:51:00Z",
+  updated_at: "2026-05-16T09:51:00Z",
+};
 
 describe("ProgressCalendar", () => {
   beforeEach(() => {
@@ -196,5 +288,255 @@ describe("ProgressCalendar", () => {
     renderCalendar(baseResponse());
     expect(await screen.findByText(/No activity recorded/)).toBeInTheDocument();
     expect(screen.queryByText("Focus session")).not.toBeInTheDocument();
+  });
+
+  it("lists the selected day's commitments with an honest state each", async () => {
+    const today = todayDate();
+    const nextDate = format(addDays(parseISO(today), 2), "yyyy-MM-dd");
+    const nextWeekday = format(parseISO(nextDate), "EEE");
+
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            series_id: "s-done",
+            title: "Study 1 lecture",
+            states: [stateFor(today, "done")],
+          }),
+          commitment({
+            series_id: "s-open",
+            title: "Workout",
+            states: [stateFor(today, "open")],
+          }),
+          commitment({
+            series_id: "s-not-planned",
+            title: "Review flashcards",
+            cadence: "Mon, Wed, Fri",
+            states: [
+              stateFor(today, "not_planned"),
+              stateFor(nextDate, "planned"),
+            ],
+          }),
+          commitment({
+            series_id: "s-missed",
+            title: "Read a chapter",
+            states: [stateFor(today, "missed")],
+          }),
+          commitment({
+            series_id: "s-skipped",
+            title: "Walk outside",
+            states: [stateFor(today, "skipped")],
+          }),
+          commitment({
+            series_id: "s-planned",
+            title: "Plan tomorrow",
+            states: [stateFor(today, "planned")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(screen.getByText("Study 1 lecture")).toBeInTheDocument();
+    expect(screen.getByText("done")).toBeInTheDocument();
+    expect(screen.getByText("still open")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `not a repeat day · Mon, Wed, Fri · next ${nextWeekday}`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("closed quietly after 2 days")).toBeInTheDocument();
+    expect(screen.getByText("skipped by you")).toBeInTheDocument();
+    expect(screen.getByText("planned")).toBeInTheDocument();
+    expect(screen.queryByText(/not done/i)).not.toBeInTheDocument();
+  });
+
+  it("uses the selected day's state, not the first state in the window", async () => {
+    const today = todayDate();
+    const otherDay =
+      new Date().getDate() === 15 ? currentMonthDate(16) : currentMonthDate(15);
+
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Study 1 lecture",
+            states: [stateFor(today, "done"), stateFor(otherDay, "open")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("done")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: String(Number(otherDay.slice(-2))),
+      }),
+    );
+
+    expect(await screen.findByText("still open")).toBeInTheDocument();
+    expect(screen.queryByText("done")).not.toBeInTheDocument();
+  });
+
+  it("groups a parent goal's commitments by sub-goal and caps at two groups", async () => {
+    const today = todayDate();
+
+    renderCalendar(
+      baseResponse({
+        goal: {
+          id: parent.id,
+          name: parent.name,
+          start_date: "2026-05-16",
+          deadline: null,
+        },
+        fronts: [
+          { id: childA.id, name: childA.name, icon: "🎯" },
+          { id: childB.id, name: childB.name, icon: "🎯" },
+          { id: childC.id, name: childC.name, icon: "🎯" },
+        ],
+        commitments: [
+          commitment({
+            series_id: "s-a",
+            goal_id: childA.id,
+            title: "Study 1 lecture",
+            states: [stateFor(today, "done")],
+          }),
+          commitment({
+            series_id: "s-b",
+            goal_id: childB.id,
+            title: "Gym",
+            states: [stateFor(today, "open")],
+          }),
+          commitment({
+            series_id: "s-c",
+            goal_id: childC.id,
+            title: "Read nightly",
+            states: [stateFor(today, "planned")],
+          }),
+        ],
+      }),
+      { goals: [parent], parentGoals: [parent] },
+    );
+
+    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(screen.getByText("Finish the RL course")).toBeInTheDocument();
+    expect(screen.getByText("Get fit")).toBeInTheDocument();
+    expect(screen.getByText("Study 1 lecture")).toBeInTheDocument();
+    expect(screen.getByText("Gym")).toBeInTheDocument();
+    expect(screen.queryByText("Read every night")).not.toBeInTheDocument();
+    expect(screen.queryByText("Read nightly")).not.toBeInTheDocument();
+    expect(screen.getByText("…and 1 more sub-goal")).toBeInTheDocument();
+  });
+
+  it("puts a parent goal's own commitments in their own group", async () => {
+    const today = todayDate();
+
+    renderCalendar(
+      baseResponse({
+        goal: {
+          id: parent.id,
+          name: parent.name,
+          start_date: "2026-05-16",
+          deadline: null,
+        },
+        fronts: [{ id: childA.id, name: childA.name, icon: "🎯" }],
+        commitments: [
+          commitment({
+            series_id: "s-child",
+            goal_id: childA.id,
+            title: "Study 1 lecture",
+            states: [stateFor(today, "done")],
+          }),
+          commitment({
+            series_id: "s-parent",
+            goal_id: parent.id,
+            title: "Weekly review",
+            states: [stateFor(today, "open")],
+          }),
+        ],
+      }),
+      // An empty parentGoals keeps the goal name out of the selector, so the
+      // group label can be asserted unambiguously.
+      { goals: [parent, childA], parentGoals: [] },
+    );
+
+    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(screen.getByText(parent.name)).toBeInTheDocument();
+    expect(screen.getByText("Finish the RL course")).toBeInTheDocument();
+    expect(screen.getByText("Weekly review")).toBeInTheDocument();
+    expect(screen.getByText("Study 1 lecture")).toBeInTheDocument();
+  });
+
+  it("shows no group labels when a single child goal is selected", async () => {
+    const today = todayDate();
+
+    renderCalendar(
+      baseResponse({
+        goal: {
+          id: childA.id,
+          name: childA.name,
+          start_date: "2026-05-16",
+          deadline: null,
+        },
+        fronts: [{ id: childA.id, name: childA.name, icon: "🎯" }],
+        commitments: [
+          commitment({
+            goal_id: childA.id,
+            title: "Study 1 lecture",
+            states: [stateFor(today, "done")],
+          }),
+        ],
+      }),
+      { goals: [childA], parentGoals: [parent] },
+    );
+
+    expect(await screen.findByText("Study 1 lecture")).toBeInTheDocument();
+    expect(screen.queryByText("Finish the RL course")).not.toBeInTheDocument();
+  });
+
+  it("keeps Commitments above Completed tasks", async () => {
+    const today = todayDate();
+    vi.mocked(listCompletedTasksByDate).mockResolvedValue([completedTask]);
+
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Study 1 lecture",
+            states: [stateFor(today, "done")],
+          }),
+        ],
+      }),
+    );
+
+    const commitmentsHeading = await screen.findByText("Commitments");
+    const completedHeading = await screen.findByText("Completed tasks");
+    expect(
+      commitmentsHeading.compareDocumentPosition(completedHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("omits the section entirely when the goal has no commitments", async () => {
+    renderCalendar(baseResponse());
+
+    expect(await screen.findByText(/No activity recorded/)).toBeInTheDocument();
+    expect(screen.queryByText("Commitments")).not.toBeInTheDocument();
+  });
+
+  it("does not show the empty state on a commitments-only day", async () => {
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Study 1 lecture",
+            states: [stateFor(todayDate(), "done")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(screen.queryByText(/No activity recorded/)).not.toBeInTheDocument();
   });
 });

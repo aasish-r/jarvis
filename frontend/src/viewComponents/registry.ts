@@ -18,6 +18,11 @@ export interface ViewComponentAffordances {
   onOpenDetail?(item: unknown): void;
   /** Workspace-only affordance to open the heavy edit form. */
   onEdit?(item: unknown): void;
+  /**
+   * Workspace-only affordance to open a create flow pre-filled from an item
+   * (for example, a commitment linked to the goal the action was taken on).
+   */
+  onAddCommitment?(item: unknown): void;
   /** Called after a view action resolves so a Workspace can refresh. */
   onActionComplete?(): void;
   /** Workspace-only hierarchy flag (for example, nested goals). */
