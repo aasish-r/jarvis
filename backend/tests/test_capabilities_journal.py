@@ -7,7 +7,6 @@ import pytest
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext, PermissionScope
 from app.ai.capabilities.journal import AppendJournalInput
-from app.ai.capabilities.routing import CapabilityRouter
 from app.domains.journal import service as journal_service
 
 
@@ -21,7 +20,6 @@ def test_journal_append_capability_is_registered_as_a_write_with_a_tool_definiti
 
     assert capability is not None
     assert capability.permission_scope is PermissionScope.write
-    assert capability.namespace == "journal"
     tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
     assert "journal__append" in tool_names
 
@@ -129,14 +127,3 @@ def test_append_rejects_empty_text():
 
     with pytest.raises(ValidationError):
         AppendJournalInput(text="")
-
-
-def test_journal_phrasings_route_to_the_namespace():
-    # "reflect on today" contains the planner token "today", so without journal
-    # synonyms the namespace match would not include journal and the write tool
-    # would be hidden. Curated, journal-specific tokens must keep it reachable.
-    router = CapabilityRouter()
-    for message in ("reflect on today", "journal this", "write in my diary", "dear diary"):
-        decision = router.route(message, build_default_registry())
-        exposed = {capability.name for capability in decision.capabilities}
-        assert "journal.append" in exposed, message

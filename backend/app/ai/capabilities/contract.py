@@ -217,24 +217,6 @@ class Capability:
     live match count and the readable criteria; it falls back to ``summarize``
     when absent, so every existing Capability is unchanged.
     """
-    always_available: bool = False
-    """Cross-cutting capabilities (e.g. limitation capture, generic views) that
-    survive per-turn namespace subsetting. Routing ignores their descriptions so
-    they never pull themselves into a turn's namespace match."""
-
-    namespace: str | None = None
-    """The routing namespace. Defaults to the first dotted segment of ``name``,
-    so a Capability declares its namespace once in its name."""
-
-    route_tokens: frozenset[str] = field(default_factory=frozenset)
-    """Extra routing vocabulary beyond the tokens of ``name`` (e.g. domain
-    synonyms such as ``dinner`` for nutrition). Empty means name-tokens only."""
-
-    def __post_init__(self) -> None:
-        if self.namespace is None:
-            object.__setattr__(self, "namespace", self.name.split(".", 1)[0])
-        if not isinstance(self.route_tokens, frozenset):
-            object.__setattr__(self, "route_tokens", frozenset(self.route_tokens))
 
     @property
     def tool_name(self) -> str:
@@ -268,10 +250,6 @@ class CapabilityRegistry:
 
     def resolve_tool(self, tool_name: str) -> Capability | None:
         return self._by_tool.get(tool_name) or self._by_name.get(tool_name)
-
-    def in_namespace(self, namespace: str) -> list[Capability]:
-        prefix = f"{namespace}."
-        return [cap for name, cap in self._by_name.items() if name.startswith(prefix)]
 
     def all(self) -> list[Capability]:
         return list(self._by_name.values())

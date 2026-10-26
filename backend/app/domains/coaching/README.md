@@ -500,8 +500,7 @@ no fifth WOOP turn (Ruling 2).
   (the weekly-moment button) and `POST /api/coaching/review/answer` live in
   `app/api/coaching.py` and match
   `frontend/src/types/coaching.ts::WeeklyReviewDraft` exactly. The
-  `coaching.review_week` Capability (`write`, routing-scoped on week / weekly /
-  review / woop / behaviour / anchor) reads the draft (creating it, because the
+  `coaching.review_week` Capability (`write`) reads the draft (creating it, because the
   user asked for the review) and optionally advances one step via `advance`.
   `frontend/src/components/WeeklyReviewCoach.tsx` answers one step at a time and
   is shown only at the weekly moment (the weekly reflection is on screen); off
@@ -679,15 +678,13 @@ mutation.
   score, pattern sample size, step order, exactly one series and contract, retry
   idempotence, owner scoping, empty week).
 - `backend/tests/test_capabilities_coaching_day.py` (`coaching.review_day`,
-  `coaching.plan_vs_actual`, routing, the view entry, `context.today`).
+  `coaching.plan_vs_actual`, the view entry, `context.today`).
 - `backend/tests/test_capabilities_coaching_review.py` (`coaching.review_week`
-  read/advance, routing, the four-step completion).
+  read/advance, the four-step completion).
 - `backend/tests/domains/test_coach_methods.py` (catalogue, defaults, switch-off,
   core rules fixed, deterministic prose).
 - `backend/tests/test_capabilities_coaching_methods.py` (`coaching.methods`
   read capability and the settings seam).
-- `backend/tests/test_capabilities_coaching.py` (capabilities + routing on
-  "I'll run Tuesday and Thursday").
 
 ## References
 

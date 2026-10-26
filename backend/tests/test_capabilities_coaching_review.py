@@ -1,8 +1,7 @@
 """The weekly-review Capability (#188): read the draft, advance one step.
 
-The review is ordinary weekly language ("review my week", "the weekly WOOP"), so
-it is routing-scoped rather than always available. The capability never invents
-a step: it reads the server-owned draft and refuses to skip ahead.
+The capability never invents a step: it reads the server-owned draft and refuses
+to skip ahead.
 """
 
 from __future__ import annotations
@@ -11,56 +10,29 @@ from datetime import date
 
 import pytest
 
-from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.coaching import (
     ReviewAdvance,
     ReviewWeekInput,
     review_week_capability,
 )
-from app.ai.capabilities.contract import CapabilityContext, CapabilityRegistry
-from app.ai.capabilities.routing import CapabilityRouter
+from app.ai.capabilities.contract import CapabilityContext
 from app.core.time import today as user_today
 from app.domains.coaching.review import _default_review_week
-
-
-def _registry() -> CapabilityRegistry:
-    by_name = {capability.name: capability for capability in build_default_registry().all()}
-    by_name[review_week_capability.name] = review_week_capability
-    return CapabilityRegistry(list(by_name.values()))
 
 
 def _ctx(db, user) -> CapabilityContext:
     return CapabilityContext(db=db, user_id=user.id, today=date(2026, 3, 4))
 
 
-def _exposed(message: str) -> set[str]:
-    decision = CapabilityRouter().route(message, _registry())
-    return {capability.name for capability in decision.capabilities}
-
-
 async def _current_week_start(db, user_id: str) -> date:
     return _default_review_week(await user_today(db, user_id))
 
 
-def test_the_review_capability_is_declared_as_write_and_routing_scoped():
+def test_the_review_capability_is_declared_as_write():
     assert review_week_capability.name == "coaching.review_week"
     assert review_week_capability.permission_scope.value == "write"
-    assert review_week_capability.always_available is False
-    assert review_week_capability.route_tokens >= {
-        "week",
-        "review",
-        "weekly",
-        "woop",
-        "behaviour",
-        "anchor",
-    }
     assert review_week_capability.input_schema is ReviewWeekInput
     assert review_week_capability.output_schema is not None
-
-
-def test_the_review_routes_on_weekly_and_woop_language():
-    for message in ("review my week", "let's do the weekly woop", "set my behaviour anchor"):
-        assert "coaching.review_week" in _exposed(message)
 
 
 async def test_the_capability_reads_the_current_draft(db, sample_user):
