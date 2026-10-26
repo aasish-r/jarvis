@@ -10,6 +10,41 @@ WITNESS_FRAMING = (
     "Show what the user did, not how far they are from an ideal."
 )
 
+# The item-type vocabulary the extraction prompt offers, and the vocabulary the
+# engine's post-LLM guard enforces (``ExtractionEngine`` drops anything else).
+# One source of truth so the prompt and the guard cannot drift; a test also
+# holds every type here to a materializer in the suggestions registry.
+BASE_EXTRACTION_ITEM_TYPES = (
+    "task",
+    "task_action",
+    "workout",
+    "weight",
+    "meal",
+    "meal_skip",
+    "sleep",
+    "mood",
+    "mental",
+    "event",
+    "goal_progress",
+    "fitness_milestone",
+    "task_update",
+    "tomorrow_candidate",
+    "physical_health_issue",
+    "mental_health_issue",
+)
+REFLECTION_EXTRACTION_ITEM_TYPES = ("learning", "learning_evidence")
+EXTRACTION_ITEM_TYPES = frozenset(BASE_EXTRACTION_ITEM_TYPES + REFLECTION_EXTRACTION_ITEM_TYPES)
+
+# Triage flags are domain hints, not item types. Most read close enough to the
+# vocabulary to be harmless, but ``journal_reflection`` has no item type at all
+# and printing the bare snake_case flag let the model echo it back as a type
+# (prod 2026-10-26). Print the human phrase instead.
+_DOMAIN_LABEL_OVERRIDES = {"journal_reflection": "journal reflection"}
+
+
+def _item_types_clause(item_types: tuple[str, ...]) -> str:
+    return ", ".join(f'"{item_type}"' for item_type in item_types)
+
 
 def triage_prompt(journal_text: str) -> tuple[str, str]:
     system = (
@@ -83,7 +118,10 @@ def extraction_prompt(
     active_learnings: list[dict] | None = None,
     targets: list[str] | None = None,
 ) -> tuple[str, str]:
-    active_domains = [k.replace("has_", "") for k, v in triaged_domains.items() if v]
+    active_domains = [
+        _DOMAIN_LABEL_OVERRIDES.get(domain, domain)
+        for domain in (k.replace("has_", "") for k, v in triaged_domains.items() if v)
+    ]
     goals_block = json.dumps(goals, indent=2) if goals else "No active goals."
     today_str = str(today) if today else "not specified"
     active_tasks = active_tasks or []
@@ -150,12 +188,7 @@ def extraction_prompt(
             "Do not infer learnings from vague mood alone."
         )
 
-    item_types = (
-        '"task", "task_action", "workout", "weight", "meal", "meal_skip", '
-        '"sleep", "mood", "mental", "event", "goal_progress", "fitness_milestone", '
-        '"task_update", "tomorrow_candidate", '
-        '"physical_health_issue", "mental_health_issue"'
-    )
+    item_types = _item_types_clause(BASE_EXTRACTION_ITEM_TYPES)
     # A task_update is always a proposal about an EXISTING task (#217): the
     # mention changes how much the task matters or how big it is, never what it
     # is. Emitting a `task` for the same intent would duplicate the task, and
@@ -173,7 +206,7 @@ def extraction_prompt(
 
     learning_guidance = ""
     if journal_reflection:
-        item_types += ', "learning", "learning_evidence"'
+        item_types += ", " + _item_types_clause(REFLECTION_EXTRACTION_ITEM_TYPES)
         learning_guidance = (
             "  - learning: {title, lesson, trigger_pattern, reframe, jarvis_reminder, tags}\n"
             "  - learning_evidence: {learning_id, occurred_on (YYYY-MM-DD or null), "

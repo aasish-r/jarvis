@@ -1,4 +1,5 @@
 import json
+import logging
 from unittest.mock import AsyncMock, patch
 
 from app.ai.extraction import ExtractionEngine
@@ -473,3 +474,85 @@ async def test_run_with_targets_uses_full_entry_as_context_and_segments_as_targe
     assert "TARGET SEGMENTS — extract ONLY from these (verbatim, in order):" in extraction_user
     assert "### SEGMENT 1\nCall amma." in extraction_user
     assert "### SEGMENT 2" not in extraction_user
+
+
+# ---------------------------------------------------------------------------
+# Unknown item types from the LLM must never abort an extraction run
+# ---------------------------------------------------------------------------
+
+
+async def test_orchestrator_drops_unknown_item_type(caplog):
+    """One hallucinated type costs only that item, not the whole run.
+
+    Prod 2026-10-26: the model echoed the triage flag ``journal_reflection``
+    back as an item type; the journal run then died with
+    ``ValueError: Unknown extraction type`` and the manual rebuild 500'd.
+    """
+    from app.ai.schemas import ExtractedItem
+
+    engine = ExtractionEngine(_StubLLM())
+    engine.triage = AsyncMock(return_value=TriageResult(has_tasks=True))
+    engine.generic_extractor.extract = AsyncMock(
+        return_value=FullExtractionResult(
+            items=[
+                ExtractedItem(
+                    type="journal_reflection",
+                    body_text="a reflection",
+                    parsed_data={},
+                    confidence=0.9,
+                ),
+                ExtractedItem(
+                    type="task",
+                    body_text="call mom",
+                    parsed_data={"title": "call mom"},
+                    confidence=0.9,
+                ),
+            ]
+        )
+    )
+
+    with caplog.at_level(logging.WARNING, logger="app.ai.extraction"):
+        result = await engine.run("call mom and reflect")
+
+    assert [item.type for item in result.items] == ["task"]
+    assert "journal_reflection" in caplog.text
+
+
+async def test_extract_from_triage_drops_unknown_item_type():
+    """The legacy single-call path applies the same guard."""
+    client = LiteLLMClient(model="test-model")
+    engine = ExtractionEngine(client)
+    extract_json = json.dumps(
+        {
+            "items": [
+                {
+                    "type": "task",
+                    "body_text": "Call amma",
+                    "parsed_data": {"title": "Call amma"},
+                    "confidence": 0.9,
+                },
+                {
+                    "type": "journal_reflection",
+                    "body_text": "a reflection",
+                    "parsed_data": {},
+                    "confidence": 0.9,
+                },
+            ]
+        }
+    )
+
+    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(extract_json)):
+        result = await engine.extract_from_triage(
+            "Call amma and reflect.", TriageResult(has_tasks=True), []
+        )
+
+    assert [item.type for item in result.items] == ["task"]
+
+
+def test_unknown_item_type_is_not_offered_by_the_prompt():
+    """The guard's vocabulary and the prompt must agree."""
+    from app.ai.prompts import EXTRACTION_ITEM_TYPES
+
+    assert "journal_reflection" not in EXTRACTION_ITEM_TYPES
+    assert "task" in EXTRACTION_ITEM_TYPES
+    assert "learning_evidence" in EXTRACTION_ITEM_TYPES

@@ -124,3 +124,36 @@ def test_task_parse_prompt_mentions_life_area():
     assert "life_area" in TASK_PARSE_SYSTEM
     assert "work" in TASK_PARSE_SYSTEM
     assert "personal" in TASK_PARSE_SYSTEM
+
+
+def test_extraction_prompt_does_not_offer_triage_flags_as_item_types():
+    """A triage flag is a domain hint, not a type the model may return.
+
+    ``journal_reflection`` used to be printed verbatim in the "Domains to
+    extract" line; the model echoed it back as an item type and the run died
+    with "Unknown extraction type" (prod 2026-10-26).
+    """
+    system, _ = extraction_prompt(
+        "I want to take action instead of staying stuck.",
+        {"has_journal_reflection": True},
+        [],
+        today=date(2026, 10, 26),
+    )
+
+    assert "journal_reflection" not in system
+    assert "journal reflection" in system
+    # The real learning types are still offered when the entry reflects.
+    assert '"learning"' in system
+    assert '"learning_evidence"' in system
+
+
+def test_extraction_item_types_all_have_materializers():
+    """Every type the prompt offers must be one the registry can materialize.
+
+    Guards the opposite drift: adding a type to the vocabulary without a
+    materializer would crash the run exactly like an invented type does.
+    """
+    from app.ai.prompts import EXTRACTION_ITEM_TYPES
+    from app.domains.suggestions.service import REGISTRY
+
+    assert set(EXTRACTION_ITEM_TYPES) <= set(REGISTRY)
