@@ -16,7 +16,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.recurrence import RecurrenceRule, cadence_label, next_occurrence
@@ -156,6 +156,45 @@ def _occurrence_state(row: Task, *, day: date, today_local: date) -> str:
     return "open" if day <= today_local else "planned"
 
 
+async def count_live_commitments(db: AsyncSession, user_id: str, goal_id: str) -> int:
+    """Repeating tasks still running under one goal (a commitment count)."""
+    result = await db.execute(
+        select(func.count())
+        .select_from(TaskSeries)
+        .where(
+            TaskSeries.user_id == user_id,
+            TaskSeries.goal_id == goal_id,
+            TaskSeries.ended_at.is_(None),
+        )
+    )
+    return result.scalar() or 0
+
+
+async def detach_goal_tasks(db: AsyncSession, user_id: str, goal_id: str) -> int:
+    """Drop the goal link from its repeating tasks and occurrences.
+
+    A goal delete is a hard delete and SQLite does not enforce the anchor's
+    ``ON DELETE SET NULL`` (``PRAGMA foreign_keys`` is off), so the detach has to
+    be explicit: the tasks keep repeating as ordinary tasks instead of holding a
+    dangling goal id that no surface can resolve. Returns the series count.
+    """
+    series = await db.execute(
+        select(func.count())
+        .select_from(TaskSeries)
+        .where(TaskSeries.user_id == user_id, TaskSeries.goal_id == goal_id)
+    )
+    series_count = series.scalar() or 0
+    await db.execute(
+        update(TaskSeries)
+        .where(TaskSeries.user_id == user_id, TaskSeries.goal_id == goal_id)
+        .values(goal_id=None)
+    )
+    await db.execute(
+        update(Task).where(Task.user_id == user_id, Task.goal_id == goal_id).values(goal_id=None)
+    )
+    return series_count
+
+
 async def list_goal_commitments(
     db: AsyncSession,
     user_id: str,
@@ -200,6 +239,9 @@ async def list_goal_commitments(
     if not series_list:
         return []
 
+    # Soft-deleted occurrences are read too: a day the user removed must not
+    # fall back to the rule and be re-invented as planned (the unique index
+    # keeps that date from being re-created, so it is gone for good).
     occurrence_result = await db.execute(
         select(Task).where(
             Task.user_id == user_id,
@@ -207,12 +249,15 @@ async def list_goal_commitments(
             Task.scheduled_date.is_not(None),
             Task.scheduled_date >= week_start,
             Task.scheduled_date < week_end,
-            Task.deleted_at.is_(None),
         )
     )
     rows_by_series: dict[str, dict[date, Task]] = defaultdict(dict)
+    removed_by_series: dict[str, set[date]] = defaultdict(set)
     for row in occurrence_result.scalars().all():
-        rows_by_series[row.series_id][row.scheduled_date] = row
+        if row.deleted_at is not None:
+            removed_by_series[row.series_id].add(row.scheduled_date)
+        else:
+            rows_by_series[row.series_id][row.scheduled_date] = row
 
     week = [week_start + timedelta(days=offset) for offset in range((week_end - week_start).days)]
     commitments: list[dict] = []
@@ -233,7 +278,8 @@ async def list_goal_commitments(
                     done += 1
             else:
                 in_rule = (
-                    day in expected
+                    day not in removed_by_series.get(series.id, set())
+                    and day in expected
                     and day >= series.start_date
                     and (ended_local is None or day <= ended_local)
                 )

@@ -45,6 +45,15 @@ function makeGoal(
   };
 }
 
+function renderGoals() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <Goals />
+    </QueryClientProvider>,
+  );
+}
+
 describe("Goals Workspace", () => {
   it("composes the shared goals.list View Component", async () => {
     vi.mocked(listGoals).mockResolvedValue([
@@ -52,7 +61,7 @@ describe("Goals Workspace", () => {
       makeGoal({ id: "g-inactive", name: "Inactive goal", status: "inactive" }),
     ]);
 
-    render(<Goals />);
+    renderGoals();
 
     const list = await screen.findByTestId("goals-list-view");
     expect(list).toHaveTextContent("Parent goal");
@@ -69,7 +78,7 @@ describe("Goals Workspace", () => {
       }),
     ]);
 
-    render(<Goals />);
+    renderGoals();
 
     const list = await screen.findByTestId("goals-list-view");
     expect(list).toHaveTextContent("Parent goal");
@@ -84,7 +93,7 @@ describe("Goals Workspace", () => {
       makeGoal({ id: "g1", name: "Parent goal" }),
     ]);
 
-    render(<Goals />);
+    renderGoals();
 
     fireEvent.click(await screen.findByTestId("goal-action-edit-g1"));
 

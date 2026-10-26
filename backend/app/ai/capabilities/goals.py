@@ -14,9 +14,12 @@ from pydantic import BaseModel, Field
 from app.ai.capabilities.contract import (
     Capability,
     CapabilityContext,
+    CapabilityPreview,
     CapabilityResult,
+    ConfirmationItem,
     PermissionScope,
     UndoSpec,
+    typed_previewer,
     typed_runner,
 )
 from app.ai.capabilities.views import render
@@ -24,7 +27,7 @@ from app.ai.serialization import jsonable
 from app.core.time import today as today_helper
 from app.core.time import week_span
 from app.domains.goals import service as goals_service
-from app.domains.goals.aggregation import list_goal_commitments
+from app.domains.goals.aggregation import count_live_commitments, list_goal_commitments
 from app.domains.goals.schemas import GoalCommitment
 
 LifeArea = Literal["work", "personal"]
@@ -227,6 +230,31 @@ class DeleteGoalInput(BaseModel):
 class DeleteGoalOutput(BaseModel):
     goal_id: str
     name: str
+    commitments_detached: int = 0
+
+
+@typed_previewer(DeleteGoalInput)
+async def _preview_delete(context: CapabilityContext, params: DeleteGoalInput) -> CapabilityPreview:
+    goal = await goals_service.get_goal(context.db, context.user_id, params.goal_id)
+    if goal is None:
+        return CapabilityPreview(
+            summary="That goal no longer exists, so there is nothing to delete.",
+            stage=False,
+        )
+    commitments = await count_live_commitments(context.db, context.user_id, goal.id)
+    if commitments:
+        noun = "commitment" if commitments == 1 else "commitments"
+        return CapabilityPreview(
+            summary=(
+                f"Delete '{goal.name}'? Its {commitments} {noun} will keep repeating "
+                "as ordinary tasks."
+            ),
+            items=[ConfirmationItem(id=goal.id, label=goal.name)],
+        )
+    return CapabilityPreview(
+        summary=f"Delete '{goal.name}'? This cannot be undone.",
+        items=[ConfirmationItem(id=goal.id, label=goal.name)],
+    )
 
 
 @typed_runner(DeleteGoalInput)
@@ -235,8 +263,8 @@ async def _run_delete(context: CapabilityContext, params: DeleteGoalInput) -> Ca
     if goal is None:
         raise ValueError(f"goal '{params.goal_id}' not found")
     name = goal.name
-    await goals_service.delete_goal(context.db, goal)
-    output = DeleteGoalOutput(goal_id=params.goal_id, name=name)
+    detached = await goals_service.delete_goal(context.db, goal)
+    output = DeleteGoalOutput(goal_id=params.goal_id, name=name, commitments_detached=detached)
     return CapabilityResult(output=output.model_dump())
 
 
@@ -246,5 +274,6 @@ delete_goal_capability = Capability(
     input_schema=DeleteGoalInput,
     output_schema=DeleteGoalOutput,
     permission_scope=PermissionScope.destructive,
+    preview=_preview_delete,
     run=_run_delete,
 )

@@ -149,6 +149,40 @@ async def test_soft_deleted_day_is_not_part_of_the_plan(db, sample_user):
     assert entry["done_this_week"] == 2
 
 
+async def test_deleted_today_and_future_days_are_not_re_derived_as_planned(db, sample_user):
+    """A soft-deleted occurrence dated today or later must not come back as planned.
+
+    The rule would otherwise re-invent the day: the user removed today's
+    occurrence ("this day only"), yet the card still rang today and counted it
+    as left.
+    """
+    user = sample_user
+    series = await _series(db, user.id)
+    await _row(
+        db,
+        user.id,
+        series,
+        WEEK[1],
+        status="done",
+        completed_at=datetime(2026, 10, 20, 8, tzinfo=UTC),
+    )
+    await _row(
+        db, user.id, series, WEEK[3], status="scheduled", deleted_at=datetime(2026, 10, 22, 8)
+    )
+    await _row(
+        db, user.id, series, WEEK[5], status="scheduled", deleted_at=datetime(2026, 10, 22, 8)
+    )
+
+    [entry] = await _read(db, user.id)
+
+    assert _state_on(entry, WEEK[3]) == "not_planned"
+    assert _state_on(entry, WEEK[5]) == "not_planned"
+    # Tue done + Fri and Sun still to come; Mon is past and Thu/Sat are removed.
+    assert entry["planned_this_week"] == 3
+    assert entry["done_this_week"] == 1
+    assert entry["left_this_week"] == 2
+
+
 async def test_weekly_rule_only_plans_its_weekdays(db, sample_user):
     user = sample_user
     series = await _series(

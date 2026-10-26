@@ -223,7 +223,7 @@ async def test_update_goal_declares_goals_effect(client, auth_headers):
     assert response.headers.get("x-data-effects") == "goals"
 
 
-async def test_delete_goal_declares_goals_effect(client, auth_headers):
+async def test_delete_goal_declares_goals_and_tasks_effects(client, auth_headers):
     created = await client.post(
         "/api/goals",
         headers=auth_headers,
@@ -232,4 +232,6 @@ async def test_delete_goal_declares_goals_effect(client, auth_headers):
     goal_id = created.json()["id"]
     response = await client.delete(f"/api/goals/{goal_id}", headers=auth_headers)
     assert response.status_code == 200, response.text
-    assert response.headers.get("x-data-effects") == "goals"
+    # The delete also detaches the goal's recurring tasks (goal_id -> null),
+    # so any task surface holding them has to refetch too.
+    assert response.headers.get("x-data-effects") == "goals,tasks"
