@@ -121,38 +121,61 @@ jobs:
           cache-from: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache
           cache-to: type=registry,ref=${{ env.IMAGE_BASE }}:buildcache,mode=max
 
-      - name: Pin image on VM
+      # Pin, pre-pull and restart run in ONE SSH call (~9-13s of IAP tunnel
+      # setup each). remote-deploy.sh streams over that call instead of scp:
+      # a separate tunnel to copy it would defeat the point.
+      #
+      # Inside the script the pull happens before the restart. If the pull
+      # fails or stalls (600s cap), the script exits non-zero and the old
+      # container keeps serving traffic on its old image.
+      - name: Deploy on VM
         if: inputs.deploy_to_vm
+        env:
+          # Passed via env: `${{ }}` inside the remote command would need
+          # shell-quoting and is evaluated on the runner anyway.
+          IMAGE_REF: ${{ steps.image.outputs.pinned }}
+          IMAGE_ENV: ${{ inputs.image_env }}
+          WORKDIR: ${{ inputs.workdir }}
+          COMPOSE_FILE: ${{ inputs.compose_file }}
+          PROJECT: ${{ inputs.project }}
+          SERVICE: ${{ inputs.service }}
         run: |
-          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-            --command="sudo bash -c 'printf \"IMAGE=%s\\n\" ${{ steps.image.outputs.pinned }} > ${{ inputs.image_env }}'"
+          # base64 keeps the script's newlines and quotes intact through the
+          # remote shell; all values after `--` are space-free, so the remote
+          # argv is unambiguous.
+          run_as_root() {
+            local script="$1"
+            shift
+            [[ -f "$script" ]] || { echo "Missing remote script: $script" >&2; return 1; }
+            local payload
+            payload="$(base64 < "$script" | tr -d '\n')"
+            # An empty payload would make the remote `bash -s` a silent no-op.
+            [[ -n "$payload" ]] || { echo "Failed to encode $script" >&2; return 1; }
+            gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+              --command="printf %s $payload | base64 -d | sudo bash -s -- $*"
+          }
 
-      # Pre-pull the new image on the VM BEFORE touching the running container.
-      # If a slow/stalled pull happens, this step fails loudly and the old
-      # container keeps serving traffic.
-      - name: Pre-pull image on VM
-        if: inputs.deploy_to_vm
-        run: |
-          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-            --command="sudo bash -c 'set -a; . ${{ inputs.image_env }}; set +a; cd ${{ inputs.workdir }} && timeout 600 docker compose -p ${{ inputs.project }} -f ${{ inputs.compose_file }} pull'"
+          run_as_root deploy/scripts/remote-deploy.sh \
+            "$IMAGE_REF" "$IMAGE_ENV" "$WORKDIR" "$COMPOSE_FILE" "$PROJECT" "$SERVICE"
 
-      - name: Restart service
-        if: inputs.deploy_to_vm
-        run: |
-          gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-            --command="sudo systemctl restart ${{ inputs.service }} && sleep 3 && sudo systemctl status ${{ inputs.service }} --no-pager"
-
+      # App boot dominates this step; poll tightly so a fast boot is not
+      # rounded up to the next 10s tick. The 300s budget covers the observed
+      # 53-149s boots with room to spare.
       - name: Smoke test
         if: inputs.deploy_to_vm
         run: |
-          for i in $(seq 1 36); do
-            if curl -fsS "${SMOKE_URL}/api/health"; then
-              echo "Healthy."
+          deadline=$((SECONDS + 300))
+          attempt=0
+          while (( SECONDS < deadline )); do
+            attempt=$((attempt + 1))
+            if curl -fsS --max-time 5 -o /dev/null "${SMOKE_URL}/api/health"; then
+              echo "Healthy after ${attempt} attempt(s)."
               exit 0
             fi
-            echo "Attempt $i failed, retrying in 10s"
-            sleep 10
+            echo "Attempt ${attempt}: not healthy yet; retrying in 2s"
+            sleep 2
           done
+          echo "Smoke test failed after ${attempt} attempts (~300s)." >&2
           exit 1
 
       # Reclaim disk by deleting images not in use by a running container.

@@ -115,6 +115,11 @@ deploy-tag:
 staging-setup:
 	deploy/scripts/staging-setup.sh
 
+# Install/refresh the VM's systemd units and env loaders. No units are
+# restarted; changes take effect on the next deploy (or an explicit restart).
+sync-vm:
+	deploy/scripts/sync-vm.sh
+
 staging-logs:
 	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis-staging -f --no-pager'
 

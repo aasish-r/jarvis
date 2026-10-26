@@ -11,9 +11,15 @@ WorkingDirectory=/opt/jarvis-staging
 EnvironmentFile=/etc/jarvis-staging/image.env
 ExecStartPre=/opt/jarvis-staging/load-env.sh
 # The image is pulled by the deploy pipeline (CI or `make deploy`) before this
-# unit restarts, so `up -d` here only ever uses the already-local image.
+# unit restarts, so `up -d` here only ever uses the already-local image, and
+# recreates the container only when the pinned image (or its env) changed.
 ExecStart=/usr/bin/docker compose -p jarvis-staging -f docker-compose.staging.yml up -d
-ExecStop=/usr/bin/docker compose -p jarvis-staging -f docker-compose.staging.yml down
+# `stop`, not `down`: a restart only needs to replace the container. The compose
+# file, network and volume never change between deploys, so removing them on every
+# restart (what `down` does) just adds teardown/recreate time. `up -d` above still
+# recreates the container whenever the deploy pinned a new image, and merely starts
+# it again when the image and env are unchanged.
+ExecStop=/usr/bin/docker compose -p jarvis-staging -f docker-compose.staging.yml stop
 TimeoutStartSec=900
 
 [Install]

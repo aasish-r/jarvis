@@ -8,29 +8,98 @@
 # on staging and vice versa. We derive a distinct staging secret from the
 # production secret via HMAC-SHA256 instead of adding a second Secret Manager
 # secret version (keeps staging at $0).
+#
+# Secrets are read from the Secret Manager REST API with a single metadata-server
+# token and one connection-reusing `curl` invocation, rather than one
+# `gcloud secrets versions access` per secret (gcloud here is a snap whose cold
+# start costs 1-60s per invocation).
 set -euo pipefail
 
 ENV_FILE=/etc/jarvis-staging/.env
 TMP="$(mktemp)"
-trap 'rm -f "$TMP"' EXIT
+SECRET_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP" "$SECRET_DIR"' EXIT
 
-get() {
-  gcloud secrets versions access latest --secret="$1"
+# Every secret this script reads, in a stable order; the position is used for
+# the per-secret fetch files.
+names=(
+  jarvis-jwt-secret
+  jarvis-llm-api-key
+  jarvis-llm-model
+  jarvis-llm-planning-model
+  jarvis-gcs-comments-bucket
+  jarvis-google-oauth-client-id
+  jarvis-google-oauth-client-secret
+  jarvis-vapid-public-key
+  jarvis-vapid-private-key
+  jarvis-vapid-subject
+  jarvis-smtp-host
+  jarvis-smtp-port
+  jarvis-smtp-username
+  jarvis-smtp-password
+  jarvis-smtp-from
+  jarvis-smtp-starttls
+  jarvis-smtp-ssl
+)
+declare -A secret_index=()
+for i in "${!names[@]}"; do secret_index["${names[$i]}"]="$i"; done
+
+metadata() {
+  curl -fsS --max-time 5 -H 'Metadata-Flavor: Google' \
+    "http://metadata.google.internal/computeMetadata/v1/$1"
 }
 
-# Password-reset email (SMTP) is optional. Staging shares the production SMTP
-# credentials so reset mail can be exercised before release; when the operator
-# has not created the secrets yet, the keys are omitted and the app logs a
-# warning instead of sending. Never fail the env write on a missing secret.
-# Emit KEY=value for an optional secret. A missing secret, one with no
-# enabled version, and one the VM service account cannot read are all silently
-# skipped. Probe with `versions access`, never `secrets describe`: the VM role
-# is secretAccessor, which can read versions but cannot get the secret itself,
-# so a describe probe would hide every optional value.
+metadata_available=0
+PROJECT_ID=""
+ACCESS_TOKEN=""
+if command -v curl >/dev/null && command -v jq >/dev/null; then
+  PROJECT_ID="$(metadata project/project-id 2>/dev/null || true)"
+  ACCESS_TOKEN="$(metadata instance/service-accounts/default/token 2>/dev/null \
+    | jq -r '.access_token // empty' || true)"
+  if [[ -n "$PROJECT_ID" && -n "$ACCESS_TOKEN" ]]; then
+    metadata_available=1
+  fi
+fi
+
+if [[ "$metadata_available" -eq 1 ]]; then
+  api="https://secretmanager.googleapis.com/v1/projects/${PROJECT_ID}/secrets"
+  args=()
+  for name in "${names[@]}"; do
+    args+=(-o "$SECRET_DIR/${secret_index[$name]}.json"
+           --url "${api}/${name}/versions/latest:access")
+  done
+  curl -sS --max-time 45 -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+    "${args[@]}" || true
+fi
+
+# Print the latest version of a secret. Returns non-zero when absent.
+#
+# This probes with `versions:access`, never `secrets get`/`secrets describe`:
+# the VM service account holds roles/secretmanager.secretAccessor, which can
+# read versions but cannot get the secret itself, so a describe probe would
+# hide every optional value.
+secret_access() {
+  local name="$1" file
+  if [[ "$metadata_available" -eq 1 ]]; then
+    file="$SECRET_DIR/${secret_index[$name]}.json"
+    [[ -s "$file" ]] || return 1
+    jq -r '.payload.data // empty' "$file" | base64 -d 2>/dev/null
+  else
+    # No metadata server (script run outside the VM): fall back to gcloud.
+    gcloud secrets versions access latest --secret="$name"
+  fi
+}
+
+get() {
+  secret_access "$1"
+}
+
+# Emit KEY=value for an optional secret. A missing secret, one with no enabled
+# version, and one the VM service account cannot read are all silently skipped.
 optional() {
   local key="$1" name="$2" value
-  value="$(gcloud secrets versions access latest --secret="$name" 2>/dev/null)" || return 0
-  [ -n "$value" ] || return 0
+  value="$(secret_access "$name" 2>/dev/null)" || return 0
+  [[ -n "$value" ]] || return 0
   printf '%s=%s\n' "$key" "$value"
 }
 
