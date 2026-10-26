@@ -12,9 +12,15 @@ EnvironmentFile=/etc/jarvis/image.env
 ExecStartPre=/opt/jarvis/load-env.sh
 # Image pulls happen in the deploy pipeline (CI step or `make deploy`) before restart,
 # so a slow/stalled pull no longer tears down the running container. `up -d` here
-# uses whatever image is already local.
+# uses whatever image is already local, and recreates the container only when the
+# pinned image (or its env) changed.
 ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml up -d
-ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml down
+# `stop`, not `down`: a restart only needs to replace the container. The compose
+# file, network and volume never change between deploys, so removing them on every
+# restart (what `down` does) just adds teardown/recreate time. `up -d` above still
+# recreates the container whenever the deploy pinned a new image, and merely starts
+# it again when the image and env are unchanged.
+ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml stop
 TimeoutStartSec=900
 
 [Install]

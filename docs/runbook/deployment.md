@@ -171,6 +171,7 @@ jarvis/
 |---|---|
 | `make deploy` | Build linux/amd64, push to AR, restart VM service |
 | `make deploy-tag TAG=abc1234` | Redeploy an earlier image tag (rollback) |
+| `make sync-vm` | Refresh VM systemd units + env loaders (no restarts) |
 | `make ssh` | SSH into the VM |
 | `make logs` | Tail container logs (journalctl -u jarvis -f) |
 | `make status` | systemctl status for caddy + jarvis + backup timer |
@@ -197,19 +198,40 @@ jarvis/
 2. `deploy-staging.yml` triggers on CI success (via `workflow_run`) or manual dispatch.
 3. Workflow authenticates to GCP via the branch WIF provider (no stored JSON key).
 4. It builds `sha-<full-sha>` + `staging` tags and pushes to Artifact Registry.
-5. It pins `sha-<full-sha>` in `/etc/jarvis-staging/image.env`, pre-pulls, restarts
-   `jarvis-staging.service`, then smoke-tests `https://staging.jarvis-assist.help/api/health`.
+5. It pins `sha-<full-sha>` in `/etc/jarvis-staging/image.env`, pre-pulls and restarts
+   `jarvis-staging.service` — all three in a single SSH round-trip via
+   `deploy/scripts/remote-deploy.sh` (a separate call per step cost ~9-13s of IAP
+   tunnel setup each) — then smoke-tests `https://staging.jarvis-assist.help/api/health`.
+   The pull always runs before the restart, so a failed/stalled pull leaves the old
+   container serving its old image.
 6. Docs-only pushes still build the image (so a later tag can promote it) but skip
    the VM restart, using the same deploy-path filter as before.
 7. A `v*` release tag push runs `deploy-prod.yml`: it authenticates with the **tag-only**
    WIF provider, verifies the `sha-<full-sha>` image exists (i.e. CI + staging passed),
-   pins it in `/etc/jarvis/image.env`, pre-pulls, restarts `jarvis.service`, smoke-tests
-   `https://jarvis-assist.help/api/health`, then prunes unused images. The same tag
-   also runs `android-release.yml` to distribute the Android app.
+   pins it in `/etc/jarvis/image.env`, pre-pulls and restarts `jarvis.service` (one SSH
+   round-trip), smoke-tests `https://jarvis-assist.help/api/health`, then prunes unused
+   images. The same tag also runs `android-release.yml` to distribute the Android app.
 8. Production never rebuilds from source: it promotes the image staging already built.
 
 Both workflows share the `deploy` concurrency group because they share one VM and
-one Docker daemon. Deployment takes ~2–3 minutes end-to-end.
+one Docker daemon. Deployment typically takes ~3–4 minutes end-to-end; the image
+pull and the app's boot dominate, not the build.
+
+Notes on the deploy step's non-obvious behaviours:
+
+- **The pre-pull is bounded and retried.** docker occasionally leaves its registry
+  request waiting on a ~300s internal deadline (no logs, no bytes, then it
+  finishes in seconds) — observed in roughly 60% of deploys. `remote-deploy.sh`
+  therefore gives the first pull attempt a 90s client-side deadline and retries
+  once with 300s, turning a 5-minute stall into ~1–2 minutes. The pull is
+  idempotent and the restart only happens after a successful pull.
+- **Registry auth skips gcloud.** The pull uses a short-lived OAuth token from the
+  metadata server, written to a private `/run` Docker config, instead of
+  `docker-credential-gcloud`: gcloud on this VM is a snap whose cold start costs
+  1–60s and used to sit on every deploy's critical path.
+- **`load-env.sh` talks to the Secret Manager API directly.** One metadata token
+  and one connection-reusing `curl` call replace ~11 `gcloud secrets versions
+  access` invocations, which took 20–60s per restart.
 
 ## VM first-boot (cloud-init)
 

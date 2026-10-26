@@ -48,6 +48,24 @@ esac
 FULL_SHA="$(git rev-parse --verify "${TAG:-HEAD}")"
 IMAGE="${REPO}:sha-${FULL_SHA}"
 
+# Run a script on the VM as root over the existing SSH call.
+#
+# The script is streamed with the command instead of scp-ed, because each extra
+# `gcloud compute ssh` pays ~9-13s of IAP tunnel setup. base64 keeps the
+# script's newlines and quotes intact; every argument is a space-free value, so
+# the remote argv needs no quoting.
+remote_root() {
+  local script="$1"
+  shift
+  [[ -f "$script" ]] || { echo "Missing remote script: ${script}" >&2; return 1; }
+  local payload
+  payload="$(base64 < "$script" | tr -d '\n')"
+  # An empty payload would make the remote `bash -s` a silent no-op.
+  [[ -n "$payload" ]] || { echo "Failed to encode ${script}" >&2; return 1; }
+  gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
+    --command="printf %s ${payload} | base64 -d | sudo bash -s -- $*"
+}
+
 # ── safety rails ──
 if [[ -z "${ALLOW_DIRTY:-}" ]] && ! git diff-index --quiet HEAD --; then
   echo "Refusing to deploy a dirty tree. Commit or set ALLOW_DIRTY=1." >&2
@@ -76,38 +94,34 @@ else
     -t "$IMAGE" -t "${REPO}:${ENV_TAG}" --push .
 fi
 
-# ── pin the image on the VM ──
-echo "==> Pinning ${ENV} image on ${VM_NAME}"
-gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-  --command="sudo bash -c 'printf \"IMAGE=%s\\n\" ${IMAGE} > ${IMAGE_ENV}'"
-
-# ── pre-pull on VM ──
-# Pull the new image BEFORE touching the running container. If pull stalls,
-# the old container keeps serving traffic and this step fails loudly.
-echo "==> Pre-pulling image on ${VM_NAME}"
-gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-  --command="sudo bash -c 'set -a; . ${IMAGE_ENV}; set +a; cd ${WORKDIR} && timeout 600 docker compose -p ${PROJECT} -f ${COMPOSE} pull'"
-
-# ── restart on VM ──
-echo "==> Restarting ${SERVICE} on ${VM_NAME}"
-gcloud compute ssh "$VM_NAME" --zone="$VM_ZONE" --tunnel-through-iap \
-  --command="sudo systemctl restart ${SERVICE} && sleep 3 && sudo systemctl status ${SERVICE} --no-pager"
+# ── pin + pre-pull + restart on VM (one SSH round-trip) ──
+# remote-deploy.sh pins the image, pulls it, and only then restarts the
+# service. A failed/stalled pull aborts before the running container is
+# touched, so the old container keeps serving traffic.
+echo "==> Deploying ${IMAGE} to ${SERVICE} on ${VM_NAME}"
+remote_root deploy/scripts/remote-deploy.sh \
+  "$IMAGE" "$IMAGE_ENV" "$WORKDIR" "$COMPOSE" "$PROJECT" "$SERVICE"
 
 # ── smoke test (Caddy may take ~30s to provision TLS on first-ever deploy) ──
+# Poll every 2s so a fast boot is not rounded up to the next tick; 300s total
+# budget covers the observed 53-149s boots.
 echo "==> Smoke test: ${URL}/api/health"
+DEADLINE=$((SECONDS + 300))
+ATTEMPT=0
 HEALTHY=0
-for i in $(seq 1 36); do
-  if curl -fsS "${URL}/api/health" > /dev/null; then
-    echo "    healthy."
+while (( SECONDS < DEADLINE )); do
+  ATTEMPT=$((ATTEMPT + 1))
+  if curl -fsS --max-time 5 -o /dev/null "${URL}/api/health"; then
+    echo "    healthy after ${ATTEMPT} attempt(s)."
     HEALTHY=1
     break
   fi
-  echo "    attempt $i/36 failed; retrying in 5s"
-  sleep 5
+  echo "    attempt ${ATTEMPT}: not healthy yet; retrying in 2s"
+  sleep 2
 done
 
 if [[ "$HEALTHY" -ne 1 ]]; then
-  echo "Smoke test failed after 36 attempts (180s)." >&2
+  echo "Smoke test failed after ${ATTEMPT} attempts (~300s)." >&2
   exit 1
 fi
 
