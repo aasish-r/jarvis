@@ -124,6 +124,18 @@ const DRAG_DELAY_MS = 200;
 const DRAG_TOLERANCE_PX = 8;
 
 /**
+ * How much of the first screen the day row may use. The subtraction is the
+ * off-canvas chrome above it — nav, board header, the fold row and their gaps —
+ * kept a little short so an expanded later row starts inside the first screen.
+ * This is the board's one deliberate scroll region: without it a dense Today
+ * pushes THIS WEEK & SOMEDAY thousands of pixels down the page.
+ */
+const DAY_ROW_FIRST_SCREEN = "max-h-[calc(100vh-17rem)]";
+
+/** Expanded, the day row gives the screen to the later row. */
+const DAY_ROW_WITH_LATER_ROW = "max-h-96";
+
+/**
  * Only what the pointer is actually over can receive a release. Over the folded
  * second row (or the coach margin) the collision list is empty, so the drop is
  * a no-op instead of snapping to whichever section happens to be nearest.
@@ -432,7 +444,7 @@ function ZoneFrame({
       aria-label={zone.label}
       data-zone={zone.id}
       className={cn(
-        "flex min-h-0 flex-col gap-3 overflow-hidden rounded-lg border p-3 transition-colors",
+        "flex min-h-48 flex-col gap-3 rounded-lg border p-3 transition-colors",
         style.panel,
         isOver && "bg-accent-gold-pale/40",
       )}
@@ -465,19 +477,23 @@ function ZoneFrame({
           {action}
         </div>
       ) : null}
-      {/* Each zone scrolls inside the board, so a long TODAY never pushes the
-          folded second row out of reach. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-        {children}
-      </div>
+      {/* The zone lists never scroll themselves: a dense day row owns the one
+          scroll it needs to keep the fold reachable, and everything below it is
+          read with the page scroll. */}
+      <div className="flex flex-col gap-2">{children}</div>
     </section>
   );
 }
 
 /**
- * The fold over the board's second row. It is the row's own label, so the
- * hiding is legible: the user can see that THIS WEEK and SOMEDAY are waiting
- * and how much is there, without being shown all of it.
+ * The fold over the board's second row. Closed, it is the row's own label, so
+ * the hiding is legible: the user can see that THIS WEEK and SOMEDAY are
+ * waiting and how much is there, without being shown all of it. Open, it is
+ * only the way back: the two panels already say THIS WEEK and SOMEDAY, so
+ * repeating the combined heading would be a third label for the same thing.
+ *
+ * Focus follows the fold control across the open/closed swap, so a keyboard
+ * user is never dropped back to the page body when the row expands.
  */
 function LaterRowToggle({
   laterRow,
@@ -488,21 +504,54 @@ function LaterRowToggle({
   onToggle: () => void;
   controlsId: string;
 }) {
+  const barRef = useRef<HTMLButtonElement>(null);
+  const hideRef = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(laterRow.open);
+
+  useEffect(() => {
+    if (wasOpen.current === laterRow.open) return;
+    wasOpen.current = laterRow.open;
+    (laterRow.open ? hideRef.current : barRef.current)?.focus();
+  }, [laterRow.open]);
+
+  if (laterRow.open) {
+    return (
+      <div className="flex min-h-11 items-center justify-end gap-2">
+        {laterRow.count > 0 ? (
+          <Text variant="label">{laterRow.count}</Text>
+        ) : null}
+        <Button
+          ref={hideRef}
+          variant="text"
+          size="sm"
+          className="min-h-11"
+          aria-label="Hide this week and Someday"
+          aria-expanded="true"
+          aria-controls={controlsId}
+          onClick={onToggle}
+        >
+          Hide <span aria-hidden="true">▴</span>
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <Button
+      ref={barRef}
       variant="ghost"
       size="sm"
       fullWidth
       className="min-h-11"
-      aria-expanded={laterRow.open}
-      aria-controls={laterRow.open ? controlsId : undefined}
+      aria-expanded="false"
       onClick={onToggle}
     >
       <span className="flex w-full items-center justify-between gap-2">
         <span>This week &amp; Someday</span>
-        <span>
+        <span className="flex items-center gap-1">
           {laterRow.count > 0 ? `${laterRow.count} · ` : ""}
-          {laterRow.open ? "Hide" : "Show"}
+          <span>Show</span>
+          <span aria-hidden="true">▾</span>
         </span>
       </span>
     </Button>
@@ -523,13 +572,25 @@ function CanvasGrid({
   rowTwo: ReactNode;
 }) {
   return (
-    <div
-      data-testid="whiteboard-canvas"
-      className="flex min-h-96 flex-1 flex-col gap-3"
-    >
+    <div data-testid="whiteboard-canvas" className="flex flex-1 flex-col gap-3">
       {crossedOnly ? <Text variant="dim">{CROSSED_ONLY_NOTE}</Text> : null}
-      <div className="grid min-h-0 flex-[3] grid-cols-1 grid-rows-1 gap-4 md:grid-cols-2">
-        {rowOne}
+      {/*
+        The day row keeps the first screen (and its fold control reachable): a
+        dense Today scrolls inside this one row rather than pushing THIS WEEK &
+        SOMEDAY thousands of pixels down the page. Expanded, the row gives the
+        later row the screen by shrinking to a few notes. The later row itself is
+        content-sized, so it is read with the page scroll, never a boxed viewport
+        fraction.
+      */}
+      <div
+        className={cn(
+          "flex-1 overflow-y-auto",
+          laterRow.open ? DAY_ROW_WITH_LATER_ROW : DAY_ROW_FIRST_SCREEN,
+        )}
+      >
+        <div className="grid min-h-full grid-cols-1 gap-4 md:grid-cols-2">
+          {rowOne}
+        </div>
       </div>
       <LaterRowToggle
         laterRow={laterRow}
@@ -539,7 +600,7 @@ function CanvasGrid({
       {laterRow.open ? (
         <div
           id={LATER_ROW_ID}
-          className="grid min-h-0 flex-[2] grid-cols-1 grid-rows-1 gap-4 md:grid-cols-2"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
         >
           {rowTwo}
         </div>
@@ -649,10 +710,11 @@ function SortableBoardCard({
 }
 
 /**
- * The in-place search + paging the SOMEDAY zone and the phone backlog share.
- * The full ordered list always comes from the one board read; this only narrows
- * what is drawn. The query resets the page, and a shrinking zone snaps the page
- * back too so a card moving out can never leave the window past the end.
+ * The in-place paging THIS WEEK and SOMEDAY share (plus SOMEDAY's search and
+ * the phone backlog). The full ordered list always comes from the one board
+ * read; this only narrows what is drawn. The query resets the page, and a
+ * shrinking zone snaps the page back too so a card moving out can never leave
+ * the window past the end.
  */
 function useBacklogWindow(cards: BoardCard[]) {
   const [query, setQuery] = useState("");
@@ -688,6 +750,29 @@ function useBacklogWindow(cards: BoardCard[]) {
   };
 }
 
+/** The one-page-at-a-time step the later row's zones and the phone share. */
+function LoadMore({
+  remaining,
+  testId,
+  onClick,
+}: {
+  remaining: number;
+  testId: string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      data-testid={testId}
+      onClick={onClick}
+      className="self-start"
+    >
+      {backlogLoadMoreLabel(remaining)}
+    </Button>
+  );
+}
+
 function DndZone({
   zone,
   cards,
@@ -705,8 +790,10 @@ function DndZone({
 }) {
   const crossedOff = zone.id === "crossed_off";
   const someday = zone.id === "someday";
+  // The later row's two zones page the same way; only SOMEDAY adds the search.
+  const paged = someday || zone.id === "this_week";
   const backlog = useBacklogWindow(cards);
-  const zoneCards = someday ? backlog.visible : cards;
+  const zoneCards = paged ? backlog.visible : cards;
   const noMatch = someday && backlog.searching && zoneCards.length === 0;
   // Every zone is a drop target: the three place zones take a placement and
   // CROSSED OFF takes a completion (a drop there crosses the note off).
@@ -788,16 +875,12 @@ function DndZone({
               No Someday cards match “{backlog.query.trim()}”.
             </Text>
           ) : null}
-          {someday && !noMatch && backlog.remaining > 0 ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="someday-load-more"
+          {paged && !noMatch && backlog.remaining > 0 ? (
+            <LoadMore
+              remaining={backlog.remaining}
+              testId={someday ? "someday-load-more" : "this-week-load-more"}
               onClick={backlog.loadMore}
-              className="self-start"
-            >
-              {backlogLoadMoreLabel(backlog.remaining)}
-            </Button>
+            />
           ) : null}
         </>
       )}
@@ -950,37 +1033,56 @@ function BoardCanvas({
   );
 }
 
+/**
+ * One labelled list on the phone. The later row's THIS WEEK list pages the
+ * same way the canvas zone does, so a long week never renders every card on a
+ * phone either; the other lists keep showing what they hold.
+ */
 function MobileSection({
   label,
   cards,
   boardActions,
   onOpenCard,
+  loadMore,
 }: {
   label: string;
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers | null;
   onOpenCard?: (card: BoardCard) => void;
+  /** When set, the list shows one page at a time with this Load-more control. */
+  loadMore?: { testId: string };
 }) {
+  const backlog = useBacklogWindow(cards);
+  const shown = loadMore ? backlog.visible : cards;
   return (
     <section aria-label={label} className="flex flex-col gap-2">
       <SectionLabel>{label}</SectionLabel>
       {cards.length === 0 ? (
         <Text variant="dim">Nothing here.</Text>
       ) : (
-        <div className="flex flex-col gap-2">
-          {cards.map((card) => (
-            <WhiteboardCard
-              key={card.task_id}
-              card={card}
-              layout="mobile"
-              handlers={
-                boardActions
-                  ? handlersFor(card, cards, boardActions, onOpenCard)
-                  : undefined
-              }
+        <>
+          <div className="flex flex-col gap-2">
+            {shown.map((card) => (
+              <WhiteboardCard
+                key={card.task_id}
+                card={card}
+                layout="mobile"
+                handlers={
+                  boardActions
+                    ? handlersFor(card, cards, boardActions, onOpenCard)
+                    : undefined
+                }
+              />
+            ))}
+          </div>
+          {loadMore && backlog.remaining > 0 ? (
+            <LoadMore
+              remaining={backlog.remaining}
+              testId={loadMore.testId}
+              onClick={backlog.loadMore}
             />
-          ))}
-        </div>
+          ) : null}
+        </>
       )}
     </section>
   );
@@ -1054,15 +1156,11 @@ function MobileSomeday({
                 ))}
               </div>
               {backlog.remaining > 0 ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid="someday-load-more"
+                <LoadMore
+                  remaining={backlog.remaining}
+                  testId="someday-load-more"
                   onClick={backlog.loadMore}
-                  className="self-start"
-                >
-                  {backlogLoadMoreLabel(backlog.remaining)}
-                </Button>
+                />
               ) : null}
             </>
           )}
@@ -1134,6 +1232,7 @@ function MobileBoardList({
               cards={zones.this_week}
               boardActions={boardActions}
               onOpenCard={onOpenCard}
+              loadMore={{ testId: "this-week-load-more" }}
             />
             <MobileSomeday
               cards={zones.someday}
@@ -1269,23 +1368,30 @@ function BoardSurface({
 
   return (
     <div data-testid="whiteboard-view" className="flex min-h-0 flex-1 flex-col">
-      <BoardHeader date={date} zones={zones} onPlanToday={onPlanToday} />
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
-          {!isWide && coachSlot ? (
-            <div className="mb-3">{coachSlot}</div>
-          ) : null}
-          {boardBody}
+      {/* One scroll for the whole middle pane: the header scrolls away with the
+          board, and the coach column shares the page instead of holding its own
+          scrollbar beside a page that could not move. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-full flex-col">
+          <BoardHeader date={date} zones={zones} onPlanToday={onPlanToday} />
+          <div className="flex flex-1">
+            <div className="flex min-w-0 flex-1 flex-col px-4 pb-6">
+              {!isWide && coachSlot ? (
+                <div className="mb-3">{coachSlot}</div>
+              ) : null}
+              {boardBody}
+            </div>
+            {isWide ? (
+              <aside
+                data-testid="whiteboard-coach-column"
+                aria-label="Coach"
+                className="w-[178px] shrink-0 border-l border-border-subtle px-3 py-3 xl:w-[224px]"
+              >
+                {coachSlot}
+              </aside>
+            ) : null}
+          </div>
         </div>
-        {isWide ? (
-          <aside
-            data-testid="whiteboard-coach-column"
-            aria-label="Coach"
-            className="w-[178px] shrink-0 overflow-y-auto border-l border-border-subtle px-3 py-3 xl:w-[224px]"
-          >
-            {coachSlot}
-          </aside>
-        ) : null}
       </div>
     </div>
   );

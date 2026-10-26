@@ -314,6 +314,22 @@ function searchSomeday(value: string) {
   });
 }
 
+/** A dense THIS WEEK list: T-1101… with a matching title per card. */
+function thisWeekCards(count: number): BoardCard[] {
+  return Array.from({ length: count }, (_, index) =>
+    card({
+      task_id: `w${index + 1}`,
+      reference: `T-${1101 + index}`,
+      title: `Week card ${index + 1}`,
+      zone: "this_week",
+    }),
+  );
+}
+
+function thisWeekRegionCards(): HTMLElement[] {
+  return within(region("This week")).queryAllByRole("article");
+}
+
 /** Open the folded row that holds THIS WEEK and SOMEDAY. */
 async function expandLaterRow() {
   await press(
@@ -847,6 +863,27 @@ describe("WhiteboardCanvas mobile list", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("pages This week on the phone too", async () => {
+    state.board = read({ this_week: thisWeekCards(12) });
+    renderBoard();
+
+    await expandLaterRow();
+
+    expect(thisWeekRegionCards()).toHaveLength(5);
+    expect(
+      within(region("This week")).queryByText("Week card 6"),
+    ).not.toBeInTheDocument();
+    const loadMore = screen.getByTestId("this-week-load-more");
+    expect(loadMore).toHaveTextContent("Load 5 more · 7 left");
+
+    await press(loadMore);
+
+    expect(thisWeekRegionCards()).toHaveLength(10);
+    expect(
+      within(region("This week")).getByText("Week card 10"),
+    ).toBeInTheDocument();
+  });
+
   it("reorders with up/down buttons using Today neighbours", async () => {
     const { invokeAction } = renderBoard();
 
@@ -1055,6 +1092,144 @@ describe("WhiteboardCanvas SOMEDAY paging and search", () => {
     );
 
     expect(await screen.findByTestId("backlog-drawer")).toBeInTheDocument();
+  });
+});
+
+describe("WhiteboardCanvas THIS WEEK paging", () => {
+  beforeEach(() => {
+    mockViewport(false);
+    vi.clearAllMocks();
+    state.board = read({ this_week: thisWeekCards(12) });
+  });
+
+  it("pages This week in place instead of rendering every card", async () => {
+    renderBoard();
+    await expandLaterRow();
+
+    expect(thisWeekRegionCards()).toHaveLength(5);
+    expect(
+      within(region("This week")).getByText("Week card 5"),
+    ).toBeInTheDocument();
+    expect(
+      within(region("This week")).queryByText("Week card 6"),
+    ).not.toBeInTheDocument();
+    const loadMore = screen.getByTestId("this-week-load-more");
+    expect(loadMore).toHaveTextContent("Load 5 more · 7 left");
+
+    await press(loadMore);
+
+    expect(thisWeekRegionCards()).toHaveLength(10);
+    expect(
+      within(region("This week")).getByText("Week card 10"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("this-week-load-more")).toHaveTextContent(
+      "Load 2 more · 2 left",
+    );
+
+    await press(screen.getByTestId("this-week-load-more"));
+
+    expect(thisWeekRegionCards()).toHaveLength(12);
+    expect(screen.queryByTestId("this-week-load-more")).not.toBeInTheDocument();
+  });
+
+  it("resets This week paging when a card leaves the zone", async () => {
+    const { invokeAction } = renderBoard();
+    await expandLaterRow();
+    await press(screen.getByTestId("this-week-load-more"));
+    expect(thisWeekRegionCards()).toHaveLength(10);
+
+    await press(
+      within(region("This week")).getByRole("button", {
+        name: "Complete Week card 10",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith(
+        "tasks.whiteboard",
+        "complete",
+        { task_id: "w10" },
+      ),
+    );
+    // The list shrank by one and the window snapped back to a single page.
+    await waitFor(() => expect(thisWeekRegionCards()).toHaveLength(5));
+    expect(screen.getByTestId("this-week-load-more")).toHaveTextContent(
+      "Load 5 more · 6 left",
+    );
+  });
+});
+
+describe("WhiteboardCanvas later-row accordion", () => {
+  beforeEach(() => {
+    mockViewport(false);
+    state.board = read();
+    vi.clearAllMocks();
+  });
+
+  it("drops the folded heading when open and keeps one Hide control", async () => {
+    state.board = read({
+      today: [
+        card({
+          task_id: "1",
+          reference: "T-1043",
+          title: "Write the spec",
+          board_rank: 1,
+        }),
+      ],
+      this_week: [
+        card({
+          task_id: "2",
+          reference: "T-1044",
+          title: "Book the dentist",
+          zone: "this_week",
+        }),
+      ],
+      someday: [
+        card({
+          task_id: "3",
+          reference: "T-1045",
+          title: "Learn to solder",
+          zone: "someday",
+        }),
+      ],
+    });
+    renderBoard();
+
+    const bar = screen.getByRole("button", { name: /this week & someday/i });
+    expect(bar).toHaveAttribute("aria-expanded", "false");
+
+    await press(bar);
+
+    // The heading and its row control are gone; the two panels label themselves.
+    expect(screen.queryByText("This week & Someday")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /this week & someday/i }),
+    ).not.toBeInTheDocument();
+    expect(region("This week")).toBeInTheDocument();
+    expect(region("Someday")).toBeInTheDocument();
+
+    const hide = screen.getByRole("button", {
+      name: /hide this week and someday/i,
+    });
+    expect(hide).toHaveAttribute("aria-expanded", "true");
+    expect(hide).toHaveAttribute("aria-controls", "whiteboard-later-row");
+    expect(document.getElementById("whiteboard-later-row")).not.toBeNull();
+    // Focus follows the control so keyboard use never drops to the page body.
+    expect(hide).toHaveFocus();
+
+    await press(hide);
+
+    const restored = screen.getByRole("button", {
+      name: /this week & someday/i,
+    });
+    expect(restored).toHaveAttribute("aria-expanded", "false");
+    expect(restored).toHaveTextContent(/show/i);
+    expect(restored).toHaveFocus();
+    expect(
+      screen
+        .getAllByRole("region")
+        .map((item) => item.getAttribute("aria-label")),
+    ).toEqual(["Today", "Crossed off"]);
   });
 });
 
