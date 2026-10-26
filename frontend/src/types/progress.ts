@@ -1,3 +1,5 @@
+import type { CommitmentState } from "./goals";
+
 export interface ProgressGoal {
   id: string;
   name: string;
@@ -45,6 +47,16 @@ export interface ProgressDay {
   challenge: string | null;
 }
 
+export interface ProgressCommitment {
+  series_id: string;
+  goal_id: string;
+  title: string;
+  cadence: string;
+  stopped_at: string | null;
+  /** One entry per day of the requested window, user-local ISO dates. */
+  states: CommitmentState[];
+}
+
 export interface TransformationCalendarResponse {
   goal: ProgressGoal | null;
   fronts: ProgressFront[];
@@ -52,4 +64,6 @@ export interface TransformationCalendarResponse {
   days: ProgressDay[];
   weekly_wins: ProgressWin[];
   recovery_notes: ProgressRecoveryNote[];
+  /** Additive block so a day click needs no extra request (#263). */
+  commitments?: ProgressCommitment[];
 }

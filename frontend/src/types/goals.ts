@@ -47,3 +47,37 @@ export interface GoalCreate {
 }
 
 export type GoalUpdate = Partial<GoalResponse>;
+
+/**
+ * A goal-linked repeating task (a commitment) as the `goals.list` payload
+ * carries it: additive to the goal summary, so older payloads still work.
+ * A commitment is a view over a `TaskSeries` and its occurrence rows; there is
+ * no stored commitment object (#263).
+ */
+export type CommitmentDayState =
+  | "done"
+  | "skipped"
+  | "missed"
+  | "open"
+  | "planned"
+  | "not_planned";
+
+export interface CommitmentState {
+  /** User-local ISO date. */
+  date: string;
+  state: CommitmentDayState;
+}
+
+export interface GoalCommitment {
+  series_id: string;
+  goal_id: string;
+  title: string;
+  cadence: string;
+  /** First planned day, ISO date. */
+  since: string;
+  stopped_at: string | null;
+  planned_this_week: number;
+  done_this_week: number;
+  left_this_week: number;
+  states: CommitmentState[];
+}

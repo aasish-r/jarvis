@@ -1,4 +1,10 @@
+from datetime import UTC, date, datetime
+
 import pytest
+from sqlalchemy import select
+
+from app.core.models import User
+from app.domains.tasks.models import Task, TaskSeries
 
 
 @pytest.fixture
@@ -57,6 +63,7 @@ async def test_transformation_calendar_empty_state(client, auth_headers):
     assert body["fronts"] == []
     assert body["days"] == []
     assert body["weekly_wins"] == []
+    assert body["commitments"] == []
 
 
 async def test_transformation_calendar_blanks_future_days(client, auth_headers):
@@ -90,3 +97,57 @@ async def test_transformation_calendar_uses_parent_goal_and_evidence(
         "flag",
     }
     assert any(day["quality"]["goal_evidence"] for day in body["days"])
+    assert body["commitments"] == []
+
+
+async def test_transformation_calendar_carries_window_commitments(
+    client, db, auth_and_calendar_seed
+):
+    headers, parent_id = auth_and_calendar_seed
+    goals = (await client.get("/api/goals", headers=headers)).json()
+    child = next(goal for goal in goals if goal["parent_goal_id"] == parent_id)
+    user = (await db.execute(select(User).where(User.email == "nova@example.com"))).scalar_one()
+
+    series = TaskSeries(
+        user_id=user.id,
+        title="Study 1 lecture",
+        freq="daily",
+        interval=1,
+        start_date=date(2026, 7, 1),
+        goal_id=child["id"],
+    )
+    db.add(series)
+    await db.flush()
+    db.add(
+        Task(
+            user_id=user.id,
+            title="Study 1 lecture",
+            status="done",
+            scheduled_date=date(2026, 7, 1),
+            series_id=series.id,
+            goal_id=child["id"],
+            completed_at=datetime(2026, 7, 1, 8, tzinfo=UTC),
+        )
+    )
+    await db.flush()
+
+    body = (
+        await client.get(
+            f"/api/progress/transformation-calendar?goal_id={parent_id}&start=2026-07-01&end=2026-07-07",
+            headers=headers,
+        )
+    ).json()
+
+    [commitment] = body["commitments"]
+    assert commitment["series_id"] == series.id
+    # The selected parent plus its fronts are read; this one belongs to the child.
+    assert commitment["goal_id"] == child["id"]
+    assert commitment["title"] == "Study 1 lecture"
+    assert commitment["cadence"] == "Daily"
+    assert commitment["stopped_at"] is None
+    # One state per day of the requested window, so a day click needs no request.
+    assert [state["date"] for state in commitment["states"]] == [
+        f"2026-07-{day:02d}" for day in range(1, 8)
+    ]
+    assert commitment["states"][0]["state"] == "done"
+    assert commitment["states"][1]["state"] == "not_planned"
