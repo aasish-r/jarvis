@@ -874,14 +874,6 @@ async def test_list_tasks_capability_renders_the_today_view(db, sample_user):
     assert [task["title"] for task in result.views[0].params["tasks"]] == ["Today's task"]
 
 
-def test_capabilities_carry_derived_route_tokens():
-    meal = build_default_registry().get("nutrition.log_meal")
-
-    assert meal is not None
-    assert "nutrition" in meal.namespace
-    assert "dinner" in meal.route_tokens
-
-
 def test_view_component_actions_reference_registered_capabilities():
     from app.ai.capabilities.views import validate_view_components
 

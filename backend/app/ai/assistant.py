@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import trust
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
-from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.capabilities.views import render
 from app.ai.llm import LLMClient, ToolCall, get_llm_client
 from app.config import settings
@@ -92,7 +91,7 @@ ASSISTANT_SYSTEM_PROMPT = (
 )
 
 # A turn may chain a few tool calls before answering. The cap keeps a confused
-# model from looping forever; later tickets add trust routing and limitations.
+# model from looping forever; later tickets add the trust spine and limitations.
 MAX_CAPABILITY_STEPS = 5
 
 # Function-calling models occasionally narrate a write ("Logged your snack: ...")
@@ -351,11 +350,9 @@ async def stream_turn(
     message: str,
     llm,
     registry: CapabilityRegistry | None = None,
-    router: CapabilityRouter | None = None,
     attachment: dict | None = None,
 ) -> AsyncIterator[AssistantEvent]:
     registry = registry or build_default_registry()
-    router = router or CapabilityRouter()
     conversation = await get_or_create_active(db, user_id)
     # The image rides on the persisted user message (#147): it renders in the
     # transcript and `_to_chat_messages` re-attaches it to the model payload.
@@ -372,10 +369,10 @@ async def stream_turn(
     chat_messages = _to_chat_messages(history)
     now_local = await local_now(db, user_id)
     system_prompt = _system_prompt_for(now_local)
-    # Route the turn to the Capability namespaces the message is about and expose
-    # only their tools, so the active tool set stays small as the catalog grows.
-    decision = router.route(message, registry)
-    tools = [capability.tool_definition() for capability in decision.capabilities]
+    # Every turn exposes the whole visible catalog (ADR-0041). Keyword routing
+    # used to narrow this per turn and silently starved real requests of the
+    # tools they needed, so the model now sees every non-hidden Capability.
+    tools = registry.tool_definitions()
 
     claim_correction = ClaimCorrection()
     limitations = LimitationCapture()
@@ -514,14 +511,11 @@ async def run_turn(
     message: str,
     llm,
     registry: CapabilityRegistry | None = None,
-    router: CapabilityRouter | None = None,
     attachment: dict | None = None,
 ) -> Message | None:
     """Run a full turn and return the persisted assistant message."""
     assistant_message: Message | None = None
-    async for event in stream_turn(
-        db, user_id, message, llm, registry, router, attachment=attachment
-    ):
+    async for event in stream_turn(db, user_id, message, llm, registry, attachment=attachment):
         if event.type == "done":
             assistant_message = event.message
     return assistant_message
