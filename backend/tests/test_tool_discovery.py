@@ -1,0 +1,635 @@
+"""Client-executed tool discovery (ADR-0043).
+
+The Assistant loop starts each turn with a small always-on core plus the
+synthetic ``assistant__search_tools`` meta-tool. The full visible catalog is
+still reachable — the model searches for a capability and the loop adds the
+matched definitions to the next model step's ``tools`` array — so discovery is
+additive, model-driven and recoverable, never the silent keyword prefilter
+ADR-0041 deleted.
+
+These tests cover the catalog mechanics (core set, manifest, ranking, limits,
+dedupe, hidden tools) and the loop integration (initial surface, loading on the
+next step, no-match recovery, direct visible calls).
+"""
+
+import json
+import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import litellm
+import pytest
+from sqlalchemy import select
+
+from app.ai import tool_discovery
+from app.ai.assistant import _system_prompt_for, stream_turn
+from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import CapabilityRegistry
+from app.ai.llm import ChatChunk, ToolCall
+from app.ai.tool_discovery import (
+    CORE_TOOL_NAMES,
+    SEARCH_TOOL_NAME,
+    ToolDiscovery,
+)
+from app.domains.goals.models import Goal
+from app.domains.limitations.models import Limitation
+
+# The 12 product domains the empty-query manifest groups. The `assistant`
+# namespace is the loop's own affordance namespace and is not listed.
+EXPECTED_MANIFEST_DOMAINS = {
+    "tasks",
+    "planner",
+    "goals",
+    "guidelines",
+    "notes",
+    "settings",
+    "coaching",
+    "fitness",
+    "nutrition",
+    "sleep",
+    "mental",
+    "journal",
+}
+
+
+def _tokens(payload) -> int:
+    """Token estimate using the pinned litellm tokenizer mapping."""
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    return litellm.token_counter(model="deepseek/deepseek-chat", text=text)
+
+
+def _tool_names(definitions: list[dict]) -> list[str]:
+    return [definition["function"]["name"] for definition in definitions]
+
+
+def _initial_names(registry: CapabilityRegistry) -> list[str]:
+    return [registry.get(name).tool_name for name in CORE_TOOL_NAMES] + [SEARCH_TOOL_NAME]
+
+
+def _manifest_entries(payload: dict) -> dict[str, list[tuple[str, str, bool]]]:
+    """Parse manifest lines into {domain: [(tool, description, loaded), …]}."""
+    entries: dict[str, list[tuple[str, str, bool]]] = {}
+    for domain, lines in payload["domains"].items():
+        parsed: list[tuple[str, str, bool]] = []
+        for line in lines:
+            loaded = line.startswith("[loaded] ")
+            text = line.removeprefix("[loaded] ")
+            tool, _, description = text.partition(": ")
+            parsed.append((tool, description, loaded))
+        entries[domain] = parsed
+    return entries
+
+
+class ScriptedLLM:
+    """Scripted model: yields each step's chunks in order, then repeats the last."""
+
+    def __init__(self, *steps: list[ChatChunk]):
+        self.steps = list(steps)
+        self.tools_seen: list[list[str]] = []
+        self.messages_seen: list[list[dict]] = []
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.tools_seen.append(_tool_names(tools or []))
+        self.messages_seen.append(list(messages))
+        step = self.steps[min(len(self.tools_seen) - 1, len(self.steps) - 1)]
+        for chunk in step:
+            yield chunk
+
+
+# --- The core set -----------------------------------------------------------
+
+
+def test_the_core_is_the_documented_fifteen_tools():
+    assert len(CORE_TOOL_NAMES) == 15
+    assert len(set(CORE_TOOL_NAMES)) == len(CORE_TOOL_NAMES)
+    registry = build_default_registry()
+    for name in CORE_TOOL_NAMES:
+        capability = registry.get(name)
+        assert capability is not None, f"core tool {name} is not registered"
+        assert not capability.hidden, f"core tool {name} must not be hidden"
+    # Production write evidence plus common reads by design (reads are not
+    # audited in production) and report_limitation so gaps stay recordable.
+    assert set(CORE_TOOL_NAMES) == {
+        "tasks.list",
+        "tasks.create",
+        "tasks.complete",
+        "tasks.bulk_complete",
+        "planner.show_day",
+        "planner.create_slot",
+        "planner.complete_slot",
+        "planner.start_focus",
+        "planner.finish_focus",
+        "notes.search",
+        "notes.add",
+        "journal.append",
+        "nutrition.log_meal",
+        "coaching.board_context",
+        "assistant.report_limitation",
+    }
+
+
+def test_initial_tools_are_the_core_plus_the_discovery_tool():
+    registry = build_default_registry()
+
+    definitions = tool_discovery.initial_tool_definitions(registry)
+
+    assert _tool_names(definitions) == _initial_names(registry)
+    assert len(definitions) == 16
+    # The full visible catalog is not sent up front; it is what search replaces.
+    assert len(definitions) < len(registry.tool_definitions())
+
+
+def test_the_core_and_meta_tool_fit_the_token_budget():
+    discovery = ToolDiscovery(build_default_registry())
+
+    budget = _tokens(discovery.tool_definitions())
+
+    assert budget <= 6000, f"core + meta cost {budget} tokens"
+
+
+def test_missing_core_tools_are_reported_but_do_not_break_the_turn():
+    registry = build_default_registry()
+    partial = CapabilityRegistry([registry.get("tasks.create")])
+
+    discovery = ToolDiscovery(partial)
+
+    assert "tasks.create" not in discovery.missing_core_tools
+    assert "tasks.list" in discovery.missing_core_tools
+    assert _tool_names(discovery.tool_definitions()) == ["tasks__create", SEARCH_TOOL_NAME]
+
+
+# --- The empty-query manifest ----------------------------------------------
+
+
+def test_the_manifest_lists_all_twelve_domains_and_every_visible_tool():
+    registry = build_default_registry()
+
+    payload = ToolDiscovery(registry).search({})
+
+    assert payload["status"] == "manifest"
+    assert set(payload["domains"]) == EXPECTED_MANIFEST_DOMAINS
+    entries = _manifest_entries(payload)
+    listed = {tool for domain_entries in entries.values() for tool, _, _ in domain_entries}
+    visible = {
+        capability.tool_name
+        for capability in registry.all()
+        if not capability.hidden and not capability.name.startswith("assistant.")
+    }
+    assert listed == visible
+    # Total discoverability: every non-core visible tool is named.
+    non_core = {
+        capability.tool_name
+        for capability in registry.all()
+        if not capability.hidden and capability.name not in CORE_TOOL_NAMES
+    }
+    assert non_core <= listed
+    assert len(listed) == 66
+    assert all(
+        description for domain_entries in entries.values() for _, description, _ in domain_entries
+    )
+    # Core entries are marked loaded so the model knows it can call them now.
+    loaded = {
+        tool
+        for domain_entries in entries.values()
+        for tool, _, is_loaded in domain_entries
+        if is_loaded
+    }
+    # report_limitation is core but lives in the unlisted assistant namespace.
+    assert loaded == {
+        registry.get(name).tool_name
+        for name in CORE_TOOL_NAMES
+        if not name.startswith("assistant.")
+    }
+    # The journal domain is listed even though its only tool is core.
+    assert [tool for tool, _, _ in entries["journal"]] == ["journal__append"]
+    assert entries["journal"][0][2] is True
+
+
+def test_the_manifest_fits_its_token_budget():
+    payload = ToolDiscovery(build_default_registry()).search({})
+
+    tokens = _tokens(payload)
+
+    assert 1200 <= tokens <= 2200, f"manifest cost {tokens} tokens"
+
+
+def test_the_manifest_marks_a_tool_loaded_after_search():
+    registry = build_default_registry()
+    discovery = ToolDiscovery(registry)
+
+    discovery.search({"query": "goals.create"})
+    entries = _manifest_entries(discovery.search({}))
+
+    goals = {tool: loaded for tool, _, loaded in entries["goals"]}
+    assert goals["goals__create"] is True
+
+
+def test_no_arguments_is_the_same_as_an_empty_query():
+    registry = build_default_registry()
+
+    assert (
+        ToolDiscovery(registry).search()["domains"]
+        == (ToolDiscovery(registry).search({"query": ""})["domains"])
+    )
+
+
+# --- Query search ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("query", ["weight", "goal", "note", "sleep", "focus", "settings"])
+def test_search_is_deterministic(query):
+    registry = build_default_registry()
+
+    first = ToolDiscovery(registry).search({"query": query})
+    second = ToolDiscovery(registry).search({"query": query})
+
+    assert first == second
+    assert first["matches"]
+
+
+def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
+    registry = build_default_registry()
+    visible = [
+        capability
+        for capability in registry.all()
+        if not capability.hidden and capability.name not in CORE_TOOL_NAMES
+    ]
+    assert len(visible) == 52
+
+    for capability in visible:
+        discovery = ToolDiscovery(registry)
+        payload = discovery.search({"query": capability.name})
+        assert payload["status"] == "loaded", capability.name
+        assert payload["matches"][0]["tool"] == capability.tool_name
+        assert payload["matches"][0]["loaded"] is True
+        assert capability.tool_name in _tool_names(discovery.tool_definitions())
+
+        # The provider-safe name form works too (that is what manifests show).
+        by_provider_name = ToolDiscovery(registry).search({"query": capability.tool_name})
+        assert by_provider_name["matches"][0]["tool"] == capability.tool_name
+
+
+def test_core_tools_are_discoverable_too_and_reported_loaded():
+    registry = build_default_registry()
+
+    payload = ToolDiscovery(registry).search({"query": "tasks.create"})
+
+    assert payload["status"] == "loaded"
+    assert len(payload["matches"]) == 1
+    assert payload["matches"][0]["tool"] == "tasks__create"
+    assert payload["matches"][0]["loaded"] is True
+
+
+def test_name_matches_rank_above_description_matches():
+    registry = build_default_registry()
+
+    payload = ToolDiscovery(registry).search({"query": "weight"})
+
+    assert [match["tool"] for match in payload["matches"]] == [
+        "fitness__log_weight",
+        "fitness__weight_trend",
+    ]
+
+
+def test_domain_filter_narrows_the_search():
+    registry = build_default_registry()
+
+    payload = ToolDiscovery(registry).search({"query": "log", "domain": "sleep"})
+
+    assert payload["status"] == "loaded"
+    assert all(match["tool"].startswith("sleep__") for match in payload["matches"])
+    assert "sleep__log" in [match["tool"] for match in payload["matches"]]
+
+
+def test_an_unknown_domain_returns_an_explicit_no_match():
+    registry = build_default_registry()
+
+    payload = ToolDiscovery(registry).search({"query": "log", "domain": "nope"})
+
+    assert payload["status"] == "no_matches"
+    assert "not one of the available domains" in payload["message"]
+    assert set(payload["available_domains"]) == EXPECTED_MANIFEST_DOMAINS
+
+
+def test_no_match_tells_the_model_how_to_recover():
+    registry = build_default_registry()
+
+    payload = ToolDiscovery(registry).search({"query": "quantum flux capacitor"})
+
+    assert payload["status"] == "no_matches"
+    assert "matches" not in payload
+    assert "broader or different" in payload["message"]
+    assert "no query" in payload["message"]
+    assert set(payload["available_domains"]) == EXPECTED_MANIFEST_DOMAINS
+
+
+def test_limit_is_respected_and_defaults_to_six():
+    registry = build_default_registry()
+
+    default = ToolDiscovery(registry).search({"query": "task"})
+    limited = ToolDiscovery(registry).search({"query": "task", "limit": 2})
+
+    assert len(default["matches"]) == 6
+    assert len(limited["matches"]) == 2
+
+
+def test_an_out_of_range_limit_returns_a_recoverable_error():
+    payload = ToolDiscovery(build_default_registry()).search({"limit": 99})
+
+    assert payload["status"] == "invalid_arguments"
+    assert "no arguments" in payload["message"]
+
+
+# --- Loading: dedupe and the total cap -------------------------------------
+
+
+def test_loading_the_same_tool_twice_dedupes():
+    discovery = ToolDiscovery(build_default_registry())
+
+    first = discovery.search({"query": "goals.create"})
+    after_first = discovery.tool_definitions()
+    second = discovery.search({"query": "goals.create"})
+
+    assert first["matches"][0]["loaded"] is True
+    assert second["matches"][0]["loaded"] is True
+    assert discovery.loaded_names == ["goals.create"]
+    assert discovery.tool_definitions() == after_first
+    assert "already loaded" in second["message"]
+
+
+def test_the_total_loaded_tool_cap_is_enforced_with_an_explicit_message():
+    registry = build_default_registry()
+    # 15 core + 1 meta leaves room for exactly 2 loaded tools.
+    discovery = ToolDiscovery(registry, max_tool_definitions=18)
+
+    payload = discovery.search({"query": "task"})
+
+    assert payload["capped"] is True
+    assert payload["status"] == "loaded"
+    assert "tool limit (18) is reached" in payload["message"]
+    assert len(discovery.tool_definitions()) == 18
+    assert len(discovery.loaded_names) == 2
+
+
+# --- Hidden capabilities ---------------------------------------------------
+
+
+def test_hidden_capabilities_are_never_listed_or_searchable():
+    registry = build_default_registry()
+    hidden = {capability.tool_name for capability in registry.all() if capability.hidden}
+    assert hidden
+
+    discovery = ToolDiscovery(registry)
+    entries = _manifest_entries(discovery.search({}))
+    listed = {tool for domain_entries in entries.values() for tool, _, _ in domain_entries}
+    assert listed & hidden == set()
+
+    for capability in registry.all():
+        if not capability.hidden:
+            continue
+        payload = discovery.search({"query": capability.name})
+        assert capability.tool_name not in [match["tool"] for match in payload.get("matches", [])]
+    # A keyword search that would fit hidden restore/undo tools never returns them.
+    for payload in (
+        ToolDiscovery(registry).search({"query": "restore", "limit": 10}),
+        ToolDiscovery(registry).search({"query": "undo", "limit": 10}),
+        ToolDiscovery(registry).search({"query": "view", "limit": 10}),
+    ):
+        assert hidden & {match["tool"] for match in payload.get("matches", [])} == set()
+    assert hidden.isdisjoint(_tool_names(discovery.tool_definitions()))
+
+
+# --- The loop: search → load → call ----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_turn_starts_with_the_core_and_the_discovery_tool(db, sample_user):
+    llm = ScriptedLLM([ChatChunk(text="Hello!")])
+
+    events = [
+        event
+        async for event in stream_turn(db, sample_user.id, "hello", llm, build_default_registry())
+    ]
+
+    assert events[-1].type == "done"
+    assert len(llm.tools_seen) == 1
+    assert llm.tools_seen[0] == _initial_names(build_default_registry())
+
+
+@pytest.mark.asyncio
+async def test_search_loads_the_matched_tool_for_the_next_step(db, sample_user):
+    llm = ScriptedLLM(
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_search",
+                    name=SEARCH_TOOL_NAME,
+                    arguments={"query": "goals.create"},
+                )
+            )
+        ],
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_create", name="goals__create", arguments={"name": "Run a 10k"}
+                )
+            )
+        ],
+        [ChatChunk(text="Created the goal Run a 10k.")],
+    )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "set a goal to run a 10k", llm, build_default_registry()
+        )
+    ]
+
+    assert events[-1].type == "done"
+    assert len(llm.tools_seen) == 3
+    assert "goals__create" not in llm.tools_seen[0]
+    assert llm.tools_seen[1] == llm.tools_seen[0] + ["goals__create"]
+    assert llm.tools_seen[2] == llm.tools_seen[1]
+    goals = (await db.execute(select(Goal).where(Goal.user_id == sample_user.id))).scalars().all()
+    assert [goal.name for goal in goals] == ["Run a 10k"]
+
+
+@pytest.mark.asyncio
+async def test_a_no_match_search_is_recoverable_within_the_step_cap(db, sample_user):
+    # Search miss → search hit → call → answer is four of MAX_CAPABILITY_STEPS (5).
+    llm = ScriptedLLM(
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_miss",
+                    name=SEARCH_TOOL_NAME,
+                    arguments={"query": "flibbertigibbet"},
+                )
+            )
+        ],
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_hit",
+                    name=SEARCH_TOOL_NAME,
+                    arguments={"query": "goals.create"},
+                )
+            )
+        ],
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_create", name="goals__create", arguments={"name": "Read 12 books"}
+                )
+            )
+        ],
+        [ChatChunk(text="Created the goal Read 12 books.")],
+    )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "help me set a reading goal", llm, build_default_registry()
+        )
+    ]
+
+    assert events[-1].type == "done"
+    assert len(llm.tools_seen) == 4
+    assert llm.tools_seen[1] == _initial_names(build_default_registry())
+    assert llm.tools_seen[2] == llm.tools_seen[1] + ["goals__create"]
+    goals = (await db.execute(select(Goal).where(Goal.user_id == sample_user.id))).scalars().all()
+    assert [goal.name for goal in goals] == ["Read 12 books"]
+    # A no-match search is a normal, recoverable result — not a limitation.
+    limitations = (await db.execute(select(Limitation))).scalars().all()
+    assert limitations == []
+
+
+@pytest.mark.asyncio
+async def test_an_unloaded_but_visible_tool_named_directly_still_executes(db, sample_user):
+    # Additive discovery, not an access gate: a visible Capability the model
+    # names without searching resolves through the trust spine as before.
+    llm = ScriptedLLM(
+        [ChatChunk(tool_call=ToolCall(id="call_1", name="notes__lists", arguments={}))],
+        [ChatChunk(text="Here are your note lists.")],
+    )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "what note lists do I have?", llm, build_default_registry()
+        )
+    ]
+
+    assert events[-1].type == "done"
+    assert "notes__lists" not in llm.tools_seen[0]
+    assert not any(event.type == "error" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_several_searches_in_one_step_load_every_match_once(db, sample_user):
+    registry = build_default_registry()
+    goals = [
+        capability
+        for capability in registry.all()
+        if not capability.hidden and capability.name.startswith("goals.")
+    ]
+    calls = [
+        ChatChunk(
+            tool_call=ToolCall(
+                id=f"call_{index}", name=SEARCH_TOOL_NAME, arguments={"query": capability.name}
+            )
+        )
+        for index, capability in enumerate(goals)
+    ]
+    llm = ScriptedLLM(calls, [ChatChunk(text="You can manage your goals anytime.")])
+
+    events = [
+        event async for event in stream_turn(db, sample_user.id, "what can you do?", llm, registry)
+    ]
+
+    assert events[-1].type == "done"
+    assert len(llm.tools_seen) == 2
+    offered = llm.tools_seen[1]
+    assert len(offered) == len(set(offered))
+    for capability in goals:
+        assert capability.tool_name in offered
+    assert len(offered) <= tool_discovery.MAX_TOOL_DEFINITIONS
+
+
+class _MessageListHandler(logging.Handler):
+    """Collects rendered log messages on the discovery logger itself.
+
+    A handler on the module logger (not ``caplog`` on the root logger) keeps
+    this independent of other tests that call ``configure_logging`` and replace
+    the root handlers.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(record.getMessage())
+
+
+@pytest.mark.asyncio
+async def test_the_search_decision_is_logged_at_info(db, sample_user):
+    logger = tool_discovery.logger
+    handler = _MessageListHandler()
+    previous_handlers = logger.handlers[:]
+    previous_level = logger.level
+    previous_propagate = logger.propagate
+    previous_disabled = logger.disabled
+    logger.handlers = [handler]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    # The alembic migration tests call fileConfig(disable_existing_loggers=True),
+    # which can leave loggers disabled for later tests on the same worker.
+    logger.disabled = False
+    llm = ScriptedLLM(
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_search",
+                    name=SEARCH_TOOL_NAME,
+                    arguments={"query": "weight", "domain": "fitness"},
+                )
+            )
+        ],
+        [ChatChunk(text="Here is your weight trend.")],
+    )
+    try:
+        events = [
+            event
+            async for event in stream_turn(
+                db, sample_user.id, "how is my weight doing?", llm, build_default_registry()
+            )
+        ]
+    finally:
+        logger.handlers = previous_handlers
+        logger.setLevel(previous_level)
+        logger.propagate = previous_propagate
+        logger.disabled = previous_disabled
+
+    assert events[-1].type == "done"
+    logs = "\n".join(handler.messages)
+    assert "Tool discovery query='weight' domain='fitness'" in logs
+    assert "fitness.log_weight" in logs
+    assert "count=2" in logs
+
+
+def test_the_system_prompt_teaches_discovery():
+    moment = datetime(2026, 10, 26, 14, 30, tzinfo=ZoneInfo("Asia/Kolkata"))
+
+    prompt = _system_prompt_for(moment)
+
+    assert SEARCH_TOOL_NAME in prompt
+    assert "already loaded" in prompt
+    assert "never tell the user a capability does not exist" in prompt.lower()
+    assert "never call assistant__report_limitation" in prompt.lower()
+
+
+def test_the_meta_tool_answers_to_both_name_forms():
+    assert tool_discovery.is_search_tool_call(SEARCH_TOOL_NAME)
+    assert tool_discovery.is_search_tool_call("assistant.search_tools")
+    assert not tool_discovery.is_search_tool_call("tasks__create")
