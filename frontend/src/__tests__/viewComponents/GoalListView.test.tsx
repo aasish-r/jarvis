@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ViewActionsProvider,
   type ViewActions,
 } from "../../viewComponents/ViewActionsContext";
 import { ViewComponentHost } from "../../viewComponents/ViewComponentHost";
 import { getViewComponent } from "../../viewComponents/registry";
+import type { GoalListViewItem } from "../../viewComponents/GoalListView";
+import type { CommitmentDayState, GoalCommitment } from "../../types/goals";
+import { addDays, mondayOf, todayLocalIso } from "../../lib/dates";
 import "../../viewComponents";
 
 function renderList(
@@ -124,5 +127,334 @@ describe("goals.list View Component", () => {
     fireEvent.click(screen.getByTestId("goal-action-status-g1"));
 
     expect(await screen.findByText("Activate")).toBeInTheDocument();
+  });
+});
+
+// --- Goal commitments (#264) ------------------------------------------------
+
+function weekStates(
+  overrides: Partial<Record<number, CommitmentDayState>> = {},
+): GoalCommitment["states"] {
+  const monday = mondayOf(todayLocalIso());
+  return Array.from({ length: 7 }, (_, offset) => ({
+    date: addDays(monday, offset),
+    state: overrides[offset] ?? "not_planned",
+  }));
+}
+
+function makeCommitment(
+  overrides: Partial<GoalCommitment> = {},
+): GoalCommitment {
+  return {
+    series_id: "s1",
+    goal_id: "g1",
+    title: "Workout",
+    cadence: "Mon, Wed, Fri",
+    since: "2026-06-02",
+    stopped_at: null,
+    planned_this_week: 5,
+    done_this_week: 4,
+    left_this_week: 1,
+    states: weekStates(),
+    ...overrides,
+  };
+}
+
+function renderGoals(
+  goals: GoalListViewItem[],
+  options: {
+    form?: "pane" | "workspace";
+    onAddCommitment?: (goal: GoalListViewItem) => void;
+  } = {},
+) {
+  return render(
+    <ViewComponentHost
+      componentId="goals.list"
+      form={options.form ?? "pane"}
+      payload={{ goals }}
+      onAddCommitment={options.onAddCommitment}
+    />,
+  );
+}
+
+function markLabel(iso: string, word: string): string {
+  const date = new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  return `${date} · ${word}`;
+}
+
+describe("goals.list commitments", () => {
+  // A fixed Wednesday keeps the week, weekday letters and today ring
+  // deterministic regardless of when the suite runs.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-21T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders rows with the week count and omits 'left' at zero", () => {
+    renderGoals([
+      {
+        id: "g1",
+        name: "Get fit",
+        status: "active",
+        commitments: [
+          makeCommitment({ series_id: "s1", title: "Workout" }),
+          makeCommitment({
+            series_id: "s2",
+            title: "Read",
+            planned_this_week: 3,
+            done_this_week: 3,
+            left_this_week: 0,
+          }),
+        ],
+      },
+    ]);
+
+    expect(screen.getByText("Workout")).toBeInTheDocument();
+    expect(screen.getByText("4 of 5 this week · 1 left")).toBeInTheDocument();
+    expect(screen.getByText("3 of 3 this week")).toBeInTheDocument();
+    expect(screen.queryByText(/0 left/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Mon, Wed, Fri · since Jun 2")).toHaveLength(2);
+  });
+
+  it("omits the ratio when the week has no planned days", () => {
+    renderGoals([
+      {
+        id: "g1",
+        name: "Get fit",
+        status: "active",
+        commitments: [
+          makeCommitment({
+            planned_this_week: 0,
+            done_this_week: 0,
+            left_this_week: 0,
+          }),
+        ],
+      },
+    ]);
+
+    expect(screen.queryByText(/this week/)).not.toBeInTheDocument();
+  });
+
+  it("caps at three rows and expands in place without a link", () => {
+    const commitments = Array.from({ length: 5 }, (_, index) =>
+      makeCommitment({ series_id: `s${index}`, title: `Habit ${index + 1}` }),
+    );
+    renderGoals([
+      { id: "g1", name: "Be present", status: "active", commitments },
+    ]);
+
+    expect(screen.getByText("Habit 1")).toBeInTheDocument();
+    expect(screen.getByText("Habit 3")).toBeInTheDocument();
+    expect(screen.queryByText("Habit 4")).not.toBeInTheDocument();
+
+    const more = screen.getByTestId("goal-commitments-more-g1");
+    expect(more).toHaveTextContent("Show 2 more");
+    expect(more).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(more);
+    expect(screen.getByText("Habit 5")).toBeInTheDocument();
+    expect(more).toHaveTextContent("Show less");
+    expect(more).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(more);
+    expect(screen.queryByText("Habit 4")).not.toBeInTheDocument();
+  });
+
+  it("renders one quiet line when a goal has no commitments", () => {
+    renderGoals([
+      { id: "g1", name: "Get fit", status: "active", commitments: [] },
+    ]);
+
+    expect(
+      screen.getByText(
+        /No commitments yet — add a repeating task and it will count toward this goal\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps an older payload's card unchanged when commitments are absent", () => {
+    renderGoals([{ id: "g1", name: "Get fit", status: "active" }]);
+
+    expect(screen.queryByTestId("goal-commitments-g1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Commitments")).not.toBeInTheDocument();
+  });
+
+  it("names the sub-goal commitments a parent does not own", () => {
+    renderGoals([
+      { id: "g1", name: "Parent", status: "active", commitments: [] },
+      {
+        id: "g2",
+        name: "Child one",
+        parent_goal_id: "g1",
+        status: "active",
+        commitments: [makeCommitment({ series_id: "s2" })],
+      },
+      {
+        id: "g3",
+        name: "Child two",
+        parent_goal_id: "g1",
+        status: "active",
+        commitments: [
+          makeCommitment({ series_id: "s3" }),
+          makeCommitment({ series_id: "s4" }),
+        ],
+      },
+    ]);
+
+    expect(
+      screen.getByText("No commitments of its own — 3 in sub-goals."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a completed goal's commitments and notes they keep running", () => {
+    renderGoals([
+      {
+        id: "g1",
+        name: "Run a 10k",
+        status: "completed",
+        commitments: [makeCommitment()],
+      },
+    ]);
+
+    expect(
+      screen.getByText(
+        "Kept running after the goal closed — stop them any time.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows state only — no checkbox or tick on a commitment row", () => {
+    const { container } = renderGoals([
+      {
+        id: "g1",
+        name: "Get fit",
+        status: "active",
+        commitments: [makeCommitment()],
+      },
+    ]);
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText("✓")).not.toBeInTheDocument();
+    expect(screen.queryByText("✔")).not.toBeInTheDocument();
+  });
+
+  it("adds the today ring only for done, planned, and open", () => {
+    const cases: Array<[CommitmentDayState, boolean]> = [
+      ["done", true],
+      ["planned", true],
+      ["open", true],
+      ["not_planned", false],
+      ["missed", false],
+      ["skipped", false],
+    ];
+
+    for (const [state, ringed] of cases) {
+      const { unmount } = renderGoals([
+        {
+          id: "g1",
+          name: "Get fit",
+          status: "active",
+          commitments: [makeCommitment({ states: weekStates({ 2: state }) })],
+        },
+      ]);
+
+      expect(document.querySelectorAll('[data-today="true"]')).toHaveLength(
+        ringed ? 1 : 0,
+      );
+      if (ringed) {
+        expect(document.querySelector('[data-today="true"]')).toHaveAttribute(
+          "data-state",
+          state,
+        );
+      }
+      unmount();
+    }
+  });
+
+  it("labels every trail mark with its local date and state word", () => {
+    renderGoals([
+      {
+        id: "g1",
+        name: "Get fit",
+        status: "active",
+        commitments: [
+          makeCommitment({
+            states: weekStates({
+              0: "done",
+              1: "planned",
+              2: "open",
+              3: "missed",
+              4: "skipped",
+            }),
+          }),
+        ],
+      },
+    ]);
+
+    expect(screen.getByTestId("commitment-trail-s1")).toHaveTextContent(
+      "MTWTFSS",
+    );
+
+    const marks = screen.getAllByRole("img");
+    expect(marks).toHaveLength(7);
+    for (const mark of marks) {
+      expect(mark.getAttribute("title")).toBe(mark.getAttribute("aria-label"));
+      expect(mark.getAttribute("aria-label")).toMatch(/ · /);
+    }
+
+    const monday = mondayOf(todayLocalIso());
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 0), "done")),
+    ).toHaveAttribute("data-state", "done");
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 1), "planned")),
+    ).toHaveAttribute("data-state", "planned");
+    expect(
+      screen.getByLabelText(
+        `${markLabel(addDays(monday, 2), "still open")} · today`,
+      ),
+    ).toHaveAttribute("data-state", "open");
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 3), "closed quietly")),
+    ).toHaveAttribute("data-state", "missed");
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 4), "skipped")),
+    ).toHaveAttribute("data-state", "skipped");
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 5), "not a planned day")),
+    ).toHaveAttribute("data-state", "not_planned");
+  });
+
+  it("hides the add gesture when the host provides no affordance", () => {
+    renderGoals([
+      { id: "g1", name: "Get fit", status: "active", commitments: [] },
+    ]);
+
+    expect(
+      screen.queryByTestId("goal-add-commitment-g1"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("+ Add commitment")).not.toBeInTheDocument();
+  });
+
+  it("offers the add gesture in the Workspace and passes the goal", () => {
+    const onAddCommitment = vi.fn();
+    renderGoals(
+      [{ id: "g1", name: "Get fit", status: "active", commitments: [] }],
+      { form: "workspace", onAddCommitment },
+    );
+
+    fireEvent.click(screen.getByTestId("goal-add-commitment-g1"));
+
+    expect(onAddCommitment).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "g1" }),
+    );
   });
 });

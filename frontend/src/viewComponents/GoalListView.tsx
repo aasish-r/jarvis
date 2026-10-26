@@ -1,7 +1,12 @@
 import { useMemo, useState } from "react";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
-import type { GoalCommitment } from "../types/goals";
-import { Button } from "../ui";
+import { addDays, mondayOf, todayLocalIso } from "../lib/dates";
+import type {
+  CommitmentDayState,
+  CommitmentState,
+  GoalCommitment,
+} from "../types/goals";
+import { Button, SectionLabel, cn } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 
@@ -32,6 +37,12 @@ interface GoalListViewProps extends ViewComponentProps<GoalListViewPayload> {
    * provide it, so inline actions stay single-step there.
    */
   onEdit?: (goal: GoalListViewItem) => void;
+  /**
+   * Workspace-only affordance for adding a commitment (a goal-linked repeating
+   * task). The Pane host does not provide it, so the Assistant's read-only view
+   * keeps the section but loses the create gesture.
+   */
+  onAddCommitment?: (goal: GoalListViewItem) => void;
   /** Called after an inline action resolves so a Workspace can refetch. */
   onActionComplete?: () => void;
   /**
@@ -78,11 +89,245 @@ function toggledStatus(status: string | undefined): "active" | "inactive" {
   return status === "active" ? "inactive" : "active";
 }
 
+const MAX_COMMITMENT_ROWS = 3;
+const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"] as const;
+
+/** The state word a trail mark carries in its `title`/`aria-label`. */
+const COMMITMENT_STATE_WORD: Record<CommitmentDayState, string> = {
+  done: "done",
+  planned: "planned",
+  not_planned: "not a planned day",
+  missed: "closed quietly",
+  skipped: "skipped",
+  open: "still open",
+};
+
+/**
+ * The trail's shape vocabulary. State is carried by fill, border and dash as
+ * well as colour, so the trail still reads without it.
+ */
+const COMMITMENT_MARK_CLASS: Record<CommitmentDayState, string> = {
+  done: "border border-accent-gold bg-accent-gold",
+  planned: "border border-accent-gold-soft bg-transparent",
+  not_planned: "border border-border-default bg-transparent",
+  missed: "border border-dashed border-border-default bg-transparent",
+  skipped: "border border-border-default bg-transparent",
+  open: "border border-accent-gold bg-transparent",
+};
+
+/**
+ * Today earns a ring only when the day actually expected something. Ringing an
+ * off-plan or closed day would invent an obligation.
+ */
+const TODAY_RING_STATES: readonly CommitmentDayState[] = [
+  "done",
+  "planned",
+  "open",
+];
+
+/** A short user-local label (`Sep 15`) for a date-only ISO string. */
+function formatMonthDay(iso: string): string {
+  const parsed = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function formatMarkLabel(
+  iso: string,
+  state: CommitmentDayState,
+  isToday: boolean,
+): string {
+  const parsed = new Date(`${iso}T12:00:00`);
+  const date = Number.isNaN(parsed.getTime())
+    ? iso
+    : parsed.toLocaleDateString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      });
+  return `${date} · ${COMMITMENT_STATE_WORD[state]}${isToday ? " · today" : ""}`;
+}
+
+function weekdayLetter(iso: string): string {
+  const parsed = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return WEEKDAY_LETTERS[(parsed.getDay() + 6) % 7];
+}
+
+/** The current local week's seven marks, Monday first. */
+function CommitmentTrail({ commitment }: { commitment: GoalCommitment }) {
+  const today = todayLocalIso();
+  const monday = mondayOf(today);
+  const stateByDate = new Map<string, CommitmentDayState>(
+    (commitment.states ?? []).map((entry: CommitmentState) => [
+      entry.date,
+      entry.state,
+    ]),
+  );
+
+  return (
+    <div
+      className="flex shrink-0 items-start gap-1"
+      data-testid={`commitment-trail-${commitment.series_id}`}
+    >
+      {Array.from({ length: 7 }, (_, offset) => {
+        const iso = addDays(monday, offset);
+        const state = stateByDate.get(iso) ?? "not_planned";
+        const ringToday = iso === today && TODAY_RING_STATES.includes(state);
+        const label = formatMarkLabel(iso, state, ringToday);
+        return (
+          <span key={iso} className="flex w-3 flex-col items-center gap-0.5">
+            <span
+              role="img"
+              aria-label={label}
+              title={label}
+              data-date={iso}
+              data-state={state}
+              data-today={ringToday ? "true" : undefined}
+              className={cn(
+                "flex h-3 w-3 items-center justify-center rounded-sm",
+                COMMITMENT_MARK_CLASS[state],
+                ringToday && "ring-1 ring-accent-gold-dark",
+              )}
+            >
+              {state === "skipped" && (
+                <span aria-hidden="true" className="h-px w-1.5 bg-text-dim" />
+              )}
+            </span>
+            <span
+              aria-hidden="true"
+              className="text-micro leading-none text-text-dim"
+            >
+              {weekdayLetter(iso)}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function CommitmentRow({ commitment }: { commitment: GoalCommitment }) {
+  const { planned_this_week: planned, left_this_week: left } = commitment;
+  const count =
+    planned > 0 ? `${commitment.done_this_week} of ${planned} this week` : null;
+  // A stopped series keeps its history but has no running expectation to name.
+  const cadence = commitment.stopped_at
+    ? `${commitment.cadence} · stopped ${formatMonthDay(commitment.stopped_at)}`
+    : `${commitment.cadence} · since ${formatMonthDay(commitment.since)}`;
+
+  return (
+    <li
+      className="border-t border-border-subtle py-1.5 first:border-t-0"
+      data-testid={`commitment-row-${commitment.series_id}`}
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="min-w-0 truncate text-body-sm text-text-primary">
+          {commitment.title}
+        </p>
+        {count && (
+          <p className="shrink-0 text-tiny tabular-nums text-text-muted">
+            {count}
+            {left > 0 && ` · ${left} left`}
+          </p>
+        )}
+      </div>
+      <div className="mt-0.5 flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-label text-text-dim">{cadence}</p>
+        <CommitmentTrail commitment={commitment} />
+      </div>
+    </li>
+  );
+}
+
+/**
+ * One goal card's Commitments section. It renders only when the payload carries
+ * the additive field, so an older payload keeps the shipped card unchanged.
+ * There is no tick here: this is a read of state, and ticking lives on Today.
+ */
+function GoalCommitments({
+  goal,
+  status,
+  childCommitmentCount,
+  onAddCommitment,
+}: {
+  goal: GoalListViewItem;
+  status: string | undefined;
+  childCommitmentCount: number;
+  onAddCommitment?: (goal: GoalListViewItem) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const commitments = goal.commitments;
+  if (!commitments) return null;
+
+  const hiddenCount = commitments.length - MAX_COMMITMENT_ROWS;
+  const visible = expanded
+    ? commitments
+    : commitments.slice(0, MAX_COMMITMENT_ROWS);
+
+  return (
+    <div
+      className="mt-2 border-t border-border-subtle pt-1.5"
+      data-testid={`goal-commitments-${goal.id}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>Commitments</SectionLabel>
+        {onAddCommitment && (
+          <Button
+            variant="text"
+            size="sm"
+            data-testid={`goal-add-commitment-${goal.id}`}
+            onClick={() => onAddCommitment(goal)}
+          >
+            + Add commitment
+          </Button>
+        )}
+      </div>
+
+      {commitments.length === 0 ? (
+        <p className="mt-0.5 text-label italic text-text-dim">
+          {childCommitmentCount > 0
+            ? `No commitments of its own — ${childCommitmentCount} in sub-goals.`
+            : "No commitments yet — add a repeating task and it will count toward this goal."}
+        </p>
+      ) : (
+        <>
+          <ul className="mt-0.5">
+            {visible.map((commitment) => (
+              <CommitmentRow
+                key={commitment.series_id}
+                commitment={commitment}
+              />
+            ))}
+          </ul>
+          {hiddenCount > 0 && (
+            <Button
+              variant="text"
+              size="sm"
+              aria-expanded={expanded}
+              data-testid={`goal-commitments-more-${goal.id}`}
+              onClick={() => setExpanded((previous) => !previous)}
+            >
+              {expanded ? "Show less" : `Show ${hiddenCount} more`}
+            </Button>
+          )}
+          {status === "completed" && (
+            <p className="mt-1 text-label text-text-dim">
+              Kept running after the goal closed — stop them any time.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function GoalListView({
   payload,
   componentId,
   actions,
   onEdit,
+  onAddCommitment,
   onActionComplete,
   nested = false,
 }: GoalListViewProps) {
@@ -100,6 +345,34 @@ export function GoalListView({
     () => buildGoalTree(goals),
     [goals],
   );
+  // A parent goal shows its own commitments only, but the quiet line names how
+  // many live in the sub-goals below it (from the same payload, no extra read).
+  const childCommitmentCountById = useMemo(() => {
+    const childrenByParent = new Map<string, GoalListViewItem[]>();
+    for (const goal of goals) {
+      const parentId = goal.parent_goal_id;
+      if (!parentId) continue;
+      const children = childrenByParent.get(parentId) ?? [];
+      children.push(goal);
+      childrenByParent.set(parentId, children);
+    }
+    const counts = new Map<string, number>();
+    function countFor(goalId: string, seen: Set<string>): number {
+      const cached = counts.get(goalId);
+      if (cached !== undefined) return cached;
+      if (seen.has(goalId)) return 0;
+      seen.add(goalId);
+      let total = 0;
+      for (const child of childrenByParent.get(goalId) ?? []) {
+        total += child.commitments?.length ?? 0;
+        total += countFor(child.id, seen);
+      }
+      counts.set(goalId, total);
+      return total;
+    }
+    for (const goal of goals) countFor(goal.id, new Set());
+    return counts;
+  }, [goals]);
 
   function setGoalStatus(goal: GoalListViewItem, nextStatus: string) {
     void invoke("status", goal.id, {
@@ -196,6 +469,12 @@ export function GoalListView({
         {pendingById[goal.id] && (
           <p className="mt-1 text-label text-text-dim">Confirm in the panel.</p>
         )}
+        <GoalCommitments
+          goal={goal}
+          status={status}
+          childCommitmentCount={childCommitmentCountById.get(goal.id) ?? 0}
+          onAddCommitment={onAddCommitment}
+        />
         {children.length > 0 && (
           <ul
             data-testid={`goal-children-${goal.id}`}

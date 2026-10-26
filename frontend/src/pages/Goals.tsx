@@ -2,11 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import { createGoal, listGoals, updateGoal } from "../api/goals";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
+import { QuickAddModal } from "../components/QuickAddModal";
 import { Heading } from "../ui";
 import { ViewComponentHost, type GoalListViewItem } from "../viewComponents";
-import type { GoalResponse } from "../types/goals";
+import type { GoalCommitment, GoalResponse } from "../types/goals";
 
-function toViewItem(goal: GoalResponse): GoalListViewItem {
+/**
+ * The REST list carries the additive commitments read (#263) even though the
+ * shared `GoalResponse` still describes the single-goal shape.
+ */
+type GoalWithCommitments = GoalResponse & { commitments?: GoalCommitment[] };
+
+function toViewItem(goal: GoalWithCommitments): GoalListViewItem {
   return {
     id: goal.id,
     name: goal.name,
@@ -20,14 +27,18 @@ function toViewItem(goal: GoalResponse): GoalListViewItem {
     target_value: goal.target_value,
     target_unit: goal.unit,
     deadline: goal.deadline,
+    commitments: goal.commitments,
   };
 }
 
 export function Goals() {
-  const [goals, setGoals] = useState<GoalResponse[]>([]);
+  const [goals, setGoals] = useState<GoalWithCommitments[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [addingCommitmentTo, setAddingCommitmentTo] = useState<string | null>(
+    null,
+  );
 
   const refresh = useCallback(() => {
     listGoals()
@@ -113,7 +124,21 @@ export function Goals() {
           payload={{ goals: goals.map(toViewItem) }}
           nested
           onEdit={(goal: GoalListViewItem) => setEditingGoalId(goal.id)}
+          onAddCommitment={(goal: GoalListViewItem) =>
+            setAddingCommitmentTo(goal.id)
+          }
           onActionComplete={refresh}
+        />
+      )}
+
+      {addingCommitmentTo && (
+        <QuickAddModal
+          initialGoalId={addingCommitmentTo}
+          onClose={() => setAddingCommitmentTo(null)}
+          onCreated={() => {
+            setAddingCommitmentTo(null);
+            refresh();
+          }}
         />
       )}
     </div>

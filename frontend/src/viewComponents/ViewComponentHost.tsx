@@ -13,10 +13,11 @@ import {
  */
 type HostRenderProps<Item> = Omit<
   ViewComponentProps,
-  "onOpenDetail" | "onEdit"
+  "onOpenDetail" | "onEdit" | "onAddCommitment"
 > & {
   onOpenDetail?(item: Item): void;
   onEdit?(item: Item): void;
+  onAddCommitment?(item: Item): void;
 };
 
 export interface ViewComponentHostProps<Item = unknown> {
@@ -32,6 +33,8 @@ export interface ViewComponentHostProps<Item = unknown> {
   onOpenDetail?(item: Item): void;
   /** Workspace-only affordance to open the heavy edit form. */
   onEdit?(item: Item): void;
+  /** Workspace-only affordance to open a create flow pre-filled from an item. */
+  onAddCommitment?(item: Item): void;
   /** Called after a view action resolves so a Workspace can refresh. */
   onActionComplete?(): void;
   /** Workspace-only hierarchy flag (for example, nested goals). */
@@ -53,6 +56,7 @@ export function ViewComponentHost<Item = unknown>({
   form = "pane",
   onOpenDetail,
   onEdit,
+  onAddCommitment,
   onActionComplete,
   nested,
 }: ViewComponentHostProps<Item>) {
@@ -75,6 +79,7 @@ export function ViewComponentHost<Item = unknown>({
       actions={def.actions}
       onOpenDetail={isWorkspace ? onOpenDetail : undefined}
       onEdit={isWorkspace ? onEdit : undefined}
+      onAddCommitment={isWorkspace ? onAddCommitment : undefined}
       onActionComplete={isWorkspace ? onActionComplete : undefined}
       nested={isWorkspace ? nested : undefined}
     />
