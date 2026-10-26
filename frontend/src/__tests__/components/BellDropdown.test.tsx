@@ -276,7 +276,7 @@ describe("BellDropdown", () => {
 });
 
 describe("coaching bell items (#179)", () => {
-  it("orders check-back > candidate > offer before other suggestions and notifications", () => {
+  it("orders check-back > offer before other suggestions and notifications", () => {
     hooks.suggestions = [
       make({
         id: "task-1",
@@ -290,13 +290,6 @@ describe("coaching bell items (#179)", () => {
         type: "coaching_offer",
         body_text: "plan offer body",
         created_at: "2026-08-02T16:50:00Z",
-        parsed_data: { expires_at: "2099-01-01" },
-      }),
-      make({
-        id: "candidate-1",
-        type: "coaching_candidate",
-        body_text: "candidate body",
-        created_at: "2026-08-02T16:40:00Z",
         parsed_data: { expires_at: "2099-01-01" },
       }),
       make({
@@ -327,12 +320,10 @@ describe("coaching bell items (#179)", () => {
       .map((element) => element.getAttribute("aria-label"))
       .filter(
         (label): label is string =>
-          label !== null &&
-          /^(Check-back|Candidate|Plan offer|task):/.test(label),
+          label !== null && /^(Check-back|Plan offer|task):/.test(label),
       );
     expect(orderedLabels).toEqual([
       "Check-back: check-back body",
-      "Candidate: candidate body",
       "Plan offer: plan offer body",
       "task: plain task suggestion",
     ]);
@@ -369,30 +360,6 @@ describe("coaching bell items (#179)", () => {
     );
     await waitFor(() => expect(screen.getByText("/")).toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("shows the candidate review copy and approves it as a task", async () => {
-    const approveSpy = vi.fn().mockResolvedValue(undefined);
-    hooks.suggestions = [
-      make({
-        id: "candidate-1",
-        type: "coaching_candidate",
-        body_text: "You wrote: “I should run more”",
-        parsed_data: { expires_at: "2099-01-01" },
-      }),
-    ];
-    hooks.approve = approveSpy;
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
-    fireEvent.click(screen.getByRole("button", { name: /^Candidate:/ }));
-
-    expect(
-      screen.getByRole("dialog", {
-        name: /review coaching_candidate suggestion/i,
-      }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
-    await waitFor(() => expect(approveSpy).toHaveBeenCalledWith("candidate-1"));
   });
 
   it("shows the offer review copy", () => {

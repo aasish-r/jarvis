@@ -48,35 +48,6 @@ describe("SuggestionReviewModal coaching items (#179)", () => {
     };
   }
 
-  it("turns a candidate approval into a task, without a prose editor", () => {
-    render(
-      <MemoryRouter>
-        <SuggestionReviewModal
-          suggestion={coaching(
-            "coaching_candidate",
-            "You wrote: “I should run more”",
-          )}
-          onClose={vi.fn()}
-          onApprove={vi.fn().mockResolvedValue(undefined)}
-          onDismiss={vi.fn().mockResolvedValue(undefined)}
-          onEdit={vi.fn().mockResolvedValue(undefined)}
-        />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText("Add this as a task?")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add task" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText(/what jarvis understood/i),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Save changes" }),
-    ).not.toBeInTheDocument();
-  });
-
   it("offers to talk an offer through", () => {
     render(
       <MemoryRouter>
@@ -98,5 +69,11 @@ describe("SuggestionReviewModal coaching items (#179)", () => {
       screen.getByRole("button", { name: "Talk it through" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/what jarvis understood/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Save changes" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -1,15 +1,13 @@
-"""Coaching bell items: check-backs, candidates and offers (#179).
+"""Coaching bell items: check-backs and offers (#179).
 
 Ruling 20 and HANDOFF §10 blocker 3: the coach's non-urgent agenda is a
 ``Suggestion`` — never a notification kind, never a second inbox, never a push.
-Three types share this module:
+Two types share this module:
 
 - ``coaching_check_back`` — a coach check asking what happened. Opening it seeds
   the conversation; answering it records the outcome. The row itself is created
   by the delivery slice (#183); this module owns its shape, copy, ordering and
   expiry, plus the seeded-message seam.
-- ``coaching_candidate`` — a journalled intention ("add this as a task?").
-  Approving it creates the task.
 - ``coaching_offer`` — a signal-driven plan change offered as a conversation.
 
 Everything here is stored in the existing ``Suggestion`` row: the coaching
@@ -36,31 +34,23 @@ from app.domains.tasks.models import Task
 logger = logging.getLogger(__name__)
 
 COACHING_CHECK_BACK = "coaching_check_back"
-COACHING_CANDIDATE = "coaching_candidate"
 COACHING_OFFER = "coaching_offer"
 
-COACHING_TYPES: tuple[str, ...] = (
-    COACHING_CHECK_BACK,
-    COACHING_CANDIDATE,
-    COACHING_OFFER,
-)
+COACHING_TYPES: tuple[str, ...] = (COACHING_CHECK_BACK, COACHING_OFFER)
 
 # Bell order (lowest first). Everything non-coaching keeps today's newest-first
-# order after the three coaching ranks.
+# order after the coaching ranks.
 CHECK_BACK_RANK = 0
-CANDIDATE_RANK = 1
-OFFER_RANK = 2
-DEFAULT_RANK = 3
+OFFER_RANK = 1
+DEFAULT_RANK = 2
 
 _RANKS = {
     COACHING_CHECK_BACK: CHECK_BACK_RANK,
-    COACHING_CANDIDATE: CANDIDATE_RANK,
     COACHING_OFFER: OFFER_RANK,
 }
 
 # The signal kind a check-back is the bell form of (#177's instant allowlist).
 CHECK_BACK_SIGNAL_KIND = TASK_OVERDUE_SIGNAL_KIND
-CANDIDATE_SIGNAL_KIND = "journal_candidate"
 DEFAULT_OFFER_SIGNAL_KIND = "plan_offer"
 
 # A check-back may be answered with either terminal outcome; moving is a plan edit.
@@ -74,7 +64,6 @@ CHECK_BACK_EXCLUDED_TASK_STATUSES: tuple[str, ...] = ("done", "skipped")
 CHECK_BACK_DELIVERIES: tuple[str, ...] = ("priority_bell", "bell")
 
 # Expiry is a user-local date, inclusive: the item is stale the next day.
-CANDIDATE_TTL_DAYS = 14
 OFFER_TTL_DAYS = 7
 
 # The coach speaks rarely: at most this many pending coaching items at once.
@@ -136,11 +125,6 @@ def is_expired(suggestion: Suggestion, on: date) -> bool:
 def check_back_body(what: str) -> str:
     """Deterministic check-back copy: quotes the task, asks rather than asserts."""
     return f"You said “{what.strip()}”. How did it go?"
-
-
-def candidate_body(quote: str) -> str:
-    """Candidates quote what the user wrote; they never assert it on their behalf."""
-    return f"You wrote: “{quote.strip()}” — add this as a task?"
 
 
 async def _pending_coaching(db: AsyncSession, user_id: str) -> list[Suggestion]:
@@ -241,59 +225,6 @@ async def create_coaching_check_back(
     _add(db, suggestion)
     await db.flush()
     logger.info("Coaching check-back raised user=%s task=%s", user_id, task.id)
-    return suggestion
-
-
-async def create_coaching_candidate(
-    db: AsyncSession,
-    user_id: str,
-    *,
-    input_source_id: str,
-    quote: str,
-    what: str,
-    due_at: date | None = None,
-    source_date: date | None = None,
-    today: date | None = None,
-) -> Suggestion | None:
-    """Stage a journalled intention as a one-tap candidate.
-
-    Journal mining (#181) calls this for both explicit and ambiguous intentions;
-    approving the candidate creates a task. Dedupe is ``(journal source, quote)``
-    while pending.
-    """
-    if not quote.strip() or not what.strip():
-        raise ValueError("A candidate needs both the quote and what it would add.")
-    on = today if today is not None else await user_today(db, user_id)
-
-    for suggestion in await _pending_coaching(db, user_id):
-        if suggestion.type != COACHING_CANDIDATE or is_expired(suggestion, on):
-            continue
-        parsed = suggestion.parsed_data or {}
-        if suggestion.input_source_id == input_source_id and parsed.get("quote") == quote:
-            return suggestion
-
-    if not await _has_capacity(db, user_id, on):
-        logger.info("Coaching bell at capacity; not staging candidate user=%s", user_id)
-        return None
-
-    parsed = {
-        "quote": quote,
-        "what": what,
-        "due_at": due_at.isoformat() if due_at is not None else None,
-        "source_date": source_date.isoformat() if source_date is not None else None,
-        "signal_kind": CANDIDATE_SIGNAL_KIND,
-        "expires_at": (on + timedelta(days=CANDIDATE_TTL_DAYS)).isoformat(),
-    }
-    suggestion = Suggestion(
-        user_id=user_id,
-        type=COACHING_CANDIDATE,
-        body_text=candidate_body(quote),
-        parsed_data=parsed,
-        input_source_id=input_source_id,
-    )
-    _add(db, suggestion)
-    await db.flush()
-    logger.info("Coaching candidate staged user=%s source=%s", user_id, input_source_id)
     return suggestion
 
 
