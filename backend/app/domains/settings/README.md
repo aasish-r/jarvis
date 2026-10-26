@@ -119,6 +119,6 @@ the on/off map:
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_settings.py`, `backend/tests/test_settings_capabilities.py`, `backend/tests/test_push_level.py` (semantics + gating of notifications, suggestions and reflections), `backend/tests/test_coach_consent.py` (consent defaults, enforcement, no deletion), `backend/tests/domains/test_coach_sources_migration.py` (M2 up/down), `backend/tests/domains/test_coach_methods.py` and `backend/tests/test_capabilities_coaching_methods.py` (#184 method set), `backend/tests/domains/test_journal_mining.py` (#181 consent gate).
+- Backend: `backend/tests/domains/test_settings.py`, `backend/tests/test_settings_capabilities.py`, `backend/tests/test_push_level.py` (semantics + gating of notifications, suggestions and reflections), `backend/tests/test_coach_consent.py` (consent defaults, enforcement, no deletion), `backend/tests/domains/test_coach_sources_migration.py` (M2 up/down), `backend/tests/domains/test_coach_methods.py` and `backend/tests/test_capabilities_coaching_methods.py` (#184 method set).
 - Frontend: `frontend/src/__tests__/ui-toggle.test.tsx`, `frontend/src/__tests__/components/ConsentPanel.test.tsx`. There is no method-set UI yet.
 

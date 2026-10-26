@@ -180,13 +180,18 @@ async def _run_journal_extraction_job(user_id: str, entry_date: date) -> None:
         logger.exception("Journal extraction job failed user=%s date=%s", user_id, entry_date)
 
 
-async def mine_journal_for_user(user_id: str) -> None:
-    """Mine one user's journal intentions after the local extraction pass (#181)."""
+async def extract_journal_backlog(user_id: str) -> None:
+    """Extract one user's unextracted journal entries after the local pass.
+
+    The durable backstop for entries whose write-time/nightly extraction never
+    completed (feature shipped later, crash, deploy mid-run). Runs after today's
+    extraction so the newest entry is never queued behind the history.
+    """
     from app.core.db import async_session
-    from app.domains.suggestions.journal_mining import mine_user_pending_journals
+    from app.domains.journal.service import extract_journal_backlog_for_user
 
     async with async_session() as db:
-        await mine_user_pending_journals(db, user_id)
+        await extract_journal_backlog_for_user(db, user_id)
         await db.commit()
 
 
@@ -206,14 +211,14 @@ async def _scheduled_reflections_job(now: datetime | None = None) -> None:
             local_now = instant.astimezone(ZoneInfo(timezone_name))
             if local_now.hour == 23 and local_now.minute == 0:
                 await extract_journal_for_user(user_id, local_now.date())
-                # Mining runs after extraction and per user-local day, so a
-                # server-time cron never decides which journal day is due (#181).
-                # It is isolated: a mining failure must not cost the user their
+                # The backlog pass runs after the live one, per user-local day,
+                # so a server-time cron never decides which journal day is due.
+                # It is isolated: a backlog failure must not cost the user their
                 # next-day reminder.
                 try:
-                    await mine_journal_for_user(user_id)
+                    await extract_journal_backlog(user_id)
                 except Exception:
-                    logger.exception("Journal mining step failed user=%s", user_id)
+                    logger.exception("Journal extraction backlog step failed user=%s", user_id)
                 await create_next_day_reminder_for_user(
                     user_id, local_now.date() + timedelta(days=1)
                 )

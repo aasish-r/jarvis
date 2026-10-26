@@ -28,6 +28,10 @@ from app.domains.suggestions.models import Suggestion
 
 logger = logging.getLogger(__name__)
 
+# ``coaching_candidate`` was retired with the deterministic journal miner. A
+# historical row still means the coach made contact, so it keeps first-run quiet.
+_RETIRED_COACHING_TYPES: tuple[str, ...] = ("coaching_candidate",)
+
 
 async def first_run_pending(db: AsyncSession, user_id: str) -> bool:
     """True until the coach has made any contact (raised signal or coaching item)."""
@@ -46,7 +50,7 @@ async def first_run_pending(db: AsyncSession, user_id: str) -> bool:
         select(Suggestion.id)
         .where(
             Suggestion.user_id == user_id,
-            Suggestion.type.in_(coaching_suggestions.COACHING_TYPES),
+            Suggestion.type.in_((*coaching_suggestions.COACHING_TYPES, *_RETIRED_COACHING_TYPES)),
         )
         .limit(1)
     )

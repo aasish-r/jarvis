@@ -151,22 +151,20 @@ async def test_push_level_one_writes_nothing_and_two_stages(db, sample_user):
 
 
 async def test_prior_coaching_suggestion_blocks_first_run(db, sample_user):
-    from app.core.models import InputSource
+    """A row from the retired journal miner still counts as prior coach contact."""
+    from app.domains.suggestions.models import Suggestion
 
     today = _today()
     await _seed_grounded(db, sample_user.id)
-    source = InputSource(user_id=sample_user.id, type="journal", content="I should run", date=today)
-    db.add(source)
-    await db.flush()
-    await coaching_suggestions.create_coaching_candidate(
-        db,
-        sample_user.id,
-        input_source_id=source.id,
-        quote="I should run more",
-        what="Run more",
-        source_date=today,
-        today=today,
+    db.add(
+        Suggestion(
+            user_id=sample_user.id,
+            type="coaching_candidate",
+            body_text="You wrote: “I should run more” — add this as a task?",
+            parsed_data={"quote": "I should run more"},
+        )
     )
+    await db.flush()
 
     assert await first_run_pending(db, sample_user.id) is False
     assert await ensure_first_observation(db, sample_user.id, today=today) is None
