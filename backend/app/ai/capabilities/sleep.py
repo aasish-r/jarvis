@@ -78,7 +78,7 @@ async def _build_sleep_view(context: CapabilityContext, days: int) -> Capability
 
 
 class LogSleepInput(BaseModel):
-    date: Date | None = Field(default=None, description="Date of the sleep; defaults to today.")
+    date: Date | None = Field(default=None, description="Date; defaults to today.")
     bed_time: time | None = Field(default=None, description="Time they went to bed.")
     wake_time: time | None = Field(default=None, description="Time they woke up.")
     quality_score: int | None = Field(default=None, ge=1, le=5, description="Quality 1-5.")
@@ -115,9 +115,8 @@ async def _run_log_sleep(context: CapabilityContext, params: LogSleepInput) -> C
 log_sleep_capability = Capability(
     name="sleep.log",
     description=(
-        "Log the user's sleep for a night — bedtime, wake time, quality, or naps. Use this "
-        "whenever the user says how they slept. The write applies immediately and can be "
-        "undone, and the sleep view is shown."
+        "Log sleep for a night: bedtime, wake time, quality, or naps. Applies "
+        "immediately; undoable; shows the sleep view."
     ),
     input_schema=LogSleepInput,
     output_schema=LogSleepOutput,
@@ -139,10 +138,7 @@ async def _run_sleep_summary(
 
 sleep_summary_capability = Capability(
     name="sleep.summary",
-    description=(
-        "Show the user's recent sleep as a summary. Use this when the user asks how they "
-        "have been sleeping or to see their sleep."
-    ),
+    description=("Show the user's recent sleep as a summary."),
     input_schema=SleepSummaryInput,
     output_schema=SleepSummaryView,
     permission_scope=PermissionScope.read,
@@ -174,8 +170,8 @@ async def _run_delete_sleep_log(
 delete_sleep_log_capability = Capability(
     name="sleep.delete_log",
     description=(
-        "Permanently delete a sleep log. This is destructive and cannot be undone, so it "
-        "always requires the user's confirmation. Used to undo a sleep log."
+        "Delete a sleep log. Destructive: requires confirmation; cannot be undone. "
+        "It is the undo of a sleep log."
     ),
     input_schema=DeleteSleepLogInput,
     output_schema=DeleteSleepLogOutput,

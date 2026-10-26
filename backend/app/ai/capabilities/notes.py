@@ -47,24 +47,14 @@ class TagIndexEntry(BaseModel):
 class SearchNotesInput(BaseModel):
     query: str | None = Field(
         default=None,
-        description=(
-            "What the user is looking for. Matched case-insensitively against "
-            "list names, note titles, bodies, and tags."
-        ),
+        description="Matched against list names, titles, bodies, and tags.",
     )
-    favourites_only: bool = Field(
-        default=False, description="When true, return only the user's starred notes."
-    )
+    favourites_only: bool = Field(default=False, description="Only starred notes.")
     tags: list[str] | None = Field(
         default=None,
-        description=(
-            "Optional free-form tags to narrow by. A note must carry every tag "
-            "given (matched case-insensitively)."
-        ),
+        description="Narrow to notes carrying every tag (case-insensitive).",
     )
-    list: str | None = Field(
-        default=None, description="Optional list name (or id) to narrow the search to."
-    )
+    list: str | None = Field(default=None, description="List name or id to search within.")
 
 
 class SearchNotesOutput(BaseModel):
@@ -158,10 +148,9 @@ async def _run_search(context: CapabilityContext, params: SearchNotesInput) -> C
 search_notes_capability = Capability(
     name="notes.search",
     description=(
-        "Search the user's saved note lists and notes, ranked favourites first. "
-        "Call this before suggesting or recommending a note, so the answer comes "
-        "from what the user saved. Returns a renderable note list plus a list "
-        "index and a tag index; 'matched' is false when nothing matched."
+        "Search saved notes and lists, favourites first. Call before suggesting "
+        "saved items; 'matched' false means nothing found. For a daily reflection "
+        "use journal__append."
     ),
     input_schema=SearchNotesInput,
     output_schema=SearchNotesOutput,
@@ -215,10 +204,7 @@ async def _run_lists(context: CapabilityContext, params: ListNoteListsInput) -> 
 
 list_note_lists_capability = Capability(
     name="notes.lists",
-    description=(
-        "List the user's note lists with their note counts and linked tasks. Use "
-        "this whenever the user asks what note lists they have."
-    ),
+    description=("List the user's note lists with note counts and linked tasks."),
     input_schema=ListNoteListsInput,
     output_schema=ListNoteListsOutput,
     permission_scope=PermissionScope.read,
@@ -230,15 +216,13 @@ class AddNoteInput(BaseModel):
     title: str = Field(description="The note itself, in the user's words.")
     body: str = Field(default="", description="Optional extra detail.")
     url: str | None = Field(default=None, description="Optional link.")
-    favourite: bool = Field(default=False, description="Star the note for later recall.")
+    favourite: bool = Field(default=False, description="Star the note.")
     tags: list[str] = Field(
         default_factory=list,
-        description=(
-            "Optional free-form tags, e.g. 'tried', 'good'. Reuse existing tags when they fit."
-        ),
+        description="Free-form tags, e.g. 'tried'; reuse existing tags when they fit.",
     )
     list: str = Field(
-        description="Name (or id) of the list to add to; created if it does not exist."
+        description="List name or id; created if it does not exist.",
     )
 
 
@@ -285,9 +269,8 @@ async def _run_add(context: CapabilityContext, params: AddNoteInput) -> Capabili
 add_note_capability = Capability(
     name="notes.add",
     description=(
-        "Save a note to one of the user's lists, creating the list if needed. "
-        "Use this when the user asks to remember or save a note. The write "
-        "applies immediately and can be undone."
+        "Save a note to a list, creating the list if needed. For a journal entry "
+        "use journal__append. Applies immediately; undoable."
     ),
     input_schema=AddNoteInput,
     output_schema=AddNoteOutput,
@@ -297,13 +280,10 @@ add_note_capability = Capability(
 
 
 class TagNoteInput(BaseModel):
-    note_id: str = Field(description="Id of the note to tag; resolve it with notes.search first.")
+    note_id: str = Field(description="Id of the note; resolve it with notes__search first.")
     add_tags: list[str] | None = Field(
         default=None,
-        description=(
-            "Tags to add, e.g. 'tried', 'good'. Matched case-insensitively, so "
-            "an existing tag is reused rather than duplicated."
-        ),
+        description="Tags to add, e.g. 'tried'; existing spellings are reused.",
     )
     remove_tags: list[str] | None = Field(
         default=None, description="Tags to remove, matched case-insensitively."
@@ -353,9 +333,8 @@ async def _run_tag(context: CapabilityContext, params: TagNoteInput) -> Capabili
 tag_note_capability = Capability(
     name="notes.tag",
     description=(
-        "Add and/or remove tags on an existing note, reusing an existing tag when "
-        "the intent matches. Use this to record how a saved note turned out, e.g. "
-        "'that recipe was great'. The write applies immediately and can be undone."
+        "Add and/or remove tags on a note, reusing existing tags ('that recipe "
+        "was great'). Applies immediately; undoable."
     ),
     input_schema=TagNoteInput,
     output_schema=TagNoteOutput,
@@ -390,10 +369,7 @@ async def _run_create_list(
 
 create_note_list_capability = Capability(
     name="notes.create_list",
-    description=(
-        "Create a new, empty note list. Use this when the user asks to start a "
-        "note list. The write applies immediately and can be undone."
-    ),
+    description=("Create an empty note list. Applies immediately; undoable."),
     input_schema=CreateNoteListInput,
     output_schema=CreateNoteListOutput,
     permission_scope=PermissionScope.write,
@@ -402,8 +378,8 @@ create_note_list_capability = Capability(
 
 
 class LinkNoteListInput(BaseModel):
-    list: str = Field(description="Name (or id) of the note list to link.")
-    task_id: str = Field(description="Id of the task to link; resolve it with tasks.list first.")
+    list: str = Field(description="List name or id.")
+    task_id: str = Field(description="Id of the task; resolve it with tasks__list first.")
 
 
 class LinkNoteListOutput(BaseModel):
@@ -431,10 +407,7 @@ async def _run_link(context: CapabilityContext, params: LinkNoteListInput) -> Ca
 
 link_note_list_capability = Capability(
     name="notes.link",
-    description=(
-        "Link a note list to one of the user's tasks, so the notes sit next to "
-        "the work they belong to. The write applies immediately and can be undone."
-    ),
+    description=("Link a note list to a task. Applies immediately; undoable."),
     input_schema=LinkNoteListInput,
     output_schema=LinkNoteListOutput,
     permission_scope=PermissionScope.write,
@@ -468,8 +441,7 @@ async def _run_unlink(context: CapabilityContext, params: UnlinkNoteListInput) -
 unlink_note_list_capability = Capability(
     name="notes.unlink",
     description=(
-        "Remove the link between a note list and a task. Use this to undo a "
-        "link. The write applies immediately."
+        "Remove the link between a note list and a task. Applies immediately; not undoable."
     ),
     input_schema=UnlinkNoteListInput,
     output_schema=UnlinkNoteListOutput,
@@ -500,10 +472,7 @@ async def _run_delete(context: CapabilityContext, params: DeleteNoteInput) -> Ca
 
 delete_note_capability = Capability(
     name="notes.delete",
-    description=(
-        "Permanently delete a saved note. This is destructive and cannot be "
-        "undone, so it always requires the user's confirmation."
-    ),
+    description=("Delete a saved note. Destructive: requires confirmation; cannot be undone."),
     input_schema=DeleteNoteInput,
     output_schema=DeleteNoteOutput,
     permission_scope=PermissionScope.destructive,
@@ -536,8 +505,8 @@ async def _run_delete_list(
 delete_note_list_capability = Capability(
     name="notes.delete_list",
     description=(
-        "Permanently delete a note list and all the notes in it. This is "
-        "destructive and cannot be undone, so it always requires confirmation."
+        "Delete a note list and all its notes. Destructive: requires "
+        "confirmation; cannot be undone."
     ),
     input_schema=DeleteNoteListInput,
     output_schema=DeleteNoteListOutput,

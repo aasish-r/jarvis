@@ -76,12 +76,9 @@ async def _build_mood_view(context: CapabilityContext, days: int) -> CapabilityR
 
 class LogMentalSessionInput(BaseModel):
     session_type: str = Field(
-        description=(
-            "Kind of mental fitness activity, e.g. 'meditation', 'journaling', "
-            "'therapy', or 'mood check-in'."
-        )
+        description="meditation, journaling, therapy, mood check-in, or similar."
     )
-    date: Date | None = Field(default=None, description="Date of the session; defaults to today.")
+    date: Date | None = Field(default=None, description="Date; defaults to today.")
     duration_minutes: int | None = Field(default=None, ge=1)
     mood_score: int | None = Field(default=None, ge=1, le=10, description="Mood 1-10.")
     energy_level: int | None = Field(default=None, ge=1, le=10, description="Energy 1-10.")
@@ -121,9 +118,9 @@ async def _run_log_mental_session(
 log_mental_session_capability = Capability(
     name="mental.log_session",
     description=(
-        "Log the user's mental fitness — mood, meditation, journaling, therapy, energy, or a "
-        "mindfulness session. Use this whenever the user shares how they feel or a mental "
-        "wellbeing activity. The write applies immediately and can be undone."
+        "Log mental fitness: mood, meditation, journaling, therapy, energy, or "
+        "mindfulness. Use when the user shares how they feel or a wellbeing "
+        "activity. Applies immediately; undoable."
     ),
     input_schema=LogMentalSessionInput,
     output_schema=LogMentalSessionOutput,
@@ -143,10 +140,7 @@ async def _run_mood(context: CapabilityContext, params: MoodInput) -> Capability
 
 mood_capability = Capability(
     name="mental.mood",
-    description=(
-        "Show the user's recent mood and mental fitness. Use this when the user asks about "
-        "their mood, how they have been feeling, or their mental fitness."
-    ),
+    description=("Show the user's recent mood and mental fitness."),
     input_schema=MoodInput,
     output_schema=MoodView,
     permission_scope=PermissionScope.read,
@@ -178,8 +172,8 @@ async def _run_delete_mental_log(
 delete_mental_log_capability = Capability(
     name="mental.delete_log",
     description=(
-        "Permanently delete a mental fitness log. This is destructive and cannot be undone, "
-        "so it always requires the user's confirmation. Used to undo a mental log."
+        "Delete a mental fitness log. Destructive: requires confirmation; cannot "
+        "be undone. It is the undo of a mental log."
     ),
     input_schema=DeleteMentalLogInput,
     output_schema=DeleteMentalLogOutput,
