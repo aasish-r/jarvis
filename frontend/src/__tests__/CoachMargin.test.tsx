@@ -250,6 +250,125 @@ describe("CoachMargin", () => {
   });
 });
 
+describe("CoachMargin click targets", () => {
+  it("opens the suggestion's task when its title and reason are clicked", () => {
+    const value = renderMargin({
+      suggestions: SUGGESTIONS,
+      onOpenSuggestionTask: vi.fn(),
+    });
+
+    const openTask = screen.getByRole("button", {
+      name: "Open task: Write the release note",
+    });
+    expect(openTask).toHaveAttribute("tabindex", "0");
+    expect(openTask).toHaveTextContent("quick win · 15 min");
+
+    fireEvent.click(openTask);
+
+    expect(value.onOpenSuggestionTask).toHaveBeenCalledWith(SUGGESTIONS[0]);
+    // The click target is the copy only, never the action row.
+    expect(value.onAcceptSuggestion).not.toHaveBeenCalled();
+    expect(value.onDiscussSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("opens the task from the suggestion copy with Enter and Space", () => {
+    const value = renderMargin({
+      suggestions: [WEEK_SUGGESTION],
+      onOpenSuggestionTask: vi.fn(),
+    });
+
+    const openTask = screen.getByRole("button", {
+      name: "Open task: Write the talk",
+    });
+    fireEvent.keyDown(openTask, { key: "Enter" });
+    expect(value.onOpenSuggestionTask).toHaveBeenCalledWith(WEEK_SUGGESTION);
+
+    fireEvent.keyDown(openTask, { key: " " });
+    expect(value.onOpenSuggestionTask).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps accept and Discuss their own gestures and never opens the task", () => {
+    const value = renderMargin({
+      suggestions: SUGGESTIONS,
+      onOpenSuggestionTask: vi.fn(),
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Add to today: Write the release note",
+      }),
+    );
+    expect(value.onAcceptSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
+    expect(value.onOpenSuggestionTask).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discuss Book the dentist" }),
+    );
+    expect(value.onDiscussSuggestion).toHaveBeenCalledWith(SUGGESTIONS[1]);
+    expect(value.onOpenSuggestionTask).not.toHaveBeenCalled();
+  });
+
+  it("opens the learning by clicking the card itself", () => {
+    const value = renderMargin({
+      learningCard: LEARNING,
+      onOpenLearning: vi.fn(),
+    });
+
+    const card = screen.getByRole("button", {
+      name: "Open learning: Mornings are for writing",
+    });
+    expect(card).toHaveAttribute("tabindex", "0");
+    // The evidence meta stays on the card; only the extra button is gone.
+    expect(card).toHaveTextContent("3 reflections · 2026-10-18");
+    expect(screen.queryByText("Open evidence")).not.toBeInTheDocument();
+
+    fireEvent.click(card);
+
+    expect(value.onOpenLearning).toHaveBeenCalledWith(LEARNING);
+  });
+
+  it("opens the learning from the card with Enter and Space", () => {
+    const value = renderMargin({
+      learningCard: LEARNING,
+      onOpenLearning: vi.fn(),
+    });
+
+    const card = screen.getByRole("button", {
+      name: "Open learning: Mornings are for writing",
+    });
+    fireEvent.keyDown(card, { key: "Enter" });
+    expect(value.onOpenLearning).toHaveBeenCalledWith(LEARNING);
+
+    fireEvent.keyDown(card, { key: " " });
+    expect(value.onOpenLearning).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays read-only when the open callbacks are omitted", () => {
+    renderMargin({ suggestions: SUGGESTIONS, learningCard: LEARNING });
+
+    // No card advertises itself as a button without a way to open it.
+    expect(
+      screen.queryByRole("button", { name: /^Open task:/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Open learning:/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("coach-learning")).not.toHaveAttribute("role");
+    expect(screen.getByTestId("coach-learning")).not.toHaveAttribute(
+      "tabindex",
+    );
+    expect(screen.getAllByTestId("coach-suggestion")[0]).not.toHaveAttribute(
+      "role",
+    );
+    // The action row is untouched by the read-only state.
+    expect(
+      screen.getByRole("button", {
+        name: "Add to today: Write the release note",
+      }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("CoachMargin mobile strip", () => {
   it("keeps TODAY first: one observation and the coach line, with the rest disclosed", () => {
     renderMargin({

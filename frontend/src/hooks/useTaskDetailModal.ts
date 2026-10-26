@@ -7,6 +7,7 @@ import {
   scheduleTask,
   skipTask,
   startTask,
+  unscheduleTask,
   updateTask,
 } from "../api/tasks";
 import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
@@ -251,9 +252,13 @@ export function useTaskDetailModal({
   // Run one status move through the mechanism its destination implies: complete
   // fades the source board card, skip collects a reason, everything else is a
   // plain status patch. Which destinations are offered comes from taskStatus.
+  // "Move to backlog" (`confirmed`) is the existing unschedule write: the
+  // backlog predicate is "open and unscheduled" and TODAY is date-based, so a
+  // status-only patch would leave the card (and its time) on today's board.
   function selectStatusMove(to: BoardStatus) {
     if (to === "done") return completeWithFade();
     if (to === "skipped") return toggleForm("skip");
+    if (to === "confirmed") return runAndClose(() => unscheduleTask(task.id));
     return runAndClose(() => updateTask(task.id, { status: to }));
   }
 

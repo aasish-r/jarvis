@@ -251,6 +251,44 @@ async def test_suggestions_carry_kind_task_title_and_human_reasons(client, db, s
     assert suggestions[1]["reason"] == "quick win · 25 min"
 
 
+async def test_a_task_write_to_backlog_changes_the_next_observes_suggestions(
+    client, db, sample_user
+):
+    """A status move is a board fact: the next read re-derives the suggestions.
+
+    ``board_changed`` is only the client saying "ask again"; the same read with
+    the ordinary trigger agrees, so the trigger never changes what is true.
+    """
+    task = await _task(
+        db,
+        sample_user.id,
+        "Call the dentist",
+        status="scheduled",
+        scheduled_date=DAY - timedelta(days=1),
+    )
+    before = (await _observe(client, sample_user.id)).json()
+    assert [item["kind"] for item in before["suggestions"]] == ["carried"]
+    assert before["suggestions"][0]["task_id"] == task.id
+
+    # The card's detail editor moves it to the backlog: confirmed and no day,
+    # so the card leaves TODAY instead of staying there as a carried card.
+    moved = await client.patch(
+        f"/api/tasks/{task.id}",
+        headers=_headers(sample_user.id),
+        json={"status": "confirmed", "scheduled_date": None},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["scheduled_date"] is None
+
+    after = await _observe(client, sample_user.id, trigger="board_changed")
+    assert after.status_code == 200, after.text
+    assert after.json()["suggestions"] == []
+
+    # An ordinary read sees exactly the same board: the trigger names when to
+    # ask, never what is true.
+    assert (await _observe(client, sample_user.id)).json()["suggestions"] == []
+
+
 async def test_a_stale_observation_suggestion_states_parked_days_and_moves(client, db, sample_user):
     moved = await _parked_task(db, sample_user.id, title="Parked and moved", parked=21, moves=4)
     # A second stale card keeps the group visible: the one the observation note

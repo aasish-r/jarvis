@@ -59,6 +59,9 @@ BOARD_OBSERVE_TRIGGERS: tuple[str, ...] = (
     "first_cross_off",
     "stale_pulled",
     "overcommitted",
+    # A write the margin reflects landed (a task edit/status move from the card
+    # detail, or a learning edit/archive); the client re-reads the new board.
+    "board_changed",
 )
 
 OVERCOMMITTED_CARDS = 5

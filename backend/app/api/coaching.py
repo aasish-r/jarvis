@@ -99,9 +99,14 @@ class BoardObserveIn(BaseModel):
     # ``DateType`` avoids the field name shadowing the imported ``date`` class
     # while the annotation is resolved.
     date: DateType | None = None
-    trigger: Literal["opened", "card_added", "first_cross_off", "stale_pulled", "overcommitted"] = (
-        "opened"
-    )
+    trigger: Literal[
+        "opened",
+        "card_added",
+        "first_cross_off",
+        "stale_pulled",
+        "overcommitted",
+        "board_changed",
+    ] = "opened"
 
 
 class BoardObserveOut(BaseModel):

@@ -12,11 +12,18 @@ vi.mock("../../api/tasks", async (importOriginal) => {
 });
 
 // The detail editor is covered by its own suite; this proves the board hands it
-// the full task it fetched.
+// the full task it fetched and forwards the editor's write notice.
 vi.mock("../../components/TaskDetailModal", () => ({
-  TaskDetailModal: ({ task }: { task: { title: string } }) => (
+  TaskDetailModal: ({
+    task,
+    onUpdate,
+  }: {
+    task: { title: string };
+    onUpdate: () => void;
+  }) => (
     <div role="dialog" aria-label="Task details">
       Task: {task.title}
+      <button onClick={onUpdate}>write task</button>
     </div>
   ),
 }));
@@ -30,14 +37,22 @@ function task(overrides: Partial<TaskResponse> = {}): TaskResponse {
   } as TaskResponse;
 }
 
-function renderModal(taskId = "task-1", onClose = vi.fn()) {
+function renderModal(
+  taskId = "task-1",
+  onClose = vi.fn(),
+  onChanged?: () => void,
+) {
   render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <BoardTaskDetailModal taskId={taskId} onClose={onClose} />
+      <BoardTaskDetailModal
+        taskId={taskId}
+        onClose={onClose}
+        onChanged={onChanged}
+      />
     </QueryClientProvider>,
   );
   return onClose;
@@ -63,6 +78,20 @@ describe("BoardTaskDetailModal", () => {
 
     expect(await screen.findByText("Task: Write the spec")).toBeInTheDocument();
     expect(api.getTask).toHaveBeenCalledWith("task-1");
+  });
+
+  it("forwards the editor's write notice without closing it", async () => {
+    api.getTask.mockResolvedValue(task());
+    const onChanged = vi.fn();
+    const onClose = renderModal("task-1", vi.fn(), onChanged);
+
+    await screen.findByText("Task: Write the spec");
+    fireEvent.click(screen.getByRole("button", { name: "write task" }));
+
+    // A write that leaves the editor open still tells the board the card moved.
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Task: Write the spec")).toBeInTheDocument();
   });
 
   it("reports a task that can no longer be opened", async () => {

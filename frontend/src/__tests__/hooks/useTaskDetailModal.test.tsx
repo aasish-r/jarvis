@@ -6,6 +6,7 @@ import type { TaskResponse } from "../../types/tasks";
 
 vi.mock("../../api/tasks", () => ({
   updateTask: vi.fn(),
+  unscheduleTask: vi.fn(),
   getTaskEvents: vi.fn().mockResolvedValue([]),
   completeTask: vi.fn(),
   startTask: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("../../hooks/useGoals", () => ({
   useGoals: vi.fn(() => ({ data: [] })),
 }));
 
-import { updateTask } from "../../api/tasks";
+import { unscheduleTask, updateTask } from "../../api/tasks";
 import { useTaskDetailModal } from "../../hooks/useTaskDetailModal";
 
 function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
@@ -118,7 +119,26 @@ describe("useTaskDetailModal status menu (governed by taskStatus)", () => {
     await act(async () => {
       await item?.onSelect();
     });
-    expect(updateTask).toHaveBeenCalledWith("task-1", { status: "confirmed" });
+    expect(unscheduleTask).toHaveBeenCalledWith("task-1");
+    expect(updateTask).not.toHaveBeenCalledWith("task-1", {
+      status: "confirmed",
+    });
+  });
+
+  it("moves a scheduled task to the backlog by clearing its day", async () => {
+    // Backlog means unscheduled: TODAY is date-based, so keeping the date would
+    // leave the card (and its time) on today's board after the user asked for
+    // backlog. This is the same write the Tasks workspace's unschedule uses.
+    const { result } = renderModal(
+      makeTask({ status: "scheduled", scheduled_date: "2026-09-16" }),
+    );
+    const item = result.current
+      .statusMenuItems()
+      .find((i) => i.label === "Move to backlog");
+    await act(async () => {
+      await item?.onSelect();
+    });
+    expect(unscheduleTask).toHaveBeenCalledWith("task-1");
   });
 
   it("reopens a skipped task into the destination its label names", async () => {

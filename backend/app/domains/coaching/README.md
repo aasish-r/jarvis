@@ -648,6 +648,18 @@ card render at every push level; the ambient line and suggestions need
 consent and hides at zero evidence. Only `CoachingSignalState` is written (plus
 the `coaching` Effect); the coach never creates, moves or merges a task.
 
+`trigger` is the client's user action and never changes what is true, only when
+the client asks: `opened`, `card_added`, `first_cross_off`, `stale_pulled`,
+`overcommitted`, and `board_changed` (a write the margin reflects landed: a
+task edit or status move from the card's detail editor, or a learning edit or
+archive from its modal). The margin's suggestion cards open the task they name
+by `task_id` and the learning card opens its learning by `learning_id`; after
+such a write the client re-reads once with `board_changed` so the sections
+follow the new board (a card moved to backlog leaves TODAY, an archived
+learning's card disappears, a section that empties disappears). That re-read is
+still the same deterministic compose — no model call, no coach write, no task
+mutation.
+
 ## Gotchas
 
 - Selection is a read-plus-persist: it inserts the candidate state rows but does

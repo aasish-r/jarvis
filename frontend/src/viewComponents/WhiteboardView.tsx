@@ -63,7 +63,9 @@ import {
 import { BacklogDrawer } from "../components/BacklogDrawer";
 import { BoardTaskDetailModal } from "../components/BoardTaskDetailModal";
 import { CoachMargin } from "../components/CoachMargin";
+import { LearningDetailModal } from "../components/LearningDetailModal";
 import { usePlannerHandoff } from "../components/PlannerHandoff";
+import type { BoardLearningCard, BoardSuggestion } from "../api/coaching";
 import type { ViewComponentAction, ViewComponentProps } from "./registry";
 import { WhiteboardCard, type WhiteboardCardHandlers } from "./WhiteboardCard";
 
@@ -1172,6 +1174,8 @@ function BoardSurface({
   isWide,
   boardActions,
   coach,
+  onOpenSuggestionTask,
+  onOpenLearning,
   onPlanToday,
   onOpenBacklog,
   onOpenCard,
@@ -1184,6 +1188,10 @@ function BoardSurface({
   isWide: boolean;
   boardActions: WhiteboardActionHandlers | null;
   coach: BoardCoachState | null;
+  /** Open the card a coach suggestion names; absent on a read-only preview. */
+  onOpenSuggestionTask?: (suggestion: BoardSuggestion) => void;
+  /** Open a learning card's evidence; absent on a read-only preview. */
+  onOpenLearning?: (card: BoardLearningCard) => void;
   onPlanToday?: () => void;
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
@@ -1205,6 +1213,8 @@ function BoardSurface({
       onDiscussSuggestion={(suggestion) =>
         void coach.discussSuggestion(suggestion)
       }
+      onOpenSuggestionTask={onOpenSuggestionTask}
+      onOpenLearning={onOpenLearning}
     />
   ) : null;
 
@@ -1302,11 +1312,41 @@ function InteractiveBoard({
   const [backlogOpen, setBacklogOpen] = useState(false);
   // The card is a Task summary; the detail editor fetches the full record.
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  // The learning card has no card on the board, so its detail gets its own modal.
+  const [learningId, setLearningId] = useState<string | null>(null);
+  // The card whose editor reported a write. Cleared on open and on close, so a
+  // burst of edits in one visit produces exactly one coach re-read.
+  const changedTaskId = useRef<string | null>(null);
+  // The learning whose modal reported a write; same one-read-per-visit rule.
+  const learningChanged = useRef(false);
+
+  const openDetail = useCallback((taskId: string) => {
+    changedTaskId.current = null;
+    setDetailTaskId(taskId);
+  }, []);
 
   const openCard = useCallback(
-    (card: BoardCard) => setDetailTaskId(card.task_id),
-    [],
+    (card: BoardCard) => openDetail(card.task_id),
+    [openDetail],
   );
+
+  // Every way out of the detail runs this: a write that landed asks the coach to
+  // re-read the board once the editor closes, so suggestions reflect the new board.
+  function closeDetail() {
+    const changed = changedTaskId.current;
+    changedTaskId.current = null;
+    setDetailTaskId(null);
+    if (changed) void coach.refresh(changed);
+  }
+
+  // The learning card is a coach read too: an edit or archive from its modal
+  // changes the record the card names, so the margin re-reads on close.
+  function closeLearning() {
+    const changed = learningChanged.current;
+    learningChanged.current = false;
+    setLearningId(null);
+    if (changed) void coach.refresh();
+  }
 
   // The explicit prop still wins (a host or test can supply it); otherwise the
   // shell's route context sends TODAY's manual order straight to the Planner.
@@ -1329,6 +1369,8 @@ function InteractiveBoard({
         isWide={isWide}
         boardActions={coachedActions}
         coach={coach}
+        onOpenSuggestionTask={(suggestion) => openDetail(suggestion.task_id)}
+        onOpenLearning={(card) => setLearningId(card.learning_id)}
         onPlanToday={planToday}
         onOpenBacklog={() => setBacklogOpen(true)}
         onOpenCard={openCard}
@@ -1346,7 +1388,19 @@ function InteractiveBoard({
       {detailTaskId ? (
         <BoardTaskDetailModal
           taskId={detailTaskId}
-          onClose={() => setDetailTaskId(null)}
+          onChanged={() => {
+            if (detailTaskId !== null) changedTaskId.current = detailTaskId;
+          }}
+          onClose={closeDetail}
+        />
+      ) : null}
+      {learningId ? (
+        <LearningDetailModal
+          learningId={learningId}
+          onChanged={() => {
+            learningChanged.current = true;
+          }}
+          onClose={closeLearning}
         />
       ) : null}
     </>

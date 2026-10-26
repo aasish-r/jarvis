@@ -30,9 +30,10 @@ export interface UseBoardCoachOptions {
 
 /**
  * The coach margin's state machine. `observe` runs once on board open and once
- * per qualifying gesture in a session — a `fired` set guards duplicates and
- * nothing here runs on a timer. Every fact and line comes from the server; the
- * client never invents coach copy.
+ * per qualifying gesture in a session — a `fired` set guards duplicates. A task
+ * write is the exception: `refresh` re-reads on demand, as often as the user
+ * writes. Nothing here runs on a timer. Every fact and line comes from the
+ * server; the client never invents coach copy.
  */
 export interface BoardCoachState {
   observation: BoardObservation | null;
@@ -52,6 +53,13 @@ export interface BoardCoachState {
   acceptSuggestion(suggestion: BoardSuggestion): Promise<void>;
   /** Discuss: a normal user-initiated chat turn about the suggestion. */
   discussSuggestion(suggestion: BoardSuggestion): Promise<void>;
+  /**
+   * Re-read the coach after a write it reflects landed (`board_changed`). The
+   * read that follows a write is the truth, so this replaces the previous
+   * surfaces instead of merging them: a write can leave the coach with nothing
+   * to say. Unlike the gesture triggers it is not once-per-session.
+   */
+  refresh(changedTaskId?: string): Promise<void>;
   /** Capture wired later: the board has no add-note surface yet. */
   notifyCardAdded(): void;
   notifyCrossedOff(): void;
@@ -81,6 +89,36 @@ function merge(
       : keep(previous?.suggestions ?? []),
     learning_card: next.learning_card ?? previous?.learning_card ?? null,
     more: next.more || Boolean(previous?.more),
+  };
+}
+
+/**
+ * The post-write read: unlike `merge`, an empty surface is an answer. The user
+ * just changed something the margin reflects, so the next read is the truth
+ * about it — a suggestion set or learning card that came back empty must leave
+ * the margin, never fall back to the state the write invalidated. The
+ * observation stays sticky, except when it was about the card that just
+ * changed: that write may have removed what it described.
+ */
+function applyRefresh(
+  previous: BoardObserveResponse | null,
+  next: BoardObserveResponse,
+  handled: ReadonlySet<string>,
+  changedTaskId: string | undefined,
+): BoardObserveResponse {
+  const previousObservation = previous?.observation ?? null;
+  const observationIsStale =
+    changedTaskId !== undefined &&
+    previousObservation?.subject_task_id === changedTaskId;
+  return {
+    observation:
+      next.observation ?? (observationIsStale ? null : previousObservation),
+    ambient_line: next.ambient_line,
+    suggestions: next.suggestions.filter(
+      (suggestion) => !handled.has(suggestion.id),
+    ),
+    learning_card: next.learning_card,
+    more: next.more,
   };
 }
 
@@ -185,6 +223,36 @@ export function useBoardCoach({
     return () => window.clearTimeout(timer);
   }, [hasBoard, enabled, observe]);
 
+  /**
+   * A write the margin reflects landed (a task edit/status move from the card
+   * detail, or a learning edit/archive): re-read the coach for the same board
+   * day. The channel guard matches the gesture triggers (no shell, no coach
+   * surface), and a refresh supersedes any read still in flight — the newest
+   * write wins. The `fired` set is deliberately bypassed: a user may write many
+   * times a session.
+   */
+  async function refresh(changedTaskId?: string) {
+    if (!enabled) return;
+    inFlight.current?.abort();
+    const controller = new AbortController();
+    inFlight.current = controller;
+    try {
+      const next = await observeBoardCoach(
+        { date: boardDate, trigger: "board_changed" },
+        controller.signal,
+      );
+      if (!alive.current || controller.signal.aborted) return;
+      setResult((previous) =>
+        applyRefresh(previous, next, handled.current, changedTaskId),
+      );
+    } catch {
+      // Same rule as an observe: a coach read is an enhancement, so a failed (or
+      // superseded) refresh never breaks the board and never surfaces an error.
+    } finally {
+      if (inFlight.current === controller) inFlight.current = null;
+    }
+  }
+
   async function dismiss() {
     const signal = result?.observation;
     if (!signal) return;
@@ -281,6 +349,7 @@ export function useBoardCoach({
     dismiss,
     acceptSuggestion,
     discussSuggestion,
+    refresh,
     notifyCardAdded: () => fire("card_added"),
     notifyCrossedOff: () => fire("first_cross_off"),
     notifyPulledToToday: (card) => {
