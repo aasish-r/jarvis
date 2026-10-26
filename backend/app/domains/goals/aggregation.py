@@ -12,14 +12,17 @@ a goal-linked habit shows exactly the days the user completed.
 """
 
 import logging
-from datetime import datetime, timedelta
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import day_bounds, to_naive_utc, today
+from app.core.recurrence import RecurrenceRule, cadence_label, next_occurrence
+from app.core.time import day_bounds, to_local, to_naive_utc, today, user_tz
 from app.domains.goals.models import Goal
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import Task, TaskSeries
 
 logger = logging.getLogger(__name__)
 
@@ -111,3 +114,153 @@ async def list_momentum(db: AsyncSession, user_id: str) -> list[dict]:
             weeks.append(count)
         goal_data.append({"id": goal.id, "name": goal.name, "weeks": list(reversed(weeks))})
     return goal_data
+
+
+def _series_rule(series: TaskSeries) -> RecurrenceRule:
+    """Project the stored anchor columns onto the shared pure recurrence rule."""
+    return RecurrenceRule(
+        freq=series.freq,
+        interval=series.interval,
+        dow_mask=series.dow_mask,
+        month_day=series.month_day,
+        until=series.until,
+        count=series.count,
+        start_date=series.start_date,
+    )
+
+
+def _expected_days(series: TaskSeries, *, week_start: date, week_end: date) -> set[date]:
+    """Rule dates inside the week, derived without writing any future row.
+
+    Iterating ``next_occurrence`` keeps this proportional to the week, not to the
+    series' age (a daily series started years ago still costs seven steps).
+    """
+    rule = _series_rule(series)
+    expected: set[date] = set()
+    cursor = next_occurrence(rule, max(week_start, series.start_date))
+    while cursor is not None and cursor < week_end:
+        expected.add(cursor)
+        cursor = next_occurrence(rule, cursor + timedelta(days=1))
+    return expected
+
+
+def _occurrence_state(row: Task, *, day: date, today_local: date) -> str:
+    """One planned day's state, from the occurrence row that records it."""
+    if row.status == "done":
+        return "done"
+    if row.status == "skipped":
+        # A user skip and a system close must stay distinguishable (ADR-0038).
+        return "missed" if row.auto_skipped_at is not None else "skipped"
+    # Unresolved: today and the two-day grace read as "still open"; a row dated
+    # later than today can only exist transiently, and reads as planned.
+    return "open" if day <= today_local else "planned"
+
+
+async def list_goal_commitments(
+    db: AsyncSession,
+    user_id: str,
+    goal_ids: Sequence[str],
+    *,
+    week_start: date,
+    week_end: date,
+    today: date,
+) -> list[dict]:
+    """Adherence for the goal-linked recurring tasks (commitments) in one week.
+
+    This is a **derived read**: a commitment is an ordinary repeating task whose
+    ``goal_id`` is set, so there is no commitment table and no completion log of
+    its own. The contract, in order:
+
+    * the week is user-local and Monday-anchored; callers pass ``week_start``,
+      ``week_end`` (exclusive) and the local ``today`` (never a server date);
+    * the **past** is read from occurrence rows, bucketed by ``scheduled_date`` —
+      a late tick inside the two-day grace still belongs to its planned day;
+    * the **future** is derived from the anchor rule; no future row is created;
+    * a soft-deleted occurrence is not part of the plan (the user removed it and
+      it can never be re-created);
+    * ``planned_this_week`` is the week's whole plan; ``left_this_week`` is only
+      what is still actionable (today and later), so a past Missed day never
+      reads as "1 left";
+    * a stopped series keeps its history and gets no future expectation.
+
+    Two queries in total (series, then their occurrences for the window), so the
+    Goals page can batch one call per page instead of one per goal.
+    """
+    goal_ids = [goal_id for goal_id in goal_ids if goal_id]
+    if not goal_ids:
+        return []
+
+    tz = await user_tz(db, user_id)
+    series_result = await db.execute(
+        select(TaskSeries)
+        .where(TaskSeries.user_id == user_id, TaskSeries.goal_id.in_(goal_ids))
+        .order_by(TaskSeries.created_at.asc(), TaskSeries.id.asc())
+    )
+    series_list = list(series_result.scalars().all())
+    if not series_list:
+        return []
+
+    occurrence_result = await db.execute(
+        select(Task).where(
+            Task.user_id == user_id,
+            Task.series_id.in_([series.id for series in series_list]),
+            Task.scheduled_date.is_not(None),
+            Task.scheduled_date >= week_start,
+            Task.scheduled_date < week_end,
+            Task.deleted_at.is_(None),
+        )
+    )
+    rows_by_series: dict[str, dict[date, Task]] = defaultdict(dict)
+    for row in occurrence_result.scalars().all():
+        rows_by_series[row.series_id][row.scheduled_date] = row
+
+    week = [week_start + timedelta(days=offset) for offset in range((week_end - week_start).days)]
+    commitments: list[dict] = []
+    for series in series_list:
+        ended_local = to_local(series.ended_at, tz).date() if series.ended_at is not None else None
+        expected = _expected_days(series, week_start=week_start, week_end=week_end)
+        rows = rows_by_series.get(series.id, {})
+
+        states: list[dict] = []
+        planned = 0
+        done = 0
+        for day in week:
+            row = rows.get(day)
+            if row is not None:
+                state = _occurrence_state(row, day=day, today_local=today)
+                planned += 1
+                if state == "done":
+                    done += 1
+            else:
+                in_rule = (
+                    day in expected
+                    and day >= series.start_date
+                    and (ended_local is None or day <= ended_local)
+                )
+                # A day the rule asks for but has not arrived is planned; an
+                # elapsed day with no row is simply not part of the plan.
+                state = "planned" if in_rule and day >= today else "not_planned"
+                if state == "planned":
+                    planned += 1
+            states.append({"date": day.isoformat(), "state": state})
+
+        left = sum(
+            1
+            for entry in states
+            if entry["state"] in ("open", "planned") and date.fromisoformat(entry["date"]) >= today
+        )
+        commitments.append(
+            {
+                "series_id": series.id,
+                "goal_id": series.goal_id,
+                "title": series.title,
+                "cadence": cadence_label(_series_rule(series)),
+                "since": series.start_date.isoformat(),
+                "stopped_at": ended_local.isoformat() if ended_local is not None else None,
+                "planned_this_week": planned,
+                "done_this_week": done,
+                "left_this_week": left,
+                "states": states,
+            }
+        )
+    return commitments
