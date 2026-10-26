@@ -214,7 +214,10 @@ class CreateTaskInput(BaseModel):
         description=(
             "Optional repeat rule (freq daily/weekly/monthly, interval, weekdays, "
             "month_day, until, count). The task then repeats as one ordinary task "
-            "per scheduled day; a future first occurrence creates no task today."
+            "per scheduled day; a future first occurrence creates no task today. "
+            "For 'N times a week' language, set freq weekly with N weekdays spread "
+            "across the week (2 → [1,4]; 3 → [0,2,4]; 4 → [0,2,4,6]) and tell the "
+            "user which days were chosen so they can change them."
         ),
     )
     confirm_similar: bool = Field(

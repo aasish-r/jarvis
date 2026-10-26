@@ -114,9 +114,11 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
 list_goals_capability = Capability(
     name="goals.list",
     description=(
-        "List the user's goals with their status and progress, optionally "
-        "filtered by status. Use this whenever the user asks to see, find, or "
-        "review their goals."
+        "List the user's goals with their status, progress, and the current "
+        "week's commitments (goal-linked repeating tasks: cadence, done/planned "
+        "this week, and per-day states), optionally filtered by status. Use this "
+        "whenever the user asks to see, find, or review their goals, or asks how "
+        "a goal is going."
     ),
     input_schema=ListGoalsInput,
     output_schema=ListGoalsOutput,
