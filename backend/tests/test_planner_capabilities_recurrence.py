@@ -17,7 +17,6 @@ from app.ai.capabilities.planner import (
     UncompleteSlotInput,
     UpdateSlotInput,
 )
-from app.ai.capabilities.routing import CapabilityRouter
 from app.ai.capabilities.views import get_view_component_spec
 from app.domains.planner.schemas import RecurrenceInput
 from app.domains.planner.service import get_slot
@@ -65,20 +64,6 @@ def test_day_calendar_view_component_actions():
     assert spec.actions["update_slot"].capability == "planner.update_slot"
     assert spec.actions["delete_slot"].capability == "planner.delete_slot"
     assert spec.actions["create_slot"].capability == "planner.create_slot"
-
-
-def test_focus_and_repeat_keywords_route_to_planner():
-    router = CapabilityRouter()
-    for message, capability in (
-        ("start focusing on my writing", "planner.start_focus"),
-        ("end focus", "planner.finish_focus"),
-        ("create a 1 hour focus session ending now", "planner.create_focus_session"),
-        ("create a 1 hour focus session from 2pm to 3pm", "planner.create_focus_session"),
-        ("repeat this on weekdays", "planner.update_slot"),
-    ):
-        decision = router.route(message, _registry())
-        exposed = {candidate.name for candidate in decision.capabilities}
-        assert capability in exposed, message
 
 
 async def test_create_focus_session_logs_a_session_that_ended_now(db, sample_user):

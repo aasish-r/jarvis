@@ -77,8 +77,6 @@ from app.ai.capabilities.planner import (
     undo_focus_start_capability,
     update_slot_capability,
 )
-from app.ai.capabilities.routing import CapabilityRouter, RoutingDecision
-from app.ai.capabilities.routing_keywords import with_route_tokens
 from app.ai.capabilities.settings import (
     read_settings_capability,
     update_settings_capability,
@@ -129,9 +127,7 @@ __all__ = [
     "CapabilityContext",
     "CapabilityRegistry",
     "CapabilityResult",
-    "CapabilityRouter",
     "PermissionScope",
-    "RoutingDecision",
     "UndoSpec",
     "ViewComponentAction",
     "ViewComponentSpec",
@@ -148,9 +144,9 @@ __all__ = [
 def build_default_registry() -> CapabilityRegistry:
     """A fresh registry with the product's Capabilities registered.
 
-    Each Capability carries its routing metadata (ADR-0012); ``with_route_tokens``
-    projects the curated namespace vocabulary onto ``route_tokens`` so the router
-    derives its vocabulary from the Capabilities themselves.
+    The registry is one flat catalog: every visible Capability is exposed to the
+    Assistant on every turn (ADR-0041), and ``hidden`` keeps undo/restore-only
+    Capabilities off the model's tool list.
     """
     capabilities = [
         list_tasks_capability,
@@ -233,7 +229,7 @@ def build_default_registry() -> CapabilityRegistry:
         delete_mental_log_capability,
         journal_append_capability,
     ]
-    return CapabilityRegistry(with_route_tokens(capabilities))
+    return CapabilityRegistry(capabilities)
 
 
 def get_capability_registry() -> CapabilityRegistry:

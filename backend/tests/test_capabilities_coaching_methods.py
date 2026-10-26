@@ -21,9 +21,8 @@ def _ctx(db, user) -> CapabilityContext:
     return CapabilityContext(db=db, user_id=user.id, today=date(2026, 10, 19))
 
 
-def test_capability_is_a_read_named_for_the_coaching_namespace():
+def test_capability_is_a_read_named_coaching_methods():
     assert methods_capability.name == "coaching.methods"
-    assert methods_capability.namespace == "coaching"
     assert methods_capability.permission_scope is PermissionScope.read
 
 

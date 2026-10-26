@@ -58,5 +58,4 @@ report_limitation_capability = Capability(
     output_schema=ReportLimitationOutput,
     permission_scope=PermissionScope.read,
     run=_run,
-    always_available=True,
 )

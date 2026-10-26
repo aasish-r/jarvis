@@ -1,8 +1,7 @@
 """The coaching Capabilities: the day loop (#182).
 
-The day-loop tools (``coaching.review_day``, ``coaching.plan_vs_actual``) are
-routing-scoped: they are ordinary day questions ("close my day", "what did I
-miss yesterday") whose vocabulary is carried in ``route_tokens``. Their dates
+The day-loop tools (``coaching.review_day``, ``coaching.plan_vs_actual``) answer
+ordinary day questions ("close my day", "what did I miss yesterday"). Their dates
 always come from ``CapabilityContext.today`` (the ADR-0008 seam), never a server
 clock, so a turn that crosses local midnight stays on one day.
 
@@ -132,7 +131,6 @@ review_day_capability = Capability(
     output_schema=ReviewDayOutput,
     permission_scope=PermissionScope.read,
     run=_run_review_day,
-    route_tokens=frozenset({"day", "close", "closing", "unfinished", "review", "dropped"}),
 )
 
 
@@ -173,7 +171,6 @@ plan_vs_actual_capability = Capability(
     output_schema=PlanVsActualView,
     permission_scope=PermissionScope.read,
     run=_run_plan_vs_actual,
-    route_tokens=frozenset({"day", "planned", "actual", "away", "calendar", "plan"}),
 )
 
 
@@ -327,5 +324,4 @@ review_week_capability = Capability(
     output_schema=ReviewWeekOutput,
     permission_scope=PermissionScope.write,
     run=_run_review_week,
-    route_tokens=frozenset({"week", "review", "weekly", "woop", "behaviour", "anchor"}),
 )
