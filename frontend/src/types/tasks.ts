@@ -108,6 +108,19 @@ export interface TaskListResult<T> {
   total: number | null;
 }
 
+/**
+ * One task the create route thinks looks like the task being added. The route
+ * returns these on a 409 instead of creating; the user confirms or opens one.
+ */
+export interface SimilarTaskSummary {
+  id: string;
+  reference_number: number;
+  title: string;
+  status: string;
+  scheduled_date: string | null;
+  completed_at: string | null;
+}
+
 export interface TaskCreate {
   title: string;
   description?: string;
@@ -122,6 +135,8 @@ export interface TaskCreate {
   scheduled_time?: string;
   /** A repeat rule creates the internal series anchor; absent means one-off. */
   repeat?: RecurrenceWireInput;
+  /** The user saw the similar-task candidates and chose to create anyway. */
+  confirm_similar?: boolean;
 }
 
 /**

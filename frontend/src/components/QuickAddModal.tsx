@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { createTask, parseTask } from "../api/tasks";
+import { createTask, parseTask, similarTasksFromError } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
 import { lifeAreaLabel } from "../lib/lifeArea";
@@ -12,6 +12,8 @@ import type { RecurrenceInput } from "../types/recurrence";
 import type {
   ParsedTaskRepeat,
   ParsedTaskResponse,
+  SimilarTaskSummary,
+  TaskCreate,
   TaskSeriesCreatedResponse,
 } from "../types/tasks";
 import { Button, Modal } from "../ui";
@@ -95,9 +97,14 @@ function parsedRepeatToInput(rule: ParsedTaskRepeat): RecurrenceInput | null {
 interface Props {
   onClose: () => void;
   onCreated: () => void;
+  /**
+   * Open an existing task that the create route flagged as similar. A rejected
+   * promise is reported inside the candidates panel and the draft stays open.
+   */
+  onOpenTask?: (taskId: string) => void | Promise<void>;
 }
 
-export function QuickAddModal({ onClose, onCreated }: Props) {
+export function QuickAddModal({ onClose, onCreated, onOpenTask }: Props) {
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<ParsedTaskResponse | null>(null);
   const [parsing, setParsing] = useState(false);
@@ -121,6 +128,15 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
   );
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // A create the route refused because the task looks like one that already
+  // exists. The same draft is retried with `confirm_similar` once the user has
+  // seen these.
+  const [similarTasks, setSimilarTasks] = useState<SimilarTaskSummary[] | null>(
+    null,
+  );
+  // The candidate the user picked failed to load; keep the panel as the
+  // fallback rather than closing the draft silently.
+  const [openTaskError, setOpenTaskError] = useState<string | null>(null);
   // A future-start rule creates no row today, so the create reports the first
   // occurrence date instead of closing as if a task appeared.
   const [seriesCreated, setSeriesCreated] =
@@ -147,6 +163,10 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
   async function handleParse() {
     if (!text.trim()) return;
     setParsing(true);
+    // A reparse is a different draft, so an earlier conflict no longer applies.
+    setSimilarTasks(null);
+    setOpenTaskError(null);
+    setCreateError(null);
     try {
       const parsed = await parseTask(text);
       setPreview(parsed);
@@ -186,33 +206,55 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
     setRepeatOpen(false);
   }
 
+  async function handleOpenTask(taskId: string) {
+    if (!onOpenTask) return;
+    setOpenTaskError(null);
+    try {
+      await onOpenTask(taskId);
+    } catch {
+      // The caller could not load the task; keep the draft and say so here.
+      setOpenTaskError("Couldn't open that task. Try again.");
+    }
+  }
+
   async function handleConfirm() {
     if (!preview || creating) return;
     setCreating(true);
     setCreateError(null);
+    setOpenTaskError(null);
+    const payload: TaskCreate = {
+      title: preview.title,
+      description: preview.description ?? undefined,
+      priority,
+      due_date: dueDate || undefined,
+      goal_id: goalId ?? undefined,
+      life_area: lifeArea,
+      estimated_minutes: estimate ?? undefined,
+      effort_level: effortLevel ?? undefined,
+      effort_category: effortCategory ?? undefined,
+      scheduled_date: scheduleDate || undefined,
+      scheduled_time: scheduleTime || undefined,
+      ...(repeat ? { repeat: taskRepeatPayload(repeat) } : {}),
+    };
+    // The user has seen the existing tasks and chose this one anyway.
+    if (similarTasks) payload.confirm_similar = true;
     try {
-      const created = await createTask({
-        title: preview.title,
-        description: preview.description ?? undefined,
-        priority,
-        due_date: dueDate || undefined,
-        goal_id: goalId ?? undefined,
-        life_area: lifeArea,
-        estimated_minutes: estimate ?? undefined,
-        effort_level: effortLevel ?? undefined,
-        effort_category: effortCategory ?? undefined,
-        scheduled_date: scheduleDate || undefined,
-        scheduled_time: scheduleTime || undefined,
-        ...(repeat ? { repeat: taskRepeatPayload(repeat) } : {}),
-      });
+      const created = await createTask(payload);
       if ("first_occurrence_date" in created) {
         // No row exists yet; report the schedule, then close like a create.
         setSeriesCreated(created);
         return;
       }
       onCreated();
-    } catch {
-      setCreateError("Could not add the task. Try again.");
+    } catch (error) {
+      const candidates = similarTasksFromError(error);
+      if (candidates) {
+        // The preview stays open: the draft is fine, the user just needs to
+        // confirm it against these.
+        setSimilarTasks(candidates);
+      } else {
+        setCreateError("Could not add the task. Try again.");
+      }
     } finally {
       setCreating(false);
     }
@@ -259,10 +301,15 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
               onChange={(e) => {
                 setText(e.target.value);
                 if (preview) setPreview(null);
+                setSimilarTasks(null);
+                setOpenTaskError(null);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !preview) handleParse();
-                if (e.key === "Enter" && preview) handleConfirm();
+                // Enter never confirms past a duplicate warning; the user must
+                // press "Create anyway" deliberately.
+                if (e.key === "Enter" && preview && !similarTasks)
+                  handleConfirm();
               }}
               placeholder='Type naturally: "call amma tomorrow ~15m"'
               className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
@@ -397,13 +444,68 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
               />
             )}
 
+            {similarTasks && (
+              <div
+                role="status"
+                data-testid="similar-tasks"
+                className="space-y-2 rounded-lg border border-accent-gold bg-accent-gold-pale/20 p-3"
+              >
+                <p className="text-sm font-medium text-text-primary">
+                  Looks like you already have this
+                </p>
+                <div className="space-y-1.5">
+                  {similarTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="flex items-center gap-2 text-xs text-text-secondary"
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        #{task.reference_number} · {task.title} ·{" "}
+                        {task.status.replace(/_/g, " ")}
+                      </span>
+                      {onOpenTask && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleOpenTask(task.id)}
+                        >
+                          Open task
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {openTaskError && (
+                  <p role="alert" className="text-tiny text-accent-red">
+                    {openTaskError}
+                  </p>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    // The user chose the task that already exists, so there is
+                    // nothing left to add.
+                    setSimilarTasks(null);
+                    onClose();
+                  }}
+                >
+                  Keep existing
+                </Button>
+              </div>
+            )}
+
             {createError && (
               <p className="text-tiny text-accent-red">{createError}</p>
             )}
 
             <div className="flex gap-2 pt-1">
               <Button onClick={handleConfirm} disabled={creating}>
-                {scheduleDate ? "Add & Schedule" : "Add to Backlog"}
+                {similarTasks
+                  ? "Create anyway"
+                  : scheduleDate
+                    ? "Add & Schedule"
+                    : "Add to Backlog"}
               </Button>
               <Button
                 variant="ghost"
@@ -411,6 +513,8 @@ export function QuickAddModal({ onClose, onCreated }: Props) {
                   setPreview(null);
                   setScheduleDate("");
                   setScheduleTime("");
+                  setSimilarTasks(null);
+                  setOpenTaskError(null);
                 }}
               >
                 Re-edit

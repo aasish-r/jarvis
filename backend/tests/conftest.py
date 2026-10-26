@@ -136,3 +136,31 @@ def mock_gcal_client(monkeypatch):
     monkeypatch.setattr(real_client, "list_calendars_raw", handle.list_calendars_raw)
     monkeypatch.setattr(real_client, "list_events_in_range", handle.list_events_in_range)
     yield handle
+
+
+# --- Semantic duplicate check: hermetic by default --------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_network_task_similarity(monkeypatch):
+    """Keep the task-create duplicate check off the network in tests.
+
+    The check calls an LLM when the user has candidate tasks. Tests that exercise
+    duplicates stub the seam they care about (``app.domains.tasks.router`` or
+    ``app.ai.capabilities.tasks`` import); everything else gets a clean no-match
+    so ordinary task-creation tests stay fast and hermetic.
+    """
+    from app.ai import task_similarity
+
+    class _NoMatchJudge:
+        async def complete(
+            self,
+            prompt,
+            response_model=None,
+            system_prompt=None,
+            temperature=None,
+        ):
+            assert response_model is not None
+            return response_model()
+
+    monkeypatch.setattr(task_similarity, "get_llm_client", lambda *args, **kwargs: _NoMatchJudge())

@@ -10,6 +10,12 @@ from app.core.time import today as today_helper
 
 logger = logging.getLogger(__name__)
 
+# The shared extraction prompt still documents the task/other schemas so the
+# generic extractor can use it; a nutrition-only run must keep only meal output.
+# Without this filter a food-ish journal entry (2026-10-03) had the meal run
+# return task items too, and every task was materialized twice.
+_MEAL_TYPES = frozenset({"meal", "meal_skip"})
+
 
 async def _resolve_today(today: date | None, db, user_id: str | None) -> date:
     if today is not None:
@@ -42,8 +48,11 @@ class MealExtractor:
         system, user = extraction_prompt(
             text, triage_dict, [], today=resolved_today, targets=targets
         )
-        return await self.llm.complete(
+        result = await self.llm.complete(
             user, response_model=FullExtractionResult, system_prompt=system
+        )
+        return FullExtractionResult(
+            items=[item for item in result.items if item.type in _MEAL_TYPES]
         )
 
     async def reparse(

@@ -1,8 +1,10 @@
+import axios from "axios";
 import type {
   BoardTasks,
   ParsedTaskFilter,
   ParsedTaskResponse,
   PlanWeekResponse,
+  SimilarTaskSummary,
   TaskCreate,
   TaskCreateResponse,
   TaskEvent,
@@ -88,6 +90,23 @@ export async function createTask(
 ): Promise<TaskCreateResponse> {
   const res = await api.post<TaskCreateResponse>("/tasks", data);
   return res.data;
+}
+
+/**
+ * The existing tasks a create was refused for, or null when the error is not
+ * that conflict. The create route answers 409 with
+ * `{detail: {code: "similar_tasks", tasks: [...]}}`, so the caller can show the
+ * candidates and retry the same create with `confirm_similar: true`.
+ */
+export function similarTasksFromError(
+  error: unknown,
+): SimilarTaskSummary[] | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) return null;
+  const detail: unknown = error.response.data?.detail;
+  if (typeof detail !== "object" || detail === null) return null;
+  if (!("code" in detail) || detail.code !== "similar_tasks") return null;
+  if (!("tasks" in detail) || !Array.isArray(detail.tasks)) return null;
+  return detail.tasks as SimilarTaskSummary[];
 }
 
 export async function parseTask(text: string): Promise<ParsedTaskResponse> {

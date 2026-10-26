@@ -67,9 +67,17 @@ async def test_high_confidence_journal_health_items_are_saved_and_reextracted(cl
         }
     )
 
+    # Two items in one engine response means the judge runs for intra-batch
+    # dedupe; both items are genuinely distinct, so it returns no matches.
+    judge_no_match = json.dumps({"decisions": [{"new_index": 0}, {"new_index": 1}]})
+
     with patch(
         "app.ai.llm.acompletion",
-        side_effect=[_mock_llm_response(triage), _mock_llm_response(extracted)],
+        side_effect=[
+            _mock_llm_response(triage),
+            _mock_llm_response(extracted),
+            _mock_llm_response(judge_no_match),
+        ],
     ):
         extracted_response = await client.post("/api/journal/2026-07-25/extract", headers=headers)
 
@@ -83,6 +91,7 @@ async def test_high_confidence_journal_health_items_are_saved_and_reextracted(cl
         side_effect=[
             _mock_llm_response(triage),
             _mock_llm_response(extracted),
+            _mock_llm_response(judge_no_match),
         ],
     ):
         await client.post("/api/journal/2026-07-25/extract", headers=headers)

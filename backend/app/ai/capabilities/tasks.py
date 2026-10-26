@@ -37,6 +37,8 @@ from app.ai.capabilities.task_writes import (
 )
 from app.ai.capabilities.views import render
 from app.ai.serialization import restore_input_model
+from app.ai.task_similarity import SimilarTaskSummary, find_similar_tasks
+from app.config import settings
 from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
@@ -215,6 +217,13 @@ class CreateTaskInput(BaseModel):
             "per scheduled day; a future first occurrence creates no task today."
         ),
     )
+    confirm_similar: bool = Field(
+        default=False,
+        description=(
+            "Set true only after the user has seen an existing task with the same "
+            "meaning and explicitly said to create another one."
+        ),
+    )
 
 
 class CreateTaskOutput(BaseModel):
@@ -231,11 +240,47 @@ class CreateTaskOutput(BaseModel):
     repeat_label: str | None = None
     missed: bool = False
     first_occurrence_date: date | None = None
+    # Nothing was written: the user already has a task with this meaning.
+    needs_clarification: bool = False
+    question: str | None = None
+    similar_tasks: list[SimilarTaskSummary] = Field(default_factory=list)
+
+
+def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
+    names = ", ".join(f"#{task.reference_number} {task.title}" for task in similar)
+    noun = "task" if len(similar) == 1 else "tasks"
+    return (
+        f"You already have {noun} that looks like this: {names}. "
+        "Do you want to create another one anyway?"
+    )
 
 
 @typed_runner(CreateTaskInput)
 async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> CapabilityResult:
+    # Show, don't silently duplicate: a same-intent existing task is returned to
+    # the model as a clarification ("nothing was saved; ask the user") instead of
+    # creating a second row. A retry with confirm_similar=true is the user's yes.
+    if not params.confirm_similar:
+        # The model call goes through the Capability's injected client seam
+        # (ADR-0010); a test context without a factory falls back to the module
+        # default, which tests patch.
+        llm = context.llm(settings.simple_model) if context.llm_factory is not None else None
+        similar = await find_similar_tasks(
+            context.db,
+            context.user_id,
+            title=params.title,
+            description=params.description,
+            llm=llm,
+        )
+        if similar:
+            output = CreateTaskOutput(
+                needs_clarification=True,
+                question=_similar_task_question(similar),
+                similar_tasks=similar,
+            )
+            return CapabilityResult(output=output.model_dump(mode="json"))
     payload = params.model_dump(mode="json", exclude_none=True)
+    payload.pop("confirm_similar", None)
     detail = await apply_task_action(
         context.db,
         context.user_id,
@@ -291,7 +336,11 @@ create_task_capability = Capability(
         "task per scheduled day, and a future first occurrence returns the "
         "series identity and first_occurrence_date instead of a task today. "
         "Link a goal the user names with goal_id. The write applies immediately "
-        "and can be undone."
+        "and can be undone. If the user already has a task with the same "
+        "meaning, nothing is created: the result has needs_clarification true "
+        "and lists similar_tasks. Tell the user which task it matches and ask "
+        "whether to create another; only call again with confirm_similar true "
+        "after they say yes."
     ),
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,

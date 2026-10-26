@@ -45,6 +45,28 @@ describe("BellCard", () => {
     expect(screen.getByText("high · deep")).toBeInTheDocument();
   });
 
+  it("notes when a task looks like one that already exists", () => {
+    render(
+      <SuggestionDetails
+        suggestion={makeSuggestion({
+          parsed_data: {
+            priority: 3,
+            similar_task: {
+              id: "task-1",
+              reference_number: 1116,
+              title: "Finalise maid",
+              status: "scheduled",
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Similar to existing task #1116 Finalise maid"),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the meal review link available in modal details", () => {
     render(
       <MemoryRouter>

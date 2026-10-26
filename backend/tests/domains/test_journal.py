@@ -836,7 +836,12 @@ async def test_extraction_routes_reflection_to_goal_progress(client, auth_header
 
 
 async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
-    """Judge is not called if there are no existing suggestions; all items are created."""
+    """With no pre-existing rows the judge only hunts intra-batch duplicates.
+
+    Two genuinely distinct items therefore still create two suggestions.
+    """
+    from app.ai.schemas import JudgeDecision
+
     await client.put(
         "/api/journal/2026-05-10",
         headers=auth_headers,
@@ -883,9 +888,19 @@ async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
             return _mock_llm_response(triage)
         return _mock_llm_response(extract)
 
-    with patch("app.ai.llm.acompletion", side_effect=mock_calls):
+    judge_mock = AsyncMock(
+        return_value=[
+            JudgeDecision(new_index=0),
+            JudgeDecision(new_index=1),
+        ]
+    )
+    with (
+        patch("app.ai.llm.acompletion", side_effect=mock_calls),
+        patch("app.ai.suggestion_judge.SuggestionJudge.judge", judge_mock),
+    ):
         res = await client.post("/api/journal/2026-05-10/extract", headers=auth_headers)
 
+    assert judge_mock.await_count == 1  # multi-item batch: intra-run check runs
     assert res.status_code == 200
     assert res.json()["suggestion_count"] == 2
 
@@ -1551,17 +1566,19 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
     assert [(task.id, task.title) for task in tasks] == [(task_id, "Call amma")]
 
 
-async def test_cross_day_task_match_is_skipped(client, auth_headers, db):
-    """A task from an earlier day is matched through the active-tasks section."""
+async def test_cross_day_task_match_is_staged_for_review(client, auth_headers, db):
+    """A task from an earlier day is shown as a pending duplicate, never re-created."""
     from sqlalchemy import select
 
     from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
     from app.core.models import User
+    from app.domains.suggestions.models import Suggestion
     from app.domains.tasks.models import Task
 
     created = await client.post("/api/tasks", headers=auth_headers, json={"title": "Call amma"})
     assert created.status_code == 200
     task_id = created.json()["id"]
+    task_ref = created.json()["reference_number"]
 
     await client.put(
         "/api/journal/2026-06-04",
@@ -1592,11 +1609,23 @@ async def test_cross_day_task_match_is_skipped(client, auth_headers, db):
         res = await client.post("/api/journal/2026-06-04/extract", headers=auth_headers)
 
     assert res.status_code == 200
-    assert res.json()["suggestion_count"] == 0
-    assert (await client.get("/api/suggestions", headers=auth_headers)).json() == []
+    assert res.json()["suggestion_count"] == 1
     user_id = await db.scalar(select(User.id).where(User.email == "test@example.com"))
     tasks = (await db.scalars(select(Task).where(Task.user_id == user_id))).all()
     assert [(task.id, task.title) for task in tasks] == [(task_id, "Call amma")]
+
+    suggestions = (await db.scalars(select(Suggestion).where(Suggestion.user_id == user_id))).all()
+    assert len(suggestions) == 1
+    staged = suggestions[0]
+    assert staged.status == "pending"
+    assert staged.type == "task"
+    assert staged.body_text == "Call amma"
+    assert staged.parsed_data["similar_task"] == {
+        "id": task_id,
+        "reference_number": task_ref,
+        "title": "Call amma",
+        "status": "confirmed",
+    }
 
 
 async def test_edited_measurement_replaces_the_existing_row(client, auth_headers, db):

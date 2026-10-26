@@ -67,7 +67,9 @@ ASSISTANT_SYSTEM_PROMPT = (
     "missing, ask exactly one short follow-up question and then stop; never invent values, "
     "especially nutrition numbers. If a tool result has needs_clarification true, nothing "
     "was saved: ask the user the question it returned and do not say the item was logged, "
-    "saved, or done. To edit a meal the "
+    "saved, or done. When tasks__create reports similar_tasks, the user already has a task "
+    "with that meaning: name the matching task, ask whether they want another one, and only "
+    "after they say yes call tasks__create again with confirm_similar true. To edit a meal the "
     'user refers to loosely ("this meal", "my lunch"), first call nutrition__log to find '
     "the meal and its id, then call nutrition__update_log with that id. After editing a "
     "meal, say which meal changed and to what. When a tool summary already reports a "

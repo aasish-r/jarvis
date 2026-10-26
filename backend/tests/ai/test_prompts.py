@@ -104,7 +104,7 @@ def test_suggestion_judge_prompt_includes_records_and_active_tasks():
     assert "matched_record" in system
     assert "EXISTING RECORDS already materialized for this journal day:" in user
     assert "[task:t1] | Call amma — confirmed" in user
-    assert "ACTIVE TASKS (cross-day, for task items):" in user
+    assert "EXISTING TASKS (active or recently completed; for task items):" in user
     assert "t2 | Call appa | confirmed" in user
 
 

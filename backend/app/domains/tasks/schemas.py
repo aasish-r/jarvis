@@ -100,6 +100,10 @@ class TaskCreate(BaseModel):
     scheduled_date: date | None = None
     scheduled_time: time | None = None
     repeat: RepeatRuleInput | None = None
+    # Not a task column: the client sends true only after the user has seen the
+    # existing similar task(s) and chosen to create another. The create route
+    # consumes it before the write dispatcher sees the payload.
+    confirm_similar: bool = False
 
 
 class TaskUpdate(BaseModel):

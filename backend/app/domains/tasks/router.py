@@ -11,6 +11,7 @@ from app.ai.insights import compute_insights
 from app.ai.llm import get_llm_client
 from app.ai.task_filter_parser import TaskFilterParser
 from app.ai.task_parser import TaskParser
+from app.ai.task_similarity import find_similar_tasks
 from app.ai.week_planner import WeekPlanner
 from app.config import settings
 from app.core.auth.dependencies import get_current_user
@@ -346,6 +347,26 @@ async def create_task_route(
     the spec forbids inventing a future row.
     """
     data = req.model_dump(exclude_unset=True)
+    data.pop("confirm_similar", None)
+    # Show, don't silently duplicate: an existing task with the same intent ends
+    # the create with a 409 carrying the matches. The client re-sends with
+    # ``confirm_similar: true`` once the user chooses to create another.
+    if not req.confirm_similar:
+        similar = await find_similar_tasks(
+            db,
+            current_user.id,
+            title=req.title,
+            description=req.description,
+        )
+        if similar:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "similar_tasks",
+                    "message": "This looks like a task you already have.",
+                    "tasks": [task.model_dump(mode="json") for task in similar],
+                },
+            )
     try:
         detail = await apply_task_action(
             db, current_user.id, action="create", payload=data, record_audit=False

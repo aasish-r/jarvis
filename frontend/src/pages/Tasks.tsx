@@ -1,6 +1,6 @@
 import { type DragEndEvent } from "@dnd-kit/core";
 import { useCallback, useMemo, useState } from "react";
-import { reorderTask } from "../api/tasks";
+import { getTask, reorderTask } from "../api/tasks";
 import { BulkActionBar, type BulkVerb } from "../components/BulkActionBar";
 import { DaySection } from "../components/DaySection";
 import { GoalFilterBar } from "../components/GoalFilterBar";
@@ -110,6 +110,15 @@ export function Tasks() {
     void refreshBoard();
     void refreshWeek();
   }, [refreshBoard, refreshWeek]);
+
+  // A similar-task candidate from quick-add is an existing row, so open it in
+  // the one detail editor and drop the draft instead of creating a duplicate.
+  // A failed read rejects so quick-add can keep the draft and report it.
+  async function openSimilarTask(taskId: string) {
+    const fetched = await getTask(taskId);
+    setDetailTask(fetched);
+    setShowQuickAdd(false);
+  }
 
   // The bulk verbs are Capabilities on the current view's allowlist; the list
   // component backs Week and the board backs Board, so both screens invoke the
@@ -398,6 +407,7 @@ export function Tasks() {
                 setShowQuickAdd(false);
                 refreshBoth();
               }}
+              onOpenTask={(taskId) => void openSimilarTask(taskId)}
             />
           )}
           {detailTask && (

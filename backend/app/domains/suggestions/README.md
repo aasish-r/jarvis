@@ -42,6 +42,7 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 ## Behavior and gotchas
 
 - `materialize_or_stage_extracted_item` is the shared staging seam for the Journal and Fitness capture paths.
+- The Journal extraction stages a **cross-day task duplicate** as an ordinary pending `task` suggestion instead of creating the task again: the item repeats a task from another entry (active, or completed in the last 30 days), so `parsed_data.similar_task` (`id`, `reference_number`, `title`, `status`) names the task it duplicates and the bell shows it for the user to approve or dismiss. Approving it creates the task through the same materializer as any other `task` suggestion.
 - Reparse builds its `ExtractionEngine` from `get_llm_client(settings.extraction_model)` and `generate_goal_nudges` builds its `GoalNudgeComposer` from `get_llm_client(settings.simple_model)` (ADR-0010); both resolve the user's local day through `app.core.time.today` (ADR-0008).
 - Health extraction types are only accepted when the source `InputSource.type == "journal"`.
 - Low-quality meal extractions always stage, even at high confidence (unresolved ingredient / zero-kcal guard).
