@@ -39,6 +39,26 @@ vi.mock("../hooks/useWhiteboard", () => ({
   useWhiteboard: () => ({ board: state.board, loading: false }),
 }));
 
+// The detail modal has its own suite; here it is the write/close seam the board
+// watches to re-read the coach.
+vi.mock("../components/BoardTaskDetailModal", () => ({
+  BoardTaskDetailModal: ({
+    taskId,
+    onChanged,
+    onClose,
+  }: {
+    taskId: string;
+    onChanged?: () => void;
+    onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label="Task details">
+      <span>{taskId}</span>
+      <button onClick={() => onChanged?.()}>report write</button>
+      <button onClick={onClose}>close detail</button>
+    </div>
+  ),
+}));
+
 function mockViewport(isMobile: boolean) {
   Object.defineProperty(window, "matchMedia", {
     writable: true,
@@ -601,24 +621,22 @@ describe("board coach observe", () => {
       zone: "someday",
       deferred_count: 4,
     });
-    let coach: ReturnType<typeof useBoardCoach> | null = null;
-
     function Harness() {
-      coach = useBoardCoach({
+      const coach = useBoardCoach({
         board: state.board,
         componentId: "tasks.whiteboard",
         actions: undefined,
       });
       return (
         <div>
-          <button onClick={() => coach!.notifyCardAdded()}>card added</button>
-          <button onClick={() => coach!.notifyCrossedOff()}>crossed off</button>
-          <button onClick={() => coach!.notifyPulledToToday(stale, [stale])}>
+          <button onClick={() => coach.notifyCardAdded()}>card added</button>
+          <button onClick={() => coach.notifyCrossedOff()}>crossed off</button>
+          <button onClick={() => coach.notifyPulledToToday(stale, [stale])}>
             stale pulled
           </button>
           <button
             onClick={() =>
-              coach!.notifyOvercommitted([
+              coach.notifyOvercommitted([
                 card({ task_id: "a", title: "A" }),
                 card({ task_id: "b", title: "B" }),
                 card({ task_id: "c", title: "C" }),
@@ -663,5 +681,305 @@ describe("board coach observe", () => {
     ]) {
       expect(triggers.filter((value) => value === trigger)).toHaveLength(1);
     }
+  });
+});
+
+/**
+ * The direct-hook seam for refresh: the board's own wiring is covered below,
+ * this only proves the `board_changed` state rules without a board gesture.
+ */
+function RefreshHarness() {
+  const coach = useBoardCoach({
+    board: state.board,
+    componentId: "tasks.whiteboard",
+    actions: {
+      board_update: { capability: "tasks.board_update", label: "Move card" },
+    },
+  });
+  return (
+    <div>
+      <button onClick={() => void coach.refresh("task-9")}>
+        refresh changed
+      </button>
+      <button onClick={() => void coach.refresh()}>refresh plain</button>
+      <button onClick={() => void coach.acceptSuggestion(SUGGESTION)}>
+        accept suggestion
+      </button>
+      {coach.observation ? (
+        <p data-testid="harness-observation">{coach.observation.statement}</p>
+      ) : null}
+      {coach.ambientLine ? (
+        <p data-testid="harness-ambient">{coach.ambientLine}</p>
+      ) : null}
+      {coach.suggestions.map((suggestion) => (
+        <p key={suggestion.id} data-testid="harness-suggestion">
+          {suggestion.title}
+        </p>
+      ))}
+      {coach.learningCard ? (
+        <p data-testid="harness-learning">{coach.learningCard.learning_id}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function renderRefreshHarness() {
+  render(
+    <ConfirmProvider>
+      <ToastProvider>
+        <BoardCoachProvider onSend={vi.fn(async () => {})}>
+          <ViewActionsProvider value={viewActions()}>
+            <RefreshHarness />
+          </ViewActionsProvider>
+        </BoardCoachProvider>
+      </ToastProvider>
+    </ConfirmProvider>,
+  );
+}
+
+function observedTriggers(): string[] {
+  return coachApi.observeBoardCoach.mock.calls.map(
+    ([input]) => (input as { trigger: string }).trigger,
+  );
+}
+
+describe("board coach refresh after a task write", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockViewport(false);
+    coachApi.dismissBoardCoach.mockResolvedValue({ ok: true });
+    state.board = read({
+      today: [
+        card({ task_id: "1", reference: "T-1043", title: "Write the spec" }),
+      ],
+    });
+  });
+
+  it("posts board_changed and may re-read many times in one session", async () => {
+    coachApi.observeBoardCoach.mockResolvedValue(observeResponse());
+    renderRefreshHarness();
+    await waitFor(() =>
+      expect(coachApi.observeBoardCoach).toHaveBeenCalledTimes(1),
+    );
+
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+
+    await waitFor(() =>
+      expect(
+        observedTriggers().filter((trigger) => trigger === "board_changed"),
+      ).toHaveLength(2),
+    );
+    expect(coachApi.observeBoardCoach).toHaveBeenCalledWith(
+      { date: "2026-10-23", trigger: "board_changed" },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("replaces the suggestion set with the post-write read", async () => {
+    const nextSuggestion: BoardSuggestion = {
+      ...SUGGESTION,
+      id: "sug-2",
+      title: "Schedule 'Review the diff' for tomorrow",
+      task_id: "task-10",
+    };
+    coachApi.observeBoardCoach.mockImplementation(
+      async (input: { trigger: string }) =>
+        input.trigger === "board_changed"
+          ? observeResponse({ suggestions: [nextSuggestion] })
+          : observeResponse({ suggestions: [SUGGESTION] }),
+    );
+    renderRefreshHarness();
+    expect(await screen.findByText(SUGGESTION.title)).toBeInTheDocument();
+
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+
+    expect(await screen.findByText(nextSuggestion.title)).toBeInTheDocument();
+    expect(screen.queryByText(SUGGESTION.title)).not.toBeInTheDocument();
+  });
+
+  it("empties the margin when the post-write read has no suggestions", async () => {
+    coachApi.observeBoardCoach.mockImplementation(
+      async (input: { trigger: string }) =>
+        input.trigger === "board_changed"
+          ? observeResponse()
+          : observeResponse({ suggestions: [SUGGESTION] }),
+    );
+    renderRefreshHarness();
+    expect(await screen.findByText(SUGGESTION.title)).toBeInTheDocument();
+
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(SUGGESTION.title)).not.toBeInTheDocument(),
+    );
+    expect(screen.queryAllByTestId("harness-suggestion")).toHaveLength(0);
+  });
+
+  it("drops an observation about the card that just changed", async () => {
+    coachApi.observeBoardCoach.mockImplementation(
+      async (input: { trigger: string }) =>
+        input.trigger === "board_changed"
+          ? observeResponse({ ambient_line: "Fresh read." })
+          : observeResponse({
+              observation: { ...OBSERVATION, subject_task_id: "task-9" },
+            }),
+    );
+    renderRefreshHarness();
+    expect(await screen.findByTestId("harness-observation")).toHaveTextContent(
+      OBSERVATION.statement,
+    );
+
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+
+    // The ambient line proves the post-write read landed before we judge the note.
+    expect(await screen.findByTestId("harness-ambient")).toHaveTextContent(
+      "Fresh read.",
+    );
+    expect(screen.queryByTestId("harness-observation")).not.toBeInTheDocument();
+  });
+
+  it("keeps an observation about a different card", async () => {
+    coachApi.observeBoardCoach.mockImplementation(
+      async (input: { trigger: string }) =>
+        input.trigger === "board_changed"
+          ? observeResponse({ ambient_line: "Fresh read." })
+          : observeResponse({
+              observation: { ...OBSERVATION, subject_task_id: "task-other" },
+            }),
+    );
+    renderRefreshHarness();
+    expect(await screen.findByTestId("harness-observation")).toHaveTextContent(
+      OBSERVATION.statement,
+    );
+
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+
+    expect(await screen.findByTestId("harness-ambient")).toHaveTextContent(
+      "Fresh read.",
+    );
+    expect(screen.getByTestId("harness-observation")).toHaveTextContent(
+      OBSERVATION.statement,
+    );
+  });
+
+  it("keeps an accepted suggestion suppressed across a refresh", async () => {
+    coachApi.observeBoardCoach.mockImplementation(
+      async (input: { trigger: string }) =>
+        input.trigger === "board_changed"
+          ? observeResponse({
+              suggestions: [SUGGESTION],
+              ambient_line: "Fresh read.",
+            })
+          : observeResponse({ suggestions: [SUGGESTION] }),
+    );
+    renderRefreshHarness();
+    expect(await screen.findByText(SUGGESTION.title)).toBeInTheDocument();
+
+    await press(screen.getByRole("button", { name: "accept suggestion" }));
+    await waitFor(() =>
+      expect(screen.queryByText(SUGGESTION.title)).not.toBeInTheDocument(),
+    );
+
+    await press(screen.getByRole("button", { name: "refresh changed" }));
+
+    expect(await screen.findByTestId("harness-ambient")).toHaveTextContent(
+      "Fresh read.",
+    );
+    expect(screen.queryByText(SUGGESTION.title)).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId("harness-suggestion")).toHaveLength(0);
+  });
+
+  it("clears a learning card the post-write read dropped", async () => {
+    // Archiving a learning from its board modal is a write the margin reflects:
+    // the re-read comes back without a card, and the stale one must leave.
+    coachApi.observeBoardCoach.mockImplementation(
+      async (input: { trigger: string }) =>
+        input.trigger === "board_changed"
+          ? observeResponse({ ambient_line: "Fresh read." })
+          : observeResponse({ learning_card: LEARNING }),
+    );
+    renderRefreshHarness();
+    expect(await screen.findByTestId("harness-learning")).toHaveTextContent(
+      LEARNING.learning_id,
+    );
+
+    await press(screen.getByRole("button", { name: "refresh plain" }));
+
+    expect(await screen.findByTestId("harness-ambient")).toHaveTextContent(
+      "Fresh read.",
+    );
+    expect(screen.queryByTestId("harness-learning")).not.toBeInTheDocument();
+  });
+
+  it("does nothing when the coach channel is absent", async () => {
+    function UnshelledHarness() {
+      const coach = useBoardCoach({ board: state.board });
+      return (
+        <button onClick={() => void coach.refresh("task-9")}>refresh</button>
+      );
+    }
+
+    render(
+      <ToastProvider>
+        <UnshelledHarness />
+      </ToastProvider>,
+    );
+
+    await press(screen.getByRole("button", { name: "refresh" }));
+    expect(coachApi.observeBoardCoach).not.toHaveBeenCalled();
+  });
+});
+
+describe("board coach re-read after the detail closes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockViewport(false);
+    coachApi.observeBoardCoach.mockResolvedValue(observeResponse());
+    coachApi.dismissBoardCoach.mockResolvedValue({ ok: true });
+    state.board = read({
+      today: [
+        card({ task_id: "1", reference: "T-1043", title: "Write the spec" }),
+      ],
+    });
+  });
+
+  it("asks the coach once after writes in the detail, when the card closes", async () => {
+    renderBoard();
+    await waitFor(() =>
+      expect(coachApi.observeBoardCoach).toHaveBeenCalledTimes(1),
+    );
+
+    await press(screen.getByText("Write the spec"));
+    expect(
+      screen.getByRole("dialog", { name: "Task details" }),
+    ).toHaveTextContent("1");
+
+    // Two writes in one visit still add up to one re-read.
+    await press(screen.getByRole("button", { name: "report write" }));
+    await press(screen.getByRole("button", { name: "report write" }));
+    await press(screen.getByRole("button", { name: "close detail" }));
+
+    await waitFor(() =>
+      expect(
+        observedTriggers().filter((trigger) => trigger === "board_changed"),
+      ).toHaveLength(1),
+    );
+    expect(coachApi.observeBoardCoach).toHaveBeenCalledWith(
+      { date: "2026-10-23", trigger: "board_changed" },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("does not re-read when the detail closes without a write", async () => {
+    renderBoard();
+    await waitFor(() =>
+      expect(coachApi.observeBoardCoach).toHaveBeenCalledTimes(1),
+    );
+
+    await press(screen.getByText("Write the spec"));
+    await press(screen.getByRole("button", { name: "close detail" }));
+
+    expect(observedTriggers()).not.toContain("board_changed");
   });
 });

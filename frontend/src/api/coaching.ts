@@ -103,16 +103,19 @@ export async function answerWeeklyReview(
 
 /**
  * Board coach (#222). `observe` is a deterministic read over the user's own
- * board — no model call — called on open and after a qualifying gesture, never
- * on a timer. Its only write is the coaching signal-state row for an
- * observation it raises, so it declares the `coaching` effect.
+ * board — no model call — called on open, after a qualifying gesture, and after
+ * a write the margin reflects has landed (`board_changed`, which can happen
+ * many times in a session), never on a timer. Its only write is the coaching
+ * signal-state row for an observation it raises, so it declares the `coaching`
+ * effect.
  */
 export type BoardCoachTrigger =
   | "opened"
   | "card_added"
   | "first_cross_off"
   | "stale_pulled"
-  | "overcommitted";
+  | "overcommitted"
+  | "board_changed";
 
 /** The one grounded observation the board raises at a time. */
 export interface BoardObservation {

@@ -7,7 +7,16 @@ import { TaskDetailModal } from "./TaskDetailModal";
 interface Props {
   taskId: string;
   onClose: () => void;
+  /**
+   * Fires after any task write the editor made (status move, reschedule, edit),
+   * including writes that leave the editor open. The board uses it to know the
+   * card changed, so closing can ask the coach to re-read.
+   */
+  onChanged?: () => void;
 }
+
+/** `TaskDetailModal` always needs an update hook; the board may not care. */
+const ignoreUpdate = () => {};
 
 /**
  * The board card's detail view.
@@ -18,7 +27,7 @@ interface Props {
  * invalidates it, so the editor and the board behind it stay in step without
  * either surface wiring a refetch.
  */
-export function BoardTaskDetailModal({ taskId, onClose }: Props) {
+export function BoardTaskDetailModal({ taskId, onClose, onChanged }: Props) {
   const { data: task, isError } = useQuery({
     queryKey: queryKeys.tasks.detail(taskId),
     queryFn: () => getTask(taskId),
@@ -27,7 +36,11 @@ export function BoardTaskDetailModal({ taskId, onClose }: Props) {
 
   if (task) {
     return (
-      <TaskDetailModal task={task} onClose={onClose} onUpdate={() => {}} />
+      <TaskDetailModal
+        task={task}
+        onClose={onClose}
+        onUpdate={onChanged ?? ignoreUpdate}
+      />
     );
   }
 

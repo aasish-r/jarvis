@@ -22,7 +22,9 @@ export interface CoachMarginProps {
   onDismiss(): void;
   onAcceptSuggestion(suggestion: BoardSuggestion): void;
   onDiscussSuggestion(suggestion: BoardSuggestion): void;
-  /** Opens the learning's evidence; wired when the Learnings surface lands. */
+  /** Opens the task named by the suggestion in the board's task detail modal. */
+  onOpenSuggestionTask?(suggestion: BoardSuggestion): void;
+  /** Opens the learning's evidence; the card itself is the affordance. */
   onOpenLearning?(card: BoardLearningCard): void;
 }
 
@@ -119,21 +121,53 @@ function SuggestionCard({
   busySuggestionId,
   onAcceptSuggestion,
   onDiscussSuggestion,
+  onOpenSuggestionTask,
 }: {
   suggestion: BoardSuggestion;
   busySuggestionId?: string | null;
   onAcceptSuggestion(suggestion: BoardSuggestion): void;
   onDiscussSuggestion(suggestion: BoardSuggestion): void;
+  onOpenSuggestionTask?(suggestion: BoardSuggestion): void;
 }) {
   const accept = suggestionAccept(suggestion);
   const taskTitle = suggestion.task_title;
+  // The title and reason are the way to the task itself; the action row below
+  // stays its own gestures, so the region and the buttons never overlap.
+  const body = (
+    <>
+      <Text
+        variant="body-strong"
+        className={cn(onOpenSuggestionTask && "hover:underline")}
+      >
+        {suggestion.title}
+      </Text>
+      <Text variant="dim">{suggestion.reason}</Text>
+    </>
+  );
   return (
     <div
       data-testid="coach-suggestion"
       className="flex flex-col gap-1.5 rounded-sm border border-border-subtle bg-bg-card p-2.5 shadow-sm"
     >
-      <Text variant="body-strong">{suggestion.title}</Text>
-      <Text variant="dim">{suggestion.reason}</Text>
+      {onOpenSuggestionTask ? (
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={`Open task: ${taskTitle}`}
+          className="flex cursor-pointer flex-col gap-1.5 rounded-sm"
+          onClick={() => onOpenSuggestionTask(suggestion)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onOpenSuggestionTask(suggestion);
+            }
+          }}
+        >
+          {body}
+        </div>
+      ) : (
+        body
+      )}
       <div className="flex items-center gap-1">
         {/* A one-tap accept only where the suggestion names a board
             action; the decision suggestions stay Discuss-only. */}
@@ -166,11 +200,13 @@ function SuggestionSections({
   busySuggestionId,
   onAcceptSuggestion,
   onDiscussSuggestion,
+  onOpenSuggestionTask,
 }: {
   suggestions: BoardSuggestion[];
   busySuggestionId?: string | null;
   onAcceptSuggestion(suggestion: BoardSuggestion): void;
   onDiscussSuggestion(suggestion: BoardSuggestion): void;
+  onOpenSuggestionTask?(suggestion: BoardSuggestion): void;
 }) {
   // The server owns order and caps; the client only groups by heading and
   // hides a heading with nothing under it.
@@ -199,6 +235,7 @@ function SuggestionSections({
               busySuggestionId={busySuggestionId}
               onAcceptSuggestion={onAcceptSuggestion}
               onDiscussSuggestion={onDiscussSuggestion}
+              onOpenSuggestionTask={onOpenSuggestionTask}
             />
           ))}
         </div>
@@ -214,15 +251,39 @@ function LearningNote({
   card: BoardLearningCard;
   onOpenLearning?(card: BoardLearningCard): void;
 }) {
+  // One affordance per action: when the learning can be opened, the whole card
+  // is the target (no separate "Open evidence" button beside it).
   return (
     <div
       data-testid="coach-learning"
-      className="relative flex flex-col gap-1 rounded-sm border border-border-default bg-note-cream p-3 shadow-sm"
+      className={cn(
+        "relative flex flex-col gap-1 rounded-sm border border-border-default bg-note-cream p-3 shadow-sm",
+        onOpenLearning && "cursor-pointer hover:border-border-focus",
+      )}
+      role={onOpenLearning ? "button" : undefined}
+      tabIndex={onOpenLearning ? 0 : undefined}
+      aria-label={onOpenLearning ? `Open learning: ${card.title}` : undefined}
+      onClick={onOpenLearning ? () => onOpenLearning(card) : undefined}
+      onKeyDown={
+        onOpenLearning
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onOpenLearning(card);
+              }
+            }
+          : undefined
+      }
     >
       {/* A paper "tape" marks this as a found learning, not a quote slot. */}
       <Tape className="left-5 -rotate-2" />
       <SectionLabel>Learning</SectionLabel>
-      <Text variant="body-strong">{card.title}</Text>
+      <Text
+        variant="body-strong"
+        className={cn(onOpenLearning && "hover:underline")}
+      >
+        {card.title}
+      </Text>
       <Text as="p" variant="body" className="line-clamp-2">
         {card.lesson}
       </Text>
@@ -230,16 +291,6 @@ function LearningNote({
         <Text variant="micro">
           {card.evidence_count} reflections · {card.source_date}
         </Text>
-        {onOpenLearning ? (
-          <Button
-            variant="text"
-            size="sm"
-            className="self-start"
-            onClick={() => onOpenLearning(card)}
-          >
-            Open evidence
-          </Button>
-        ) : null}
       </div>
     </div>
   );
@@ -252,6 +303,13 @@ function LearningNote({
  * worth-a-look ones offer Discuss alone.
  * Everything here is server copy over the user's own data; the margin never
  * measures or scolds.
+ *
+ * Two click targets sit over the copy: a suggestion's title + reason opens that
+ * task in the board's detail modal (`onOpenSuggestionTask`), and a learning
+ * card opens its evidence (`onOpenLearning`). Both are the repo's role="button"
+ * card pattern — Enter/Space activate them, and without the callback the card
+ * renders as plain read-only copy. The buttons on a suggestion stay their own
+ * gestures and never open the task.
  *
  * Desktop renders it as the board's right-hand column (mockup D's margin): a
  * header line and compact tape/sticky cards, so the board stays primary. The
@@ -268,6 +326,7 @@ export function CoachMargin({
   onDismiss,
   onAcceptSuggestion,
   onDiscussSuggestion,
+  onOpenSuggestionTask,
   onOpenLearning,
 }: CoachMarginProps) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -333,6 +392,7 @@ export function CoachMargin({
           busySuggestionId={busySuggestionId}
           onAcceptSuggestion={onAcceptSuggestion}
           onDiscussSuggestion={onDiscussSuggestion}
+          onOpenSuggestionTask={onOpenSuggestionTask}
         />
       ) : null}
       {showMore && learningCard ? (
