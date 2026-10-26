@@ -23,6 +23,15 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     log_level: str = "INFO"
     goal_slippage_window_days: int = 14
+    # Durable journal-extraction backlog (#journal-extraction-single-source).
+    # Every entry must eventually be extracted, not only the one written today;
+    # the nightly per-user pass takes the newest unextracted entries first in
+    # bounded slices so a first deployment cannot flood the bell in one night.
+    journal_backlog_entries_per_pass: int = 3
+    journal_backlog_items_per_pass: int = 12
+    # An entry stuck in ``extracting`` longer than this is a crashed run, not an
+    # in-flight one: reset it to ``pending`` so a later pass retries it.
+    journal_extraction_stuck_minutes: int = 30
     usda_api_key: str = ""
     gcs_comments_bucket: str = ""
     vapid_public_key: str = ""

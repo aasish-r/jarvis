@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,8 +11,10 @@ from app.ai.llm import get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
+from app.core.time import today as user_today
 from app.domains.goals.service import list_goals
 from app.domains.journal.diff import compute_extraction_targets
+from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.service import (
     create_suggestion,
     materialize_or_stage_extracted_item,
@@ -32,6 +34,19 @@ MEASUREMENT_KINDS = {"sleep", "weight", "meal", "workout", "mood"}
 # from this entry. A rebuild has nothing to restore for them, and replaying them
 # would re-apply an action the user already saw take effect.
 _REBUILD_NON_RECORD_TYPES = frozenset({"task_action", "task_update"})
+
+# Extraction modes. ``live`` is the ordinary write-time path: a confident item is
+# materialized and the rest waits in the bell. ``backfill`` reconciles an old
+# entry for review only — it stages the entry's pending action items as ordinary
+# suggestions and never materializes history silently.
+LIVE_MODE = "live"
+BACKFILL_MODE = "backfill"
+_BACKFILL_DATE_FIELDS = ("scheduled_date", "due_date")
+
+# A historical entry is review noise if it arrives at the same confidence the
+# live path would already treat as weak; the backlog keeps only items the
+# extractor itself is reasonably sure are actions.
+BACKFILL_MIN_CONFIDENCE = 0.6
 
 # One lock per (user_id, entry_date) serializes the SELECT-then-write section of
 # upsert/append inside this process; the DB unique index is the real backstop. Keyed
@@ -362,19 +377,6 @@ def _normalize_body(text: str | None) -> str:
     return " ".join((text or "").lower().split())
 
 
-def _quote_still_backed(suggestion, content: str) -> bool:
-    """True when a journal-mined candidate's source sentence is still in the entry.
-
-    Journal mining stores the exact sentence it classified as the candidate's
-    ``quote``. Rebuild replay is keyed on what the new text still backs, so a
-    sentence the user deleted takes its approved task with it.
-    """
-    quote = str((suggestion.parsed_data or {}).get("quote") or "").strip()
-    if not quote:
-        return False
-    return _normalize_body(quote) in _normalize_body(content)
-
-
 def _dedupe_items(items: list) -> list:
     """Drop later items that repeat an earlier (type + normalized body_text)."""
     seen: set[tuple[str, str]] = set()
@@ -484,17 +486,203 @@ async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     return await _reconcile_items(db, user_id, entry, items, content_at_start)
 
 
+async def _recover_stuck_extractions(
+    db: AsyncSession, user_id: str, *, now: datetime | None = None
+) -> int:
+    """Reset extraction runs whose process died mid-flight.
+
+    ``extracting`` is a single-flight guard, but only the run that set it clears
+    it. A crash, deploy or process kill between that write and the commit would
+    otherwise strand the entry forever — the nightly sweep skips ``extracting``
+    — and its text would never be read. The model stamps ``updated_at`` when the
+    run marks the row, so an old-enough row is a crashed run, not an in-flight
+    one.
+    """
+    stale_before = (now or datetime.now(UTC).replace(tzinfo=None)) - timedelta(
+        minutes=settings.journal_extraction_stuck_minutes
+    )
+    entries = list(
+        (
+            await db.scalars(
+                select(InputSource).where(
+                    InputSource.user_id == user_id,
+                    InputSource.type == "journal",
+                    InputSource.extraction_status == "extracting",
+                    InputSource.updated_at < stale_before,
+                )
+            )
+        ).all()
+    )
+    for entry in entries:
+        entry.extraction_status = "pending"
+    if entries:
+        await db.flush()
+        logger.info("Recovered stuck journal extraction user=%s count=%d", user_id, len(entries))
+    return len(entries)
+
+
+_MINEABLE_STATUSES = ("pending", "stale", "failed")
+
+
+async def extract_journal_backlog_for_user(
+    db: AsyncSession, user_id: str, *, today: date | None = None
+) -> dict[str, int]:
+    """Extract one user's unextracted journal entries, newest first, bounded.
+
+    Extraction used to run only at write time and in a today-only nightly sweep,
+    so an entry whose run never completed — the feature shipped after the entry
+    was written, a deploy killed the run, the run failed — stayed unread forever.
+    That is exactly where a user's good intentions were being lost. This pass is
+    the durable backstop: ``pending``/``stale``/``failed`` entries are extracted
+    at any age, in bounded slices, so a first deployment cannot flood the bell.
+
+    An entry older than the user's today reconciles in ``backfill`` mode: its
+    pending action items become ordinary bell suggestions and its already-past
+    dates are dropped. Today's entry (when still unextracted) keeps the live
+    path. Each entry commits on its own, so one failure never aborts the pass.
+    """
+    on = today if today is not None else await user_today(db, user_id)
+    recovered = await _recover_stuck_extractions(db, user_id)
+    if recovered:
+        await db.commit()
+
+    candidate_ids = list(
+        (
+            await db.scalars(
+                select(InputSource.id)
+                .where(
+                    InputSource.user_id == user_id,
+                    InputSource.type == "journal",
+                    InputSource.extraction_status.in_(_MINEABLE_STATUSES),
+                )
+                .order_by(InputSource.date.desc(), InputSource.id.desc())
+                .limit(settings.journal_backlog_entries_per_pass)
+            )
+        ).all()
+    )
+
+    extracted = 0
+    staged = 0
+    for entry_id in candidate_ids:
+        if staged >= settings.journal_backlog_items_per_pass:
+            break  # the rest stay pending for the next nightly pass
+        entry = await db.scalar(select(InputSource).where(InputSource.id == entry_id))
+        if entry is None:
+            continue
+        entry_date = entry.date
+        mode = LIVE_MODE if entry_date >= on else BACKFILL_MODE
+        try:
+            async with extraction_lock(user_id, entry_date):
+                # Re-read under the lock: the debounced job may have finished
+                # this entry while the pass was selecting it.
+                entry = await db.scalar(select(InputSource).where(InputSource.id == entry_id))
+                if entry is None or entry.extraction_status not in _MINEABLE_STATUSES:
+                    await db.commit()
+                    continue
+                targets = compute_extraction_targets(entry.extracted_content, entry.content)
+                if not targets:
+                    if not entry.content.strip() or entry.extraction_status == "stale":
+                        entry.extraction_status = "extracted"
+                        entry.extracted_content = entry.content
+                    await db.commit()
+                    continue
+                content_at_start = entry.content
+                items = await _extract_items(db, user_id, entry, targets)
+                staged += await _reconcile_items(
+                    db,
+                    user_id,
+                    entry,
+                    items,
+                    content_at_start,
+                    mode=mode,
+                    today=on,
+                )
+            await db.commit()
+            extracted += 1
+        except Exception:
+            # ``_extract_items`` marks the entry ``failed`` before raising, so
+            # commit that marker (the next pass retries it), then isolate.
+            try:
+                await db.commit()
+            except Exception:
+                await db.rollback()
+            logger.exception(
+                "Journal backlog extraction failed entry=%s user=%s", entry_id, user_id
+            )
+
+    logger.info(
+        "Journal extraction backlog user=%s extracted=%d staged=%d recovered=%d",
+        user_id,
+        extracted,
+        staged,
+        recovered,
+    )
+    return {"entries": extracted, "staged": staged, "recovered": recovered}
+
+
+def _backfill_parsed_data(item, on: date) -> dict:
+    """Task data for a historical entry: reviewable, never overdue on arrival.
+
+    A date the entry named resolved against the entry's own day, so by the time a
+    months-old entry is backfilled it is in the past. Keep it as provenance and
+    let the approved task land undated in the backlog instead of being born
+    overdue (an overdue task would immediately raise a check-back, #183).
+    """
+    data = dict(item.parsed_data or {})
+    data["backfill"] = True
+    for field in _BACKFILL_DATE_FIELDS:
+        raw = data.get(field)
+        resolved = coaching_suggestions.parse_date(raw)
+        if resolved is not None and resolved < on:
+            data[f"original_{field}"] = raw
+            data[field] = None
+    return data
+
+
+async def _stage_backfill_task(db: AsyncSession, user_id: str, entry: InputSource, item, on: date):
+    """Stage one historical action item as an ordinary pending suggestion.
+
+    The card shows the engine's clean task title; the sentence it came from is
+    kept in ``parsed_data.source_text`` as provenance. (Live extraction keeps
+    its own body copy — this clean-up is only for the backfill card.)
+    """
+    parsed = _backfill_parsed_data(item, on)
+    title = str(parsed.get("title") or "").strip()
+    if title:
+        parsed["source_text"] = item.body_text
+    return await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": entry.id,
+            "type": "task",
+            "body_text": title or item.body_text,
+            "parsed_data": parsed,
+            "goal_id": item.goal_id,
+            "confidence": item.confidence,
+        },
+    )
+
+
 async def _reconcile_items(
     db: AsyncSession,
     user_id: str,
     entry: InputSource,
     items: list,
     content_at_start: str,
+    *,
+    mode: str = LIVE_MODE,
+    today: date | None = None,
 ) -> int:
     """Judge the extracted items against what already exists, then write.
 
     Owns the dedup decisions, the materialization, the audit log, the snapshot
     and the final status. ``items`` are what the engine found for this run.
+
+    In ``backfill`` mode only pending ``task`` items survive: they are staged as
+    ordinary bell suggestions (review, never silent history). Already-derived
+    tasks/suggestions for this entry — at any age — are skipped by the same
+    source-scoped judge context the live path uses.
     """
     from app.ai.schemas import JudgeDecision
     from app.ai.suggestion_judge import SuggestionJudge
@@ -503,6 +691,17 @@ async def _reconcile_items(
         list_pending,
         update_suggestion,
     )
+
+    on: date | None = None
+    if mode == BACKFILL_MODE:
+        on = today if today is not None else await user_today(db, user_id)
+        items = [
+            item
+            for item in items
+            if item.type == "task"
+            and str((item.parsed_data or {}).get("status") or "") != "done"
+            and item.confidence >= BACKFILL_MIN_CONFIDENCE
+        ]
 
     existing = await list_by_input_source(db, user_id, entry.id)
     records = await _dedup_records_context(db, user_id, entry.id)
@@ -603,6 +802,13 @@ async def _reconcile_items(
         match = next((s for s in existing if s.id == decision.match_id), None)
 
         if match is not None:
+            if mode == BACKFILL_MODE and match.status != "dismissed":
+                # The entry already produced this suggestion (any age): pending
+                # means it is in the bell, approved means the user took it. A
+                # row dismissed by or for the retired miner (or by the user when
+                # the card was junk) must not veto its clean replacement.
+                counters["skipped_pending"] += 1
+                continue
             if match.status == "approved":
                 counters["skipped_approved"] += 1
                 continue
@@ -629,6 +835,10 @@ async def _reconcile_items(
 
         matched = decision.matched_record
         if matched and _matched_is_valid(matched):
+            if mode == BACKFILL_MODE:
+                # Already a real record/task derived from this entry (any age).
+                counters["skipped_record"] += 1
+                continue
             kind = matched["kind"]
             if kind == "task" and ("task", matched["id"]) not in valid_record_ids:
                 # Cross-day duplicate: the matched task lives outside this
@@ -679,17 +889,24 @@ async def _reconcile_items(
             counters["skipped_record"] += 1
             continue
 
+        if mode == BACKFILL_MODE:
+            assert on is not None
+            await _stage_backfill_task(db, user_id, entry, item, on)
+            counters["new_created"] += 1
+            continue
+
         outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
         if outcome.suggestion:
             counters["new_created"] += 1
 
     logger.info(
-        "Extraction complete entry=%s user=%s created=%d updated=%d "
+        "Extraction complete entry=%s user=%s mode=%s created=%d updated=%d "
         "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d "
         "skipped_record=%d replaced_record=%d skipped_duplicate=%d "
         "staged_duplicate=%d",
         entry.id,
         user_id,
+        mode,
         counters["new_created"],
         counters["updated_in_place"],
         counters["skipped_pending"],
@@ -717,23 +934,25 @@ async def _reconcile_items(
     entry.extracted_content = content_at_start
     await db.flush()
 
-    try:
-        from app.domains.mental.service import complete_focus_habits_from_journal
+    # A backfilled historical entry must not complete today's focus habits.
+    if mode == LIVE_MODE:
+        try:
+            from app.domains.mental.service import complete_focus_habits_from_journal
 
-        completed_habits = await complete_focus_habits_from_journal(db, user_id, entry)
-        logger.info(
-            "Journal focus habit auto-completion entry=%s user=%s count=%d",
-            entry.id,
-            user_id,
-            completed_habits,
-        )
-    except Exception:
-        logger.warning(
-            "Journal focus habit auto-completion failed entry=%s user=%s",
-            entry.id,
-            user_id,
-            exc_info=True,
-        )
+            completed_habits = await complete_focus_habits_from_journal(db, user_id, entry)
+            logger.info(
+                "Journal focus habit auto-completion entry=%s user=%s count=%d",
+                entry.id,
+                user_id,
+                completed_habits,
+            )
+        except Exception:
+            logger.warning(
+                "Journal focus habit auto-completion failed entry=%s user=%s",
+                entry.id,
+                user_id,
+                exc_info=True,
+            )
 
     write_effect(EffectResource.journal)
     write_effect(EffectResource.suggestions)
@@ -747,15 +966,12 @@ async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     entry's derived rows and replays only the approved proposals whose item is
     still present, from their stored ``parsed_data`` (no LLM). That is what
     keeps an approved task alive across a rebuild while letting a paragraph the
-    user deleted take its derived row with it. Journal-mined coaching candidates
-    come from a different pipeline, so they are replayed by their stored quote
-    instead of by ``(type, body_text)``. Items that were replayed are not judged
-    again.
+    user deleted take its derived row with it. Items that were replayed are not
+    judged again.
 
     The caller owns the commit and holds ``extraction_lock``: a failure midway
     must roll back, so the clear + replay never leave a half-rebuilt entry.
     """
-    from app.domains.suggestions import coaching as coaching_suggestions
     from app.domains.suggestions.service import approve_suggestion, list_by_input_source
 
     content_at_start = entry.content
@@ -775,15 +991,7 @@ async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource)
     )
     by_key = {(item.type, _normalize_body(item.body_text)): i for i, item in enumerate(items)}
     to_replay: list[tuple[int, object]] = []
-    candidates_to_replay: list = []
     for suggestion in approved:
-        if suggestion.type == coaching_suggestions.COACHING_CANDIDATE:
-            # Mining's candidate body copy never equals an extracted item, so
-            # match it against the entry text through the quote it stored. An
-            # approved candidate whose sentence is gone stays gone.
-            if _quote_still_backed(suggestion, content_at_start):
-                candidates_to_replay.append(suggestion)
-            continue
         if suggestion.type in _REBUILD_NON_RECORD_TYPES:
             continue
         index = by_key.get((suggestion.type, _normalize_body(suggestion.body_text)))
@@ -808,26 +1016,12 @@ async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource)
                 exc_info=True,
             )
 
-    # The clear removed the task each approved candidate had created; replay the
-    # approve seam once per candidate, so a rebuild never doubles the task.
-    for suggestion in candidates_to_replay:
-        try:
-            await approve_suggestion(db, suggestion)
-        except ValueError:
-            logger.warning(
-                "Rebuild replay skipped invalid coaching candidate id=%s user=%s",
-                suggestion.id,
-                user_id,
-                exc_info=True,
-            )
-
     remaining = [item for i, item in enumerate(items) if i not in replayed]
     logger.info(
-        "Rebuild entry=%s user=%s items=%d replayed=%d candidates_replayed=%d",
+        "Rebuild entry=%s user=%s items=%d replayed=%d",
         entry.id,
         user_id,
         len(items),
         len(replayed),
-        len(candidates_to_replay),
     )
     return await _reconcile_items(db, user_id, entry, remaining, content_at_start)

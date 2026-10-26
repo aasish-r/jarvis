@@ -256,16 +256,16 @@ async def test_seed_route_rejects_unknown_wrong_type_and_resolved_items(client, 
     )
     assert missing.status_code == 404
 
-    candidate = Suggestion(
+    not_a_check_back = Suggestion(
         user_id=sample_user.id,
-        type=coaching_suggestions.COACHING_CANDIDATE,
-        body_text="You wrote: “I should run more” — add this as a task?",
-        parsed_data={"expires_at": TODAY.isoformat()},
+        type=coaching_suggestions.COACHING_OFFER,
+        body_text="Run in the mornings?",
+        parsed_data={"signal_kind": "plan_offer", "expires_at": TODAY.isoformat()},
     )
-    db.add(candidate)
+    db.add(not_a_check_back)
     await db.flush()
     wrong_type = await client.post(
-        f"/api/conversation/coaching/check-backs/{candidate.id}/seed",
+        f"/api/conversation/coaching/check-backs/{not_a_check_back.id}/seed",
         headers=_headers(sample_user.id),
     )
     assert wrong_type.status_code == 409
@@ -327,12 +327,6 @@ async def test_conversation_bell_lists_coaching_types_in_order_and_hides_expired
     client, db, sample_user
 ):
     _task, check_back = await _check_back(db, sample_user.id)
-    candidate = Suggestion(
-        user_id=sample_user.id,
-        type=coaching_suggestions.COACHING_CANDIDATE,
-        body_text="candidate",
-        parsed_data={"expires_at": TODAY.isoformat()},
-    )
     offer = Suggestion(
         user_id=sample_user.id,
         type=coaching_suggestions.COACHING_OFFER,
@@ -346,7 +340,7 @@ async def test_conversation_bell_lists_coaching_types_in_order_and_hides_expired
         parsed_data={"expires_at": (TODAY - timedelta(days=1)).isoformat()},
     )
     plain = Suggestion(user_id=sample_user.id, type="task", body_text="plain", parsed_data={})
-    db.add_all([candidate, offer, expired, plain])
+    db.add_all([offer, expired, plain])
     await db.flush()
 
     response = await client.get("/api/conversation", headers=_headers(sample_user.id))
@@ -355,7 +349,6 @@ async def test_conversation_bell_lists_coaching_types_in_order_and_hides_expired
     pending = response.json()["pending_suggestions"]
     assert [row["type"] for row in pending] == [
         coaching_suggestions.COACHING_CHECK_BACK,
-        coaching_suggestions.COACHING_CANDIDATE,
         coaching_suggestions.COACHING_OFFER,
         "task",
     ]

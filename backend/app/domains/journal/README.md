@@ -1,11 +1,11 @@
 # Journal domain
 
-Owns the daily journal entry and the extraction run that turns it into suggestions. **Legacy path:** there is no `models.py`; entries live in the shared `input_sources` table as `InputSource(type="journal")`, and extraction is driven by the legacy `app.ai.extraction.ExtractionEngine` rather than this domain's own models. This README is the living record of what the domain does; update it when behavior changes.
+Owns the daily journal entry and the extraction run that turns it into suggestions. **Legacy path:** there is no `models.py`; entries live in the shared `input_sources` table as `InputSource(type="journal")`, and extraction is driven by the legacy `app.ai.extraction.ExtractionEngine` rather than this domain's own models. The LLM `ExtractionEngine` is the **single** journal extractor (ADR-0040): there is no deterministic mining path, and entries are extracted at any age by the durable backlog below. This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
 - `schemas.py` — `JournalSave`, `JournalSaveResponse`, `JournalEntryResponse`, `ExtractResponse`, `JournalDatesResponse`.
-- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write.
+- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the durable `extract_journal_backlog_for_user` pass (with `_recover_stuck_extractions` and the backfill staging policy), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write.
 - `diff.py` — `compute_extraction_targets`, the pure seam that decides which parts of an entry a future extraction run may read.
 - `router.py` — HTTP surface mounted at `/api/journal`.
 - No `models.py` — uses `app.core.models.InputSource` and the legacy AI extraction pipeline.
@@ -25,16 +25,73 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 ## Scheduling extraction
 
 - Every content-changing write — web autosave, the Android `PUT`, the Assistant's `journal.append` — schedules a one-shot run ~90s after the *last* write via `schedule_journal_extraction` (`app/core/scheduler.py`, `JOURNAL_EXTRACT_DEBOUNCE_SECONDS`). The job id is `journal_extract:{user_id}:{entry_date}` and is rescheduled in place (`replace_existing=True`), so a burst of saves produces one run, not one per keystroke/save. A write that leaves `content` equal to the `extracted_content` snapshot (an identical rewrite) schedules nothing, and an empty entry is never scheduled.
-- The hook lives in `service.py` (`_schedule_extraction_if_needed`) and runs outside the write lock; a scheduling failure is logged and swallowed, so it can never fail a save. The nightly sweep is the backstop.
+- The hook lives in `service.py` (`_schedule_extraction_if_needed`) and runs outside the write lock; a scheduling failure is logged and swallowed, so it can never fail a save. The nightly sweep and the backlog are the backstop.
 - The job (`_run_journal_extraction_job`) re-reads the entry, skips it when a run is already `extracting`, skips it when the entry is `extracted` with `content == extracted_content`, and otherwise extracts and commits. After the commit it **refreshes the entry and re-checks**: if a write landed mid-run, `content` is ahead of the snapshot and the job reschedules itself after another debounce rather than losing the delta.
-- `extraction_lock(user_id, entry_date)` in `service.py` serializes runs per entry (the debounced job and the nightly sweep both hold it), so two runs never interleave. Writes do **not** take it — a save must never queue behind an LLM call — and `trigger_extraction` itself stays lock-free and commit-free.
-- The nightly sweep (`extract_journal_for_user` in `app/core/scheduler.py`) is **today-only**: the caller passes the user's local date, there is no multi-day sweep. It runs entries whose status is `pending`, `stale` or `failed` (a failed run keeps its pre-run snapshot, so it retries the same delta) and skips `extracting`. It commits on the failure path too, so a `failed` marker survives the run instead of being rolled back with the job session.
+- `extraction_lock(user_id, entry_date)` in `service.py` serializes runs per entry (the debounced job, the nightly sweep and the backlog all hold it), so two runs never interleave. Writes do **not** take it — a save must never queue behind an LLM call — and `trigger_extraction` itself stays lock-free and commit-free.
+- The nightly sweep (`extract_journal_for_user` in `app/core/scheduler.py`) is **today-only**: the caller passes the user's local date. It runs entries whose status is `pending`, `stale` or `failed` (a failed run keeps its pre-run snapshot, so it retries the same delta) and skips `extracting`. It commits on the failure path too, so a `failed` marker survives the run instead of being rolled back with the job session. Older entries are the durable backlog's job, below.
+
+### Durable extraction backlog (ADR-0040)
+
+The today-only sweep could not recover an entry it had missed: one that was
+`pending`/`stale`/`failed` on an older date stayed that way forever. The nightly
+per-user backstop closes that gap. `extract_journal_backlog_for_user(db,
+user_id, *, today=None)` in `service.py` is the pass; `extract_journal_backlog`
+in `app/core/scheduler.py` calls it from `_scheduled_reflections_job` at the
+user's local 23:00, **after** that day's extraction:
+
+- **Selection.** Entries whose `extraction_status` is `pending`, `stale` or
+  `failed`, at any age, newest entry date first. Each is re-read under
+  `extraction_lock` before running, so the debounced job finishing it first
+  makes the backlog skip it. An empty entry (or one with no extractable delta)
+  is marked `extracted` with no LLM call.
+- **Stuck recovery.** An entry left in `extracting` for more than
+  `journal_extraction_stuck_minutes` (30) is reset to `pending` before the pass
+  (its `updated_at` is the in-flight mark), so a crashed run cannot pin it
+  forever.
+- **Caps.** At most `journal_backlog_entries_per_pass` entries (3) and
+  `journal_backlog_items_per_pass` staged items (12) per user per night, so a
+  long absence drains gradually instead of flooding the bell. The item cap is
+  checked between entries, so one unusually large entry can overshoot it.
+- **Isolation.** Each entry commits on its own; a failure is logged and the pass
+  continues (the `failed` marker is committed first), so one bad entry never
+  costs the rest. The pass returns `{entries, staged, recovered}` for the job
+  log.
+- **Mode split.** An entry older than the user's local today is reconciled in
+  **backfill mode** (`BACKFILL_MODE`); today's unextracted entry keeps the live
+  path (`LIVE_MODE`), so the current day is treated exactly as before. A
+  backfill also skips the live run's focus-habit completion.
+- **Backfill is stage-only.** Only `task` items whose `parsed_data.status` is
+  not `done` and whose engine confidence is at least `BACKFILL_MIN_CONFIDENCE`
+  (0.6) reach staging; each becomes an ordinary **pending** `task` suggestion
+  via `create_suggestion` (not the live materialize-or-stage seam). The card's
+  `body_text` is the engine's clean task title; the source sentence is kept in
+  `parsed_data.source_text`.
+  Nothing is auto-materialized, however confident the item; no done task and no
+  non-task record is created. Non-task item types — meals, sleep, workouts,
+  weight, mood, events, health, goal progress — are **not** automatically
+  backfilled; the manual "Extract insights" rebuild below is how those are
+  materialized deliberately.
+- **Old dates are dropped.** A `scheduled_date`/`due_date` that resolves before
+  the user's local today is removed from the staged item, so approving it never
+  creates a task that is instantly overdue. It is preserved as
+  `parsed_data.original_scheduled_date` / `original_due_date`, and the item
+  carries `parsed_data.backfill = true`. Approving it creates an
+  undated/backlog task.
+- **Dedupe reuses the judge.** The existing `SuggestionJudge` receives
+  source-scoped context — the entry's existing suggestions and the records/tasks
+  it already derived, at any age. A pending or approved match suppresses the
+  item: it is already in the bell or already taken. A *dismissed* row does not
+  veto the clean replacement of the item it mentioned. Unlike the live path, a
+  cross-day `similar_task` suggestion is not written.
+
+Backfilled items are ordinary bell `task` suggestions — no new suggestion type,
+surface or pagination (see the Suggestions README).
 
 ## Manual rebuild
 
-- `POST /{entry_date}/extract` is a deterministic full rebuild, not a delta run. It holds `extraction_lock` for the entry, then `rebuild_extraction` (`service.py`) runs the engine over the whole entry **first**, clears this entry's derived rows (`_clear_direct_records_for_journal_source`), replays the approved suggestions whose item (or, for a journal-mined candidate, whose quote) is still present from their stored `parsed_data` (no LLM), and finally reconciles the remaining items exactly like a normal run.
+- `POST /{entry_date}/extract` is a deterministic full rebuild, not a delta run. It holds `extraction_lock` for the entry, then `rebuild_extraction` (`service.py`) runs the engine over the whole entry **first**, clears this entry's derived rows (`_clear_direct_records_for_journal_source`), replays the approved suggestions whose item is still present from their stored `parsed_data` (no LLM), and finally reconciles the remaining items exactly like a normal run.
 - Replay is what keeps approved work alive: a task created from an approved proposal would otherwise be cleared and never re-created, because the judge only stages proposals. An approved **extraction** proposal is replayed only while its `(type, normalized body_text)` still extracts, so deleting a paragraph takes its derived row with it, and `task_action`/`task_update` are never replayed — they mutate an existing row that the rebuild does not own.
-- Journal-mined `coaching_candidate` suggestions replay by a different rule, because mining is a separate pipeline whose candidate copy ("You wrote: … — add this as a task?") never equals an extracted item's body text. An approved candidate is replayed through the same approve seam (re-creating its one task via `parsed_data`) while its stored `parsed_data.quote` still appears in the entry (whitespace/case-normalized); a candidate whose sentence the user deleted stays deleted, and a retried rebuild never doubles the task because each approved candidate is replayed exactly once after the clear.
+- The rebuild also materializes **non-task** items the backlog deliberately skipped: it extracts the whole entry like the live path, so a deliberate "Extract insights" on an old entry can produce its meals, sleep, workouts and other records. Nothing does that automatically. Legacy journal-mined `coaching_candidate` rows are inert history now (the type and miner are deleted, ADR-0040); a rebuild treats the entry like any other and lets the extraction engine find what is still there.
 - Rows that came straight from extraction (high confidence, no proposal) are cleared and re-materialized, which means a rebuild can hand them a new id. The automatic path never does this; only the explicit rebuild does.
 - A failure anywhere in the rebuild rolls the whole transaction back (the clear and the replay included), then records `extraction_status = "failed"` and re-raises, so a failed rebuild loses nothing. The rebuild declares the `journal` Effect for the cleared rows, plus whatever the replayed materializers declare (e.g. `tasks`).
 - The button is available whenever the entry has text and its status is `pending`, `stale` or `failed`, at any hour of any day — no nightly gate, no polling and no live status chip.
@@ -51,10 +108,10 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 
 - The `PUT` write is the only device-token-reachable route here (ADR-0029): it uses the shared `get_user_from_jwt_or_device` combined dependency (also behind the Conversation API's `get_conversation_user`) so the device-token checks cannot drift; the reads stay JWT-only.
 - `append_entry` joins with a `\n\n---\n` separator and, like `upsert_entry`, refreshes staleness against the extracted snapshot so appended text is not mistaken for extracted content; both write paths then schedule the debounced extraction run. It backs the Assistant's `journal.append` Capability, which therefore gets extraction without calling it itself.
-- The job and the nightly sweep both commit the `failed` marker that `trigger_extraction` writes before re-raising, so a failed run is durably retryable instead of vanishing with the session teardown.
+- The job, the nightly sweep and the backlog all commit the `failed` marker that `trigger_extraction` writes before re-raising, so a failed run is durably retryable instead of vanishing with the session teardown.
 - Extraction records `extracted_content = content` (captured when the run started) only when it succeeds; a failed run leaves the previous snapshot in place.
 - Extraction runs the `ExtractionEngine` (built from `get_llm_client(settings.extraction_model)`, ADR-0010) with the user's goals as context and the computed delta `targets`, then `enrich_meal_extractions`, then dedups every item with `SuggestionJudge` (built from `get_llm_client(settings.simple_model)`) against this entry's suggestions, the day's materialized records, and the user's active or recently completed (30 days) tasks. A judge failure is retried (three attempts total) and then aborts the run; there is no fallback that recreates everything.
-- On success it auto-completes focus habits from the journal and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
+- On success a **live** run auto-completes focus habits from the journal (a backfill never does) and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
 - If the engine or the judge raises, the entry is marked `failed` and the error re-raised; nothing from that run is created, and the previous `extracted_content` snapshot is kept so a retry targets the same delta.
 - Domain READMEs that materialize these suggestions: `suggestions`, plus e.g. `health/journal.py` for `physical_health_issue` / `mental_health_issue`.
 
@@ -68,4 +125,5 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 - `backend/tests/domains/test_journal_scheduling.py`
 - `backend/tests/domains/test_journal_diff.py`
 - `backend/tests/domains/test_journal_snapshot_migration.py`
+- `backend/tests/domains/test_journal_backlog.py` — durable backlog and backfill mode (ADR-0040): newest-first per-pass caps, stuck-`extracting` recovery, per-entry failure isolation, today's entry on the live path, stage-only backfill with past dates dropped, `done`/non-task items skipped, and dedupe against what the entry already produced.
 - `backend/tests/test_journal_duplicates.py` — intra-batch and cross-day semantic dedupe
