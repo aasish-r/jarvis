@@ -27,7 +27,7 @@ Both `record_limitation` (insert or merge) and `close_limitation` declare the `l
 
 ## Behavior and gotchas
 
-- Written by the Assistant two ways: the `assistant.report_limitation` Capability (`intent` + optional `capability_key`, `always_available`), and `ai/assistant.py` when the model calls an unknown tool — captured once per turn (see ADR-0002 / ADR-0003).
+- Written by the Assistant two ways: the `assistant.report_limitation` Capability (`intent` + optional `capability_key`), and `ai/assistant.py` when the model calls an unknown tool — captured once per turn (see ADR-0002 / ADR-0003).
 - `similarity.py` is deliberately local and deterministic (no embeddings API) so capture stays hermetic.
 - Only `open` rows are merge targets; `list_limitations` defaults to `open`.
 - `close_limitation` scopes by owner, so another user's id surfaces as not-found.
