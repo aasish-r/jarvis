@@ -25,14 +25,11 @@ from app.domains.journal import service as journal_service
 class AppendJournalInput(BaseModel):
     text: str = Field(
         min_length=1,
-        description="The journal passage to record, in the user's own words.",
+        description="The passage, in the user's own words.",
     )
     entry_date: date | None = Field(
         default=None,
-        description=(
-            "Optional ISO date (YYYY-MM-DD) for the day's entry; defaults to the "
-            "user's local today. Set it only when the user names another day."
-        ),
+        description="Entry day (YYYY-MM-DD); defaults to today.",
     )
 
 
@@ -64,10 +61,9 @@ async def _run_append(context: CapabilityContext, params: AppendJournalInput) ->
 journal_append_capability = Capability(
     name="journal.append",
     description=(
-        "Write a passage into the user's journal for a day, appending to that "
-        "day's entry and creating it when it does not exist. Use this when the "
-        "user asks you to journal something, record a reflection, or add to "
-        "their journal. The write applies immediately."
+        "Append a passage to the user's journal for a day, creating the day's "
+        "entry if needed. For a note in a list use notes__add. Applies immediately; "
+        "not undoable."
     ),
     input_schema=AppendJournalInput,
     output_schema=AppendJournalOutput,

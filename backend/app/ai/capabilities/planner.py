@@ -303,21 +303,18 @@ async def _load_slot(context: CapabilityContext, block_id: str) -> TimeBlock:
 
 class CreateSlotInput(BaseModel):
     block_type: BlockType = Field(description="Kind of slot to create.")
-    starts_at: datetime = Field(description="Start time (ISO datetime or local time).")
-    ends_at: datetime = Field(description="End time (ISO datetime or local time).")
+    starts_at: datetime = Field(description="Start time (local).")
+    ends_at: datetime = Field(description="End time (local).")
     title: str | None = Field(default=None, max_length=255, description="Optional slot title.")
     life_area: LifeArea | None = Field(default=None, description="'work' or 'personal'.")
     source: SlotSource = Field(default="manual", description="Where the slot came from.")
     effort_category: EffortCategory | None = None
     notes: str | None = Field(default=None, description="Optional slot notes.")
-    task_ids: list[str] = Field(default_factory=list, description="Tasks to attach to the slot.")
-    goal_id: str | None = Field(default=None, description="Optional goal to link the slot to.")
+    task_ids: list[str] = Field(default_factory=list, description="Tasks to attach.")
+    goal_id: str | None = Field(default=None, description="Optional goal to link.")
     recurrence: RecurrenceInput | None = Field(
         default=None,
-        description=(
-            "Optional repeat rule. A new repeating slot is created without tasks; "
-            "tasks can be attached to a single occurrence afterwards."
-        ),
+        description="Optional repeat rule; a new repeating slot starts without tasks.",
     )
 
 
@@ -335,11 +332,9 @@ async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) 
 create_slot_capability = Capability(
     name="planner.create_slot",
     description=(
-        "Create a time slot (focus, task, break, personal, or meeting) on the "
-        "user's planner. Optionally attach tasks and a goal. The write applies "
-        "immediately and can be undone. For a focus session with a known length, "
-        "prefer planner.create_focus_session: it records a session that has "
-        "already ended as done."
+        "Create a planner slot (focus, task, break, personal, meeting) with "
+        "start/end and optional tasks or goal. For a focus session with a length "
+        "use planner__create_focus_session. Applies immediately; undoable."
     ),
     input_schema=CreateSlotInput,
     output_schema=SlotMutationOutput,
@@ -363,13 +358,11 @@ class UpdateSlotInput(BaseModel):
         default=None, description="New repeat rule for a series."
     )
     scope: Literal["this", "following", "all"] | None = Field(
-        default=None, description="Which occurrences the edit applies to."
+        default=None, description="this, following, or all occurrences."
     )
-    clear_recurrence: bool = Field(
-        default=False, description="Detach this occurrence from its series."
-    )
+    clear_recurrence: bool = Field(default=False, description="Detach from the series.")
     occurrence_date: date_type | None = Field(
-        default=None, description="Occurrence date the edit applies to (YYYY-MM-DD)."
+        default=None, description="Occurrence date (YYYY-MM-DD)."
     )
 
 
@@ -406,9 +399,9 @@ async def _run_update_slot(context: CapabilityContext, params: UpdateSlotInput) 
 update_slot_capability = Capability(
     name="planner.update_slot",
     description=(
-        "Update a planner slot's title, time, type, life area, effort category, "
-        "notes, goal, or attached tasks. The write applies immediately and can "
-        "be undone."
+        "Update a slot's title, time, type, life area, effort, notes, goal, or "
+        "tasks; scope selects this/following/all of a repeat. For tasks use "
+        "tasks__update. Applies immediately; undoable."
     ),
     input_schema=UpdateSlotInput,
     output_schema=SlotMutationOutput,
@@ -421,7 +414,7 @@ class DeleteSlotInput(BaseModel):
     block_id: str = Field(description="Id of the slot to delete.")
     reason: str | None = Field(default=None, max_length=4000, description="Optional reason.")
     scope: Literal["this", "following", "all"] | None = Field(
-        default=None, description="For a recurring slot: which occurrences to remove."
+        default=None, description="this, following, or all occurrences."
     )
 
 
@@ -461,8 +454,8 @@ async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) 
 delete_slot_capability = Capability(
     name="planner.delete_slot",
     description=(
-        "Cancel/delete a planner slot. This is destructive and requires the "
-        "user's confirmation before it applies."
+        "Cancel/delete a planner slot (one occurrence by default; scope selects "
+        "the series). Destructive: requires confirmation; undoable."
     ),
     input_schema=DeleteSlotInput,
     output_schema=DeleteSlotOutput,
@@ -571,7 +564,7 @@ restore_session_capability = Capability(
 
 class ShowDayInput(BaseModel):
     date: str | None = Field(
-        default=None, description="Day to show as YYYY-MM-DD. Defaults to the user's today."
+        default=None, description="Day (YYYY-MM-DD); defaults to the user's today."
     )
 
 
@@ -628,11 +621,9 @@ async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> Cap
 show_day_capability = Capability(
     name="planner.show_day",
     description=(
-        "Show the user's day calendar. Use whenever the user asks to see their "
-        "day, schedule, or agenda. The output lists the day's slots with their "
-        "block_id; use it to resolve a slot the user names loosely ('that meeting', "
-        "'it') before completing, reopening, updating, or deleting it. Renders the "
-        "day grid in the side panel."
+        "Show the user's day: the day grid plus each slot's block_id. Use to see "
+        "the schedule and to resolve a slot named loosely ('that meeting', 'it') "
+        "before changing it."
     ),
     input_schema=ShowDayInput,
     output_schema=ShowDayOutput,
@@ -672,9 +663,8 @@ async def _run_complete_slot(
 complete_slot_capability = Capability(
     name="planner.complete_slot",
     description=(
-        "Mark a slot done and witness it. Works on any slot that is still planned, "
-        "including slots the user created manually. Use when the user says they "
-        "finished a slot."
+        "Mark any planned slot done ('I finished that block'). For a task use "
+        "tasks__complete. Applies immediately; undoable."
     ),
     input_schema=CompleteSlotInput,
     output_schema=CompleteSlotOutput,
@@ -707,9 +697,8 @@ async def _run_uncomplete_slot(
 uncomplete_slot_capability = Capability(
     name="planner.uncomplete_slot",
     description=(
-        "Reopen a slot that was marked done, returning it to planned. Use when "
-        "the user says a slot was completed by mistake or wants to un-mark it. "
-        "Only done slots can be reopened."
+        "Reopen a done slot, returning it to planned; only done slots can be "
+        "reopened. Applies immediately; undoable."
     ),
     input_schema=UncompleteSlotInput,
     output_schema=SlotMutationOutput,
@@ -754,9 +743,9 @@ async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) 
 start_focus_capability = Capability(
     name="planner.start_focus",
     description=(
-        "Start an ad-hoc, open-ended focus session now. Use when the user says "
-        "they are starting focus or getting to work. When a length or a time "
-        "window is named, use planner.create_focus_session instead."
+        "Start an open-ended focus session now. For a named length or time window "
+        "use planner__create_focus_session; for a task use tasks__start. Applies "
+        "immediately; undoable."
     ),
     input_schema=StartFocusInput,
     output_schema=StartFocusOutput,
@@ -767,7 +756,7 @@ start_focus_capability = Capability(
 
 class FinishFocusInput(BaseModel):
     block_id: str | None = Field(
-        default=None, description="Id of the running focus block. Omit to finish the active one."
+        default=None, description="Running focus block id; omit for the active one."
     )
 
 
@@ -833,9 +822,8 @@ async def _run_finish_focus(
 finish_focus_capability = Capability(
     name="planner.finish_focus",
     description=(
-        "Finish the running focus session and open its check-in. Use when the "
-        "user says they are done focusing or ending focus. Report the result "
-        "using the output's `summary` field."
+        "Finish the running focus session and open its check-in; report the "
+        "output's summary. Applies immediately; undoable."
     ),
     input_schema=FinishFocusInput,
     output_schema=FinishFocusOutput,
@@ -849,24 +837,17 @@ class CreateFocusSessionInput(BaseModel):
         default=None,
         ge=1,
         le=1440,
-        description=(
-            "Session length in minutes. Optional when both starts_at and ends_at are given."
-        ),
+        description="Length in minutes; optional when both times are given.",
     )
     starts_at: datetime | None = Field(
         default=None,
         description=(
-            "Start time (ISO datetime or local wall-clock time). Omit to derive it "
-            "from ends_at and duration_minutes. With no times at all, the session "
-            "starts now."
+            "Start (local); omit to derive from ends_at and duration. No times means now."
         ),
     )
     ends_at: datetime | None = Field(
         default=None,
-        description=(
-            "End time (ISO datetime or local wall-clock time). Omit to derive it from "
-            "starts_at and duration_minutes."
-        ),
+        description="End (local); omit to derive from starts_at and duration.",
     )
     title: str | None = Field(default=None, max_length=255, description="Optional session title.")
     life_area: LifeArea | None = Field(default=None, description="'work' or 'personal'.")
@@ -892,12 +873,10 @@ async def _run_create_focus_session(
 create_focus_session_capability = Capability(
     name="planner.create_focus_session",
     description=(
-        "Create a focus session with a known length: pass duration_minutes and, "
-        "when the user names them, a start and/or end time. A session that has "
-        "already ended — 'a 1 hour focus session ending now', or 'from 2 to 3' "
-        "when it is past 3 — is recorded as done. A session that ends later is "
-        "scheduled as a planned focus block. Use planner.start_focus instead "
-        "only when the user starts an open-ended session right now with no length."
+        "Create a focus session with a known length: duration_minutes and "
+        "start/end when named. One that already ended is recorded as done; a later "
+        "one is scheduled as planned. Use planner__start_focus only for open-ended "
+        "focus starting now. Applies immediately; undoable."
     ),
     input_schema=CreateFocusSessionInput,
     output_schema=SlotMutationOutput,

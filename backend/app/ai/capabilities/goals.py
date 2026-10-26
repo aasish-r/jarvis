@@ -28,9 +28,7 @@ LifeArea = Literal["work", "personal"]
 class ListGoalsInput(BaseModel):
     status: str | None = Field(
         default=None,
-        description=(
-            "Optional status filter: 'active', 'inactive', or 'completed'. Omit to list every goal."
-        ),
+        description="active, inactive, or completed.",
     )
 
 
@@ -89,11 +87,7 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
 
 list_goals_capability = Capability(
     name="goals.list",
-    description=(
-        "List the user's goals with their status and progress, optionally "
-        "filtered by status. Use this whenever the user asks to see, find, or "
-        "review their goals."
-    ),
+    description=("List the user's goals with status and progress, optionally filtered by status."),
     input_schema=ListGoalsInput,
     output_schema=ListGoalsOutput,
     permission_scope=PermissionScope.read,
@@ -109,7 +103,7 @@ class CreateGoalInput(BaseModel):
     life_area: LifeArea | None = Field(
         default=None, description="'work' or 'personal'; defaults to personal."
     )
-    parent_goal_id: str | None = Field(default=None, description="Optional id of a parent goal.")
+    parent_goal_id: str | None = Field(default=None, description="Optional parent goal id.")
     target_value: float | None = Field(default=None, description="Optional numeric target.")
     target_unit: str | None = Field(default=None, description="Unit for the target, e.g. 'km'.")
     deadline: date | None = Field(default=None, description="Optional target date.")
@@ -135,8 +129,8 @@ async def _run_create(context: CapabilityContext, params: CreateGoalInput) -> Ca
 create_goal_capability = Capability(
     name="goals.create",
     description=(
-        "Create a new goal. Use this when the user asks to add, set, or capture "
-        "a goal. The write applies immediately and can be undone."
+        "Create a goal. Use when the user asks to add, set, or capture a goal. "
+        "Applies immediately; undoable."
     ),
     input_schema=CreateGoalInput,
     output_schema=CreateGoalOutput,
@@ -157,7 +151,7 @@ class UpdateGoalInput(BaseModel):
     target_unit: str | None = None
     current_value: float | None = Field(default=None, description="Updated progress value.")
     deadline: date | None = None
-    status: str | None = Field(default=None, description="'active', 'inactive', or 'completed'.")
+    status: str | None = Field(default=None, description="active, inactive, or completed.")
 
 
 class UpdateGoalOutput(BaseModel):
@@ -189,8 +183,8 @@ async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> Ca
 update_goal_capability = Capability(
     name="goals.update",
     description=(
-        "Update an existing goal's fields, such as its name, progress, status, "
-        "or target. The write applies immediately and can be undone."
+        "Update a goal's name, progress, status, target, or other fields. "
+        "Applies immediately; undoable."
     ),
     input_schema=UpdateGoalInput,
     output_schema=UpdateGoalOutput,
@@ -221,10 +215,7 @@ async def _run_delete(context: CapabilityContext, params: DeleteGoalInput) -> Ca
 
 delete_goal_capability = Capability(
     name="goals.delete",
-    description=(
-        "Permanently delete a goal. This is destructive and cannot be undone, "
-        "so it always requires the user's confirmation."
-    ),
+    description=("Delete a goal. Destructive: requires confirmation; cannot be undone."),
     input_schema=DeleteGoalInput,
     output_schema=DeleteGoalOutput,
     permission_scope=PermissionScope.destructive,

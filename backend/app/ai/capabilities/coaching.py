@@ -42,10 +42,7 @@ from app.domains.coaching import review as review_service
 class ReviewDayInput(BaseModel):
     date: date_type | None = Field(
         default=None,
-        description=(
-            "Local date to review as YYYY-MM-DD. Defaults to the user's today. "
-            "Use yesterday when the user asks what is left over."
-        ),
+        description="Local date (YYYY-MM-DD); defaults to today.",
     )
 
 
@@ -120,12 +117,9 @@ async def _run_review_day(context: CapabilityContext, params: ReviewDayInput) ->
 review_day_capability = Capability(
     name="coaching.review_day",
     description=(
-        "Review a day's plan and how it ended: the focus/task blocks and scheduled "
-        "tasks due that day, each with its own status and reason, plus planned "
-        "minutes and calendar-away minutes. Use it whenever the user asks how a "
-        "day actually went, to review yesterday, or asks what is still "
-        "unfinished. Resolve an unfinished item with the planner/tasks tools the "
-        "Assistant already has — an item is never left silently carried over."
+        "Review a day's plan and outcome: blocks and scheduled tasks with status "
+        "and reason, planned and away minutes. Use for how a day went or what is "
+        "unfinished; resolve items with the planner/tasks tools."
     ),
     input_schema=ReviewDayInput,
     output_schema=ReviewDayOutput,
@@ -136,8 +130,7 @@ review_day_capability = Capability(
 
 class PlanVsActualInput(BaseModel):
     date: date_type | None = Field(
-        default=None,
-        description="Local date as YYYY-MM-DD. Defaults to the user's today.",
+        default=None, description="Local date (YYYY-MM-DD); defaults to today."
     )
 
 
@@ -162,10 +155,9 @@ async def _run_plan_vs_actual(
 plan_vs_actual_capability = Capability(
     name="coaching.plan_vs_actual",
     description=(
-        "Show how much of a day was planned versus how much of that planned time the "
-        "calendar was busy. This is time arithmetic, not attention: say 'away 22 of 45' "
-        "and never claim focus, productivity or distraction. Renders the plan-vs-actual "
-        "pane."
+        "Show planned time versus time the calendar was busy for a day. That is "
+        "time arithmetic, not attention: say 'away 22 of 45', never claim focus "
+        "or productivity."
     ),
     input_schema=PlanVsActualInput,
     output_schema=PlanVsActualView,
@@ -195,8 +187,8 @@ class ReviewAdvance(BaseModel):
     answer: dict[str, object] = Field(
         default_factory=dict,
         description=(
-            "Step answers. Step 3: {change}. Step 4: {text, anchor, "
-            "bad_day_minimum, if_then, confidence?}. Steps 1-2 need no answer."
+            "Step 3: {change}. Step 4: {text, anchor, bad_day_minimum, if_then}. "
+            "Steps 1-2 need no answer."
         ),
     )
 
@@ -205,16 +197,12 @@ class ReviewWeekInput(BaseModel):
     week_start: date_type | None = Field(
         default=None,
         description=(
-            "Monday of the completed week to review as YYYY-MM-DD. Defaults to the "
-            "most recently completed user-local week."
+            "Monday (YYYY-MM-DD) of the completed week; defaults to the last completed week."
         ),
     )
     advance: ReviewAdvance | None = Field(
         default=None,
-        description=(
-            "Optional: answer the current step and move the review one step forward. "
-            "Omit to read the current draft."
-        ),
+        description=("Answer the current step and move one step forward; omit to read the draft."),
     )
 
 
@@ -312,13 +300,11 @@ async def _run_review_week(context: CapabilityContext, params: ReviewWeekInput) 
 review_week_capability = Capability(
     name="coaching.review_week",
     description=(
-        "Run the weekly review: four steps and no more — 1 the week's numbers "
-        "(planned/done/dropped/open, never a score), 2 one pattern with its "
-        "sample size, 3 exactly one change, 4 next week's behaviour (the behaviour, "
-        "its anchor, its bad-day minimum and its if–then). "
-        "Call it to read the current draft; pass advance to answer the current step. "
-        "Step 5 means complete. Never invent a pattern or a behaviour the user did "
-        "not give."
+        "Run the weekly review in four steps: 1 numbers (planned/done/dropped/open, "
+        "never a score), 2 one pattern with sample size, 3 one change, 4 next "
+        "week's behaviour (text, anchor, bad-day minimum, if–then). Call to read; "
+        "advance answers a step; step 5 = complete. Never invent a pattern or "
+        "behaviour."
     ),
     input_schema=ReviewWeekInput,
     output_schema=ReviewWeekOutput,

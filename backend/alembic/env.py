@@ -38,7 +38,11 @@ from app.core.models import Base
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # ``disable_existing_loggers=False`` keeps running migrations (including the
+    # in-process upgrade the migration tests run) from disabling every logger the
+    # app has already created: alembic.ini only configures root/sqlalchemy/alembic,
+    # and the fileConfig default would mute the rest.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

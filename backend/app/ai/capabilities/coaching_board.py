@@ -24,7 +24,7 @@ from app.domains.tasks.whiteboard import read_whiteboard
 class BoardContextInput(BaseModel):
     date: str | None = Field(
         default=None,
-        description="Day to read as YYYY-MM-DD. Defaults to the user's local today.",
+        description="Day (YYYY-MM-DD); defaults to today.",
     )
 
 
@@ -118,11 +118,9 @@ async def _run(context: CapabilityContext, params: BoardContextInput) -> Capabil
 board_context_capability = Capability(
     name="coaching.board_context",
     description=(
-        "Read the user's whiteboard as grounding for a coach discussion: the "
-        "day's counts, TODAY's cards (reference, title, life area, estimate, "
-        "carried days), SOMEDAY's cards with the coach's reasons, and the Coach "
-        "order. Use it whenever the user talks about their board or one of the "
-        "coach's board suggestions, then give one concrete recommendation."
+        "Read the user's whiteboard for a coach discussion: counts, TODAY's cards, "
+        "SOMEDAY's cards with reasons, and the Coach order. Use when the user "
+        "mentions their board or a coach suggestion."
     ),
     input_schema=BoardContextInput,
     output_schema=BoardContextOutput,
