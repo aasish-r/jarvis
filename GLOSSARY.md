@@ -168,6 +168,10 @@ _Avoid_: Idea, entry, item, bookmark.
 The single home a Note belongs to: a named container of Notes, with a description and links to tasks. A Note cannot be unfiled and cannot belong to more than one.
 _Avoid_: Folder, notebook, collection, category, plain "List".
 
+**Learning**:
+A durable lesson the user wants to keep and revisit: a title, the lesson itself, free-form Tags, and dated evidence of being followed, drifted from, or noticed. It is created on the Learnings page, by journal extraction, or by the Assistant (`learnings.create`, always loaded) — never as a Note or a Note List. Domain: `backend/app/domains/learnings/`.
+_Avoid_: Insight, takeaway, entry (as the stored noun). A Note is reference material, not a Learning.
+
 **Tag**:
 A free-form label on a Note, used for grouping and — by convention only — for state such as `tried` or `good`. There is no reserved namespace and no typed status field; the Assistant reuses an existing Tag when intent matches and otherwise creates one.
 _Avoid_: Label, category, status, field.

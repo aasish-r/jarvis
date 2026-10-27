@@ -270,7 +270,8 @@ add_note_capability = Capability(
     name="notes.add",
     description=(
         "Save a note to a list, creating the list if needed. For a journal entry "
-        "use journal__append. Applies immediately; undoable."
+        "use journal__append; for a durable lesson or principle use "
+        "learnings__create. Applies immediately; undoable."
     ),
     input_schema=AddNoteInput,
     output_schema=AddNoteOutput,

@@ -32,6 +32,14 @@ Owns a user's distilled lessons and the dated evidence that they were followed, 
 - Emits Effect `learnings` on every write.
 - `active_learnings_context` feeds the Assistant: up to 8 active learnings (ordered by `updated_at`) with the 3 most recent pieces of evidence each.
 
+## Assistant
+
+- `learnings.create` (write, core) — saves a Learning (title, lesson, tags) from the Conversation; the undo is `learnings.archive`.
+- `learnings.list` (read) — active learnings by default, or `all`; each carries its evidence counts.
+- `learnings.archive` (write) — hides a Learning from the active list; it is also create's undo target.
+- `learnings.create` is in `CORE_TOOL_NAMES` (ADR-0043) because before it existed a production request to "save it as a learning" had no learning tool, so the model filed a Note in a list named "Learning" (2026-10-27). `notes.add` cross-references `learnings__create`, the system prompt forbids filing a learning as a note, and `GLOSSARY.md` defines Learning against Note.
+- No `learnings.update` or `learnings.add_evidence` yet: inline edits and evidence stay on the journal-extraction and web-page surfaces.
+
 ## Frontend
 
 - `frontend/src/pages/Learnings.tsx`, `api/learnings.ts`, `types/learnings.ts`, `hooks/useLearnings.ts`.
@@ -39,4 +47,5 @@ Owns a user's distilled lessons and the dated evidence that they were followed, 
 ## Tests
 
 - `backend/tests/domains/test_learnings.py`
+- `backend/tests/test_capabilities_learnings.py`
 - `backend/tests/ai/test_feedback_learning_extractor.py`

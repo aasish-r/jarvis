@@ -34,7 +34,7 @@ from app.ai.tool_discovery import (
 from app.domains.goals.models import Goal
 from app.domains.limitations.models import Limitation
 
-# The 13 product domains the empty-query manifest groups. The `assistant`
+# The 14 product domains the empty-query manifest groups. The `assistant`
 # namespace is the loop's own affordance namespace and is not listed.
 EXPECTED_MANIFEST_DOMAINS = {
     "tasks",
@@ -43,6 +43,7 @@ EXPECTED_MANIFEST_DOMAINS = {
     "guidelines",
     "memory",
     "notes",
+    "learnings",
     "settings",
     "coaching",
     "fitness",
@@ -100,8 +101,8 @@ class ScriptedLLM:
 # --- The core set -----------------------------------------------------------
 
 
-def test_the_core_is_the_documented_seventeen_tools():
-    assert len(CORE_TOOL_NAMES) == 17
+def test_the_core_is_the_documented_eighteen_tools():
+    assert len(CORE_TOOL_NAMES) == 18
     assert len(set(CORE_TOOL_NAMES)) == len(CORE_TOOL_NAMES)
     registry = build_default_registry()
     for name in CORE_TOOL_NAMES:
@@ -110,6 +111,8 @@ def test_the_core_is_the_documented_seventeen_tools():
         assert not capability.hidden, f"core tool {name} must not be hidden"
     # Production write evidence plus common reads by design (reads are not
     # audited in production) and report_limitation so gaps stay recordable.
+    # learnings.create is core by the 2026-10-27 incident: "save it as a
+    # learning" had no learning tool in the core and became a note.
     assert set(CORE_TOOL_NAMES) == {
         "tasks.list",
         "tasks.create",
@@ -122,6 +125,7 @@ def test_the_core_is_the_documented_seventeen_tools():
         "planner.finish_focus",
         "notes.search",
         "notes.add",
+        "learnings.create",
         "memory.remember",
         "memory.list",
         "journal.append",
@@ -137,7 +141,7 @@ def test_initial_tools_are_the_core_plus_the_discovery_tool():
     definitions = tool_discovery.initial_tool_definitions(registry)
 
     assert _tool_names(definitions) == _initial_names(registry)
-    assert len(definitions) == 18
+    assert len(definitions) == 19
     # The full visible catalog is not sent up front; it is what search replaces.
     assert len(definitions) < len(registry.tool_definitions())
 
@@ -164,7 +168,7 @@ def test_missing_core_tools_are_reported_but_do_not_break_the_turn():
 # --- The empty-query manifest ----------------------------------------------
 
 
-def test_the_manifest_lists_all_thirteen_domains_and_every_visible_tool():
+def test_the_manifest_lists_all_fourteen_domains_and_every_visible_tool():
     registry = build_default_registry()
 
     payload = ToolDiscovery(registry).search({})
@@ -186,7 +190,7 @@ def test_the_manifest_lists_all_thirteen_domains_and_every_visible_tool():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     }
     assert non_core <= listed
-    assert len(listed) == 72
+    assert len(listed) == 75
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -257,7 +261,7 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         for capability in registry.all()
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
-    assert len(visible) == 56
+    assert len(visible) == 58
 
     for capability in visible:
         discovery = ToolDiscovery(registry)
@@ -281,6 +285,26 @@ def test_core_tools_are_discoverable_too_and_reported_loaded():
     assert len(payload["matches"]) == 1
     assert payload["matches"][0]["tool"] == "tasks__create"
     assert payload["matches"][0]["loaded"] is True
+
+
+def test_save_it_as_a_learning_loads_a_learning_tool_not_a_note():
+    """Production 2026-10-27: "Save it as a learning" became a note.
+
+    The learnings domain existed (page, extraction, evidence) but had no
+    Capability, so discovery answered the request with ``notes__add`` and the
+    model created a note list named "Learning". The user's own words must now
+    surface ``learnings__create`` first, and it is in the core so no search is
+    needed at all.
+    """
+    registry = build_default_registry()
+    discovery = ToolDiscovery(registry)
+
+    payload = discovery.search({"query": "save it as a learning"})
+
+    assert payload["status"] == "loaded"
+    assert payload["matches"][0]["tool"] == "learnings__create"
+    assert "learnings__create" in _tool_names(discovery.tool_definitions())
+    assert "learnings.create" in CORE_TOOL_NAMES
 
 
 def test_name_matches_rank_above_description_matches():
@@ -366,17 +390,17 @@ def test_loading_the_same_tool_twice_dedupes():
 
 def test_the_total_loaded_tool_cap_is_enforced_with_an_explicit_message():
     registry = build_default_registry()
-    # 17 core + 1 meta leaves room for exactly 2 loaded tools. The goals domain
+    # 18 core + 1 meta leaves room for exactly 2 loaded tools. The goals domain
     # is entirely non-core, so the first four matches must consume that room and
     # trip the cap regardless of how the other descriptions are worded.
-    discovery = ToolDiscovery(registry, max_tool_definitions=20)
+    discovery = ToolDiscovery(registry, max_tool_definitions=21)
 
     payload = discovery.search({"query": "goals", "domain": "goals"})
 
     assert payload["capped"] is True
     assert payload["status"] == "loaded"
-    assert "tool limit (20) is reached" in payload["message"]
-    assert len(discovery.tool_definitions()) == 20
+    assert "tool limit (21) is reached" in payload["message"]
+    assert len(discovery.tool_definitions()) == 21
     assert len(discovery.loaded_names) == 2
 
 

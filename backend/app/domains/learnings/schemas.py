@@ -14,6 +14,24 @@ def _strip_required(value: str) -> str:
     return value
 
 
+def _clean_tags(tags: list[str]) -> list[str]:
+    """Trim blanks and collapse case-insensitive duplicates, first spelling wins.
+
+    Shared by create and update so the Assistant and the web surface store the
+    same Tags for the same lesson.
+    """
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        tag = raw.strip()
+        key = tag.casefold()
+        if not tag or key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(tag)
+    return cleaned
+
+
 class EvidenceCounts(BaseModel):
     followed: int = 0
     drifted: int = 0
@@ -33,6 +51,11 @@ class LearningCreate(BaseModel):
     def _required_text(cls, value: str) -> str:
         return _strip_required(value)
 
+    @field_validator("tags")
+    @classmethod
+    def _tags(cls, tags: list[str]) -> list[str]:
+        return _clean_tags(tags)
+
 
 class LearningUpdate(BaseModel):
     title: str | None = None
@@ -49,6 +72,13 @@ class LearningUpdate(BaseModel):
         if value is None:
             return value
         return _strip_required(value)
+
+    @field_validator("tags")
+    @classmethod
+    def _tags(cls, tags: list[str] | None) -> list[str] | None:
+        if tags is None:
+            return tags
+        return _clean_tags(tags)
 
 
 class EvidenceCreate(BaseModel):

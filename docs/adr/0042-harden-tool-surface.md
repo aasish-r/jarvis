@@ -164,3 +164,22 @@ the ≥25%-below floor still holds (with ~378 chars of headroom). A focused
 regression test in `tests/test_tool_surface_budget.py` now pins both halves: the
 `title` property survives in `tasks.create`'s definition, and no annotation key
 named `title` with a string value remains anywhere in the serialized surface.
+
+## Addendum #3 (2026-10-27): the learnings domain gets its Assistant surface
+
+A production turn on 2026-10-27 asked to "save it as a learning" and got a Note in
+a list named "Learning": the learnings domain had a page, journal extraction and
+evidence, but no Capability, so the only save tool the model could call was
+`notes.add`. The structural fix gives the domain three Capabilities —
+`learnings.create` (core), `learnings.list` and `learnings.archive` — and points
+`notes.add` and the system prompt at `learnings.create`.
+
+They add 1,660 chars in total: 1,603 for the three learnings Capabilities and 57
+for the one-line `notes.add` cross-reference. After the assistant-memory surface
+(60,128 chars, #290) the visible catalog measures **61,788 chars**, 18.8% below
+the 76,079 pre-hardening surface. `BUDGET_CHARS` moves to **62,000** (212 chars
+of headroom) and the floor is restated as **at least 18% below** the pre-hardening
+surface, with the char budget remaining the binding guard. The alternative —
+keeping learnings out of the Assistant and teaching the model to file them as
+notes — was rejected: a note is reference material and is not recallable as a
+lesson.
