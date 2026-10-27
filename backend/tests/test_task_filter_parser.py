@@ -1,6 +1,7 @@
 import json
 from datetime import date, timedelta
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from sqlalchemy import select
 
@@ -8,15 +9,28 @@ from app.ai.task_filter_parser import TaskFilterParser
 from app.domains.audit.models import AiAuditLog
 
 
-def _mock_llm_response(content: str) -> AsyncMock:
-    mock = AsyncMock()
-    mock.choices = [AsyncMock()]
-    mock.choices[0].message.content = content
-    return mock
+def _tool_call_response(arguments: dict | str) -> SimpleNamespace:
+    """One non-streaming completion that requests the ``tasks.list`` tool."""
+    raw = arguments if isinstance(arguments, str) else json.dumps(arguments)
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="call_1",
+                            function=SimpleNamespace(name="tasks__list", arguments=raw),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
 
 
 async def _parse(draft: dict, *, text: str = "sentence", goals=None, today=None):
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(draft))):
+    with patch("app.ai.llm.acompletion", return_value=_tool_call_response(draft)):
         from app.ai.llm import LiteLLMClient
 
         llm = LiteLLMClient(model="test", api_key="test")
@@ -196,7 +210,7 @@ async def test_filter_parse_endpoint_returns_filter_and_audits(client, db):
         json={"email": "filter@e.com", "password": "p", "name": "Filter"},
     )
     headers = {"Authorization": f"Bearer {registered.json()['token']}"}
-    response = _mock_llm_response(json.dumps({"query": "party", "due_before": "2026-10-01"}))
+    response = _tool_call_response({"query": "party", "due_before": "2026-10-01"})
 
     with patch("app.ai.llm.acompletion", return_value=response):
         res = await client.post(
@@ -225,7 +239,7 @@ async def test_filter_parse_endpoint_falls_back_to_query(client, db):
     )
     headers = {"Authorization": f"Bearer {registered.json()['token']}"}
 
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response("{}")):
+    with patch("app.ai.llm.acompletion", return_value=_tool_call_response({})):
         res = await client.post(
             "/api/tasks/filter/parse",
             headers=headers,
@@ -243,3 +257,34 @@ async def test_parse_maps_recurring_on_and_off():
 
     assert recurring.recurring is True
     assert one_off.recurring is False
+
+
+# --- tool-shaped parse specifics (ADR-0047) --------------------------------
+
+
+async def test_parse_ignores_the_inherited_view_argument():
+    """A parse never chooses a view: the filter has no view field at all."""
+    result = await _parse({"view": "board", "query": "retro"}, text="retro tasks")
+
+    assert result.query == "retro"
+    assert not hasattr(result, "view")
+
+
+async def test_parse_carries_an_inherited_created_window():
+    """`created_after/before` are inherited from tasks.list and not dropped."""
+    result = await _parse(
+        {"created_after": "2026-09-01", "created_before": "2026-10-01"},
+        text="tasks created last month",
+    )
+
+    assert result.created_after == date(2026, 9, 1)
+    assert result.created_before == date(2026, 10, 1)
+
+
+def test_filter_parse_instruction_is_the_shared_prefix_plus_filter_guidance():
+    from app.ai.parse_tools import PARSE_INSTRUCTION
+    from app.ai.task_filter_parser import FILTER_PARSE_INSTRUCTION
+
+    assert FILTER_PARSE_INSTRUCTION.startswith(PARSE_INSTRUCTION)
+    for token in ("goal_name", "due_after", "scheduled_after", "relative"):
+        assert token in FILTER_PARSE_INSTRUCTION

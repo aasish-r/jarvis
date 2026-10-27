@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, patch
 
+import litellm
 import pytest
 from pydantic import BaseModel
 
@@ -13,8 +14,35 @@ from app.ai.schemas import FullExtractionResult
 from app.config import settings
 
 
-def response(content: str) -> SimpleNamespace:
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+def response(content: str | None) -> SimpleNamespace:
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=None))]
+    )
+
+
+def tool_call_response(
+    arguments: dict | str,
+    *,
+    name: str = "tasks__create",
+    call_id: str = "call_1",
+) -> SimpleNamespace:
+    """One non-streaming completion that requests a single tool call."""
+    raw = arguments if isinstance(arguments, str) else json.dumps(arguments)
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            id=call_id,
+                            function=SimpleNamespace(name=name, arguments=raw),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
 
 
 def delta(content: str | None = None, tool_calls: list | None = None) -> SimpleNamespace:
@@ -122,7 +150,8 @@ def test_litellm_client_satisfies_llm_client_protocol():
 
     assert isinstance(client, LLMClient)
     assert all(
-        callable(getattr(client, method)) for method in ("complete", "stream", "stream_chat")
+        callable(getattr(client, method))
+        for method in ("complete", "complete_tool_call", "stream", "stream_chat")
     )
 
 
@@ -142,6 +171,66 @@ async def test_complete_through_seam_with_response_model(mock_acompletion):
     assert isinstance(result, Greeting)
     assert result.greeting == "hello"
     assert mock_acompletion.await_args.kwargs["model"] == settings.llm_model
+
+
+# --- the one-shot tool-call seam (ADR-0047) ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_complete_tool_call_returns_the_requested_call(mock_acompletion):
+    mock_acompletion.return_value = tool_call_response({"title": "Write the spec"})
+    tool = {"type": "function", "function": {"name": "tasks__create"}}
+    client = LiteLLMClient(model="test")
+
+    call = await client.complete_tool_call("write the spec", [tool], system_prompt="be a parser")
+
+    assert call == ToolCall(
+        id="call_1", name="tasks__create", arguments={"title": "Write the spec"}
+    )
+    sent = mock_acompletion.await_args.kwargs
+    assert sent["tools"] == [tool]
+    assert sent["tool_choice"] == "auto"
+    assert sent["timeout"] == 30.0
+    assert sent["messages"] == [
+        {"role": "system", "content": "be a parser"},
+        {"role": "user", "content": "write the spec"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_complete_tool_call_returns_none_when_no_tool_is_requested(mock_acompletion):
+    mock_acompletion.return_value = response("I would rather not call a tool")
+    client = LiteLLMClient(model="test")
+
+    call = await client.complete_tool_call("anything", [{"type": "function"}])
+
+    assert call is None
+
+
+@pytest.mark.asyncio
+async def test_complete_tool_call_bad_arguments_return_none(mock_acompletion):
+    mock_acompletion.return_value = tool_call_response("not json")
+    client = LiteLLMClient(model="test")
+
+    call = await client.complete_tool_call("anything", [{"type": "function"}])
+
+    assert call is None
+
+
+@pytest.mark.asyncio
+async def test_complete_tool_call_reuses_the_transient_retry(mock_acompletion):
+    timeout_exc = litellm.Timeout(
+        message="Connection timed out", model="test", llm_provider="deepseek"
+    )
+    mock_acompletion.side_effect = [timeout_exc, tool_call_response({"title": "x"})]
+    client = LiteLLMClient(model="test")
+
+    with patch("app.ai.llm.asyncio.sleep", new=AsyncMock()):
+        call = await client.complete_tool_call("anything", [{"type": "function"}])
+
+    assert call is not None
+    assert call.arguments == {"title": "x"}
+    assert mock_acompletion.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -217,6 +306,9 @@ class _SeamClient:
 
     async def complete(self, prompt, response_model=None, system_prompt=None, temperature=None):
         return "ok"
+
+    async def complete_tool_call(self, prompt, tools, system_prompt=None):
+        return None
 
     def stream(self, prompt, system_prompt=None):
         raise NotImplementedError
