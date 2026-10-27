@@ -22,6 +22,7 @@ import java.util.Locale
 object TodaySchedule {
     private val LOCAL_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val RANGE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
+    private val EMPTY_BOARD = TaskBoard(emptyList(), emptyList())
 
     class Slot(
         val id: String,
@@ -45,14 +46,36 @@ object TodaySchedule {
         val priority: Int = 3,
     )
 
+    /**
+     * One quota card on the Today tab (#279): "N times a week, any day".
+     *
+     * Derived server-side (the tasks domain's one card shape); the phone only
+     * carries the server's copy so the wording cannot drift between surfaces.
+     * The server's `progress_label` already states how many logs are left.
+     */
+    class Quota(
+        val seriesId: String,
+        val title: String,
+        val progressLabel: String,
+        val cadenceLabel: String,
+    )
+
+    /** The two lists `/planner/device/tasks` carries inside its envelope. */
+    data class TaskBoard(
+        val tasks: List<Task>,
+        val quotas: List<Quota>,
+    )
+
     /** The day split into the sections A2 renders. */
     class Today(
         val eyebrow: String,
         val now: Slot?,
         val upcoming: List<Slot>,
         val tasks: List<Task>,
+        val quotas: List<Quota> = emptyList(),
     ) {
-        val isEmpty: Boolean get() = now == null && upcoming.isEmpty() && tasks.isEmpty()
+        val isEmpty: Boolean
+            get() = now == null && upcoming.isEmpty() && tasks.isEmpty() && quotas.isEmpty()
     }
 
     /**
@@ -90,17 +113,28 @@ object TodaySchedule {
     }
 
     /**
-     * Parse the device-tasks JSON. Like [parse], a bare array or a `{"tasks":
-     * [...]}` wrapper both work, and unparseable rows are skipped quietly.
+     * Parse the `/planner/device/tasks` payload into tasks + quota cards (#279).
+     *
+     * The route now returns `{tasks: [...], quotas: [...]}`, but a bare task
+     * array (the old shape) and a `{"tasks": [...]}` wrapper both keep working,
+     * and a missing `quotas` is simply an empty list — so an older server or an
+     * older APK never breaks the day. Unparseable rows are skipped quietly.
      */
-    fun parseTasks(payload: String): List<Task> {
+    fun parseTaskBoard(payload: String): TaskBoard {
         val trimmed = payload.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val array: JSONArray = when {
-            trimmed.startsWith("[") -> JSONArray(trimmed)
-            trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("tasks") ?: JSONArray()
-            else -> return emptyList()
+        if (trimmed.isEmpty()) return TaskBoard(emptyList(), emptyList())
+        if (trimmed.startsWith("[")) {
+            val array = runCatching { JSONArray(trimmed) }.getOrNull() ?: return EMPTY_BOARD
+            return TaskBoard(parseTaskRows(array), emptyList())
         }
+        if (!trimmed.startsWith("{")) return EMPTY_BOARD
+        val root = runCatching { JSONObject(trimmed) }.getOrNull() ?: return EMPTY_BOARD
+        val tasks = root.optJSONArray("tasks")?.let(::parseTaskRows) ?: emptyList()
+        val quotas = root.optJSONArray("quotas")?.let(::parseQuotaRows) ?: emptyList()
+        return TaskBoard(tasks, quotas)
+    }
+
+    private fun parseTaskRows(array: JSONArray): List<Task> {
         val tasks = ArrayList<Task>(array.length())
         for (i in 0 until array.length()) {
             val row = array.optJSONObject(i) ?: continue
@@ -118,6 +152,24 @@ object TodaySchedule {
             )
         }
         return tasks
+    }
+
+    private fun parseQuotaRows(array: JSONArray): List<Quota> {
+        val quotas = ArrayList<Quota>(array.length())
+        for (i in 0 until array.length()) {
+            val row = array.optJSONObject(i) ?: continue
+            val seriesId = row.optString("series_id")
+            if (seriesId.isEmpty()) continue
+            quotas.add(
+                Quota(
+                    seriesId = seriesId,
+                    title = row.optString("title"),
+                    progressLabel = row.optString("progress_label"),
+                    cadenceLabel = row.optString("cadence_label"),
+                ),
+            )
+        }
+        return quotas
     }
 
     /**
@@ -140,8 +192,20 @@ object TodaySchedule {
      * a planned slot whose window contains [now]. Upcoming is every planned slot
      * that starts later, soonest first. `block_type == "task"` slots are not
      * calendar blocks; the task list comes from the device tasks route instead.
+     *
+     * Kept for the chat witness and the offline cache, which carry no quota
+     * cards: quotas are live derived state and are never cached (ADR-0031).
      */
-    fun buildView(slots: List<Slot>, tasks: List<Task>, now: OffsetDateTime): Today {
+    fun buildView(slots: List<Slot>, tasks: List<Task>, now: OffsetDateTime): Today =
+        buildView(slots, tasks, emptyList(), now)
+
+    /** As [buildView] with the day's quota cards (#279). */
+    fun buildView(
+        slots: List<Slot>,
+        tasks: List<Task>,
+        quotas: List<Quota>,
+        now: OffsetDateTime,
+    ): Today {
         val active = ArrayList<Slot>()
         val upcoming = ArrayList<Slot>()
         for (slot in slots) {
@@ -163,6 +227,7 @@ object TodaySchedule {
             now = active.firstOrNull(),
             upcoming = upcoming,
             tasks = tasks,
+            quotas = quotas,
         )
     }
 

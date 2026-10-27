@@ -498,7 +498,7 @@ async def list_quotas_route(
     """
     day = date or await today_helper(db, current_user.id)
     return [
-        QuotaCard(**status.as_card())
+        QuotaCard.from_status(status)
         for status in await quota_statuses(db, current_user.id, day=day)
     ]
 

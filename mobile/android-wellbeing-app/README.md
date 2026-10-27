@@ -173,14 +173,37 @@ tab, `task_due` / `task_reminder` open the Today tab, and `focus_checkin` opens 
 full-screen focus check-in. The routing uses the backend `url` deep-link carried on the
 notification, so a reminder does not just land on the default Chat tab.
 
+## Today
+
+The Today tab is the phone's day surface. It loads `GET /api/planner/device/today` (Now /
+Upcoming) and `GET /api/planner/device/tasks`, whose additive `{tasks, quotas}` envelope
+carries the tasks the day still owes plus the period's quota cards (#279). Sections, in
+order: Now, Upcoming, **On repeat**, Tasks due.
+
+- **On repeat** renders one warm card per quota ("3 times a week, any day"): the title, the
+  server's single progress line (`1 of 3 this week · 2 left`), the quiet cadence line, and
+  one **Log it** gesture. The copy comes from the server (`progress_label` /
+  `cadence_label`), so the phone and the web board cannot word the same quota differently.
+  A met quota leaves the list, exactly like the board; the week line on the web still
+  states it. The label is cadence language, not "Habits": the glossary reserves Habit for a
+  goal-linked recurring task, and this list also carries a standalone quota.
+- **Log it** posts `POST /api/planner/device/quota/{series_id}/log` and then reloads the
+  day. It is **network-only**, like *+ Add task*: disabled offline or on a cached day, with
+  no offline queue (ADR-0031 keeps the cache read-only). The log itself is one ordinary
+  done task with the series link and the target snapshot, so it also appears in the day's
+  completed tasks and the goal's effort — there is no second record.
+- A quota card carries no percentage, streak, red state or retry button.
+
 ## Offline cache
 
 The recent Conversation transcript and today's schedule are cached read-only in Room (ADR-0031).
 A successful device-token fetch refreshes the cache; when the network is unavailable the last
 cached messages and today's schedule are served instead of a blank screen. Every new action —
-sending a message, completing a slot, adding a task — still needs the network: the app disables
-sending with a quiet inline notice rather than failing a turn, and there is no offline send queue
-or optimistic local write. The cache refreshes automatically when the device reconnects.
+sending a message, completing a slot, adding a task, logging a quota — still needs the network:
+the app disables sending with a quiet inline notice rather than failing a turn, and there is no
+offline send queue or optimistic local write. Quota cards are live derived state and are never
+cached: an offline day shows the cached slots and tasks with no On repeat section. The cache
+refreshes automatically when the device reconnects.
 
 ## Coaching
 

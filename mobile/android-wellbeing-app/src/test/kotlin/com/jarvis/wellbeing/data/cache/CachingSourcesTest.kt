@@ -149,7 +149,7 @@ class CachingSourcesTest {
             TodaySchedule.Slot("s1", "2026-10-03T09:00:00+00:00", null, "Deep work", "focus", "planned"),
         )
         val source = CachingTodaySource(
-            fetchOnline = { slots to emptyList() },
+            fetchOnline = { TodayFetch(slots, emptyList(), emptyList()) },
             cache = cache,
             connectivity = FakeConnectivity(online = true),
             today = { today },
@@ -160,6 +160,49 @@ class CachingSourcesTest {
 
         assertFalse(load.fromCache)
         assertEquals(listOf("s1"), cache.slots.map { it.id })
+    }
+
+    @Test
+    fun todayTabOnlineFetchRendersQuotaCardsButNeverCachesThem() = runTest {
+        val today = LocalDate.parse("2026-10-03")
+        val now = OffsetDateTime.parse("2026-10-03T10:00:00+00:00")
+        val cache = FakeCache()
+        val slots = listOf(
+            TodaySchedule.Slot("s1", "2026-10-03T09:00:00+00:00", null, "Deep work", "focus", "planned"),
+        )
+        val quotas = listOf(
+            TodaySchedule.Quota(
+                seriesId = "q1",
+                title = "Work out",
+                progressLabel = "1 of 3 this week · 2 left",
+                cadenceLabel = "3 times a week",
+            ),
+        )
+        val online = CachingTodaySource(
+            fetchOnline = { TodayFetch(slots, emptyList(), quotas) },
+            cache = cache,
+            connectivity = FakeConnectivity(online = true),
+            today = { today },
+            now = { now },
+        )
+
+        val fresh = online.loadToday()
+        assertFalse(fresh.fromCache)
+        assertEquals(listOf("q1"), fresh.day?.quotas?.map { it.seriesId })
+
+        // The cache wrote slots/tasks only; the offline day carries no quota
+        // card, because a quota is live derived state and Log it is a write.
+        val offline = CachingTodaySource(
+            fetchOnline = { throw ConversationException("no network") },
+            cache = cache,
+            connectivity = FakeConnectivity(online = false),
+            today = { today },
+            now = { now },
+        )
+        val cached = offline.loadToday()
+        assertTrue(cached.fromCache)
+        assertEquals("s1", cached.day?.now?.id)
+        assertTrue(cached.day?.quotas?.isEmpty() == true)
     }
 
     // --- fakes -------------------------------------------------------------
@@ -191,6 +234,8 @@ class CachingSourcesTest {
     ) : OfflineCache {
         var transcriptRefreshedAt: Long? = null
         var slots: List<TodaySchedule.Slot> = emptyList()
+        var tasks: List<TodaySchedule.Task> = emptyList()
+        private var writtenDate: LocalDate? = null
 
         override suspend fun readTranscript(): List<ChatMessage> = transcript
 
@@ -199,8 +244,11 @@ class CachingSourcesTest {
             transcriptRefreshedAt = refreshedAt
         }
 
-        override suspend fun readToday(date: LocalDate, now: OffsetDateTime): TodaySchedule.Today? =
-            today?.takeIf { todayDate == date }
+        override suspend fun readToday(date: LocalDate, now: OffsetDateTime): TodaySchedule.Today? {
+            today?.takeIf { todayDate == date }?.let { return it }
+            if (writtenDate != date) return null
+            return TodaySchedule.buildView(slots, tasks, now)
+        }
 
         override suspend fun writeToday(
             slots: List<TodaySchedule.Slot>,
@@ -209,6 +257,8 @@ class CachingSourcesTest {
             refreshedAt: Long,
         ) {
             this.slots = slots
+            this.tasks = tasks
+            this.writtenDate = date
         }
     }
 }

@@ -288,7 +288,7 @@ async def read_whiteboard(
     # A quota is a derived card, not a row: it appears while its period target is
     # unmet and leaves the board once met (the week line still states the count).
     quotas = [
-        QuotaCard(**status.as_card())
+        QuotaCard.from_status(status)
         for status in await quota_statuses(db, user_id, day=day, include_met=False)
     ]
 

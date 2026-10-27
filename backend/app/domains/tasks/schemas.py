@@ -1,7 +1,10 @@
 from datetime import date, datetime, time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator
+
+if TYPE_CHECKING:
+    from app.domains.tasks.quota import QuotaStatus
 
 LifeArea = Literal["work", "personal"]
 
@@ -397,6 +400,11 @@ class QuotaCard(BaseModel):
     met: bool
     cadence_label: str
     progress_label: str
+
+    @classmethod
+    def from_status(cls, status: "QuotaStatus") -> "QuotaCard":
+        """The one mapping from the domain's derived status to its wire card."""
+        return cls(**status.as_card())
 
 
 class WhiteboardRead(BaseModel):

@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.domains.tasks.schemas import QuotaCard
+
 LifeArea = Literal["work", "personal"]
 RecurrenceFreq = Literal["daily", "weekly", "monthly"]
 RecurrenceScope = Literal["this", "following", "all"]
@@ -333,6 +335,20 @@ class DeviceTaskCreateRequest(BaseModel):
     effort_category: (
         Literal["deep_work", "errand", "admin", "creative", "social", "exercise"] | None
     ) = None
+
+
+class DeviceTasksOut(BaseModel):
+    """The Today tab's day payload: due tasks plus the period's quota cards.
+
+    Additive envelope (#279): the route used to return the bare task list, and
+    old APKs already tolerate a `{"tasks": [...]}` wrapper, so the device client
+    keeps working across the change. ``quotas`` is the tasks domain's derived
+    quota card (``QuotaCard`` — one card shape authority); Today is actionable,
+    so met cards are absent here exactly as on the board.
+    """
+
+    tasks: list[DeviceTaskOut] = Field(default_factory=list)
+    quotas: list[QuotaCard] = Field(default_factory=list)
 
 
 # --- Guideline progress schemas (consumed by compute_day in Plan 02) ---
