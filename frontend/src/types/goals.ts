@@ -73,6 +73,12 @@ export interface GoalCommitment {
   goal_id: string;
   title: string;
   cadence: string;
+  /**
+   * How the schedule is expressed. A quota ("N times a week, any day") names
+   * no day: its row reads only `done` / `not_planned` days and never a weekday.
+   * Additive, so older payloads omit it (read as `date_set`).
+   */
+  cadence_kind?: "date_set" | "quota";
   /** First planned day, ISO date. */
   since: string;
   stopped_at: string | null;

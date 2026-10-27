@@ -66,6 +66,18 @@ function commitmentStateCopy(
   state: CommitmentDayState,
   selectedDate: string,
 ): string {
+  // A quota names no day: it is kept or it is not, and the week's count says
+  // where it stands. It must never borrow the fixed-day copy ("not a repeat
+  // day · Mon, Wed, Fri") or invert its ratio when the target is exceeded.
+  if (commitment.cadence_kind === "quota") {
+    if (state === "done") return COMMITMENT_STATE_COPY.done;
+    const planned = commitment.planned_this_week;
+    const done = commitment.done_this_week;
+    if (planned > 0 && done > planned)
+      return `not done · ${done} done this week`;
+    if (planned > 0) return `not done · ${done} of ${planned} this week`;
+    return "not done";
+  }
   if (state !== "not_planned") return COMMITMENT_STATE_COPY[state];
   // An off-plan day still points forward to the next planned day in the
   // requested window rather than reading as "not done".

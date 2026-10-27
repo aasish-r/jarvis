@@ -103,6 +103,23 @@ class QuotaStatus:
         """The cadence label, e.g. ``3 times a week``."""
         return quota_label(self.target, self.period)
 
+    def as_card(self) -> dict[str, object]:
+        """The board/week card payload for this period (one shape, one place)."""
+        return {
+            "series_id": self.series_id,
+            "title": self.title,
+            "goal_id": self.goal_id,
+            "period": self.period,
+            "period_start": self.period_start,
+            "period_end": self.period_end,
+            "target_count": self.target,
+            "done_count": self.done,
+            "remaining": self.remaining,
+            "met": self.met,
+            "cadence_label": self.label,
+            "progress_label": self.progress_label,
+        }
+
     @property
     def progress_label(self) -> str:
         """The one honest progress line.
@@ -148,11 +165,15 @@ async def quota_statuses(
     synthesized for a plan. ``include_met=False`` is the board's "the card leaves
     once the period is met" rule; the week line asks for ``include_met=True``.
     """
+    # The week view asks with the week's Monday, which can be before a quota
+    # created mid-week; the quota is still part of that week, so the gate is
+    # "started before this period ends", not "started on or before the day".
+    period_start, period_end = quota_period_span(day)
     conditions = [
         TaskSeries.user_id == user_id,
         TaskSeries.cadence == CADENCE_QUOTA,
         TaskSeries.ended_at.is_(None),
-        TaskSeries.start_date <= day,
+        TaskSeries.start_date < period_end,
     ]
     if series_ids is not None:
         conditions.append(TaskSeries.id.in_(series_ids))

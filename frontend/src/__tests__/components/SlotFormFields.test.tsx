@@ -57,4 +57,16 @@ describe("SlotFormFields on a new slot", () => {
       screen.queryByText(/can't be linked to a repeating slot yet/i),
     ).not.toBeInTheDocument();
   });
+
+  it("never offers the quota cadence on a planner slot", () => {
+    render(<CreateFields />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+
+    expect(screen.getByRole("button", { name: "Weekly" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "N times a week" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Quota target")).not.toBeInTheDocument();
+  });
 });

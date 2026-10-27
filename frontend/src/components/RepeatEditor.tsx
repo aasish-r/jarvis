@@ -1,19 +1,33 @@
 import { Button, Input } from "../ui";
 import {
+  MAX_QUOTA_TARGET,
+  MIN_QUOTA_TARGET,
   WEEKDAY_LETTER,
   cadenceLabel,
   changeFrequency,
+  changeToQuota,
+  isQuotaRule,
+  quotaTarget,
   recurrenceEndMode,
   validateRecurrence,
+  withQuotaTarget,
   type RecurrenceEndMode,
 } from "../lib/recurrence";
 import type { RecurrenceFreq, RecurrenceInput } from "../types/recurrence";
+
+/** The edit-time frequency row: the three fixed-date frequencies plus quota. */
+type CadenceChoice = RecurrenceFreq | "quota";
 
 const FREQUENCIES: Array<{ value: RecurrenceFreq; label: string }> = [
   { value: "daily", label: "Daily" },
   { value: "weekly", label: "Weekly" },
   { value: "monthly", label: "Monthly" },
 ];
+
+const QUOTA_CHOICE: { value: CadenceChoice; label: string } = {
+  value: "quota",
+  label: "N times a week",
+};
 
 const END_MODES: Array<{ value: RecurrenceEndMode; label: string }> = [
   { value: "never", label: "Never" },
@@ -34,6 +48,12 @@ interface Props {
    * surfaces pass it; the Planner's inline editor leaves it unset.
    */
   removeHint?: string;
+  /**
+   * Whether this surface may express a quota ("N times a week, any day"). The
+   * Planner's slot form passes false: a planner slot is a fixed place on a day
+   * and can never express an anytime cadence.
+   */
+  allowQuota?: boolean;
 }
 
 function SegmentedRow<T extends string>({
@@ -81,11 +101,25 @@ export function RepeatEditor({
   onCancel,
   presentation = "inline",
   removeHint,
+  allowQuota = true,
 }: Props) {
   const error = validateRecurrence(value);
   const endMode = recurrenceEndMode(value);
+  const quota = isQuotaRule(value);
+  const target = quotaTarget(value);
+  const choices: Array<{ value: CadenceChoice; label: string }> = allowQuota
+    ? [...FREQUENCIES, QUOTA_CHOICE]
+    : FREQUENCIES;
   const unit =
     value.freq === "daily" ? "day" : value.freq === "weekly" ? "week" : "month";
+
+  const setCadence = (choice: CadenceChoice) => {
+    if (choice === "quota") {
+      onChange(changeToQuota(value));
+      return;
+    }
+    onChange(changeFrequency(value, choice, startDate));
+  };
 
   const setInterval = (raw: string) => {
     const parsed = Number.parseInt(raw, 10);
@@ -123,13 +157,53 @@ export function RepeatEditor({
       <div className="mb-2">
         <SegmentedRow
           label="Frequency"
-          options={FREQUENCIES}
-          selected={value.freq}
-          onSelect={(freq) => onChange(changeFrequency(value, freq, startDate))}
+          options={choices}
+          selected={quota ? "quota" : value.freq}
+          onSelect={setCadence}
         />
       </div>
 
-      {value.freq === "weekly" && (
+      {quota && (
+        <div className="mb-2">
+          <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
+            Target
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              aria-label="Decrease target"
+              disabled={target <= MIN_QUOTA_TARGET}
+              onClick={() => onChange(withQuotaTarget(value, target - 1))}
+            >
+              −
+            </Button>
+            <span
+              aria-label="Quota target"
+              aria-live="polite"
+              className="text-tiny font-medium text-text-primary"
+            >
+              {cadenceLabel(value)}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              aria-label="Increase target"
+              disabled={target >= MAX_QUOTA_TARGET}
+              onClick={() => onChange(withQuotaTarget(value, target + 1))}
+            >
+              +
+            </Button>
+          </div>
+          <p className="mt-1 text-tiny text-text-dim">
+            any day counts — nothing is planned for a specific day
+          </p>
+        </div>
+      )}
+
+      {value.freq === "weekly" && !quota && (
         <div className="mb-2">
           <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
             Repeat on
@@ -165,7 +239,7 @@ export function RepeatEditor({
         </div>
       )}
 
-      {value.freq === "monthly" && (
+      {value.freq === "monthly" && !quota && (
         <div className="mb-2 flex items-center gap-2">
           <p className="text-micro uppercase tracking-label text-text-dim">
             On day
@@ -188,27 +262,29 @@ export function RepeatEditor({
         </div>
       )}
 
-      <div className="mb-2 flex items-end gap-2">
-        <label className="block text-micro uppercase tracking-label text-text-dim">
-          Every
-          <Input
-            className="mt-1 w-16"
-            type="number"
-            min={1}
-            max={52}
-            aria-label="Repeat interval"
-            value={value.interval}
-            onChange={(event) => setInterval(event.target.value)}
-          />
-        </label>
-        <span className="pb-2 text-tiny text-text-muted">
-          {unit}
-          {value.interval === 1 ? "" : "s"}
-        </span>
-        <span className="ml-auto pb-2 text-tiny text-text-dim">
-          {cadenceLabel(value)}
-        </span>
-      </div>
+      {!quota && (
+        <div className="mb-2 flex items-end gap-2">
+          <label className="block text-micro uppercase tracking-label text-text-dim">
+            Every
+            <Input
+              className="mt-1 w-16"
+              type="number"
+              min={1}
+              max={52}
+              aria-label="Repeat interval"
+              value={value.interval}
+              onChange={(event) => setInterval(event.target.value)}
+            />
+          </label>
+          <span className="pb-2 text-tiny text-text-muted">
+            {unit}
+            {value.interval === 1 ? "" : "s"}
+          </span>
+          <span className="ml-auto pb-2 text-tiny text-text-dim">
+            {cadenceLabel(value)}
+          </span>
+        </div>
+      )}
 
       <div className="mb-2">
         <p className="mb-1 text-micro uppercase tracking-label text-text-dim">

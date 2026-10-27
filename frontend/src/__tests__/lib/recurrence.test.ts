@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   cadenceLabel,
   changeFrequency,
+  changeToQuota,
   defaultRecurrence,
+  isQuotaRule,
   isWeekdayPreset,
   normalizeRecurrence,
+  quotaLandingLabel,
   recurrenceEditorInput,
+  recurrenceEquals,
+  repeatDisplayLabel,
   taskRepeatPayload,
   validateRecurrence,
+  withQuotaTarget,
 } from "../../lib/recurrence";
 import type { RecurrenceInput } from "../../types/planner";
 
@@ -200,5 +206,116 @@ describe("task repeat wire payload", () => {
       end_date: "2027-01-01",
     };
     expect(recurrenceEditorInput(read)).toEqual(rule());
+  });
+});
+
+// --- T3 (#275): the quota cadence in the shared repeat vocabulary -----------
+
+function quota(overrides: Partial<RecurrenceInput> = {}): RecurrenceInput {
+  return changeToQuota(rule(overrides));
+}
+
+describe("quota cadence", () => {
+  it("switches a date-set rule to a weekly quota defaulting to 3", () => {
+    const converted = quota();
+
+    expect(converted).toMatchObject({
+      cadence: "quota",
+      period: "week",
+      target_count: 3,
+      weekdays: [],
+      month_day: null,
+    });
+    expect(isQuotaRule(converted)).toBe(true);
+    expect(isQuotaRule(rule())).toBe(false);
+  });
+
+  it("keeps a valid existing target when switching to quota", () => {
+    expect(quota({ target_count: 5 }).target_count).toBe(5);
+  });
+
+  it("labels a quota as N times a week", () => {
+    expect(cadenceLabel(quota())).toBe("3 times a week");
+    expect(cadenceLabel(quota({ target_count: 1 }))).toBe("1 time a week");
+    expect(cadenceLabel(quota({ target_count: 7 }))).toBe("7 times a week");
+  });
+
+  it("clamps the target stepper to 1–7", () => {
+    expect(withQuotaTarget(quota(), 0).target_count).toBe(1);
+    expect(withQuotaTarget(quota(), 9).target_count).toBe(7);
+    expect(withQuotaTarget(quota(), 4).target_count).toBe(4);
+  });
+
+  it("validates the target instead of a weekday mask", () => {
+    expect(
+      validateRecurrence({ ...rule(), cadence: "quota", target_count: 0 }),
+    ).toBe("Pick between 1 and 7 times a week.");
+    expect(validateRecurrence(quota({ target_count: 3 }))).toBeNull();
+  });
+
+  it("sends only the quota fields on the wire", () => {
+    const payload = taskRepeatPayload(quota({ target_count: 3 }));
+
+    expect(payload).toEqual({
+      cadence: "quota",
+      period: "week",
+      target_count: 3,
+    });
+    expect(payload).not.toHaveProperty("weekdays");
+    expect(payload).not.toHaveProperty("month_day");
+    expect(payload).not.toHaveProperty("freq");
+    expect(payload).not.toHaveProperty("interval");
+  });
+
+  it("carries a quota's end condition when set", () => {
+    expect(
+      taskRepeatPayload(quota({ until: "2026-12-31", target_count: 2 })),
+    ).toEqual({
+      cadence: "quota",
+      period: "week",
+      target_count: 2,
+      until: "2026-12-31",
+    });
+  });
+
+  it("leaves the quota cadence when a frequency is chosen", () => {
+    const daily = changeFrequency(quota(), "daily");
+
+    expect(isQuotaRule(daily)).toBe(false);
+    expect(daily).not.toHaveProperty("cadence");
+    expect(taskRepeatPayload(daily)).toEqual({ freq: "daily", interval: 1 });
+  });
+
+  it("seeds the editor from a quota echo, keeping its cadence and target", () => {
+    const read = {
+      ...quota({ target_count: 4 }),
+      start_date: "2026-10-26",
+      end_date: null,
+    };
+    expect(recurrenceEditorInput(read)).toMatchObject({
+      cadence: "quota",
+      period: "week",
+      target_count: 4,
+    });
+    expect(recurrenceEditorInput(read)).not.toHaveProperty("start_date");
+  });
+
+  it("compares quotas by target, not by a weekday mask", () => {
+    expect(recurrenceEquals(quota(), quota())).toBe(true);
+    expect(recurrenceEquals(quota(), quota({ target_count: 4 }))).toBe(false);
+    expect(recurrenceEquals(quota(), rule())).toBe(false);
+  });
+
+  it("lands a fresh quota on Any N days this week · N left", () => {
+    expect(quotaLandingLabel(3)).toBe("Any 3 days this week · 3 left");
+    expect(quotaLandingLabel(1)).toBe("Any 1 day this week · 1 left");
+  });
+
+  it("prefers the server's repeat_label over the derived cadence label", () => {
+    expect(repeatDisplayLabel(quota(), "3 times a week")).toBe(
+      "3 times a week",
+    );
+    expect(repeatDisplayLabel(quota(), null)).toBe("3 times a week");
+    expect(repeatDisplayLabel(null, null)).toBeNull();
   });
 });

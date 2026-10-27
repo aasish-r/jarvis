@@ -97,8 +97,10 @@ from app.ai.capabilities.tasks import (
     create_task_capability,
     defer_task_capability,
     delete_task_capability,
+    discard_occurrence_capability,
     discard_series_capability,
     list_tasks_capability,
+    log_quota_occurrence_capability,
     reorder_task_capability,
     reschedule_task_capability,
     restore_batch_capability,
@@ -108,6 +110,7 @@ from app.ai.capabilities.tasks import (
     restore_task_capability,
     skip_task_capability,
     start_task_capability,
+    update_series_capability,
     update_task_capability,
 )
 from app.ai.capabilities.views import (
@@ -151,8 +154,10 @@ def build_default_registry() -> CapabilityRegistry:
     capabilities = [
         list_tasks_capability,
         create_task_capability,
+        log_quota_occurrence_capability,
         board_update_capability,
         update_task_capability,
+        update_series_capability,
         reschedule_task_capability,
         complete_task_capability,
         skip_task_capability,
@@ -170,6 +175,7 @@ def build_default_registry() -> CapabilityRegistry:
         restore_deleted_tasks_capability,
         restore_series_capability,
         restore_occurrence_capability,
+        discard_occurrence_capability,
         discard_series_capability,
         resolve_session_capability,
         show_day_capability,

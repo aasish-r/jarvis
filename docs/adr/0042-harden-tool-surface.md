@@ -121,3 +121,22 @@ and serialization change only.
 - Follow-up (inherited from ADR-0041): measure production per-turn tokens and latency after deploy;
   revisit tool selection or a context budget only if the slimmer surface is still a measured
   problem.
+
+## Addendum (2026-10-27): the quota cadence adds two real user gestures
+
+ADR-0045 added the quota cadence ("3 times a week, any day") to recurring tasks.
+Two of its actions are genuinely new user gestures with no existing tool to ride
+on: logging a quota completion ("I worked out") and editing the series' target /
+cadence / stop when there is no occurrence row to address (a quota has none).
+They ship as `tasks.log_quota` and `tasks.update_series` — small descriptions and
+schemas, 2,178 chars together.
+
+Measured after them: **55,962 chars** (26.4% below the 76,079 pre-hardening
+surface; the same catalog without the two quota tools is 53,784). The per-tool
+trimming win from this ADR is intact; the catalog is larger because the product
+gained two gestures. Accordingly `BUDGET_CHARS` moves to **56,500** and the
+regression floor is restated as **at least 25% below** the pre-hardening surface,
+with the char budget remaining the binding guard. The alternative — hiding the
+two tools and teaching the model to reuse `tasks.complete` / `tasks.update` —
+was rejected: those take a task id a quota completion cannot supply, and a hidden
+tool cannot serve a user's request.

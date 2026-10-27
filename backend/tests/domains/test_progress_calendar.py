@@ -1,9 +1,11 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.core.models import User
+from app.core.time import today as today_helper
+from app.core.time import week_span
 from app.domains.tasks.models import Task, TaskSeries
 
 
@@ -144,6 +146,10 @@ async def test_transformation_calendar_carries_window_commitments(
     assert commitment["goal_id"] == child["id"]
     assert commitment["title"] == "Study 1 lecture"
     assert commitment["cadence"] == "Daily"
+    assert commitment["cadence_kind"] == "date_set"
+    # Date-set keeps its window-based counts unchanged: the one logged day.
+    assert commitment["planned_this_week"] == 1
+    assert commitment["done_this_week"] == 1
     assert commitment["stopped_at"] is None
     # One state per day of the requested window, so a day click needs no request.
     assert [state["date"] for state in commitment["states"]] == [
@@ -151,3 +157,65 @@ async def test_transformation_calendar_carries_window_commitments(
     ]
     assert commitment["states"][0]["state"] == "done"
     assert commitment["states"][1]["state"] == "not_planned"
+
+
+async def test_transformation_calendar_carries_a_quota_commitment(
+    client, db, auth_and_calendar_seed
+):
+    """The calendar passes a quota's week counts through untouched (#277).
+
+    The day detail needs the target/done without parsing the label, and the
+    block must say it is a quota so the copy never falls back to repeat days.
+    """
+    headers, parent_id = auth_and_calendar_seed
+    goals = (await client.get("/api/goals", headers=headers)).json()
+    child = next(goal for goal in goals if goal["parent_goal_id"] == parent_id)
+    user = (await db.execute(select(User).where(User.email == "nova@example.com"))).scalar_one()
+
+    today_d = await today_helper(db, user.id)
+    week_start, week_end = week_span(today_d)
+    series = TaskSeries(
+        user_id=user.id,
+        title="Workout",
+        freq="weekly",
+        interval=1,
+        start_date=week_start,
+        goal_id=child["id"],
+        cadence="quota",
+        period="week",
+        target_count=3,
+    )
+    db.add(series)
+    await db.flush()
+    db.add(
+        Task(
+            user_id=user.id,
+            title="Workout",
+            status="done",
+            scheduled_date=today_d,
+            series_id=series.id,
+            goal_id=child["id"],
+            quota_target=3,
+            completed_at=datetime.now(UTC),
+        )
+    )
+    await db.flush()
+
+    body = (
+        await client.get(
+            "/api/progress/transformation-calendar"
+            f"?goal_id={parent_id}&start={week_start.isoformat()}"
+            f"&end={(week_end - timedelta(days=1)).isoformat()}",
+            headers=headers,
+        )
+    ).json()
+
+    [commitment] = body["commitments"]
+    assert commitment["cadence_kind"] == "quota"
+    assert commitment["cadence"] == "3 times a week"
+    assert commitment["planned_this_week"] == 3
+    assert commitment["done_this_week"] == 1
+    assert len(commitment["states"]) == 7
+    states = {state["date"]: state["state"] for state in commitment["states"]}
+    assert states[today_d.isoformat()] == "done"
+    assert states[week_start.isoformat()] in {"done", "not_planned"}

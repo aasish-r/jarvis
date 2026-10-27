@@ -60,12 +60,19 @@ class ProgressCommitment(BaseModel):
 
     Additive to the calendar response (#263): the day detail reads a day's state
     straight from this block, so selecting a day costs no extra request.
+
+    The three week fields are the commitments read's values passed through
+    untouched (#277): a quota's target/done are its week's numbers, so the
+    day-detail copy needs no label parsing. They default for older payloads.
     """
 
     series_id: str
     goal_id: str
     title: str
     cadence: str
+    cadence_kind: str = "date_set"
+    planned_this_week: int = 0
+    done_this_week: int = 0
     stopped_at: date | None = None
     states: list[CommitmentDayState] = Field(default_factory=list)
 

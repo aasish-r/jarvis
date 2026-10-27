@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
 from app.domains.tasks.models import Task
+from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import (
     AddedBy,
     BoardCard,
@@ -32,6 +33,7 @@ from app.domains.tasks.schemas import (
     CoachOrderEntry,
     NoteColor,
     OrderMode,
+    QuotaCard,
     WhiteboardRead,
 )
 
@@ -283,10 +285,18 @@ async def read_whiteboard(
         else None
     )
 
+    # A quota is a derived card, not a row: it appears while its period target is
+    # unmet and leaves the board once met (the week line still states the count).
+    quotas = [
+        QuotaCard(**status.as_card())
+        for status in await quota_statuses(db, user_id, day=day, include_met=False)
+    ]
+
     return WhiteboardRead(
         date=day,
         order_mode=order_mode,
         zones=zones,
         counts=counts,
         coach_order=coach_order,
+        quotas=quotas,
     )

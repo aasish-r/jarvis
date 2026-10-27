@@ -6,6 +6,7 @@ import type { TaskResponse } from "../../types/tasks";
 
 vi.mock("../../api/tasks", () => ({
   updateTask: vi.fn(),
+  updateTaskSeries: vi.fn(),
   unscheduleTask: vi.fn(),
   getTaskEvents: vi.fn().mockResolvedValue([]),
   completeTask: vi.fn(),

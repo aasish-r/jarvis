@@ -103,6 +103,19 @@ const COMMITMENT_STATE_WORD: Record<CommitmentDayState, string> = {
 };
 
 /**
+ * A quota names no day, so its marks never borrow fixed-day words: an unlogged
+ * day is simply "not logged", not a day the rule failed to plan.
+ */
+const QUOTA_STATE_WORD: Record<CommitmentDayState, string> = {
+  done: "done",
+  planned: "not logged",
+  not_planned: "not logged",
+  missed: "not logged",
+  skipped: "not logged",
+  open: "not logged",
+};
+
+/**
  * The trail's shape vocabulary. State is carried by fill, border and dash as
  * well as colour, so the trail still reads without it.
  */
@@ -132,11 +145,7 @@ function formatMonthDay(iso: string): string {
   return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function formatMarkLabel(
-  iso: string,
-  state: CommitmentDayState,
-  isToday: boolean,
-): string {
+function formatMarkLabel(iso: string, isToday: boolean, word: string): string {
   const parsed = new Date(`${iso}T12:00:00`);
   const date = Number.isNaN(parsed.getTime())
     ? iso
@@ -145,7 +154,7 @@ function formatMarkLabel(
         month: "short",
         day: "numeric",
       });
-  return `${date} · ${COMMITMENT_STATE_WORD[state]}${isToday ? " · today" : ""}`;
+  return `${date} · ${word}${isToday ? " · today" : ""}`;
 }
 
 function weekdayLetter(iso: string): string {
@@ -158,6 +167,7 @@ function weekdayLetter(iso: string): string {
 function CommitmentTrail({ commitment }: { commitment: GoalCommitment }) {
   const today = todayLocalIso();
   const monday = mondayOf(today);
+  const isQuota = commitment.cadence_kind === "quota";
   const stateByDate = new Map<string, CommitmentDayState>(
     (commitment.states ?? []).map((entry: CommitmentState) => [
       entry.date,
@@ -172,9 +182,19 @@ function CommitmentTrail({ commitment }: { commitment: GoalCommitment }) {
     >
       {Array.from({ length: 7 }, (_, offset) => {
         const iso = addDays(monday, offset);
-        const state = stateByDate.get(iso) ?? "not_planned";
+        const recorded = stateByDate.get(iso) ?? "not_planned";
+        // A quota names no day: only a real completion is marked, so an
+        // unlogged day can never render as the hollow "planned, not done" ring.
+        const state: CommitmentDayState = isQuota
+          ? recorded === "done"
+            ? "done"
+            : "not_planned"
+          : recorded;
         const ringToday = iso === today && TODAY_RING_STATES.includes(state);
-        const label = formatMarkLabel(iso, state, ringToday);
+        const word = isQuota
+          ? QUOTA_STATE_WORD[state]
+          : COMMITMENT_STATE_WORD[state];
+        const label = formatMarkLabel(iso, ringToday, word);
         return (
           <span key={iso} className="flex w-3 flex-col items-center gap-0.5">
             <span
@@ -207,10 +227,35 @@ function CommitmentTrail({ commitment }: { commitment: GoalCommitment }) {
   );
 }
 
+/**
+ * The one progress line a row carries. A quota plans its target, not days:
+ * `2 of 3 this week · 1 left`, `3 of 3 this week` when met, and
+ * `4 done this week` when the target is exceeded — the ratio is never inverted.
+ */
+function commitmentCount(commitment: GoalCommitment): {
+  text: string;
+  left: number;
+} | null {
+  const planned = commitment.planned_this_week;
+  const done = commitment.done_this_week;
+  if (commitment.cadence_kind === "quota") {
+    return {
+      text:
+        planned > 0 && done <= planned
+          ? `${done} of ${planned} this week`
+          : `${done} done this week`,
+      left: commitment.left_this_week,
+    };
+  }
+  if (planned <= 0) return null;
+  return {
+    text: `${done} of ${planned} this week`,
+    left: commitment.left_this_week,
+  };
+}
+
 function CommitmentRow({ commitment }: { commitment: GoalCommitment }) {
-  const { planned_this_week: planned, left_this_week: left } = commitment;
-  const count =
-    planned > 0 ? `${commitment.done_this_week} of ${planned} this week` : null;
+  const count = commitmentCount(commitment);
   // A stopped series keeps its history but has no running expectation to name.
   const cadence = commitment.stopped_at
     ? `${commitment.cadence} · stopped ${formatMonthDay(commitment.stopped_at)}`
@@ -227,8 +272,8 @@ function CommitmentRow({ commitment }: { commitment: GoalCommitment }) {
         </p>
         {count && (
           <p className="shrink-0 text-tiny tabular-nums text-text-muted">
-            {count}
-            {left > 0 && ` · ${left} left`}
+            {count.text}
+            {count.left > 0 && ` · ${count.left} left`}
           </p>
         )}
       </div>
