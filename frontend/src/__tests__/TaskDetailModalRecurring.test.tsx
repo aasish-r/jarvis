@@ -5,6 +5,7 @@ import type { TaskEvent, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
   updateTask: vi.fn(),
+  updateTaskSeries: vi.fn(),
   getTaskEvents: vi.fn(),
   completeTask: vi.fn(),
   startTask: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("../api/comments", () => ({
   listComments: vi.fn().mockResolvedValue([]),
 }));
 
-import { getTaskEvents, updateTask } from "../api/tasks";
+import { getTaskEvents, updateTask, updateTaskSeries } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { ConfirmProvider } from "../ui";
@@ -93,6 +94,7 @@ const weeklyRule = {
 beforeEach(() => {
   vi.mocked(getTaskEvents).mockReset().mockResolvedValue([]);
   vi.mocked(updateTask).mockReset();
+  vi.mocked(updateTaskSeries).mockReset();
   vi.mocked(useGoals).mockReturnValue({
     data: [],
     isLoading: false,
@@ -241,6 +243,132 @@ describe("TaskDetailModal repeat editor", () => {
     expect(
       screen.queryByRole("button", { name: "Edit repeat" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Repeat cadence")).toHaveTextContent("—");
+  });
+});
+
+// --- T3 (#275): a quota series edits and stops through the series route -----
+
+const quotaRule = {
+  cadence: "quota" as const,
+  period: "week" as const,
+  target_count: 3,
+  freq: "weekly" as const,
+  interval: 1,
+  weekdays: [],
+  month_day: null,
+  until: null,
+  count: null,
+  start_date: "2026-10-26",
+};
+
+function makeQuotaTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
+  return makeTask({
+    status: "confirmed",
+    series_id: "series-quota",
+    repeat: quotaRule,
+    repeat_label: "3 times a week",
+    ...overrides,
+  });
+}
+
+describe("TaskDetailModal quota series", () => {
+  it("edits the target through PATCH /tasks/series/{series_id}", async () => {
+    vi.mocked(updateTaskSeries).mockResolvedValue({
+      series_id: "series-quota",
+      repeat: { ...quotaRule, target_count: 4 },
+      repeat_label: "4 times a week",
+      period_start: "2026-10-26",
+      period_end: "2026-11-02",
+      target_count: 4,
+    });
+    const { onUpdate } = renderModal(makeQuotaTask());
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit repeat" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "3 times a week",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Increase target" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+
+    await waitFor(() =>
+      expect(updateTaskSeries).toHaveBeenCalledWith("series-quota", {
+        cadence: "quota",
+        period: "week",
+        target_count: 4,
+      }),
+    );
+    expect(updateTask).not.toHaveBeenCalled();
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
+    expect(screen.getByText("4 times a week")).toBeInTheDocument();
+  });
+
+  it("flips a quota to fixed days through the same series route", async () => {
+    vi.mocked(updateTaskSeries).mockResolvedValue({
+      series_id: "series-quota",
+      repeat: {
+        cadence: "date_set",
+        freq: "weekly",
+        interval: 1,
+        weekdays: [0],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-26",
+      },
+      repeat_label: "Mon",
+      period_start: null,
+      period_end: null,
+      target_count: null,
+    });
+    renderModal(
+      makeQuotaTask({
+        series_id: "series-quota",
+        repeat_label: "3 times a week",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
+    // The quota's anchor is a Monday, so switching to fixed days seeds Mon.
+    expect(screen.getByLabelText("Day 0")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+
+    await waitFor(() =>
+      expect(updateTaskSeries).toHaveBeenCalledWith("series-quota", {
+        freq: "weekly",
+        interval: 1,
+        weekdays: [0],
+      }),
+    );
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it("stops a quota with repeat: null and the quota stop copy", async () => {
+    vi.mocked(updateTaskSeries).mockResolvedValue({
+      series_id: "series-quota",
+      repeat: null,
+      repeat_label: null,
+      period_start: null,
+      period_end: null,
+      target_count: null,
+    });
+    const { onUpdate } = renderModal(makeQuotaTask());
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit repeat" }));
+    expect(
+      screen.getByText("Future weeks stop; logged days stay."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove repeat" }));
+
+    await waitFor(() =>
+      expect(updateTaskSeries).toHaveBeenCalledWith("series-quota", null),
+    );
+    expect(updateTask).not.toHaveBeenCalled();
+    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
     expect(screen.getByLabelText("Repeat cadence")).toHaveTextContent("—");
   });
 });

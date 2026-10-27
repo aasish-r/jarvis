@@ -26,6 +26,9 @@ export const EFFECT_RESOURCES = {
     queryKeys.tasks.whiteboard(),
     queryKeys.tasks.completedByDate(),
     queryKeys.tasks.detail(),
+    // A quota log is an ordinary task create, so the week summary's derived
+    // cards refresh from the same `tasks` effect that refreshes the board.
+    queryKeys.tasks.quotas(),
     // A task write can be a commitment tick, so the goal week read and the
     // Progress calendar/day detail would otherwise disagree with Today.
     queryKeys.goals(),

@@ -12,6 +12,7 @@ import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { TaskSelectionProvider } from "../contexts/TaskSelectionContext";
 import { TasksWorkspaceProvider } from "../contexts/TasksWorkspaceContext";
 import { useBoardTasks } from "../hooks/useBoardTasks";
+import { useQuotas } from "../hooks/useQuotas";
 import { useScheduleTask } from "../hooks/useScheduleTask";
 import { useTaskFilterState } from "../hooks/useTaskFilterState";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
@@ -101,6 +102,9 @@ export function Tasks() {
     loading: boardLoading,
     refresh: refreshBoard,
   } = useBoardTasks(taskFilter);
+  // The week's quota lines. A quota is a cadence, not a row, so it never appears
+  // in `tasks`: this derived read is the one line above the columns.
+  const { quotas } = useQuotas(weekStart);
   const { schedule, unschedule, reschedule } = useScheduleTask(weekStart);
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
@@ -377,6 +381,24 @@ export function Tasks() {
           ) : (
             <WorkspaceDnd onDragEnd={handleWeekDragEnd}>
               <div className="mx-auto max-w-[640px]">
+                {quotas.length > 0 ? (
+                  <ul
+                    data-testid="week-quota-summary"
+                    aria-label="Quotas this week"
+                    className="mb-2 flex flex-col gap-1"
+                  >
+                    {quotas.map((quota) => (
+                      <li
+                        key={quota.series_id}
+                        className="text-tiny text-text-muted"
+                      >
+                        <span className="text-text-primary">{quota.title}</span>
+                        {" · "}
+                        {quota.progress_label}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <WeekStrip weekStart={monday} />
                 {loading ? (
                   <p className="text-sm italic text-text-dim">Loading tasks…</p>

@@ -13,6 +13,7 @@ from datetime import date, time
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -43,6 +44,7 @@ from app.core.time import today as today_helper
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.quota import is_quota_series, quota_statuses
 from app.domains.tasks.recurrence import repeat_label
 from app.domains.tasks.schemas import LifeArea, RepeatRuleInput, TaskFilter
 
@@ -192,10 +194,9 @@ class CreateTaskInput(BaseModel):
     repeat: RepeatRuleInput | None = Field(
         default=None,
         description=(
-            "Repeat rule (freq, interval, weekdays, month_day, until, count): one "
-            "ordinary task per scheduled day. For 'N times a week', set weekly "
-            "with N spread weekdays (2→[1,4]; 3→[0,2,4]; 4→[0,2,4,6]) and say "
-            "which days."
+            "Repeat rule. cadence='quota' + period='week' + target_count for "
+            "'N times a week, any day' (no weekdays); otherwise freq/interval/"
+            "weekdays/month_day/until/count for one task per scheduled day."
         ),
     )
     confirm_similar: bool = Field(
@@ -218,6 +219,9 @@ class CreateTaskOutput(BaseModel):
     repeat_label: str | None = None
     missed: bool = False
     first_occurrence_date: date | None = None
+    period_start: date | None = None
+    period_end: date | None = None
+    target_count: int | None = None
     # Nothing was written: the user already has a task with this meaning.
     needs_clarification: bool = False
     question: str | None = None
@@ -268,6 +272,23 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         record_audit=False,
     )
     if "task_id" not in detail:
+        if "period_start" in detail:
+            # A quota creates no row: report the current period and target, and
+            # keep the same whole-creation undo.
+            output = CreateTaskOutput(
+                series_id=detail["series_id"],
+                repeat_label=detail["repeat_label"],
+                period_start=date.fromisoformat(detail["period_start"]),
+                period_end=date.fromisoformat(detail["period_end"]),
+                target_count=detail["target_count"],
+            )
+            return CapabilityResult(
+                output=output.model_dump(mode="json"),
+                undo=UndoSpec(
+                    capability="tasks.discard_series",
+                    params={"series_id": detail["series_id"], "occurrence_ids": []},
+                ),
+            )
         output = CreateTaskOutput(
             series_id=detail["series_id"],
             repeat_label=detail["repeat_label"],
@@ -763,6 +784,182 @@ restore_occurrence_capability = Capability(
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
     run=_run_restore_occurrence,
+    hidden=True,
+)
+
+
+# --- Quota cadence: log a completion, change the series ----------------------
+#
+# A quota ("3 times a week, any day") has no scheduled day to tick, so the user
+# gesture is "log it" and the target/cadence edit is addressed at the series.
+# Both are ordinary writes over the same anchor; neither is a new noun.
+
+
+class LogQuotaOccurrenceInput(BaseModel):
+    series_id: str | None = Field(
+        default=None, description="Quota series id when known (from a prior list)."
+    )
+    title: str | None = Field(
+        default=None, description="Quota title when the id is unknown, e.g. 'work out'."
+    )
+    day: date | None = Field(
+        default=None, alias="date", description="Local day it happened (defaults to today)."
+    )
+
+
+class LogQuotaOccurrenceOutput(TaskMutationOutput):
+    series_id: str
+    done_this_week: int
+    target_count: int
+    progress_label: str
+
+
+async def _resolve_quota_series(
+    context: CapabilityContext, series_id: str | None, title: str | None
+) -> TaskSeries:
+    if series_id:
+        series = await tasks_service.get_owned_series(context.db, context.user_id, series_id)
+        if not is_quota_series(series):
+            raise ValueError("that repeating task is not a quota; tick its scheduled day instead")
+        return series
+    if not title:
+        raise ValueError("give the quota's series_id or its title")
+    result = await context.db.execute(
+        select(TaskSeries).where(
+            TaskSeries.user_id == context.user_id,
+            TaskSeries.cadence == "quota",
+            TaskSeries.ended_at.is_(None),
+        )
+    )
+    quotas = list(result.scalars().all())
+    wanted = title.strip().lower()
+    exact = [series for series in quotas if series.title.strip().lower() == wanted]
+    matches = exact or [series for series in quotas if wanted in series.title.strip().lower()]
+    if not matches:
+        raise ValueError(f"I couldn't find a quota called '{title}'")
+    if len(matches) > 1:
+        names = ", ".join(series.title for series in matches)
+        raise ValueError(f"there are several quotas like that ({names}); which one?")
+    return matches[0]
+
+
+@typed_runner(LogQuotaOccurrenceInput)
+async def _run_log_occurrence(
+    context: CapabilityContext, params: LogQuotaOccurrenceInput
+) -> CapabilityResult:
+    series = await _resolve_quota_series(context, params.series_id, params.title)
+    day = params.day or await today_helper(context.db, context.user_id)
+    task = await tasks_service.log_quota_occurrence(context.db, context.user_id, series, day)
+    [status] = [
+        item
+        for item in await quota_statuses(
+            context.db, context.user_id, day=day, series_ids=[series.id]
+        )
+    ]
+    payload = task_output(task)
+    payload.pop("series_id", None)  # re-added below as the quota's anchor id
+    output = LogQuotaOccurrenceOutput(
+        **payload,
+        series_id=series.id,
+        done_this_week=status.done,
+        target_count=status.target,
+        progress_label=status.progress_label,
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec(capability="tasks.discard_occurrence", params={"task_id": task.id}),
+    )
+
+
+log_quota_occurrence_capability = Capability(
+    name="tasks.log_quota",
+    description=(
+        "Log one completion of a quota ('3 times a week, any day') — the user "
+        "says 'I worked out'. Resolve it by series_id or title; one log per "
+        "local day. Undoable."
+    ),
+    input_schema=LogQuotaOccurrenceInput,
+    output_schema=LogQuotaOccurrenceOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_log_occurrence,
+)
+
+
+class UpdateSeriesInput(BaseModel):
+    series_id: str = Field(description="Id of the quota series to change.")
+    repeat: RepeatRuleInput | None = Field(
+        default=None,
+        description="New rule (quota target, or fixed days), or null to stop it.",
+    )
+
+
+class UpdateSeriesOutput(BaseModel):
+    series_id: str
+    repeat_label: str | None = None
+    target_count: int | None = None
+    stopped: bool = False
+
+
+@typed_runner(UpdateSeriesInput)
+async def _run_update_series(
+    context: CapabilityContext, params: UpdateSeriesInput
+) -> CapabilityResult:
+    series = await tasks_service.get_owned_series(context.db, context.user_id, params.series_id)
+    series = await tasks_service.update_task_series(
+        context.db, context.user_id, series, params.repeat
+    )
+    output = UpdateSeriesOutput(
+        series_id=series.id,
+        repeat_label=repeat_label(series),
+        target_count=series.target_count,
+        stopped=series.ended_at is not None,
+    )
+    return CapabilityResult(output=output.model_dump(mode="json"))
+
+
+update_series_capability = Capability(
+    name="tasks.update_series",
+    description=(
+        "Change a quota's target/cadence ('make it 4 times', 'instead Mon/Wed/Fri') "
+        "or stop it (repeat null). A quota has no day to edit, so this addresses "
+        "the series itself. Applies immediately."
+    ),
+    input_schema=UpdateSeriesInput,
+    output_schema=UpdateSeriesOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_update_series,
+)
+
+
+class DiscardOccurrenceInput(BaseModel):
+    task_id: str = Field(description="Id of the logged quota completion to undo.")
+
+
+class DiscardOccurrenceOutput(BaseModel):
+    task_id: str
+
+
+@typed_runner(DiscardOccurrenceInput)
+async def _run_discard_occurrence(
+    context: CapabilityContext, params: DiscardOccurrenceInput
+) -> CapabilityResult:
+    task = await load_task(context, params.task_id)
+    if task.quota_target is None:
+        raise ValueError("that row is not a quota completion")
+    await tasks_service.delete_task(context.db, task)
+    return CapabilityResult(output=DiscardOccurrenceOutput(task_id=task.id).model_dump())
+
+
+discard_occurrence_capability = Capability(
+    name="tasks.discard_occurrence",
+    description=(
+        "Internal: undo one quota log by soft-deleting the completion row. Used "
+        "only to undo a log and never called directly."
+    ),
+    input_schema=DiscardOccurrenceInput,
+    output_schema=DiscardOccurrenceOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_discard_occurrence,
     hidden=True,
 )
 

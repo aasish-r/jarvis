@@ -10,11 +10,12 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { formatLocalDate, getMonday } from "../../lib/dates";
 import type { GoalResponse } from "../../types/goals";
-import type { TaskResponse } from "../../types/tasks";
+import type { QuotaCard, TaskResponse } from "../../types/tasks";
 
 vi.mock("../../api/tasks", () => ({
   listBoardTasks: vi.fn(),
   listWeekTasks: vi.fn(),
+  listQuotas: vi.fn(),
   parseTaskFilter: vi.fn(),
   reorderTask: vi.fn(),
   scheduleTask: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("../../components/QuickAddModal", () => ({
 import { listGoals } from "../../api/goals";
 import {
   listBoardTasks,
+  listQuotas,
   listWeekTasks,
   parseTaskFilter,
 } from "../../api/tasks";
@@ -91,6 +93,24 @@ function task(overrides: Partial<TaskResponse> = {}): TaskResponse {
     comment_count: 0,
     created_at: "",
     updated_at: "",
+    ...overrides,
+  };
+}
+
+function quotaCard(overrides: Partial<QuotaCard> = {}): QuotaCard {
+  return {
+    series_id: "series-quota",
+    title: "Work out",
+    goal_id: null,
+    period: "week",
+    period_start: WEEK_START,
+    period_end: isoAddDays(WEEK_START, 7),
+    target_count: 3,
+    done_count: 1,
+    remaining: 2,
+    met: false,
+    cadence_label: "3 times a week",
+    progress_label: "1 of 3 this week · 2 left",
     ...overrides,
   };
 }
@@ -182,6 +202,28 @@ describe("Tasks", () => {
       total: null,
     });
     vi.mocked(parseTaskFilter).mockResolvedValue({});
+    vi.mocked(listQuotas).mockResolvedValue([]);
+  });
+
+  it("shows the week's quota lines above the columns", async () => {
+    vi.mocked(listQuotas).mockResolvedValue([
+      quotaCard(),
+      quotaCard({
+        series_id: "series-read",
+        title: "Read",
+        done_count: 3,
+        remaining: 0,
+        met: true,
+        progress_label: "3 of 3 this week",
+      }),
+    ]);
+    renderPage();
+
+    const summary = await screen.findByTestId("week-quota-summary");
+    expect(within(summary).getByText("Work out")).toBeInTheDocument();
+    expect(summary).toHaveTextContent("Work out · 1 of 3 this week · 2 left");
+    expect(summary).toHaveTextContent("Read · 3 of 3 this week");
+    expect(listQuotas).toHaveBeenCalledWith(WEEK_START);
   });
 
   it("asks Jarvis to turn a sentence into several filters", async () => {

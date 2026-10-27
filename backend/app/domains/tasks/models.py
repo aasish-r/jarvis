@@ -51,6 +51,17 @@ class TaskSeries(OwnedBase, TimestampMixin):
         String(50), nullable=False, default="manual", server_default="manual"
     )
 
+    #: How the schedule is expressed: ``date_set`` (a rule that names dates) or
+    #: ``quota`` ("N times a week, any day" — no date is ever derived). A quota is
+    #: a cadence on this anchor, never a second object (#272).
+    cadence: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="date_set", server_default="date_set"
+    )
+    #: The quota's period: ``week`` (Monday-anchored, the commitment read's week).
+    period: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    #: The quota's target count per period; NULL for a date-set series.
+    target_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # The rule, in the Planner's stored vocabulary (``MTWTFSS`` mask, Mon-first).
     freq: Mapped[str] = mapped_column(String(20), nullable=False)
     interval: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
@@ -119,6 +130,10 @@ class Task(OwnedBase, TimestampMixin):
     #: Set only when the system closes a missed occurrence; NULL means a user
     #: skip or a normal task. "missed" is derived from this, never a status.
     auto_skipped_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    #: A quota completion's target snapshot: the target in force the day it was
+    #: logged, so a later target change cannot rewrite a past week's denominator.
+    #: NULL for every date-set occurrence and every one-off task.
+    quota_target: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Populated dynamically by service.py for response serialization. Not a column.
     comment_count: int = 0  # type: ignore[assignment]

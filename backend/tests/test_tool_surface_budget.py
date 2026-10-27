@@ -20,7 +20,12 @@ from app.ai.capabilities import build_default_registry
 
 # Measured 2026-10-26 on branch refactor/tool-surface-hardening: 52,969 chars.
 # +3% headroom ≈ 54,558, rounded to the number below.
-BUDGET_CHARS = 54_600
+#
+# 2026-10-27 (ADR-0042 addendum): the quota cadence (#272, ADR-0045) added two
+# real user gestures — log a quota completion and edit the series target/cadence.
+# Measured with them: 55,962 chars (26.4% below the pre-hardening 76,079), so the
+# budget and the promised floor moved together; the per-tool trimming win stands.
+BUDGET_CHARS = 56_500
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -43,11 +48,12 @@ def test_tool_surface_stays_inside_its_char_budget():
 
 
 def test_tool_surface_keeps_its_hardening_win():
-    # At least the 30% reduction ADR-0042 promised; a budget bump must not
-    # quietly give the win back.
+    # ADR-0042 promised a 30% reduction; its 2026-10-27 addendum records that the
+    # two quota gestures add ~2.2k chars, so the promise is restated as "still at
+    # least a quarter of the pre-hardening surface" with the budget as the guard.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.70, (
-        f"the visible tool surface is {len(serialized)} chars, which is less "
-        "than the 30% reduction ADR-0042 committed to"
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.75, (
+        f"the visible tool surface is {len(serialized)} chars, which is not the "
+        "documented reduction below the pre-hardening surface"
     )

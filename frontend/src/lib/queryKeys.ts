@@ -58,6 +58,13 @@ export const queryKeys = {
     // family, invalidated by the `tasks` effect on every task write.
     detail: (id?: string): QueryKey =>
       id ? (["tasks", "detail", id] as const) : (["tasks", "detail"] as const),
+    // The active quota cards for one period (the Tasks week summary). The bare
+    // form is the whole family, invalidated by the `tasks` effect on every
+    // write — a quota log is an ordinary task create, so logging refreshes it.
+    quotas: (date?: IsoDate): QueryKey =>
+      date
+        ? (["tasks", "quotas", date] as const)
+        : (["tasks", "quotas"] as const),
   },
 
   goals: (): QueryKey => ["goals"] as const,

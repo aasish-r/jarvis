@@ -61,7 +61,14 @@ class RepeatRuleInput(BaseModel):
     indexes; the stored form is the Planner-compatible ``MTWTFSS`` mask.
     """
 
-    freq: str = Field(description="daily, weekly, or monthly.")
+    #: ``date_set`` (default) names dates; ``quota`` is "N times a week, any day"
+    #: and derives no date at all (#272).
+    cadence: str | None = Field(default=None, description="date_set or quota.")
+    period: str | None = Field(default=None, description="Quota period: week.")
+    target_count: int | None = Field(
+        default=None, description="Quota: how many completions per period (1-7)."
+    )
+    freq: str = Field(default="weekly", description="daily, weekly, or monthly.")
     interval: int = Field(default=1, description="Every N periods.")
     weekdays: list[int] | None = Field(default=None, description="Weekly: Mon=0 through Sun=6.")
     month_day: int | None = Field(default=None, description="Monthly: day 1-31.")
@@ -72,6 +79,9 @@ class RepeatRuleInput(BaseModel):
 class RepeatRule(BaseModel):
     """The repeat rule echoed on a task read and on the series-created response."""
 
+    cadence: str = "date_set"
+    period: str | None = None
+    target_count: int | None = None
     freq: str
     interval: int
     weekdays: list[int]
@@ -173,10 +183,56 @@ class TaskSeriesCreatedResponse(BaseModel):
     first_occurrence_date: date
 
 
-#: ``POST /api/tasks`` returns today's ordinary task, or the series-created
-#: payload when the first rule date is in the future. One-off creates always
-#: return the plain ``TaskResponse``, so existing clients are untouched.
-TaskCreateResponse = TaskResponse | TaskSeriesCreatedResponse
+class TaskQuotaCreatedResponse(BaseModel):
+    """The documented create response for a quota cadence ("3 times a week, any day").
+
+    A quota names no day, so there is no task row and no ``first_occurrence_date``
+    to invent. This additive payload carries the anchor's identity plus the
+    current period and target; the first row appears only when the user logs one.
+    """
+
+    series_id: str
+    repeat: RepeatRule
+    repeat_label: str
+    period_start: date
+    period_end: date
+    target_count: int
+
+
+#: ``POST /api/tasks`` returns today's ordinary task, the series-created payload
+#: when the first rule date is in the future, or the quota payload when the rule
+#: is a quota. One-off creates always return the plain ``TaskResponse``, so
+#: existing clients are untouched.
+TaskCreateResponse = TaskResponse | TaskSeriesCreatedResponse | TaskQuotaCreatedResponse
+
+
+class SeriesUpdateRequest(BaseModel):
+    """The body of the series-addressed edit/stop.
+
+    ``repeat`` is the field whose presence matters: omitted is a 400, a rule
+    changes the cadence/target/rule, and ``null`` is the stop signal. A quota has
+    no occurrence row to address, so this is the only user-reachable way to
+    change its target or flip its cadence.
+    """
+
+    repeat: RepeatRuleInput | None = None
+
+
+class SeriesResponse(BaseModel):
+    """The series-addressed read echo after an edit or stop."""
+
+    series_id: str
+    repeat: RepeatRule | None
+    repeat_label: str | None
+    period_start: date | None = None
+    period_end: date | None = None
+    target_count: int | None = None
+
+
+class LogQuotaRequest(BaseModel):
+    """A quota log: the local day the act happened (defaults to the user's today)."""
+
+    day: date | None = Field(default=None, alias="date")
 
 
 class ScheduleRequest(BaseModel):
@@ -321,6 +377,28 @@ class BoardCounts(BaseModel):
     crossed_off: int = 0
 
 
+class QuotaCard(BaseModel):
+    """A quota's derived period card ("Work out · 0 of 3 this week · 3 left").
+
+    Never a Task row: the card is derived from the anchor + its completions, so
+    it can appear on the board while the target is unmet and vanish when it is
+    met without a synthetic task or a second lifecycle.
+    """
+
+    series_id: str
+    title: str
+    goal_id: str | None = None
+    period: str
+    period_start: date
+    period_end: date
+    target_count: int
+    done_count: int
+    remaining: int
+    met: bool
+    cadence_label: str
+    progress_label: str
+
+
 class WhiteboardRead(BaseModel):
     """The four zones, counts, carried markers and the drawer's order."""
 
@@ -329,6 +407,9 @@ class WhiteboardRead(BaseModel):
     zones: BoardZones
     counts: BoardCounts
     coach_order: list[CoachOrderEntry] | None = None
+    #: Active quota series whose target is not yet met for the current period.
+    #: Derived, never a row: the board renders one card with the log gesture.
+    quotas: list[QuotaCard] = Field(default_factory=list)
 
 
 class InsightResponse(BaseModel):
