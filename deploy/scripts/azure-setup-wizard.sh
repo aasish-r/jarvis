@@ -432,16 +432,14 @@ fi
 chmod 600 "$KEY_PATH"
 write_env GCP_SA_KEY_PATH "$KEY_PATH"
 
-# ── Stage 6: GitHub production environment values ────────────────────────
-stage "GitHub production environment: Azure vars + deploy key"
+# ── Stage 6: GitHub production environment values (OIDC, no stored secrets) ─
+stage "GitHub production environment: Azure OIDC deploy"
 if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-  say "Setting production-environment values used by the Azure deploy job."
-  set_prod_var AZURE_VM_HOST "$AZURE_VM_HOST"
-  set_prod_var AZURE_VM_USER "$AZURE_VM_USER"
-  ssh_key_content="$(cat "$SSH_PRIVATE_KEY_PATH")"
-  [[ -n "$ssh_key_content" ]] || die "private key file is empty: $SSH_PRIVATE_KEY_PATH"
-  set_prod_secret AZURE_SSH_KEY "$ssh_key_content"
-  unset ssh_key_content
+  say "CI deploys to the VM through Azure OIDC + VM Run Command, not SSH: the"
+  say "NSG allows port 22 only from your IP, and no Azure secret is stored."
+  if confirm "Create/refresh the GitHub OIDC app + production variables now?"; then
+    bash deploy/scripts/azure-github-oidc-setup.sh || die "GitHub OIDC setup failed"
+  fi
   if gh variable list --env production --json name --jq '.[].name' 2>/dev/null | grep -qx 'GCP_GHA_SA'; then
     note "existing GCP_* production variables are still present (tag deploys keep working)"
   else
@@ -449,10 +447,7 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   fi
   note "PROD_DEPLOY_TARGET stays unset for now: tag deploys keep going to GCP until finalize."
 else
-  warn "gh is not authenticated. Set these by hand before the first tag deploy:"
-  note "  gh variable set AZURE_VM_HOST --env production --body ${AZURE_VM_HOST}"
-  note "  gh variable set AZURE_VM_USER --env production --body ${AZURE_VM_USER}"
-  note "  gh secret   set AZURE_SSH_KEY --env production < ${SSH_PRIVATE_KEY_PATH}"
+  warn "gh is not authenticated. Later run: deploy/scripts/azure-github-oidc-setup.sh"
 fi
 
 # ── Stage 7: bootstrap the VM, push secrets, deploy first image ─────────

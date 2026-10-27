@@ -91,9 +91,15 @@ jobs:
   # ── Azure path: no GCP credentials needed at all ────────────────────────
   # The image is built once by the staging pipeline and lives in Artifact
   # Registry. The VM pulls it anonymously (the repository is made publicly
-  # readable once, at cutover), so this job only needs SSH access.
+  # readable once, at cutover).
+  #
+  # CI does NOT SSH into the VM: the NSG allows port 22 only from the operator's
+  # IP. Instead the deploy runs through the Azure control plane with short-lived
+  # OIDC credentials (no stored secrets) using VM Run Command.
   # Required production-environment configuration (set by the setup wizard):
-  #   vars.AZURE_VM_HOST, vars.AZURE_VM_USER, secrets.AZURE_SSH_KEY
+  #   vars.AZURE_CLIENT_ID / AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID (OIDC login)
+  #   vars.AZURE_RESOURCE_GROUP / AZURE_VM_NAME (target VM)
+  #   vars.AZURE_VM_HOST / AZURE_VM_USER (operator SSH only, not used here)
   # plus the existing vars.GCP_REGION / vars.GCP_PROJECT_ID / vars.JARVIS_URL.
   deploy-azure:
     name: Deploy to Azure VM
@@ -102,8 +108,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
-      AZURE_VM_HOST: ${{ vars.AZURE_VM_HOST }}
-      AZURE_VM_USER: ${{ vars.AZURE_VM_USER }}
       IMAGE_BASE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis
       SMOKE_URL: ${{ vars.JARVIS_URL }}
     steps:
@@ -113,20 +117,20 @@ jobs:
 
       - name: Validate Azure deploy configuration
         env:
-          AZURE_SSH_KEY: ${{ secrets.AZURE_SSH_KEY }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
         run: |
           set -euo pipefail
           missing=0
-          for name in AZURE_VM_HOST AZURE_VM_USER; do
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP AZURE_VM_NAME; do
             if [[ -z "${!name:-}" ]]; then
               echo "Missing production environment variable ${name}." >&2
               missing=1
             fi
           done
-          if [[ -z "${AZURE_SSH_KEY:-}" ]]; then
-            echo "Missing production environment secret AZURE_SSH_KEY." >&2
-            missing=1
-          fi
           if [[ -z "${IMAGE_BASE:-}" ]]; then
             echo "Missing GCP_REGION / GCP_PROJECT_ID repository or environment variables." >&2
             missing=1
@@ -143,21 +147,19 @@ jobs:
           set -euo pipefail
           deploy/scripts/azure-check-gar-public.sh "$IMAGE_BASE" "sha-${{ github.sha }}"
 
-      - name: Install deploy SSH key
-        env:
-          AZURE_SSH_KEY: ${{ secrets.AZURE_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          install -d -m 0700 "$HOME/.ssh"
-          printf '%s\n' "$AZURE_SSH_KEY" > "$HOME/.ssh/azure_deploy"
-          chmod 0600 "$HOME/.ssh/azure_deploy"
-          # Validate the key parses without printing it.
-          ssh-keygen -y -f "$HOME/.ssh/azure_deploy" >/dev/null
+      # Short-lived OIDC credentials: no Azure secret is stored in the repo.
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # One SSH round-trip: the script pulls the pinned image (anonymous), then
-      # pins /etc/jarvis/image.env, then restarts jarvis.service. A failed pull
-      # exits before the running container is touched.
-      - name: Pin, pull and restart on the Azure VM
+      # Deploy through the Azure control plane. The NSG allows SSH only from the
+      # operator's IP, so CI must not depend on port 22: Run Command executes the
+      # same remote-deploy script on the VM as root (pull pinned image, pin
+      # /etc/jarvis/image.env, restart the unit).
+      - name: Pin, pull and restart on the Azure VM (Run Command)
         env:
           IMAGE_REF: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis:sha-${{ github.sha }}
           IMAGE_ENV: /etc/jarvis/image.env
@@ -167,15 +169,35 @@ jobs:
           SERVICE: jarvis.service
         run: |
           set -euo pipefail
-          payload="$(base64 < deploy/scripts/azure-remote-deploy.sh | tr -d '\n')"
-          [[ -n "$payload" ]] || { echo "Failed to encode remote deploy script" >&2; exit 1; }
-          ssh -i "$HOME/.ssh/azure_deploy" \
-            -o StrictHostKeyChecking=accept-new \
-            -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 \
-            -o ServerAliveCountMax=10 \
-            "${AZURE_VM_USER}@${AZURE_VM_HOST}" \
-            "printf %s ${payload} | base64 -d | sudo bash -s -- ${IMAGE_REF} ${IMAGE_ENV} ${WORKDIR} ${COMPOSE_FILE} ${PROJECT} ${SERVICE}"
+          az vm run-command invoke \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_VM_NAME }}" \
+            --command-id RunShellScript \
+            --scripts @deploy/scripts/azure-remote-deploy.sh \
+            --parameters "$IMAGE_REF" "$IMAGE_ENV" "$WORKDIR" "$COMPOSE_FILE" "$PROJECT" "$SERVICE" \
+            --timeout-in-seconds 1800 \
+            --only-show-errors \
+            --query 'value[].message' -o tsv
+
+      # Run Command can report success even when the script exits non-zero, so
+      # prove the container is running the image this run pinned.
+      - name: Verify the deployed image
+        env:
+          EXPECTED_IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/jarvis/jarvis:sha-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          actual="$(az vm run-command invoke \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_VM_NAME }}" \
+            --command-id RunShellScript \
+            --scripts 'docker inspect --format "{{.Config.Image}}" jarvis-jarvis-1' \
+            --only-show-errors \
+            --query 'value[].message' -o tsv)"
+          echo "$actual"
+          grep -F "$EXPECTED_IMAGE" <<<"$actual" || {
+            echo "Container is not running the expected image: $EXPECTED_IMAGE" >&2
+            exit 1
+          }
 
       - name: Smoke test
         run: |
@@ -196,8 +218,10 @@ jobs:
       - name: Prune unused images
         if: success()
         run: |
-          ssh -i "$HOME/.ssh/azure_deploy" \
-            -o StrictHostKeyChecking=accept-new \
-            -o ConnectTimeout=15 \
-            "${AZURE_VM_USER}@${AZURE_VM_HOST}" \
-            'sudo docker image prune -af && sudo docker system df'
+          az vm run-command invoke \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_VM_NAME }}" \
+            --command-id RunShellScript \
+            --scripts 'docker image prune -af && docker system df' \
+            --only-show-errors \
+            --query 'value[].message' -o tsv
