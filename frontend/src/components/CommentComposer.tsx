@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
-import { AxiosError } from "axios";
 import {
   createComment,
   finalizeAttachment,
   signUpload,
   uploadFileToGcs,
 } from "../api/comments";
+import { apiErrorOf } from "../api/errors";
 
 interface Props {
   taskId: string;
@@ -22,14 +22,14 @@ interface UploadItem {
 }
 
 function uploadErrorMessage(e: unknown): string {
-  // Backend returns {detail: "..."} on HTTPException; the GCS PUT path raises
-  // generic Errors. Surface whichever string is most informative so a user
-  // who sees "Image upload failed" doesn't have to open devtools to learn why.
-  if (e instanceof AxiosError) {
-    const detail = (e.response?.data as { detail?: unknown } | undefined)
-      ?.detail;
-    if (typeof detail === "string" && detail) return detail;
-    if (e.response?.status) return `Upload failed (${e.response.status})`;
+  // The axios seam normalizes the backend's `{detail: "..."}` envelope; the
+  // GCS PUT path raises generic Errors. Surface whichever string is most
+  // informative so a user who sees "Image upload failed" doesn't have to open
+  // devtools to learn why.
+  const apiError = apiErrorOf(e);
+  if (apiError.kind === "http") {
+    if (apiError.serverMessage) return apiError.message;
+    if (apiError.status) return `Upload failed (${apiError.status})`;
   }
   if (e instanceof Error && e.message) return e.message;
   return "Upload failed";

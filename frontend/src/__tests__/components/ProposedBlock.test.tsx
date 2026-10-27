@@ -59,11 +59,12 @@ describe("ProposedBlock", () => {
     renderBlock();
 
     const cell = screen.getByRole("gridcell", {
-      name: /Suggested: Write the spec, 14:45 - 15:00/,
+      name: /Suggested: Write the spec, 14:45 – 15:00/,
     });
     expect(cell).toHaveStyle({ height: "24px" });
     expect(cell).toHaveTextContent("Write the spec");
-    expect(cell).toHaveTextContent("14:45 - 15:00");
+    // The shared `lib/plannerSlots` formatter is the single source (en dash).
+    expect(cell).toHaveTextContent("14:45 – 15:00");
     // Below the height threshold the chips are dropped (QA round 4 F-08), so
     // the content cannot spill into the next block.
     expect(cell).not.toHaveTextContent("Work");

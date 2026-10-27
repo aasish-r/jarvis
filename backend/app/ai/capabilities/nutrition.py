@@ -243,6 +243,7 @@ log_meal_capability = Capability(
     input_schema=LogMealInput,
     output_schema=LogMealOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_log_meal,
 )
 

@@ -5,9 +5,11 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
+import { ToastProvider } from "../../ui";
 import type { DayPlan, SuggestedPlan, TimeBlockOut } from "../../types/planner";
 
 import type { SuggestedBlockStatuses } from "../../hooks/useSuggestedPlan";
+import type { SuggestedPlanLayerProps } from "../../components/SuggestedPlanLayer";
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,
@@ -95,15 +97,10 @@ vi.mock("../../components/TaskRail", () => ({
 vi.mock("../../components/TimeGrid", () => ({
   TimeGrid: ({
     scheduledBlocks,
-    suggestedBlocks,
-    visibleSuggestedBlockIndices,
+    suggestedPlan,
     finishedBlockId,
     onFinishedEditorClosed,
     onFinishedSlotUpdate,
-    onAcceptBlock,
-    onRejectBlock,
-    acceptingBlockIndices,
-    taskMap,
     highlightBlockId,
     onCompleteBlock,
   }: {
@@ -113,28 +110,27 @@ vi.mock("../../components/TimeGrid", () => ({
       status: string;
       block_type: string;
     }>;
-    suggestedBlocks?: Array<unknown>;
-    visibleSuggestedBlockIndices?: number[];
+    suggestedPlan?: SuggestedPlanLayerProps;
     finishedBlockId?: string | null;
     onFinishedEditorClosed?: () => void;
     onFinishedSlotUpdate?: (id: string) => Promise<void>;
-    onAcceptBlock?: (index: number) => void;
-    onRejectBlock?: (index: number) => void;
-    acceptingBlockIndices?: number[];
-    taskMap?: Record<string, string>;
     highlightBlockId?: string | null;
     onCompleteBlock?: (id: string) => void;
   }) => {
-    grid.taskMap = taskMap ?? null;
+    // The page hands the layer ONE slot; capture its parts so the tests still
+    // assert on the wiring the mocked grid used to expose as nine props.
+    grid.taskMap = suggestedPlan?.taskMap ?? null;
+    const blocks = suggestedPlan?.plan?.blocks ?? [];
+    const visibleSuggestedBlockCount = blocks.filter(
+      (block, index) => suggestedPlan?.isBlockVisible?.(block, index) ?? true,
+    ).length;
     return (
       <div
         data-testid="time-grid"
         data-scheduled={scheduledBlocks.length}
-        data-suggested={suggestedBlocks?.length ?? 0}
-        data-visible-suggested={
-          visibleSuggestedBlockIndices?.length ?? suggestedBlocks?.length ?? 0
-        }
-        data-accepting={(acceptingBlockIndices ?? []).join(",")}
+        data-suggested={blocks.length}
+        data-visible-suggested={visibleSuggestedBlockCount}
+        data-accepting={(suggestedPlan?.acceptingBlockIndices ?? []).join(",")}
         data-highlight={highlightBlockId ?? ""}
       >
         {scheduledBlocks.map((block) => (
@@ -149,12 +145,18 @@ vi.mock("../../components/TimeGrid", () => ({
             </button>
           </span>
         ))}
-        {(suggestedBlocks ?? []).map((_block, index) => (
+        {blocks.map((_block, index) => (
           <span key={`suggested-action-${index}`}>
-            <button type="button" onClick={() => onAcceptBlock?.(index)}>
+            <button
+              type="button"
+              onClick={() => suggestedPlan?.onAccept(index)}
+            >
               grid accept {index}
             </button>
-            <button type="button" onClick={() => onRejectBlock?.(index)}>
+            <button
+              type="button"
+              onClick={() => suggestedPlan?.onReject(index)}
+            >
               grid reject {index}
             </button>
           </span>
@@ -180,13 +182,18 @@ vi.mock("../../components/TimeGrid", () => ({
 vi.mock("../../components/SessionFeedbackForm", () => ({
   SessionFeedbackForm: ({
     mode,
+    onSaved,
     onClose,
   }: {
     mode: string;
+    onSaved?: () => void;
     onClose: () => void;
   }) => (
     <div role="dialog" aria-label="Focus check-in">
       <span>{mode}</span>
+      <button type="button" onClick={onSaved}>
+        Save check-in
+      </button>
       <button type="button" onClick={onClose}>
         Close check-in
       </button>
@@ -221,9 +228,16 @@ vi.mock("../../hooks/useFocusSession", () => ({
   }),
 }));
 
-vi.mock("../../hooks/useSuggestedPlan", () => ({
-  useSuggestedPlan: () => mocks.suggested,
-}));
+vi.mock("../../hooks/useSuggestedPlan", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../hooks/useSuggestedPlan")>();
+  return {
+    // Keep the module's pure helpers real (the page derives the bulk-bar
+    // summary from them); stub only the stateful hook.
+    ...actual,
+    useSuggestedPlan: () => mocks.suggested,
+  };
+});
 
 vi.mock("../../hooks/useSettings", () => ({
   useSettings: () => ({
@@ -252,8 +266,10 @@ function plannerTree(route: PlannerEntry, queryClient: QueryClient) {
   return (
     <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
-        <Planner />
-        <SearchProbe />
+        <ToastProvider>
+          <Planner />
+          <SearchProbe />
+        </ToastProvider>
       </QueryClientProvider>
     </MemoryRouter>
   );
@@ -527,6 +543,27 @@ describe("Planner", () => {
     );
 
     expect(mocks.dayPlan.refetch).toHaveBeenCalled();
+  });
+
+  it("serves a ?action=checkin deep link from the one check-in shell and settles it", async () => {
+    renderPlanner("/planner?date=2026-05-28&slot_id=block-work&action=checkin");
+
+    expect(
+      await screen.findByRole("dialog", { name: "Focus check-in" }),
+    ).toHaveTextContent("focus_checkin");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save check-in" }));
+
+    // Saving reports through the shared toast and clears the URL action.
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Focus check-in saved.",
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("search")).not.toHaveTextContent("action"),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Focus check-in" }),
+    ).not.toBeInTheDocument();
   });
 
   it("starts focus from the header and hides it for a recovered running block", () => {

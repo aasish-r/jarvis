@@ -68,5 +68,6 @@ journal_append_capability = Capability(
     input_schema=AppendJournalInput,
     output_schema=AppendJournalOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_append,
 )

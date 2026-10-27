@@ -251,6 +251,8 @@ class Capability:
     run: CapabilityRunner
     output_schema: type[BaseModel] | None = None
     hidden: bool = False
+    core: bool = False
+    """Always loaded without a discovery step (ADR-0043 addendum, ADR-0049)."""
     summarize: CapabilitySummarizer | None = None
     preview: CapabilityPreviewer | None = None
     """Optional async, context-aware summary for a destructive Capability.

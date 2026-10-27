@@ -152,6 +152,7 @@ list_memories_capability = Capability(
     input_schema=ListMemoriesInput,
     output_schema=MemoryListOutput,
     permission_scope=PermissionScope.read,
+    core=True,
     run=_run_list,
 )
 
@@ -228,6 +229,7 @@ remember_memory_capability = Capability(
     input_schema=RememberMemoryInput,
     output_schema=RememberMemoryOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_remember,
 )
 

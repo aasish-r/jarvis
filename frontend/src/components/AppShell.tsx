@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import { useIsMobileLayout } from "../hooks/useMediaQuery";
 import { Button, Drawer } from "../ui";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
@@ -12,33 +13,6 @@ import { useConversationSpine } from "./useConversationSpine";
 interface Props {
   userName: string;
   onLogout: () => void;
-}
-
-/** The `md` breakpoint the board switches from canvas to Today list at. */
-const MOBILE_QUERY = "(max-width: 767px)";
-
-function useIsMobileLayout(): boolean {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia(MOBILE_QUERY).matches
-      : false,
-  );
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const query = window.matchMedia(MOBILE_QUERY);
-    const handleChange = () => setIsMobile(query.matches);
-    handleChange();
-    query.addEventListener?.("change", handleChange);
-    return () => query.removeEventListener?.("change", handleChange);
-  }, []);
-
-  return isMobile;
 }
 
 export function AppShell({ userName, onLogout }: Props) {

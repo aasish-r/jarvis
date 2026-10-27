@@ -144,7 +144,14 @@ async def test_turn_ignores_a_duplicate_view_reference_in_one_answer(db, sample_
                     tool_call=ToolCall(
                         id="call_2",
                         name="view__show",
-                        arguments={"component_id": "tasks.list", "title": "Open work"},
+                        arguments={
+                            "component_id": "tasks.list",
+                            "title": "Open work",
+                            # A valid payload: render() validates declared
+                            # params schemas, so an empty payload would be a
+                            # tool error and never reach the dedupe path.
+                            "params": {"tasks": [{"id": "task-1", "title": "Ship ticket 24"}]},
+                        },
                     )
                 )
             else:

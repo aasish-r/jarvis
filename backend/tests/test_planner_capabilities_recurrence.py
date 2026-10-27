@@ -326,6 +326,8 @@ async def test_completing_a_recurring_occurrence_echoes_its_rule(db, sample_user
 
 
 async def test_start_focus_creates_a_session_and_offers_undo(db, sample_user):
+    from app.core.effects import begin_effects, drain_effects
+
     result = await _run(db, sample_user, "planner.start_focus", StartFocusInput())
 
     assert result.output["already_running"] is False
@@ -338,7 +340,17 @@ async def test_start_focus_creates_a_session_and_offers_undo(db, sample_user):
     assert again.undo is None
 
     undo = _registry().get("planner.undo_focus_start")
-    await undo.run(_context(db, sample_user), undo.input_schema.model_validate(result.undo.params))
+    begin_effects()
+    undone = await undo.run(
+        _context(db, sample_user), undo.input_schema.model_validate(result.undo.params)
+    )
+    effects = drain_effects()
+
+    # The capability stays a thin adapter: same output shape, and the domain's
+    # `dayPlan` Effect (the forward write's own) is declared on the way out so
+    # the client cache reconciles after undoing a focus start.
+    assert undone.output == {"block_id": block_id}
+    assert effects == [f"dayPlan:{result.output['started_at'][:10]}"]
     assert await get_slot(db, sample_user.id, block_id) is None
 
 

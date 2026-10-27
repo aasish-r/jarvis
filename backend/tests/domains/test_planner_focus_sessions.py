@@ -143,6 +143,66 @@ async def test_in_progress_focus_sessions_do_not_schedule_notifications(client, 
     assert notifications == []
 
 
+async def test_undo_start_focus_deletes_the_session_cancels_reminders_and_emits_day_effect(
+    db, sample_user
+):
+    from app.core.effects import begin_effects, drain_effects
+    from app.core.time import to_local, user_tz
+    from app.domains.notifications.models import Notification
+    from app.domains.notifications.service import schedule
+    from app.domains.planner.service import get_slot, start_focus_session, undo_start_focus
+
+    tz = await user_tz(db, sample_user.id)
+    block, created = await start_focus_session(db, sample_user.id)
+    assert created
+    local_day = to_local(block.starts_at, tz).date()
+    await schedule(
+        db,
+        sample_user.id,
+        kind="slot_lead",
+        title="Focus session",
+        body="Upcoming slot",
+        deep_link=f"/planner?slot_id={block.id}",
+        send_at=datetime.now(UTC) + timedelta(minutes=10),
+        ref_id=block.id,
+    )
+
+    begin_effects()
+    undone = await undo_start_focus(db, sample_user.id, block.id)
+    effects = drain_effects()
+
+    assert undone is True
+    assert await get_slot(db, sample_user.id, block.id) is None
+    notifications = (await db.execute(select(Notification.kind, Notification.status))).all()
+    assert notifications == [("slot_lead", "cancelled")]
+    # The forward start declares the day; the inverse declares the same slice and
+    # nothing more, so the client cache reconciles after the undo.
+    assert effects == [f"dayPlan:{local_day.isoformat()}"]
+
+
+async def test_undo_start_focus_is_a_noop_for_unknown_finished_and_planned_blocks(db, sample_user):
+    from app.core.effects import begin_effects, drain_effects
+    from app.domains.planner.service import get_slot, undo_start_focus
+
+    begin_effects()
+    assert await undo_start_focus(db, sample_user.id, "missing-slot") is False
+    assert drain_effects() == []
+
+    now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
+    done = await create_focus_session(
+        db, sample_user.id, {"duration_minutes": 60, "ends_at": now}, now=now
+    )
+    planned = await create_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=now)
+    assert (done.status, planned.status) == ("done", "planned")
+
+    begin_effects()
+    assert await undo_start_focus(db, sample_user.id, done.id) is False
+    assert await undo_start_focus(db, sample_user.id, planned.id) is False
+    assert drain_effects() == []
+    assert await get_slot(db, sample_user.id, done.id) is not None
+    assert await get_slot(db, sample_user.id, planned.id) is not None
+
+
 async def test_create_focus_session_logs_an_ended_window_as_done(db, sample_user):
     now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
     block = await create_focus_session(

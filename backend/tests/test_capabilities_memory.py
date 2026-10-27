@@ -464,6 +464,8 @@ def test_memory_remember_and_list_are_core_tools():
     assert "memory.list" in CORE_TOOL_NAMES
     registry = build_default_registry()
     for name in ("memory.remember", "memory.list"):
+        # Core membership is declared on the Capability (ADR-0049).
+        assert registry.get(name).core
         assert not registry.get(name).hidden
 
 

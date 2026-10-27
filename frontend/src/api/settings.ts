@@ -1,14 +1,14 @@
 import type { UserSettings, UserSettingsUpdate } from "../types/settings";
-import api from "./client";
+import { defineResource } from "./resource";
 
-export async function getSettings(): Promise<UserSettings> {
-  const res = await api.get<UserSettings>("/settings");
-  return res.data;
-}
+/**
+ * Settings is a singleton: one row per owner at the collection URL, with no
+ * list/create/delete routes.
+ */
+const settings = defineResource<UserSettings, never, UserSettingsUpdate>(
+  "/settings",
+  { singleton: true },
+);
 
-export async function updateSettings(
-  data: UserSettingsUpdate,
-): Promise<UserSettings> {
-  const res = await api.patch<UserSettings>("/settings", data);
-  return res.data;
-}
+export const getSettings = settings.get;
+export const updateSettings = settings.update;

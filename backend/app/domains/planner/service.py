@@ -858,6 +858,28 @@ async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock
     return block, True
 
 
+async def undo_start_focus(db: AsyncSession, user_id: str, block_id: str) -> bool:
+    """Take back a focus start: delete the running session it created.
+
+    The inverse of ``start_focus_session`` and the one owner of the un-start
+    policy. Only an ``in_progress`` block is removed, so an unknown or
+    already-finished block is an idempotent no-op for the hidden
+    ``planner.undo_focus_start`` capability. The domain's reminder resync drops
+    any pending notifications referencing the block, and the day's ``dayPlan``
+    Effect is declared exactly as the forward write does, so the client cache
+    reconciles after the undo too.
+    """
+    block = await get_slot(db, user_id, block_id)
+    if block is None or block.status != "in_progress":
+        return False
+    await sync_slot_notifications(db, block)
+    await db.delete(block)
+    await db.flush()
+    logger.info("Focus session un-started id=%s user=%s", block_id, user_id)
+    await _emit_day_effects(db, user_id, block)
+    return True
+
+
 async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
     if block.status != "in_progress" or block.block_type != "focus":
         raise ValueError("Focus session is not running")

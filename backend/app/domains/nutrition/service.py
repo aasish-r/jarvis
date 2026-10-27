@@ -14,17 +14,19 @@ logger = logging.getLogger(__name__)
 
 MAIN_MEAL_TYPES = frozenset({"breakfast", "lunch", "dinner"})
 
-_nutrition_logs = OwnerScopedResource(NutritionLog, label="Nutrition log")
+nutrition_logs = OwnerScopedResource(
+    NutritionLog, label="Nutrition log", effect=EffectResource.fitness
+)
 
 
 async def list_nutrition_logs(db: AsyncSession, user_id: str) -> list[NutritionLog]:
-    return await _nutrition_logs.list(db, user_id)
+    return await nutrition_logs.list(db, user_id)
 
 
 async def list_nutrition_logs_for_day(
     db: AsyncSession, user_id: str, day: date_type
 ) -> list[NutritionLog]:
-    return await _nutrition_logs.list(
+    return await nutrition_logs.list(
         db,
         user_id,
         where=(NutritionLog.date == day) & (NutritionLog.status == "confirmed"),
@@ -32,26 +34,21 @@ async def list_nutrition_logs_for_day(
 
 
 async def get_nutrition_log(db: AsyncSession, user_id: str, log_id: str) -> NutritionLog | None:
-    return await _nutrition_logs.get(db, user_id, log_id)
+    return await nutrition_logs.get(db, user_id, log_id)
 
 
 async def create_nutrition_log(db: AsyncSession, user_id: str, data: dict) -> NutritionLog:
-    log = await _nutrition_logs.create(db, user_id, data)
-    write_effect(EffectResource.fitness)
-    return log
+    return await nutrition_logs.create(db, user_id, data)
 
 
 async def update_nutrition_log(
     db: AsyncSession, nutrition_log: NutritionLog, data: dict
 ) -> NutritionLog:
-    log = await _nutrition_logs.update(db, nutrition_log, data)
-    write_effect(EffectResource.fitness)
-    return log
+    return await nutrition_logs.update(db, nutrition_log, data)
 
 
 async def delete_nutrition_log(db: AsyncSession, nutrition_log: NutritionLog) -> None:
-    await _nutrition_logs.delete(db, nutrition_log)
-    write_effect(EffectResource.fitness)
+    await nutrition_logs.delete(db, nutrition_log)
 
 
 def _parse_time_str(val: str | None) -> time_type | None:

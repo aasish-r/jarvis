@@ -3,7 +3,6 @@ import type { GoalResponse } from "../types/goals";
 import type {
   GCalEvent,
   PlannerDigitalWellbeing,
-  SuggestedBlock,
   SlotCreateRequest,
   SlotUpdateRequest,
   TimeBlockOut,
@@ -15,7 +14,10 @@ import { nowToPixel, timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
 import { ManualSlotPopover } from "./ManualSlotPopover";
 import { PlannerDistractionOverlay } from "./PlannerDistractionOverlay";
-import { ProposedBlock } from "./ProposedBlock";
+import {
+  SuggestedPlanLayer,
+  type SuggestedPlanLayerProps,
+} from "./SuggestedPlanLayer";
 import { TimeSlot } from "./TimeSlot";
 import { useOpenTasks } from "../hooks/useOpenTasks";
 
@@ -33,16 +35,8 @@ interface Props {
   finishedBlockId?: string | null;
   onFinishedEditorClosed?: () => void;
   onFinishedSlotUpdate?: (id: string, data: SlotUpdateRequest) => Promise<void>;
-  suggestedBlocks?: SuggestedBlock[];
-  blockStatuses?: Record<number, "pending" | "accepted" | "rejected">;
-  onAcceptBlock?: (index: number) => void;
-  onRejectBlock?: (index: number) => void;
-  /** Indices whose suggested-block slot write is in flight (single-flight). */
-  acceptingBlockIndices?: number[];
-  onHoverSuggestedBlock?: (index: number | null) => void;
-  highlightedBlockIndex?: number | null;
-  visibleSuggestedBlockIndices?: number[];
-  taskMap?: Record<string, string>;
+  /** The suggested-plan layer: ghost blocks, hover, and accept/reject. */
+  suggestedPlan?: SuggestedPlanLayerProps;
   goals?: GoalResponse[];
 }
 
@@ -69,15 +63,7 @@ export function TimeGrid({
   finishedBlockId,
   onFinishedEditorClosed,
   onFinishedSlotUpdate,
-  suggestedBlocks,
-  blockStatuses,
-  onAcceptBlock,
-  onRejectBlock,
-  acceptingBlockIndices,
-  onHoverSuggestedBlock,
-  highlightedBlockIndex,
-  visibleSuggestedBlockIndices,
-  taskMap,
+  suggestedPlan,
   goals,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -136,13 +122,6 @@ export function TimeGrid({
     return result;
   }, []);
   const isToday = selectedDate === formatLocalDate(now);
-  const visibleSuggestedBlockIndexSet = useMemo(
-    () =>
-      visibleSuggestedBlockIndices
-        ? new Set(visibleSuggestedBlockIndices)
-        : null,
-    [visibleSuggestedBlockIndices],
-  );
 
   const updateDraftSelection = (startTime: string, currentTime: string) => {
     const startComesFirst = compareTimes(startTime, currentTime) <= 0;
@@ -344,37 +323,7 @@ export function TimeGrid({
         })}
 
         {/* Suggested ghost blocks from the board handoff */}
-        {suggestedBlocks?.map((block, index) => {
-          if (
-            visibleSuggestedBlockIndexSet &&
-            !visibleSuggestedBlockIndexSet.has(index)
-          ) {
-            return null;
-          }
-          const status = blockStatuses?.[index] ?? "pending";
-          const suggestedWriteInFlight =
-            (acceptingBlockIndices?.length ?? 0) > 0;
-          // Rejected blocks handle their own fade-out, then unmount.
-          // Accepted blocks unmount once the real scheduled slot exists —
-          // otherwise the persisted overlay shadows the real GridBlock and
-          // makes deletion appear to fail.
-          if (status === "rejected" || status === "accepted") return null;
-          return (
-            <ProposedBlock
-              key={`suggested-${index}`}
-              block={block}
-              index={index}
-              status={status}
-              onAccept={onAcceptBlock ?? (() => {})}
-              onReject={onRejectBlock ?? (() => {})}
-              isAccepting={acceptingBlockIndices?.includes(index) ?? false}
-              acceptDisabled={suggestedWriteInFlight}
-              onHover={onHoverSuggestedBlock}
-              isHighlighted={highlightedBlockIndex === index}
-              taskMap={taskMap}
-            />
-          );
-        })}
+        {suggestedPlan ? <SuggestedPlanLayer {...suggestedPlan} /> : null}
       </div>
     </div>
   );

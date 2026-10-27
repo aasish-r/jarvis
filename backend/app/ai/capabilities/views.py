@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -57,6 +57,66 @@ class ViewComponentSpec:
     are the first such views).
     """
 
+    params_schema: type[BaseModel] | None = None
+    """The typed payload this component's params must satisfy, when declared.
+
+    ``render()`` validates every emission (and a ``view.show`` call's params)
+    against it, so a renamed or missing required field fails at the render seam
+    instead of rendering a Pane the web cannot read. ``None`` keeps the
+    historical pass-through for a component that self-fetches its payload or is
+    still hand-shaped.
+    """
+
+
+# --- Payload schemas ---------------------------------------------------------
+#
+# A View Component's params are its wire payload; the web interfaces under
+# `frontend/src/viewComponents/` and `frontend/src/types/` are the other half of
+# the contract. Only the required fields are declared and extra keys pass
+# through untouched, so a payload may grow without breaking an older backend.
+# These are the schemas for views whose existing emissions already conform; a
+# view whose payload is still hand-shaped declares no schema and keeps the
+# pass-through.
+
+
+class TaskViewItem(BaseModel):
+    """The identity every task row in a task view payload must carry."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    title: str
+
+
+class TaskListParams(BaseModel):
+    """`tasks.list`, `tasks.backlog`, `tasks.today`: the task rows to render.
+
+    ``tasks.today`` also carries the day (``date``). It is optional in the web
+    payload, so it is not required here and passes through as an extra.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    tasks: list[TaskViewItem]
+
+
+class TaskBoardParams(BaseModel):
+    """`tasks.board`: the rows grouped into the board's status columns."""
+
+    model_config = ConfigDict(extra="allow")
+
+    board: dict[str, list[TaskViewItem]]
+
+
+class TaskWhiteboardParams(BaseModel):
+    """`tasks.whiteboard`: the board self-fetches its read, so no required params.
+
+    The only documented key is an optional ``date``; it passes through as an
+    extra like every other key.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
 
 # The bulk actions every task View Component offers, declared once. A task view
 # adds its single-task actions and spreads this in, so the five bulk ids and
@@ -75,6 +135,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Task list",
         description="A list of the user's tasks with status and scheduling.",
         form="both",
+        params_schema=TaskListParams,
         actions={
             "complete": ViewComponentAction("tasks.complete", "Complete"),
             "skip": ViewComponentAction("tasks.skip", "Skip"),
@@ -88,6 +149,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Task board",
         description="The user's tasks grouped into status columns.",
         form="both",
+        params_schema=TaskBoardParams,
         actions={
             "complete": ViewComponentAction("tasks.complete", "Complete"),
             "skip": ViewComponentAction("tasks.skip", "Skip"),
@@ -104,6 +166,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Task backlog",
         description="Unscheduled and overdue tasks waiting to be planned.",
         form="pane",
+        params_schema=TaskListParams,
         actions={
             "complete": ViewComponentAction("tasks.complete", "Complete"),
             "skip": ViewComponentAction("tasks.skip", "Skip"),
@@ -118,6 +181,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Today's tasks",
         description="The tasks scheduled for the user's current day.",
         form="both",
+        params_schema=TaskListParams,
         actions={
             "complete": ViewComponentAction("tasks.complete", "Complete"),
             "skip": ViewComponentAction("tasks.skip", "Skip"),
@@ -133,6 +197,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         description="The user's warm paper board: today, this week, someday and crossed off.",
         form="pane",
         fill=True,
+        params_schema=TaskWhiteboardParams,
         actions={
             # Board gestures are ambient: they record their undo but leave no
             # assistant marker in the Conversation.
@@ -290,16 +355,30 @@ def render(
     The id resolves through the registry, so the emitted title defaults to the
     spec's own and an unknown id fails loudly with the registered ids. ``title``
     is the escape hatch for the one dynamic-title case (a user-named note list).
+
+    When the spec declares a ``params_schema``, the payload is validated against
+    it before it is forwarded: a renamed or missing required field is a
+    ``ValueError`` naming the component and the validation error, never a Pane
+    that silently renders the wrong shape. A spec without a schema keeps the
+    historical pass-through.
     """
     spec = _VIEWS_BY_ID.get(component_id)
     if spec is None:
         raise ValueError(
             f"View Component '{component_id}' is not registered. Registered: {_REGISTERED_IDS}."
         )
+    payload = params if params is not None else {}
+    if spec.params_schema is not None:
+        try:
+            spec.params_schema.model_validate(payload)
+        except ValidationError as exc:
+            raise ValueError(
+                f"View Component '{spec.id}' received an invalid payload: {exc}"
+            ) from exc
     return ViewReference(
         component_id=spec.id,
         title=title if title is not None else spec.title,
-        params=params if params is not None else {},
+        params=payload,
     )
 
 
@@ -338,7 +417,10 @@ class ShowViewInput(BaseModel):
     )
     params: dict[str, Any] = Field(
         default_factory=dict,
-        description="Typed payload passed to the View Component.",
+        description=(
+            "Typed payload passed to the View Component; validated against the "
+            "component's declared payload schema."
+        ),
     )
 
 

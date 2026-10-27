@@ -1,4 +1,3 @@
-import axios from "axios";
 import type {
   BoardTasks,
   ParsedTaskFilter,
@@ -20,6 +19,7 @@ import type {
 } from "../types/tasks";
 import type { RecurrenceWireInput } from "../types/recurrence";
 import api from "./client";
+import { apiErrorOf } from "./errors";
 
 /** The `X-Total-Count` view count, or null when the header is absent/unparseable. */
 function readTotal(value: unknown): number | null {
@@ -124,12 +124,11 @@ export function isQuotaCreatedResponse(
 export function similarTasksFromError(
   error: unknown,
 ): SimilarTaskSummary[] | null {
-  if (!axios.isAxiosError(error) || error.response?.status !== 409) return null;
-  const detail: unknown = error.response.data?.detail;
-  if (typeof detail !== "object" || detail === null) return null;
-  if (!("code" in detail) || detail.code !== "similar_tasks") return null;
-  if (!("tasks" in detail) || !Array.isArray(detail.tasks)) return null;
-  return detail.tasks as SimilarTaskSummary[];
+  const apiError = apiErrorOf(error);
+  if (apiError.status !== 409 || apiError.code !== "similar_tasks") return null;
+  const tasks = apiError.details?.tasks;
+  if (!Array.isArray(tasks)) return null;
+  return tasks as SimilarTaskSummary[];
 }
 
 export async function parseTask(text: string): Promise<ParsedTaskResponse> {
