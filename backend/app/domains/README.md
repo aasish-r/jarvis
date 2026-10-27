@@ -26,6 +26,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [journal](./journal/README.md) | The daily journal entry and the extraction run that turns it into suggestions. |
 | [learnings](./learnings/README.md) | A user's distilled lessons and the dated evidence that they were followed, drifted from, or noticed. |
 | [limitations](./limitations/README.md) | Distinct user intents the Assistant could not fulfil, auto-merged by similarity and counted as demand. |
+| [memory](./memory/README.md) | The "what Jarvis knows" record: durable facts in the user's words with provenance and an optional weekly recurrence, recalled across conversations, edited/forgotten through Capabilities, and reviewed in Settings. |
 | [mental](./mental/README.md) | Mental-fitness logs and the focus system: habits, focus dashboard/overview, the rule-based coach, and the plan-vs-reality overlay. |
 | [monthly_reflections](./monthly_reflections/README.md) | The month-scoped AI reflection: a narrative and one reflection question per calendar month. |
 | [notes](./notes/README.md) | The user's note lists: named collections of notes (body, URL, favourite, tags) that can be linked to tasks. |

@@ -2,10 +2,19 @@ import { describe, expect, it } from "vitest";
 import { EFFECT_RESOURCES } from "./effects";
 import { queryKeys } from "./queryKeys";
 
+/**
+ * Resources whose query-key factory is named differently from the wire token:
+ * the backend's singular `memory` resource is read through the plural
+ * `queryKeys.memories()` factory.
+ */
+const FACTORY_NAMES: Record<string, string> = {
+  memory: "memories",
+};
+
 describe("queryKeys", () => {
   it("has a factory for every resource in EFFECT_RESOURCES", () => {
     for (const resource of Object.keys(EFFECT_RESOURCES)) {
-      expect(queryKeys).toHaveProperty(resource);
+      expect(queryKeys).toHaveProperty(FACTORY_NAMES[resource] ?? resource);
     }
   });
 
@@ -230,6 +239,7 @@ describe("queryKeys", () => {
     expect(queryKeys.settings()).toEqual(["settings"]);
     expect(queryKeys.profiles()).toEqual(["profiles"]);
     expect(queryKeys.guidelines()).toEqual(["guidelines", "active"]);
+    expect(queryKeys.memories()).toEqual(["memories"]);
     expect(queryKeys.limitations()).toEqual(["limitations", "open"]);
     expect(queryKeys.learnings.list()).toEqual(["learnings"]);
     expect(queryKeys.learnings.active()).toEqual(["learnings", "active"]);

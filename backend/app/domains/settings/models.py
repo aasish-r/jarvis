@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func, text
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,6 +23,11 @@ class UserSettings(Base, TimestampMixin):
     )
     rail_collapsed_by_page: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     show_planner_setup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # "Let Jarvis remember things" (#290). Pausing stops new saves only: stored
+    # facts stay visible and are still injected into the Assistant's context.
+    memory_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("1")
+    )
     coach_sources: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=lambda: dict(DEFAULT_COACH_SOURCES)
     )

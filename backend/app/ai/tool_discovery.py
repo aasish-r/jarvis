@@ -54,6 +54,8 @@ CORE_TOOL_NAMES: tuple[str, ...] = (
     "planner.finish_focus",
     "notes.search",
     "notes.add",
+    "memory.remember",
+    "memory.list",
     "journal.append",
     "nutrition.log_meal",
     "coaching.board_context",
@@ -74,7 +76,7 @@ MAX_SEARCH_LIMIT = 10
 # manifest stays ~1.5-2k tokens for the whole catalog.
 _ONE_LINE_LIMIT = 80
 
-# The empty-query manifest groups the 12 product domains. The `assistant`
+# The empty-query manifest groups the 13 product domains. The `assistant`
 # namespace is the loop's own affordance namespace (report_limitation, which is
 # core), not a product module, so it is not listed; every non-core tool still
 # appears in the manifest (pinned by tests).
@@ -360,7 +362,7 @@ class ToolDiscovery:
         """The grouped domain manifest: every visible tool, one line each.
 
         Each entry is ``"name: one-line description"`` (``[loaded]`` prefixed
-        when it is already callable) so all 66 tools fit in roughly 1.8k tokens.
+        when it is already callable) so all 72 tools fit in roughly 1.8k tokens.
         Core tools are listed too, so the manifest is a complete picture of what
         exists and the journal domain (whose only tool is core) is discoverable.
         """

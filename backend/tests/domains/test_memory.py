@@ -1,0 +1,466 @@
+"""Tests for the memory domain (#290 T1): CRUD, effects, scoping and the clock.
+
+The HTTP surface is exercised end-to-end through the app; the derived
+``next_occurrence`` and the assistant digest are unit-tested directly against the
+service, with fixed Mondays/Tuesdays and real DST transitions so the date math is
+pinned rather than dependent on when the suite runs.
+"""
+
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import select
+
+from app.domains.memory import service
+from app.domains.memory.models import Memory
+
+_TEST_PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
+
+KOLKATA = ZoneInfo("Asia/Kolkata")
+NEW_YORK = ZoneInfo("America/New_York")
+
+# 2026-10-26 is a Monday; the schedule in these tests recurs Tuesday and Friday.
+MONDAY = datetime(2026, 10, 26, 8, 0, tzinfo=KOLKATA)
+TUESDAY = datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+
+
+@pytest.fixture
+async def auth_and_user(client):
+    res = await client.post(
+        "/api/auth/register",
+        json={"email": "memory@example.com", "password": _TEST_PASSWORD, "name": "Test"},
+    )
+    return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
+
+
+def _maid_schedule() -> dict:
+    return {"weekdays": [1, 4], "time": "10:00", "duration_minutes": 60}
+
+
+async def _create(client, headers, **payload):
+    res = await client.post("/api/memories", headers=headers, json=payload)
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+# --- HTTP surface -----------------------------------------------------------
+
+
+async def test_create_memory_returns_the_row_and_declares_the_memory_effect(client, auth_and_user):
+    headers, _ = auth_and_user
+
+    res = await client.post(
+        "/api/memories",
+        headers=headers,
+        json={
+            "text": "  The maid comes Tuesdays and Fridays around 10. ",
+            "category": "schedule",
+            "schedule": _maid_schedule(),
+        },
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["text"] == "The maid comes Tuesdays and Fridays around 10."
+    assert body["category"] == "schedule"
+    assert body["source"] == "user_stated"
+    assert body["status"] == "active"
+    assert body["schedule"]["weekdays"] == [1, 4]
+    assert res.headers.get("x-data-effects") == "memory"
+
+    occurrence = datetime.fromisoformat(body["next_occurrence"])
+    assert occurrence.tzinfo is not None
+    assert occurrence.weekday() in (1, 4)
+    assert (occurrence.hour, occurrence.minute) == (10, 0)
+
+
+async def test_list_memories_returns_envelope_enabled_and_derived_next(client, auth_and_user):
+    headers, _ = auth_and_user
+    await _create(client, headers, text="The maid comes Tuesdays", schedule=_maid_schedule())
+    await _create(client, headers, text="I hate morning meetings")
+
+    res = await client.get("/api/memories", headers=headers)
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["total"] == 2
+    assert body["enabled"] is True
+    by_text = {row["text"]: row for row in body["memories"]}
+    assert by_text["I hate morning meetings"]["next_occurrence"] is None
+    assert by_text["The maid comes Tuesdays"]["next_occurrence"] is not None
+    assert (
+        datetime.fromisoformat(by_text["The maid comes Tuesdays"]["next_occurrence"]).tzinfo
+        is not None
+    )
+
+
+async def test_create_memory_validates_input(client, auth_and_user):
+    headers, _ = auth_and_user
+    bad_payloads = [
+        {"text": ""},
+        {"text": "x" * 501},
+        {"text": "A fact", "category": "bogus"},
+        {"text": "A fact", "schedule": {"weekdays": [7], "time": "10:00"}},
+        {"text": "A fact", "schedule": {"weekdays": [1], "time": "25:00"}},
+        {"text": "A fact", "schedule": {"weekdays": [], "time": "10:00"}},
+        {"text": "A fact", "unexpected": True},
+    ]
+    for payload in bad_payloads:
+        res = await client.post("/api/memories", headers=headers, json=payload)
+        assert res.status_code == 422, (payload, res.text)
+
+
+async def test_patch_edits_fields_and_can_clear_the_schedule(client, auth_and_user):
+    headers, _ = auth_and_user
+    created = await _create(
+        client,
+        headers,
+        text="The maid comes Tuesdays",
+        category="schedule",
+        schedule=_maid_schedule(),
+    )
+
+    res = await client.patch(
+        f"/api/memories/{created['id']}",
+        headers=headers,
+        json={"text": "The maid comes Tuesdays and Fridays", "category": "person"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["text"] == "The maid comes Tuesdays and Fridays"
+    assert res.json()["category"] == "person"
+    assert res.json()["next_occurrence"] is not None
+    assert res.headers.get("x-data-effects") == "memory"
+
+    cleared = await client.patch(
+        f"/api/memories/{created['id']}",
+        headers=headers,
+        json={"schedule": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["schedule"] is None
+    assert cleared.json()["next_occurrence"] is None
+
+    rejected = await client.patch(
+        f"/api/memories/{created['id']}", headers=headers, json={"status": "forgotten"}
+    )
+    assert rejected.status_code == 422
+
+
+async def test_forget_hides_restore_reveals_and_both_declare_the_effect(client, auth_and_user):
+    headers, _ = auth_and_user
+    created = await _create(
+        client, headers, text="The maid comes Tuesdays", schedule=_maid_schedule()
+    )
+
+    forgotten = await client.delete(f"/api/memories/{created['id']}", headers=headers)
+    assert forgotten.status_code == 200, forgotten.text
+    assert forgotten.json()["status"] == "forgotten"
+    assert forgotten.json()["next_occurrence"] is None
+    assert forgotten.headers.get("x-data-effects") == "memory"
+
+    active = await client.get("/api/memories", headers=headers)
+    assert active.json()["memories"] == []
+    every = await client.get("/api/memories?status=all", headers=headers)
+    assert [row["id"] for row in every.json()["memories"]] == [created["id"]]
+    assert every.json()["memories"][0]["status"] == "forgotten"
+    forgotten_only = await client.get("/api/memories?status=forgotten", headers=headers)
+    assert [row["id"] for row in forgotten_only.json()["memories"]] == [created["id"]]
+
+    restored = await client.post(f"/api/memories/{created['id']}/restore", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["status"] == "active"
+    assert restored.json()["next_occurrence"] is not None
+    assert restored.headers.get("x-data-effects") == "memory"
+    assert len((await client.get("/api/memories", headers=headers)).json()["memories"]) == 1
+
+
+async def test_clear_all_forgets_every_active_fact(client, auth_and_user):
+    headers, _ = auth_and_user
+    await _create(client, headers, text="Fact one")
+    await _create(client, headers, text="Fact two")
+
+    res = await client.delete("/api/memories", headers=headers)
+
+    assert res.status_code == 200, res.text
+    assert res.json() == {"ok": True, "forgotten": 2}
+    assert res.headers.get("x-data-effects") == "memory"
+    assert (await client.get("/api/memories", headers=headers)).json()["total"] == 0
+    every = await client.get("/api/memories?status=all", headers=headers)
+    assert every.json()["total"] == 2
+
+
+async def test_memories_are_owner_scoped(client):
+    first = await client.post(
+        "/api/auth/register",
+        json={"email": "m1@example.com", "password": "p", "name": "M1"},
+    )
+    second = await client.post(
+        "/api/auth/register",
+        json={"email": "m2@example.com", "password": "p", "name": "M2"},
+    )
+    h1 = {"Authorization": f"Bearer {first.json()['token']}"}
+    h2 = {"Authorization": f"Bearer {second.json()['token']}"}
+
+    created = await _create(client, h1, text="The maid comes Tuesdays")
+    assert (await client.get("/api/memories", headers=h2)).json()["total"] == 0
+    assert (await client.get(f"/api/memories/{created['id']}", headers=h2)).status_code == 404
+    assert (
+        await client.patch(f"/api/memories/{created['id']}", headers=h2, json={"text": "stolen"})
+    ).status_code == 404
+    assert (await client.delete(f"/api/memories/{created['id']}", headers=h2)).status_code == 404
+    assert (
+        await client.post(f"/api/memories/{created['id']}/restore", headers=h2)
+    ).status_code == 404
+    assert (await client.delete("/api/memories", headers=h2)).json()["forgotten"] == 0
+    assert (await client.get("/api/memories", headers=h1)).json()["total"] == 1
+
+
+async def test_get_unknown_memory_is_404(client, auth_and_user):
+    headers, _ = auth_and_user
+    res = await client.get("/api/memories/does-not-exist", headers=headers)
+    assert res.status_code == 404
+
+
+# --- Idempotent remember and provenance -------------------------------------
+
+
+async def test_remember_is_idempotent_on_normalized_text(db, sample_user):
+    first = await service.remember(
+        db,
+        sample_user.id,
+        {"text": "The maid comes Tuesdays", "category": "schedule", "schedule": _maid_schedule()},
+    )
+    second = await service.remember(db, sample_user.id, {"text": "the   MAID comes  tuesdays"})
+
+    memories = await service.list_memories(db, sample_user.id)
+    assert len(memories) == 1
+    assert second.id == first.id
+    # The latest wording wins, and absent keys keep their stored value.
+    assert second.text == "the MAID comes tuesdays"
+    assert second.schedule == _maid_schedule()
+
+
+async def test_remember_records_source_message_provenance(db, sample_user):
+    memory = await service.remember(
+        db,
+        sample_user.id,
+        {"text": "Amma's birthday is 14 Nov", "category": "person"},
+        source_message_id="message-1",
+    )
+
+    assert memory.source == "user_stated"
+    assert memory.source_message_id == "message-1"
+
+
+# --- next_occurrence: the weekly clock and DST ------------------------------
+
+
+def test_next_occurrence_weekly_boundaries():
+    schedule = {"weekdays": [1, 4], "time": "10:00"}
+
+    # Asking Monday resolves to Tuesday.
+    assert service.next_occurrence(schedule, MONDAY, KOLKATA) == datetime(
+        2026, 10, 27, 10, 0, tzinfo=KOLKATA
+    )
+    # Asking Tuesday 09:00 resolves to that same Tuesday 10:00.
+    tuesday_nine = datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    assert service.next_occurrence(schedule, tuesday_nine, KOLKATA) == datetime(
+        2026, 10, 27, 10, 0, tzinfo=KOLKATA
+    )
+    # Asking Tuesday 11:00 (she already came) resolves to Friday.
+    tuesday_eleven = datetime(2026, 10, 27, 11, 0, tzinfo=KOLKATA)
+    assert service.next_occurrence(schedule, tuesday_eleven, KOLKATA) == datetime(
+        2026, 10, 30, 10, 0, tzinfo=KOLKATA
+    )
+    # Exactly at the occurrence is "at or after": it still counts.
+    at_ten = datetime(2026, 10, 27, 10, 0, tzinfo=KOLKATA)
+    assert service.next_occurrence(schedule, at_ten, KOLKATA) == at_ten
+
+
+def test_next_occurrence_returns_an_aware_local_instant():
+    result = service.next_occurrence({"weekdays": [1], "time": "10:00"}, MONDAY, KOLKATA)
+
+    assert result is not None
+    assert result.tzinfo is not None
+    assert result.utcoffset() == timedelta(hours=5, minutes=30)
+    assert result.astimezone(UTC) == datetime(2026, 10, 27, 4, 30, tzinfo=UTC)
+
+
+def test_next_occurrence_ignores_invalid_schedules():
+    now = MONDAY
+    for schedule in (
+        None,
+        {},
+        {"weekdays": [], "time": "10:00"},
+        {"weekdays": [7], "time": "10:00"},
+        {"weekdays": [1], "time": "25:00"},
+        {"weekdays": [1], "time": "10:00", "duration_minutes": "soon"},
+    ):
+        assert service.next_occurrence(schedule, now, KOLKATA) is None
+
+
+def test_next_occurrence_crosses_a_spring_forward_gap():
+    # New York jumps 02:00 -> 03:00 EST -> EDT on Sunday 2026-03-08 (07:00 UTC).
+    now = datetime(2026, 3, 8, 0, 0, tzinfo=NEW_YORK)
+    schedule = {"weekdays": [6], "time": "02:30"}
+
+    result = service.next_occurrence(schedule, now, NEW_YORK)
+
+    # 02:30 does not exist that day: the occurrence is the transition instant.
+    assert result is not None
+    assert result.astimezone(UTC) == datetime(2026, 3, 8, 7, 0, tzinfo=UTC)
+    assert result.utcoffset() == timedelta(hours=-4)
+    assert service.format_next_occurrence(result) == "Sun 8 Mar, 03:00"
+
+
+def test_next_occurrence_crosses_a_fall_back_ambiguity():
+    # New York repeats 01:00-02:00 on Sunday 2026-11-01 (06:00 UTC fall back).
+    schedule = {"weekdays": [6], "time": "01:30"}
+    first = datetime(2026, 11, 1, 0, 30, tzinfo=NEW_YORK)
+
+    first_occurrence = service.next_occurrence(schedule, first, NEW_YORK)
+    assert first_occurrence is not None
+    assert first_occurrence.astimezone(UTC) == datetime(2026, 11, 1, 5, 30, tzinfo=UTC)
+    assert first_occurrence.utcoffset() == timedelta(hours=-4)
+
+    # Between the two 01:30s, the second one (standard time) is the next occurrence.
+    between = datetime(2026, 11, 1, 1, 45, tzinfo=NEW_YORK, fold=0)
+    second_occurrence = service.next_occurrence(schedule, between, NEW_YORK)
+    assert second_occurrence is not None
+    assert second_occurrence.astimezone(UTC) == datetime(2026, 11, 1, 6, 30, tzinfo=UTC)
+    assert second_occurrence.utcoffset() == timedelta(hours=-5)
+
+
+def test_next_occurrence_keeps_the_local_hour_across_a_transition():
+    # Saturday before the spring-forward day; Sunday 10:00 is already EDT.
+    now = datetime(2026, 3, 7, 12, 0, tzinfo=NEW_YORK)
+    result = service.next_occurrence({"weekdays": [6], "time": "10:00"}, now, NEW_YORK)
+
+    assert result is not None
+    assert (result.astimezone(NEW_YORK).hour, result.astimezone(NEW_YORK).minute) == (10, 0)
+    assert result.astimezone(UTC) == datetime(2026, 3, 8, 14, 0, tzinfo=UTC)
+
+
+# --- The Assistant digest ---------------------------------------------------
+
+
+def _memory(user_id: str, text: str, *, schedule=None, updated_at=None) -> Memory:
+    return Memory(
+        user_id=user_id,
+        text=text,
+        category="schedule" if schedule else "other",
+        schedule=schedule,
+        source="user_stated",
+        created_at=updated_at,
+        updated_at=updated_at,
+    )
+
+
+async def test_memory_digest_rows_order_cap_and_shape(db, sample_user):
+    day = datetime(2026, 10, 20, 12, 0)
+    db.add_all(
+        [
+            _memory(sample_user.id, "scheduled old", schedule=_maid_schedule(), updated_at=day),
+            _memory(
+                sample_user.id,
+                "scheduled new",
+                schedule=_maid_schedule(),
+                updated_at=day + timedelta(days=5),
+            ),
+            _memory(
+                sample_user.id,
+                "plain new",
+                updated_at=day + timedelta(days=6),
+            ),
+            _memory(sample_user.id, "plain old", updated_at=day + timedelta(days=1)),
+        ]
+    )
+    await db.flush()
+
+    now = datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    rows = await service.memory_digest_rows(db, sample_user.id, now)
+
+    assert [row["text"] for row in rows] == [
+        "scheduled new",
+        "scheduled old",
+        "plain new",
+        "plain old",
+    ]
+    # Schedule-bearing rows carry the precomputed next local occurrence; the rest
+    # are honest nulls. Ids are deliberately absent from the digest.
+    assert rows[0]["next"] == "Tue 27 Oct, 10:00"
+    assert rows[1]["next"] == "Tue 27 Oct, 10:00"
+    assert rows[2]["next"] is None
+    assert set(rows[0]) == {"text", "category", "next"}
+    assert rows[0]["category"] == "schedule"
+
+
+async def test_memory_digest_rows_respects_the_limit(db, sample_user):
+    db.add_all(
+        [
+            _memory(sample_user.id, f"fact {index}", updated_at=datetime(2026, 10, 1, 12, 0))
+            for index in range(25)
+        ]
+    )
+    await db.flush()
+
+    rows = await service.memory_digest_rows(
+        db, sample_user.id, datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    )
+
+    assert len(rows) == 20
+
+
+async def test_memory_digest_rows_excludes_forgotten_facts(db, sample_user):
+    keep = await service.remember(db, sample_user.id, {"text": "Keep me"})
+    drop = await service.remember(db, sample_user.id, {"text": "Forget me"})
+    await service.forget_memory(db, drop)
+
+    rows = await service.memory_digest_rows(
+        db, sample_user.id, datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    )
+
+    assert [row["text"] for row in rows] == ["Keep me"]
+    assert keep.id is not None
+
+
+# --- Effects at the service seam -------------------------------------------
+
+
+async def test_every_write_emits_the_memory_effect(db, sample_user):
+    from app.core.effects import begin_effects, current_effects
+
+    begin_effects()
+    memory = await service.remember(db, sample_user.id, {"text": "A fact"})
+    assert current_effects() == ["memory"]
+
+    begin_effects()
+    await service.update_memory(db, memory, {"text": "A better fact"})
+    assert current_effects() == ["memory"]
+
+    begin_effects()
+    await service.forget_memory(db, memory)
+    assert current_effects() == ["memory"]
+
+    begin_effects()
+    await service.restore_memory(db, memory)
+    assert current_effects() == ["memory"]
+
+    begin_effects()
+    forgotten = await service.clear_memories(db, sample_user.id)
+    assert forgotten == 1
+    assert current_effects() == ["memory"]
+
+
+# --- User settings toggle (read side lives in T1) --------------------------
+
+
+async def test_memory_enabled_defaults_to_true_and_does_not_create_a_settings_row(db, sample_user):
+    from app.domains.settings.models import UserSettings
+
+    enabled = await service.get_memory_enabled_for_user(db, sample_user.id)
+
+    assert enabled is True
+    rows = (await db.execute(select(UserSettings))).scalars().all()
+    assert rows == []
