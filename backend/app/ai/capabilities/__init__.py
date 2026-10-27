@@ -39,6 +39,14 @@ from app.ai.capabilities.guidelines import (
 )
 from app.ai.capabilities.journal import journal_append_capability
 from app.ai.capabilities.limitations import report_limitation_capability
+from app.ai.capabilities.memory import (
+    clear_all_memories_capability,
+    forget_memory_capability,
+    list_memories_capability,
+    remember_memory_capability,
+    restore_memory_capability,
+    update_memory_capability,
+)
 from app.ai.capabilities.mental import (
     delete_mental_log_capability,
     log_mental_session_capability,
@@ -198,6 +206,12 @@ def build_default_registry() -> CapabilityRegistry:
         create_guideline_capability,
         update_guideline_capability,
         archive_guideline_capability,
+        remember_memory_capability,
+        list_memories_capability,
+        update_memory_capability,
+        forget_memory_capability,
+        restore_memory_capability,
+        clear_all_memories_capability,
         search_notes_capability,
         list_note_lists_capability,
         add_note_capability,

@@ -60,6 +60,19 @@ async def may_read(db: AsyncSession, user_id: str, family: ConsentFamily) -> boo
     return allows_read((await get_or_create(db, user_id)).coach_sources, family)
 
 
+async def get_memory_enabled(db: AsyncSession, user_id: str) -> bool:
+    """Whether the Assistant may save new memories (#290 T2, default on).
+
+    Read-only: a user with no settings row has memory on. Turning the switch off
+    stops new saves only — stored facts stay visible and are still injected into
+    the Assistant's context.
+    """
+    value = (
+        await db.execute(select(UserSettings.memory_enabled).where(UserSettings.user_id == user_id))
+    ).scalar_one_or_none()
+    return True if value is None else bool(value)
+
+
 async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) -> UserSettings:
     coach_sources = data.get("coach_sources")
     coach_methods = data.get("coach_methods")

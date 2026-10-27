@@ -27,6 +27,9 @@ export interface UserSettings {
   show_planner_setup: boolean;
   coach_sources: ConsentSources;
   coach_methods: CoachMethods;
+  /** Whether the Assistant may save new durable facts (#290). Facts already
+   * known stay readable and forgettable when this is off. */
+  memory_enabled: boolean;
 }
 
 export interface UserSettingsUpdate {
@@ -34,4 +37,5 @@ export interface UserSettingsUpdate {
   show_planner_setup?: boolean;
   coach_sources?: Partial<ConsentSources>;
   coach_methods?: Partial<CoachMethods>;
+  memory_enabled?: boolean;
 }

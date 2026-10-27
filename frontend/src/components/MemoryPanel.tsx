@@ -1,0 +1,305 @@
+import { useMemo, useState } from "react";
+import { useMemories } from "../hooks/useMemories";
+import type { Memory, MemoryCategory, MemorySource } from "../types/memories";
+import {
+  Button,
+  Card,
+  Chip,
+  Divider,
+  Heading,
+  SectionLabel,
+  Text,
+  Toggle,
+  useConfirm,
+} from "../ui";
+import {
+  ViewActionsProvider,
+  ViewComponentHost,
+  type MemoryGroupKey,
+  type MemoryListViewGroup,
+  type ViewActions,
+} from "../viewComponents";
+
+const PANEL_HEADING_ID = "settings-memory-heading";
+
+const GROUPS: {
+  key: MemoryGroupKey;
+  label: string;
+  categories: MemoryCategory[];
+}[] = [
+  {
+    key: "people_home",
+    label: "People & home",
+    categories: ["person", "home"],
+  },
+  {
+    key: "rhythms",
+    label: "Rhythms & schedules",
+    categories: ["schedule"],
+  },
+  { key: "preferences", label: "Preferences", categories: ["preference"] },
+  { key: "other", label: "Other", categories: ["other"] },
+];
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** The `YYYY-MM-DD` and clock components of a user-local ISO datetime. */
+function isoParts(
+  iso: string,
+): { year: number; month: number; day: number; time: string } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  if (!match) return null;
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+    time: `${match[4]}:${match[5]}`,
+  };
+}
+
+/**
+ * Stored timestamps are naive UTC; a derived `next_occurrence` carries its
+ * offset. Read the former as an instant so the local calendar day is right.
+ */
+function parseStoredInstant(iso: string): Date {
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(iso);
+  return new Date(hasZone ? iso : `${iso}Z`);
+}
+
+/**
+ * "You told me · 12 Oct" / "Learned from your journal · 3 Oct" — the quiet
+ * provenance line the Pane receives preformatted. `created_at` is stored UTC,
+ * so the day is read from the user's local clock.
+ */
+function formatMemoryProvenance(
+  source: MemorySource,
+  createdAt: string,
+): string {
+  const prefix =
+    source === "journal_extracted"
+      ? "Learned from your journal"
+      : "You told me";
+  const created = parseStoredInstant(createdAt);
+  if (Number.isNaN(created.getTime())) return prefix;
+  return `${prefix} · ${created.getDate()} ${MONTHS[created.getMonth()]}`;
+}
+
+/** "Tue 28 Oct, 10:00" — the next-occurrence display the Pane receives preformatted. */
+function formatMemoryNext(nextOccurrence: string | null): string | null {
+  if (!nextOccurrence) return null;
+  const parts = isoParts(nextOccurrence);
+  if (!parts) return null;
+  const date = new Date(parts.year, parts.month - 1, parts.day, 12);
+  return `${WEEKDAYS[date.getDay()]} ${parts.day} ${MONTHS[parts.month - 1]}, ${parts.time}`;
+}
+
+/** Group active facts into the four display sections, dropping empty groups. */
+function buildMemoryGroups(memories: Memory[]): MemoryListViewGroup[] {
+  const active = memories.filter((memory) => memory.status !== "forgotten");
+  const groups: MemoryListViewGroup[] = [];
+  for (const spec of GROUPS) {
+    const items = active
+      .filter((memory) => spec.categories.includes(memory.category))
+      .map((memory) => ({
+        id: memory.id,
+        text: memory.text,
+        category: memory.category,
+        provenance: formatMemoryProvenance(memory.source, memory.created_at),
+        next: formatMemoryNext(memory.next_occurrence),
+      }));
+    if (items.length === 0) continue;
+    groups.push({ key: spec.key, label: spec.label, items });
+  }
+  return groups;
+}
+
+function countLabel(total: number): string {
+  return `${total} ${total === 1 ? "thing" : "things"}`;
+}
+
+function forgetRowCopy(total: number): string {
+  if (total === 1) return "Remove this fact. This can't be undone.";
+  return `Remove all ${total} facts. This can't be undone.`;
+}
+
+/**
+ * Settings → "What Jarvis knows" (#290).
+ *
+ * The conversation is the only way to add a fact; this panel is where facts are
+ * reviewed, corrected, paused, and forgotten. The list itself is the registered
+ * `memory.list` View Component, so Settings and the Pane cannot drift apart.
+ * Settings has no Conversation trust spine, so the panel supplies a small local
+ * adapter that runs the same REST writes the hidden capabilities call.
+ */
+export function MemoryPanel() {
+  const {
+    memories,
+    total,
+    enabled,
+    loading,
+    isError,
+    refetch,
+    update,
+    forget,
+    clearAll,
+    setEnabled,
+  } = useMemories();
+  const confirm = useConfirm();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const groups = useMemo(() => buildMemoryGroups(memories), [memories]);
+
+  const viewActions = useMemo<ViewActions>(
+    () => ({
+      approvePending: async () => undefined,
+      rejectPending: async () => undefined,
+      undoAction: async () => undefined,
+      invokeAction: async (componentId, actionId, params) => {
+        const memoryId =
+          typeof params.memory_id === "string" ? params.memory_id : "";
+        if (componentId !== "memory.list" || !memoryId) {
+          return { status: "executed" };
+        }
+        if (actionId === "edit") {
+          const text =
+            typeof params.text === "string" ? params.text.trim() : "";
+          if (!text) return { status: "executed" };
+          await update(memoryId, { text });
+        } else if (actionId === "forget") {
+          await forget(memoryId);
+        }
+        return { status: "executed" };
+      },
+    }),
+    [update, forget],
+  );
+
+  async function toggleLearning() {
+    setPending(true);
+    setError(null);
+    try {
+      await setEnabled(!enabled);
+    } catch {
+      setError("Could not save that change. Please try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function forgetEverything() {
+    const confirmed = await confirm({
+      title: "Forget everything?",
+      message: `${countLabel(total)} will be removed. This can't be undone.`,
+      confirmLabel: "Forget everything",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    setError(null);
+    try {
+      await clearAll();
+    } catch {
+      setError("Could not forget everything. Please try again.");
+    }
+  }
+
+  if (loading) return null;
+
+  if (isError) {
+    return (
+      <Card as="section" padding="lg" aria-labelledby={PANEL_HEADING_ID}>
+        <SectionLabel>Memory</SectionLabel>
+        <Heading id={PANEL_HEADING_ID} variant="section" className="mt-1">
+          What Jarvis knows
+        </Heading>
+        <Text variant="muted" as="p" className="mt-1">
+          Couldn't load what Jarvis knows. Check your connection and try again.
+        </Text>
+        <Button variant="text" className="mt-2" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </Card>
+    );
+  }
+
+  return (
+    <Card as="section" padding="lg" aria-labelledby={PANEL_HEADING_ID}>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <SectionLabel>Memory</SectionLabel>
+          <Heading id={PANEL_HEADING_ID} variant="section" className="mt-1">
+            What Jarvis knows
+          </Heading>
+        </div>
+        <Chip variant="neutral">{countLabel(total)}</Chip>
+      </div>
+      <Text variant="muted" as="p" className="mt-2">
+        Facts and preferences Jarvis has picked up from what you tell it. You
+        can edit or forget any of them.
+      </Text>
+
+      <Divider className="mt-4" />
+      <div className="flex items-start justify-between gap-4 py-3">
+        <div>
+          <SectionLabel>Learning</SectionLabel>
+          <Text variant="body-strong" as="p" className="mt-1">
+            Let Jarvis remember things from our conversations
+          </Text>
+          <Text variant="muted" as="p" className="mt-1">
+            When it's off, Jarvis stops adding new facts. What it already knows
+            stays here until you forget it.
+          </Text>
+        </div>
+        <Toggle
+          checked={enabled}
+          onChange={() => void toggleLearning()}
+          disabled={pending}
+          label="Let Jarvis remember things from our conversations"
+        />
+      </div>
+      <Divider />
+
+      <div className="mt-2">
+        <ViewActionsProvider value={viewActions}>
+          <ViewComponentHost
+            form="workspace"
+            componentId="memory.list"
+            payload={{ groups, total, enabled }}
+            onActionComplete={() => void refetch()}
+          />
+        </ViewActionsProvider>
+      </div>
+
+      {total > 0 && (
+        <div className="mt-4 flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+          <Text variant="label" as="p">
+            {forgetRowCopy(total)}
+          </Text>
+          <Button variant="danger-text" onClick={() => void forgetEverything()}>
+            Forget everything
+          </Button>
+        </div>
+      )}
+
+      {error ? (
+        <Text role="alert" variant="muted" as="p" className="mt-2">
+          {error}
+        </Text>
+      ) : null}
+    </Card>
+  );
+}

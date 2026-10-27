@@ -233,6 +233,21 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         },
     ),
     ViewComponentSpec(
+        id="memory.list",
+        title="What Jarvis knows",
+        description=(
+            "The durable facts Jarvis remembers about the user, grouped, with "
+            "provenance and each recurring fact's next occurrence."
+        ),
+        form="both",
+        actions={
+            # Pane edits are ambient: they record the trust action and its undo
+            # but leave no assistant marker in the Conversation.
+            "edit": ViewComponentAction("memory.update", "Edit", ambient=True),
+            "forget": ViewComponentAction("memory.forget", "Forget", ambient=True),
+        },
+    ),
+    ViewComponentSpec(
         id="notes.list",
         title="Notes",
         description="The user's saved notes, ranked favourites first.",

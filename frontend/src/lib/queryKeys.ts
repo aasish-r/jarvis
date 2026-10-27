@@ -206,6 +206,10 @@ export const queryKeys = {
 
   guidelines: (): QueryKey => ["guidelines", "active"] as const,
 
+  // The Assistant's remembered facts. The read carries `total` and the
+  // `enabled` pause switch alongside the rows.
+  memories: (): QueryKey => ["memories"] as const,
+
   limitations: (): QueryKey => ["limitations", "open"] as const,
 
   mental: {

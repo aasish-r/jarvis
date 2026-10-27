@@ -9,6 +9,7 @@ import {
   GuidelineListView,
   type GuidelineListViewPayload,
 } from "./GuidelineListView";
+import { MemoryListView, type MemoryListViewPayload } from "./MemoryListView";
 import { NoteListView, type NoteListViewPayload } from "./NoteListView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
 import { PlanVsActualView, type PlanVsActualPayload } from "./PlanVsActualView";
@@ -35,6 +36,7 @@ export * from "./WhiteboardView";
 export * from "./WhiteboardCard";
 export * from "./GoalListView";
 export * from "./GuidelineListView";
+export * from "./MemoryListView";
 export * from "./NoteListView";
 export * from "./ConfirmationCard";
 export * from "./DayCalendarPane";
@@ -175,6 +177,19 @@ function registerDefaultViewComponents(): void {
     actions: {
       toggle: { capability: "guidelines.update", label: "Toggle strictness" },
       archive: { capability: "guidelines.archive", label: "Archive" },
+    },
+  });
+  // The Assistant's remembered facts. Edit and Forget are ambient writes on
+  // the trust spine; the Settings section supplies its own adapter when no
+  // conversation is mounted (#290).
+  registerViewComponent<MemoryListViewPayload>({
+    id: "memory.list",
+    title: "What Jarvis knows",
+    form: "both",
+    component: MemoryListView,
+    actions: {
+      edit: { capability: "memory.update", label: "Edit" },
+      forget: { capability: "memory.forget", label: "Forget" },
     },
   });
   registerViewComponent<NoteListViewPayload>({

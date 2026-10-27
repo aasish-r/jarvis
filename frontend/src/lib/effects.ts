@@ -74,6 +74,8 @@ export const EFFECT_RESOURCES = {
   profiles: () => [queryKeys.profiles()],
   learnings: () => [queryKeys.learnings.list(), queryKeys.learnings.detail()],
   guidelines: () => [queryKeys.guidelines()],
+  // The backend token is `memory` (singular, the resource a write dirties).
+  memory: () => [queryKeys.memories()],
   limitations: () => [queryKeys.limitations()],
   mental: () => [queryKeys.mental.all()],
   // The coach's own reads. A digest or weekly-review answer declares
