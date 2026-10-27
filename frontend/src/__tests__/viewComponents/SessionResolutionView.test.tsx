@@ -110,7 +110,6 @@ describe("planner.sessionResolution View Component", () => {
         "resolve",
         {
           block_id: "block-1",
-          outcome: "done",
           focus_rating: 4,
           work_rating: 3,
           note: null,

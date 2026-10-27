@@ -12,8 +12,6 @@ import type {
 } from "../types/planner";
 
 export interface SessionResolutionSubmission {
-  /** The session was done; a drop is the block's own cancel gesture. */
-  outcome: "done";
   focus_rating: number | null;
   work_rating: number | null;
   note: string | null;
@@ -104,7 +102,6 @@ export function SessionFeedbackForm({
       const trimmedNote = note.trim() || null;
       if (onSubmit) {
         await onSubmit({
-          outcome: "done",
           focus_rating: focus,
           work_rating: work,
           note: trimmedNote,

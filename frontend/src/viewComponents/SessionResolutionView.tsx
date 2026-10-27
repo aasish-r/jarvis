@@ -84,7 +84,6 @@ export function SessionResolutionView({
     setError(null);
     const result = await viewActions.invokeAction(componentId, "resolve", {
       block_id: block.id,
-      outcome: "done",
       focus_rating: submission.focus_rating,
       work_rating: submission.work_rating,
       note: submission.note,
