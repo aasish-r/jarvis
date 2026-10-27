@@ -81,7 +81,6 @@ describe("SessionFeedbackForm", () => {
 
     await waitFor(() =>
       expect(onSubmit).toHaveBeenCalledWith({
-        outcome: "done",
         focus_rating: 4,
         work_rating: 5,
         note: null,

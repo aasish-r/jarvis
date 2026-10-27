@@ -225,9 +225,7 @@ async def test_resolve_session_capability_undo_restores_status_and_feedback(db, 
         .get("planner.resolve_session")
         .run(
             _context(db, sample_user),
-            ResolveSessionInput(
-                block_id=block_id, outcome="done", focus_rating=4, work_rating=3, note="Solid"
-            ),
+            ResolveSessionInput(block_id=block_id, focus_rating=4, work_rating=3, note="Solid"),
         )
     )
 
@@ -284,9 +282,7 @@ async def test_undo_of_a_session_resolution_declares_day_and_momentum_effects(db
         .get("planner.resolve_session")
         .run(
             _context(db, sample_user),
-            ResolveSessionInput(
-                block_id=block_id, outcome="done", focus_rating=4, work_rating=3, note="Solid"
-            ),
+            ResolveSessionInput(block_id=block_id, focus_rating=4, work_rating=3, note="Solid"),
         )
     )
 

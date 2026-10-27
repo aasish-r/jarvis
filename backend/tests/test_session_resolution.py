@@ -71,7 +71,6 @@ async def test_resolve_capability_marks_done_and_records_feedback(db, sample_use
         CapabilityContext(db=db, user_id=sample_user.id, today=date.today()),
         ResolveSessionInput(
             block_id=block.id,
-            outcome="done",
             focus_rating=4,
             work_rating=5,
             note="locked in",
