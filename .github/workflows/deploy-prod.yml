@@ -175,7 +175,6 @@ jobs:
             --command-id RunShellScript \
             --scripts @deploy/scripts/azure-remote-deploy.sh \
             --parameters "$IMAGE_REF" "$IMAGE_ENV" "$WORKDIR" "$COMPOSE_FILE" "$PROJECT" "$SERVICE" \
-            --timeout-in-seconds 1800 \
             --only-show-errors \
             --query 'value[].message' -o tsv
 
