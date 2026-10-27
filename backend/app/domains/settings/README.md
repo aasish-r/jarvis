@@ -20,6 +20,7 @@ Owns per-user preferences — push level, coach consent, enabled Widgets, planne
 - `coach_methods` is a non-null JSON map of optional coaching method → bool, defaulting to all five on; missing or unknown stored keys normalize to the default on read.
 - `enabled_widgets` defaults to `["yesterday", "open_loops", "body_today", "week_question"]`.
 - `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
+- `memory_enabled` (`"Let Jarvis remember things"`, #290) defaults to `True`; it gates **new** memory saves only. Existing facts stay visible and are still injected into the Assistant's context when it is off.
 
 ## Push level (1–5)
 
@@ -103,13 +104,15 @@ the on/off map:
 
 ## Endpoints (`/api/settings`)
 
-- `GET ""` — current settings (creates a defaults row if none); includes `coach_sources` and `coach_methods`.
+- `GET ""` — current settings (creates a defaults row if none); includes `coach_sources`, `coach_methods` and `memory_enabled`.
 - `PATCH ""` — partial update from `exclude_unset` fields; `coach_sources` and `coach_methods` accept a partial object (unset keys keep their stored value, unknown keys are `422`). Emits the `settings` Effect.
 
 ## Behavior and gotchas
 
 - Every `update_settings` write declares the `settings` Effect through `write_effect` (ADR-0007).
 - `get_push_level` / `may_initiate` / `get_coach_sources` / `may_read` / `get_coach_methods` create the defaults row on first read, like every other settings read.
+- `get_memory_enabled(db, user_id)` is the read-only memory-pause seam: a plain select defaulting to `True`, with **no** `get_or_create` write. The turn-context digest calls it, and `memory.remember` refuses (without writing) when it is false. The Assistant cannot toggle it (`settings.update` does not accept `memory_enabled`); only the user's Settings surface does.
+- `memory_enabled` is added by migration `2026_10_27_memory_enabled` (additive, backfilled true for existing rows).
 - Existing rows are backfilled with the default map by migration `2026_10_20_coach_sources` (M2, additive). `coach_methods` has **no migration in #184**; the additive column must be added to `user_settings` before deploy (the test harness creates tables with `create_all`).
 
 ## Frontend

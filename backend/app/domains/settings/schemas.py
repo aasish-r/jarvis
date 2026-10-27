@@ -53,6 +53,7 @@ class UserSettingsResponse(BaseModel):
     enabled_widgets: list[str]
     rail_collapsed_by_page: dict
     show_planner_setup: bool = True
+    memory_enabled: bool = True
     coach_sources: CoachSources = Field(default_factory=CoachSources)
     coach_methods: CoachMethods = Field(default_factory=CoachMethods)
 
@@ -64,5 +65,6 @@ class UserSettingsUpdate(BaseModel):
     enabled_widgets: list[str] | None = None
     rail_collapsed_by_page: dict | None = None
     show_planner_setup: bool | None = None
+    memory_enabled: bool | None = None
     coach_sources: CoachSourcesUpdate | None = None
     coach_methods: CoachMethodsUpdate | None = None

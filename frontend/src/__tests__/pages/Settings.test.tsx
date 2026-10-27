@@ -23,6 +23,9 @@ vi.mock("../../components/NotificationsPanel", () => ({
 vi.mock("../../components/GoogleCalendarPanel", () => ({
   GoogleCalendarPanel: () => <div data-testid="gcal-panel" />,
 }));
+vi.mock("../../components/MemoryPanel", () => ({
+  MemoryPanel: () => <div data-testid="memory-panel" />,
+}));
 vi.mock("../../components/WellbeingBrowserCard", () => ({
   WellbeingBrowserCard: () => <div data-testid="wellbeing-browser" />,
 }));
@@ -45,6 +48,7 @@ const SECTION_IDS = [
   "notifications",
   "connections",
   "wellbeing",
+  "memory",
 ] as const;
 
 function sectionById(id: string): HTMLElement {
@@ -80,6 +84,7 @@ describe("Settings page", () => {
       "Notifications",
       "Connections",
       "Digital wellbeing",
+      "Memory",
     ]);
   });
 
@@ -145,6 +150,10 @@ describe("Settings page", () => {
     ).toBeInTheDocument();
     expect(
       within(wellbeing).getByTestId("wellbeing-erase"),
+    ).toBeInTheDocument();
+
+    expect(
+      within(sectionById("memory")).getByTestId("memory-panel"),
     ).toBeInTheDocument();
   });
 

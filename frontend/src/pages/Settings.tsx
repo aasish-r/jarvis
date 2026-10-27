@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ConsentPanel } from "../components/ConsentPanel";
 import { CoachMethodsPanel } from "../components/CoachMethodsPanel";
 import { GoogleCalendarPanel } from "../components/GoogleCalendarPanel";
+import { MemoryPanel } from "../components/MemoryPanel";
 import { NotificationsPanel } from "../components/NotificationsPanel";
 import { OAuthCallbackToast } from "../components/OAuthCallbackToast";
 import { ProfileForm } from "../components/ProfileForm";
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: "notifications", label: "Notifications" },
   { id: "connections", label: "Connections" },
   { id: "wellbeing", label: "Digital wellbeing" },
+  { id: "memory", label: "Memory" },
 ] as const;
 
 export default function Settings() {
@@ -162,6 +164,10 @@ export default function Settings() {
         >
           <WellbeingTrackedItemsCard />
           <WellbeingEraseCard />
+        </section>
+
+        <section id="memory" aria-label="Memory" className="scroll-mt-16">
+          <MemoryPanel />
         </section>
       </div>
     </div>

@@ -61,6 +61,7 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   profiles: [["profiles"]],
   learnings: [["learnings"], ["learning"]],
   guidelines: [["guidelines", "active"]],
+  memory: [["memories"]],
   limitations: [["limitations", "open"]],
   mental: [["mental"]],
   coaching: [
@@ -73,6 +74,17 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   ],
 };
 
+/**
+ * Resources whose query-key factory is named differently from the wire token.
+ * The backend token is the singular resource (`memory`), while the client reads
+ * the fact list from the plural `queryKeys.memories()` factory.
+ */
+const FACTORY_NAMES: Partial<
+  Record<EffectResourceToken, keyof typeof queryKeys>
+> = {
+  memory: "memories",
+};
+
 describe("effect -> query key mapping", () => {
   it("covers exactly the resources in EFFECT_RESOURCES", () => {
     expect(Object.keys(EFFECT_RESOURCES).sort()).toEqual(
@@ -82,10 +94,12 @@ describe("effect -> query key mapping", () => {
 
   it("gives every resource a typed factory in queryKeys", () => {
     for (const resource of Object.keys(EFFECT_RESOURCES)) {
+      const factoryName =
+        FACTORY_NAMES[resource as EffectResourceToken] ?? resource;
       expect(
         queryKeys,
         `queryKeys is missing a factory for '${resource}'`,
-      ).toHaveProperty(resource);
+      ).toHaveProperty(factoryName);
     }
   });
 
