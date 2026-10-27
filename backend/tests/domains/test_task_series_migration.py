@@ -50,7 +50,14 @@ def _index(engine, name: str) -> dict | None:
 
 
 def _foreign_keys(engine, table: str) -> dict[str, dict]:
-    return {fk["name"]: fk for fk in inspect(engine).get_foreign_keys(table)}
+    # SQLite reflection returns ``name=None`` for a constraint the migration did
+    # not name explicitly, and two unnamed FKs would collapse into one dict entry
+    # (whichever the inspector lists last). Key by the constrained columns then,
+    # so the goal_id FK is always visible however the batch recreate ordered them.
+    return {
+        (fk["name"] or ",".join(fk["constrained_columns"])): fk
+        for fk in inspect(engine).get_foreign_keys(table)
+    }
 
 
 def test_series_migration_is_on_the_single_head():
