@@ -11,6 +11,7 @@ import { todayLocalIso } from "../lib/dates";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import {
   cadenceLabel,
+  changeToQuota,
   defaultRecurrence,
   quotaLandingLabel,
   repeatDisplayLabel,
@@ -67,6 +68,35 @@ function formatFirstOccurrence(iso: string): string {
  * rule in the same repeat control before confirming.
  */
 function parsedRepeatToInput(rule: ParsedTaskRepeat): RecurrenceInput | null {
+  // A parsed quota ("3 times a week, any day") is a cadence, not a weekday
+  // rule: map it to the repeat editor's quota shape instead of dropping it.
+  if (rule.cadence === "quota") {
+    const target = rule.target_count;
+    if (
+      typeof target !== "number" ||
+      !Number.isInteger(target) ||
+      target < 1 ||
+      target > 7
+    )
+      return null;
+    if (rule.period != null && rule.period !== "week") return null;
+    return {
+      cadence: "quota",
+      period: "week",
+      target_count: target,
+      freq: "weekly",
+      interval: 1,
+      weekdays: [],
+      month_day: null,
+      until: rule.until ?? null,
+      count:
+        typeof rule.count === "number" &&
+        Number.isInteger(rule.count) &&
+        rule.count >= 1
+          ? rule.count
+          : null,
+    };
+  }
   if (
     rule.freq !== "daily" &&
     rule.freq !== "weekly" &&
@@ -103,6 +133,9 @@ function parsedRepeatToInput(rule: ParsedTaskRepeat): RecurrenceInput | null {
   };
 }
 
+/** A habit is the same engine as a task draft, presented as a recurring practice. */
+export type QuickAddMode = "task" | "habit";
+
 interface Props {
   onClose: () => void;
   onCreated: () => void;
@@ -112,13 +145,26 @@ interface Props {
    */
   onOpenTask?: (taskId: string) => void | Promise<void>;
   /**
-   * Pre-fill the draft's goal (for example, from a goal card's "Add
-   * commitment"). Pre-fill only: the goal chip stays editable and a parse that
-   * names a different goal wins.
+   * Pre-fill the draft's goal (for example, from a goal card's "Add habit").
+   * In habit mode the goal is fixed to this card; in task mode it stays editable
+   * and a parse that names a different goal wins.
    */
   initialGoalId?: string | null;
   /** Pre-fill the draft's text input; no parse happens until the user asks. */
   initialTitle?: string;
+  /**
+   * ``habit`` presents the same draft as a habit: the repeat is armed by
+   * default (a quota — "3 times a week"), the goal is fixed, and task-only
+   * fields/actions (priority, estimate, effort, due date, schedule, life area,
+   * goal picker, "Add to Backlog") are not shown. Removing the repeat warns that
+   * the result is a one-off task, not a habit.
+   */
+  mode?: QuickAddMode;
+}
+
+/** The habit-shaped default: any 3 days a week, the classic practice cadence. */
+function defaultHabitRepeat(): RecurrenceInput {
+  return changeToQuota(defaultRecurrence(todayLocalIso()));
 }
 
 export function QuickAddModal({
@@ -127,7 +173,9 @@ export function QuickAddModal({
   onOpenTask,
   initialGoalId = null,
   initialTitle = "",
+  mode = "task",
 }: Props) {
+  const isHabit = mode === "habit";
   const [text, setText] = useState(initialTitle);
   const [preview, setPreview] = useState<ParsedTaskResponse | null>(null);
   const [parsing, setParsing] = useState(false);
@@ -143,8 +191,11 @@ export function QuickAddModal({
     useState<(typeof LIFE_AREAS)[number]>("personal");
   const [lifeAreaTouched, setLifeAreaTouched] = useState(false);
   // The repeat rule is an optional part of the draft; the shipped editor owns
-  // its validation and end-mode handling.
-  const [repeat, setRepeat] = useState<RecurrenceInput | null>(null);
+  // its validation and end-mode handling. A habit is armed by default, because
+  // "a habit that does not repeat" is a contradiction the copy calls out.
+  const [repeat, setRepeat] = useState<RecurrenceInput | null>(() =>
+    mode === "habit" ? defaultHabitRepeat() : null,
+  );
   const [repeatOpen, setRepeatOpen] = useState(false);
   const [repeatDraft, setRepeatDraft] = useState<RecurrenceInput>(() =>
     defaultRecurrence(todayLocalIso()),
@@ -176,6 +227,10 @@ export function QuickAddModal({
       ),
     [goalList, initialGoalId],
   );
+  const goalName = useMemo(
+    () => goalList.find((goal) => goal.id === goalId)?.name ?? null,
+    [goalList, goalId],
+  );
   const goalLifeAreaById = useMemo(
     () =>
       new Map(goalList.map((goal) => [goal.id, goal.life_area ?? "personal"])),
@@ -204,17 +259,26 @@ export function QuickAddModal({
       setEffortLevel(parsed.effort_level);
       setEffortCategory(parsed.effort_category);
       setDueDate(parsed.due_date ?? "");
-      // A pre-filled goal survives a parse that named none (the "Add
-      // commitment" path); a goal the sentence names still wins.
-      const parsedGoalId = parsed.goal_id ?? initialGoalId ?? null;
+      // A pre-filled goal survives a parse that named none (the "Add habit"
+      // path) and in habit mode it is fixed to that card; in task mode a goal
+      // the sentence names still wins.
+      const parsedGoalId = isHabit
+        ? (initialGoalId ?? parsed.goal_id ?? null)
+        : (parsed.goal_id ?? initialGoalId ?? null);
       setGoalId(parsedGoalId);
       setLifeArea(parsed.life_area ?? defaultLifeAreaForGoal(parsedGoalId));
       setLifeAreaTouched(false);
       if (parsed.scheduled_date) setScheduleDate(parsed.scheduled_date);
       if (parsed.scheduled_time) setScheduleTime(parsed.scheduled_time);
       // A schedule in the sentence becomes the repeat control's editable draft;
-      // without one the row stays "Does not repeat", exactly as before.
-      setRepeat(parsed.repeat ? parsedRepeatToInput(parsed.repeat) : null);
+      // without one the row stays "Does not repeat" (or the habit default).
+      setRepeat(
+        parsed.repeat
+          ? parsedRepeatToInput(parsed.repeat)
+          : isHabit
+            ? defaultHabitRepeat()
+            : null,
+      );
       setRepeatOpen(false);
     } finally {
       setParsing(false);
@@ -300,11 +364,67 @@ export function QuickAddModal({
 
   const formatCategory = (v: string) => v.replace(/_/g, " ");
 
+  const repeatControl = (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        fullWidth
+        aria-label={isHabit ? "How often" : "Repeat"}
+        onClick={openRepeat}
+      >
+        <span className="flex w-full items-center justify-between">
+          <span className="text-micro uppercase tracking-label text-text-dim">
+            {isHabit ? "How often" : "Repeat"}
+          </span>
+          <span className="text-text-primary">
+            {repeat ? `↻ ${cadenceLabel(repeat)}` : "Does not repeat"}
+          </span>
+        </span>
+      </Button>
+
+      {repeatOpen && (
+        <RepeatEditor
+          value={repeatDraft}
+          startDate={repeatStartDate}
+          onChange={setRepeatDraft}
+          onSave={saveRepeat}
+          onRemove={removeRepeat}
+          onCancel={() => setRepeatOpen(false)}
+        />
+      )}
+
+      {isHabit && !repeat && (
+        <p
+          role="status"
+          data-testid="habit-one-off-warning"
+          className="rounded-md border border-border-subtle bg-bg-page px-3 py-2 text-xs text-text-muted"
+        >
+          A habit repeats. Without a schedule this will be saved as a one-off
+          task, not a habit.
+        </p>
+      )}
+    </>
+  );
+
+  // The CTA states what will actually be created: a habit repeats, and a draft
+  // with no repeat is a one-off task the copy does not pretend is a habit.
+  const confirmLabel = similarTasks
+    ? "Create anyway"
+    : isHabit
+      ? repeat
+        ? "Create habit"
+        : "Create one-off task"
+      : scheduleDate
+        ? "Add & Schedule"
+        : "Add to Backlog";
+
   return (
     <Modal
       open
       onClose={onClose}
-      title="Add Task"
+      title={isHabit ? "New habit" : "Add Task"}
       size="md"
       initialFocusRef={inputRef}
     >
@@ -315,7 +435,7 @@ export function QuickAddModal({
             data-testid="series-created"
           >
             <p className="text-sm font-medium text-text-primary">
-              Repeat created
+              {isHabit ? "Habit created" : "Repeat created"}
             </p>
             <p className="text-xs text-text-muted">
               The first task appears on{" "}
@@ -337,7 +457,7 @@ export function QuickAddModal({
             data-testid="quota-created"
           >
             <p className="text-sm font-medium text-text-primary">
-              Repeat created
+              {isHabit ? "Habit created" : "Repeat created"}
             </p>
             <p className="text-xs text-text-muted" data-testid="quota-landing">
               {quotaLandingLabel(quotaCreated.target_count)}
@@ -350,6 +470,19 @@ export function QuickAddModal({
               )}
             </p>
             <Button onClick={onCreated}>Done</Button>
+          </div>
+        )}
+
+        {!seriesCreated && !quotaCreated && isHabit && (
+          <div className="space-y-2">
+            <p className="text-xs text-text-muted" data-testid="habit-goal">
+              For{" "}
+              <span className="text-text-primary font-medium">
+                {goalName ?? "this goal"}
+              </span>{" "}
+              — a habit repeats, so it belongs here.
+            </p>
+            {repeatControl}
           </div>
         )}
 
@@ -371,7 +504,11 @@ export function QuickAddModal({
                 if (e.key === "Enter" && preview && !similarTasks)
                   handleConfirm();
               }}
-              placeholder='Type naturally: "call amma tomorrow ~15m"'
+              placeholder={
+                isHabit
+                  ? 'Type naturally: "work out 3 times a week"'
+                  : 'Type naturally: "call amma tomorrow ~15m"'
+              }
               className="flex-1 border border-border-default rounded px-3 py-2 text-body-sm bg-bg-page focus:outline-none focus:border-border-focus"
             />
             {!preview && (
@@ -396,113 +533,90 @@ export function QuickAddModal({
               <p className="text-xs text-text-muted">{preview.description}</p>
             )}
 
-            <div className="flex flex-wrap gap-1.5 items-center">
-              <CyclePill
-                value={priority}
-                options={PRIORITIES}
-                format={(v) => `P${v}`}
-                onChange={setPriority}
-              />
-              <EstimatePill value={estimate} onChange={setEstimate} />
-              <SelectPill
-                value={effortLevel as (typeof EFFORT_LEVELS)[number] | null}
-                options={EFFORT_LEVELS}
-                format={(v) => v}
-                onChange={setEffortLevel}
-              />
-              <SelectPill
-                value={
-                  effortCategory as (typeof EFFORT_CATEGORIES)[number] | null
-                }
-                options={EFFORT_CATEGORIES}
-                format={formatCategory}
-                onChange={setEffortCategory}
-              />
-              <GoalSelectPill
-                goals={activeGoals}
-                value={goalId}
-                onChange={(nextGoalId) => {
-                  setGoalId(nextGoalId);
-                  if (!lifeAreaTouched) {
-                    setLifeArea(defaultLifeAreaForGoal(nextGoalId));
-                  }
-                }}
-                placeholder="goal"
-              />
-              <SelectPill
-                value={lifeArea}
-                options={LIFE_AREAS}
-                format={lifeAreaLabel}
-                onChange={(nextLifeArea) => {
-                  setLifeArea(nextLifeArea);
-                  setLifeAreaTouched(true);
-                }}
-              />
-              <div className="relative">
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className={`${pillBase} bg-bg-chip text-text-muted w-[110px] border-none outline-none`}
-                  title="Due date"
+            {isHabit ? null : (
+              <div className="flex flex-wrap gap-1.5 items-center">
+                <CyclePill
+                  value={priority}
+                  options={PRIORITIES}
+                  format={(v) => `P${v}`}
+                  onChange={setPriority}
                 />
+                <EstimatePill value={estimate} onChange={setEstimate} />
+                <SelectPill
+                  value={effortLevel as (typeof EFFORT_LEVELS)[number] | null}
+                  options={EFFORT_LEVELS}
+                  format={(v) => v}
+                  onChange={setEffortLevel}
+                />
+                <SelectPill
+                  value={
+                    effortCategory as (typeof EFFORT_CATEGORIES)[number] | null
+                  }
+                  options={EFFORT_CATEGORIES}
+                  format={formatCategory}
+                  onChange={setEffortCategory}
+                />
+                <GoalSelectPill
+                  goals={activeGoals}
+                  value={goalId}
+                  onChange={(nextGoalId) => {
+                    setGoalId(nextGoalId);
+                    if (!lifeAreaTouched) {
+                      setLifeArea(defaultLifeAreaForGoal(nextGoalId));
+                    }
+                  }}
+                  placeholder="goal"
+                />
+                <SelectPill
+                  value={lifeArea}
+                  options={LIFE_AREAS}
+                  format={lifeAreaLabel}
+                  onChange={(nextLifeArea) => {
+                    setLifeArea(nextLifeArea);
+                    setLifeAreaTouched(true);
+                  }}
+                />
+                <div className="relative">
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className={`${pillBase} bg-bg-chip text-text-muted w-[110px] border-none outline-none`}
+                    title="Due date"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            {preview.ai_reasoning && (
+            {!isHabit && preview.ai_reasoning && (
               <p className="text-label text-text-dim italic">
                 {preview.ai_reasoning}
               </p>
             )}
 
-            <div className="border-t border-border-subtle pt-3 space-y-2">
-              <p className="text-tiny uppercase tracking-wider text-text-dim">
-                Schedule (optional)
-              </p>
-              <div className="flex gap-2">
-                <input
-                  type="date"
-                  value={scheduleDate}
-                  onChange={(e) => setScheduleDate(e.target.value)}
-                  className="flex-1 border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
-                />
-                <input
-                  type="time"
-                  value={scheduleTime}
-                  onChange={(e) => setScheduleTime(e.target.value)}
-                  className="w-[120px] border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
-                />
+            {!isHabit && (
+              <div className="border-t border-border-subtle pt-3 space-y-2">
+                <p className="text-tiny uppercase tracking-wider text-text-dim">
+                  Schedule (optional)
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="date"
+                    value={scheduleDate}
+                    onChange={(e) => setScheduleDate(e.target.value)}
+                    className="flex-1 border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
+                  />
+                  <input
+                    type="time"
+                    value={scheduleTime}
+                    onChange={(e) => setScheduleTime(e.target.value)}
+                    className="w-[120px] border border-border-default rounded px-2 py-1.5 text-xs bg-bg-page"
+                  />
+                </div>
               </div>
-            </div>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              fullWidth
-              aria-label="Repeat"
-              onClick={openRepeat}
-            >
-              <span className="flex w-full items-center justify-between">
-                <span className="text-micro uppercase tracking-label text-text-dim">
-                  Repeat
-                </span>
-                <span className="text-text-primary">
-                  {repeat ? `↻ ${cadenceLabel(repeat)}` : "Does not repeat"}
-                </span>
-              </span>
-            </Button>
-
-            {repeatOpen && (
-              <RepeatEditor
-                value={repeatDraft}
-                startDate={repeatStartDate}
-                onChange={setRepeatDraft}
-                onSave={saveRepeat}
-                onRemove={removeRepeat}
-                onCancel={() => setRepeatOpen(false)}
-              />
             )}
+
+            {!isHabit && repeatControl}
 
             {similarTasks && (
               <div
@@ -561,11 +675,7 @@ export function QuickAddModal({
 
             <div className="flex gap-2 pt-1">
               <Button onClick={handleConfirm} disabled={creating}>
-                {similarTasks
-                  ? "Create anyway"
-                  : scheduleDate
-                    ? "Add & Schedule"
-                    : "Add to Backlog"}
+                {confirmLabel}
               </Button>
               <Button
                 variant="ghost"

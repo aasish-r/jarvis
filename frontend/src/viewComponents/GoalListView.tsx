@@ -89,7 +89,6 @@ function toggledStatus(status: string | undefined): "active" | "inactive" {
   return status === "active" ? "inactive" : "active";
 }
 
-const MAX_COMMITMENT_ROWS = 3;
 const WEEKDAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"] as const;
 
 /** The state word a trail mark carries in its `title`/`aria-label`. */
@@ -286,9 +285,11 @@ function CommitmentRow({ commitment }: { commitment: GoalCommitment }) {
 }
 
 /**
- * One goal card's Commitments section. It renders only when the payload carries
- * the additive field, so an older payload keeps the shipped card unchanged.
- * There is no tick here: this is a read of state, and ticking lives on Today.
+ * One goal card's Habits section. It renders only when the payload carries the
+ * additive field, so an older payload keeps the shipped card unchanged. Every
+ * habit is listed: there is no row cap, so a goal's full set is what the card
+ * shows. There is no tick here: this is a read of state, and logging lives on
+ * the board.
  */
 function GoalCommitments({
   goal,
@@ -301,14 +302,8 @@ function GoalCommitments({
   childCommitmentCount: number;
   onAddCommitment?: (goal: GoalListViewItem) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const commitments = goal.commitments;
   if (!commitments) return null;
-
-  const hiddenCount = commitments.length - MAX_COMMITMENT_ROWS;
-  const visible = expanded
-    ? commitments
-    : commitments.slice(0, MAX_COMMITMENT_ROWS);
 
   return (
     <div
@@ -316,7 +311,7 @@ function GoalCommitments({
       data-testid={`goal-commitments-${goal.id}`}
     >
       <div className="flex items-center justify-between gap-2">
-        <SectionLabel>Commitments</SectionLabel>
+        <SectionLabel>Habits</SectionLabel>
         {onAddCommitment && (
           <Button
             variant="text"
@@ -324,7 +319,7 @@ function GoalCommitments({
             data-testid={`goal-add-commitment-${goal.id}`}
             onClick={() => onAddCommitment(goal)}
           >
-            + Add commitment
+            + Add habit
           </Button>
         )}
       </div>
@@ -332,30 +327,19 @@ function GoalCommitments({
       {commitments.length === 0 ? (
         <p className="mt-0.5 text-label italic text-text-dim">
           {childCommitmentCount > 0
-            ? `No commitments of its own — ${childCommitmentCount} in sub-goals.`
-            : "No commitments yet — add a repeating task and it will count toward this goal."}
+            ? `No habits of its own — ${childCommitmentCount} in sub-goals.`
+            : "No habits yet — add a repeating practice and it will count toward this goal."}
         </p>
       ) : (
         <>
           <ul className="mt-0.5">
-            {visible.map((commitment) => (
+            {commitments.map((commitment) => (
               <CommitmentRow
                 key={commitment.series_id}
                 commitment={commitment}
               />
             ))}
           </ul>
-          {hiddenCount > 0 && (
-            <Button
-              variant="text"
-              size="sm"
-              aria-expanded={expanded}
-              data-testid={`goal-commitments-more-${goal.id}`}
-              onClick={() => setExpanded((previous) => !previous)}
-            >
-              {expanded ? "Show less" : `Show ${hiddenCount} more`}
-            </Button>
-          )}
           {status === "completed" && (
             <p className="mt-1 text-label text-text-dim">
               Kept running after the goal closed — stop them any time.

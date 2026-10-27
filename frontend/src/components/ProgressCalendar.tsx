@@ -3,7 +3,7 @@
  *
  * Click any day to see what happened:
  * - Learning outcomes (evidence of applying lessons)
- * - Commitments (the selected goal's repeating tasks and their day state)
+ * - Habits (the selected goal's repeating tasks and their day state)
  * - Completed tasks
  * - Wins logged
  */
@@ -478,12 +478,12 @@ export function ProgressCalendar({
                 </div>
               )}
 
-              {/* Commitments for the day (hidden when the goal has none) */}
+              {/* Habits for the day (hidden when the goal has none) */}
               {dayCommitments.length > 0 && (
                 <div>
                   <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
                     <span className="text-lg">↻</span>
-                    Commitments
+                    Habits
                   </h4>
                   <div className="space-y-3">
                     {visibleCommitmentGroups.map((group) => (

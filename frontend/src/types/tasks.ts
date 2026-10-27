@@ -1,5 +1,7 @@
 import type { LifeArea } from "./api";
 import type {
+  QuotaPeriod,
+  RecurrenceCadence,
   RecurrenceFreq,
   RecurrenceOut,
   RecurrenceWireInput,
@@ -213,6 +215,10 @@ export interface TaskEvent {
  * field except `freq` may be null/omitted when the model was unsure.
  */
 export interface ParsedTaskRepeat {
+  /** `quota` means "N times a week, any day": no weekdays, only the target. */
+  cadence?: RecurrenceCadence | null;
+  period?: QuotaPeriod | null;
+  target_count?: number | null;
   freq: RecurrenceFreq;
   interval?: number | null;
   weekdays?: number[] | null;

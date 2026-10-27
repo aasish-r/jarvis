@@ -49,8 +49,8 @@ _WEEKDAY_INDEXES = frozenset(range(7))
 #: "three times a week" / "2x a week" / "once per week". The deterministic pass
 #: below owns this phrase so the rule never depends on the model translating it.
 _COUNT_PER_WEEK = re.compile(
-    r"\b(\d+|once|one|twice|two|three|four|five|six|seven)"
-    r"(?:\s*times?|\s*x)?\s*(?:a|per|each)\s*week\b",
+    r"\b(\d+|once|one|twice|two|thrice|three|four|five|six|seven)"
+    r"(?:\s*times?|\s*x|\s*×|\s*days?)?\s*(?:a|per|each|/)\s*week\b",
     re.IGNORECASE,
 )
 _COUNT_WORDS = {
@@ -58,6 +58,7 @@ _COUNT_WORDS = {
     "one": 1,
     "twice": 2,
     "two": 2,
+    "thrice": 3,
     "three": 3,
     "four": 4,
     "five": 5,
@@ -103,6 +104,39 @@ def _named_weekdays(text: str) -> list[int] | None:
         {_NAMED_WEEKDAY_INDEX[m.group(1).lower()] for m in _NAMED_WEEKDAYS.finditer(text)}
     )
     return found or None
+
+
+#: Trailing schedule language that must not survive in the task title. The
+#: model is asked to clean the title, but a recurring sentence tends to leak
+#: "every day" / "3 times a week" into it; the audit owns this deterministically.
+_TITLE_SCHEDULE_SUFFIXES = (
+    re.compile(
+        r"\s+\b(?:every|each)\s+(?:day|morning|evening|night|week|month|weekday)s?\b.*$", re.I
+    ),
+    re.compile(r"\s+\b(?:daily|weekly|monthly)\b.*$", re.I),
+    re.compile(r"\s+\b(?:every other|alternate)\s+(?:day|week|month)\b.*$", re.I),
+    re.compile(
+        r"\s+\b(?:\d+|once|one|twice|two|thrice|three|four|five|six|seven)"
+        r"(?:\s*times?|\s*x|\s*×|\s*days?)?\s*(?:a|per|each|/)\s*"
+        r"(?:day|week|month)\b.*$",
+        re.I,
+    ),
+    re.compile(
+        r"\s+\bon\s+(?:(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)"
+        r"(?:day|sday|nesday|rsday|urday)?s?[\s,]*(?:(?:and|&|\+)\s*)?)+$",
+        re.I,
+    ),
+)
+
+
+def _clean_title(title: str) -> str:
+    """Drop trailing schedule language the model left in a recurring task title."""
+    cleaned = title.strip()
+    for pattern in _TITLE_SCHEDULE_SUFFIXES:
+        candidate = pattern.sub("", cleaned).strip(" .,-")
+        if candidate:
+            cleaned = candidate
+    return cleaned
 
 
 def _normalize_life_area(value: str | None) -> str:
@@ -247,7 +281,8 @@ def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTas
                 "until": (normalized or {}).get("until"),
                 "count": None,
             }
-    return result.model_copy(update={"life_area": life_area, "repeat": normalized})
+    title = _clean_title(result.title) if normalized is not None else result.title
+    return result.model_copy(update={"life_area": life_area, "repeat": normalized, "title": title})
 
 
 _PARSE_TASK = LLMTask(
