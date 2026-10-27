@@ -1,5 +1,5 @@
 import type { DragEndEvent } from "@dnd-kit/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   reorderTask,
   scheduleTask,
@@ -70,6 +70,82 @@ function overdueCountFor(tasks: TaskResponse[]): number {
   return tasks.filter((t) => isOverdue(t)).length;
 }
 
+/** One board column: sorted tasks plus the header counts both forms render. */
+interface BoardColumnData {
+  status: BoardStatus;
+  label: string;
+  tasks: TaskResponse[];
+  count: number;
+  overdueCount: number;
+}
+
+/** Build the six columns once: fixed order, priority sort, overdue accounting. */
+function buildBoardColumns(board: BoardTasks): BoardColumnData[] {
+  return COLUMN_ORDER.map(({ status, label }) => {
+    const tasks = sortFor(status, board[status] ?? []);
+    return {
+      status,
+      label,
+      tasks,
+      count: tasks.length,
+      // Only the Scheduled column can show overdue tasks.
+      overdueCount: status === "scheduled" ? overdueCountFor(tasks) : 0,
+    };
+  });
+}
+
+/**
+ * The board's one column renderer, used by both forms. It owns the column
+ * header (label, count, overdue suffix) and hands the card slot to the form:
+ * the Pane passes a `TaskSummaryList`, the Workspace its BoardCard/DnD cards.
+ */
+function BoardColumns({
+  columns,
+  form,
+  cardSlot,
+}: {
+  columns: BoardColumnData[];
+  form: "pane" | "workspace";
+  cardSlot: (column: BoardColumnData) => ReactNode;
+}) {
+  return (
+    <>
+      {columns.map((column) => {
+        const cards = cardSlot(column);
+        if (form === "workspace") {
+          return (
+            <BoardColumn
+              key={column.status}
+              status={column.status}
+              label={column.label}
+              count={column.count}
+              overdueCount={column.overdueCount}
+            >
+              {cards}
+            </BoardColumn>
+          );
+        }
+        return (
+          <section key={column.status}>
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-label uppercase tracking-label text-text-dim">
+                {column.label}
+              </h3>
+              <span className="text-label text-text-dim">
+                {column.count}
+                {column.overdueCount > 0
+                  ? ` (${column.overdueCount} overdue)`
+                  : ""}
+              </span>
+            </div>
+            {cards}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
 /**
  * The task board: status columns with priority/rank ordering. In the Workspace
  * it owns drag-and-drop through `WorkspaceDnd` (cross-column moves and
@@ -100,7 +176,7 @@ export function TaskBoardView({
     y: number;
   } | null>(null);
 
-  const board = payload.board;
+  const columns = buildBoardColumns(payload.board);
 
   const flashRejected = useCallback((taskId: string) => {
     setRejectedId(taskId);
@@ -165,7 +241,8 @@ export function TaskBoardView({
 
     // Within-column reorder: dropped on another card in the same column.
     if (overTask && overFromColumn === fromColumn && overTask.id !== task.id) {
-      const items = sortFor(fromColumn, board[fromColumn] ?? []);
+      const items =
+        columns.find((column) => column.status === fromColumn)?.tasks ?? [];
       const fromIdx = items.findIndex((t) => t.id === task.id);
       const toIdx = items.findIndex((t) => t.id === overTask.id);
       if (fromIdx === -1 || toIdx === -1) return;
@@ -273,31 +350,20 @@ export function TaskBoardView({
   if (!onOpenDetail) {
     return (
       <div className="space-y-5" data-testid="tasks-board-view">
-        {COLUMN_ORDER.map(({ status, label }) => {
-          const tasks = sortFor(status, board[status] ?? []);
-          const overdue = status === "scheduled" ? overdueCountFor(tasks) : 0;
-          return (
-            <section key={status}>
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-label uppercase tracking-label text-text-dim">
-                  {label}
-                </h3>
-                <span className="text-label text-text-dim">
-                  {tasks.length}
-                  {overdue > 0 ? ` (${overdue} overdue)` : ""}
-                </span>
-              </div>
-              <TaskSummaryList
-                tasks={tasks}
-                emptyLabel={`Nothing in ${label.toLowerCase()}.`}
-                componentId={componentId}
-                actions={actions}
-                onActionComplete={onActionComplete}
-                testId={`tasks-board-column-${status}`}
-              />
-            </section>
-          );
-        })}
+        <BoardColumns
+          columns={columns}
+          form="pane"
+          cardSlot={(column) => (
+            <TaskSummaryList
+              tasks={column.tasks}
+              emptyLabel={`Nothing in ${column.label.toLowerCase()}.`}
+              componentId={componentId}
+              actions={actions}
+              onActionComplete={onActionComplete}
+              testId={`tasks-board-column-${column.status}`}
+            />
+          )}
+        />
       </div>
     );
   }
@@ -308,48 +374,42 @@ export function TaskBoardView({
         className="flex gap-3 overflow-x-auto pb-2 flex-1 min-h-0"
         data-testid="tasks-board-view"
       >
-        {COLUMN_ORDER.map(({ status, label }) => {
-          const tasks = sortFor(status, board[status] ?? []);
-          const overdue = status === "scheduled" ? overdueCountFor(tasks) : 0;
-          return (
-            <BoardColumn
-              key={status}
-              status={status}
-              label={label}
-              count={tasks.length}
-              overdueCount={overdue}
-            >
-              {tasks.map((task, i) => {
-                const showDivider =
-                  status === "scheduled" && overdue > 0 && i === overdue;
-                return (
-                  <div
-                    key={task.id}
-                    data-task-id={task.id}
-                    className={
-                      rejectedId === task.id
-                        ? "animate-pulse ring-1 ring-accent-red rounded-lg"
-                        : ""
-                    }
-                  >
-                    {showDivider && (
-                      <hr
-                        className="border-border-subtle my-1.5"
-                        aria-label="overdue divider"
-                      />
-                    )}
-                    <BoardCard
-                      task={task}
-                      column={status}
-                      onOpen={onOpenDetail}
-                      completing={completingId === task.id}
+        <BoardColumns
+          columns={columns}
+          form="workspace"
+          cardSlot={(column) =>
+            column.tasks.map((task, i) => {
+              const showDivider =
+                column.status === "scheduled" &&
+                column.overdueCount > 0 &&
+                i === column.overdueCount;
+              return (
+                <div
+                  key={task.id}
+                  data-task-id={task.id}
+                  className={
+                    rejectedId === task.id
+                      ? "animate-pulse ring-1 ring-accent-red rounded-lg"
+                      : ""
+                  }
+                >
+                  {showDivider && (
+                    <hr
+                      className="border-border-subtle my-1.5"
+                      aria-label="overdue divider"
                     />
-                  </div>
-                );
-              })}
-            </BoardColumn>
-          );
-        })}
+                  )}
+                  <BoardCard
+                    task={task}
+                    column={column.status}
+                    onOpen={onOpenDetail}
+                    completing={completingId === task.id}
+                  />
+                </div>
+              );
+            })
+          }
+        />
       </div>
       {datePicker && (
         <DatePickerPopover

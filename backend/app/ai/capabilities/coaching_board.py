@@ -125,5 +125,6 @@ board_context_capability = Capability(
     input_schema=BoardContextInput,
     output_schema=BoardContextOutput,
     permission_scope=PermissionScope.read,
+    core=True,
     run=_run,
 )

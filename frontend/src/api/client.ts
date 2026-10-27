@@ -6,6 +6,7 @@ import {
   type EffectDeclaration,
 } from "../lib/effects";
 import { queryClient } from "../lib/queryClient";
+import { attachApiError } from "./errors";
 
 /**
  * A response carrying the promise that settles its cache reconciliation.
@@ -45,6 +46,10 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
+    // One adapter behind the seam: attach the normalized failure so every
+    // call site reads one shape instead of re-deriving the envelopes. The
+    // rejected value is the same AxiosError, unchanged.
+    attachApiError(error);
     const url = error.config?.url ?? "";
     const isAuthEndpoint =
       url.includes("/auth/login") || url.includes("/auth/register");

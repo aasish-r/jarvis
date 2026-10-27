@@ -5,33 +5,15 @@ import type {
   GoalUpdate,
 } from "../types/goals";
 import api from "./client";
+import { defineResource } from "./resource";
 
-export async function listGoals(): Promise<GoalResponse[]> {
-  const res = await api.get<GoalResponse[]>("/goals");
-  return res.data;
-}
+const goals = defineResource<GoalResponse, GoalCreate, GoalUpdate>("/goals");
 
-export async function createGoal(data: GoalCreate): Promise<GoalResponse> {
-  const res = await api.post<GoalResponse>("/goals", data);
-  return res.data;
-}
-
-export async function getGoal(id: string): Promise<GoalResponse> {
-  const res = await api.get<GoalResponse>(`/goals/${id}`);
-  return res.data;
-}
-
-export async function updateGoal(
-  id: string,
-  data: GoalUpdate,
-): Promise<GoalResponse> {
-  const res = await api.patch<GoalResponse>(`/goals/${id}`, data);
-  return res.data;
-}
-
-export async function deleteGoal(id: string): Promise<void> {
-  await api.delete(`/goals/${id}`);
-}
+export const listGoals = (): Promise<GoalResponse[]> => goals.list();
+export const createGoal = goals.create;
+export const getGoal = goals.get;
+export const updateGoal = goals.update;
+export const deleteGoal = goals.remove;
 
 export async function listGoalProgress(
   goalId: string,

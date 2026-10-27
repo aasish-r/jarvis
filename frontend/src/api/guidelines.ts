@@ -3,33 +3,19 @@ import type {
   GuidelineCreate,
   GuidelinePatch,
 } from "../types/guidelines";
-import api from "./client";
+import { defineResource } from "./resource";
 
-export async function listGuidelines(
+const guidelines = defineResource<Guideline, GuidelineCreate, GuidelinePatch>(
+  "/guidelines",
+);
+
+export const listGuidelines = (
   status: "active" | "archived" = "active",
-): Promise<Guideline[]> {
-  const res = await api.get<Guideline[]>("/guidelines", {
-    params: { status },
-  });
-  return res.data;
-}
+): Promise<Guideline[]> => guidelines.list({ params: { status } });
 
-export async function createGuideline(
-  data: GuidelineCreate,
-): Promise<Guideline> {
-  const res = await api.post<Guideline>("/guidelines", data);
-  return res.data;
-}
-
-export async function updateGuideline(
-  id: string,
-  patch: GuidelinePatch,
-): Promise<Guideline> {
-  const res = await api.patch<Guideline>(`/guidelines/${id}`, patch);
-  return res.data;
-}
+export const createGuideline = guidelines.create;
+export const updateGuideline = guidelines.update;
 
 // backend translates DELETE → archive (D-09)
-export async function archiveGuideline(id: string): Promise<void> {
-  await api.delete(`/guidelines/${id}`);
-}
+export const archiveGuideline = (id: string): Promise<void> =>
+  guidelines.remove(id);

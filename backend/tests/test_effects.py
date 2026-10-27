@@ -37,9 +37,9 @@ def test_unknown_token_cannot_be_constructed():
         EffectResource("bogus")
 
 
-def test_raw_string_is_still_accepted_for_compatibility():
+def test_emit_effect_accepts_the_typed_resource():
     drain_effects()
-    emit_effect("tasks")
+    emit_effect(EffectResource.tasks)
     assert current_effects() == ["tasks"]
 
 
