@@ -963,6 +963,12 @@ async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> 
 async def defer_task(
     db: AsyncSession, task: Task, new_date: date | None = None, reason: str | None = None
 ) -> Task:
+    if task.quota_target is not None:
+        # A quota completion records a day that happened; there is no plan to
+        # move. Deferring would also un-count it and re-arm the Missed rule.
+        raise ValueError(
+            "this is a logged completion of a quota, not a planned day; delete it to undo the log"
+        )
     old_status = task.status
     original_date = str(task.scheduled_date) if task.scheduled_date else None
     await _assert_series_date_free(db, task, new_date)
