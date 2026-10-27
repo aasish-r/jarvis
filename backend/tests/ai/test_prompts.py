@@ -3,7 +3,7 @@
 from datetime import date
 
 from app.ai.prompts import extraction_prompt, suggestion_judge_prompt
-from app.ai.task_parser import TASK_PARSE_SYSTEM
+from app.ai.task_parser import TASK_PARSE_INSTRUCTION
 
 
 def _meal_prompt() -> str:
@@ -120,10 +120,10 @@ def test_extraction_prompt_treats_task_update_as_an_approval_only_proposal():
     assert "the user approves the proposal" in s
 
 
-def test_task_parse_prompt_mentions_life_area():
-    assert "life_area" in TASK_PARSE_SYSTEM
-    assert "work" in TASK_PARSE_SYSTEM
-    assert "personal" in TASK_PARSE_SYSTEM
+def test_task_parse_instruction_mentions_life_area():
+    assert "life_area" in TASK_PARSE_INSTRUCTION
+    assert "work" in TASK_PARSE_INSTRUCTION
+    assert "personal" in TASK_PARSE_INSTRUCTION
 
 
 def test_extraction_prompt_does_not_offer_triage_flags_as_item_types():

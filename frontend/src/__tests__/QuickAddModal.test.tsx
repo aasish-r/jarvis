@@ -920,3 +920,125 @@ describe("QuickAddModal habit mode", () => {
     );
   });
 });
+
+// --- #286: a failed parse never strands quick-add --------------------------
+
+describe("QuickAddModal parse failure", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask).mockReset().mockResolvedValue({
+      id: "task-1",
+      user_id: "u1",
+      reference_number: 1000,
+      title: "Call amma",
+      description: null,
+      priority: 3,
+      status: "confirmed",
+      due_date: null,
+      goal_id: null,
+      life_area: "personal",
+      source_id: null,
+      ai_reasoning: null,
+      estimated_minutes: null,
+      effort_level: null,
+      effort_category: null,
+      scheduled_date: null,
+      scheduled_time: null,
+      completed_at: null,
+      deferred_count: 0,
+      comment_count: 0,
+      sort_rank: 1000,
+      created_at: "2026-05-01T00:00:00Z",
+      updated_at: "2026-05-01T00:00:00Z",
+    });
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  it("keeps the typed sentence as an editable draft when the parse rejects", async () => {
+    vi.mocked(parseTask).mockRejectedValue(new Error("parse route is down"));
+    renderModal();
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "call amma" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+
+    // The rejection is caught: a quiet line appears and the spinner stops.
+    const line = await screen.findByTestId("parse-error");
+    expect(line).toHaveTextContent(
+      "Couldn't parse that — you can still fill it in below.",
+    );
+    // The spinner stopped and the form below is usable; the Parse button is
+    // replaced by the editable draft rather than stuck loading.
+    expect(
+      screen.getByRole("button", { name: /Add to Backlog/i }),
+    ).not.toBeDisabled();
+    expect(screen.getByPlaceholderText(/Type naturally/i)).toBeInTheDocument();
+
+    // The sentence becomes an ordinary editable draft, so create still works.
+    await waitFor(() =>
+      expect(screen.getByText("call amma")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0].title).toBe("call amma");
+    expect(vi.mocked(createTask).mock.calls[0][0]).not.toHaveProperty("repeat");
+  });
+
+  it("resets fields inferred by an earlier parse when a reparse fails", async () => {
+    vi.mocked(parseTask)
+      .mockResolvedValueOnce(
+        makeParsed({
+          title: "Work out",
+          priority: 1,
+          estimated_minutes: 60,
+          due_date: "2026-05-08",
+        }),
+      )
+      .mockRejectedValueOnce(new Error("parse route is down"));
+    renderModal();
+
+    const input = screen.getByPlaceholderText(/Type naturally/i);
+    fireEvent.change(input, { target: { value: "work out" } });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByText("Work out");
+
+    // Reparse a different sentence; the failure must not keep the first parse's
+    // priority/estimate/due behind the new title.
+    fireEvent.change(input, { target: { value: "call amma" } });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByTestId("parse-error");
+    expect(screen.getByText("call amma")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    const payload = vi.mocked(createTask).mock.calls[0][0];
+    expect(payload.title).toBe("call amma");
+    expect(payload.priority).toBe(3);
+    // The create payload omits unset fields rather than sending null.
+    expect(payload.estimated_minutes ?? null).toBeNull();
+    expect(payload.due_date ?? null).toBeNull();
+  });
+
+  it("clears the parse-failure line when the sentence is edited", async () => {
+    vi.mocked(parseTask).mockRejectedValue(new Error("nope"));
+    renderModal();
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "call amma" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByTestId("parse-error");
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "call appa" },
+    });
+
+    expect(screen.queryByTestId("parse-error")).not.toBeInTheDocument();
+  });
+});
