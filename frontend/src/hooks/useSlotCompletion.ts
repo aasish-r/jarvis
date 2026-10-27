@@ -1,6 +1,7 @@
 import { useCallback, useContext, useState } from "react";
 import { ToastContext } from "../ui/useToast";
-import { useViewActions, type ViewComponentAction } from "../viewComponents";
+import { getViewComponent } from "../viewComponents/registry";
+import { useViewActions } from "../viewComponents/ViewActionsContext";
 import {
   completionMessage,
   useViewActionInvoker,
@@ -25,16 +26,6 @@ interface UseSlotCompletionArgs {
 }
 
 /**
- * The Planner is not a hosted View Component, so it has no registry-injected
- * action allowlist. This is the one registered `planner.dayCalendar` action the
- * Planner's trust-spine completion shares, declared so the invoker's guard owns
- * the write like every other surface.
- */
-const PLANNER_COMPLETE_ACTIONS: Record<string, ViewComponentAction> = {
-  complete: { capability: "planner.complete_slot", label: "Complete" },
-};
-
-/**
  * Owns the "a slot is done" behaviour. Marking a block complete routes through
  * the View Component action when a trust spine is present (a confirmation
  * outcome included) and falls back to the direct slot mutation otherwise. The
@@ -52,10 +43,12 @@ export function useSlotCompletion({
   refetch,
 }: UseSlotCompletionArgs) {
   const viewActions = useViewActions();
-  const invoker = useViewActionInvoker(
-    "planner.dayCalendar",
-    PLANNER_COMPLETE_ACTIONS,
-  );
+  // The Planner is not a hosted View Component, so it has no injected action
+  // allowlist; read the one registered `planner.dayCalendar` entry instead of
+  // restating its capability. Registration happens when the registry module is
+  // imported (App imports it), so this resolves by the first render.
+  const plannerActions = getViewComponent("planner.dayCalendar")?.actions;
+  const invoker = useViewActionInvoker("planner.dayCalendar", plannerActions);
   const showToast = useContext(ToastContext);
   const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
   const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(
@@ -71,7 +64,7 @@ export function useSlotCompletion({
 
   const handleCompleteBlock = useCallback(
     async (blockId: string) => {
-      if (viewActions) {
+      if (viewActions && plannerActions?.complete) {
         // The action seam owns the pending/success/failure copy and awaits the
         // completion's declared `dayPlan:<date>` effect before resolving.
         await invoker.run({
@@ -104,6 +97,7 @@ export function useSlotCompletion({
     },
     [
       viewActions,
+      plannerActions,
       invoker,
       showToast,
       completeSlotAsync,

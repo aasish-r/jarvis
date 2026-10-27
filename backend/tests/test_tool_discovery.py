@@ -107,7 +107,7 @@ def test_the_core_is_the_documented_eighteen_tools():
 
     # Core membership is declared on each Capability (ADR-0049): the tuple is
     # derived from the registry in registration order, so it cannot drift from
-    # what the registry offers. The pinned set below is the 18 that must stay.
+    # what the registry offers. The pinned tuple below is the 18 that must stay.
     assert core_tool_names(registry) == CORE_TOOL_NAMES
     assert len(CORE_TOOL_NAMES) == 18
     assert len(set(CORE_TOOL_NAMES)) == len(CORE_TOOL_NAMES)
@@ -121,26 +121,31 @@ def test_the_core_is_the_documented_eighteen_tools():
     # learnings.create is core by the 2026-10-27 incident: "save it as a
     # learning" had no learning tool in the core and became a note.
     # memory.remember/list are core (ADR-0048) so a durable fact needs no search.
-    assert set(CORE_TOOL_NAMES) == {
+    #
+    # The order is part of the contract, not just the membership: this tuple is
+    # the model-facing prompt prefix, so every turn's cache key covers it.
+    # Reordering is a deliberate change that accepts one prompt-cache miss
+    # (ADR-0049); adding a core tool means appending it here in registration order.
+    assert CORE_TOOL_NAMES == (
         "tasks.list",
         "tasks.create",
         "tasks.complete",
         "tasks.bulk_complete",
         "planner.show_day",
-        "planner.create_slot",
         "planner.complete_slot",
         "planner.start_focus",
         "planner.finish_focus",
-        "notes.search",
-        "notes.add",
+        "planner.create_slot",
         "learnings.create",
         "memory.remember",
         "memory.list",
-        "journal.append",
-        "nutrition.log_meal",
-        "coaching.board_context",
+        "notes.search",
+        "notes.add",
         "assistant.report_limitation",
-    }
+        "coaching.board_context",
+        "nutrition.log_meal",
+        "journal.append",
+    )
 
 
 def test_initial_tools_are_the_core_plus_the_discovery_tool():

@@ -7,17 +7,11 @@ service that could import it back, so the domain import graph stays acyclic.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.domains.fitness.calories import estimate_calories
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
 from app.domains.fitness.weight_models import WeightLog
 from app.domains.fitness.weight_service import upsert_weight
-from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.suggestions.models import Suggestion
 
 ANDROID_APP_LABELS = {
@@ -57,23 +51,6 @@ def source_label(item: dict) -> str:
     return friendly.title() if friendly else "Unknown app"
 
 
-async def has_committed_block(db: AsyncSession, user_id: str, task_id: str) -> bool:
-    """Return True when the task has a future planned slot (D-17)."""
-    stmt = (
-        select(TimeBlock.id)
-        .join(time_block_tasks)
-        .where(
-            TimeBlock.user_id == user_id,
-            time_block_tasks.c.task_id == task_id,
-            TimeBlock.status == "planned",
-            TimeBlock.ends_at >= datetime.now(UTC),
-        )
-        .limit(1)
-    )
-    result = await db.execute(stmt)
-    return result.first() is not None
-
-
 __all__ = [
     "ANDROID_APP_LABELS",
     "YOUTUBE_ANDROID",
@@ -84,7 +61,6 @@ __all__ = [
     "WeightLog",
     "WeightLogCreate",
     "estimate_calories",
-    "has_committed_block",
     "source_label",
     "upsert_weight",
 ]

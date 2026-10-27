@@ -41,3 +41,10 @@ export {
 export { Popover, MenuItem, MenuSeparator, MenuLabel } from "./Popover";
 export { ToastProvider } from "./Toast";
 export { useToast, type ToastTone, type ToastOptions } from "./useToast";
+export {
+  useMediaQuery,
+  useIsMobileLayout,
+  useIsWideLayout,
+  MOBILE_QUERY,
+  WIDE_QUERY,
+} from "./useMediaQuery";

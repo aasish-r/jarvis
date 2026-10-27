@@ -35,7 +35,7 @@ export function GuidelineListView({
   onActionComplete,
 }: GuidelineListViewProps) {
   const viewActions = useViewActions();
-  const { invoke, busyKey, pendingById } = useViewActionInvoker(
+  const { run, busyKey, pendingById } = useViewActionInvoker(
     componentId,
     actions,
   );
@@ -48,22 +48,29 @@ export function GuidelineListView({
   function toggleHardness(guideline: GuidelineListViewItem) {
     const isHard = hardById[guideline.id] ?? guideline.is_hard;
     const nextIsHard = !isHard;
-    void invoke("toggle", guideline.id, {
-      guideline_id: guideline.id,
-      is_hard: nextIsHard,
-    }).then((result) => {
-      if (result && result.status !== "pending") {
-        setHardById((prev) => ({ ...prev, [guideline.id]: nextIsHard }));
-      }
-      onActionComplete?.();
+    // One write through the shared lifecycle: the invoker owns the allowlist
+    // guard and the failure toast, so a rejected write is no longer silent.
+    void run({
+      actionId: "toggle",
+      itemId: guideline.id,
+      params: { guideline_id: guideline.id, is_hard: nextIsHard },
+      failureMessage: "Couldn't update that guideline. Try again.",
+      onSuccess: (result) => {
+        if (result.status !== "pending") {
+          setHardById((prev) => ({ ...prev, [guideline.id]: nextIsHard }));
+        }
+        onActionComplete?.();
+      },
     });
   }
 
   function archiveGuideline(guideline: GuidelineListViewItem) {
-    void invoke("archive", guideline.id, {
-      guideline_id: guideline.id,
-    }).then(() => {
-      onActionComplete?.();
+    void run({
+      actionId: "archive",
+      itemId: guideline.id,
+      params: { guideline_id: guideline.id },
+      failureMessage: "Couldn't archive that guideline. Try again.",
+      onSuccess: () => onActionComplete?.(),
     });
   }
 

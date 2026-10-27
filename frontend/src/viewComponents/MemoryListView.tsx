@@ -54,7 +54,7 @@ export function MemoryListView({
   onActionComplete,
 }: ViewComponentProps<MemoryListViewPayload>) {
   const viewActions = useViewActions();
-  const { invoke, busyKey } = useViewActionInvoker(componentId, actions);
+  const { run, busyKey } = useViewActionInvoker(componentId, actions);
   const groups = payload.groups ?? [];
   const total =
     payload.total ??
@@ -96,9 +96,13 @@ export function MemoryListView({
   async function saveEdit(item: MemoryListViewItem) {
     const text = draft.trim();
     if (!text) return;
-    const result = await invoke("edit", item.id, {
-      memory_id: item.id,
-      text,
+    // One write through the shared lifecycle: the invoker owns the allowlist
+    // guard and the failure toast, so a rejected edit is no longer silent.
+    const result = await run({
+      actionId: "edit",
+      itemId: item.id,
+      params: { memory_id: item.id, text },
+      failureMessage: "Couldn't save that change. Try again.",
     });
     // Keep the row open when the write could not run (or awaits confirmation).
     if (!result || result.status === "pending") return;
@@ -109,10 +113,16 @@ export function MemoryListView({
   }
 
   function forget(item: MemoryListViewItem) {
-    void invoke("forget", item.id, { memory_id: item.id }).then((result) => {
-      if (!result || result.status === "pending") return;
-      setForgottenIds((prev) => ({ ...prev, [item.id]: true }));
-      onActionComplete?.();
+    void run({
+      actionId: "forget",
+      itemId: item.id,
+      params: { memory_id: item.id },
+      failureMessage: "Couldn't forget that fact. Try again.",
+      onSuccess: (result) => {
+        if (result.status === "pending") return;
+        setForgottenIds((prev) => ({ ...prev, [item.id]: true }));
+        onActionComplete?.();
+      },
     });
   }
 

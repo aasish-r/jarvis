@@ -1,3 +1,7 @@
 # Cross-domain reads go through one seam
 
 Four domain pairs imported each other to read each other's data: `tasks↔planner`, `fitness↔suggestions`, `mental↔wellbeing`, `health↔suggestions`. The edges hid in lazy in-function imports and private helpers (wellbeing reached into `mental.service._source_label`) because the direct import would loop. We moved those reads into `app/core/cross_domain_reads.py`, which owns the shared source-label vocabulary, the planner committed-block read, and the fitness and suggestion types the suggestions materializers need, and we point each consumer at that module instead. The seam depends only on leaf domain models and helpers, never on a domain service, so no domain reaches back into it and the four pairs are acyclic; the reverse direction of each pair (for example `planner → tasks`) stays a direct domain import because it is no longer reciprocated. Revisit if a cross-domain read genuinely needs service behavior rather than model-level data, in which case that read moves here as an explicit function rather than a fresh private import.
+
+## Amendment (2026-10-27)
+
+The planner committed-block read (`has_committed_block`) was unused: the tasks-domain adapter that called it was already removed, so no consumer was left. The seam-hardening sweep deleted it, and with it the seam's only `planner` model import. The rest of the decision stands unchanged — the seam keeps the source-label vocabulary and the fitness/suggestion shared types, and a future cross-domain read still belongs here. Revisit as before.

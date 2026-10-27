@@ -49,6 +49,22 @@ def _context(db, sample_user) -> CapabilityContext:
     return CapabilityContext(db=db, user_id=sample_user.id, today=date(2026, 10, 27))
 
 
+def test_every_schema_declaring_component_has_a_valid_payload():
+    """Both directions: no schema-declaring spec ships untested, no stale entry.
+
+    The forward parametrized tests walk ``VALID_PAYLOADS``; this one walks
+    ``VIEW_COMPONENTS`` so a new component that declares ``params_schema`` fails
+    here until it is covered, and a removed component's payload entry cannot
+    linger as dead test data.
+    """
+    declaring = {spec.id for spec in VIEW_COMPONENTS if spec.params_schema is not None}
+
+    assert declaring == set(VALID_PAYLOADS), (
+        f"schema-declaring components with no valid payload: {sorted(declaring - set(VALID_PAYLOADS))}; "
+        f"stale VALID_PAYLOADS entries: {sorted(set(VALID_PAYLOADS) - declaring)}"
+    )
+
+
 @pytest.mark.parametrize("component_id", sorted(VALID_PAYLOADS))
 def test_each_declared_schema_accepts_a_valid_payload(component_id):
     spec = get_view_component_spec(component_id)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useIsMobileLayout } from "../hooks/useMediaQuery";
+import { useIsMobileLayout } from "./useMediaQuery";
 import { cn } from "./cn";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";

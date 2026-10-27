@@ -1,6 +1,6 @@
-import axios from "axios";
 import { useCallback, useEffect, useState } from "react";
 import api from "../api/client";
+import { apiErrorOf } from "../api/errors";
 
 interface User {
   id: string;
@@ -14,7 +14,7 @@ interface User {
 export const UNREACHABLE_ERROR = "Jarvis isn't reachable right now.";
 
 function isUnauthorized(error: unknown): boolean {
-  return axios.isAxiosError(error) && error.response?.status === 401;
+  return apiErrorOf(error).status === 401;
 }
 
 export function useAuth() {

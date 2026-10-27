@@ -41,8 +41,11 @@ that design.
 
    The write names are the `assistant_actions` production frequencies from the full-catalog review.
    **Reads are not audited in production**, so the five read tools above are included by judgement,
-   not evidence; they are the first candidates to revisit if the core is retuned. Core membership is
-   a constant in `ai/tool_discovery.py`, pinned by tests.
+   not evidence; they are the first candidates to revisit if the core is retuned. ~~Core membership is
+   a constant in `ai/tool_discovery.py`, pinned by tests.~~ **Amended by
+   [ADR-0049](0049-capability-core-surface.md):** core membership is declared on each Capability
+   (`Capability.core`), and `ai/tool_discovery.py` derives the tuple from the registry, pinned by
+   tests. The membership and its rationale are unchanged; only the declaration site moved.
 
 2. **`assistant__search_tools` is a loop-level synthetic tool, not a Capability.** It lives in
    `backend/app/ai/tool_discovery.py` and is handled in `stream_turn` before registry resolution. It

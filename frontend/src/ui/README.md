@@ -33,6 +33,13 @@ See the live reference at `/design-system` (dev only).
 7. `style={{…}}` is allowed only for data-driven values (e.g. Google Calendar
    colors, computed widths) — not for static styling.
 
+## Breakpoints
+
+`useMediaQuery` / `useIsMobileLayout` / `useIsWideLayout` and the `MOBILE_QUERY`
+/ `WIDE_QUERY` literals live in this folder ([`useMediaQuery.ts`](useMediaQuery.ts)),
+beside `useToast` and `useConfirm`. A primitive must not import from `hooks/` —
+the design system owns its own breakpoints.
+
 ## Tokens
 
 Colors: `bg-page`, `bg-rail`, `bg-card`, `bg-chip`, `bg-edit`, `bg-button-primary`,
