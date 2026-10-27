@@ -190,6 +190,14 @@ class CreateTaskInput(BaseModel):
     )
     due_date: date | None = Field(default=None, description="Optional due date.")
     scheduled_date: date | None = Field(default=None, description="Optional scheduled date.")
+    scheduled_time: time | None = Field(
+        default=None,
+        description=(
+            "Optional local time for the scheduled date (HH:MM). A scheduled date "
+            "with a time is what makes the task time the user's reminder; use the "
+            "next occurrence of a remembered fact for 'when X happens' asks."
+        ),
+    )
     estimated_minutes: int | None = Field(default=None, ge=1, description="Optional estimate.")
     repeat: RepeatRuleInput | None = Field(
         default=None,

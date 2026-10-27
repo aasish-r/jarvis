@@ -97,6 +97,21 @@ _Avoid_: Focus, view set, results (Focus collides with focus sessions).
 A `focus` time block the user worked through rather than only planned. It can be started and ended live (`planner.start_focus` / `planner.finish_focus`), or logged after the fact with a length and an end time — "a 1 hour focus session ending now" — through `planner.create_focus_session`; a window that has not ended yet is a planned focus block. Logged sessions are recorded `done` with their real start and end.
 _Avoid_: Pomodoro, timer, countdown (it is not a timer), focus block (that is the planned kind).
 
+**Memory**:
+A durable fact the user told Jarvis in their own words — a person, a recurring
+schedule, a standing preference — stored with provenance and, for schedules, a
+weekly recurrence used only to derive the next occurrence (`next_occurrence` is
+derived, never stored). The Assistant auto-saves durable facts with a one-line
+confirmation and undo, recalls them through the bounded "What Jarvis knows"
+digest injected into every turn, and the user can edit or forget any of them in
+the Settings list. Memory is knowledge, never an action: a "when X happens" ask
+schedules a **one-off** task at the fact's next occurrence, and repeating only
+on an explicit "every time". Domain: `backend/app/domains/memory/` (#290,
+ADR-0048).
+_Avoid_: Note (that is the Notes domain), learning (journal-derived lesson),
+guideline (a rule the planner respects), preference (unless the fact is one),
+context, vault.
+
 **Limitation**:
 A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
 _Avoid_: Error, bug, failure.

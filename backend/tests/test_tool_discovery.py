@@ -34,13 +34,14 @@ from app.ai.tool_discovery import (
 from app.domains.goals.models import Goal
 from app.domains.limitations.models import Limitation
 
-# The 12 product domains the empty-query manifest groups. The `assistant`
+# The 13 product domains the empty-query manifest groups. The `assistant`
 # namespace is the loop's own affordance namespace and is not listed.
 EXPECTED_MANIFEST_DOMAINS = {
     "tasks",
     "planner",
     "goals",
     "guidelines",
+    "memory",
     "notes",
     "settings",
     "coaching",
@@ -99,8 +100,8 @@ class ScriptedLLM:
 # --- The core set -----------------------------------------------------------
 
 
-def test_the_core_is_the_documented_fifteen_tools():
-    assert len(CORE_TOOL_NAMES) == 15
+def test_the_core_is_the_documented_seventeen_tools():
+    assert len(CORE_TOOL_NAMES) == 17
     assert len(set(CORE_TOOL_NAMES)) == len(CORE_TOOL_NAMES)
     registry = build_default_registry()
     for name in CORE_TOOL_NAMES:
@@ -121,6 +122,8 @@ def test_the_core_is_the_documented_fifteen_tools():
         "planner.finish_focus",
         "notes.search",
         "notes.add",
+        "memory.remember",
+        "memory.list",
         "journal.append",
         "nutrition.log_meal",
         "coaching.board_context",
@@ -134,7 +137,7 @@ def test_initial_tools_are_the_core_plus_the_discovery_tool():
     definitions = tool_discovery.initial_tool_definitions(registry)
 
     assert _tool_names(definitions) == _initial_names(registry)
-    assert len(definitions) == 16
+    assert len(definitions) == 18
     # The full visible catalog is not sent up front; it is what search replaces.
     assert len(definitions) < len(registry.tool_definitions())
 
@@ -161,7 +164,7 @@ def test_missing_core_tools_are_reported_but_do_not_break_the_turn():
 # --- The empty-query manifest ----------------------------------------------
 
 
-def test_the_manifest_lists_all_twelve_domains_and_every_visible_tool():
+def test_the_manifest_lists_all_thirteen_domains_and_every_visible_tool():
     registry = build_default_registry()
 
     payload = ToolDiscovery(registry).search({})
@@ -183,7 +186,7 @@ def test_the_manifest_lists_all_twelve_domains_and_every_visible_tool():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     }
     assert non_core <= listed
-    assert len(listed) == 68
+    assert len(listed) == 72
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -254,7 +257,7 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         for capability in registry.all()
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
-    assert len(visible) == 54
+    assert len(visible) == 56
 
     for capability in visible:
         discovery = ToolDiscovery(registry)
@@ -363,17 +366,17 @@ def test_loading_the_same_tool_twice_dedupes():
 
 def test_the_total_loaded_tool_cap_is_enforced_with_an_explicit_message():
     registry = build_default_registry()
-    # 15 core + 1 meta leaves room for exactly 2 loaded tools. The goals domain
+    # 17 core + 1 meta leaves room for exactly 2 loaded tools. The goals domain
     # is entirely non-core, so the first four matches must consume that room and
     # trip the cap regardless of how the other descriptions are worded.
-    discovery = ToolDiscovery(registry, max_tool_definitions=18)
+    discovery = ToolDiscovery(registry, max_tool_definitions=20)
 
     payload = discovery.search({"query": "goals", "domain": "goals"})
 
     assert payload["capped"] is True
     assert payload["status"] == "loaded"
-    assert "tool limit (18) is reached" in payload["message"]
-    assert len(discovery.tool_definitions()) == 18
+    assert "tool limit (20) is reached" in payload["message"]
+    assert len(discovery.tool_definitions()) == 20
     assert len(discovery.loaded_names) == 2
 
 
