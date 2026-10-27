@@ -183,6 +183,9 @@ class ParsedRepeat(BaseModel):
     blocking quick-add. Absent/null means the sentence had no schedule language.
     """
 
+    cadence: str | None = None
+    period: str | None = None
+    target_count: int | None = None
     freq: str | None = None
     interval: int | None = None
     weekdays: list[int] | None = None

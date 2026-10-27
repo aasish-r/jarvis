@@ -123,6 +123,9 @@ function commitment(
     goal_id: goal.id,
     title: "Commitment",
     cadence: "Mon, Wed, Fri",
+    cadence_kind: "date_set",
+    planned_this_week: 3,
+    done_this_week: 1,
     stopped_at: null,
     ...overrides,
   };
@@ -538,5 +541,107 @@ describe("ProgressCalendar", () => {
 
     expect(await screen.findByText("Commitments")).toBeInTheDocument();
     expect(screen.queryByText(/No activity recorded/)).not.toBeInTheDocument();
+  });
+});
+
+// --- Quota commitments (#277) -----------------------------------------------
+//
+// A quota's day detail says `done` or `not done · 2 of 3 this week`; it never
+// borrows the fixed-day copy and never inverts an over-target ratio.
+
+describe("ProgressCalendar quota commitments", () => {
+  beforeEach(() => {
+    vi.mocked(listLearningEvidenceByDate).mockResolvedValue([]);
+    vi.mocked(listCompletedTasksByDate).mockResolvedValue([]);
+    vi.mocked(listGoalProgress).mockResolvedValue([]);
+  });
+
+  it("words a not-done quota day with the week's count", async () => {
+    const today = todayDate();
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            series_id: "s-quota",
+            title: "Workout",
+            cadence: "3 times a week",
+            cadence_kind: "quota",
+            planned_this_week: 3,
+            done_this_week: 2,
+            states: [stateFor(today, "not_planned")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(screen.getByText("not done · 2 of 3 this week")).toBeInTheDocument();
+    expect(screen.queryByText(/not a repeat day/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mon, Wed, Fri/)).not.toBeInTheDocument();
+  });
+
+  it("words a done quota day simply as done", async () => {
+    const today = todayDate();
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Workout",
+            cadence: "3 times a week",
+            cadence_kind: "quota",
+            planned_this_week: 3,
+            done_this_week: 3,
+            states: [stateFor(today, "done")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("done")).toBeInTheDocument();
+    expect(screen.queryByText(/not done/)).not.toBeInTheDocument();
+  });
+
+  it("never words an over-target quota as 4 of 3", async () => {
+    const today = todayDate();
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Workout",
+            cadence: "3 times a week",
+            cadence_kind: "quota",
+            planned_this_week: 3,
+            done_this_week: 4,
+            states: [stateFor(today, "not_planned")],
+          }),
+        ],
+      }),
+    );
+
+    expect(
+      await screen.findByText("not done · 4 done this week"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/4 of 3/)).not.toBeInTheDocument();
+  });
+
+  it("keeps fixed-day copy for a date-set commitment", async () => {
+    const today = todayDate();
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Study 1 lecture",
+            cadence: "Mon, Wed, Fri",
+            cadence_kind: "date_set",
+            states: [stateFor(today, "not_planned")],
+          }),
+        ],
+      }),
+    );
+
+    expect(
+      await screen.findByText("not a repeat day · Mon, Wed, Fri"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/not done/)).not.toBeInTheDocument();
   });
 });

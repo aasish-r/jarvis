@@ -1,11 +1,19 @@
 import { useMemo, useRef, useState } from "react";
-import { createTask, parseTask, similarTasksFromError } from "../api/tasks";
+import {
+  createTask,
+  isQuotaCreatedResponse,
+  isSeriesCreatedResponse,
+  parseTask,
+  similarTasksFromError,
+} from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { todayLocalIso } from "../lib/dates";
 import { lifeAreaLabel } from "../lib/lifeArea";
 import {
   cadenceLabel,
   defaultRecurrence,
+  quotaLandingLabel,
+  repeatDisplayLabel,
   taskRepeatPayload,
 } from "../lib/recurrence";
 import type { RecurrenceInput } from "../types/recurrence";
@@ -14,6 +22,7 @@ import type {
   ParsedTaskResponse,
   SimilarTaskSummary,
   TaskCreate,
+  TaskQuotaCreatedResponse,
   TaskSeriesCreatedResponse,
 } from "../types/tasks";
 import { Button, Modal } from "../ui";
@@ -152,9 +161,12 @@ export function QuickAddModal({
   // fallback rather than closing the draft silently.
   const [openTaskError, setOpenTaskError] = useState<string | null>(null);
   // A future-start rule creates no row today, so the create reports the first
-  // occurrence date instead of closing as if a task appeared.
+  // occurrence date instead of closing as if a task appeared. A quota create
+  // has no first occurrence at all — it reports the period's target instead.
   const [seriesCreated, setSeriesCreated] =
     useState<TaskSeriesCreatedResponse | null>(null);
+  const [quotaCreated, setQuotaCreated] =
+    useState<TaskQuotaCreatedResponse | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
   const activeGoals = useMemo(
@@ -260,7 +272,13 @@ export function QuickAddModal({
     if (similarTasks) payload.confirm_similar = true;
     try {
       const created = await createTask(payload);
-      if ("first_occurrence_date" in created) {
+      if (isQuotaCreatedResponse(created)) {
+        // A quota names no day: there is no first task to report, only the
+        // period's target and what is still open in it.
+        setQuotaCreated(created);
+        return;
+      }
+      if (isSeriesCreatedResponse(created)) {
         // No row exists yet; report the schedule, then close like a create.
         setSeriesCreated(created);
         return;
@@ -313,7 +331,29 @@ export function QuickAddModal({
           </div>
         )}
 
-        {!seriesCreated && (
+        {quotaCreated && (
+          <div
+            className="space-y-2 rounded-lg border border-border-subtle bg-bg-page p-4"
+            data-testid="quota-created"
+          >
+            <p className="text-sm font-medium text-text-primary">
+              Repeat created
+            </p>
+            <p className="text-xs text-text-muted" data-testid="quota-landing">
+              {quotaLandingLabel(quotaCreated.target_count)}
+            </p>
+            <p className="text-label text-text-dim">
+              ↻{" "}
+              {repeatDisplayLabel(
+                quotaCreated.repeat,
+                quotaCreated.repeat_label,
+              )}
+            </p>
+            <Button onClick={onCreated}>Done</Button>
+          </div>
+        )}
+
+        {!seriesCreated && !quotaCreated && (
           <div className="flex gap-2 items-stretch">
             <input
               ref={inputRef}
@@ -346,7 +386,7 @@ export function QuickAddModal({
           </div>
         )}
 
-        {!seriesCreated && preview && (
+        {!seriesCreated && !quotaCreated && preview && (
           <div className="bg-bg-page border border-border-subtle rounded-lg p-4 space-y-3">
             <p className="text-sm text-text-primary font-medium">
               {preview.title}

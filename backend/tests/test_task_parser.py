@@ -207,100 +207,88 @@ async def test_parse_exposes_the_schedule_language_as_an_optional_repeat(
 ):
     result = await _parse(_base_parsed(repeat=llm_repeat), text)
 
-    assert result.repeat == expected
+    # Every echo now carries its cadence, so the date-set shape stays explicit.
+    assert result.repeat == {**DATE_SET_CADENCE, **expected}
     # Additive: every field that already parsed is unchanged.
     assert result.title == "Work out"
     assert result.estimated_minutes == 30
     assert result.effort_category == "exercise"
 
 
+def _quota(target: int, *, until: str | None = None, count: int | None = None) -> dict:
+    return {
+        "cadence": "quota",
+        "period": "week",
+        "target_count": target,
+        "freq": "weekly",
+        "interval": 1,
+        "weekdays": None,
+        "month_day": None,
+        "until": until,
+        "count": count,
+    }
+
+
+DATE_SET_CADENCE = {"cadence": "date_set", "period": None, "target_count": None}
+
+
 @pytest.mark.parametrize(
     ("text", "llm_repeat", "expected"),
     [
-        # "N times a week" becomes N spread fixed days (free-day quotas are #205);
-        # the create sheet shows the days so the user can change them.
-        (
-            "work out three times a week",
-            None,
-            {
-                "freq": "weekly",
-                "interval": 1,
-                "weekdays": [0, 2, 4],
-                "month_day": None,
-                "until": None,
-                "count": None,
-            },
-        ),
-        (
-            "run two times a week",
-            {"freq": "daily"},
-            {
-                "freq": "weekly",
-                "interval": 1,
-                "weekdays": [1, 4],
-                "month_day": None,
-                "until": None,
-                "count": None,
-            },
-        ),
-        (
-            "run twice a week",
-            None,
-            {
-                "freq": "weekly",
-                "interval": 1,
-                "weekdays": [1, 4],
-                "month_day": None,
-                "until": None,
-                "count": None,
-            },
-        ),
-        (
-            "read 4x per week",
-            None,
-            {
-                "freq": "weekly",
-                "interval": 1,
-                "weekdays": [0, 2, 4, 6],
-                "month_day": None,
-                "until": None,
-                "count": None,
-            },
-        ),
-        (
-            "swim five times each week",
-            None,
-            {
-                "freq": "weekly",
-                "interval": 1,
-                "weekdays": [0, 1, 2, 3, 4],
-                "month_day": None,
-                "until": None,
-                "count": None,
-            },
-        ),
+        # "N times a week" is now a quota: any N days, no invented weekdays (#272).
+        ("work out three times a week", None, _quota(3)),
+        # The phrase wins over a wrong model guess (a daily rule here).
+        ("run two times a week", {"freq": "daily"}, _quota(2)),
+        ("run twice a week", None, _quota(2)),
+        ("read 4x per week", None, _quota(4)),
+        ("swim five times each week", None, _quota(5)),
         # The deterministic phrase keeps an end bound the model parsed.
         (
             "study three times a week until 2026-12-01",
             {"freq": "weekly", "weekdays": [0, 1, 2], "until": "2026-12-01"},
-            {
-                "freq": "weekly",
-                "interval": 1,
-                "weekdays": [0, 2, 4],
-                "month_day": None,
-                "until": "2026-12-01",
-                "count": None,
-            },
+            _quota(3, until="2026-12-01"),
         ),
     ],
 )
-async def test_count_per_week_language_plans_spread_fixed_days(text, llm_repeat, expected):
+async def test_count_per_week_language_becomes_a_quota(text, llm_repeat, expected):
     result = await _parse(_base_parsed(repeat=llm_repeat), text)
 
     assert result.repeat == expected
     # Everything else still parses exactly as before.
     assert result.title == "Work out"
     assert result.estimated_minutes == 30
+
+
+async def test_named_days_beat_a_bare_count():
+    """'Tuesdays and Thursdays twice a week' is a Tue/Thu rule, not a quota."""
+    result = await _parse(
+        _base_parsed(repeat={"freq": "weekly", "weekdays": [1, 3]}),
+        "run tuesdays and thursdays twice a week",
+    )
+
+    assert result.repeat == {
+        **DATE_SET_CADENCE,
+        "freq": "weekly",
+        "interval": 1,
+        "weekdays": [1, 3],
+        "month_day": None,
+        "until": None,
+        "count": None,
+    }
+
+
+async def test_named_days_are_derived_deterministically_when_the_model_misses_them():
+    result = await _parse(_base_parsed(repeat=None), "run monday and friday twice a week")
+
+    assert result.repeat == {
+        **DATE_SET_CADENCE,
+        "freq": "weekly",
+        "interval": 1,
+        "weekdays": [0, 4],
+        "month_day": None,
+        "until": None,
+        "count": None,
+    }
 
 
 async def test_parse_without_schedule_language_has_no_repeat_and_is_unchanged():
@@ -339,7 +327,10 @@ async def test_parse_without_schedule_language_has_no_repeat_and_is_unchanged():
 async def test_malformed_schedule_language_degrades_to_an_editable_draft(bad_repeat, expected):
     result = await _parse(_base_parsed(repeat=bad_repeat), "work out every whenever")
 
-    assert result.repeat == expected
+    if expected is None:
+        assert result.repeat is None
+    else:
+        assert result.repeat == {**DATE_SET_CADENCE, **expected}
     assert result.title == "Work out"
 
 
@@ -354,6 +345,8 @@ def test_parse_prompt_documents_the_optional_repeat_rule():
         "weekdays",
         "month_day",
         "times a week",
+        "quota",
+        "target_count",
     ):
         assert token in TASK_PARSE_SYSTEM
 
@@ -388,6 +381,9 @@ async def test_parse_route_exposes_the_optional_repeat_additively(client, monkey
     body = res.json()
     assert body["title"] == "Work out"
     assert body["repeat"] == {
+        "cadence": None,
+        "period": None,
+        "target_count": None,
         "freq": "daily",
         "interval": 1,
         "weekdays": None,

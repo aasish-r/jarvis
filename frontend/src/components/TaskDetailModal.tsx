@@ -1,5 +1,6 @@
 import type { TaskResponse } from "../types/tasks";
 import { lifeAreaLabel } from "../lib/lifeArea";
+import { isQuotaRule, repeatDisplayLabel } from "../lib/recurrence";
 import { MISSED_DETAIL_LABEL } from "../lib/taskPresentation";
 import { useTaskDetailModal } from "../hooks/useTaskDetailModal";
 import {
@@ -69,6 +70,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
   } = useTaskDetailModal({ task, onClose, onUpdate });
 
   const primary = primaryAction();
+  const repeatLabel = repeatDisplayLabel(
+    localTask.repeat,
+    localTask.repeat_label,
+  );
+  const quotaRepeat = isQuotaRule(localTask.repeat);
 
   async function requestDelete() {
     const confirmed = await confirm({
@@ -408,11 +414,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 onClick={openRepeatEditor}
                 className="px-2 py-0.5 text-tiny"
               >
-                {localTask.repeat_label}
+                {repeatLabel}
               </Button>
             ) : (
               <Text variant="body" aria-label="Repeat cadence">
-                {localTask.repeat_label ?? "—"}
+                {repeatLabel ?? "—"}
               </Text>
             )}
           </div>
@@ -477,7 +483,11 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             onSave={() => void saveRepeat()}
             onRemove={() => void removeRepeat()}
             onCancel={closeRepeatEditor}
-            removeHint="Future days stop; past days stay."
+            removeHint={
+              quotaRepeat
+                ? "Future weeks stop; logged days stay."
+                : "Future days stop; past days stay."
+            }
           />
           {repeatError && (
             <p className="mt-2 text-tiny text-accent-red">{repeatError}</p>

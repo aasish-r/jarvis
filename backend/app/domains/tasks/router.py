@@ -21,31 +21,40 @@ from app.core.time import today as today_helper
 from app.domains.goals.service import list_goals
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.events_service import list_events_for_task
+from app.domains.tasks.quota import is_quota_series, quota_period_span, quota_statuses
+from app.domains.tasks.recurrence import repeat_label, repeat_payload
 from app.domains.tasks.schemas import (
     BoardResponse,
     DeferRequest,
     InsightResponse,
+    LogQuotaRequest,
     ParsedTaskResponse,
     ParseFilterRequest,
     ParseTaskRequest,
     PlanWeekResponse,
+    QuotaCard,
     ReorderRequest,
     ScheduleRequest,
+    SeriesResponse,
+    SeriesUpdateRequest,
     SkipRequest,
     TaskCreate,
     TaskCreateResponse,
     TaskEventResponse,
     TaskFilter,
+    TaskQuotaCreatedResponse,
     TaskResponse,
     TaskSeriesCreatedResponse,
     TaskUpdate,
     WhiteboardRead,
 )
 from app.domains.tasks.service import (
+    DuplicateQuotaLogError,
     count_backlog,
     count_board_tasks,
     count_tasks,
     count_tasks_for_week,
+    get_owned_series,
     get_task,
     list_backlog,
     list_board_tasks,
@@ -53,6 +62,8 @@ from app.domains.tasks.service import (
     list_completed_tasks_on_day,
     list_tasks,
     list_tasks_for_week,
+    log_quota_occurrence,
+    update_task_series,
 )
 from app.domains.tasks.whiteboard import read_whiteboard
 
@@ -375,6 +386,15 @@ async def create_task_route(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     if "task_id" not in detail:
         await db.commit()
+        if "period_start" in detail:
+            return TaskQuotaCreatedResponse(
+                series_id=detail["series_id"],
+                repeat=detail["repeat"],
+                repeat_label=detail["repeat_label"],
+                period_start=detail["period_start"],
+                period_end=detail["period_end"],
+                target_count=detail["target_count"],
+            )
         return TaskSeriesCreatedResponse(
             series_id=detail["series_id"],
             repeat=detail["repeat"],
@@ -384,6 +404,103 @@ async def create_task_route(
     task = await get_task(db, current_user.id, detail["task_id"])
     await db.commit()
     return TaskResponse.model_validate(task)
+
+
+async def _series_response(db: AsyncSession, user_id: str, series) -> SeriesResponse:
+    """The series echo after an edit/stop, including the current quota period."""
+    today_d = await today_helper(db, user_id)
+    period_start = period_end = target_count = None
+    if is_quota_series(series) and series.ended_at is None:
+        start, end = quota_period_span(today_d, series.period)
+        period_start, period_end = start, end
+        target_count = series.target_count
+    return SeriesResponse(
+        series_id=series.id,
+        repeat=repeat_payload(series),
+        repeat_label=repeat_label(series),
+        period_start=period_start,
+        period_end=period_end,
+        target_count=target_count,
+    )
+
+
+@router.patch("/series/{series_id}", response_model=SeriesResponse)
+async def update_series_route(
+    series_id: str,
+    req: SeriesUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change a series' rule/cadence/target, or stop it (``repeat: null``).
+
+    This is the series-addressed write a quota needs: a fresh quota has no
+    occurrence row to address, so its target and cadence edits and its stop are
+    reached here. It applies from now; already-written completions are history.
+    """
+    if "repeat" not in req.model_fields_set:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="repeat is required (a rule to change it, or null to stop)",
+        )
+    try:
+        series = await get_owned_series(db, current_user.id, series_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    try:
+        series = await update_task_series(db, current_user.id, series, req.repeat)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    response = await _series_response(db, current_user.id, series)
+    await db.commit()
+    return response
+
+
+@router.post("/series/{series_id}/log", response_model=TaskResponse)
+async def log_quota_route(
+    series_id: str,
+    req: LogQuotaRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Log one quota completion on the local day it happened.
+
+    The completion is an ordinary done task (the row *is* the record); the day
+    defaults to the user's local today, and a duplicate day is a 409, not a 500.
+    """
+    try:
+        series = await get_owned_series(db, current_user.id, series_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    day = req.day
+    if day is None:
+        day = await today_helper(db, current_user.id)
+    try:
+        task = await log_quota_occurrence(db, current_user.id, series, day)
+    except DuplicateQuotaLogError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    task = await get_task(db, current_user.id, task.id)
+    await db.commit()
+    return TaskResponse.model_validate(task)
+
+
+@router.get("/quotas", response_model=list[QuotaCard])
+async def list_quotas_route(
+    date: DateType | None = Query(default=None, description="Local day; defaults to today."),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The active quota cards for one local day's period (derived, never a row).
+
+    The board embeds the unmet cards; the Tasks week view calls this for its
+    summary line, which keeps showing met quotas too.
+    """
+    day = date or await today_helper(db, current_user.id)
+    return [
+        QuotaCard(**status.as_card())
+        for status in await quota_statuses(db, current_user.id, day=day)
+    ]
 
 
 @router.get("/{task_id}", response_model=TaskResponse)

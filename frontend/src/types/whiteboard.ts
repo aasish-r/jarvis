@@ -6,6 +6,8 @@
  * `note_color`, and `added_by` is the provenance marker. The read is
  * owner-scoped and never writes.
  */
+import type { QuotaCard } from "./tasks";
+
 export type BoardZone = "today" | "this_week" | "someday" | "crossed_off";
 
 /** The four warm tint swatches; null on a card means "automatic by zone". */
@@ -72,6 +74,12 @@ export interface WhiteboardRead {
   counts: Record<BoardZone, number>;
   /** Present in coach mode; null/absent in mine mode. */
   coach_order?: BoardCoachOrderEntry[] | null;
+  /**
+   * The derived quota cards whose current week target is unmet (additive; the
+   * board renders one note per quota in TODAY and none once met). Absent on a
+   * pre-quota payload.
+   */
+  quotas?: QuotaCard[];
 }
 
 /**

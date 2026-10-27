@@ -38,6 +38,7 @@ from app.core.recurrence import RecurrenceRule, next_occurrence
 from app.core.time import today as today_helper
 from app.domains.tasks.auto_skip import auto_skip_missed_occurrences
 from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.quota import CADENCE_DATE_SET
 from app.domains.tasks.recurrence import series_rule
 from app.domains.tasks.service import _occurrence_data, create_task
 
@@ -153,10 +154,12 @@ async def materialize_occurrences(
     if through is None or through > today_d:
         through = today_d
 
+    # A quota names no day: it must never derive an occurrence row (#272).
     result = await db.execute(
         select(TaskSeries).where(
             TaskSeries.user_id == user_id,
             TaskSeries.ended_at.is_(None),
+            TaskSeries.cadence == CADENCE_DATE_SET,
             TaskSeries.start_date <= through,
         )
     )

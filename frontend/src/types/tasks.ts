@@ -159,8 +159,43 @@ export interface TaskSeriesCreatedResponse {
   first_occurrence_date: string;
 }
 
-/** `POST /tasks` returns today's ordinary task or the future-start series. */
-export type TaskCreateResponse = TaskResponse | TaskSeriesCreatedResponse;
+/**
+ * The create response when a quota repeat is created (#272). A quota names no
+ * day, so there is no task row and no `first_occurrence_date` to invent; the
+ * payload carries the anchor's identity plus the current period and target.
+ */
+export interface TaskQuotaCreatedResponse {
+  series_id: string;
+  repeat: TaskRepeatRule;
+  repeat_label: string;
+  period_start: string;
+  period_end: string;
+  target_count: number;
+}
+
+/**
+ * `POST /tasks` returns today's ordinary task, the future-start series, or the
+ * quota payload when the rule's cadence is `quota`.
+ */
+export type TaskCreateResponse =
+  | TaskResponse
+  | TaskSeriesCreatedResponse
+  | TaskQuotaCreatedResponse;
+
+/**
+ * The series-addressed edit/stop echo (`PATCH /tasks/series/{series_id}`). A
+ * quota has no occurrence row to address, so this is the only user-reachable
+ * write that changes its target/cadence or stops it. `repeat` is null when a
+ * stop was requested.
+ */
+export interface TaskSeriesResponse {
+  series_id: string;
+  repeat: TaskRepeatRule | null;
+  repeat_label: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  target_count: number | null;
+}
 
 export interface TaskEvent {
   id: string;
@@ -239,4 +274,29 @@ export interface BoardTasks {
   in_progress: TaskResponse[];
   done: TaskResponse[];
   skipped: TaskResponse[];
+}
+
+/**
+ * A quota's derived period card (#272). A quota is a cadence on the internal
+ * series anchor, never a Task row: the card is computed from the anchor plus its
+ * completions, so it can appear while the week's target is unmet and vanish once
+ * met without a synthetic task. The copy is server-derived (`cadence_label`,
+ * `progress_label`) so the board and the week line agree on one wording.
+ */
+export interface QuotaCard {
+  series_id: string;
+  title: string;
+  goal_id: string | null;
+  /** The quota's period; v1 is always `week`. */
+  period: string;
+  period_start: string;
+  period_end: string;
+  target_count: number;
+  done_count: number;
+  remaining: number;
+  met: boolean;
+  /** e.g. "3 times a week". */
+  cadence_label: string;
+  /** e.g. "1 of 3 this week · 2 left" (never an inverted ratio when over). */
+  progress_label: string;
 }

@@ -52,6 +52,11 @@ export interface ProgressCommitment {
   goal_id: string;
   title: string;
   cadence: string;
+  /** `date_set` (fixed days) or `quota` (N times a week, any day) — #277. */
+  cadence_kind: "date_set" | "quota";
+  /** The commitment read's week numbers, passed through: a quota's target/done. */
+  planned_this_week: number;
+  done_this_week: number;
   stopped_at: string | null;
   /** One entry per day of the requested window, user-local ISO dates. */
   states: CommitmentState[];

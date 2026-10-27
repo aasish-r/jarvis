@@ -28,6 +28,9 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     ["tasks", "whiteboard"],
     ["tasks"],
     ["tasks", "detail"],
+    // A quota log is an ordinary task create, so the week summary's derived
+    // quota cards reconcile from the same `tasks` effect as the board.
+    ["tasks", "quotas"],
     // A task write can be a commitment tick, so the goal week read and the
     // Progress calendar/day detail must reconcile with it.
     ["goals"],

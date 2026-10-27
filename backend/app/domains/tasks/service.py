@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from sqlalchemy import false as sa_false
 from sqlalchemy import func as sa_func
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import has_committed_block as _has_committed_block
@@ -17,10 +18,18 @@ from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.quota import (
+    CADENCE_DATE_SET,
+    CADENCE_QUOTA,
+    PERIOD_WEEK,
+    is_quota_series,
+)
 from app.domains.tasks.recurrence import (
     OCCURRENCE_TEMPLATE_FIELDS,
     SERIES_RULE_FIELDS,
     anchored_rule_from_repeat,
+    parse_repeat,
+    quota_fields_from_repeat,
 )
 from app.domains.tasks.schemas import TaskFilter
 
@@ -36,6 +45,11 @@ _TASK_REMINDER_BODIES = {
     "task_reminder": "Your scheduled task starts now.",
     "task_due": "This task is due today.",
 }
+
+
+class DuplicateQuotaLogError(ValueError):
+    """A quota completion already exists for that local day (one log per day)."""
+
 
 #: Statuses a task can still carry while unscheduled and owed by a day.
 PLANNABLE_STATUSES = ("pending_review", "confirmed")
@@ -449,7 +463,27 @@ async def create_task_series(db: AsyncSession, user_id: str, data: dict, repeat)
     grid steps from.
     """
     today_d = await today_helper(db, user_id)
-    rule, first = anchored_rule_from_repeat(repeat, today=today_d)
+    parsed = parse_repeat(repeat)
+    if parsed.cadence == CADENCE_QUOTA:
+        # A quota names no day: there is no rule to anchor and no first date to
+        # derive. ``start_date`` is simply the first day it may be logged on.
+        period, target_count = quota_fields_from_repeat(parsed)
+        if parsed.until is not None and parsed.until < today_d:
+            raise ValueError("repeat rule's end date is in the past")
+        cadence = CADENCE_QUOTA
+        freq = "weekly" if period == PERIOD_WEEK else "monthly"
+        interval, dow_mask, month_day, first = 1, None, None, today_d
+        until, count = parsed.until, parsed.count
+    else:
+        rule, first = anchored_rule_from_repeat(repeat, today=today_d)
+        cadence, period, target_count = CADENCE_DATE_SET, None, None
+        freq, interval, dow_mask, month_day = (
+            rule.freq,
+            rule.interval,
+            rule.dow_mask,
+            rule.month_day,
+        )
+        until, count = rule.until, rule.count
     life_area = await _resolve_task_life_area(db, user_id, dict(data))
     series = TaskSeries(
         user_id=user_id,
@@ -463,17 +497,20 @@ async def create_task_series(db: AsyncSession, user_id: str, data: dict, repeat)
         effort_category=data.get("effort_category"),
         scheduled_time=data.get("scheduled_time"),
         source=data.get("source", "manual"),
-        freq=rule.freq,
-        interval=rule.interval,
-        dow_mask=rule.dow_mask,
-        month_day=rule.month_day,
-        until=rule.until,
-        count=rule.count,
+        cadence=cadence,
+        period=period,
+        target_count=target_count,
+        freq=freq,
+        interval=interval,
+        dow_mask=dow_mask,
+        month_day=month_day,
+        until=until,
+        count=count,
         start_date=first,
     )
     db.add(series)
     await db.flush()
-    logger.info("Task series created id=%s user=%s freq=%s", series.id, user_id, series.freq)
+    logger.info("Task series created id=%s user=%s cadence=%s", series.id, user_id, series.cadence)
     return series
 
 
@@ -490,11 +527,133 @@ async def create_task_with_repeat(
     today_d = await today_helper(db, user_id)
     series = await create_task_series(db, user_id, data, repeat)
     task: Task | None = None
-    if series.start_date == today_d:
+    if not is_quota_series(series) and series.start_date == today_d:
         task = await create_task(db, user_id, _occurrence_data(series, today_d))
     series.materialized_through = today_d
     await db.flush()
     return task, series
+
+
+def _apply_quota_anchor(series: TaskSeries, *, period: str, target_count: int, repeat) -> None:
+    """Store a validated quota on the anchor (no rule dates are stored)."""
+    parsed = parse_repeat(repeat)
+    series.cadence = CADENCE_QUOTA
+    series.period = period
+    series.target_count = target_count
+    series.freq = "weekly" if period == PERIOD_WEEK else "monthly"
+    series.interval = 1
+    series.dow_mask = None
+    series.month_day = None
+    series.until = parsed.until
+    series.count = parsed.count
+
+
+def _apply_date_set_anchor(series: TaskSeries, *, rule, first) -> None:
+    """Store a validated date-set rule on the anchor (cadence flips back)."""
+    series.cadence = CADENCE_DATE_SET
+    series.period = None
+    series.target_count = None
+    series.freq = rule.freq
+    series.interval = rule.interval
+    series.dow_mask = rule.dow_mask
+    series.month_day = rule.month_day
+    series.until = rule.until
+    series.count = rule.count
+    series.start_date = first
+
+
+async def update_task_series(
+    db: AsyncSession, user_id: str, series: TaskSeries, repeat
+) -> TaskSeries:
+    """Series-addressed rule/target edit and stop (the quota's only edit path).
+
+    A quota has no occurrence row to address, so its target/cadence edits and its
+    stop are reached here instead. ``repeat: null`` stops the series; a rule
+    flips between quota and fixed days and affects the future only —
+    already-written completion rows are history and are never rewritten.
+    """
+    if repeat is None:
+        series.ended_at = datetime.now(UTC)
+        await db.flush()
+        write_effect(EffectResource.tasks)
+        logger.info("Task series stopped id=%s user=%s", series.id, user_id)
+        return series
+
+    parsed = parse_repeat(repeat)
+    if parsed.cadence == CADENCE_QUOTA:
+        period, target_count = quota_fields_from_repeat(parsed)
+        _apply_quota_anchor(series, period=period, target_count=target_count, repeat=parsed)
+        series.materialized_through = await today_helper(db, user_id)
+    else:
+        today_d = await today_helper(db, user_id)
+        rule, first = anchored_rule_from_repeat(repeat, today=today_d)
+        _apply_date_set_anchor(series, rule=rule, first=first)
+        # Reconsider today: the new rule's first date may be today.
+        reconsider_from = today_d - timedelta(days=1)
+        if series.materialized_through is None or series.materialized_through > reconsider_from:
+            series.materialized_through = reconsider_from
+    await db.flush()
+    write_effect(EffectResource.tasks)
+    logger.info("Task series edited id=%s user=%s cadence=%s", series.id, user_id, series.cadence)
+    return series
+
+
+async def log_quota_occurrence(
+    db: AsyncSession, user_id: str, series: TaskSeries, day: date
+) -> Task:
+    """Log one quota completion on the local day it happened.
+
+    The completion is an ordinary ``done`` task carrying the target snapshot, so
+    every existing task read (board crossed-off, goal effort, done history) works
+    without a quota-only branch. One log per local day: the ``(series_id,
+    scheduled_date)`` unique index is the backstop and a duplicate is a clear
+    domain error (a 409), never an ``IntegrityError``.
+    """
+    if not is_quota_series(series):
+        raise ValueError("this repeating task is not a quota; log it on its scheduled day")
+    if series.ended_at is not None:
+        raise ValueError("this quota has been stopped")
+    today_d = await today_helper(db, user_id)
+    if day > today_d:
+        raise ValueError("a quota completion can only be logged for a past or present day")
+    if day < series.start_date:
+        raise ValueError("that day is before this quota started")
+    if series.until is not None and day > series.until:
+        raise ValueError("that day is after this quota's end date")
+    existing_result = await db.execute(
+        select(Task).where(Task.series_id == series.id, Task.scheduled_date == day)
+    )
+    existing = existing_result.scalar_one_or_none()
+    if existing is not None:
+        if existing.deleted_at is None:
+            raise DuplicateQuotaLogError("this quota is already logged for that day")
+        # Undo then log again: the unique index keeps the soft-deleted row's
+        # slot, so re-logging restores that row instead of colliding with it.
+        existing.deleted_at = None
+        existing.status = "done"
+        existing.completed_at = datetime.now(UTC)
+        existing.quota_target = series.target_count
+        await db.flush()
+        await db.refresh(existing)
+        write_effect(EffectResource.tasks)
+        logger.info("Quota completion restored id=%s series=%s", existing.id, series.id)
+        return existing
+    if series.count is not None:
+        spent_result = await db.execute(
+            select(sa_func.count())
+            .select_from(Task)
+            .where(Task.series_id == series.id, Task.status == "done", Task.deleted_at.is_(None))
+        )
+        if int(spent_result.scalar_one()) >= series.count:
+            raise ValueError("this quota has reached its total number of completions")
+    data = _occurrence_data(series, day)
+    data["status"] = "done"
+    data["completed_at"] = datetime.now(UTC)
+    data["quota_target"] = series.target_count
+    try:
+        return await create_task(db, user_id, data)
+    except IntegrityError as error:  # a concurrent log for the same day won the race
+        raise DuplicateQuotaLogError("this quota is already logged for that day") from error
 
 
 async def get_owned_series(db: AsyncSession, user_id: str, series_id: str) -> TaskSeries:
@@ -963,6 +1122,12 @@ async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> 
 async def defer_task(
     db: AsyncSession, task: Task, new_date: date | None = None, reason: str | None = None
 ) -> Task:
+    if task.quota_target is not None:
+        # A quota completion records a day that happened; there is no plan to
+        # move. Deferring would also un-count it and re-arm the Missed rule.
+        raise ValueError(
+            "this is a logged completion of a quota, not a planned day; delete it to undo the log"
+        )
     old_status = task.status
     original_date = str(task.scheduled_date) if task.scheduled_date else None
     await _assert_series_date_free(db, task, new_date)

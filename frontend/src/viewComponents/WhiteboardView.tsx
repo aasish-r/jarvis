@@ -27,6 +27,7 @@ import {
 } from "react";
 import { useWhiteboard } from "../hooks/useWhiteboard";
 import { useBoardCoach, type BoardCoachState } from "../hooks/useBoardCoach";
+import { useLogQuota, type QuotaLog } from "../hooks/useQuotas";
 import {
   useWhiteboardActions,
   type WhiteboardActionHandlers,
@@ -40,6 +41,7 @@ import type {
   WhiteboardRead,
 } from "../types/whiteboard";
 import type { WhiteboardViewPayload } from "../types/whiteboard";
+import type { QuotaCard } from "../types/tasks";
 import {
   Button,
   Heading,
@@ -610,9 +612,18 @@ function CanvasGrid({
 }
 
 /** Desktop read-only canvas (no trust spine, e.g. a static preview). */
-function PlainZone({ zone, cards }: { zone: ZoneDef; cards: BoardCard[] }) {
+function PlainZone({
+  zone,
+  cards,
+  extra,
+}: {
+  zone: ZoneDef;
+  cards: BoardCard[];
+  extra?: ReactNode;
+}) {
   return (
     <ZoneFrame zone={zone} count={cards.length}>
+      {extra}
       {cards.length === 0 ? (
         <Text variant="dim">Nothing here.</Text>
       ) : (
@@ -628,11 +639,13 @@ function PlainZone({ zone, cards }: { zone: ZoneDef; cards: BoardCard[] }) {
 
 function PlainBoardCanvas({
   zones,
+  quotas,
   crossedOnly,
   laterRow,
   onToggleLater,
 }: {
   zones: BoardZones;
+  quotas: QuotaCard[];
   crossedOnly: boolean;
   laterRow: LaterRow;
   onToggleLater: () => void;
@@ -643,7 +656,14 @@ function PlainBoardCanvas({
       laterRow={laterRow}
       onToggleLater={onToggleLater}
       rowOne={ROW_ONE_ZONES.map((zone) => (
-        <PlainZone key={zone.id} zone={zone} cards={zones[zone.id]} />
+        <PlainZone
+          key={zone.id}
+          zone={zone}
+          cards={zones[zone.id]}
+          extra={
+            zone.id === "today" ? <QuotaNotes quotas={quotas} /> : undefined
+          }
+        />
       ))}
       rowTwo={ROW_TWO_ZONES.map((zone) => (
         <PlainZone key={zone.id} zone={zone} cards={zones[zone.id]} />
@@ -773,10 +793,94 @@ function LoadMore({
   );
 }
 
+/**
+ * One derived quota note in TODAY. A quota is a cadence, not a task: this is
+ * deliberately not a `WhiteboardCard` — no checkbox, no drag, no rank and no zone
+ * count — just the week's progress and the one "Log it" gesture. The board read
+ * only sends quotas whose week is unmet, so the note leaves the board by itself
+ * once the target is reached.
+ */
+function QuotaNote({
+  quota,
+  onLog,
+  logging,
+}: {
+  quota: QuotaCard;
+  onLog?: (seriesId: string) => void;
+  logging?: boolean;
+}) {
+  return (
+    <article
+      data-testid="board-quota-card"
+      aria-label={`Quota ${quota.title}`}
+      className="rounded-md border border-accent-gold-soft/60 bg-note-butter/40 px-3 py-2"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <Text variant="body" className="min-w-0 truncate font-medium">
+          {quota.title}
+        </Text>
+        <span aria-label="Quota cadence" className="shrink-0">
+          <Text variant="micro">{quota.cadence_label}</Text>
+        </span>
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        <Text variant="muted" data-testid="board-quota-progress">
+          {quota.progress_label}
+        </Text>
+        {onLog ? (
+          <Button
+            variant="gold-outline"
+            size="sm"
+            loading={logging}
+            onClick={() => onLog(quota.series_id)}
+          >
+            Log it
+          </Button>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Today's quota notes above the task cards. The list is ordered by the read
+ * (oldest anchor first) and carries the shared failure line for a log that did
+ * not land, so the gesture has somewhere quiet to say so.
+ */
+function QuotaNotes({
+  quotas,
+  quotaLog,
+  onLog,
+}: {
+  quotas: QuotaCard[];
+  quotaLog?: QuotaLog;
+  onLog?: (seriesId: string) => void;
+}) {
+  if (quotas.length === 0 && !quotaLog?.error) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {quotas.map((quota) => (
+        <QuotaNote
+          key={quota.series_id}
+          quota={quota}
+          onLog={onLog}
+          logging={quotaLog?.loggingSeriesId === quota.series_id}
+        />
+      ))}
+      {quotaLog?.error ? (
+        <Text variant="label" role="alert" className="text-accent-red">
+          {quotaLog.error}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
+
 function DndZone({
   zone,
   cards,
   boardActions,
+  quotaSlot,
   onOpenBacklog,
   onOpenCard,
   onRequestDelete,
@@ -784,6 +888,8 @@ function DndZone({
   zone: ZoneDef;
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers;
+  /** TODAY's derived quota notes above its task cards (not cards themselves). */
+  quotaSlot?: ReactNode;
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
   onRequestDelete?: (card: BoardCard) => void;
@@ -833,6 +939,7 @@ function DndZone({
         ) : undefined
       }
     >
+      {quotaSlot}
       {cards.length === 0 ? (
         <Text variant="dim">Nothing here.</Text>
       ) : crossedOff ? (
@@ -890,6 +997,9 @@ function DndZone({
 
 function DndBoardCanvas({
   zones,
+  quotas,
+  quotaLog,
+  onLogQuota,
   crossedOnly,
   boardActions,
   laterRow,
@@ -899,6 +1009,9 @@ function DndBoardCanvas({
   onRequestDelete,
 }: {
   zones: BoardZones;
+  quotas: QuotaCard[];
+  quotaLog?: QuotaLog;
+  onLogQuota?: (seriesId: string) => void;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers;
   laterRow: LaterRow;
@@ -949,6 +1062,11 @@ function DndBoardCanvas({
       zone={zone}
       cards={zones[zone.id]}
       boardActions={boardActions}
+      quotaSlot={
+        zone.id === "today" ? (
+          <QuotaNotes quotas={quotas} quotaLog={quotaLog} onLog={onLogQuota} />
+        ) : undefined
+      }
       onOpenBacklog={onOpenBacklog}
       onOpenCard={onOpenCard}
       onRequestDelete={onRequestDelete}
@@ -995,6 +1113,9 @@ function DndBoardCanvas({
 
 function BoardCanvas({
   zones,
+  quotas,
+  quotaLog,
+  onLogQuota,
   crossedOnly,
   boardActions,
   laterRow,
@@ -1004,6 +1125,9 @@ function BoardCanvas({
   onRequestDelete,
 }: {
   zones: BoardZones;
+  quotas: QuotaCard[];
+  quotaLog?: QuotaLog;
+  onLogQuota?: (seriesId: string) => void;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
   laterRow: LaterRow;
@@ -1015,6 +1139,9 @@ function BoardCanvas({
   return boardActions ? (
     <DndBoardCanvas
       zones={zones}
+      quotas={quotas}
+      quotaLog={quotaLog}
+      onLogQuota={onLogQuota}
       crossedOnly={crossedOnly}
       boardActions={boardActions}
       laterRow={laterRow}
@@ -1026,6 +1153,7 @@ function BoardCanvas({
   ) : (
     <PlainBoardCanvas
       zones={zones}
+      quotas={quotas}
       crossedOnly={crossedOnly}
       laterRow={laterRow}
       onToggleLater={onToggleLater}
@@ -1042,22 +1170,27 @@ function MobileSection({
   label,
   cards,
   boardActions,
+  extra,
   onOpenCard,
   loadMore,
 }: {
   label: string;
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers | null;
+  /** Derived content above the cards (TODAY's quota notes). */
+  extra?: ReactNode;
   onOpenCard?: (card: BoardCard) => void;
   /** When set, the list shows one page at a time with this Load-more control. */
   loadMore?: { testId: string };
 }) {
   const backlog = useBacklogWindow(cards);
   const shown = loadMore ? backlog.visible : cards;
+  const hasExtra = extra !== null && extra !== undefined;
   return (
     <section aria-label={label} className="flex flex-col gap-2">
       <SectionLabel>{label}</SectionLabel>
-      {cards.length === 0 ? (
+      {extra}
+      {cards.length === 0 && !hasExtra ? (
         <Text variant="dim">Nothing here.</Text>
       ) : (
         <>
@@ -1178,6 +1311,9 @@ function MobileSomeday({
  */
 function MobileBoardList({
   zones,
+  quotas,
+  quotaLog,
+  onLogQuota,
   crossedOnly,
   boardActions,
   laterRow,
@@ -1188,6 +1324,9 @@ function MobileBoardList({
   onOpenCard,
 }: {
   zones: BoardZones;
+  quotas: QuotaCard[];
+  quotaLog?: QuotaLog;
+  onLogQuota?: (seriesId: string) => void;
   crossedOnly: boolean;
   boardActions: WhiteboardActionHandlers | null;
   laterRow: LaterRow;
@@ -1212,6 +1351,13 @@ function MobileBoardList({
           label="Today"
           cards={zones.today}
           boardActions={boardActions}
+          extra={
+            <QuotaNotes
+              quotas={quotas}
+              quotaLog={quotaLog}
+              onLog={onLogQuota}
+            />
+          }
           onOpenCard={onOpenCard}
         />
         <MobileSection
@@ -1269,6 +1415,9 @@ function MobileBoardList({
 function BoardSurface({
   date,
   zones,
+  quotas,
+  quotaLog,
+  onLogQuota,
   isMobile,
   isWide,
   boardActions,
@@ -1282,6 +1431,10 @@ function BoardSurface({
 }: {
   date?: string | null;
   zones: BoardZones;
+  /** The derived, still-unmet quota cards the read embedded. */
+  quotas: QuotaCard[];
+  quotaLog?: QuotaLog;
+  onLogQuota?: (seriesId: string) => void;
   isMobile: boolean;
   /** Wide desktop: the coach becomes the right-hand margin column. */
   isWide: boolean;
@@ -1317,7 +1470,11 @@ function BoardSurface({
     />
   ) : null;
 
-  const empty = ZONES.every((zone) => zones[zone.id].length === 0);
+  // A board carrying only quota notes is not empty: the notes live in TODAY
+  // without being task cards, so they must keep the canvas (and their Log it
+  // gesture) on screen.
+  const empty =
+    quotas.length === 0 && ZONES.every((zone) => zones[zone.id].length === 0);
   const crossedOnly =
     zones.crossed_off.length > 0 &&
     ZONES.every(
@@ -1335,6 +1492,9 @@ function BoardSurface({
   ) : (
     <BoardCanvas
       zones={zones}
+      quotas={quotas}
+      quotaLog={quotaLog}
+      onLogQuota={onLogQuota}
       crossedOnly={crossedOnly}
       boardActions={boardActions}
       laterRow={laterRow}
@@ -1353,6 +1513,9 @@ function BoardSurface({
       >
         <MobileBoardList
           zones={zones}
+          quotas={quotas}
+          quotaLog={quotaLog}
+          onLogQuota={onLogQuota}
           crossedOnly={crossedOnly}
           boardActions={boardActions}
           laterRow={laterRow}
@@ -1413,6 +1576,7 @@ function InteractiveBoard({
   const boardActions = useWhiteboardActions(board, componentId, actions);
   const coach = useBoardCoach({ board, componentId, actions });
   const coachedActions = withCoachTriggers(boardActions, coach);
+  const quotaLog = useLogQuota();
   const handoff = usePlannerHandoff();
   const isWide = useIsWideLayout();
   const [backlogOpen, setBacklogOpen] = useState(false);
@@ -1471,6 +1635,9 @@ function InteractiveBoard({
       <BoardSurface
         date={board?.date}
         zones={coachedActions.zones}
+        quotas={board?.quotas ?? []}
+        quotaLog={quotaLog}
+        onLogQuota={(seriesId) => void quotaLog.log(seriesId)}
         isMobile={isMobile}
         isWide={isWide}
         boardActions={coachedActions}
@@ -1564,6 +1731,7 @@ export function WhiteboardView({
     <BoardSurface
       date={board?.date}
       zones={board?.zones ?? EMPTY_ZONES}
+      quotas={board?.quotas ?? []}
       isMobile={isMobile}
       isWide={isWide}
       boardActions={null}
