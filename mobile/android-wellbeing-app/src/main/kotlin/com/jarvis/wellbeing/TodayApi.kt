@@ -56,6 +56,24 @@ object TodayApi {
     fun createTask(prefs: SharedPreferences, body: String): String =
         request(prefs, "POST", "/api/planner/device/tasks", body)
 
+    /**
+     * Log one quota completion for the device user's local today (#279).
+     *
+     * Network-only, like the other Today actions (ADR-0031 keeps the cache
+     * read-only): there is no offline queue. The response is the recomputed
+     * quota card, but the Today tab simply reloads the day to reconcile.
+     */
+    @Throws(IOException::class)
+    fun logQuota(prefs: SharedPreferences, seriesId: String): String =
+        request(prefs, "POST", quotaLogPath(seriesId), QUOTA_LOG_BODY)
+
+    /** The device quota-log path, factored so a unit test can pin the wire. */
+    internal fun quotaLogPath(seriesId: String): String =
+        "/api/planner/device/quota/$seriesId/log"
+
+    /** The log body: the day is always the server's local today, never sent. */
+    internal const val QUOTA_LOG_BODY: String = "{}"
+
     @Throws(IOException::class)
     fun feedback(prefs: SharedPreferences, slotId: String?, body: String): String =
         request(prefs, "POST", "/api/planner/device/slots/$slotId/feedback", body)

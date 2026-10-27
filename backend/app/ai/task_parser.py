@@ -1,46 +1,126 @@
-import json
+"""Quick-add task parse: one tool call of ``tasks.create``, never a create (ADR-0047).
+
+The sentence becomes the *arguments* of a ``tasks.create`` tool call, so the
+create vocabulary (title/priority/dates/goal/estimate/repeat) is defined once by
+the Capability's schema. The model is asked for the call, not allowed to execute
+it; this module validates the arguments and keeps the pre-existing deterministic
+post-pass (quota/named-day ownership, goal life area, title cleanup) unchanged.
+
+``ParsedTaskDraft`` therefore inherits ``CreateTaskInput`` and adds only the four
+parse-only inference fields the create tool does not carry. Its ``repeat`` is the
+create rule with one deliberately loose field (``until`` stays text so the
+unchanged audit can ignore an unparseable end instead of failing the parse). The
+public ``TaskParser.parse(text, goals, today)`` signature and the ``ParsedTask``
+response are unchanged.
+"""
+
 import logging
 import re
 from dataclasses import dataclass
 from datetime import date
 
+from pydantic import Field
+
+from app.ai.capabilities.tasks import CreateTaskInput, create_task_capability
 from app.ai.llm import LLMClient
-from app.ai.runner import LLMTask, Prompt
+from app.ai.parse_tools import (
+    PARSE_INSTRUCTION,
+    build_tool_shape,
+    parse_with_tool,
+    render_context,
+)
 from app.ai.schemas import ParsedRepeat, ParsedTask
+from app.domains.tasks.schemas import RepeatRuleInput
 
 logger = logging.getLogger(__name__)
 
-TASK_PARSE_SYSTEM = (
-    "You are Jarvis, a personal life coach AI. "
-    "Parse the user's natural language input into a structured task.\n\n"
-    "Return JSON with:\n"
-    "- title: clean task title (imperative form)\n"
+TASK_PARSE_INSTRUCTION = (
+    f"{PARSE_INSTRUCTION}\n\n"
+    "Fill the task's fields from the sentence:\n"
+    "- title: a clean imperative title; strip the schedule language from it.\n"
     "- priority: 1-5 (1=urgent, 5=someday). Default 3.\n"
-    "- due_date: YYYY-MM-DD or null\n"
-    "- scheduled_date: YYYY-MM-DD or null (when to do it)\n"
-    "- scheduled_time: HH:MM or null\n"
-    "- estimated_minutes: integer or null. Infer from context: "
-    "'call' → 15, 'research' → 60, 'draft' → 45, 'meeting' → 30, 'buy' → 30. "
-    "If user specifies (e.g. '~2hr'), use that.\n"
-    "- effort_level: 'light', 'medium', or 'heavy'\n"
-    "- effort_category: one of 'deep_work', 'errand', 'admin', 'creative', 'social', 'exercise'\n"
-    "- goal_id: if the task clearly relates to a user goal, include the goal id. Otherwise null.\n"
-    "- life_area: 'work' or 'personal'. If a matching goal has a life_area, use it.\n"
-    "- repeat: the task's schedule when the input says it comes back around, else null. "
-    "Two shapes. (a) A named-day rule: freq ('daily', 'weekly' or 'monthly'), interval "
-    "(repeat every N periods, default 1), weekdays (weekly only: weekday indexes Monday=0 "
-    "through Sunday=6), month_day (monthly only: day 1-31), until (YYYY-MM-DD inclusive or "
-    "null), count (total occurrences or null). Examples: 'work out every day' → "
-    '{"freq":"daily"}; \'pay rent on the 1st\' → {"freq":"monthly","month_day":1}; '
-    '\'meditate on weekdays\' → {"freq":"weekly","weekdays":[0,1,2,3,4]}. '
-    "(b) A quota: cadence 'quota', period 'week', target_count N (1-7) — for 'N times a "
-    "week' / 'three times a week' when the user does NOT name the days. It plans no day: "
-    "any day counts. Never put weekdays on a quota, and never turn a quota into invented "
-    "weekdays. If the user names days AND a count ('Tuesdays and Thursdays twice a week'), "
-    "use the named-day rule. Never invent a repeat when the input has no schedule "
+    "- due_date: the deadline, or null. scheduled_date: the day to do it, or null. "
+    "Anchor relative dates ('tomorrow', 'next week') to today's date.\n"
+    "- scheduled_time: HH:MM (24h) or null.\n"
+    "- estimated_minutes: infer from context: 'call' → 15, 'research' → 60, "
+    "'draft' → 45, 'meeting' → 30, 'buy' → 30. Honour an explicit duration.\n"
+    "- effort_level: 'light', 'medium', or 'heavy'.\n"
+    "- effort_category: one of 'deep_work', 'errand', 'admin', 'creative', "
+    "'social', 'exercise'.\n"
+    "- goal_id: the id of a user goal the task clearly relates to, else null. "
+    "life_area: 'work' or 'personal'; when a matching goal has a life_area, use it.\n"
+    "- repeat: the schedule when the sentence says it comes back around, else null. "
+    "Two shapes. (a) A named-day rule: freq ('daily', 'weekly' or 'monthly'), "
+    "interval (repeat every N periods, default 1), weekdays (weekly only: weekday "
+    "indexes Monday=0 through Sunday=6), month_day (monthly only: day 1-31), until "
+    "(YYYY-MM-DD inclusive or null), count (total occurrences or null). Examples: "
+    "'work out every day' → {\"freq\":\"daily\"}; 'pay rent on the 1st' → "
+    '{"freq":"monthly","month_day":1}; \'meditate on weekdays\' → '
+    '{"freq":"weekly","weekdays":[0,1,2,3,4]}. (b) A quota: cadence \'quota\', '
+    "period 'week', target_count N (1-7) — for 'N times a week' / 'three times a "
+    "week' when the user does NOT name the days. It plans no day: any day counts. "
+    "Never put weekdays on a quota, and never turn a quota into invented weekdays. "
+    "If the user names days AND a count ('Tuesdays and Thursdays twice a week'), use "
+    "the named-day rule. Never invent a repeat when the sentence has no schedule "
     "language.\n"
-    "- ai_reasoning: brief explanation of how you parsed the input\n\n"
-    "Today's date context will be provided. Use it for relative dates ('tomorrow', 'next week')."
+    "- ai_reasoning: one short line explaining how the sentence was parsed."
+)
+
+
+class ParsedRepeatDraft(RepeatRuleInput):
+    """The create rule with its one loose parse field.
+
+    ``until`` stays text here (the create tool takes a date) because the shipped
+    normalizer already owns that field: it parses an ISO end or ignores an
+    unparseable one, so a weak guess degrades to an editable draft instead of
+    failing the whole parse.
+    """
+
+    until: str | None = Field(
+        default=None,
+        description="Last occurrence, YYYY-MM-DD inclusive, or null.",
+    )
+
+
+class ParsedTaskDraft(CreateTaskInput):
+    """``tasks.create`` arguments plus the four inference fields quick-add keeps.
+
+    The shared fields (title, priority, life_area, goal_id, due/scheduled dates,
+    estimated_minutes) are inherited, so their schema is the create tool's. Only
+    the parse-only fields below are declared here, plus the one loose repeat end.
+    """
+
+    repeat: ParsedRepeatDraft | None = Field(
+        default=None,
+        # The rule's own description is the create tool's; only the model is
+        # narrowed (until as text, see ParsedRepeatDraft).
+        description=CreateTaskInput.model_fields["repeat"].description,
+    )
+    scheduled_time: str | None = Field(
+        default=None,
+        description="Time of day to do the task, HH:MM (24h), or null.",
+    )
+    effort_level: str | None = Field(
+        default=None,
+        description="'light', 'medium', or 'heavy' — the task's expected exertion.",
+    )
+    effort_category: str | None = Field(
+        default=None,
+        description=("One of 'deep_work', 'errand', 'admin', 'creative', 'social', 'exercise'."),
+    )
+    ai_reasoning: str | None = Field(
+        default=None,
+        description="One short line explaining how the sentence was parsed.",
+    )
+
+
+_TASK_PARSE_SHAPE = build_tool_shape(
+    create_task_capability,
+    ParsedTaskDraft,
+    instruction=TASK_PARSE_INSTRUCTION,
+    # A sentence never confirms a duplicate and the response has no description;
+    # advertising those create arguments would ask the model to fill dead fields.
+    omit=frozenset({"description", "confirm_similar"}),
 )
 
 _PARSE_FREQS = frozenset({"daily", "weekly", "monthly"})
@@ -237,14 +317,35 @@ class _TaskParseInput:
     today: str | None
 
 
-def _render_task_parse(payload: _TaskParseInput) -> Prompt:
-    goals_block = json.dumps(payload.goals, indent=2) if payload.goals else "No active goals."
-    today_str = payload.today or "not specified"
-    user_msg = (
-        f"Today's date: {today_str}\nUser's active goals:\n{goals_block}\n\n"
-        f"Task input: {payload.text}"
+def _draft_to_parsed(draft: ParsedTaskDraft) -> ParsedTask:
+    """Map the tool-call arguments onto the unchanged ``ParsedTask`` response."""
+    repeat: ParsedRepeat | None = None
+    if draft.repeat is not None:
+        repeat = ParsedRepeat(
+            cadence=draft.repeat.cadence,
+            period=draft.repeat.period,
+            target_count=draft.repeat.target_count,
+            freq=draft.repeat.freq,
+            interval=draft.repeat.interval,
+            weekdays=draft.repeat.weekdays,
+            month_day=draft.repeat.month_day,
+            until=draft.repeat.until or None,
+            count=draft.repeat.count,
+        )
+    return ParsedTask(
+        title=draft.title,
+        priority=draft.priority if draft.priority is not None else 3,
+        due_date=draft.due_date.isoformat() if draft.due_date else None,
+        scheduled_date=draft.scheduled_date.isoformat() if draft.scheduled_date else None,
+        scheduled_time=draft.scheduled_time,
+        estimated_minutes=draft.estimated_minutes,
+        effort_level=draft.effort_level,
+        effort_category=draft.effort_category,
+        goal_id=draft.goal_id,
+        life_area=_normalize_life_area(draft.life_area),
+        ai_reasoning=draft.ai_reasoning,
+        repeat=repeat,
     )
-    return Prompt(system=TASK_PARSE_SYSTEM, user=user_msg)
 
 
 def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTask:
@@ -285,13 +386,6 @@ def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTas
     return result.model_copy(update={"life_area": life_area, "repeat": normalized, "title": title})
 
 
-_PARSE_TASK = LLMTask(
-    render=_render_task_parse,
-    response_model=ParsedTask,
-    audit=_audit_task_parse,
-)
-
-
 class TaskParser:
     def __init__(self, llm: LLMClient):
         self.llm = llm
@@ -303,8 +397,12 @@ class TaskParser:
         today: str | None = None,
     ) -> ParsedTask:
         logger.info("Parsing task text_len=%d", len(text))
-        result = await _PARSE_TASK.run(
-            self.llm, _TaskParseInput(text=text, goals=goals, today=today)
+        payload = _TaskParseInput(text=text, goals=goals, today=today)
+        draft = await parse_with_tool(
+            self.llm,
+            _TASK_PARSE_SHAPE,
+            render_context(text=text, goals=goals, today=today),
         )
+        result = _audit_task_parse(payload, _draft_to_parsed(draft))
         logger.info("Task parsed title=%s", result.title)
         return result

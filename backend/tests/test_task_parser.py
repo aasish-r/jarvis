@@ -1,16 +1,30 @@
 import json
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from app.ai.task_parser import TaskParser
 
 
-def _mock_llm_response(content: str) -> AsyncMock:
-    mock = AsyncMock()
-    mock.choices = [AsyncMock()]
-    mock.choices[0].message.content = content
-    return mock
+def _tool_call_response(arguments: dict | str) -> SimpleNamespace:
+    """One non-streaming completion that requests the ``tasks.create`` tool."""
+    raw = arguments if isinstance(arguments, str) else json.dumps(arguments)
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="call_1",
+                            function=SimpleNamespace(name="tasks__create", arguments=raw),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
 
 
 async def test_parse_simple_task():
@@ -27,7 +41,7 @@ async def test_parse_simple_task():
         "ai_reasoning": "Parsed 'tomorrow evening' as May 7 18:00, duration from '~15min'",
     }
 
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(parsed))):
+    with patch("app.ai.llm.acompletion", return_value=_tool_call_response(parsed)):
         from app.ai.llm import LiteLLMClient
 
         llm = LiteLLMClient(model="test", api_key="test")
@@ -62,7 +76,7 @@ async def test_parse_with_goal_matching():
         "ai_reasoning": "Matches 'Learn music' goal — research step",
     }
 
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(parsed))):
+    with patch("app.ai.llm.acompletion", return_value=_tool_call_response(parsed)):
         from app.ai.llm import LiteLLMClient
 
         llm = LiteLLMClient(model="test", api_key="test")
@@ -95,7 +109,7 @@ async def test_parse_defaults_life_area_from_matching_goal():
         "ai_reasoning": "Matches 'Learn music' goal — research step",
     }
 
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(parsed))):
+    with patch("app.ai.llm.acompletion", return_value=_tool_call_response(parsed)):
         from app.ai.llm import LiteLLMClient
 
         llm = LiteLLMClient(model="test", api_key="test")
@@ -109,7 +123,7 @@ async def test_parse_defaults_life_area_from_matching_goal():
 
 
 async def _parse(content: dict, text: str):
-    with patch("app.ai.llm.acompletion", return_value=_mock_llm_response(json.dumps(content))):
+    with patch("app.ai.llm.acompletion", return_value=_tool_call_response(content)):
         from app.ai.llm import LiteLLMClient
 
         parser = TaskParser(LiteLLMClient(model="test", api_key="test"))
@@ -422,9 +436,12 @@ async def test_malformed_schedule_language_degrades_to_an_editable_draft(bad_rep
     assert result.title == "Work out"
 
 
-def test_parse_prompt_documents_the_optional_repeat_rule():
-    from app.ai.task_parser import TASK_PARSE_SYSTEM
+def test_parse_instruction_documents_the_optional_repeat_rule():
+    from app.ai.parse_tools import PARSE_INSTRUCTION
+    from app.ai.task_parser import TASK_PARSE_INSTRUCTION
 
+    # The tool-shaped parse starts from the one shared instruction (ADR-0047).
+    assert TASK_PARSE_INSTRUCTION.startswith(PARSE_INSTRUCTION)
     for token in (
         "repeat",
         "daily",
@@ -436,7 +453,7 @@ def test_parse_prompt_documents_the_optional_repeat_rule():
         "quota",
         "target_count",
     ):
-        assert token in TASK_PARSE_SYSTEM
+        assert token in TASK_PARSE_INSTRUCTION
 
 
 async def test_parse_route_exposes_the_optional_repeat_additively(client, monkeypatch):
@@ -479,3 +496,68 @@ async def test_parse_route_exposes_the_optional_repeat_additively(client, monkey
         "until": None,
         "count": None,
     }
+
+
+# --- the tool-shaped path, not only its post-pass (ADR-0047) ----------------
+
+
+def _no_tool_response(content: str | None) -> SimpleNamespace:
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=None))]
+    )
+
+
+async def test_parse_falls_back_to_structured_output_when_no_tool_is_called():
+    parsed = _base_parsed(title="Call amma")
+    responses = [
+        _no_tool_response(None),
+        _no_tool_response(json.dumps(parsed)),
+    ]
+
+    with patch("app.ai.llm.acompletion", side_effect=responses) as completion:
+        from app.ai.llm import LiteLLMClient
+
+        parser = TaskParser(LiteLLMClient(model="test", api_key="test"))
+        result = await parser.parse("call amma tomorrow", goals=[])
+
+    assert result.title == "Call amma"
+    assert result.estimated_minutes == 30
+    assert completion.await_count == 2
+    # The fallback asks for JSON, not another tool call.
+    assert "do not call a tool" in completion.await_args_list[1].kwargs["messages"][0]["content"]
+
+
+async def test_parse_repairs_one_invalid_tool_call_then_succeeds():
+    good = _base_parsed(title="Call amma")
+    responses = [
+        _tool_call_response({"priority": 3}),  # title missing → invalid
+        _tool_call_response(good),
+    ]
+
+    with patch("app.ai.llm.acompletion", side_effect=responses) as completion:
+        from app.ai.llm import LiteLLMClient
+
+        parser = TaskParser(LiteLLMClient(model="test", api_key="test"))
+        result = await parser.parse("call amma", goals=[])
+
+    assert result.title == "Call amma"
+    assert completion.await_count == 2
+    repair_prompt = completion.await_args_list[1].kwargs["messages"][-1]["content"]
+    assert "Validation error" in repair_prompt
+    assert "correct the tool arguments" in repair_prompt
+
+
+async def test_parse_happy_path_is_one_model_call():
+    with patch(
+        "app.ai.llm.acompletion", return_value=_tool_call_response(_base_parsed())
+    ) as completion:
+        from app.ai.llm import LiteLLMClient
+
+        parser = TaskParser(LiteLLMClient(model="test", api_key="test"))
+        result = await parser.parse("work out", goals=[])
+
+    assert result.title == "Work out"
+    assert completion.await_count == 1
+    sent = completion.await_args.kwargs
+    assert sent["tool_choice"] == "auto"
+    assert sent["tools"][0]["function"]["name"] == "tasks__create"

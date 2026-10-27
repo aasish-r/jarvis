@@ -92,6 +92,19 @@ class LLMClient(Protocol):
         temperature: float | None = None,
     ) -> str | T: ...
 
+    async def complete_tool_call(
+        self,
+        prompt: str,
+        tools: list[dict],
+        system_prompt: str | None = None,
+    ) -> ToolCall | None:
+        """Ask for exactly one tool call, non-streaming (ADR-0047).
+
+        The one-shot parse harness fills a Capability's arguments without running
+        it: this seam returns the model's *requested* call and never executes
+        anything. No call → ``None``; malformed arguments → ``None``.
+        """
+
     def stream(
         self,
         prompt: str,
@@ -169,6 +182,65 @@ class LiteLLMClient:
                 return response_model.model_validate(parsed)
 
         return content
+
+    async def complete_tool_call(
+        self,
+        prompt: str,
+        tools: list[dict],
+        system_prompt: str | None = None,
+    ) -> ToolCall | None:
+        """One non-streaming completion that may request one tool call.
+
+        ``tool_choice`` stays ``auto``: forced tool choice is unavailable on the
+        thinking model, so the harness must treat "no call" as a normal outcome
+        and fall back to structured output (ADR-0047). The call is returned, never
+        executed: no Capability runs and no arguments are validated here.
+        """
+        messages: list[dict] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        logger.info(
+            "LLM tool call model=%s prompt_len=%d tools=%d",
+            self.model,
+            len(prompt),
+            len(tools),
+        )
+        response = await _acompletion_with_retry(
+            model=self.model,
+            messages=messages,
+            api_key=self.api_key if self.api_key else None,
+            timeout=DEFAULT_TIMEOUT_SECONDS,
+            tools=tools,
+            tool_choice="auto",
+        )
+        message = response.choices[0].message
+        tool_calls = getattr(message, "tool_calls", None) or []
+        if not tool_calls:
+            logger.info("LLM returned no tool call model=%s", self.model)
+            return None
+        call = tool_calls[0]
+        function = getattr(call, "function", None)
+        name = getattr(function, "name", "") or ""
+        raw_arguments = getattr(function, "arguments", "") or "{}"
+        try:
+            arguments = json.loads(raw_arguments)
+        except json.JSONDecodeError:
+            logger.warning(
+                "LLM tool call arguments were not JSON name=%s raw=%.200s",
+                name,
+                raw_arguments,
+            )
+            return None
+        if not isinstance(arguments, dict):
+            logger.warning(
+                "LLM tool call arguments were not an object name=%s raw=%.200s",
+                name,
+                raw_arguments,
+            )
+            return None
+        return ToolCall(id=getattr(call, "id", "") or "", name=name, arguments=arguments)
 
     async def stream(
         self,

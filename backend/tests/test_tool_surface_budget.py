@@ -25,7 +25,14 @@ from app.ai.capabilities import build_default_registry
 # real user gestures — log a quota completion and edit the series target/cadence.
 # Measured with them: 55,962 chars (26.4% below the pre-hardening 76,079), so the
 # budget and the promised floor moved together; the per-tool trimming win stands.
-BUDGET_CHARS = 56_500
+#
+# 2026-10-27 (ADR-0042 addendum #2, schema correctness): the noise stripper was
+# deleting the *property* named `title` from every schema that has one (leaving a
+# dangling `required`), because it could not tell the property name from
+# pydantic's `"title": "Title"` annotation. Fixing it restores the missing
+# property schemas: measured 56,681 chars (+724), still 25.5% below the
+# pre-hardening surface. Budget raised deliberately with the addendum.
+BUDGET_CHARS = 57_000
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -57,3 +64,23 @@ def test_tool_surface_keeps_its_hardening_win():
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )
+
+
+def test_tool_schemas_keep_a_property_named_title_but_drop_its_annotation():
+    """A real `title` argument survives; pydantic's human-facing titles do not.
+
+    Regression for the pre-fix stripper: it deleted the *property* named `title`
+    at every nesting level too, so `tasks.create` required a field its schema no
+    longer described (ADR-0042 addendum #2).
+    """
+    tool = build_default_registry().get("tasks.create").tool_definition()
+    parameters = tool["function"]["parameters"]
+
+    assert "title" in parameters["properties"]
+    assert "title" in parameters["required"]
+    assert parameters["properties"]["title"]["description"] == "Short task title."
+
+    # The noise trim still works: no annotation key named `title` with a string
+    # value anywhere in the serialized surface (only property names remain).
+    serialized = _serialized_surface()
+    assert '"title": "' not in serialized

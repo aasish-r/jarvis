@@ -1,66 +1,95 @@
-"""Turn a typed sentence into the shared Task Filter (ADR-0024).
+"""Turn a typed sentence into the shared Task Filter (ADR-0024, ADR-0047).
 
 The Assistant never routes ``tasks.list`` through this: it already fills the
-filter as tool arguments. This parser exists for the web filter bar, and mirrors
-the ``TaskParser`` prompt-wrapper pattern: an ``LLMTask`` renders the sentence
-and the user's owned goals to a prompt, the model returns a loose proposal, and a
-deterministic post-pass resolves goal names to owned ids, drops hallucinated
-ids, and anchors relative dates to the user's local clock (``app.core.time``).
+filter as tool arguments. This parser exists for the web filter bar, and now
+fills those same arguments through the one-shot tool-shaped parse harness: the
+sentence becomes the arguments of one ``tasks.list`` tool call (never executed),
+then the unchanged deterministic post-pass resolves goal names to owned ids,
+drops hallucinated ids, and anchors relative dates to the user's local clock.
+
+``TaskFilterDraft`` inherits ``ListTasksInput`` so the filter fields keep one
+definition; it only overrides the four due/scheduled bounds to ``str`` (a
+sentence says "tomorrow", not an ISO date) and adds ``goal_name``. The `view`
+field is inherited but ignored — a parse never chooses a view.
 """
 
-import json
 import logging
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from pydantic import BaseModel
+from pydantic import Field
 
+from app.ai.capabilities.tasks import ListTasksInput, list_tasks_capability
 from app.ai.llm import LLMClient
-from app.ai.runner import LLMTask, Prompt
+from app.ai.parse_tools import (
+    PARSE_INSTRUCTION,
+    build_tool_shape,
+    parse_with_tool,
+    render_context,
+)
 from app.core.time import week_span
 from app.domains.tasks.schemas import TaskFilter
 
 logger = logging.getLogger(__name__)
 
-TASK_FILTER_PARSE_SYSTEM = (
-    "You are Jarvis, a personal life coach AI. "
-    "Turn the user's sentence into structured task-filter JSON.\n\n"
-    "Return JSON with only the fields you can infer (omit the rest):\n"
-    "- query: free text to match against a task's title or description\n"
-    "- status: 'open' (everything not done) or a task status\n"
-    "- priority: 1-5 (1=urgent, 5=someday)\n"
-    "- life_area: 'work' or 'personal'\n"
-    "- goal_name: the name of a goal the sentence refers to\n"
-    "- goal_id: a goal id only when you are certain it is one of the user's goals\n"
-    "- due_after: lower bound on the due date, 'YYYY-MM-DD' or a relative phrase\n"
-    "- due_before: upper bound on the due date, 'YYYY-MM-DD' or a relative phrase\n"
-    "- scheduled_after: lower bound on the scheduled date, 'YYYY-MM-DD' or a relative phrase\n"
-    "- scheduled_before: upper bound on the scheduled date, 'YYYY-MM-DD' or a relative phrase\n"
-    "- unscheduled: true to match tasks with no scheduled date\n"
-    "- recurring: true to match repeating tasks, false to match one-off tasks\n\n"
-    "Use scheduled_after/scheduled_before when the sentence refers to when a task "
-    "is scheduled; use due_after/due_before when it refers to a due date. "
-    "Never invent goal ids. Today's date and the user's active goals are provided; "
-    "use them for relative dates. If nothing can be interpreted, return {}."
+FILTER_PARSE_INSTRUCTION = (
+    f"{PARSE_INSTRUCTION}\n\n"
+    "Fill only the filter fields the sentence states or clearly implies, and "
+    "leave the rest unset:\n"
+    "- query: free text matched against a task's title or description.\n"
+    "- status: 'open' (everything not done) or a task status.\n"
+    "- priority: 1-5 (1=urgent, 5=someday); 'high priority' means 1.\n"
+    "- life_area: 'work' or 'personal'.\n"
+    "- goal_name: the name of a goal the sentence refers to, copied from the "
+    "provided active goals. Never invent goal ids.\n"
+    "- due_after/due_before: bounds on the deadline; scheduled_after/"
+    "scheduled_before: bounds on when a task is scheduled. Use the pair that "
+    "matches the sentence's wording (a scheduling verb means scheduled). A date "
+    "bound may be an ISO date or a relative phrase ('today', 'tomorrow', "
+    "'this week', 'next week', 'october').\n"
+    "- unscheduled: true to match tasks with no scheduled date. recurring: true "
+    "to match repeating tasks, false for one-off tasks.\n"
+    "If nothing can be interpreted, call the tool with empty arguments. Today's "
+    "date and the user's active goals are provided; use them for relative dates."
 )
 
 
-class TaskFilterDraft(BaseModel):
-    """The model's loose filter: goal and date values are resolved by the post-pass."""
+class TaskFilterDraft(ListTasksInput):
+    """``tasks.list`` arguments; goal and date values are resolved by the post-pass."""
 
-    query: str | None = None
-    status: str | None = None
-    priority: int | None = None
-    life_area: str | None = None
-    goal_id: str | None = None
-    goal_name: str | None = None
-    due_after: str | None = None
-    due_before: str | None = None
-    scheduled_after: str | None = None
-    scheduled_before: str | None = None
-    unscheduled: bool | None = None
-    recurring: bool | None = None
+    goal_name: str | None = Field(
+        default=None,
+        description="The name of a goal the sentence refers to, from the provided goals.",
+    )
+    # The model sees a sentence, not an ISO date: accept the phrase and resolve it
+    # deterministically in the post-pass (today's clock). `created_after/before`
+    # keep the inherited date type; the web filter bar does not ask for them.
+    due_after: str | None = Field(
+        default=None,
+        description="Due on or after: ISO date or relative phrase ('today', 'this week').",
+    )
+    due_before: str | None = Field(
+        default=None,
+        description="Due before: ISO date or relative phrase ('tomorrow', 'next week').",
+    )
+    scheduled_after: str | None = Field(
+        default=None,
+        description="Scheduled on or after: ISO date or relative phrase.",
+    )
+    scheduled_before: str | None = Field(
+        default=None,
+        description="Scheduled before: ISO date or relative phrase.",
+    )
+
+
+_FILTER_PARSE_SHAPE = build_tool_shape(
+    list_tasks_capability,
+    TaskFilterDraft,
+    instruction=FILTER_PARSE_INSTRUCTION,
+    # A parse never chooses a view; the list tool's view argument is not a filter.
+    omit=frozenset({"view"}),
+)
 
 
 @dataclass(frozen=True)
@@ -68,16 +97,6 @@ class _FilterParseInput:
     text: str
     goals: list[dict] | None
     today: date | None
-
-
-def _render_filter_parse(payload: _FilterParseInput) -> Prompt:
-    goals_block = json.dumps(payload.goals, indent=2) if payload.goals else "No active goals."
-    today_str = payload.today.isoformat() if payload.today else "not specified"
-    user_msg = (
-        f"Today's date: {today_str}\nUser's active goals:\n{goals_block}\n\n"
-        f"Sentence: {payload.text}"
-    )
-    return Prompt(system=TASK_FILTER_PARSE_SYSTEM, user=user_msg)
 
 
 _WEEKDAYS = {
@@ -265,13 +284,6 @@ def _audit_filter_parse(payload: _FilterParseInput, draft: TaskFilterDraft) -> T
     )
 
 
-_PARSE_FILTER = LLMTask(
-    render=_render_filter_parse,
-    response_model=TaskFilterDraft,
-    audit=_audit_filter_parse,
-)
-
-
 def _to_task_filter(payload: _FilterParseInput, draft: TaskFilterDraft) -> TaskFilter:
     filters = TaskFilter(
         status=draft.status,
@@ -280,6 +292,10 @@ def _to_task_filter(payload: _FilterParseInput, draft: TaskFilterDraft) -> TaskF
         goal_id=draft.goal_id,
         due_after=date.fromisoformat(draft.due_after) if draft.due_after else None,
         due_before=date.fromisoformat(draft.due_before) if draft.due_before else None,
+        # Inherited from ``ListTasksInput``; the web bar does not ask for them but
+        # an explicit created window must not be dropped.
+        created_after=draft.created_after,
+        created_before=draft.created_before,
         scheduled_after=date.fromisoformat(draft.scheduled_after)
         if draft.scheduled_after
         else None,
@@ -309,5 +325,9 @@ class TaskFilterParser:
     ) -> TaskFilter:
         logger.info("Parsing task filter text_len=%d", len(text))
         payload = _FilterParseInput(text=text, goals=goals, today=today)
-        draft = await _PARSE_FILTER.run(self.llm, payload)
-        return _to_task_filter(payload, draft)
+        draft = await parse_with_tool(
+            self.llm,
+            _FILTER_PARSE_SHAPE,
+            render_context(text=text, goals=goals, today=today),
+        )
+        return _to_task_filter(payload, _audit_filter_parse(payload, draft))

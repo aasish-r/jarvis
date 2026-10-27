@@ -21,6 +21,7 @@ from app.domains.planner.schemas import (
     DayPlan,
     DeviceTaskCreateRequest,
     DeviceTaskOut,
+    DeviceTasksOut,
     DeviceTodaySlotOut,
     MomentumOut,
     SessionFeedbackCreate,
@@ -59,7 +60,14 @@ from app.domains.planner.service import (
 )
 from app.domains.planner.suggest import build_suggested_plan
 from app.domains.tasks.actions import apply_task_action
-from app.domains.tasks.service import get_task
+from app.domains.tasks.quota import quota_statuses
+from app.domains.tasks.schemas import QuotaCard
+from app.domains.tasks.service import (
+    DuplicateQuotaLogError,
+    get_owned_series,
+    get_task,
+    log_quota_occurrence,
+)
 from app.domains.wellbeing.auth import get_device_from_token
 from app.domains.wellbeing.models import WellbeingDevice
 
@@ -371,14 +379,61 @@ async def device_today_route(
     return [DeviceTodaySlotOut.model_validate(block) for block in blocks]
 
 
-@router.get("/device/tasks", response_model=list[DeviceTaskOut])
+@router.get("/device/tasks", response_model=DeviceTasksOut)
 async def device_tasks_route(
     device: WellbeingDevice = Depends(get_device_from_token),
     db: AsyncSession = Depends(get_db),
 ):
-    """Tasks due for the Today tab, each carrying its life area (#141)."""
+    """The Today tab's day read: tasks due + the period's quota cards.
+
+    The envelope is additive (#279): the route used to return the bare task
+    list, and old APKs already tolerate a `{"tasks": [...]}` wrapper, so they
+    keep reading the same rows. Quotas are the tasks domain's derived cards and
+    Today is actionable, so a met quota is absent here exactly as on the board
+    (the week line still states it on the web).
+    """
+    day = await today(db, device.user_id)
     tasks = await list_due_tasks(db, device.user_id)
-    return [DeviceTaskOut.model_validate(task) for task in tasks]
+    statuses = await quota_statuses(db, device.user_id, day=day, include_met=False)
+    return DeviceTasksOut(
+        tasks=[DeviceTaskOut.model_validate(task) for task in tasks],
+        quotas=[QuotaCard.from_status(status) for status in statuses],
+    )
+
+
+@router.post("/device/quota/{series_id}/log", response_model=QuotaCard)
+async def device_log_quota_route(
+    series_id: str,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Log one quota completion for the device user's local today (#279).
+
+    The card is recomputed and returned so the Today tab can reconcile without a
+    second round trip. Like the other device writes this appends no Conversation
+    message; a duplicate day is a 409, never a 500, and a date-set series is a
+    400 (there is nothing to log off-plan).
+    """
+    try:
+        series = await get_owned_series(db, device.user_id, series_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    day = await today(db, device.user_id)
+    try:
+        await log_quota_occurrence(db, device.user_id, series, day)
+    except DuplicateQuotaLogError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    await db.commit()
+    # include_met=True: the caller just logged the completion that may have met the
+    # period, and needs the card's new state even though Today would hide it.
+    statuses = await quota_statuses(
+        db, device.user_id, day=day, series_ids=[series_id], include_met=True
+    )
+    if not statuses:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quota card not found")
+    return QuotaCard.from_status(statuses[0])
 
 
 @router.post("/device/tasks", response_model=DeviceTaskOut, status_code=status.HTTP_201_CREATED)
