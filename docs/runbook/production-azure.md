@@ -127,7 +127,9 @@ az vm list-usage   --location southindia -o table | grep -iE "Basv2|Total Region
    repository has a `production` environment (it does — the existing workflows use it).
 5. **SSH key** for the VM: the wizard generates `~/.ssh/jarvis_azure_ed25519` if
    missing. Only the public key goes into Terraform/state; the private key stays on
-   the laptop and in the `AZURE_SSH_KEY` GitHub environment secret.
+   the laptop and is used by the manual `make azure-*` commands. CI does **not**
+   use SSH (the NSG allows port 22 only from your IP): it deploys through Azure
+   OIDC + VM Run Command — see §4d.
 6. **Quota check (the most likely first-apply failure).** A brand-new free
    subscription often starts with **0 vCPUs in the `Basv2` family**, which is
    exactly `Standard_B2ats_v2`:
@@ -283,6 +285,25 @@ Pre-cutover smoke check is local, because the domain still points at GCP:
 deploy/scripts/azure-ssh.sh 'curl -fsS http://127.0.0.1:8000/api/health'
 ```
 
+### 4d. GitHub OIDC for CI deploys (one-time, no stored credentials)
+
+The VM's NSG allows SSH only from your IP, so the `deploy-prod` workflow must not
+depend on port 22. It authenticates with a short-lived GitHub OIDC token and runs
+the deploy through **Azure VM Run Command** (an Azure control-plane action).
+
+One-time setup (requires `az login` + `gh auth login`):
+
+```bash
+deploy/scripts/azure-github-oidc-setup.sh
+```
+
+It creates/reuses a Microsoft Entra app `jarvis-github-deploy`, adds federated
+credentials for this repo's `production` environment and `main` branch, grants
+`Virtual Machine Contributor` on the resource group, and sets the production
+environment variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_VM_NAME` (and removes the
+old unused `AZURE_SSH_KEY` secret). Nothing long-lived is stored in GitHub.
+
 ---
 
 ## 5. Cut over
@@ -368,9 +389,10 @@ couple of weeks.
 3. Open a page that uses Google Calendar if connected (Settings → Google Calendar);
    the OAuth client/redirect URI is unchanged.
 4. Check a push notification still arrives (VAPID keys/domain unchanged).
-5. Prove the CI deploy path once: `gh workflow run deploy-prod.yml --ref <release-tag>`
-   → run should deploy to the Azure VM. Confirm `make azure-output` IP is the one
-   DNS serves and the workflow's smoke test passed.
+5. Prove the CI deploy path once: `gh workflow run deploy-prod.yml --ref main`
+   → the Azure job logs in with OIDC, deploys via VM Run Command, verifies the
+   container is running `sha-<commit>`, and passes the HTTPS smoke test. Confirm
+   `make azure-output` IP is the one DNS serves.
 6. `make azure-health` and `make azure-status` for a clean local report.
 
 ---
