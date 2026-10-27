@@ -140,3 +140,27 @@ with the char budget remaining the binding guard. The alternative — hiding the
 two tools and teaching the model to reuse `tasks.complete` / `tasks.update` —
 was rejected: those take a task id a quota completion cannot supply, and a hidden
 tool cannot serve a user's request.
+
+## Addendum #2 (2026-10-27): the noise stripper was deleting a `title` property
+
+Building the tool-shaped parse harness (ADR-0047) exposed a schema-correctness
+defect in `_strip_schema_noise`: it dropped **every** dict key named `title`, not
+just pydantic's human-facing `"title": "Title"` annotation. The guard ran at every
+nesting level, so inside a `properties` mapping it deleted the **property named
+`title`** and left the field in `required` — a malformed argument schema for every
+Capability that takes a title (`tasks.create`, `tasks.update`, `goals.create`, …).
+The Assistant had been sending those tools without describing their title field.
+
+The fix distinguishes the two cases by value type: a `title` key whose value is a
+string is the annotation (dropped); a `title` key whose value is a schema object is
+a property name (kept, and its own annotation subtree is still cleaned). The
+`default: null` rule and the root/`$defs` description popping are unchanged, and no
+tool, capability, description or permission changed.
+
+Fixing it restores the missing property schemas: the visible catalog measures
+**56,681 chars** (+724 over the 55,957 measured after the quota addendum), still
+25.5% below the 76,079 pre-hardening surface. `BUDGET_CHARS` moves to **57,000** and
+the ≥25%-below floor still holds (with ~378 chars of headroom). A focused
+regression test in `tests/test_tool_surface_budget.py` now pins both halves: the
+`title` property survives in `tasks.create`'s definition, and no annotation key
+named `title` with a string value remains anywhere in the serialized surface.

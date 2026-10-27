@@ -201,16 +201,23 @@ def typed_runner(
 def _strip_schema_noise(value: Any) -> Any:
     """Drop pydantic's human-facing schema keys from a JSON-schema subtree.
 
-    ``title`` is a humanized property name and ``default: null`` restates that
-    an ``anyOf`` branch already makes a field optional. Neither is contract:
-    the pydantic model still supplies the default and validates the same
-    arguments, so the tool call behaves identically without them.
+    ``title`` is a humanized annotation **only when its value is a string**
+    (``"title": "Title"``). A key named ``title`` whose value is a schema object
+    is a *property name*, not noise: deleting it used to drop the ``title``
+    argument from ``tasks.create``/``tasks.update``/… while leaving it in
+    ``required`` (fixed 2026-10-27, ADR-0042 addendum). The string check is what
+    tells the two apart, and it applies at every nesting level.
+
+    ``default: null`` restates that an ``anyOf`` branch already makes a field
+    optional; the pydantic model still supplies the default and validates the
+    same arguments, so the tool call behaves identically without it.
     """
     if isinstance(value, dict):
         return {
             key: _strip_schema_noise(item)
             for key, item in value.items()
-            if key != "title" and not (key == "default" and item is None)
+            if not (key == "title" and isinstance(item, str))
+            and not (key == "default" and item is None)
         }
     if isinstance(value, list):
         return [_strip_schema_noise(item) for item in value]
@@ -258,13 +265,20 @@ class Capability:
         """The provider-safe tool name. Namespaced names use dots; tools may not."""
         return self.name.replace(".", "__")
 
-    def tool_definition(self) -> dict[str, Any]:
+    def tool_definition(self, parameters: type[BaseModel] | None = None) -> dict[str, Any]:
+        """The provider-facing tool definition for one Capability.
+
+        ``parameters`` overrides the argument schema while keeping this
+        Capability's name and description. The one-shot parse harness passes its
+        own draft model — the Capability input plus parse-only inference fields —
+        so every shared field still has exactly one definition (ADR-0047).
+        """
         return {
             "type": "function",
             "function": {
                 "name": self.tool_name,
                 "description": self.description,
-                "parameters": _provider_schema(self.input_schema),
+                "parameters": _provider_schema(parameters or self.input_schema),
             },
         }
 

@@ -131,3 +131,19 @@ choice, and the target never appears in the task title.
 - The commitment read (ADR-0044) gains a quota branch and keeps one counting
   contract; Progress passes `cadence_kind`/`planned_this_week`/`done_this_week`
   through untouched.
+
+## Addendum (2026-10-27): the Android gap is closed (#279)
+
+The additive envelope shipped: `GET /api/planner/device/tasks` now returns
+`{tasks, quotas}` and `POST /api/planner/device/quota/{series_id}/log` logs one
+completion for the device user's local today. Both defer to this decision's own
+reads and writes (`quota_statuses` / `log_quota_occurrence`), reuse the single
+`QuotaCard` shape, and are owner-scoped by device token; the log route appends no
+Conversation message, like the other device writes. The read returns only unmet
+cards (`include_met=False`) — Today is actionable, so a met quota leaves it exactly
+as on the board — while the log response recomputes with `include_met=True`
+passed explicitly (so a just-met card is returned; a device test pins the
+final-completion case). Old APKs keep working: they already read the `{"tasks": [...]}`
+wrapper and ignore `quotas`. The web↔Android quota surface now has parity; ADR-0031's
+cache stays read-only (quota cards are live derived state and are never cached; the
+log is network-only with no offline queue).

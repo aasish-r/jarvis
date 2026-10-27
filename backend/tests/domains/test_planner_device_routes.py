@@ -1,14 +1,17 @@
 """Tests for the device-token planner routes the Android Today tab uses (#141).
 
 Covers:
-1. GET /device/tasks returns due tasks with their life area.
+1. GET /device/tasks returns due tasks with their life area, inside the additive
+   `{tasks, quotas}` envelope.
 2. GET /device/tasks is owner-scoped and excludes completed/deleted/not-due rows.
 3. GET /device/tasks and web GET /planner/day answer the same day question through
    the tasks domain's one named read (parity, including threshold semantics).
 4. POST /device/slots/{id}/complete marks a slot done without a Conversation message.
 5. POST /device/slots/{id}/complete is owner-scoped and rejects an already-done slot.
 6. POST /device/tasks creates a task from the Today tab's "+ Add task".
-7. All three routes reject a missing/invalid device token.
+7. The envelope carries the period's unmet quota cards; POST /device/quota/{id}/log
+   logs one ordinary completion and returns the recomputed card (#279).
+8. All device routes reject a missing/invalid device token.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from app.core.auth.service import create_token
 from app.core.models import User
 from app.core.time import today as user_today
 from app.domains.planner.models import TimeBlock
-from app.domains.tasks.models import Task
+from app.domains.tasks.models import Task, TaskSeries
 from app.domains.wellbeing.models import WellbeingDevice
 
 
@@ -40,6 +43,51 @@ async def _device_for(db, user: User, secret: str, name: str = "Phone") -> Wellb
 
 def _headers(device: WellbeingDevice, secret: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {device.id}.{secret}"}
+
+
+async def _quota_series(
+    db,
+    user_id: str,
+    *,
+    target: int = 3,
+    title: str = "Work out",
+    start_date=None,
+    **fields,
+) -> TaskSeries:
+    """A quota anchor in the user's current local week (one named shape)."""
+    if start_date is None:
+        today_d = await user_today(db, user_id)
+        start_date = today_d - timedelta(days=today_d.weekday())
+    defaults = {
+        "user_id": user_id,
+        "title": title,
+        "freq": "weekly",
+        "interval": 1,
+        "start_date": start_date,
+        "cadence": "quota",
+        "period": "week",
+        "target_count": target,
+    }
+    defaults.update(fields)
+    series = TaskSeries(**defaults)
+    db.add(series)
+    await db.flush()
+    return series
+
+
+async def _quota_completion(db, user_id: str, series: TaskSeries, day, *, target: int = 3):
+    task = Task(
+        user_id=user_id,
+        title=series.title,
+        status="done",
+        scheduled_date=day,
+        series_id=series.id,
+        quota_target=target,
+        completed_at=datetime.now(UTC),
+    )
+    db.add(task)
+    await db.flush()
+    return task
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +132,11 @@ async def test_device_tasks_returns_due_tasks_with_life_area(client, db, sample_
 
     res = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
     assert res.status_code == 200, res.text
-    body = res.json()
+    payload = res.json()
+    # The additive envelope (#279): old APKs read `tasks`; quotas are new.
+    assert set(payload) == {"tasks", "quotas"}
+    assert payload["quotas"] == []
+    body = payload["tasks"]
     by_title = {t["title"]: t for t in body}
     assert set(by_title) == {"Ship the report", "Call mum", "Renew passport"}
     assert by_title["Ship the report"]["life_area"] == "work"
@@ -164,7 +216,7 @@ async def test_device_tasks_is_owner_scoped_and_excludes_ineligible(client, db, 
 
     res = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
     assert res.status_code == 200, res.text
-    assert [t["title"] for t in res.json()] == ["Mine"]
+    assert [t["title"] for t in res.json()["tasks"]] == ["Mine"]
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +332,7 @@ async def test_device_tasks_and_web_planner_rail_share_one_day_read(
 
     device_read = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
     assert device_read.status_code == 200, device_read.text
-    device_titles = [task["title"] for task in device_read.json()]
+    device_titles = [task["title"] for task in device_read.json()["tasks"]]
 
     assert web_titles == device_titles
     assert web_titles == [
@@ -420,7 +472,7 @@ async def test_device_create_task_creates_for_device_user(client, db, sample_use
 
     # The new task shows up in the device tasks read.
     listing = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
-    assert [t["title"] for t in listing.json()] == ["Buy milk"]
+    assert [t["title"] for t in listing.json()["tasks"]] == ["Buy milk"]
 
 
 @pytest.mark.asyncio
@@ -468,6 +520,7 @@ async def test_device_routes_require_a_valid_token(client, db, sample_user):
         await client.get("/api/planner/device/tasks"),
         await client.post("/api/planner/device/tasks", json={"title": "x"}),
         await client.post("/api/planner/device/slots/whatever/complete"),
+        await client.post("/api/planner/device/quota/whatever/log", json={}),
     ]
     assert all(r.status_code in (401, 403) for r in no_auth), [r.status_code for r in no_auth]
 
@@ -484,5 +537,248 @@ async def test_device_routes_require_a_valid_token(client, db, sample_user):
             "/api/planner/device/slots/whatever/complete",
             headers={"Authorization": "Bearer not-a-real-token"},
         ),
+        await client.post(
+            "/api/planner/device/quota/whatever/log",
+            headers={"Authorization": "Bearer not-a-real-token"},
+            json={},
+        ),
     ]
     assert all(r.status_code == 401 for r in bad_token), [r.status_code for r in bad_token]
+
+
+# ---------------------------------------------------------------------------
+# 7. Quota cards + device log (#279)
+# ---------------------------------------------------------------------------
+
+QUOTA_CARD_FIELDS = {
+    "series_id",
+    "title",
+    "goal_id",
+    "period",
+    "period_start",
+    "period_end",
+    "target_count",
+    "done_count",
+    "remaining",
+    "met",
+    "cadence_label",
+    "progress_label",
+}
+
+
+@pytest.mark.asyncio
+async def test_device_tasks_envelope_carries_the_unmet_quota_card(client, db, sample_user):
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+
+    today_d = await user_today(db, sample_user.id)
+    series = await _quota_series(db, sample_user.id, target=3)
+    await _quota_completion(db, sample_user.id, series, today_d)
+
+    res = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
+    assert res.status_code == 200, res.text
+    payload = res.json()
+    assert payload["tasks"] == []
+    [card] = payload["quotas"]
+
+    week_start = today_d - timedelta(days=today_d.weekday())
+    assert set(card) == QUOTA_CARD_FIELDS
+    assert card["series_id"] == series.id
+    assert card["title"] == "Work out"
+    assert card["goal_id"] is None
+    assert card["period"] == "week"
+    assert card["period_start"] == week_start.isoformat()
+    assert card["period_end"] == (week_start + timedelta(days=7)).isoformat()
+    assert card["target_count"] == 3
+    assert card["done_count"] == 1
+    assert card["remaining"] == 2
+    assert card["met"] is False
+    assert card["cadence_label"] == "3 times a week"
+    assert card["progress_label"] == "1 of 3 this week · 2 left"
+
+
+@pytest.mark.asyncio
+async def test_device_tasks_hides_a_met_quota_card(client, db, sample_user):
+    """Today is actionable: a met quota leaves the surface, like on the board."""
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+
+    today_d = await user_today(db, sample_user.id)
+    series = await _quota_series(db, sample_user.id, target=1)
+    await _quota_completion(db, sample_user.id, series, today_d, target=1)
+
+    res = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
+    assert res.status_code == 200, res.text
+    assert res.json()["quotas"] == []
+
+
+@pytest.mark.asyncio
+async def test_device_quota_cards_are_owner_scoped(client, db, sample_user):
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+
+    other = User(email="quota-other@example.com", password_hash="x", name="Other")
+    db.add(other)
+    await db.flush()
+    await _quota_series(db, other.id, target=3, title="Someone else's run")
+
+    res = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
+    assert res.status_code == 200, res.text
+    assert res.json()["quotas"] == []
+
+
+@pytest.mark.asyncio
+async def test_device_log_creates_one_done_completion_and_returns_the_card(client, db, sample_user):
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+    series = await _quota_series(db, sample_user.id, target=3)
+    today_d = await user_today(db, sample_user.id)
+
+    res = await client.post(
+        f"/api/planner/device/quota/{series.id}/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert res.status_code == 200, res.text
+    card = res.json()
+    assert card["series_id"] == series.id
+    assert card["target_count"] == 3
+    assert card["done_count"] == 1
+    assert card["remaining"] == 2
+    assert card["met"] is False
+    assert card["progress_label"] == "1 of 3 this week · 2 left"
+
+    # The log IS the row: exactly one ordinary done task on the user-local today,
+    # carrying the series link and the target snapshot.
+    rows = (await db.execute(select(Task).where(Task.series_id == series.id))).scalars().all()
+    assert len(rows) == 1
+    task = rows[0]
+    assert task.user_id == sample_user.id
+    assert task.status == "done"
+    assert task.scheduled_date == today_d
+    assert task.quota_target == 3
+    assert task.completed_at is not None
+    assert task.series_id == series.id
+
+    # Device writes stay out of the Conversation transcript.
+    from app.domains.conversation.models import Conversation, Message
+
+    assert (await db.execute(select(Conversation))).scalars().all() == []
+    assert (await db.execute(select(Message))).scalars().all() == []
+
+    # And the next read shows the updated card.
+    listing = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
+    [listed] = listing.json()["quotas"]
+    assert listed["done_count"] == 1
+    assert listed["progress_label"] == "1 of 3 this week · 2 left"
+
+
+@pytest.mark.asyncio
+async def test_device_log_rejects_a_duplicate_same_day(client, db, sample_user):
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+    series = await _quota_series(db, sample_user.id, target=3)
+
+    first = await client.post(
+        f"/api/planner/device/quota/{series.id}/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert first.status_code == 200, first.text
+
+    second = await client.post(
+        f"/api/planner/device/quota/{series.id}/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert second.status_code == 409, second.text
+
+    rows = (await db.execute(select(Task).where(Task.series_id == series.id))).scalars().all()
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_device_log_rejects_a_date_set_series(client, db, sample_user):
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+    today_d = await user_today(db, sample_user.id)
+    date_set = TaskSeries(
+        user_id=sample_user.id,
+        title="Daily read",
+        freq="daily",
+        interval=1,
+        start_date=today_d,
+    )
+    db.add(date_set)
+    await db.flush()
+
+    res = await client.post(
+        f"/api/planner/device/quota/{date_set.id}/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert res.status_code == 400, res.text
+
+
+@pytest.mark.asyncio
+async def test_device_log_is_owner_scoped_and_404s_unknown_series(client, db, sample_user):
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+
+    other = User(email="quota-log-other@example.com", password_hash="x", name="Other")
+    db.add(other)
+    await db.flush()
+    foreign = await _quota_series(db, other.id, target=3)
+
+    unknown = await client.post(
+        "/api/planner/device/quota/does-not-exist/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert unknown.status_code == 404, unknown.text
+
+    foreign_res = await client.post(
+        f"/api/planner/device/quota/{foreign.id}/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert foreign_res.status_code == 404, foreign_res.text
+    # The scoping failure wrote nothing.
+    assert (
+        await db.execute(select(Task).where(Task.series_id == foreign.id))
+    ).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_device_log_returns_the_just_met_card_then_hides_it_from_today(
+    client, db, sample_user
+):
+    """The log response includes the met state; the Today read then drops the card."""
+    secret = "secret"  # pragma: allowlist secret
+    device = await _device_for(db, sample_user, secret)
+    today_d = await user_today(db, sample_user.id)
+    week_start = today_d - timedelta(days=today_d.weekday())
+    # The pre-logged completions must sit in this week without colliding with
+    # today's log slot; on a Monday that leaves no earlier day, so target 1.
+    prior_days = [week_start] if week_start < today_d else []
+    target = len(prior_days) + 1
+    series = await _quota_series(db, sample_user.id, target=target)
+    for day in prior_days:
+        await _quota_completion(db, sample_user.id, series, day, target=target)
+
+    res = await client.post(
+        f"/api/planner/device/quota/{series.id}/log",
+        headers=_headers(device, secret),
+        json={},
+    )
+    assert res.status_code == 200, res.text
+    card = res.json()
+    assert card["done_count"] == target
+    assert card["remaining"] == 0
+    assert card["met"] is True
+    assert card["progress_label"] == f"{target} of {target} this week"
+
+    # Today is actionable: a met quota is absent from the next read.
+    listing = await client.get("/api/planner/device/tasks", headers=_headers(device, secret))
+    assert listing.status_code == 200, listing.text
+    assert listing.json()["quotas"] == []

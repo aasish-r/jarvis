@@ -202,6 +202,10 @@ export function QuickAddModal({
   );
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // A failed parse must not strand quick-add: the typed sentence stays as an
+  // editable one-off draft and this quiet line says what happened. Cleared on
+  // the next parse attempt or when the text is edited.
+  const [parseError, setParseError] = useState<string | null>(null);
   // A create the route refused because the task looks like one that already
   // exists. The same draft is retried with `confirm_similar` once the user has
   // seen these.
@@ -244,9 +248,28 @@ export function QuickAddModal({
     return goalLifeAreaById.get(goalId) ?? "personal";
   }
 
+  /** The editable draft a failed parse leaves behind: the typed sentence, nothing inferred. */
+  function manualDraft(): ParsedTaskResponse {
+    return {
+      title: text.trim(),
+      description: null,
+      priority: 3,
+      due_date: null,
+      scheduled_date: null,
+      scheduled_time: null,
+      estimated_minutes: null,
+      effort_level: null,
+      effort_category: null,
+      goal_id: null,
+      life_area: "personal",
+      ai_reasoning: null,
+    };
+  }
+
   async function handleParse() {
     if (!text.trim()) return;
     setParsing(true);
+    setParseError(null);
     // A reparse is a different draft, so an earlier conflict no longer applies.
     setSimilarTasks(null);
     setOpenTaskError(null);
@@ -279,6 +302,26 @@ export function QuickAddModal({
             ? defaultHabitRepeat()
             : null,
       );
+      setRepeatOpen(false);
+    } catch {
+      // The parse route failed (offline, 5xx, timeout). Never leave the user
+      // with a stopped spinner: the sentence they typed becomes an editable
+      // one-off draft, so "+ Add" still works without the model.
+      setParseError("Couldn't parse that — you can still fill it in below.");
+      // A failed reparse is a fresh manual draft: no field from an earlier parse
+      // may survive, or the controls would describe the replaced sentence.
+      setPreview(manualDraft());
+      setPriority(3);
+      setEstimate(null);
+      setEffortLevel(null);
+      setEffortCategory(null);
+      setDueDate("");
+      setScheduleDate("");
+      setScheduleTime("");
+      setGoalId(initialGoalId);
+      setLifeArea(defaultLifeAreaForGoal(initialGoalId));
+      setLifeAreaTouched(false);
+      setRepeat(isHabit ? defaultHabitRepeat() : null);
       setRepeatOpen(false);
     } finally {
       setParsing(false);
@@ -494,6 +537,7 @@ export function QuickAddModal({
               onChange={(e) => {
                 setText(e.target.value);
                 if (preview) setPreview(null);
+                setParseError(null);
                 setSimilarTasks(null);
                 setOpenTaskError(null);
               }}
@@ -521,6 +565,16 @@ export function QuickAddModal({
               </Button>
             )}
           </div>
+        )}
+
+        {!seriesCreated && !quotaCreated && parseError && (
+          <p
+            role="status"
+            data-testid="parse-error"
+            className="text-tiny text-text-muted"
+          >
+            {parseError}
+          </p>
         )}
 
         {!seriesCreated && !quotaCreated && preview && (

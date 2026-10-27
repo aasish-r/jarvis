@@ -80,6 +80,17 @@ data class TodayLoad(
     val fromCache: Boolean,
 )
 
+/**
+ * What one online day fetch returns: today's slots, tasks due, and the period's
+ * quota cards (#279). The quotas are live derived state — they are placed on the
+ * day but never written to the cache (ADR-0031 stays read-only).
+ */
+data class TodayFetch(
+    val slots: List<TodaySchedule.Slot>,
+    val tasks: List<TodaySchedule.Task>,
+    val quotas: List<TodaySchedule.Quota>,
+)
+
 /** Loads today's schedule for the Today tab, caching it on success (ADR-0031). */
 interface TodaySource {
     suspend fun loadToday(): TodayLoad
@@ -88,11 +99,12 @@ interface TodaySource {
 /**
  * Read-through today source for the Today tab. The online fetch is written to
  * the cache; offline, the cached day for today's date is served. [fetchOnline]
- * returns the raw slot + task lists (so the screen keeps its per-route
- * degradation and `401` handling); this wrapper owns the caching.
+ * returns the raw slot + task + quota lists (so the screen keeps its per-route
+ * degradation and `401` handling); this wrapper owns the caching. Quotas are
+ * never cached — the offline day carries cached slots/tasks only.
  */
 class CachingTodaySource(
-    private val fetchOnline: suspend () -> Pair<List<TodaySchedule.Slot>, List<TodaySchedule.Task>>,
+    private val fetchOnline: suspend () -> TodayFetch,
     private val cache: OfflineCache,
     private val connectivity: ConnectivityMonitor,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -102,9 +114,12 @@ class CachingTodaySource(
 
     override suspend fun loadToday(): TodayLoad {
         return try {
-            val (slots, tasks) = fetchOnline()
-            cache.writeToday(slots, tasks, today(), clock())
-            TodayLoad(day = TodaySchedule.buildView(slots, tasks, now()), fromCache = false)
+            val fetch = fetchOnline()
+            cache.writeToday(fetch.slots, fetch.tasks, today(), clock())
+            TodayLoad(
+                day = TodaySchedule.buildView(fetch.slots, fetch.tasks, fetch.quotas, now()),
+                fromCache = false,
+            )
         } catch (t: Throwable) {
             if (!connectivity.isOnline()) {
                 return TodayLoad(day = cache.readToday(today(), now()), fromCache = true)
