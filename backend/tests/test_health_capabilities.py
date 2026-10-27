@@ -27,7 +27,7 @@ from app.ai.capabilities.fitness import (
     RestoreWeightInput,
     WeightTrendInput,
 )
-from app.ai.capabilities.mental import LogMentalSessionInput, MoodInput
+from app.ai.capabilities.mental import LogMentalSessionInput
 from app.ai.capabilities.nutrition import (
     LogMealInput,
     NutritionLogInput,
@@ -84,7 +84,6 @@ def test_health_view_ids_are_registered_backend_side():
         "fitness.deficit",
         "nutrition.log",
         "sleep.summary",
-        "mental.mood",
     } <= ids
 
 
@@ -105,16 +104,13 @@ def test_health_view_components_allowlist_inline_logging():
     )
 
 
-def test_sleep_and_mental_views_allowlist_their_logging_capabilities():
+def test_sleep_view_allowlists_its_logging_capability():
     from app.ai.capabilities.views import get_view_component_spec
 
     sleep = get_view_component_spec("sleep.summary")
     assert sleep is not None
     assert sleep.actions["log"].capability == "sleep.log"
-
-    mental = get_view_component_spec("mental.mood")
-    assert mental is not None
-    assert mental.actions["log"].capability == "mental.log_session"
+    assert get_view_component_spec("mental.mood") is None
 
 
 @pytest.mark.asyncio
@@ -653,7 +649,7 @@ async def test_sleep_summary_reads_real_sleep_rows(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_mental_log_capability_persists_a_session_and_surfaces_mood(db, sample_user):
+async def test_mental_log_capability_persists_a_session_without_a_pane(db, sample_user):
     capability = _registry().get("mental.log_session")
 
     result = await capability.run(
@@ -668,25 +664,5 @@ async def test_mental_log_capability_persists_a_session_and_surfaces_mood(db, sa
     assert result.undo is not None
     assert result.undo.capability == "mental.delete_log"
     assert result.undo.params == {"log_id": logs[0].id}
-    assert [v.component_id for v in result.views] == ["mental.mood"]
-    assert result.views[0].params["logs"][0]["mood_score"] == 7
-
-
-@pytest.mark.asyncio
-async def test_mental_mood_reads_real_mental_rows(db, sample_user):
-    db.add(
-        MentalFitnessLog(
-            user_id=sample_user.id,
-            date=date.today(),
-            session_type="journaling",
-            mood_score=6,
-            status="confirmed",
-        )
-    )
-    await db.flush()
-
-    capability = _registry().get("mental.mood")
-    result = await capability.run(_context(db, sample_user.id), MoodInput())
-
-    assert result.views[0].component_id == "mental.mood"
-    assert [log["mood_score"] for log in result.views[0].params["logs"]] == [6]
+    assert result.views == []
+    assert "mood 7/10" in result.output["summary"]

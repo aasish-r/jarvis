@@ -27,7 +27,6 @@ WEB_INDEX = REPO_ROOT / "frontend/src/viewComponents/index.ts"
 # the test below fails if a pending id gains a web registration.
 PENDING_WEB_COMPONENTS = {
     "sleep.summary": "the sleep summary Pane is not implemented on the web yet",
-    "mental.mood": "the mood Pane is not implemented on the web yet",
 }
 
 # The one non-dotted web id: `coaching_plan_vs_actual` was renamed to
