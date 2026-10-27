@@ -32,14 +32,12 @@ from app.ai.capabilities.contract import (
 from app.ai.capabilities.views import render
 from app.ai.serialization import jsonable, restore_input_model, snapshot
 from app.core.time import user_tz
-from app.domains.notifications.service import cancel_by_ref
 from app.domains.planner.models import SessionFeedback, TimeBlock
 from app.domains.planner.schemas import (
     RecurrenceInput,
     RecurrenceOut,
 )
 from app.domains.planner.service import (
-    _SLOT_NOTIFICATION_KINDS,
     complete_slot,
     create_focus_session,
     create_session_feedback,
@@ -54,6 +52,7 @@ from app.domains.planner.service import (
     restore_slot,
     start_focus_session,
     uncomplete_slot,
+    undo_start_focus,
     update_session_feedback,
     update_slot,
 )
@@ -339,6 +338,7 @@ create_slot_capability = Capability(
     input_schema=CreateSlotInput,
     output_schema=SlotMutationOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_create_slot,
 )
 
@@ -628,6 +628,7 @@ show_day_capability = Capability(
     input_schema=ShowDayInput,
     output_schema=ShowDayOutput,
     permission_scope=PermissionScope.read,
+    core=True,
     run=_run_show_day,
 )
 
@@ -669,6 +670,7 @@ complete_slot_capability = Capability(
     input_schema=CompleteSlotInput,
     output_schema=CompleteSlotOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_complete_slot,
 )
 
@@ -750,6 +752,7 @@ start_focus_capability = Capability(
     input_schema=StartFocusInput,
     output_schema=StartFocusOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_start_focus,
 )
 
@@ -828,6 +831,7 @@ finish_focus_capability = Capability(
     input_schema=FinishFocusInput,
     output_schema=FinishFocusOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_finish_focus,
 )
 
@@ -897,12 +901,7 @@ class UndoFocusStartOutput(BaseModel):
 async def _run_undo_focus_start(
     context: CapabilityContext, params: UndoFocusStartInput
 ) -> CapabilityResult:
-    block = await get_slot(context.db, context.user_id, params.block_id)
-    if block is not None and block.status == "in_progress":
-        for kind in _SLOT_NOTIFICATION_KINDS:
-            await cancel_by_ref(context.db, context.user_id, kind, block.id)
-        await context.db.delete(block)
-        await context.db.flush()
+    await undo_start_focus(context.db, context.user_id, params.block_id)
     output = UndoFocusStartOutput(block_id=params.block_id)
     return CapabilityResult(output=output.model_dump(mode="json"))
 

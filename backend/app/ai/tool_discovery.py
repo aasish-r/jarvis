@@ -27,46 +27,28 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
+from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import Capability, CapabilityRegistry
 
 logger = logging.getLogger(__name__)
 
 SEARCH_TOOL_NAME = "assistant__search_tools"
 
-# The always-on core: Capabilities the production evidence shows the Assistant
-# needs without a discovery step. Write names come from `assistant_actions` rows
-# (tasks.create 72, notes.add 22, planner.start_focus 17, planner.create_slot 15,
-# nutrition.log_meal 14, planner.complete_slot 13, planner.finish_focus 11,
-# tasks.bulk_complete 7, tasks.complete 5); reads are not audited in production,
-# so the read entries (tasks.list, planner.show_day, notes.search, journal.append,
-# coaching.board_context) are included by judgement; assistant.report_limitation
-# is core so genuine capability gaps stay recordable without a search.
-# learnings.create is core by incident judgement (2026-10-27): "save it as a
-# learning" had no learning tool in the core, so the model filed a note in a list
-# named "Learning". Core keeps lesson capture next to notes.add on every turn.
-# memory.remember/list are core (ADR-0048) so a stated durable fact is saved
-# without a discovery step.
-# Order is the model-facing order and is stable so the prompt prefix is cacheable.
-CORE_TOOL_NAMES: tuple[str, ...] = (
-    "tasks.list",
-    "tasks.create",
-    "tasks.complete",
-    "tasks.bulk_complete",
-    "planner.show_day",
-    "planner.create_slot",
-    "planner.complete_slot",
-    "planner.start_focus",
-    "planner.finish_focus",
-    "notes.search",
-    "notes.add",
-    "learnings.create",
-    "memory.remember",
-    "memory.list",
-    "journal.append",
-    "nutrition.log_meal",
-    "coaching.board_context",
-    "assistant.report_limitation",
-)
+
+def core_tool_names(registry: CapabilityRegistry) -> tuple[str, ...]:
+    """The always-on Capabilities, in registry (that is, model-facing) order."""
+    return tuple(capability.name for capability in registry.all() if capability.core)
+
+
+# The core is declared on each Capability (``core=True``), so the registry is the
+# single source for both "this exists" and "always load it": the registry list and
+# the always-on list can no longer drift apart. This derives the tuple from the
+# default registry at import time; registry order is the model-facing order, so the
+# prompt prefix stays stable and cacheable (a registry reorder costs one prompt-cache
+# miss). Why each name is core — the production action frequencies, the 2026-10-27
+# learnings incident, the reads included by judgement — lives in ADR-0043, its
+# addendum, and ADR-0049.
+CORE_TOOL_NAMES: tuple[str, ...] = core_tool_names(build_default_registry())
 
 # The whole turn's tool array is capped so a model that keeps searching cannot
 # grow the context without bound. 40 total leaves 21 loadable tools beside the

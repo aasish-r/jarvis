@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiErrorOf } from "../api/errors";
 import { Banner, Button, Field, Heading, Input, Text } from "../ui";
 
 interface Props {
@@ -11,10 +12,10 @@ interface Props {
 }
 
 function messageFor(error: unknown): string {
-  const detail = (
-    error as { response?: { data?: { detail?: unknown } } } | null
-  )?.response?.data?.detail;
-  if (typeof detail === "string" && detail.trim()) return detail;
+  // The one error adapter owns the wire envelopes; prefer a server-written
+  // message and fall back to the error's own text, preserving the old copy.
+  const normalized = apiErrorOf(error);
+  if (normalized.serverMessage && normalized.message) return normalized.message;
   if (error instanceof Error && error.message) return error.message;
   return "Could not change your password. Try again.";
 }

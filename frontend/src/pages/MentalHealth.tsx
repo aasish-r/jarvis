@@ -1,15 +1,10 @@
-import { useSearchParams } from "react-router-dom";
 import { MentalFocusDashboard } from "../components/MentalFocusDashboard";
+import { useDateParam } from "../hooks/useDateParam";
 import { todayLocalIso } from "../lib/dates";
 
 export function MentalHealth() {
-  const [params, setParams] = useSearchParams();
   const today = todayLocalIso();
-  const requestedDate = params.get("date") ?? today;
-  const selectedDate =
-    requestedDate <= today && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
-      ? requestedDate
-      : today;
+  const [selectedDate, setSelectedDate] = useDateParam("clamp-to-today");
   return (
     <div className="px-6 py-8 max-w-3xl">
       <header className="mb-6 border-b border-border-subtle pb-3">
@@ -22,12 +17,7 @@ export function MentalHealth() {
           type="date"
           max={today}
           value={selectedDate}
-          onChange={(event) => {
-            const next = new URLSearchParams(params);
-            if (event.currentTarget.value === today) next.delete("date");
-            else next.set("date", event.currentTarget.value);
-            setParams(next, { replace: false });
-          }}
+          onChange={(event) => setSelectedDate(event.currentTarget.value)}
         />
       </label>
       <MentalFocusDashboard date={selectedDate} />

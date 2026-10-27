@@ -194,7 +194,7 @@ function registerDefaultViewComponents(): void {
   });
   registerViewComponent<NoteListViewPayload>({
     id: "notes.list",
-    title: "Note list",
+    title: "Notes",
     form: "both",
     component: NoteListView,
   });

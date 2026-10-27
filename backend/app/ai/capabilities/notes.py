@@ -155,6 +155,7 @@ search_notes_capability = Capability(
     input_schema=SearchNotesInput,
     output_schema=SearchNotesOutput,
     permission_scope=PermissionScope.read,
+    core=True,
     run=_run_search,
 )
 
@@ -276,6 +277,7 @@ add_note_capability = Capability(
     input_schema=AddNoteInput,
     output_schema=AddNoteOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_add,
 )
 

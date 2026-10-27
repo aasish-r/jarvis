@@ -1,4 +1,16 @@
-import logging
+"""HTTP surface for the nutrition domain.
+
+The nutrition-log CRUD shape comes from
+:func:`app.core.resource_router.owned_resource_router`; the nutrition service
+owns the resource (and the `fitness` Effect nutrition writes declare). The skip
+route and the legacy fitness-surface meal read/patch endpoints keep hand-written
+handlers.
+
+The log CRUD lives under /api/nutrition; the meal read/patch endpoints
+historically lived on the fitness surface, so they keep that prefix (and its
+tag) to stay wire-compatible with existing clients.
+"""
+
 from datetime import date as date_type
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -8,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
+from app.core.resource_router import owned_resource_router
 from app.domains.foods.models import MealIngredient
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.schemas import (
@@ -20,45 +33,25 @@ from app.domains.nutrition.schemas import (
     NutritionUpdate,
 )
 from app.domains.nutrition.service import (
-    create_nutrition_log,
     create_skip,
-    delete_nutrition_log,
     get_nutrition_log,
-    list_nutrition_logs,
     list_nutrition_logs_for_day,
+    nutrition_logs,
     update_meal_ingredients,
-    update_nutrition_log,
 )
 
-logger = logging.getLogger(__name__)
-
-# One owner for the NutritionLog resource. The log CRUD lives under
-# /api/nutrition; the meal read/patch endpoints historically lived on the
-# fitness surface, so they keep that prefix (and its tag) to stay
-# wire-compatible with existing clients.
 router = APIRouter()
-logs_router = APIRouter(prefix="/api/nutrition", tags=["nutrition"])
+logs_router = owned_resource_router(
+    nutrition_logs,
+    prefix="/api/nutrition",
+    tag="nutrition",
+    entity="Nutrition log",
+    response_model=NutritionResponse,
+    collection_path="/logs",
+    create_model=NutritionCreate,
+    update_model=NutritionUpdate,
+)
 meals_router = APIRouter(prefix="/api/fitness", tags=["fitness"])
-
-
-@logs_router.get("/logs", response_model=list[NutritionResponse])
-async def list_nutrition_logs_route(
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    logs = await list_nutrition_logs(db, current_user.id)
-    return [NutritionResponse.model_validate(log) for log in logs]
-
-
-@logs_router.post("/logs", response_model=NutritionResponse)
-async def create_nutrition_log_route(
-    req: NutritionCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    log = await create_nutrition_log(db, current_user.id, req.model_dump(exclude_unset=True))
-    await db.commit()
-    return NutritionResponse.model_validate(log)
 
 
 @logs_router.post("/skips", response_model=NutritionResponse, status_code=status.HTTP_201_CREATED)
@@ -75,50 +68,6 @@ async def create_skip_route(
         raise HTTPException(status_code=code, detail=msg) from e
     await db.commit()
     return NutritionResponse.model_validate(log)
-
-
-@logs_router.get("/logs/{log_id}", response_model=NutritionResponse)
-async def get_nutrition_log_route(
-    log_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    log = await get_nutrition_log(db, current_user.id, log_id)
-    if not log:
-        logger.info("Nutrition log not found id=%s user=%s", log_id, current_user.id)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nutrition log not found")
-    return NutritionResponse.model_validate(log)
-
-
-@logs_router.patch("/logs/{log_id}", response_model=NutritionResponse)
-async def update_nutrition_log_route(
-    log_id: str,
-    req: NutritionUpdate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    log = await get_nutrition_log(db, current_user.id, log_id)
-    if not log:
-        logger.info("Nutrition log not found id=%s user=%s", log_id, current_user.id)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nutrition log not found")
-    updated = await update_nutrition_log(db, log, req.model_dump(exclude_unset=True))
-    await db.commit()
-    return NutritionResponse.model_validate(updated)
-
-
-@logs_router.delete("/logs/{log_id}")
-async def delete_nutrition_log_route(
-    log_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    log = await get_nutrition_log(db, current_user.id, log_id)
-    if not log:
-        logger.info("Nutrition log not found id=%s user=%s", log_id, current_user.id)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nutrition log not found")
-    await delete_nutrition_log(db, log)
-    await db.commit()
-    return {"ok": True}
 
 
 async def _serialize_meal(db: AsyncSession, log: NutritionLog) -> NutritionLogWithIngredients:

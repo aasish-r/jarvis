@@ -30,6 +30,7 @@ from app.ai.tool_discovery import (
     CORE_TOOL_NAMES,
     SEARCH_TOOL_NAME,
     ToolDiscovery,
+    core_tool_names,
 )
 from app.domains.goals.models import Goal
 from app.domains.limitations.models import Limitation
@@ -102,17 +103,24 @@ class ScriptedLLM:
 
 
 def test_the_core_is_the_documented_eighteen_tools():
+    registry = build_default_registry()
+
+    # Core membership is declared on each Capability (ADR-0049): the tuple is
+    # derived from the registry in registration order, so it cannot drift from
+    # what the registry offers. The pinned set below is the 18 that must stay.
+    assert core_tool_names(registry) == CORE_TOOL_NAMES
     assert len(CORE_TOOL_NAMES) == 18
     assert len(set(CORE_TOOL_NAMES)) == len(CORE_TOOL_NAMES)
-    registry = build_default_registry()
     for name in CORE_TOOL_NAMES:
         capability = registry.get(name)
         assert capability is not None, f"core tool {name} is not registered"
+        assert capability.core, f"core tool {name} must declare core=True"
         assert not capability.hidden, f"core tool {name} must not be hidden"
     # Production write evidence plus common reads by design (reads are not
     # audited in production) and report_limitation so gaps stay recordable.
     # learnings.create is core by the 2026-10-27 incident: "save it as a
     # learning" had no learning tool in the core and became a note.
+    # memory.remember/list are core (ADR-0048) so a durable fact needs no search.
     assert set(CORE_TOOL_NAMES) == {
         "tasks.list",
         "tasks.create",

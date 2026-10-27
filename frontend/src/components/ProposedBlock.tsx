@@ -2,6 +2,7 @@ import { useDraggable } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useRef, useState } from "react";
 import { resolveBlockTitle } from "../lib/resolveTaskTitle";
+import { formatTimeRange } from "../lib/plannerSlots";
 import { MIN_TIME_BLOCK_HEIGHT_PX, timeToPixel } from "../lib/timeGrid";
 import type { SuggestedBlock } from "../types/planner";
 import { AcceptRejectControls } from "./AcceptRejectControls";
@@ -24,10 +25,6 @@ interface Props {
 
 /** Ghost blocks shorter than this get one clipped line and a flat control row. */
 const COMPACT_BLOCK_HEIGHT_PX = 56;
-
-function formatTimeRange(startsAt: string, endsAt: string): string {
-  return `${startsAt.slice(0, 5)} - ${endsAt.slice(0, 5)}`;
-}
 
 function getBlockTitle(
   block: SuggestedBlock,

@@ -147,6 +147,7 @@ create_learning_capability = Capability(
     input_schema=CreateLearningInput,
     output_schema=CreateLearningOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_create,
 )
 

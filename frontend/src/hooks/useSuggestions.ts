@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { apiErrorOf } from "../api/errors";
 import {
   approveSuggestion,
   dismissSuggestion,
@@ -40,12 +41,9 @@ export function useSuggestions() {
   // before `approve`/`dismiss`/`edit` resolve. There is no client-side
   // invalidation left to do here.
   const onError = (action: string) => (err: unknown) => {
-    const detail =
-      (err as { response?: { data?: { detail?: string } } })?.response?.data
-        ?.detail ??
-      (err as Error)?.message ??
-      "Unknown error";
-    alert(`Couldn't ${action} suggestion: ${detail}`);
+    // The axios seam normalizes every backend envelope, so the alert shows the
+    // server's message when there is one and the transport message otherwise.
+    alert(`Couldn't ${action} suggestion: ${apiErrorOf(err).message}`);
   };
 
   const approveMut = useMutation({

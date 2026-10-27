@@ -26,6 +26,7 @@ import {
   type ReactNode,
 } from "react";
 import { useWhiteboard } from "../hooks/useWhiteboard";
+import { useIsMobileLayout, useIsWideLayout } from "../hooks/useMediaQuery";
 import { useBoardCoach, type BoardCoachState } from "../hooks/useBoardCoach";
 import { useLogQuota, type QuotaLog } from "../hooks/useQuotas";
 import {
@@ -72,12 +73,6 @@ import type { ViewComponentAction, ViewComponentProps } from "./registry";
 import { WhiteboardCard, type WhiteboardCardHandlers } from "./WhiteboardCard";
 
 export type { WhiteboardViewPayload } from "../types/whiteboard";
-
-/**
- * The board is desktop canvas on `/` and a Today list on the phone — never a
- * tiny canvas (#218). The breakpoint matches the rest of the app (`md` = 768px).
- */
-const MOBILE_QUERY = "(max-width: 767px)";
 
 type ZoneDef = { id: BoardZone; label: string };
 
@@ -144,61 +139,6 @@ const DAY_ROW_WITH_LATER_ROW = "max-h-96";
  */
 const boardCollisionDetection: CollisionDetection = (args) =>
   pickBoardCollision(pointerWithin(args));
-
-function useIsMobileLayout(): boolean {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia(MOBILE_QUERY).matches
-      : false,
-  );
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const query = window.matchMedia(MOBILE_QUERY);
-    const handleChange = () => setIsMobile(query.matches);
-    handleChange();
-    query.addEventListener?.("change", handleChange);
-    return () => query.removeEventListener?.("change", handleChange);
-  }, []);
-
-  return isMobile;
-}
-
-const WIDE_QUERY = "(min-width: 1024px)";
-
-/**
- * Desktop keeps the coach as a right-hand column once the board has room for
- * it (the mockup's margin); below that it stacks above the zones. The phone
- * always uses the slim strip inside the Today list.
- */
-function useIsWideLayout(): boolean {
-  const [isWide, setIsWide] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia(WIDE_QUERY).matches
-      : true,
-  );
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const query = window.matchMedia(WIDE_QUERY);
-    const handleChange = () => setIsWide(query.matches);
-    handleChange();
-    query.addEventListener?.("change", handleChange);
-    return () => query.removeEventListener?.("change", handleChange);
-  }, []);
-
-  return isWide;
-}
 
 /** "Thursday, 23 October" in the reader's locale, for the board header. */
 function formatBoardDate(iso: string | null | undefined): string | null {
@@ -427,7 +367,6 @@ function ZoneFrame({
   dropRef,
   isOver,
   hint,
-  action,
   children,
 }: {
   zone: ZoneDef;
@@ -436,7 +375,6 @@ function ZoneFrame({
   isOver?: boolean;
   /** Overrides the zone's standing hint, e.g. while a note hovers it. */
   hint?: string;
-  action?: ReactNode;
   children: ReactNode;
 }) {
   const style = ZONE_STYLE[zone.id];
@@ -472,13 +410,6 @@ function ZoneFrame({
           ) : null}
         </div>
       </div>
-      {/* SOMEDAY's search sits on its own line: a zone is often only half the
-          canvas wide, and the tape + search + drawer link did not fit there. */}
-      {action ? (
-        <div className="flex shrink-0 items-center justify-end gap-1">
-          {action}
-        </div>
-      ) : null}
       {/* The zone lists never scroll themselves: a dense day row owns the one
           scroll it needs to keep the fold reachable, and everything below it is
           read with the page scroll. */}
@@ -794,6 +725,113 @@ function LoadMore({
 }
 
 /**
+ * The SOMEDAY body the canvas zone and the phone share: the in-place search,
+ * one page at a time and the quiet no-match line. The query and the page live
+ * here, so both surfaces search and page identically; each passes only its own
+ * card markup, because a canvas note is sortable and a phone row is not.
+ */
+function SomedayZoneBody({
+  layout,
+  cards,
+  onOpenBacklog,
+  renderCards,
+}: {
+  /** `canvas` fills the desktop zone frame; `mobile` is the phone's section. */
+  layout: "canvas" | "mobile";
+  cards: BoardCard[];
+  onOpenBacklog?: () => void;
+  renderCards: (cards: BoardCard[]) => ReactNode;
+}) {
+  const backlog = useBacklogWindow(cards);
+  const canvas = layout === "canvas";
+  const noMatch = backlog.searching && backlog.visible.length === 0;
+  const search = (
+    <Input
+      type="search"
+      aria-label="Search Someday cards"
+      placeholder={canvas ? "Search" : "Search parked cards"}
+      data-testid="someday-search"
+      value={backlog.query}
+      onChange={(event) => backlog.search(event.target.value)}
+      className={canvas ? "w-36" : undefined}
+    />
+  );
+  const drawerButton = onOpenBacklog ? (
+    <Button
+      variant={canvas ? "text" : "ghost"}
+      size="sm"
+      aria-label="Open backlog drawer"
+      onClick={onOpenBacklog}
+    >
+      More
+    </Button>
+  ) : null;
+  const noMatchLine = (
+    <Text variant="dim" data-testid="someday-no-match">
+      No Someday cards match “{backlog.query.trim()}”.
+    </Text>
+  );
+  const loadMore =
+    backlog.remaining > 0 ? (
+      <LoadMore
+        remaining={backlog.remaining}
+        testId="someday-load-more"
+        onClick={backlog.loadMore}
+      />
+    ) : null;
+
+  if (canvas) {
+    return (
+      <>
+        {/* SOMEDAY's search sits on its own line above the notes; only the
+            drawer link follows it, and only when the drawer can open. */}
+        {drawerButton ? (
+          <div className="flex shrink-0 items-center justify-end gap-1">
+            <div className="flex items-center gap-1">
+              {search}
+              {drawerButton}
+            </div>
+          </div>
+        ) : null}
+        {cards.length === 0 ? (
+          <Text variant="dim">Nothing here.</Text>
+        ) : (
+          <>
+            {renderCards(backlog.visible)}
+            {noMatch ? noMatchLine : null}
+            {noMatch ? null : loadMore}
+          </>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <section aria-label="Someday" className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>Someday</SectionLabel>
+        {drawerButton}
+      </div>
+      {cards.length === 0 ? (
+        <Text variant="dim">Nothing here.</Text>
+      ) : (
+        <>
+          {search}
+          {noMatch ? (
+            noMatchLine
+          ) : (
+            <>
+              {renderCards(backlog.visible)}
+              {loadMore}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
  * One derived quota note in TODAY. A quota is a cadence, not a task: this is
  * deliberately not a `WhiteboardCard` — no checkbox, no drag, no rank and no zone
  * count — just the week's progress and the one "Log it" gesture. The board read
@@ -895,12 +933,11 @@ function DndZone({
   onRequestDelete?: (card: BoardCard) => void;
 }) {
   const crossedOff = zone.id === "crossed_off";
-  const someday = zone.id === "someday";
-  // The later row's two zones page the same way; only SOMEDAY adds the search.
-  const paged = someday || zone.id === "this_week";
+  // THIS WEEK pages in place; SOMEDAY's own search and window live in
+  // SomedayZoneBody so the canvas and the phone share them.
+  const paged = zone.id === "this_week";
   const backlog = useBacklogWindow(cards);
   const zoneCards = paged ? backlog.visible : cards;
-  const noMatch = someday && backlog.searching && zoneCards.length === 0;
   // Every zone is a drop target: the three place zones take a placement and
   // CROSSED OFF takes a completion (a drop there crosses the note off).
   const { setNodeRef, isOver } = useDroppable({
@@ -915,32 +952,34 @@ function DndZone({
       dropRef={setNodeRef}
       isOver={isOver}
       hint={crossedOff && isOver ? "drop to cross it off" : undefined}
-      action={
-        someday && onOpenBacklog ? (
-          <div className="flex items-center gap-1">
-            <Input
-              type="search"
-              aria-label="Search Someday cards"
-              placeholder="Search"
-              data-testid="someday-search"
-              value={backlog.query}
-              onChange={(event) => backlog.search(event.target.value)}
-              className="w-36"
-            />
-            <Button
-              variant="text"
-              size="sm"
-              aria-label="Open backlog drawer"
-              onClick={onOpenBacklog}
-            >
-              More
-            </Button>
-          </div>
-        ) : undefined
-      }
     >
       {quotaSlot}
-      {cards.length === 0 ? (
+      {zone.id === "someday" ? (
+        <SomedayZoneBody
+          layout="canvas"
+          cards={cards}
+          onOpenBacklog={onOpenBacklog}
+          renderCards={(visible) => (
+            <SortableContext
+              items={visible.map((card) => card.task_id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <div className="flex flex-col gap-2">
+                {visible.map((card) => (
+                  <SortableBoardCard
+                    key={card.task_id}
+                    card={card}
+                    zoneCards={cards}
+                    boardActions={boardActions}
+                    onOpenCard={onOpenCard}
+                    onRequestDelete={onRequestDelete}
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          )}
+        />
+      ) : cards.length === 0 ? (
         <Text variant="dim">Nothing here.</Text>
       ) : crossedOff ? (
         <div className="flex flex-col gap-2">
@@ -977,15 +1016,10 @@ function DndZone({
               ))}
             </div>
           </SortableContext>
-          {noMatch ? (
-            <Text variant="dim" data-testid="someday-no-match">
-              No Someday cards match “{backlog.query.trim()}”.
-            </Text>
-          ) : null}
-          {paged && !noMatch && backlog.remaining > 0 ? (
+          {paged && backlog.remaining > 0 ? (
             <LoadMore
               remaining={backlog.remaining}
-              testId={someday ? "someday-load-more" : "this-week-load-more"}
+              testId="this-week-load-more"
               onClick={backlog.loadMore}
             />
           ) : null}
@@ -1222,9 +1256,9 @@ function MobileSection({
 }
 
 /**
- * The phone's SOMEDAY section: the same in-place search and one-page-at-a-time
- * list as the canvas zone, so a dense backlog never renders every card. The
- * row fold above it owns the collapsed state; this is only the contents.
+ * The phone's SOMEDAY section: the shared SOMEDAY body drawn as its own
+ * section, so a dense backlog searches and pages exactly like the canvas zone.
+ * The row fold above it owns the collapsed state; this is only the contents.
  */
 function MobileSomeday({
   cards,
@@ -1237,69 +1271,28 @@ function MobileSomeday({
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
 }) {
-  const backlog = useBacklogWindow(cards);
-  const noMatch =
-    backlog.searching && backlog.visible.length === 0 && cards.length > 0;
-
   return (
-    <section aria-label="Someday" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <SectionLabel>Someday</SectionLabel>
-        {onOpenBacklog ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Open backlog drawer"
-            onClick={onOpenBacklog}
-          >
-            More
-          </Button>
-        ) : null}
-      </div>
-      {cards.length === 0 ? (
-        <Text variant="dim">Nothing here.</Text>
-      ) : (
-        <>
-          <Input
-            type="search"
-            aria-label="Search Someday cards"
-            placeholder="Search parked cards"
-            data-testid="someday-search"
-            value={backlog.query}
-            onChange={(event) => backlog.search(event.target.value)}
-          />
-          {noMatch ? (
-            <Text variant="dim" data-testid="someday-no-match">
-              No Someday cards match “{backlog.query.trim()}”.
-            </Text>
-          ) : (
-            <>
-              <div className="flex flex-col gap-2">
-                {backlog.visible.map((card) => (
-                  <WhiteboardCard
-                    key={card.task_id}
-                    card={card}
-                    layout="mobile"
-                    handlers={
-                      boardActions
-                        ? handlersFor(card, cards, boardActions, onOpenCard)
-                        : undefined
-                    }
-                  />
-                ))}
-              </div>
-              {backlog.remaining > 0 ? (
-                <LoadMore
-                  remaining={backlog.remaining}
-                  testId="someday-load-more"
-                  onClick={backlog.loadMore}
-                />
-              ) : null}
-            </>
-          )}
-        </>
+    <SomedayZoneBody
+      layout="mobile"
+      cards={cards}
+      onOpenBacklog={onOpenBacklog}
+      renderCards={(visible) => (
+        <div className="flex flex-col gap-2">
+          {visible.map((card) => (
+            <WhiteboardCard
+              key={card.task_id}
+              card={card}
+              layout="mobile"
+              handlers={
+                boardActions
+                  ? handlersFor(card, cards, boardActions, onOpenCard)
+                  : undefined
+              }
+            />
+          ))}
+        </div>
       )}
-    </section>
+    />
   );
 }
 

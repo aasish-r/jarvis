@@ -9,7 +9,7 @@ import type {
   WhiteboardRead,
 } from "../types/whiteboard";
 import { useToast, useConfirm } from "../ui";
-import { useViewActions } from "../viewComponents/ViewActionsContext";
+import { useViewActionInvoker } from "./useViewActionInvoker";
 import type { ViewComponentAction } from "../viewComponents/registry";
 
 const EMPTY_ZONES: BoardZones = {
@@ -99,33 +99,32 @@ export function useWhiteboardActions(
   componentId: string | undefined,
   actions: Record<string, ViewComponentAction> | undefined,
 ): WhiteboardActionHandlers {
-  const viewActions = useViewActions();
   const toast = useToast();
   const confirm = useConfirm();
+  const invoker = useViewActionInvoker(componentId, actions);
   const [local, setLocal] = useState<{
     board: WhiteboardRead | null;
     zones: BoardZones;
   } | null>(null);
-  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  // The direct-DELETE write (`remove`) is not a trust-spine action, so it keys
+  // its own busy state; spine gestures read the invoker's single-flight key.
+  const [removingTaskId, setRemovingTaskId] = useState<string | null>(null);
 
   const zones =
     local && local.board === board
       ? local.zones
       : (board?.zones ?? EMPTY_ZONES);
 
-  async function undo(actionId: string) {
-    if (!viewActions) return;
-    try {
-      await viewActions.undoAction(actionId);
-      setLocal(null);
-    } catch {
-      toast({
-        message: "Couldn't undo that one. The board will refresh.",
-        tone: "danger",
-      });
-    }
-  }
+  const spineBusyTaskId = invoker.busyKey
+    ? invoker.busyKey.slice(invoker.busyKey.lastIndexOf(":") + 1)
+    : null;
+  const busyTaskId = spineBusyTaskId ?? removingTaskId;
 
+  /**
+   * One board gesture through the invoker's write lifecycle: the optimistic
+   * zones go on before the spine call, come off when the write is staged for
+   * confirmation or rejects, and the toast owns Undo for an ambient write.
+   */
   async function run(
     actionId: string,
     taskId: string,
@@ -133,42 +132,22 @@ export function useWhiteboardActions(
     optimistic: BoardZones,
     message: string,
   ) {
-    if (!viewActions || !componentId || !actions?.[actionId]) return;
-    setLocal({ board, zones: optimistic });
-    setBusyTaskId(taskId);
-    try {
-      const result = await viewActions.invokeAction(
-        componentId,
-        actionId,
-        params,
-      );
-      if (result.status === "pending") {
-        // A staged action has not landed; put the card back while the panel
-        // asks for confirmation.
-        setLocal(null);
-        toast({ message: "Confirm in the panel." });
-        return;
-      }
-      if (result.action_id) {
-        const undoId = result.action_id;
-        toast({
-          message,
-          actionLabel: "Undo",
-          onAction: () => void undo(undoId),
-        });
-      } else {
-        toast({ message });
-      }
-    } catch {
-      // A failed write never leaves the card in a place the server refused.
-      setLocal(null);
-      toast({
-        message: "That didn't stick. The card is back where it was.",
-        tone: "danger",
-      });
-    } finally {
-      setBusyTaskId(null);
-    }
+    await invoker.run({
+      actionId,
+      itemId: taskId,
+      params,
+      optimistic: {
+        apply: () => setLocal({ board, zones: optimistic }),
+        rollback: () => setLocal(null),
+      },
+      pendingMessage: "Confirm in the panel.",
+      successMessage: message,
+      failureMessage: "That didn't stick. The card is back where it was.",
+      undo: {
+        onUndone: () => setLocal(null),
+        failureMessage: "Couldn't undo that one. The board will refresh.",
+      },
+    });
   }
 
   return {
@@ -290,7 +269,7 @@ export function useWhiteboardActions(
         if (!confirmed) return;
         const optimistic = withoutCard(zones, card.task_id);
         setLocal({ board, zones: optimistic });
-        setBusyTaskId(card.task_id);
+        setRemovingTaskId(card.task_id);
         try {
           await deleteTask(card.task_id);
           toast({ message: "Deleted." });
@@ -301,7 +280,7 @@ export function useWhiteboardActions(
             tone: "danger",
           });
         } finally {
-          setBusyTaskId(null);
+          setRemovingTaskId(null);
         }
       })();
     },
