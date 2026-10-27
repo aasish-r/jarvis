@@ -16,7 +16,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `Message` stores `role`, `content`, `view_references` (opaque JSON persisted so View References survive a reload), and `attachments` (opaque JSON rows `{"media_type", "data"}` for images sent on a user turn, #147), and uses a Python microsecond `created_at` default because ordering is part of the contract.
 - `list_messages` orders by `created_at, id`. `get_or_create_active` handles the create race by rolling back and taking the winner's row.
 - A read must not create a Conversation: `GET ""` uses `get_active` only, so creation happens on the first turn or invoke.
-- `clear_conversation` archives every active Conversation and starts a fresh one.
+- `clear_conversation` archives every active Conversation and starts a fresh one. A duplicate clear that loses the fresh-row insert race rolls back and returns the winner's Conversation (same pattern as `get_or_create_active`), so concurrent clears both succeed with exactly one active row; the rollback expires loaded instances, so `POST /clear` resolves `current_user.id` before clearing.
 
 ## Endpoints (`/api/conversation`)
 

@@ -82,7 +82,17 @@ async def clear_conversation(db: AsyncSession, user_id: str) -> Conversation:
 
     fresh = Conversation(user_id=user_id, status="active")
     db.add(fresh)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # A concurrent clear won the race to create the fresh active Conversation;
+        # the partial unique index rejected ours. Drop it and take the winner's.
+        await db.rollback()
+        fresh = await get_active(db, user_id)
+        if fresh is None:
+            raise
+        return fresh
+
     logger.info("Conversation cleared user=%s new=%s", user_id, fresh.id)
     return fresh
 

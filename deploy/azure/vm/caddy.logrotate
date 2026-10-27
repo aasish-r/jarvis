@@ -1,0 +1,16 @@
+# Rotate Caddy's access log so the 64 GiB OS disk cannot fill up on logs.
+#
+# copytruncate, not a postrotate reload: Caddy keeps the log file open and does
+# not reopen it on a signal, so we copy the active file and truncate it in place.
+# At most the few lines written between copy and truncate are lost, which is fine
+# for access logs.
+/var/log/caddy/*.log {
+	daily
+	maxsize 20M
+	rotate 7
+	compress
+	delaycompress
+	missingok
+	notifempty
+	copytruncate
+}

@@ -80,3 +80,15 @@ http-client.env.json
 # Eclipse/IDE metadata from Android tooling
 mobile/android-wellbeing-app/.project
 mobile/android-wellbeing-app/.settings/
+
+# Azure production infra — local-only state, plan output, secrets, wizard state.
+# The provider lock file (deploy/azure/.terraform.lock.hcl) IS committed.
+deploy/azure/.terraform/
+deploy/azure/.terraform.tfstate.lock.info
+deploy/azure/*.tfstate
+deploy/azure/*.tfstate.*
+deploy/azure/*.tfvars
+deploy/azure/*.tfvars.json
+deploy/azure/*.tfplan
+deploy/azure/.secrets/
+deploy/azure/.wizard.env

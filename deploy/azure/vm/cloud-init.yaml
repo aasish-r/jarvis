@@ -1,0 +1,238 @@
+#cloud-config
+# Jarvis production VM — Azure first-boot orchestration. Idempotent where it can
+# be, but cloud-init runs once. Everything installed here is also pushed to a
+# live VM by `make azure-bootstrap` (which is the way to update these files).
+#
+# This template is rendered by deploy/azure/compute.tf. Only the backup settings
+# are environment-specific; every script/unit below is a file() from
+# deploy/azure/vm/ (or the shared DuckDNS updater in deploy/vm/).
+timezone: UTC
+ssh_pwauth: false
+
+package_update: true
+package_upgrade: false
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+  - logrotate
+  - rsync
+  - sqlite3
+
+write_files:
+  # ── ssh hardening (key-only; password auth already off in the VM model) ──
+  - path: /etc/ssh/sshd_config.d/99-jarvis-hardening.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+    permissions: "0644"
+
+  # ── logging / disk / package policy ─────────────────────────────────────
+  - path: /etc/docker/daemon.json
+    content: |
+      ${indent(6, docker_daemon_json)}
+    permissions: "0644"
+
+  - path: /etc/sysctl.d/99-jarvis.conf
+    content: |
+      ${indent(6, sysctl_conf)}
+    permissions: "0644"
+
+  - path: /etc/systemd/journald.conf.d/99-jarvis.conf
+    content: |
+      ${indent(6, journald_conf)}
+    permissions: "0644"
+
+  - path: /etc/apt/apt.conf.d/99-jarvis-no-auto-upgrades
+    content: |
+      ${indent(6, apt_conf)}
+    permissions: "0644"
+
+  - path: /etc/logrotate.d/caddy
+    content: |
+      ${indent(6, caddy_logrotate)}
+    permissions: "0644"
+
+  # ── backup settings (rendered from Terraform) ────────────────────────────
+  - path: /etc/jarvis/backup.env
+    content: |
+      # Rendered by deploy/azure/compute.tf at provision time.
+      # BACKUP_TARGET=gcs keeps the existing GCS bucket + restore path;
+      # BACKUP_TARGET=azure writes to this VM's private Blob container.
+      BACKUP_TARGET=${backup_target}
+      GCS_BACKUP_BUCKET=${gcs_backup_bucket}
+      GCP_PROJECT=${gcp_project_id}
+      AZURE_STORAGE_ACCOUNT=${storage_account_name}
+      AZURE_BACKUP_CONTAINER=backups
+      DB_PATH=/mnt/data/jarvis.db
+    permissions: "0644"
+
+  # ── application files ───────────────────────────────────────────────────
+  - path: /opt/jarvis/docker-compose.prod.yml
+    content: |
+      ${indent(6, compose_file)}
+    permissions: "0644"
+
+  - path: /opt/jarvis/load-env.sh
+    content: |
+      ${indent(6, load_env_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/backup.sh
+    content: |
+      ${indent(6, backup_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/mount-data-disk.sh
+    content: |
+      ${indent(6, mount_disk_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/watchdog.sh
+    content: |
+      ${indent(6, watchdog_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/health.sh
+    content: |
+      ${indent(6, health_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/prune-images.sh
+    content: |
+      ${indent(6, prune_script)}
+    permissions: "0755"
+
+  - path: /opt/jarvis/duckdns-update.sh
+    content: |
+      ${indent(6, duckdns_script)}
+    permissions: "0755"
+
+  # ── systemd units ───────────────────────────────────────────────────────
+  - path: /etc/systemd/system/jarvis.service
+    content: |
+      ${indent(6, jarvis_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-backup.service
+    content: |
+      ${indent(6, backup_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-backup.timer
+    content: |
+      ${indent(6, backup_timer)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-watchdog.service
+    content: |
+      ${indent(6, watchdog_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-watchdog.timer
+    content: |
+      ${indent(6, watchdog_timer)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-prune.service
+    content: |
+      ${indent(6, prune_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/jarvis-prune.timer
+    content: |
+      ${indent(6, prune_timer)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/duckdns-update.service
+    content: |
+      ${indent(6, duckdns_service)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/duckdns-update.timer
+    content: |
+      ${indent(6, duckdns_timer)}
+    permissions: "0644"
+
+  # ── Caddy (installed here; started only at DNS cutover) ─────────────────
+  - path: /etc/caddy/Caddyfile
+    content: |
+      ${indent(6, caddyfile)}
+    permissions: "0644"
+
+  - path: /etc/systemd/system/caddy.service.d/override.conf
+    content: |
+      [Service]
+      EnvironmentFile=/etc/jarvis/.env
+    permissions: "0644"
+
+runcmd:
+  # ── 0. Freeze automatic package work before anything else runs. ─────────
+  # The production incident this VM replaces began with an apt window landing
+  # during peak use. The units below may not all exist on the image; masking is
+  # idempotent and failures are ignored on purpose.
+  - systemctl mask --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service || true
+  - systemctl mask --now apt-news.service esm-cache.service || true
+
+  # ── 1. Docker Engine + compose plugin ───────────────────────────────────
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+  - chmod a+r /etc/apt/keyrings/docker.gpg
+  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+  # ── 2. Caddy ────────────────────────────────────────────────────────────
+  # Caddy's cloudsmith postinst does not reliably create the system user on
+  # Ubuntu (it does on Debian). Pre-create user + log dir so install succeeds.
+  - getent group caddy >/dev/null || groupadd --system caddy
+  - id caddy >/dev/null 2>&1 || useradd --system --gid caddy --create-home --home-dir /var/lib/caddy --shell /usr/sbin/nologin --comment "Caddy web server" caddy
+  - mkdir -p /var/log/caddy && chown caddy:caddy /var/log/caddy
+  - curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  - curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+  - apt-get update
+  - apt-get install -y caddy
+  # The package/systemd may have created the log dir (or a root-owned log from a
+  # previous root-run validate); the service runs as `caddy`.
+  - mkdir -p /var/log/caddy && chown -R caddy:caddy /var/log/caddy
+
+  # ── 3. Azure CLI (optional Blob backup target + status checks) ──────────
+  - curl -fsSL https://aka.ms/InstallAzureCLIDeb | bash
+
+  # ── 4. Google Cloud SDK (GCS backup target and DuckDNS-independent ops) ─
+  - |
+    if ! command -v gcloud >/dev/null; then
+      echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list
+      curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg
+      apt-get update && apt-get install -y google-cloud-cli
+    fi
+
+  # ── 5. Apply the configs written above ──────────────────────────────────
+  - sysctl --system
+  - systemctl restart systemd-journald
+  - systemctl daemon-reload
+  - systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+
+  # ── 6. Data disk (formats once, mounts by UUID) + 2 GiB swap ────────────
+  - /opt/jarvis/mount-data-disk.sh
+
+  # ── 7. Enable, never start, the serving stack. ──────────────────────────
+  # jarvis.service comes up on the first `make azure-deploy`; caddy is started
+  # by the cutover only, because issuing a Let's Encrypt cert while DNS still
+  # points at GCP would burn the failed-validation quota.
+  - systemctl enable jarvis.service
+  - systemctl enable caddy.service
+  - ln -sf /opt/jarvis/health.sh /usr/local/bin/jarvis-health
+
+  # Operational timers can start immediately: backup skips until the DB exists,
+  # the watchdog skips until the env/image files are pushed, prune is harmless.
+  - systemctl enable --now jarvis-backup.timer jarvis-watchdog.timer jarvis-prune.timer
+
+  # DuckDNS unit is installed but deliberately NOT enabled: it is enabled by the
+  # cutover once the Azure VM owns production, so the record cannot point here
+  # early. The GCP updater is disabled in the same cutover step.
+
+final_message: "Jarvis Azure VM cloud-init complete — next: make azure-bootstrap && make azure-env-push && make azure-deploy"

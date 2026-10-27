@@ -1,0 +1,27 @@
+[Unit]
+Description=Jarvis application (docker-compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/jarvis
+EnvironmentFile=/etc/jarvis/image.env
+# Azure-specific: validates that /etc/jarvis/.env and the GCP runtime key were
+# pushed (make azure-env-push). It does not fetch anything — the Azure VM has no
+# GCP identity. See deploy/azure/vm/load-env.sh.
+ExecStartPre=/opt/jarvis/load-env.sh
+# Image pulls happen in CI or in `make azure-deploy` before the restart, so a
+# slow/stalled pull never tears down the running container. `up -d` here uses
+# whatever image is already local and recreates the container only when the
+# pinned image (or its env) changed.
+ExecStart=/usr/bin/docker compose -f docker-compose.prod.yml up -d
+# `stop`, not `down`: a restart only needs to replace the container; the compose
+# file, network and volume never change between deploys.
+ExecStop=/usr/bin/docker compose -f docker-compose.prod.yml stop
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

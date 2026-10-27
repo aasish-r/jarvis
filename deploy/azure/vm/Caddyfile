@@ -1,0 +1,29 @@
+# Production-only Caddy config for the Azure VM.
+#
+# Staging is NOT here: it stays on the GCP VM at staging.jarvis-assist.help. This
+# file only ever serves the two production hostnames.
+#
+# The DuckDNS name is kept deliberately: it is a second hostname for production
+# and the DuckDNS updater on this VM repoints it at the Azure IP during cutover
+# (the GCP updater is disabled then, so the two cannot fight).
+#
+# `{$DUCKDNS_SUBDOMAIN}` is read from the systemd EnvironmentFile
+# /etc/jarvis/.env (see the caddy.service drop-in), i.e. from the same env file
+# `make azure-env-push` writes.
+jarvis-assist.help, {$DUCKDNS_SUBDOMAIN}.duckdns.org {
+	encode gzip zstd
+
+	reverse_proxy 127.0.0.1:8000 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+	}
+
+	log {
+		output file /var/log/caddy/access.log
+		format console
+	}
+}
+
+www.jarvis-assist.help {
+	redir https://jarvis-assist.help{uri} permanent
+}

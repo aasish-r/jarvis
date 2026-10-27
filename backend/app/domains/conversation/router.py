@@ -133,8 +133,12 @@ async def clear_conversation_route(
     current_user: User = Depends(get_conversation_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conversation = await clear_conversation(db, current_user.id)
-    return await _conversation_out(db, conversation, current_user.id)
+    # Read the id before clearing: a lost insert race rolls the session back,
+    # which expires `current_user`, and reading it afterwards would lazy-load
+    # outside the async greenlet.
+    user_id = current_user.id
+    conversation = await clear_conversation(db, user_id)
+    return await _conversation_out(db, conversation, user_id)
 
 
 @router.post("/coaching/check-backs/{suggestion_id}/seed", response_model=InvokeActionResponse)

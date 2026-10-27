@@ -1,6 +1,7 @@
 import type { AxiosAdapter } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import api, {
+  API_TIMEOUT_MS,
   awaitReconciled,
   type ReconcilableResponse,
 } from "../../api/client";
@@ -27,6 +28,15 @@ function adapter(
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("request timeout", () => {
+  it("applies the shared timeout so a stalled backend cannot hang callers", () => {
+    // Without it `/auth/me` stays pending forever and the app can only show
+    // "Loading…"; with it the request rejects and the UI offers a retry.
+    expect(API_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(api.defaults.timeout).toBe(API_TIMEOUT_MS);
+  });
 });
 
 describe("write reconciliation", () => {

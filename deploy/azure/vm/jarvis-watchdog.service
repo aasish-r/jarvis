@@ -1,0 +1,11 @@
+[Unit]
+Description=Jarvis health watchdog (3 consecutive local failures restart the app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jarvis/watchdog.sh
+User=root
+# Bounded so a hung docker/curl cannot pile up timer runs behind a stuck oneshot.
+TimeoutStartSec=120
