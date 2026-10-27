@@ -38,7 +38,6 @@ from app.domains.health.journal import (
     materialize_health_extracted_item,
     validate_health_extracted_item,
 )
-from app.domains.health.schemas import HealthOccurrenceCreate
 from app.domains.learnings.models import Learning
 from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
 from app.domains.mental.schemas import MentalFitnessLogCreate
@@ -1043,7 +1042,7 @@ async def _materialize_coaching_offer(
 
 @dataclass(frozen=True)
 class Materializer:
-    """Per-type extraction contract: input schema, validation, materialization.
+    """Per-type extraction contract: validation and materialization.
 
     One instance per suggestion type. ``materialize`` returns a
     :class:`MaterializeResult` and should delegate to the owning domain's
@@ -1051,64 +1050,47 @@ class Materializer:
     """
 
     table: str
-    input_schema: type | tuple[type, ...] | None
     validate: Callable[[Suggestion, date], None]
     materialize: Callable[[AsyncSession, str, Suggestion], Awaitable[MaterializeResult]]
 
 
 REGISTRY: dict[str, Materializer] = {
-    "task": Materializer("tasks", TaskCreate, _validate_task, _materialize_task),
-    "task_action": Materializer(
-        "task_action", TaskAction, _validate_task_action, _materialize_task_action
-    ),
-    "workout": Materializer("fitness", FitnessCreate, _validate_workout, _materialize_workout),
-    "meal": Materializer(
-        "nutrition",
-        (NutritionCreate, MealIngredientItem),
-        _validate_meal,
-        _materialize_meal,
-    ),
-    "meal_skip": Materializer(
-        "nutrition", NutritionSkipCreate, _validate_meal_skip, _materialize_meal_skip
-    ),
-    "weight": Materializer("weight", WeightLogCreate, _validate_weight, _materialize_weight),
-    "sleep": Materializer("sleep", SleepLogCreate, _validate_sleep, _materialize_sleep),
-    "mood": Materializer("mental", MentalFitnessLogCreate, _validate_mental, _materialize_mental),
-    "mental": Materializer("mental", MentalFitnessLogCreate, _validate_mental, _materialize_mental),
-    "event": Materializer("events", GenericEventCreate, _validate_event, _materialize_event),
+    "task": Materializer("tasks", _validate_task, _materialize_task),
+    "task_action": Materializer("task_action", _validate_task_action, _materialize_task_action),
+    "workout": Materializer("fitness", _validate_workout, _materialize_workout),
+    "meal": Materializer("nutrition", _validate_meal, _materialize_meal),
+    "meal_skip": Materializer("nutrition", _validate_meal_skip, _materialize_meal_skip),
+    "weight": Materializer("weight", _validate_weight, _materialize_weight),
+    "sleep": Materializer("sleep", _validate_sleep, _materialize_sleep),
+    "mood": Materializer("mental", _validate_mental, _materialize_mental),
+    "mental": Materializer("mental", _validate_mental, _materialize_mental),
+    "event": Materializer("events", _validate_event, _materialize_event),
     "fitness_milestone": Materializer(
-        "events", GenericEventCreate, _validate_fitness_milestone, _materialize_fitness_milestone
+        "events", _validate_fitness_milestone, _materialize_fitness_milestone
     ),
     "goal_progress": Materializer(
-        "goal_progress", GoalProgressCreate, _validate_goal_progress, _materialize_goal_progress
+        "goal_progress", _validate_goal_progress, _materialize_goal_progress
     ),
-    "goal_nudge": Materializer("goals", None, _validate_goal_nudge, _materialize_goal_nudge),
-    "learning": Materializer(
-        "learnings", LearningCreate, _validate_learning, _materialize_learning
-    ),
+    "goal_nudge": Materializer("goals", _validate_goal_nudge, _materialize_goal_nudge),
+    "learning": Materializer("learnings", _validate_learning, _materialize_learning),
     "learning_evidence": Materializer(
-        "learning_evidence",
-        EvidenceCreate,
-        _validate_learning_evidence,
-        _materialize_learning_evidence,
+        "learning_evidence", _validate_learning_evidence, _materialize_learning_evidence
     ),
-    "task_update": Materializer(
-        "tasks", TaskUpdate, _validate_task_update, _materialize_task_update
-    ),
+    "task_update": Materializer("tasks", _validate_task_update, _materialize_task_update),
     "tomorrow_candidate": Materializer(
-        "planner_preference", None, _validate_tomorrow_candidate, _materialize_tomorrow_candidate
+        "planner_preference", _validate_tomorrow_candidate, _materialize_tomorrow_candidate
     ),
     "physical_health_issue": Materializer(
-        "health_occurrences", HealthOccurrenceCreate, _validate_health, _materialize_health
+        "health_occurrences", _validate_health, _materialize_health
     ),
     "mental_health_issue": Materializer(
-        "health_occurrences", HealthOccurrenceCreate, _validate_health, _materialize_health
+        "health_occurrences", _validate_health, _materialize_health
     ),
     coaching_suggestions.COACHING_CHECK_BACK: Materializer(
-        "conversation", None, _validate_coaching_check_back, _materialize_coaching_check_back
+        "conversation", _validate_coaching_check_back, _materialize_coaching_check_back
     ),
     coaching_suggestions.COACHING_OFFER: Materializer(
-        "messages", None, _validate_coaching_offer, _materialize_coaching_offer
+        "messages", _validate_coaching_offer, _materialize_coaching_offer
     ),
 }
 

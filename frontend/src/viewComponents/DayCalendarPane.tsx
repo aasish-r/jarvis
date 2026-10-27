@@ -15,14 +15,16 @@ import {
   LifeAreaChip,
   LoadingText,
   Popover,
-  useToast,
 } from "../ui";
 import { useDayPlan } from "../hooks/useDayPlan";
+import {
+  completionMessage,
+  useViewActionInvoker,
+} from "../hooks/useViewActionInvoker";
 import { queryKeys } from "../lib/queryKeys";
 import { CancelBlockPopover } from "../components/CancelBlockPopover";
 import { PaneDayGrid } from "../components/PaneDayGrid";
 import type { ViewComponentProps } from "./registry";
-import { useViewActions } from "./ViewActionsContext";
 
 export interface DayCalendarPanePayload extends Record<string, unknown> {
   date: string;
@@ -78,8 +80,7 @@ export function DayCalendarPane({
   } | null>(null);
   const { dayPlan, loading } = useDayPlan(date);
   const queryClient = useQueryClient();
-  const viewActions = useViewActions();
-  const showToast = useToast();
+  const invoker = useViewActionInvoker(componentId, actions);
 
   // Follow a new payload date the Assistant shows without discarding the
   // user's own ‹ › navigation in between (React's prop-change reset pattern).
@@ -107,100 +108,77 @@ export function DayCalendarPane({
     await queryClient.invalidateQueries({ queryKey: queryKeys.dayPlan(date) });
   }
 
-  async function handleComplete(blockId: string) {
-    if (!viewActions || !componentId || !actions?.complete) return;
+  /** Apply one optimistic patch to the cached day plan. */
+  function patchDayPlan(patch: (prev: DayPlan) => DayPlan) {
     queryClient.setQueryData<DayPlan>(queryKeys.dayPlan(date), (prev) =>
-      prev
-        ? {
-            ...prev,
-            scheduled_blocks: prev.scheduled_blocks.map((block) =>
-              block.id === blockId ? { ...block, status: "done" } : block,
-            ),
-          }
-        : prev,
+      prev ? patch(prev) : prev,
     );
-    try {
-      const result = await viewActions.invokeAction(componentId, "complete", {
-        block_id: blockId,
-      });
-      if (result.status === "pending") {
-        showToast({ message: "Confirm this in the panel to finish." });
-        await invalidate();
-        return;
-      }
-      const output = (result.output ?? {}) as {
-        summary?: unknown;
-        milestone?: unknown;
-      };
-      const summary =
-        typeof output.summary === "string"
-          ? output.summary
-          : "Done — that counts.";
-      const milestone =
-        typeof output.milestone === "string" ? output.milestone : null;
-      showToast({ message: milestone ? `${summary} ${milestone}` : summary });
-    } catch {
-      await invalidate();
-      showToast({
-        message: "Couldn't mark that done. Try again.",
-        tone: "danger",
-      });
-    }
   }
 
-  async function handleUncomplete(blockId: string) {
-    if (!viewActions || !componentId || !actions?.uncomplete) return;
-    queryClient.setQueryData<DayPlan>(queryKeys.dayPlan(date), (prev) =>
-      prev
-        ? {
-            ...prev,
-            scheduled_blocks: prev.scheduled_blocks.map((block) =>
-              block.id === blockId ? { ...block, status: "planned" } : block,
-            ),
-          }
-        : prev,
-    );
-    try {
-      await viewActions.invokeAction(componentId, "uncomplete", {
-        block_id: blockId,
-      });
-      showToast({ message: "Reopened — back to planned." });
-    } catch {
-      await invalidate();
-      showToast({
-        message: "Couldn't reopen that slot. Try again.",
-        tone: "danger",
-      });
-    }
+  function setBlockStatus(blockId: string, status: "done" | "planned") {
+    patchDayPlan((prev) => ({
+      ...prev,
+      scheduled_blocks: prev.scheduled_blocks.map((block) =>
+        block.id === blockId ? { ...block, status } : block,
+      ),
+    }));
   }
 
-  async function handleUpdateSlot(
+  function setBlockSpan(
     blockId: string,
     next: { starts_at?: string; ends_at?: string },
   ) {
-    if (!viewActions || !componentId || !actions?.update_slot) return;
-    queryClient.setQueryData<DayPlan>(queryKeys.dayPlan(date), (prev) =>
-      prev
-        ? {
-            ...prev,
-            scheduled_blocks: prev.scheduled_blocks.map((block) =>
-              block.id === blockId ? { ...block, ...next } : block,
-            ),
-          }
-        : prev,
-    );
-    try {
-      await viewActions.invokeAction(componentId, "update_slot", {
-        block_id: blockId,
-        ...next,
-      });
-    } catch {
-      await invalidate();
-      showToast({
-        message: "Couldn't move that slot. Try again.",
-        tone: "danger",
-      });
-    }
+    patchDayPlan((prev) => ({
+      ...prev,
+      scheduled_blocks: prev.scheduled_blocks.map((block) =>
+        block.id === blockId ? { ...block, ...next } : block,
+      ),
+    }));
+  }
+
+  function handleComplete(blockId: string) {
+    void invoker.run({
+      actionId: "complete",
+      itemId: blockId,
+      params: { block_id: blockId },
+      optimistic: {
+        apply: () => setBlockStatus(blockId, "done"),
+        rollback: invalidate,
+      },
+      pendingMessage: "Confirm this in the panel to finish.",
+      successMessage: (result) => completionMessage(result.output),
+      failureMessage: "Couldn't mark that done. Try again.",
+    });
+  }
+
+  function handleUncomplete(blockId: string) {
+    void invoker.run({
+      actionId: "uncomplete",
+      itemId: blockId,
+      params: { block_id: blockId },
+      optimistic: {
+        apply: () => setBlockStatus(blockId, "planned"),
+        rollback: invalidate,
+      },
+      successMessage: "Reopened — back to planned.",
+      failureMessage: "Couldn't reopen that slot. Try again.",
+    });
+  }
+
+  function handleUpdateSlot(
+    blockId: string,
+    next: { starts_at?: string; ends_at?: string },
+  ) {
+    void invoker.run({
+      actionId: "update_slot",
+      itemId: blockId,
+      params: { block_id: blockId, ...next },
+      optimistic: {
+        apply: () => setBlockSpan(blockId, next),
+        rollback: invalidate,
+      },
+      failureMessage: "Couldn't move that slot. Try again.",
+    });
   }
 
   /**
@@ -215,18 +193,13 @@ export function DayCalendarPane({
     setCancelTarget({ block, x: rect.left, y: rect.bottom + 4 });
   }
 
-  async function handleFinishFocus(blockId: string) {
-    if (!viewActions || !componentId || !actions?.finish_focus) return;
-    try {
-      await viewActions.invokeAction(componentId, "finish_focus", {
-        block_id: blockId,
-      });
-    } catch {
-      showToast({
-        message: "Couldn't end the focus session. Try again.",
-        tone: "danger",
-      });
-    }
+  function handleFinishFocus(blockId: string) {
+    void invoker.run({
+      actionId: "finish_focus",
+      itemId: blockId,
+      params: { block_id: blockId },
+      failureMessage: "Couldn't end the focus session. Try again.",
+    });
   }
 
   return (

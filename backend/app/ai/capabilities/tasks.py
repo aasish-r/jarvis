@@ -172,6 +172,7 @@ list_tasks_capability = Capability(
     input_schema=ListTasksInput,
     output_schema=ListTasksOutput,
     permission_scope=PermissionScope.read,
+    core=True,
     run=_run_list,
 )
 
@@ -348,6 +349,7 @@ create_task_capability = Capability(
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_create,
 )
 
@@ -550,6 +552,7 @@ complete_task_capability = Capability(
     input_schema=CompleteTaskInput,
     output_schema=TaskMutationOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_complete,
 )
 
@@ -1176,6 +1179,7 @@ bulk_complete_capability = Capability(
     input_schema=BulkCompleteInput,
     output_schema=BulkMutationOutput,
     permission_scope=PermissionScope.write,
+    core=True,
     run=_run_bulk_complete,
     summarize=_summarize_bulk("Complete"),
 )

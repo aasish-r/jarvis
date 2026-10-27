@@ -322,3 +322,28 @@ export function pendingBlocks(
     .map((block, index) => ({ block, index }))
     .filter(({ index }) => (blockStatuses[index] ?? "pending") === "pending");
 }
+
+export interface SuggestedPlanProgress {
+  /** Blocks the user has decided on (accepted or rejected). */
+  resolvedCount: number;
+  /** Whether any block still waits on the user. */
+  hasPendingBlocks: boolean;
+}
+
+/**
+ * The bulk-approve bar's summary. A missing status entry means a block that
+ * arrived with the plan but was not seeded yet, so it still counts as pending.
+ */
+export function suggestedPlanProgress(
+  plan: SuggestedPlan | null,
+  blockStatuses: SuggestedBlockStatuses,
+): SuggestedPlanProgress {
+  if (!plan) return { resolvedCount: 0, hasPendingBlocks: false };
+  const statuses = plan.blocks.map(
+    (_block, index) => blockStatuses[index] ?? "pending",
+  );
+  return {
+    resolvedCount: statuses.filter((status) => status !== "pending").length,
+    hasPendingBlocks: statuses.some((status) => status === "pending"),
+  };
+}

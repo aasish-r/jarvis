@@ -1,6 +1,10 @@
 import { useCallback, useContext, useState } from "react";
 import { ToastContext } from "../ui/useToast";
-import { useViewActions } from "../viewComponents";
+import { useViewActions, type ViewComponentAction } from "../viewComponents";
+import {
+  completionMessage,
+  useViewActionInvoker,
+} from "./useViewActionInvoker";
 import type {
   CompletionOut,
   SlotUpdateRequest,
@@ -21,6 +25,16 @@ interface UseSlotCompletionArgs {
 }
 
 /**
+ * The Planner is not a hosted View Component, so it has no registry-injected
+ * action allowlist. This is the one registered `planner.dayCalendar` action the
+ * Planner's trust-spine completion shares, declared so the invoker's guard owns
+ * the write like every other surface.
+ */
+const PLANNER_COMPLETE_ACTIONS: Record<string, ViewComponentAction> = {
+  complete: { capability: "planner.complete_slot", label: "Complete" },
+};
+
+/**
  * Owns the "a slot is done" behaviour. Marking a block complete routes through
  * the View Component action when a trust spine is present (a confirmation
  * outcome included) and falls back to the direct slot mutation otherwise. The
@@ -38,6 +52,10 @@ export function useSlotCompletion({
   refetch,
 }: UseSlotCompletionArgs) {
   const viewActions = useViewActions();
+  const invoker = useViewActionInvoker(
+    "planner.dayCalendar",
+    PLANNER_COMPLETE_ACTIONS,
+  );
   const showToast = useContext(ToastContext);
   const [finishedBlockId, setFinishedBlockId] = useState<string | null>(null);
   const [focusCheckinBlockId, setFocusCheckinBlockId] = useState<string | null>(
@@ -53,40 +71,29 @@ export function useSlotCompletion({
 
   const handleCompleteBlock = useCallback(
     async (blockId: string) => {
-      try {
-        if (viewActions) {
-          const result = await viewActions.invokeAction(
-            "planner.dayCalendar",
-            "complete",
-            { block_id: blockId },
-          );
-          if (result.status === "pending") {
-            showToast?.({ message: "Confirm this in the panel to finish." });
-            return;
-          }
-          const output = (result.output ?? {}) as Partial<CompletionOut>;
-          // The action seam already awaited the `dayPlan:<date>` effect.
-          const summary =
-            typeof output.summary === "string"
-              ? output.summary
-              : "Done — that counts.";
-          const milestone =
-            typeof output.milestone === "string" ? output.milestone : null;
-          showToast?.({
-            message: milestone ? `${summary} ${milestone}` : summary,
-          });
-          showFocusCheckinIfFocus(output.slot);
-          return;
-        }
+      if (viewActions) {
+        // The action seam owns the pending/success/failure copy and awaits the
+        // completion's declared `dayPlan:<date>` effect before resolving.
+        await invoker.run({
+          actionId: "complete",
+          itemId: blockId,
+          params: { block_id: blockId },
+          pendingMessage: "Confirm this in the panel to finish.",
+          successMessage: (result) => completionMessage(result.output),
+          failureMessage: "Couldn't mark that done. Try again.",
+          onSuccess: (result) => {
+            const output = (result.output ?? {}) as Partial<CompletionOut>;
+            showFocusCheckinIfFocus(output.slot);
+          },
+        });
+        return;
+      }
 
-        if (!completeSlotAsync) return;
+      if (!completeSlotAsync) return;
+      try {
         // `completeSlot` resolves after the declared day-plan effect settles.
         const completion = await completeSlotAsync(blockId);
-        showToast?.({
-          message: completion.milestone
-            ? `${completion.summary} ${completion.milestone}`
-            : completion.summary,
-        });
+        showToast?.({ message: completionMessage(completion) });
         showFocusCheckinIfFocus(completion.slot);
       } catch {
         showToast?.({
@@ -95,7 +102,13 @@ export function useSlotCompletion({
         });
       }
     },
-    [viewActions, showToast, completeSlotAsync, showFocusCheckinIfFocus],
+    [
+      viewActions,
+      invoker,
+      showToast,
+      completeSlotAsync,
+      showFocusCheckinIfFocus,
+    ],
   );
 
   const handleFinishFocus = useCallback(

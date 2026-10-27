@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiErrorOf } from "../api/errors";
 import type { CoachingReason } from "../types/coaching";
 import type { RecurrenceScope, TimeBlockOut } from "../types/planner";
 import { useCancelSlot } from "../hooks/usePlannerSlots";
@@ -23,10 +24,9 @@ interface Props {
 }
 
 function serverDetail(error: unknown): string {
-  const detail = (
-    error as { response?: { data?: { detail?: unknown } } } | undefined
-  )?.response?.data?.detail;
-  if (typeof detail === "string" && detail.trim()) return detail;
+  const apiError = apiErrorOf(error);
+  if (apiError.serverMessage && apiError.message.trim())
+    return apiError.message;
   return "Couldn't cancel that slot. Try again.";
 }
 

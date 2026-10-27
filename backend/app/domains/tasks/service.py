@@ -8,7 +8,6 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.cross_domain_reads import has_committed_block as _has_committed_block
 from app.core.effects import EffectResource, write_effect
 from app.core.purge import delete_with_dependents
 from app.core.time import day_bounds, user_tz
@@ -1395,11 +1394,3 @@ async def count_board_tasks(
         query = _apply_task_filter(_tasks_query(user_id).where(*conds), _view_count_filter(filters))
         total += await _count_tasks(db, query)
     return total
-
-
-async def has_committed_block(db: AsyncSession, user_id: str, task_id: str) -> bool:
-    """Return True when the task has a future planned slot (D-17).
-
-    Used by Phase 10's board-view InlineEdit lock on scheduled_time.
-    """
-    return await _has_committed_block(db, user_id, task_id)

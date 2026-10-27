@@ -16,7 +16,12 @@ import { PlannerSetupCard } from "../components/PlannerSetupCard";
 import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
-import { useSuggestedPlan } from "../hooks/useSuggestedPlan";
+import { SuggestedPlanDragOverlay } from "../components/SuggestedPlanLayer";
+import { useDateParam } from "../hooks/useDateParam";
+import {
+  suggestedPlanProgress,
+  useSuggestedPlan,
+} from "../hooks/useSuggestedPlan";
 import { useDayPlan } from "../hooks/useDayPlan";
 import { usePlannerSlots } from "../hooks/usePlannerSlots";
 import { usePlannerDragReschedule } from "../hooks/usePlannerDragReschedule";
@@ -26,12 +31,16 @@ import { useFocusSession } from "../hooks/useFocusSession";
 import { useSettings } from "../hooks/useSettings";
 import { useGoals } from "../hooks/useGoals";
 import { useOpenTasks } from "../hooks/useOpenTasks";
-import { todayLocalIso } from "../lib/dates";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
-import { buildTaskMap, resolveBlockTitle } from "../lib/resolveTaskTitle";
+import { buildTaskMap } from "../lib/resolveTaskTitle";
 import { isRunning } from "../lib/slotStatus";
+import { useToast } from "../ui";
 import type { LifeArea } from "../types/api";
-import type { SuggestedBlock, TimeBlockOut } from "../types/planner";
+import type {
+  SlotTaskRef,
+  SuggestedBlock,
+  TimeBlockOut,
+} from "../types/planner";
 
 /** How long the deep-link highlight stays on a block. */
 const HIGHLIGHT_MS = 2400;
@@ -44,10 +53,6 @@ const LIFE_AREA_FILTERS: Array<{ value: LifeAreaFilter; label: string }> = [
   { value: "personal", label: "Personal" },
 ];
 
-function isValidIsoDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
 function matchesLifeAreaFilter(
   lifeArea: LifeArea | undefined,
   filter: LifeAreaFilter,
@@ -57,29 +62,16 @@ function matchesLifeAreaFilter(
 
 /**
  * The drag overlay for the Planner workspace. Backlog tasks return `null` so
- * `WorkspaceDnd` falls back to its default task chip; scheduled blocks and
- * suggested ghost blocks render a small slot preview because a task chip would
- * be misleading.
+ * `WorkspaceDnd` falls back to its default task chip; the suggested-plan layer
+ * renders its own ghost preview, and scheduled blocks render a small slot
+ * preview because a task chip would be misleading.
  */
 function renderPlannerOverlay(
   active: Record<string, unknown>,
   taskMap: Record<string, string>,
 ): ReactNode {
   if (active.type === "suggested") {
-    const suggested = active.block as SuggestedBlock | undefined;
-    if (!suggested) return null;
-    return (
-      <div className="rotate-2 shadow-floating">
-        <div className="rounded-md border border-dashed border-accent-gold bg-bg-card px-3 py-2">
-          <span className="text-label text-text-primary">
-            {resolveBlockTitle(suggested, taskMap)}
-          </span>
-          <span className="ml-2 text-tiny text-text-dim">
-            {suggested.starts_at} - {suggested.ends_at}
-          </span>
-        </div>
-      </div>
-    );
+    return <SuggestedPlanDragOverlay active={active} taskMap={taskMap} />;
   }
 
   const block = active.block as TimeBlockOut | undefined;
@@ -93,30 +85,49 @@ function renderPlannerOverlay(
   );
 }
 
+interface FocusCheckinOverlayProps {
+  blockId: string;
+  tasks?: SlotTaskRef[];
+  onSaved: () => void;
+  onClose: () => void;
+}
+
+/**
+ * The one shell for the optional focus check-in, shared by its two entries: the
+ * `?action=checkin` notification deep link and the prompt after a completed
+ * focus slot. `SessionFeedbackForm` owns the form; this owns the centered
+ * overlay and its close/save wiring.
+ */
+function FocusCheckinOverlay({
+  blockId,
+  tasks,
+  onSaved,
+  onClose,
+}: FocusCheckinOverlayProps) {
+  return (
+    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
+      <div className="w-full max-w-md">
+        <SessionFeedbackForm
+          blockId={blockId}
+          mode="focus_checkin"
+          tasks={tasks}
+          onSaved={onSaved}
+          onClose={onClose}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function Planner() {
-  const today = todayLocalIso();
+  const [selectedDate, setSelectedDate] = useDateParam("allow-future");
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const rawDateParam = searchParams.get("date");
-  const selectedDate =
-    rawDateParam && isValidIsoDate(rawDateParam) ? rawDateParam : today;
+  const showToast = useToast();
   const [lifeAreaFilter, setLifeAreaFilter] = useState<LifeAreaFilter>("all");
   const [highlightBlockId, setHighlightBlockId] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
   const suggestedFromBoard = useRef(false);
-
-  const setSelectedDate = useCallback(
-    (next: string) => {
-      const nextParams = new URLSearchParams(searchParams);
-      if (next === today) {
-        nextParams.delete("date");
-      } else {
-        nextParams.set("date", next);
-      }
-      setSearchParams(nextParams, { replace: false });
-    },
-    [searchParams, setSearchParams, today],
-  );
 
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
   const { createSlot, updateSlot, updateSlotAsync, completeSlotAsync } =
@@ -233,6 +244,15 @@ export function Planner() {
     clearAction,
   } = usePlannerNotificationActions({ dayPlan, refetch });
 
+  // The notification hook reports snooze/cancel outcomes and stale deep links;
+  // the page's one message surface is the shared toast, so hand each message
+  // over as it arrives and clear it from the hook's state.
+  useEffect(() => {
+    if (!notificationMessage) return;
+    showToast({ message: notificationMessage });
+    setNotificationMessage(null);
+  }, [notificationMessage, setNotificationMessage, showToast]);
+
   // `?from=board` — the whiteboard handoff. It carries TODAY's task ids in
   // manual order through route state; once the day plan has loaded, ask for one
   // deterministic suggestion and show it as ghost blocks. Nothing is placed
@@ -282,7 +302,7 @@ export function Planner() {
       : undefined;
     if (!block || localDate(block.starts_at) !== selectedDate) {
       queueMicrotask(() =>
-        setNotificationMessage("This slot is no longer available."),
+        showToast({ message: "This slot is no longer available." }),
       );
       return;
     }
@@ -298,13 +318,7 @@ export function Planner() {
         highlightTimerRef.current = null;
       }, HIGHLIGHT_MS);
     });
-  }, [
-    dayPlan,
-    searchParams,
-    selectedDate,
-    setNotificationMessage,
-    setSearchParams,
-  ]);
+  }, [dayPlan, searchParams, selectedDate, setSearchParams, showToast]);
 
   useEffect(
     () => () => {
@@ -333,33 +347,19 @@ export function Planner() {
       ),
     [dayPlan?.unscheduled_tasks, lifeAreaFilter],
   );
-  const visibleSuggestedBlockIndices = useMemo(() => {
-    if (!plan || lifeAreaFilter === "all") return undefined;
-    const visible: number[] = [];
-    plan.blocks.forEach((block, index) => {
-      if (
-        matchesLifeAreaFilter(block.life_area ?? "personal", lifeAreaFilter)
-      ) {
-        visible.push(index);
-      }
-    });
-    return visible;
-  }, [plan, lifeAreaFilter]);
+  // The suggested-plan layer applies this view policy itself; the page only
+  // declares which life area the current view shows.
+  const isSuggestedBlockVisible = useCallback(
+    (block: SuggestedBlock) =>
+      matchesLifeAreaFilter(block.life_area ?? "personal", lifeAreaFilter),
+    [lifeAreaFilter],
+  );
 
-  const [highlightedBlockIndex, setHighlightedBlockIndex] = useState<
-    number | null
-  >(null);
-
-  // Calculate resolved count for bulk bar
-  const resolvedCount = plan
-    ? Object.values(blockStatuses).filter(
-        (status) => status === "accepted" || status === "rejected",
-      ).length
-    : 0;
-  const hasPendingBlocks = plan
-    ? Object.values(blockStatuses).some((status) => status === "pending") ||
-      plan.blocks.length > Object.keys(blockStatuses).length
-    : false;
+  // Bulk-approve bar summary, owned by the suggested-plan layer's status rules.
+  const { resolvedCount, hasPendingBlocks } = suggestedPlanProgress(
+    plan,
+    blockStatuses,
+  );
   // The board handoff stays a suggestion: show the quiet context line only
   // while its ghost blocks are still waiting for the user's decision.
   const showBoardSuggestionNote =
@@ -382,6 +382,17 @@ export function Planner() {
   const handleDismissSetup = () => {
     updateSettings({ show_planner_setup: false });
   };
+
+  // One check-in instance serves both entries: the `?action=checkin`
+  // notification deep link (URL-owned) and the prompt after a completed focus
+  // slot. The overlay covers the grid, so only one can be in use at a time.
+  const notificationCheckin =
+    notificationAction === "checkin" ? notificationBlock : null;
+  const checkinBlockId = notificationCheckin?.id ?? focusCheckinBlockId;
+  const checkinBlockTasks = notificationCheckin
+    ? notificationCheckin.tasks
+    : focusCheckinBlock?.tasks;
+  const closeCheckin = notificationCheckin ? clearAction : clearFocusCheckin;
 
   return (
     <div className="relative h-full min-h-0">
@@ -566,15 +577,19 @@ export function Planner() {
                 onFinishedEditorClosed={clearFinishedBlock}
                 onFinishedSlotUpdate={handleFinishedSlotUpdate}
                 highlightBlockId={highlightBlockId}
-                suggestedBlocks={plan?.blocks}
-                visibleSuggestedBlockIndices={visibleSuggestedBlockIndices}
-                blockStatuses={blockStatuses}
-                acceptingBlockIndices={acceptingBlockIndices}
-                onAcceptBlock={acceptBlock}
-                onRejectBlock={rejectBlock}
-                onHoverSuggestedBlock={setHighlightedBlockIndex}
-                highlightedBlockIndex={highlightedBlockIndex}
-                taskMap={taskMap}
+                suggestedPlan={
+                  plan
+                    ? {
+                        plan,
+                        blockStatuses,
+                        acceptingBlockIndices,
+                        isBlockVisible: isSuggestedBlockVisible,
+                        onAccept: acceptBlock,
+                        onReject: rejectBlock,
+                        taskMap,
+                      }
+                    : undefined
+                }
               />
             )}
           </div>
@@ -601,12 +616,6 @@ export function Planner() {
 
       {/* The check-in push deep link only highlights the block; its tick and
           cancel controls are the resolution. */}
-
-      {notificationMessage && (
-        <div className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-border-default bg-bg-card px-3 py-2 text-sm text-text-primary shadow-floating">
-          {notificationMessage}
-        </div>
-      )}
 
       {notificationBlock && !notificationAction && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
@@ -642,39 +651,17 @@ export function Planner() {
         </div>
       )}
 
-      {notificationBlock && notificationAction === "checkin" && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
-          <div className="w-full max-w-md">
-            <SessionFeedbackForm
-              blockId={notificationBlock.id}
-              mode="focus_checkin"
-              tasks={notificationBlock.tasks}
-              onSaved={() => {
-                setNotificationMessage("Focus check-in saved.");
-                clearAction();
-              }}
-              onClose={clearAction}
-            />
-          </div>
-        </div>
-      )}
-
-      {focusCheckinBlockId && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
-          <div className="w-full max-w-md">
-            <SessionFeedbackForm
-              blockId={focusCheckinBlockId}
-              mode="focus_checkin"
-              tasks={focusCheckinBlock?.tasks}
-              onSaved={() => {
-                setNotificationMessage("Focus check-in saved.");
-                clearFocusCheckin();
-              }}
-              onClose={clearFocusCheckin}
-            />
-          </div>
-        </div>
-      )}
+      {checkinBlockId ? (
+        <FocusCheckinOverlay
+          blockId={checkinBlockId}
+          tasks={checkinBlockTasks}
+          onSaved={() => {
+            showToast({ message: "Focus check-in saved." });
+            closeCheckin();
+          }}
+          onClose={closeCheckin}
+        />
+      ) : null}
     </div>
   );
 }

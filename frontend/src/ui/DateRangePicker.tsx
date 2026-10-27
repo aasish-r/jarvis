@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useIsMobileLayout } from "../hooks/useMediaQuery";
 import { cn } from "./cn";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
@@ -65,7 +66,6 @@ const MONTHS_LONG = [
   "December",
 ];
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-const MOBILE_QUERY = "(max-width: 767px)";
 
 function parseIso(iso: string): Date {
   const [year, month, day] = iso.split("-").map(Number);
@@ -146,30 +146,6 @@ function buildMonthCells(month: Date): Cell[] {
   });
 }
 
-function useIsMobile(): boolean {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia(MOBILE_QUERY).matches
-      : false,
-  );
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const query = window.matchMedia(MOBILE_QUERY);
-    const handleChange = () => setIsMobile(query.matches);
-    handleChange();
-    query.addEventListener?.("change", handleChange);
-    return () => query.removeEventListener?.("change", handleChange);
-  }, []);
-
-  return isMobile;
-}
-
 export function DateRangePicker({
   value,
   onChange,
@@ -181,7 +157,7 @@ export function DateRangePicker({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange | null>(null);
   const [viewMonth, setViewMonth] = useState(() => monthOf(todayIso()));
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobileLayout();
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const close = useCallback(() => setOpen(false), []);

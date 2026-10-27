@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { DayMealsList } from "../components/DayMealsList";
 import { DayWorkoutsList } from "../components/DayWorkoutsList";
 import { DietChart } from "../components/DietChart";
@@ -11,6 +10,7 @@ import { ProfileSetupBanner } from "../components/ProfileSetupBanner";
 import { WorkoutHeatmap } from "../components/WorkoutHeatmap";
 import { useApproveSuggestion } from "../hooks/useApproveSuggestion";
 import { useCapture } from "../hooks/useCapture";
+import { useDateParam } from "../hooks/useDateParam";
 import { useDeficitSeries } from "../hooks/useDeficitSeries";
 import { useFitnessDashboard } from "../hooks/useFitnessDashboard";
 import { useFitnessDays } from "../hooks/useFitnessDays";
@@ -22,14 +22,6 @@ import api from "../api/client";
 import { formatLocalDate, mondayOf, todayLocalIso } from "../lib/dates";
 import type { Suggestion } from "../types/api";
 
-function todayIso() {
-  return todayLocalIso();
-}
-
-function isValidIsoDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
 function shortDayLabel(iso: string): string {
   return new Date(iso + "T12:00:00").toLocaleDateString("en-US", {
     weekday: "short",
@@ -39,26 +31,9 @@ function shortDayLabel(iso: string): string {
 }
 
 export function Fitness() {
-  const today = todayIso();
-  const [params, setParams] = useSearchParams();
+  const today = todayLocalIso();
+  const [selectedDate, setSelectedDate] = useDateParam("clamp-to-today");
   const { profile } = useProfile();
-
-  const rawDateParam = params.get("date");
-  // Defensive: clamp invalid or future dates back to today.
-  const selectedDate =
-    rawDateParam && isValidIsoDate(rawDateParam) && rawDateParam <= today
-      ? rawDateParam
-      : today;
-
-  function setSelectedDate(next: string) {
-    const nextParams = new URLSearchParams(params);
-    if (next === today) {
-      nextParams.delete("date");
-    } else {
-      nextParams.set("date", next);
-    }
-    setParams(nextParams, { replace: false });
-  }
 
   const { data: dashboard } = useFitnessDashboard(selectedDate);
   const { data: deficit } = useDeficitSeries("7d");

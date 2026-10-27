@@ -23,7 +23,9 @@ from app.domains.planner.service import list_slots_for_day
 from app.domains.wellbeing.service import planner_day_wellbeing
 from app.domains.wellbeing.service import summary as wellbeing_summary
 
-_mental_logs = OwnerScopedResource(MentalFitnessLog, label="Mental fitness log")
+mental_logs = OwnerScopedResource(
+    MentalFitnessLog, label="Mental fitness log", effect=EffectResource.mental
+)
 
 RECENT_MENTAL_STATUSES = frozenset({"confirmed", "pending_review"})
 
@@ -646,13 +648,13 @@ async def complete_focus_habits_from_journal(
 
 
 async def list_mental_logs(db: AsyncSession, user_id: str) -> list[MentalFitnessLog]:
-    return await _mental_logs.list(db, user_id)
+    return await mental_logs.list(db, user_id)
 
 
 async def list_recent_mental_logs(
     db: AsyncSession, user_id: str, days: int
 ) -> list[MentalFitnessLog]:
-    return await _mental_logs.recent(
+    return await mental_logs.recent(
         db,
         user_id,
         days,
@@ -662,23 +664,18 @@ async def list_recent_mental_logs(
 
 
 async def get_mental_log(db: AsyncSession, user_id: str, log_id: str) -> MentalFitnessLog | None:
-    return await _mental_logs.get(db, user_id, log_id)
+    return await mental_logs.get(db, user_id, log_id)
 
 
 async def create_mental_log(db: AsyncSession, user_id: str, data: dict) -> MentalFitnessLog:
-    log = await _mental_logs.create(db, user_id, data)
-    write_effect(EffectResource.mental)
-    return log
+    return await mental_logs.create(db, user_id, data)
 
 
 async def update_mental_log(
     db: AsyncSession, mental_log: MentalFitnessLog, data: dict
 ) -> MentalFitnessLog:
-    updated = await _mental_logs.update(db, mental_log, data)
-    write_effect(EffectResource.mental)
-    return updated
+    return await mental_logs.update(db, mental_log, data)
 
 
 async def delete_mental_log(db: AsyncSession, mental_log: MentalFitnessLog) -> None:
-    await _mental_logs.delete(db, mental_log)
-    write_effect(EffectResource.mental)
+    await mental_logs.delete(db, mental_log)

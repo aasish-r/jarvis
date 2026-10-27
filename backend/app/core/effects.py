@@ -63,12 +63,10 @@ def begin_effects() -> None:
     _effects.set([])
 
 
-def emit_effect(resource: EffectResource | str, identity: str | None = None) -> None:
+def emit_effect(resource: EffectResource, identity: str | None = None) -> None:
     """Declare that ``resource`` (optionally a specific ``identity``) is stale.
 
-    Raw strings remain accepted at runtime so call sites migrate to
-    ``EffectResource`` at their own pace (the Phase 1 sweep); new code should
-    call ``write_effect`` instead.
+    New code should call ``write_effect`` instead.
 
     Safe to call outside a request (e.g. direct service tests): a collector is
     created on demand and simply never drained.

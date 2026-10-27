@@ -1,6 +1,5 @@
 import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
 import { DailyReflection } from "../components/DailyReflection";
 import { DailyDigest } from "../components/DailyDigest";
 import { DayLine } from "../components/DayLine";
@@ -15,20 +14,11 @@ import {
   getWeeklySummary,
 } from "../api/journal";
 import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
+import { useDateParam } from "../hooks/useDateParam";
 import { useJournal } from "../hooks/useJournal";
-import { formatLocalDate, todayLocalIso } from "../lib/dates";
+import { formatLocalDate } from "../lib/dates";
 import { queryKeys } from "../lib/queryKeys";
 import { Heading, SectionLabel } from "../ui";
-
-function todayDate(): string {
-  return todayLocalIso();
-}
-
-function isValidIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T12:00:00`);
-  return !Number.isNaN(parsed.getTime()) && formatLocalDate(parsed) === value;
-}
 
 function weekStart(date: string): string {
   const selected = new Date(`${date}T12:00:00`);
@@ -57,11 +47,7 @@ function followingMonthStart(monthStart: string): string {
 }
 
 export function Journal() {
-  const today = todayDate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const requestedDate = searchParams.get("date");
-  const selectedDate =
-    requestedDate && isValidIsoDate(requestedDate) ? requestedDate : today;
+  const [selectedDate, setSelectedDate] = useDateParam("allow-future");
   const { data: reflections } = useQuery({
     queryKey: queryKeys.journal.reflections(selectedDate),
     queryFn: async () => {
@@ -147,13 +133,6 @@ export function Journal() {
   const canManuallyExtract =
     text.trim().length > 0 &&
     ["pending", "stale", "failed"].includes(extractionStatus);
-
-  function setSelectedDate(next: string) {
-    const nextParams = new URLSearchParams(searchParams);
-    if (next === today) nextParams.delete("date");
-    else nextParams.set("date", next);
-    setSearchParams(nextParams, { replace: false });
-  }
 
   if (loading) {
     return (
