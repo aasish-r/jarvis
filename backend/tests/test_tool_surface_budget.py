@@ -10,8 +10,9 @@ documentation.
 
 This test pins that win. A change that pushes the surface past the budget is not
 forbidden, but it must be deliberate: trim elsewhere, or raise ``BUDGET_CHARS``
-(and record why in the relevant ADR). +3% headroom leaves room for a small copy
-edit without shipping a silent regression.
+(and record why in the relevant ADR). The headroom is deliberately small so a
+copy edit cannot slip in silently; if the measured surface sits just under the
+budget, raise it with a recorded reason rather than leaving a false claim.
 """
 
 import json
@@ -39,7 +40,14 @@ from app.ai.capabilities import build_default_registry
 # with them: 60,128 chars — 21.0% below the pre-hardening 76,079, so the
 # ADR-0042 promise is restated as "at least a fifth below" and both guards move
 # together. Budget raised deliberately with this comment.
-BUDGET_CHARS = 60_800
+#
+# 2026-10-27 (ADR-0042 addendum #3): learnings had a full domain and page but no
+# Assistant Capability, so "save it as a learning" became a note. Giving the
+# domain its three capabilities (learnings.create/list/archive) adds 1,660 chars:
+# measured 61,788 chars — 18.8% below the pre-hardening surface, after the
+# memory surface above. The floor is restated as "at least 18% below" and both
+# guards move together.
+BUDGET_CHARS = 62_000
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -55,20 +63,19 @@ def test_tool_surface_stays_inside_its_char_budget():
 
     assert len(serialized) <= BUDGET_CHARS, (
         f"the visible tool surface is {len(serialized)} chars, over the "
-        f"{BUDGET_CHARS}-char budget (+3% above the 52,969 measured after "
-        "ADR-0042). Trim descriptions/schema prose or raise the budget with a "
-        "recorded reason."
+        f"{BUDGET_CHARS}-char budget recorded in ADR-0042's addenda. Trim "
+        "descriptions/schema prose or raise the budget with a recorded reason."
     )
 
 
 def test_tool_surface_keeps_its_hardening_win():
-    # ADR-0042 promised a 30% reduction; its 2026-10-27 addenda record the quota
-    # gestures (+2.2k) and the assistant-memory surface (+3.2k), so the promise is
-    # restated one last time as "still at least a fifth below the pre-hardening
-    # surface". Both bounds sit just above the measured 60,128 chars.
+    # ADR-0042 promised a 30% reduction. Its 2026-10-27 addenda record the quota
+    # gestures (+2.2k), the assistant-memory surface (+3.2k) and the learnings
+    # surface (+1.7k), so the promise is restated as "still at least 18% below
+    # the pre-hardening surface". Both bounds sit just above the measured 61,788.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.80, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.82, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

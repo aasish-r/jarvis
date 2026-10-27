@@ -142,7 +142,7 @@ one code path for exposure, execution, audit and recovery.
 - **`hidden` is untouched.** It remains the only exposure switch; discovery never searches or lists
   hidden Capabilities.
 - **Adding a Capability needs no exposure change**: it appears in search/manifest automatically.
-  Renaming a core Capability fails `test_the_core_is_the_documented_fifteen_tools`; a missing core
+  Renaming a core Capability fails the core-set test; a missing core
   tool is logged and stays searchable.
 - **Tests.** `backend/tests/test_tool_discovery.py` covers core/manifest/ranking/limits/dedupe/cap/
   hidden/no-match/logging, the exact-name property over the registry, and scripted-LLM loop flows
@@ -159,3 +159,14 @@ for mid-turn `tools` mutation/caching; (2) production eval — starved requests,
 search hit/no-match rate, steps per turn and input tokens against the full-catalog baseline — to
 decide whether the core set and `MAX_TOOL_DEFINITIONS` should change; (3) revisit the read half of
 the core set once read usage is measured.
+
+## Addendum (2026-10-27): `learnings.create` joins the core
+
+The core is now 18 tools (17 after the assistant-memory addendum, plus this one).
+`learnings.create` was added after the 2026-10-27 production turn that asked to
+"save it as a learning": the learnings domain had no Capability at all, so the
+model used `notes.add`, which was core, and created a note list named "Learning".
+The lesson-save gesture must be visible next to `notes.add` on every turn rather
+than left to a discovery step the model may not take. The core + meta token test
+still passes (≈5,111 tokens against the 6,000 limit), and the pinned core set in
+`tests/test_tool_discovery.py` records the incident as the reason.

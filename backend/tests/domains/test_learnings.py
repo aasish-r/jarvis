@@ -58,6 +58,21 @@ async def test_create_learning_and_list_counts(client, auth_headers):
     }
 
 
+async def test_create_learning_normalizes_tags_like_the_assistant(client, auth_headers):
+    created = await client.post(
+        "/api/learnings",
+        headers=auth_headers,
+        json={
+            "title": "Tag surfaces",
+            "lesson": "The web page and the Assistant store the same tags.",
+            "tags": [" Focus ", "focus", "", "Focus"],
+        },
+    )
+
+    assert created.status_code == 200, created.text
+    assert created.json()["tags"] == ["Focus"]
+
+
 async def test_learning_detail_splits_evidence(client, auth_headers):
     created = await client.post(
         "/api/learnings",

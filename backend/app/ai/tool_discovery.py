@@ -41,6 +41,11 @@ SEARCH_TOOL_NAME = "assistant__search_tools"
 # so the read entries (tasks.list, planner.show_day, notes.search, journal.append,
 # coaching.board_context) are included by judgement; assistant.report_limitation
 # is core so genuine capability gaps stay recordable without a search.
+# learnings.create is core by incident judgement (2026-10-27): "save it as a
+# learning" had no learning tool in the core, so the model filed a note in a list
+# named "Learning". Core keeps lesson capture next to notes.add on every turn.
+# memory.remember/list are core (ADR-0048) so a stated durable fact is saved
+# without a discovery step.
 # Order is the model-facing order and is stable so the prompt prefix is cacheable.
 CORE_TOOL_NAMES: tuple[str, ...] = (
     "tasks.list",
@@ -54,6 +59,7 @@ CORE_TOOL_NAMES: tuple[str, ...] = (
     "planner.finish_focus",
     "notes.search",
     "notes.add",
+    "learnings.create",
     "memory.remember",
     "memory.list",
     "journal.append",
@@ -63,8 +69,8 @@ CORE_TOOL_NAMES: tuple[str, ...] = (
 )
 
 # The whole turn's tool array is capped so a model that keeps searching cannot
-# grow the context without bound. 40 total leaves 24 loadable tools beside the
-# 15-tool core and the meta-tool.
+# grow the context without bound. 40 total leaves 21 loadable tools beside the
+# 18-tool core and the meta-tool.
 MAX_TOOL_DEFINITIONS = 40
 
 # How many matches a query returns by default (and the meta-tool's documented
@@ -76,7 +82,7 @@ MAX_SEARCH_LIMIT = 10
 # manifest stays ~1.5-2k tokens for the whole catalog.
 _ONE_LINE_LIMIT = 80
 
-# The empty-query manifest groups the 13 product domains. The `assistant`
+# The empty-query manifest groups the 14 product domains. The `assistant`
 # namespace is the loop's own affordance namespace (report_limitation, which is
 # core), not a product module, so it is not listed; every non-core tool still
 # appears in the manifest (pinned by tests).
@@ -362,9 +368,10 @@ class ToolDiscovery:
         """The grouped domain manifest: every visible tool, one line each.
 
         Each entry is ``"name: one-line description"`` (``[loaded]`` prefixed
-        when it is already callable) so all 72 tools fit in roughly 1.8k tokens.
-        Core tools are listed too, so the manifest is a complete picture of what
-        exists and the journal domain (whose only tool is core) is discoverable.
+        when it is already callable) so every visible tool fits in roughly 2k
+        tokens. Core tools are listed too, so the manifest is a complete picture
+        of what exists and the journal domain (whose only tool is core) is
+        discoverable.
         """
         loaded_names = {capability.name for capability in self._core}
         loaded_names.update(capability.name for capability in self._loaded)

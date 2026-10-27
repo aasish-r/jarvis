@@ -38,6 +38,11 @@ from app.ai.capabilities.guidelines import (
     update_guideline_capability,
 )
 from app.ai.capabilities.journal import journal_append_capability
+from app.ai.capabilities.learnings import (
+    archive_learning_capability,
+    create_learning_capability,
+    list_learnings_capability,
+)
 from app.ai.capabilities.limitations import report_limitation_capability
 from app.ai.capabilities.memory import (
     clear_all_memories_capability,
@@ -206,6 +211,9 @@ def build_default_registry() -> CapabilityRegistry:
         create_guideline_capability,
         update_guideline_capability,
         archive_guideline_capability,
+        list_learnings_capability,
+        create_learning_capability,
+        archive_learning_capability,
         remember_memory_capability,
         list_memories_capability,
         update_memory_capability,
