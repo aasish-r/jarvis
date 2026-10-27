@@ -115,7 +115,7 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
 list_goals_capability = Capability(
     name="goals.list",
     description=(
-        "List goals with status, progress, and this week's commitments "
+        "List goals with status, progress, and this week's habits "
         "(goal-linked repeating tasks: cadence, done/planned, per-day states)."
     ),
     input_schema=ListGoalsInput,
@@ -243,7 +243,7 @@ async def _preview_delete(context: CapabilityContext, params: DeleteGoalInput) -
         )
     commitments = await count_live_commitments(context.db, context.user_id, goal.id)
     if commitments:
-        noun = "commitment" if commitments == 1 else "commitments"
+        noun = "habit" if commitments == 1 else "habits"
         return CapabilityPreview(
             summary=(
                 f"Delete '{goal.name}'? Its {commitments} {noun} will keep repeating "

@@ -65,9 +65,15 @@ function makeParsed(
 
 interface RenderModalOptions {
   onOpenTask?: (taskId: string) => void | Promise<void>;
+  mode?: "task" | "habit";
+  initialGoalId?: string | null;
 }
 
-function renderModal({ onOpenTask }: RenderModalOptions = {}) {
+function renderModal({
+  onOpenTask,
+  mode,
+  initialGoalId,
+}: RenderModalOptions = {}) {
   const onClose = vi.fn();
   const onCreated = vi.fn();
   const client = new QueryClient({
@@ -79,6 +85,8 @@ function renderModal({ onOpenTask }: RenderModalOptions = {}) {
         onClose={onClose}
         onCreated={onCreated}
         onOpenTask={onOpenTask}
+        mode={mode}
+        initialGoalId={initialGoalId}
       />
     </QueryClientProvider>,
   );
@@ -713,7 +721,7 @@ describe("QuickAddModal similar tasks", () => {
   });
 });
 
-describe("QuickAddModal prefill", () => {
+describe("QuickAddModal parsed quota", () => {
   beforeEach(() => {
     vi.mocked(parseTask).mockReset();
     vi.mocked(createTask)
@@ -727,39 +735,188 @@ describe("QuickAddModal prefill", () => {
       } as unknown as ReturnType<typeof useGoals>);
   });
 
-  it("pre-fills a commitment's goal and keeps it through a parse", async () => {
-    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
-    const onCreated = vi.fn();
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+  it("arms a parsed quota in the task path instead of dropping it", async () => {
+    vi.mocked(parseTask).mockResolvedValue(
+      makeParsed({
+        title: "Work out",
+        repeat: {
+          cadence: "quota",
+          period: "week",
+          target_count: 3,
+          freq: "weekly",
+        },
+      }),
+    );
+    const { onCreated } = renderModal();
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "work out 3 times a week" },
     });
-    render(
-      <QueryClientProvider client={client}>
-        <QuickAddModal
-          onClose={vi.fn()}
-          onCreated={onCreated}
-          initialGoalId="g1"
-          initialTitle="Workout"
-        />
-      </QueryClientProvider>,
-    );
-
-    expect(screen.getByPlaceholderText(/Type naturally/i)).toHaveValue(
-      "Workout",
-    );
-
     fireEvent.click(screen.getByRole("button", { name: "Parse" }));
     await waitFor(() =>
-      expect(screen.getByText("Workout")).toBeInTheDocument(),
+      expect(screen.getByText("Work out")).toBeInTheDocument(),
     );
-    expect(screen.getByLabelText(/select goal/i).textContent).toBe("Marathon");
+
+    // The quota shape reaches the repeat control (it used to fall back to
+    // "Does not repeat" because the adapter only understood weekday rules).
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "3 times a week",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
     await waitFor(() => expect(createTask).toHaveBeenCalled());
     expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
-      title: "Workout",
-      goal_id: "g1",
+      title: "Work out",
+      repeat: { cadence: "quota", period: "week", target_count: 3 },
     });
     expect(onCreated).toHaveBeenCalled();
+  });
+});
+
+describe("QuickAddModal habit mode", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask)
+      .mockReset()
+      .mockResolvedValue({} as TaskResponse);
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [makeGoal({ id: "g1", name: "Marathon" })],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  it("opens as a habit: repeat armed, goal fixed, task fields and CTAs gone", () => {
+    renderModal({ mode: "habit", initialGoalId: "g1" });
+
+    expect(screen.getByText("New habit")).toBeInTheDocument();
+    expect(screen.getByTestId("habit-goal")).toHaveTextContent("Marathon");
+    // The repeat is the habit-shaped default, already armed.
+    expect(
+      screen.getByRole("button", { name: /How often/i }),
+    ).toHaveTextContent("3 times a week");
+    // No task-only controls on this surface.
+    expect(screen.queryByLabelText(/select goal/i)).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Due date")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Add to Backlog/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Schedule (optional)")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Create habit/i }),
+    ).not.toBeInTheDocument(); // only after the draft preview exists
+  });
+
+  it("parses the title and creates a quota habit linked to the fixed goal", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    const { onCreated } = renderModal({ mode: "habit", initialGoalId: "g1" });
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "work out 3 times a week" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Create habit" }));
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
+      title: "Workout",
+      goal_id: "g1",
+      repeat: { cadence: "quota", period: "week", target_count: 3 },
+    });
+    expect(onCreated).toHaveBeenCalled();
+  });
+
+  it("keeps the parsed quota target over the habit default", async () => {
+    vi.mocked(parseTask).mockResolvedValue(
+      makeParsed({
+        title: "Work out",
+        repeat: {
+          cadence: "quota",
+          period: "week",
+          target_count: 2,
+          freq: "weekly",
+        },
+      }),
+    );
+    renderModal({ mode: "habit", initialGoalId: "g1" });
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "work out twice a week" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Work out")).toBeInTheDocument(),
+    );
+
+    expect(screen.getByRole("button", { name: "How often" })).toHaveTextContent(
+      "2 times a week",
+    );
+  });
+
+  it("warns when the repeat is removed and creates a one-off task", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    renderModal({ mode: "habit", initialGoalId: "g1" });
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Workout" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /How often/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove repeat" }));
+
+    expect(screen.getByTestId("habit-one-off-warning")).toHaveTextContent(
+      /one-off task, not a habit/i,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create one-off task" }),
+    );
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(vi.mocked(createTask).mock.calls[0][0]).not.toHaveProperty("repeat");
+  });
+
+  it("reports a created quota habit with the habit landing copy", async () => {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    vi.mocked(createTask).mockResolvedValue({
+      series_id: "s1",
+      repeat: {
+        cadence: "quota",
+        period: "week",
+        target_count: 3,
+        freq: "weekly",
+        interval: 1,
+        weekdays: [],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-27",
+      },
+      repeat_label: "3 times a week",
+      period_start: "2026-10-26",
+      period_end: "2026-11-02",
+      target_count: 3,
+    });
+    renderModal({ mode: "habit", initialGoalId: "g1" });
+
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Workout" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create habit" }));
+
+    expect(await screen.findByText("Habit created")).toBeInTheDocument();
+    expect(screen.getByTestId("quota-landing")).toHaveTextContent(
+      /Any 3 days this week/i,
+    );
   });
 });

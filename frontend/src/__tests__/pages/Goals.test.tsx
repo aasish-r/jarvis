@@ -132,7 +132,7 @@ describe("Goals commitments", () => {
     };
   }
 
-  it("opens quick-add prefilled from a goal and refreshes on create", async () => {
+  it("opens the habit sheet prefilled from a goal and refreshes on create", async () => {
     vi.mocked(listGoals).mockResolvedValue([
       makeGoal({ id: "g1", name: "Run a marathon" }),
     ]);
@@ -145,7 +145,15 @@ describe("Goals commitments", () => {
     renderPage();
 
     fireEvent.click(await screen.findByTestId("goal-add-commitment-g1"));
-    expect(screen.getByPlaceholderText(/Type naturally/i)).toBeInTheDocument();
+    expect(screen.getByText("New habit")).toBeInTheDocument();
+    expect(screen.getByTestId("habit-goal")).toHaveTextContent(
+      "Run a marathon",
+    );
+    // Habit-shaped defaults: the repeat is armed and the goal is fixed.
+    expect(
+      screen.getByRole("button", { name: /How often/i }),
+    ).toHaveTextContent("3 times a week");
+    expect(screen.queryByLabelText(/select goal/i)).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
       target: { value: "Workout" },
@@ -155,19 +163,14 @@ describe("Goals commitments", () => {
       expect(screen.getByText("Workout")).toBeInTheDocument(),
     );
 
-    await waitFor(() =>
-      expect(screen.getByLabelText(/select goal/i).textContent).toBe(
-        "Run a marathon",
-      ),
-    );
-
     const goalReadsBeforeCreate = vi.mocked(listGoals).mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Create habit" }));
 
     await waitFor(() => expect(createTask).toHaveBeenCalled());
     expect(vi.mocked(createTask).mock.calls[0][0]).toMatchObject({
       title: "Workout",
       goal_id: "g1",
+      repeat: { cadence: "quota", period: "week", target_count: 3 },
     });
     await waitFor(() =>
       expect(vi.mocked(listGoals).mock.calls.length).toBe(
