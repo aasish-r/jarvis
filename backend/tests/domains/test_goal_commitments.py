@@ -379,6 +379,54 @@ async def test_goals_list_route_carries_the_week_commitments(db, client, sample_
     assert len(commitment["states"]) == 7
 
 
+async def test_every_habit_linked_to_a_goal_rides_the_goals_list_including_task_page_creates(
+    db, client, sample_user
+):
+    """All goal-linked recurring tasks show under their goal — however they were created.
+
+    A habit is a view over any goal-linked repeating task, so a series created
+    from the Tasks page (REST ``POST /api/tasks`` with a ``repeat`` and a
+    ``goal_id``) is on the goal card without a second add path. Four habits are
+    listed; the read has no row cap (the card renders every one).
+    """
+    user = sample_user
+    headers = {"Authorization": f"Bearer {create_token(user.id)}"}
+    goal = (await client.post("/api/goals", headers=headers, json={"name": "Be active"})).json()
+
+    today_d = await today_helper(db, user.id)
+    week_start, _ = week_span(today_d)
+
+    # Three dated habits and one quota, all created through the ordinary route.
+    created: list[str] = []
+    for title, repeat in (
+        ("Walk", {"freq": "daily", "interval": 1, "start_date": week_start.isoformat()}),
+        ("Stretch", {"freq": "weekly", "weekdays": [today_d.weekday()]}),
+        ("Read", {"freq": "weekly", "weekdays": [today_d.weekday()]}),
+        ("Work out", {"cadence": "quota", "period": "week", "target_count": 3}),
+    ):
+        response = await client.post(
+            "/api/tasks",
+            headers=headers,
+            json={"title": title, "goal_id": goal["id"], "repeat": repeat},
+        )
+        assert response.status_code == 200, response.text
+        created.append(response.json()["series_id"])
+
+    listing = await client.get("/api/goals", headers=headers)
+
+    assert listing.status_code == 200, listing.text
+    entry = next(item for item in listing.json() if item["id"] == goal["id"])
+    commitments = entry["commitments"]
+    assert {series["series_id"] for series in commitments} == set(created)
+    assert len(commitments) == 4  # no cap in the read: every habit is present
+    assert {series["title"] for series in commitments} == {
+        "Walk",
+        "Stretch",
+        "Read",
+        "Work out",
+    }
+
+
 # --- Quota commitments (#277) ------------------------------------------------
 #
 # A quota ("N times a week, any day") names no day: its plan is the target, its

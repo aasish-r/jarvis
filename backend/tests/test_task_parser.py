@@ -241,6 +241,9 @@ DATE_SET_CADENCE = {"cadence": "date_set", "period": None, "target_count": None}
         ("run two times a week", {"freq": "daily"}, _quota(2)),
         ("run twice a week", None, _quota(2)),
         ("read 4x per week", None, _quota(4)),
+        ("run 3x/week", None, _quota(3)),
+        ("run three days a week", None, _quota(3)),
+        ("run thrice a week", None, _quota(3)),
         ("swim five times each week", None, _quota(5)),
         # The deterministic phrase keeps an end bound the model parsed.
         (
@@ -289,6 +292,91 @@ async def test_named_days_are_derived_deterministically_when_the_model_misses_th
         "until": None,
         "count": None,
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "llm_title", "llm_repeat", "expected_title", "repeat"),
+    [
+        (
+            "meditate every day",
+            "Meditate every day",
+            {"freq": "daily"},
+            "Meditate",
+            {
+                **DATE_SET_CADENCE,
+                "freq": "daily",
+                "interval": 1,
+                "weekdays": None,
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+        (
+            "run three times a week",
+            "Run 3 times a week",
+            None,
+            "Run",
+            _quota(3),
+        ),
+        (
+            "run three days a week",
+            "Run three days a week",
+            None,
+            "Run",
+            _quota(3),
+        ),
+        (
+            "run 3x/week",
+            "Run 3x/week",
+            None,
+            "Run",
+            _quota(3),
+        ),
+        (
+            "meditate twice a week",
+            "Meditate twice a week",
+            None,
+            "Meditate",
+            _quota(2),
+        ),
+        (
+            "practice guitar on mondays and wednesdays",
+            "Practice guitar on mondays and wednesdays",
+            {"freq": "weekly", "weekdays": [0, 2]},
+            "Practice guitar",
+            {
+                **DATE_SET_CADENCE,
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": [0, 2],
+                "month_day": None,
+                "until": None,
+                "count": None,
+            },
+        ),
+    ],
+)
+async def test_schedule_language_is_stripped_from_the_title(
+    text, llm_title, llm_repeat, expected_title, repeat
+):
+    """The promise is the habit; the title should read like the act, not the schedule."""
+    result = await _parse(_base_parsed(title=llm_title, repeat=llm_repeat), text)
+
+    assert result.title == expected_title
+    assert result.repeat == repeat
+
+
+async def test_every_other_day_keeps_its_interval_and_cleans_the_title():
+    result = await _parse(
+        _base_parsed(title="Stretch every other day", repeat={"freq": "daily", "interval": 2}),
+        "stretch every other day",
+    )
+
+    assert result.title == "Stretch"
+    assert result.repeat is not None
+    assert result.repeat["freq"] == "daily"
+    assert result.repeat["interval"] == 2
 
 
 async def test_parse_without_schedule_language_has_no_repeat_and_is_unchanged():

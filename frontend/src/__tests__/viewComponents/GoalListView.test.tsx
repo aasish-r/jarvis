@@ -264,7 +264,7 @@ describe("goals.list commitments", () => {
     expect(screen.queryByText(/this week/)).not.toBeInTheDocument();
   });
 
-  it("caps at three rows and expands in place without a link", () => {
+  it("lists every habit under its goal with no cap or expander", () => {
     const commitments = Array.from({ length: 5 }, (_, index) =>
       makeCommitment({ series_id: `s${index}`, title: `Habit ${index + 1}` }),
     );
@@ -272,21 +272,12 @@ describe("goals.list commitments", () => {
       { id: "g1", name: "Be present", status: "active", commitments },
     ]);
 
-    expect(screen.getByText("Habit 1")).toBeInTheDocument();
-    expect(screen.getByText("Habit 3")).toBeInTheDocument();
-    expect(screen.queryByText("Habit 4")).not.toBeInTheDocument();
-
-    const more = screen.getByTestId("goal-commitments-more-g1");
-    expect(more).toHaveTextContent("Show 2 more");
-    expect(more).toHaveAttribute("aria-expanded", "false");
-
-    fireEvent.click(more);
-    expect(screen.getByText("Habit 5")).toBeInTheDocument();
-    expect(more).toHaveTextContent("Show less");
-    expect(more).toHaveAttribute("aria-expanded", "true");
-
-    fireEvent.click(more);
-    expect(screen.queryByText("Habit 4")).not.toBeInTheDocument();
+    for (const index of [1, 2, 3, 4, 5]) {
+      expect(screen.getByText(`Habit ${index}`)).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByTestId("goal-commitments-more-g1"),
+    ).not.toBeInTheDocument();
   });
 
   it("renders one quiet line when a goal has no commitments", () => {
@@ -296,7 +287,7 @@ describe("goals.list commitments", () => {
 
     expect(
       screen.getByText(
-        /No commitments yet — add a repeating task and it will count toward this goal\./,
+        /No habits yet — add a repeating practice and it will count toward this goal\./,
       ),
     ).toBeInTheDocument();
   });
@@ -305,7 +296,7 @@ describe("goals.list commitments", () => {
     renderGoals([{ id: "g1", name: "Get fit", status: "active" }]);
 
     expect(screen.queryByTestId("goal-commitments-g1")).not.toBeInTheDocument();
-    expect(screen.queryByText("Commitments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Habits")).not.toBeInTheDocument();
   });
 
   it("names the sub-goal commitments a parent does not own", () => {
@@ -331,7 +322,7 @@ describe("goals.list commitments", () => {
     ]);
 
     expect(
-      screen.getByText("No commitments of its own — 3 in sub-goals."),
+      screen.getByText("No habits of its own — 3 in sub-goals."),
     ).toBeInTheDocument();
   });
 
@@ -463,7 +454,7 @@ describe("goals.list commitments", () => {
     expect(
       screen.queryByTestId("goal-add-commitment-g1"),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("+ Add commitment")).not.toBeInTheDocument();
+    expect(screen.queryByText("+ Add habit")).not.toBeInTheDocument();
   });
 
   it("offers the add gesture in the Workspace and passes the goal", () => {

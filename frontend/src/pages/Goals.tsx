@@ -133,6 +133,7 @@ export function Goals() {
 
       {addingCommitmentTo && (
         <QuickAddModal
+          mode="habit"
           initialGoalId={addingCommitmentTo}
           onClose={() => setAddingCommitmentTo(null)}
           onCreated={() => {
