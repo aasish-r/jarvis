@@ -2,7 +2,9 @@
 
 Thin wrappers over `app.domains.mental.service`; no domain logic lives here.
 Logging a mental fitness session is a reversible write whose undo deletes the
-row. The mood View Component is built from real `MentalFitnessLog` rows.
+row. The mood read surface is deliberately not exposed to the Assistant in v0:
+the web never built a renderer for it and mood has no product consumer yet, so
+emitting it produced a dead-end "This view isn't available yet" pane.
 """
 
 from datetime import date as Date
@@ -17,61 +19,11 @@ from app.ai.capabilities.contract import (
     UndoSpec,
     typed_runner,
 )
-from app.ai.capabilities.views import render
-from app.domains.mental.models import MentalFitnessLog
 from app.domains.mental.service import (
     create_mental_log,
     delete_mental_log,
     get_mental_log,
-    list_recent_mental_logs,
 )
-
-
-class MoodEntry(BaseModel):
-    id: str
-    date: str
-    session_type: str
-    mood_score: int | None = None
-    energy_level: int | None = None
-    duration_minutes: int | None = None
-    flow_state: bool | None = None
-    emotional_notes: str | None = None
-
-
-class MoodView(BaseModel):
-    logs: list[MoodEntry]
-
-
-def _mood_entry(log: MentalFitnessLog) -> MoodEntry:
-    return MoodEntry(
-        id=log.id,
-        date=log.date.isoformat(),
-        session_type=log.session_type,
-        mood_score=log.mood_score,
-        energy_level=log.energy_level,
-        duration_minutes=log.duration_minutes,
-        flow_state=log.flow_state,
-        emotional_notes=log.emotional_notes,
-    )
-
-
-async def _recent_mental(context: CapabilityContext, days: int) -> list[MentalFitnessLog]:
-    return await list_recent_mental_logs(context.db, context.user_id, days)
-
-
-async def _build_mood_view(context: CapabilityContext, days: int) -> CapabilityResult:
-    logs = await _recent_mental(context, days)
-    output = MoodView(logs=[_mood_entry(log) for log in logs])
-    payload = output.model_dump(mode="json")
-    return CapabilityResult(
-        output=payload,
-        views=[
-            render(
-                component_id="mental.mood",
-                params=payload,
-            )
-        ],
-    )
 
 
 class LogMentalSessionInput(BaseModel):
@@ -107,10 +59,8 @@ async def _run_log_mental_session(
         summary += f" (mood {params.mood_score}/10)"
     output = LogMentalSessionOutput(log_id=log.id, summary=summary)
 
-    view_result = await _build_mood_view(context, 14)
     return CapabilityResult(
         output=output.model_dump(),
-        views=view_result.views,
         undo=UndoSpec(capability="mental.delete_log", params={"log_id": log.id}),
     )
 
@@ -126,25 +76,6 @@ log_mental_session_capability = Capability(
     output_schema=LogMentalSessionOutput,
     permission_scope=PermissionScope.write,
     run=_run_log_mental_session,
-)
-
-
-class MoodInput(BaseModel):
-    days: int = Field(default=14, ge=1, le=90, description="How many recent days to show.")
-
-
-@typed_runner(MoodInput)
-async def _run_mood(context: CapabilityContext, params: MoodInput) -> CapabilityResult:
-    return await _build_mood_view(context, params.days)
-
-
-mood_capability = Capability(
-    name="mental.mood",
-    description=("Show the user's recent mood and mental fitness."),
-    input_schema=MoodInput,
-    output_schema=MoodView,
-    permission_scope=PermissionScope.read,
-    run=_run_mood,
 )
 
 
