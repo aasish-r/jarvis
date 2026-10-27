@@ -4,6 +4,10 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 LifeArea = Literal["work", "personal"]
+#: How a commitment's schedule is expressed: a fixed date set or a quota
+#: ("N times a week, any day"). A quota names no day, so its row reads only
+#: ``done``/``not_planned`` days and has no weekday label.
+CadenceKind = Literal["date_set", "quota"]
 
 
 class GoalCreate(BaseModel):
@@ -51,6 +55,9 @@ class GoalCommitment(BaseModel):
     goal_id: str
     title: str
     cadence: str
+    #: Additive (older payloads omit it): ``date_set`` for a fixed-day rule,
+    #: ``quota`` for "N times a week, any day".
+    cadence_kind: CadenceKind = "date_set"
     since: date
     stopped_at: date | None = None
     planned_this_week: int

@@ -1,0 +1,133 @@
+# The quota cadence: "N times a week, any day"
+
+## Context
+
+Recurring tasks shipped as **date sets** (ADR-0037): a rule names dates, one
+ordinary task row per named day, and unmarked days close quietly as Missed after
+two days (ADR-0038). That is honest for "every day" or "Mon/Wed/Fri", and wrong
+for the most common quantified promise people actually make: **"work out three
+times a week"** — any three days. With a date set the product must either invent
+weekdays the user never chose (and then mark the other days Missed), or refuse to
+represent the promise at all.
+
+#205 recorded the model decision and this ADR records its implementation: a quota
+is a **cadence**, not a noun. It rides on the ordinary `TaskSeries` anchor, so
+there is no `Habit`/`Quota` object, no new page, no second lifecycle, and no
+provenance flag. The first shipped half of the feature (`feat/goal-commitments`,
+ADR-0044) captured "3 times a week" as spread fixed days and explicitly deferred
+this decision; this ADR reverses that compromise.
+
+## Decision
+
+### 1. A cadence discriminator on the same anchor
+
+`TaskSeries` gains `cadence` (`date_set` | `quota`, server default `date_set`),
+`period` (`week`; the Monday-anchored local week, the commitment read's anchor)
+and `target_count` (1–7). `Task` gains `quota_target` — the target snapshot. One
+migration, no backfill; every existing series stays a date set.
+
+**A quota derives no dates.** `core/recurrence.py` is never called for one; the
+materializer only considers `cadence == "date_set"` series, so a quota can never
+create a row, flood the board, or become Missed. The cadence lives in
+`domains/tasks/quota.py` (period span, validation, label, and the derived
+`quota_statuses` read), not in the shared calendar math.
+
+### 2. A log is an ordinary done task
+
+"Log it" creates a normal `Task` with `status=done`, `completed_at=now`,
+`scheduled_date=<user-local day>`, `series_id`, and `quota_target`. It needs no
+new lifecycle: it is the board's crossed-off evidence, the goal effort count, the
+completion history, the soft-delete/undo path and the `recurring=true` filter for
+free. One log per local day, enforced by the existing `(series_id,
+scheduled_date)` unique index; a duplicate is a 4xx. Deferring a log is rejected —
+a recorded day that happened is not a plan to move.
+
+### 3. Missed stays the only machine-written outcome
+
+The only rows a quota writes are already `done`, and the Missed rule only closes
+open occurrence rows, so a quota can never be "Missed" for using different days.
+An unmet week is **derived** (`done < target`) and stated quietly; there is no
+unmet status, no period-scoped close and no push. ADR-0038 is untouched.
+
+### 4. The denominator is the target, snapshotted
+
+`quota_statuses` counts done rows inside the local week and reads the target from
+the period's first completion's `quota_target` (falling back to the current
+target when a period has no completion). Changing the target therefore cannot
+rewrite a week that has evidence. A period with no completions reads against the
+current target — the accepted limitation of the snapshot design; a per-period
+table was rejected as a second write path for a rare history case. Over-target
+never inverts the ratio: `4 done this week`, not `4 of 3`.
+
+### 5. Surfaces: existing gestures, no new screen
+
+- **Board:** the read composes one derived quota card in TODAY while the target is
+  unmet (`Work out · 1 of 3 this week · 2 left`) with one **Log it** gesture; it
+  leaves once met. THIS WEEK shows the same single card, never seven.
+- **Tasks week view:** one summary line above the columns (met quotas included);
+  the completions appear on the days they happened.
+- **Goals card:** the commitment row reads the same ratio (`cadence_kind="quota"`);
+  its trail only ever marks days with a log, never a hollow "planned" ring.
+- **Progress day detail:** `done` or `not done · 2 of 3 this week` — never the
+  fixed-day copy.
+- Read surfaces never gain a tick; the tick is the ordinary task completion.
+
+### 6. Editing and stopping address the series
+
+A fresh quota has no occurrence row, and the shipped repeat edit is addressed
+through one (`update_task_repeat`). So this feature adds the first user-reachable
+series-addressed write: `PATCH /api/tasks/series/{id}` changes the target/cadence
+(quota → fixed days and fixed days → quota both allowed, future only) or stops it
+(`repeat: null`). Logging gets its own route, `POST /api/tasks/series/{id}/log`.
+The Assistant gets `tasks.log_quota` ("I worked out"), `tasks.update_series`
+("make it 4 times") and the hidden `tasks.discard_occurrence` undo; both visible
+tools are recorded in the ADR-0042 addendum.
+
+### 7. Capture
+
+The deterministic parser maps "N times a week" to a quota (the model is told the
+same), overriding a wrong weekday/daily guess. Explicit named days beat a bare
+count ("Tuesdays and Thursdays twice a week" is a Tue/Thu rule). The clarification
+is one question — *"Any 3 days, or should I pick the days?"* — never a silent
+choice, and the target never appears in the task title.
+
+## Rejected alternatives
+
+- **`Habit`/`Quota` object or table (O6).** Forbidden by #205 and ADR-0037; it
+  duplicates the scheduler, the completion log and undo for data the task rows
+  already hold.
+- **A read-only "aim" on a daily rule (O1).** The rule still closes the four
+  unmarked days as Missed — a met quota would display four failures.
+- **A standing occurrence per week (O3).** One row for three acts either
+  under-counts the goal three times or double-counts; it re-introduces an
+  "open until met" lifecycle ADR-0034 removed and needs a Missed exemption.
+- **Seven candidate days (O4).** Board flooding plus a period-scoped machine
+  outcome, i.e. reopening ADR-0038.
+- **Quota math inside `core/recurrence.py` (O5).** `occurrence_dates` cannot
+  return "any 3 days"; teaching it to would widen the type every calendar caller
+  (including the Planner's slot series) shares.
+- **A Progress panel / dedicated quota page / second tick widget.** Duplicates
+  what the board and the Goals card already show (ADR-0044 decision 3a).
+- **Multiple logs per day / rolling periods / month periods in v1.** Each needs a
+  new decision (uniqueness exception, a new anchor, a month-span helper) and can
+  be added without changing the model above.
+
+## Consequences
+
+- **Additive migration**: four nullable/defaulted columns, no backfill; rollback
+  drops them (quota anchors become unreadable date sets, so the downgrade
+  documents that the cadence intent is lost while completion rows survive as
+  ordinary done tasks).
+- **The fixed-day compromise is reversed**: the parser, the create sheet and the
+  Assistant all speak quota now; "N times a week" is no longer turned into
+  invented weekdays.
+- **Android is a known gap**: the device Today read returns task rows, and a
+  quota has none, so the phone cannot show or log it until the additive envelope
+  ticket (#279) ships. This is documented, not silent.
+- **A one-log-per-day cap** means a 7/week quota is met exactly by logging daily;
+  two sessions in one day are one log until a uniqueness exception is decided.
+- **History has a soft edge**: past weeks with at least one completion keep their
+  snapshot; a completely empty week reads against the current target.
+- The commitment read (ADR-0044) gains a quota branch and keeps one counting
+  contract; Progress passes `cadence_kind`/`planned_this_week`/`done_this_week`
+  through untouched.

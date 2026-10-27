@@ -11,8 +11,10 @@ from datetime import date, time
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.serialization import jsonable
+from app.core.time import today as today_helper
 from app.domains.audit.models import AiAuditLog
 from app.domains.comments.service import create_comment
+from app.domains.tasks.quota import is_quota_series, quota_period_span
 from app.domains.tasks.recurrence import repeat_label, repeat_payload
 from app.domains.tasks.service import (
     complete_task,
@@ -147,6 +149,17 @@ async def _handle_create(db, user_id, task_id, payload):
     if repeat is not None:
         task, series = await create_task_with_repeat(db, user_id, data, repeat)
         if task is None:
+            today_d = await today_helper(db, user_id)
+            if is_quota_series(series):
+                period_start, period_end = quota_period_span(today_d, series.period)
+                return {
+                    "series_id": series.id,
+                    "repeat": repeat_payload(series),
+                    "repeat_label": repeat_label(series),
+                    "period_start": period_start.isoformat(),
+                    "period_end": period_end.isoformat(),
+                    "target_count": series.target_count,
+                }
             return {
                 "series_id": series.id,
                 "repeat": repeat_payload(series),

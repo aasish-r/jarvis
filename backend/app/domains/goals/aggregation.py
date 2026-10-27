@@ -20,9 +20,18 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.recurrence import RecurrenceRule, cadence_label, next_occurrence
-from app.core.time import day_bounds, to_local, to_naive_utc, today, user_tz
+from app.core.time import day_bounds, to_local, to_naive_utc, today, user_tz, week_span
 from app.domains.goals.models import Goal
 from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.quota import (
+    CADENCE_DATE_SET,
+    CADENCE_QUOTA,
+    MIN_TARGET,
+    PERIOD_WEEK,
+    is_quota_series,
+    quota_label,
+    target_snapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +165,55 @@ def _occurrence_state(row: Task, *, day: date, today_local: date) -> str:
     return "open" if day <= today_local else "planned"
 
 
+def _quota_commitment(
+    series: TaskSeries,
+    *,
+    rows: dict[date, Task],
+    week: list[date],
+    today_week_start: date,
+    today_week_end: date,
+    stopped_at: str | None,
+) -> dict:
+    """A quota row: the target is the plan, completions are the done count.
+
+    The denominator is the target in force when the week was kept — the first
+    completion's ``quota_target`` snapshot, else the current ``target_count``
+    (a week with no completion has nothing to snapshot). Days carry only
+    ``done``/``not_planned``: a quota names no day, so it can never be planned,
+    open, skipped or missed. ``left`` never goes negative, and an over-target
+    week simply reports ``done > planned`` (the surfaces word that honestly).
+    """
+    week_rows = [
+        row
+        for day, row in rows.items()
+        if today_week_start <= day < today_week_end and row.status == "done"
+    ]
+    target = target_snapshot(week_rows, series.target_count or MIN_TARGET)
+    done = len(week_rows)
+    states: list[dict] = []
+    for day in week:
+        row = rows.get(day)
+        states.append(
+            {
+                "date": day.isoformat(),
+                "state": "done" if row is not None and row.status == "done" else "not_planned",
+            }
+        )
+    return {
+        "series_id": series.id,
+        "goal_id": series.goal_id,
+        "title": series.title,
+        "cadence": quota_label(target, series.period or PERIOD_WEEK),
+        "cadence_kind": CADENCE_QUOTA,
+        "since": series.start_date.isoformat(),
+        "stopped_at": stopped_at,
+        "planned_this_week": target,
+        "done_this_week": done,
+        "left_this_week": max(0, target - done),
+        "states": states,
+    }
+
+
 async def count_live_commitments(db: AsyncSession, user_id: str, goal_id: str) -> int:
     """Repeating tasks still running under one goal (a commitment count)."""
     result = await db.execute(
@@ -220,7 +278,13 @@ async def list_goal_commitments(
     * ``planned_this_week`` is the week's whole plan; ``left_this_week`` is only
       what is still actionable (today and later), so a past Missed day never
       reads as "1 left";
-    * a stopped series keeps its history and gets no future expectation.
+    * a stopped series keeps its history and gets no future expectation;
+    * a **quota** series (``cadence="quota"``, "N times a week, any day") names no
+      day: its plan is its target (the first completion's ``quota_target``
+      snapshot, else the current ``target_count``), its done count is the done
+      completions in the local week, and ``left`` is never negative. Its days are
+      only ``done`` (a completion) or ``not_planned`` (an unlogged day) — a quota
+      never reads as planned/open/missed/skipped.
 
     Two queries in total (series, then their occurrences for the window), so the
     Goals page can batch one call per page instead of one per goal.
@@ -239,6 +303,14 @@ async def list_goal_commitments(
     if not series_list:
         return []
 
+    # A quota always reads "this week" against the local week containing
+    # ``today``, while the requested window (a month, for the Progress day
+    # detail) only supplies the per-day states. Read the union so a month read
+    # still counts the current week, and a week read stays a week.
+    today_week_start, today_week_end = week_span(today)
+    query_start = min(week_start, today_week_start)
+    query_end = max(week_end, today_week_end)
+
     # Soft-deleted occurrences are read too: a day the user removed must not
     # fall back to the rule and be re-invented as planned (the unique index
     # keeps that date from being re-created, so it is gone for good).
@@ -247,8 +319,8 @@ async def list_goal_commitments(
             Task.user_id == user_id,
             Task.series_id.in_([series.id for series in series_list]),
             Task.scheduled_date.is_not(None),
-            Task.scheduled_date >= week_start,
-            Task.scheduled_date < week_end,
+            Task.scheduled_date >= query_start,
+            Task.scheduled_date < query_end,
         )
     )
     rows_by_series: dict[str, dict[date, Task]] = defaultdict(dict)
@@ -263,8 +335,23 @@ async def list_goal_commitments(
     commitments: list[dict] = []
     for series in series_list:
         ended_local = to_local(series.ended_at, tz).date() if series.ended_at is not None else None
-        expected = _expected_days(series, week_start=week_start, week_end=week_end)
         rows = rows_by_series.get(series.id, {})
+        stopped_at = ended_local.isoformat() if ended_local is not None else None
+
+        if is_quota_series(series):
+            commitments.append(
+                _quota_commitment(
+                    series,
+                    rows=rows,
+                    week=week,
+                    today_week_start=today_week_start,
+                    today_week_end=today_week_end,
+                    stopped_at=stopped_at,
+                )
+            )
+            continue
+
+        expected = _expected_days(series, week_start=week_start, week_end=week_end)
 
         states: list[dict] = []
         planned = 0
@@ -301,8 +388,9 @@ async def list_goal_commitments(
                 "goal_id": series.goal_id,
                 "title": series.title,
                 "cadence": cadence_label(_series_rule(series)),
+                "cadence_kind": CADENCE_DATE_SET,
                 "since": series.start_date.isoformat(),
-                "stopped_at": ended_local.isoformat() if ended_local is not None else None,
+                "stopped_at": stopped_at,
                 "planned_this_week": planned,
                 "done_this_week": done,
                 "left_this_week": left,

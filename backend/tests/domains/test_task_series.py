@@ -85,6 +85,9 @@ async def test_create_daily_repeat_creates_only_todays_ordinary_task(client, aut
     assert body["missed"] is False
     # Read contract: the rule, its human label, and the anchor's first date.
     assert body["repeat"] == {
+        "cadence": "date_set",
+        "period": None,
+        "target_count": None,
         "freq": "daily",
         "interval": 1,
         "weekdays": [],

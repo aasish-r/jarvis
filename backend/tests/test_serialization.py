@@ -40,6 +40,7 @@ _TASK_RESTORABLE = {
     "note_color",
     "added_by",
     "auto_skipped_at",
+    "quota_target",
 }
 
 

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ViewActionsProvider,
@@ -150,6 +156,7 @@ function makeCommitment(
     goal_id: "g1",
     title: "Workout",
     cadence: "Mon, Wed, Fri",
+    cadence_kind: "date_set",
     since: "2026-06-02",
     stopped_at: null,
     planned_this_week: 5,
@@ -158,6 +165,21 @@ function makeCommitment(
     states: weekStates(),
     ...overrides,
   };
+}
+
+/** A quota row: "N times a week, any day" — no rule dates, only logged days. */
+function makeQuotaCommitment(
+  overrides: Partial<GoalCommitment> = {},
+): GoalCommitment {
+  return makeCommitment({
+    cadence: "3 times a week",
+    cadence_kind: "quota",
+    planned_this_week: 3,
+    done_this_week: 2,
+    left_this_week: 1,
+    states: weekStates({ 0: "done", 1: "done" }),
+    ...overrides,
+  });
 }
 
 function renderGoals(
@@ -456,5 +478,114 @@ describe("goals.list commitments", () => {
     expect(onAddCommitment).toHaveBeenCalledWith(
       expect.objectContaining({ id: "g1" }),
     );
+  });
+});
+
+// --- Quota commitments (#277) -----------------------------------------------
+//
+// A quota ("N times a week, any day") plans its target, not days: the row reads
+// `2 of 3 this week`, met is `3 of 3 this week`, over-target is `4 done this
+// week`, and the trail never draws a hollow ring for an unlogged day.
+
+describe("goals.list quota commitments", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-21T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function renderQuota(commitment: GoalCommitment) {
+    return renderGoals([
+      {
+        id: "g1",
+        name: "Get fit",
+        status: "active",
+        commitments: [commitment],
+      },
+    ]);
+  }
+
+  it("reads the target as the plan and the completions as done", () => {
+    renderQuota(makeQuotaCommitment());
+
+    expect(screen.getByText("Workout")).toBeInTheDocument();
+    expect(screen.getByText("2 of 3 this week · 1 left")).toBeInTheDocument();
+    expect(
+      screen.getByText("3 times a week · since Jun 2"),
+    ).toBeInTheDocument();
+  });
+
+  it("reads a met week as 3 of 3 with nothing left", () => {
+    renderQuota(
+      makeQuotaCommitment({
+        done_this_week: 3,
+        left_this_week: 0,
+        states: weekStates({ 0: "done", 1: "done", 2: "done" }),
+      }),
+    );
+
+    expect(screen.getByText("3 of 3 this week")).toBeInTheDocument();
+    expect(screen.queryByText(/left/)).not.toBeInTheDocument();
+  });
+
+  it("never inverts an over-target week into 4 of 3", () => {
+    renderQuota(
+      makeQuotaCommitment({
+        done_this_week: 4,
+        left_this_week: 0,
+        states: weekStates({ 0: "done", 1: "done", 2: "done", 3: "done" }),
+      }),
+    );
+
+    expect(screen.getByText("4 done this week")).toBeInTheDocument();
+    expect(screen.queryByText("4 of 3 this week")).not.toBeInTheDocument();
+    expect(screen.queryByText(/of 3 this week/)).not.toBeInTheDocument();
+  });
+
+  it("never draws a hollow planned ring for an unlogged quota day", () => {
+    renderQuota(makeQuotaCommitment());
+
+    const trail = screen.getByTestId("commitment-trail-s1");
+    const marks = within(trail).getAllByRole("img");
+    expect(marks).toHaveLength(7);
+    for (const mark of marks) {
+      expect(["done", "not_planned"]).toContain(
+        mark.getAttribute("data-state"),
+      );
+    }
+    expect(trail.querySelector('[data-state="planned"]')).toBeNull();
+    expect(trail.querySelector('[data-state="open"]')).toBeNull();
+  });
+
+  it("labels an unlogged quota day as not logged, not as a missed plan day", () => {
+    renderQuota(makeQuotaCommitment());
+
+    const monday = mondayOf(todayLocalIso());
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 0), "done")),
+    ).toHaveAttribute("data-state", "done");
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 2), "not logged")),
+    ).toHaveAttribute("data-state", "not_planned");
+    expect(
+      screen.queryByLabelText(/not a planned day/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("coerces a stray planned state to a faint unlogged mark", () => {
+    renderQuota(
+      makeQuotaCommitment({
+        // A legacy/buggy payload may still say "planned"; a quota must not ring
+        // it as an obligation.
+        states: weekStates({ 2: "planned" }),
+      }),
+    );
+
+    const monday = mondayOf(todayLocalIso());
+    expect(
+      screen.getByLabelText(markLabel(addDays(monday, 2), "not logged")),
+    ).toHaveAttribute("data-state", "not_planned");
   });
 });

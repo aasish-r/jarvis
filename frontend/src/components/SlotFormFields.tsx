@@ -186,6 +186,7 @@ export function SlotFormFields({
               setRepeatOpen(false);
             }}
             onCancel={() => setRepeatOpen(false)}
+            allowQuota={false}
           />
         </Modal>
       )}

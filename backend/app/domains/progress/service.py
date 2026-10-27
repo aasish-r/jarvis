@@ -222,6 +222,11 @@ async def build_transformation_calendar(
             goal_id=entry["goal_id"],
             title=entry["title"],
             cadence=entry["cadence"],
+            # The commitments read is the one counting contract; the calendar
+            # only places its week numbers and per-day states onto the window.
+            cadence_kind=entry["cadence_kind"],
+            planned_this_week=entry["planned_this_week"],
+            done_this_week=entry["done_this_week"],
             stopped_at=entry["stopped_at"],
             states=[CommitmentDayState(**state) for state in entry["states"]],
         )

@@ -353,6 +353,136 @@ describe("QuickAddModal repeat create", () => {
   });
 });
 
+// --- T3 (#275): the quota cadence create lands on the period, not a day ----
+
+describe("QuickAddModal quota create", () => {
+  beforeEach(() => {
+    vi.mocked(parseTask).mockReset();
+    vi.mocked(createTask).mockReset();
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  async function openPreview() {
+    vi.mocked(parseTask).mockResolvedValue(makeParsed({ title: "Workout" }));
+    const rendered = renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Workout" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await waitFor(() =>
+      expect(screen.getByText("Workout")).toBeInTheDocument(),
+    );
+    return rendered;
+  }
+
+  it("sends the quota repeat and lands on Any N days this week", async () => {
+    vi.mocked(createTask).mockResolvedValue({
+      series_id: "series-quota",
+      repeat: {
+        cadence: "quota",
+        period: "week",
+        target_count: 4,
+        freq: "weekly",
+        interval: 1,
+        weekdays: [],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-26",
+      },
+      repeat_label: "4 times a week",
+      period_start: "2026-10-26",
+      period_end: "2026-11-02",
+      target_count: 4,
+    });
+    const { onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    expect(
+      screen.getByText(
+        "any day counts — nothing is planned for a specific day",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Increase target" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ 4 times a week",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("quota-created")).toBeInTheDocument(),
+    );
+
+    expect(vi.mocked(createTask).mock.calls[0][0].repeat).toEqual({
+      cadence: "quota",
+      period: "week",
+      target_count: 4,
+    });
+    expect(screen.getByTestId("quota-landing")).toHaveTextContent(
+      "Any 4 days this week · 4 left",
+    );
+    // No invented first day: a quota names no day at all.
+    expect(
+      screen.queryByText(/The first task appears on/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("series-created")).not.toBeInTheDocument();
+    expect(screen.getByText(/4 times a week/)).toBeInTheDocument();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onCreated).toHaveBeenCalled();
+  });
+
+  it("defaults a fresh quota to 3 times a week", async () => {
+    vi.mocked(createTask).mockResolvedValue({
+      series_id: "series-quota",
+      repeat: {
+        cadence: "quota",
+        period: "week",
+        target_count: 3,
+        freq: "weekly",
+        interval: 1,
+        weekdays: [],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-26",
+      },
+      repeat_label: "3 times a week",
+      period_start: "2026-10-26",
+      period_end: "2026-11-02",
+      target_count: 3,
+    });
+    await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "3 times a week",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("quota-landing")).toHaveTextContent(
+        "Any 3 days this week · 3 left",
+      ),
+    );
+    expect(vi.mocked(createTask).mock.calls[0][0].repeat).toEqual({
+      cadence: "quota",
+      period: "week",
+      target_count: 3,
+    });
+  });
+});
+
 // --- T9 (#245): a parsed schedule lands in the shipped repeat control --------
 
 describe("QuickAddModal parsed repeat", () => {

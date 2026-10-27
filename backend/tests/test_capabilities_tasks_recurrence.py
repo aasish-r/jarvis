@@ -577,6 +577,6 @@ def test_create_task_repeat_description_explains_count_per_week():
     from app.ai.capabilities.tasks import CreateTaskInput
 
     description = CreateTaskInput.model_fields["repeat"].description or ""
-    assert "times a week" in description
-    assert "weekly" in description
-    assert "which days" in description
+    assert "quota" in description
+    assert "target_count" in description
+    assert "weekdays" in description

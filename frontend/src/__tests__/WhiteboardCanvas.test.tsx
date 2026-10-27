@@ -21,6 +21,7 @@ import { ConversationSpineProvider } from "../components/ConversationSpine";
 import { BoardCoachProvider } from "../components/BoardCoachContext";
 import type { BoardLearningCard, BoardSuggestion } from "../api/coaching";
 import type { BoardCard, BoardZone, WhiteboardRead } from "../types/whiteboard";
+import type { QuotaCard } from "../types/tasks";
 import "../viewComponents";
 
 /**
@@ -69,6 +70,7 @@ vi.mock("../api/conversation", () => convoApi);
 const taskApi = vi.hoisted(() => ({
   getTask: vi.fn(),
   deleteTask: vi.fn<() => Promise<void>>(async () => {}),
+  logQuota: vi.fn(async () => ({})),
 }));
 
 vi.mock("../api/tasks", async (importOriginal) => {
@@ -77,6 +79,7 @@ vi.mock("../api/tasks", async (importOriginal) => {
     ...actual,
     getTask: taskApi.getTask,
     deleteTask: taskApi.deleteTask,
+    logQuota: taskApi.logQuota,
   };
 });
 
@@ -188,6 +191,7 @@ function card(overrides: Partial<BoardCard>): BoardCard {
 
 function read(
   zones: Partial<Record<BoardZone, BoardCard[]>> = {},
+  quotas: QuotaCard[] = [],
 ): WhiteboardRead {
   const complete = {
     today: [],
@@ -206,6 +210,26 @@ function read(
       someday: complete.someday.length,
       crossed_off: complete.crossed_off.length,
     },
+    quotas,
+  };
+}
+
+/** A derived quota card; it is never a task row, so it has no reference. */
+function quota(overrides: Partial<QuotaCard> = {}): QuotaCard {
+  return {
+    series_id: "series-quota",
+    title: "Work out",
+    goal_id: null,
+    period: "week",
+    period_start: "2026-10-19",
+    period_end: "2026-10-26",
+    target_count: 3,
+    done_count: 1,
+    remaining: 2,
+    met: false,
+    cadence_label: "3 times a week",
+    progress_label: "1 of 3 this week · 2 left",
+    ...overrides,
   };
 }
 
@@ -346,6 +370,52 @@ async function openCardMenu(reference: string) {
 async function chooseMenuItem(name: string) {
   await press(await screen.findByRole("menuitem", { name }));
 }
+
+// --- T4 (#276): a quota's derived card in TODAY with the one log gesture ----
+
+describe("WhiteboardCanvas quota notes", () => {
+  beforeEach(() => {
+    mockViewport(false);
+    state.board = read();
+    vi.clearAllMocks();
+  });
+
+  it("renders a quota note in TODAY and logs it with the one button", async () => {
+    state.board = read({}, [quota()]);
+    renderBoard();
+
+    const today = within(region("Today"));
+    expect(today.getByText("Work out")).toBeInTheDocument();
+    expect(today.getByText("1 of 3 this week · 2 left")).toBeInTheDocument();
+    expect(today.getByText("3 times a week")).toBeInTheDocument();
+    // A quota is a cadence, not a card: no checkbox, no zone count. A board
+    // holding only a quota is not the empty board.
+    expect(today.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Nothing on the board yet/),
+    ).not.toBeInTheDocument();
+
+    await press(today.getByRole("button", { name: "Log it" }));
+
+    await waitFor(() =>
+      expect(taskApi.logQuota).toHaveBeenCalledWith("series-quota"),
+    );
+  });
+
+  it("renders the quota note in the phone's Today list", () => {
+    mockViewport(true);
+    state.board = read({}, [
+      quota({ title: "Read", progress_label: "2 of 3 this week" }),
+    ]);
+    renderBoard();
+
+    expect(screen.getByTestId("whiteboard-mobile-list")).toBeInTheDocument();
+    const today = within(screen.getByRole("region", { name: "Today" }));
+    expect(today.getByText("Read")).toBeInTheDocument();
+    expect(today.getByText("2 of 3 this week")).toBeInTheDocument();
+    expect(today.getByRole("button", { name: "Log it" })).toBeInTheDocument();
+  });
+});
 
 describe("WhiteboardCanvas actions", () => {
   beforeEach(() => {

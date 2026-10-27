@@ -32,6 +32,7 @@ A **Commitment** is not a noun in this domain: it is an ordinary recurring task 
 - A **soft-deleted** occurrence is not part of the plan and is never re-derived from the rule, even for today or later.
 - **Missed** (system auto-close) and **skipped** (user) stay distinct (ADR-0038); neither counts as done.
 - `planned_this_week` is the whole plan; `left_this_week` is only what is still actionable (today and later), so a past Missed day never reads as "left".
+- A **quota** series (`cadence="quota"`, ADR-0045) branches the same contract: `planned_this_week` = the target snapshot (its first completion's `quota_target` in the week, else `target_count`), `done_this_week` = its done completions in the week, `left_this_week = max(0, planned - done)`, and day states are only `done` / `not_planned` (never `planned`/`open`). Every row carries additive `cadence_kind` (`date_set` | `quota`) so a surface can branch without parsing the label; the quota cadence label is ``3 times a week``.
 - A **stopped** series keeps its history and gets no future expectation.
 - Each series and its occurrences are read in two batched queries, not per goal.
 

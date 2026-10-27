@@ -27,17 +27,18 @@ TASK_PARSE_SYSTEM = (
     "- goal_id: if the task clearly relates to a user goal, include the goal id. Otherwise null.\n"
     "- life_area: 'work' or 'personal'. If a matching goal has a life_area, use it.\n"
     "- repeat: the task's schedule when the input says it comes back around, else null. "
-    "An object with freq ('daily', 'weekly' or 'monthly'), interval (repeat every N periods, "
-    "default 1), weekdays (weekly only: weekday indexes Monday=0 through Sunday=6), "
-    "month_day (monthly only: day of the month 1-31), until (YYYY-MM-DD inclusive or null) "
-    "and count (total occurrences or null). "
-    "Examples: 'work out every day' and 'meditate every day' → "
+    "Two shapes. (a) A named-day rule: freq ('daily', 'weekly' or 'monthly'), interval "
+    "(repeat every N periods, default 1), weekdays (weekly only: weekday indexes Monday=0 "
+    "through Sunday=6), month_day (monthly only: day 1-31), until (YYYY-MM-DD inclusive or "
+    "null), count (total occurrences or null). Examples: 'work out every day' → "
     '{"freq":"daily"}; \'pay rent on the 1st\' → {"freq":"monthly","month_day":1}; '
     '\'meditate on weekdays\' → {"freq":"weekly","weekdays":[0,1,2,3,4]}. '
-    "For 'N times a week' language ('three times a week'), use a weekly rule with N "
-    "weekdays spread across the week (2 → [1,4]; 3 → [0,2,4]; 4 → [0,2,4,6]) — never "
-    "daily, because the user plans specific days and the UI shows them. "
-    "Never invent a repeat when the input has no schedule language.\n"
+    "(b) A quota: cadence 'quota', period 'week', target_count N (1-7) — for 'N times a "
+    "week' / 'three times a week' when the user does NOT name the days. It plans no day: "
+    "any day counts. Never put weekdays on a quota, and never turn a quota into invented "
+    "weekdays. If the user names days AND a count ('Tuesdays and Thursdays twice a week'), "
+    "use the named-day rule. Never invent a repeat when the input has no schedule "
+    "language.\n"
     "- ai_reasoning: brief explanation of how you parsed the input\n\n"
     "Today's date context will be provided. Use it for relative dates ('tomorrow', 'next week')."
 )
@@ -63,25 +64,29 @@ _COUNT_WORDS = {
     "six": 6,
     "seven": 7,
 }
-#: Spread the planned days apart, so "3 times" is Mon/Wed/Fri, not Tue/Wed/Thu.
-_COUNT_WEEKDAY_SPREAD: dict[int, list[int]] = {
-    1: [2],
-    2: [1, 4],
-    3: [0, 2, 4],
-    4: [0, 2, 4, 6],
-    5: [0, 1, 2, 3, 4],
-    6: [0, 1, 2, 3, 4, 5],
-    7: [0, 1, 2, 3, 4, 5, 6],
+#: Named weekdays in the sentence. An explicit day list beats a bare count
+#: ("Tuesdays and Thursdays twice a week" is a Tue/Thu rule, not a quota).
+_NAMED_WEEKDAYS = re.compile(
+    r"\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)"
+    r"(?:day|sday|nesday|rsday|urday)?s?\b",
+    re.IGNORECASE,
+)
+_NAMED_WEEKDAY_INDEX = {
+    "mon": 0,
+    "tue": 1,
+    "tues": 1,
+    "wed": 2,
+    "thu": 3,
+    "thur": 3,
+    "thurs": 3,
+    "fri": 4,
+    "sat": 5,
+    "sun": 6,
 }
 
 
-def _count_per_week_weekdays(text: str) -> list[int] | None:
-    """The planned weekdays for explicit "N times a week" language, if any.
-
-    Fixed-day cadence is the v1 compromise (a free-day quota is issue #205): the
-    phrase becomes N spread days, which the create sheet and the Assistant show
-    to the user so they can change any day.
-    """
+def _count_per_week_target(text: str) -> int | None:
+    """The N in explicit "N times a week" language, if the sentence has it."""
     match = _COUNT_PER_WEEK.search(text)
     if match is None:
         return None
@@ -89,7 +94,15 @@ def _count_per_week_weekdays(text: str) -> list[int] | None:
     count = int(raw) if raw.isdigit() else _COUNT_WORDS.get(raw)
     if count is None or count < 1 or count > 7:
         return None
-    return list(_COUNT_WEEKDAY_SPREAD[count])
+    return count
+
+
+def _named_weekdays(text: str) -> list[int] | None:
+    """The weekday indexes the sentence names explicitly, if any."""
+    found = sorted(
+        {_NAMED_WEEKDAY_INDEX[m.group(1).lower()] for m in _NAMED_WEEKDAYS.finditer(text)}
+    )
+    return found or None
 
 
 def _normalize_life_area(value: str | None) -> str:
@@ -120,6 +133,36 @@ def _normalize_repeat(repeat: ParsedRepeat | None) -> dict | None:
     if freq not in _PARSE_FREQS:
         logger.info("Dropping unsupported parsed repeat freq=%r", repeat.freq)
         return None
+    cadence = (repeat.cadence or "").strip().lower()
+    if cadence == "quota":
+        # A quota names no day: no weekday mask and no monthly day. The count is
+        # the only quantity; the period is the Monday-anchored local week.
+        target = repeat.target_count
+        if not isinstance(target, int) or not 1 <= target <= 7:
+            logger.info("Dropping parsed quota target_count=%r", repeat.target_count)
+            return None
+        period = (repeat.period or "week").strip().lower()
+        if period != "week":
+            logger.info("Dropping parsed quota period=%r", repeat.period)
+            return None
+        until: str | None = None
+        if repeat.until:
+            try:
+                until = date.fromisoformat(repeat.until).isoformat()
+            except ValueError:
+                logger.info("Ignoring unparseable parsed repeat until=%r", repeat.until)
+        count = repeat.count if isinstance(repeat.count, int) and repeat.count >= 1 else None
+        return {
+            "cadence": "quota",
+            "period": "week",
+            "target_count": target,
+            "freq": "weekly",
+            "interval": 1,
+            "weekdays": None,
+            "month_day": None,
+            "until": until,
+            "count": count,
+        }
     interval = repeat.interval if isinstance(repeat.interval, int) and repeat.interval >= 1 else 1
     weekdays: list[int] | None = None
     month_day: int | None = None
@@ -141,6 +184,9 @@ def _normalize_repeat(repeat: ParsedRepeat | None) -> dict | None:
             logger.info("Ignoring unparseable parsed repeat until=%r", repeat.until)
     count = repeat.count if isinstance(repeat.count, int) and repeat.count >= 1 else None
     return {
+        "cadence": "date_set",
+        "period": None,
+        "target_count": None,
         "freq": freq,
         "interval": interval,
         "weekdays": weekdays,
@@ -170,18 +216,37 @@ def _render_task_parse(payload: _TaskParseInput) -> Prompt:
 def _audit_task_parse(payload: _TaskParseInput, result: ParsedTask) -> ParsedTask:
     life_area = _life_area_from_goals(result.goal_id, payload.goals)
     normalized = _normalize_repeat(result.repeat)
-    spread = _count_per_week_weekdays(payload.text)
-    if spread is not None:
-        # Explicit "N times a week" wins over a model guess (including a wrong
-        # daily rule); keep only the model's end bound, which this pass ignores.
-        normalized = {
-            "freq": "weekly",
-            "interval": 1,
-            "weekdays": spread,
-            "month_day": None,
-            "until": (normalized or {}).get("until"),
-            "count": None,
-        }
+    target = _count_per_week_target(payload.text)
+    named_days = _named_weekdays(payload.text)
+    if target is not None:
+        # The phrase is owned deterministically, so "three times a week" is a
+        # quota even when the model guessed weekdays or a daily rule. Explicit
+        # named days beat the bare count: "Tuesdays and Thursdays twice a week"
+        # is a Tue/Thu rule, not a quota.
+        if named_days is not None:
+            normalized = {
+                "cadence": "date_set",
+                "period": None,
+                "target_count": None,
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": named_days,
+                "month_day": None,
+                "until": (normalized or {}).get("until"),
+                "count": None,
+            }
+        else:
+            normalized = {
+                "cadence": "quota",
+                "period": "week",
+                "target_count": target,
+                "freq": "weekly",
+                "interval": 1,
+                "weekdays": None,
+                "month_day": None,
+                "until": (normalized or {}).get("until"),
+                "count": None,
+            }
     return result.model_copy(update={"life_area": life_area, "repeat": normalized})
 
 

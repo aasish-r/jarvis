@@ -9,11 +9,13 @@ import {
   startTask,
   unscheduleTask,
   updateTask,
+  updateTaskSeries,
 } from "../api/tasks";
 import { useTasksWorkspace } from "../contexts/TasksWorkspaceContext";
 import { todayLocalIso } from "../lib/dates";
 import {
   defaultRecurrence,
+  isQuotaRule,
   recurrenceEditorInput,
   taskRepeatPayload,
   validateRecurrence,
@@ -151,10 +153,15 @@ export function useTaskDetailModal({
     await commitPatch({ [field]: newValue } as TaskUpdate);
   }
 
+  // A quota has no occurrence row to address, so its rule/target edits and its
+  // stop go through the series-addressed write; every resolved row of a
+  // date-set series is history and keeps today's read-only behaviour.
+  const quotaRepeat = isQuotaRule(localTask.repeat);
   const canEditRepeat =
     localTask.repeat != null &&
-    localTask.status !== "done" &&
-    localTask.status !== "skipped";
+    (quotaRepeat
+      ? localTask.series_id != null
+      : localTask.status !== "done" && localTask.status !== "skipped");
   const repeatStartDate =
     localTask.repeat?.start_date ?? localTask.scheduled_date ?? todayLocalIso();
 
@@ -182,10 +189,24 @@ export function useTaskDetailModal({
     setRepeatSaving(true);
     setRepeatError(null);
     try {
-      const updated = await updateTask(task.id, {
-        repeat: taskRepeatPayload(repeatDraft),
-      });
-      setLocalTask(updated);
+      if (quotaRepeat && localTask.series_id) {
+        // No occurrence row exists for a quota: the anchor is the address.
+        const updated = await updateTaskSeries(
+          localTask.series_id,
+          taskRepeatPayload(repeatDraft),
+        );
+        setLocalTask({
+          ...localTask,
+          series_id: updated.series_id,
+          repeat: updated.repeat,
+          repeat_label: updated.repeat_label,
+        });
+      } else {
+        const updated = await updateTask(task.id, {
+          repeat: taskRepeatPayload(repeatDraft),
+        });
+        setLocalTask(updated);
+      }
       setRepeatOpen(false);
       onUpdate();
     } catch {
@@ -196,13 +217,24 @@ export function useTaskDetailModal({
   }
 
   // Removing the repeat stops future days through the ordinary update; the
-  // past days already materialized stay ordinary tasks.
+  // past days already materialized stay ordinary tasks. A quota stops through
+  // the series write: there is no row whose patch could carry the rule.
   async function removeRepeat() {
     setRepeatSaving(true);
     setRepeatError(null);
     try {
-      const updated = await updateTask(task.id, { repeat: null });
-      setLocalTask(updated);
+      if (quotaRepeat && localTask.series_id) {
+        const stopped = await updateTaskSeries(localTask.series_id, null);
+        setLocalTask({
+          ...localTask,
+          series_id: stopped.series_id,
+          repeat: null,
+          repeat_label: null,
+        });
+      } else {
+        const updated = await updateTask(task.id, { repeat: null });
+        setLocalTask(updated);
+      }
       setRepeatOpen(false);
       onUpdate();
     } catch {

@@ -20,6 +20,14 @@ from app.core.recurrence import (
     validate_rule,
     weekdays_from_mask,
 )
+from app.domains.tasks.quota import (
+    CADENCE_DATE_SET,
+    CADENCE_QUOTA,
+    PERIOD_WEEK,
+    is_quota_series,
+    quota_label,
+    validate_quota,
+)
 from app.domains.tasks.schemas import RepeatRuleInput
 
 if TYPE_CHECKING:
@@ -144,11 +152,29 @@ def repeat_payload(series: TaskSeries | None) -> dict[str, Any] | None:
 
     A stopped series (``ended_at`` set) reads as no repeat: its already-created
     rows stay ordinary tasks, and only the rows' ``series_id`` remains as
-    provenance (which the ``recurring`` filter matches).
+    provenance (which the ``recurring`` filter matches). A quota echo carries
+    ``cadence``/``period``/``target_count`` instead of a weekday mask: the quota
+    names no day, so ``weekdays`` is empty and must never be rendered as a rule.
     """
     if series is None or series.ended_at is not None:
         return None
+    if is_quota_series(series):
+        return {
+            "cadence": CADENCE_QUOTA,
+            "period": series.period or PERIOD_WEEK,
+            "target_count": series.target_count,
+            "freq": series.freq,
+            "interval": series.interval,
+            "weekdays": [],
+            "month_day": None,
+            "until": series.until,
+            "count": series.count,
+            "start_date": series.start_date,
+        }
     return {
+        "cadence": CADENCE_DATE_SET,
+        "period": None,
+        "target_count": None,
         "freq": series.freq,
         "interval": series.interval,
         "weekdays": weekdays_from_mask(series.dow_mask),
@@ -163,7 +189,22 @@ def repeat_label(series: TaskSeries | None) -> str | None:
     """The read contract's human ``repeat_label``, or None."""
     if series is None or series.ended_at is not None:
         return None
+    if is_quota_series(series):
+        return quota_label(series.target_count or 1, series.period or PERIOD_WEEK)
     return cadence_label(series_rule(series))
+
+
+def quota_fields_from_repeat(repeat: RepeatRuleInput | dict[str, Any]) -> tuple[str, int]:
+    """Validate a quota wire payload; returns ``(period, target_count)``."""
+    parsed = parse_repeat(repeat)
+    if parsed.weekdays or parsed.month_day is not None:
+        raise ValueError(
+            "a quota repeat has no weekdays or month_day; send cadence='quota' "
+            "with period and target_count instead"
+        )
+    return validate_quota(
+        cadence=CADENCE_QUOTA, period=parsed.period, target_count=parsed.target_count
+    )
 
 
 __all__ = [
