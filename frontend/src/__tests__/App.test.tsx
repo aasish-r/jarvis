@@ -9,12 +9,16 @@ const auth = vi.hoisted(() => ({
     name: string;
   } | null,
   mustChangePassword: false,
+  error: null as string | null,
+  retry: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuth", () => ({
   useAuth: () => ({
     user: auth.user,
     loading: false,
+    error: auth.error,
+    retry: auth.retry,
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
@@ -36,16 +40,34 @@ describe("App", () => {
   beforeEach(() => {
     auth.user = { id: "user-1", name: "Test User" };
     auth.mustChangePassword = false;
+    auth.error = null;
+    auth.retry.mockReset();
   });
 
-  it("routes authenticated visit briefs to their page", () => {
+  it("routes authenticated visit briefs to their page", async () => {
     window.history.pushState({}, "", "/health/visit-brief?domain=physical");
 
     render(<App />);
 
+    // Route pages are loaded on demand, so the page resolves after a tick.
     expect(
-      screen.getByRole("heading", { name: "Visit brief page" }),
+      await screen.findByRole("heading", { name: "Visit brief page" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers a retry instead of redirecting when the session check is unreachable", () => {
+    auth.error = "Jarvis isn't reachable right now.";
+    window.history.pushState({}, "", "/tasks");
+
+    render(<App />);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "Jarvis isn't reachable right now.",
+      }),
+    ).toBeInTheDocument();
+    // The URL (and token) must survive a transient outage.
+    expect(window.location.pathname).toBe("/tasks");
   });
 
   it("does not expose the removed Sleep workspace route", () => {

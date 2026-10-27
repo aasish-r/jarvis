@@ -15,8 +15,14 @@ export type ReconcilableResponse<T> = AxiosResponse<T> & {
   effectsSettled?: Promise<void>;
 };
 
+/** How long a request may stay unanswered before it is treated as failed. */
+export const API_TIMEOUT_MS = 20_000;
+
 const api = axios.create({
   baseURL: "/api",
+  // Without this a stalled backend leaves requests — including the session
+  // boot in `useAuth` — pending forever, so the UI can only show "Loading…".
+  timeout: API_TIMEOUT_MS,
 });
 
 api.interceptors.request.use((config) => {

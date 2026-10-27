@@ -1,0 +1,12 @@
+[Unit]
+Description=Jarvis SQLite backup (target from /etc/jarvis/backup.env)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jarvis/backup.sh
+User=root
+# az login --identity and gcloud auth activate-service-account are slow on a cold
+# start; a 10-minute budget covers the daily upload comfortably.
+TimeoutStartSec=600

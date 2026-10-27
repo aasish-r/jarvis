@@ -3,8 +3,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 
 from app.api.coaching import router as coaching_api_router
 from app.config import settings
@@ -45,6 +44,7 @@ from app.domains.tasks.router import router as tasks_router
 from app.domains.timetable.router import router as timetable_router
 from app.domains.weekly_summaries.router import router as weekly_summary_router
 from app.domains.wellbeing.router import router as wellbeing_router
+from app.spa import mount_spa
 from app.widgets.router import router as widgets_router
 
 app = FastAPI(title="Jarvis", version="0.1.0", lifespan=scheduler_lifespan)
@@ -132,31 +132,7 @@ async def health():
 
 static_dir = Path(__file__).parent.parent / "static"
 if static_dir.exists():
-    index_html = static_dir / "index.html"
-
-    # Serve hashed build assets and any other files committed to the SPA build
-    # directly. Client-side routes (/tasks, /goals, etc.) don't map to files on
-    # disk, so we fall back to index.html for any non-asset GET that isn't an
-    # API route — this is what lets React Router own those paths.
-    app.mount(
-        "/assets",
-        StaticFiles(directory=str(static_dir / "assets")),
-        name="spa-assets",
-    )
-
-    fonts_dir = static_dir / "fonts"
-    if fonts_dir.exists():
-        app.mount(
-            "/fonts",
-            StaticFiles(directory=str(fonts_dir)),
-            name="spa-fonts",
-        )
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def spa_fallback(full_path: str):
-        if full_path.startswith("api/"):
-            raise HTTPException(status_code=404, detail="Not Found")
-        candidate = static_dir / full_path
-        if full_path and candidate.is_file():
-            return FileResponse(candidate)
-        return FileResponse(index_html)
+    # The built SPA (present only in the production image) brings its own cache
+    # policy: immutable hashed assets, revalidated index.html/sw.js, and the
+    # index.html fallback that lets React Router own client-side routes.
+    mount_spa(app, static_dir)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the Jarvis health watchdog every 2 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=15s
+# If the VM was suspended/off, do not replay missed checks.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

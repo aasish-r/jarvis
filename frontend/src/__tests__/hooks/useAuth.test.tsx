@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock("../../api/client", () => ({ default: apiMock }));
 
-import { useAuth } from "../../hooks/useAuth";
+import { useAuth, UNREACHABLE_ERROR } from "../../hooks/useAuth";
 
 const USER = {
   id: "user-1",
@@ -13,6 +13,11 @@ const USER = {
   preferences: {},
   must_change_password: false,
 };
+
+/** Build an axios-shaped rejection: `response` absent means no response arrived. */
+function requestFailed(status?: number) {
+  return { isAxiosError: true, response: status ? { status } : undefined };
+}
 
 async function settled() {
   const rendered = renderHook(() => useAuth());
@@ -134,5 +139,76 @@ describe("useAuth", () => {
     expect(localStorage.getItem("jarvis_token")).toBeNull();
     expect(result.current.user).toBeNull();
     expect(result.current.mustChangePassword).toBe(false);
+  });
+});
+
+describe("useAuth session-check failures", () => {
+  it("keeps the token and offers a retry when the network is unreachable", async () => {
+    localStorage.setItem("jarvis_token", "stored-token");
+    apiMock.get.mockRejectedValue(requestFailed());
+
+    const { result } = await settled();
+
+    expect(apiMock.get).toHaveBeenCalledWith("/auth/me");
+    expect(result.current.user).toBeNull();
+    expect(result.current.error).toBe(UNREACHABLE_ERROR);
+    // A transient outage must not sign the user out.
+    expect(localStorage.getItem("jarvis_token")).toBe("stored-token");
+  });
+
+  it("treats a 5xx as retryable rather than signed-out", async () => {
+    localStorage.setItem("jarvis_token", "stored-token");
+    apiMock.get.mockRejectedValue(requestFailed(503));
+
+    const { result } = await settled();
+
+    expect(result.current.error).toBe(UNREACHABLE_ERROR);
+    expect(localStorage.getItem("jarvis_token")).toBe("stored-token");
+  });
+
+  it("clears an invalid token on 401 without surfacing a retry error", async () => {
+    localStorage.setItem("jarvis_token", "stale-token");
+    apiMock.get.mockRejectedValue(requestFailed(401));
+
+    const { result } = await settled();
+
+    expect(result.current.user).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(localStorage.getItem("jarvis_token")).toBeNull();
+  });
+
+  it("recovers on retry after a transient failure", async () => {
+    localStorage.setItem("jarvis_token", "stored-token");
+    apiMock.get
+      .mockRejectedValueOnce(requestFailed())
+      .mockResolvedValueOnce({ data: USER });
+    const { result } = await settled();
+    expect(result.current.error).toBe(UNREACHABLE_ERROR);
+
+    await act(async () => {
+      result.current.retry();
+    });
+    await waitFor(() => expect(result.current.user).toEqual(USER));
+
+    expect(apiMock.get).toHaveBeenCalledTimes(2);
+    expect(result.current.error).toBeNull();
+    expect(localStorage.getItem("jarvis_token")).toBe("stored-token");
+  });
+
+  it("clears a boot error after a successful login", async () => {
+    localStorage.setItem("jarvis_token", "stored-token");
+    apiMock.get.mockRejectedValue(requestFailed());
+    const { result } = await settled();
+    expect(result.current.error).toBe(UNREACHABLE_ERROR);
+
+    apiMock.post.mockResolvedValue({
+      data: { token: "new-token", user: USER },
+    });
+    await act(async () => {
+      await result.current.login("ada@example.com", "password");
+    });
+
+    expect(result.current.user).toEqual(USER);
+    expect(result.current.error).toBeNull();
   });
 });

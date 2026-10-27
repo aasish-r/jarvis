@@ -351,6 +351,100 @@ async def test_clear_archives_active_conversation_and_starts_fresh(db, sample_us
     assert (await get_or_create_active(db, sample_user.id)).id == new.id
 
 
+def _race_a_concurrent_clear(db, monkeypatch, user_id: str) -> dict[str, str]:
+    """Make the user's next ``clear_conversation`` lose the fresh-row insert race.
+
+    The test session runs on a single connection (``StaticPool``), so two real
+    sessions cannot interleave. Instead the next archive flush commits, then a
+    rival clear installs its fresh active Conversation — exactly where a queued
+    duplicate request lands: after this request's archive, before its own insert.
+    Returns a holder whose ``"id"`` is the rival's Conversation id.
+    """
+    from app.domains.conversation.models import Conversation
+
+    original_flush = db.flush
+    winner: dict[str, str] = {}
+
+    async def flush_with_a_racing_clear(*args, **kwargs):
+        result = await original_flush(*args, **kwargs)
+        if not winner:
+            # This request's archive is flushed; commit it, then let the rival's
+            # fresh active row land before our own insert.
+            await db.commit()
+            rival = Conversation(user_id=user_id, status="active")
+            db.add(rival)
+            await original_flush()
+            await db.commit()
+            winner["id"] = rival.id
+        return result
+
+    monkeypatch.setattr(db, "flush", flush_with_a_racing_clear)
+    return winner
+
+
+@pytest.mark.asyncio
+async def test_clear_conversation_survives_a_concurrent_clear_winning_the_insert_race(
+    db, sample_user, monkeypatch
+):
+    """A clear that loses the insert race returns the winner's fresh Conversation.
+
+    Two duplicate clears queued behind a stalled server both archive, then both
+    insert a fresh active row; the partial unique index rejects the loser's
+    insert. The loser must roll back and hand back the winner's row instead of
+    raising the production 2026-10-27 IntegrityError.
+    """
+    from app.domains.conversation.models import Conversation
+
+    await run_turn(db, sample_user.id, "one", FakeLLM(["ok"]))
+    old = await get_or_create_active(db, sample_user.id)
+    # Capture the id up front: the lost race rolls the session back, which expires
+    # every loaded instance (reading `sample_user.id` afterwards would reload it).
+    user_id = sample_user.id
+    winner = _race_a_concurrent_clear(db, monkeypatch, user_id)
+
+    fresh = await clear_conversation(db, user_id)
+
+    await db.refresh(old)
+    await db.refresh(fresh)
+    assert fresh.status == "active"
+    assert fresh.id == winner["id"]
+    assert fresh.id != old.id
+    assert old.status == "archived"
+    # The rollback left a working session: the winner's row is still the active one.
+    assert (await get_or_create_active(db, user_id)).id == fresh.id
+
+    rows = (
+        (await db.execute(select(Conversation).where(Conversation.user_id == user_id)))
+        .scalars()
+        .all()
+    )
+    assert [row.id for row in rows if row.status == "active"] == [fresh.id]
+
+
+@pytest.mark.asyncio
+async def test_clear_route_returns_200_when_a_concurrent_clear_wins_the_insert_race(
+    client, db, sample_user, monkeypatch
+):
+    """The production 500: the losing duplicate clear must still answer 200."""
+    from app.domains.conversation.models import Conversation
+
+    await run_turn(db, sample_user.id, "one", FakeLLM(["ok"]))
+    user_id = sample_user.id
+    winner = _race_a_concurrent_clear(db, monkeypatch, user_id)
+
+    response = await client.post("/api/conversation/clear", headers=_headers(user_id))
+
+    assert response.status_code == 200
+    assert response.json()["id"] == winner["id"]
+    assert response.json()["messages"] == []
+    rows = (
+        (await db.execute(select(Conversation).where(Conversation.user_id == user_id)))
+        .scalars()
+        .all()
+    )
+    assert [row.id for row in rows if row.status == "active"] == [winner["id"]]
+
+
 @pytest.mark.asyncio
 async def test_turn_route_streams_events_and_persists(client, db, sample_user):
     from app.main import app

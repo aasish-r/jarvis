@@ -1,0 +1,9 @@
+[Unit]
+Description=Prune unused Docker images on the Jarvis VM
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/jarvis/prune-images.sh
+User=root

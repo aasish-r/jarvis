@@ -1,0 +1,31 @@
+services:
+  jarvis:
+    image: ${IMAGE}
+    restart: unless-stopped
+    ports:
+      # Only Caddy can reach the app; port 8000 is never exposed publicly.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - /mnt/data:/data
+      # GCP runtime service-account JSON, pushed by `make azure-env-push`.
+      # Needed inside the container for comment attachments in GCS and for the
+      # (optional) GCS DB backup target — the Azure VM has no GCP metadata ADC.
+      - /etc/jarvis/gcp-sa.json:/etc/jarvis/gcp-sa.json:ro
+    env_file:
+      - /etc/jarvis/.env
+    environment:
+      # Four slashes → absolute path /data/jarvis.db inside the container.
+      - DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
+      # Make the mounted key discoverable by google-auth's Application Default
+      # Credentials. The path is the in-container mount above, not the host path.
+      - GOOGLE_APPLICATION_CREDENTIALS=/etc/jarvis/gcp-sa.json
+    labels:
+      service: "jarvis"
+    # Rotation happens at the Docker level. On GCP this used the gcplogs driver;
+    # on Azure gcplogs is wrong (it needs GCP credentials and only Cloud
+    # Logging would see the output), so logs stay local in journald.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -221,3 +221,83 @@ secret-rotate-jwt:
 	printf '%s' "$$NEW" | gcloud secrets versions add jarvis-jwt-secret --data-file=- && \
 	echo "Rotated JWT_SECRET. All existing sessions invalidated." && \
 	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
+
+# ────────────────────── Azure production (cutover) ─────────────────────
+# Production runs on an Azure free-account VM in India after cutover; staging
+# stays on the existing GCP e2-micro. Full procedure + rollback:
+# docs/runbook/production-azure.md. The gcp/prod targets above are UNCHANGED and
+# are still the rollback path until `make azure-cutover-finalize` runs.
+
+.PHONY: azure-preflight azure-init azure-plan azure-apply azure-destroy azure-output \
+	azure-ssh azure-status azure-health azure-logs azure-restart azure-backup \
+	azure-bootstrap azure-env-push azure-deploy azure-db-migrate azure-db-restore \
+	azure-cutover-verify azure-cutover-finalize azure-rollback
+
+AZURE_TFDIR := deploy/azure
+
+azure-preflight:
+	deploy/scripts/azure-preflight.sh $(ARGS)
+
+azure-init:
+	cd $(AZURE_TFDIR) && terraform init
+
+# Requires deploy/azure/terraform.tfvars (the wizard writes it; see the example).
+azure-plan:
+	cd $(AZURE_TFDIR) && terraform plan
+
+azure-apply:
+	cd $(AZURE_TFDIR) && terraform apply
+
+# Data disk has prevent_destroy; remove that block first if you truly mean it.
+azure-destroy:
+	cd $(AZURE_TFDIR) && terraform destroy
+
+azure-output:
+	@cd $(AZURE_TFDIR) && terraform output
+
+azure-ssh:
+	deploy/scripts/azure-ssh.sh
+
+azure-status:
+	deploy/scripts/azure-status.sh
+
+azure-health:
+	deploy/scripts/azure-health.sh
+
+azure-logs:
+	UNIT=$(UNIT) FOLLOW=$(FOLLOW) LINES=$(LINES) deploy/scripts/azure-logs.sh
+
+azure-restart:
+	deploy/scripts/azure-restart.sh
+
+azure-backup:
+	deploy/scripts/azure-backup.sh
+
+# Push/refresh the VM-side files (cloud-init runs only on first boot).
+azure-bootstrap:
+	deploy/scripts/azure-bootstrap.sh
+
+# Render /etc/jarvis/.env from GCP Secret Manager + push the GCP runtime key.
+azure-env-push:
+	GCP_SA_KEY_PATH=$(GCP_SA_KEY_PATH) deploy/scripts/azure-env-push.sh
+
+# Promote an already-built image (TAG=<sha|tag>), or BUILD=1 to push this checkout.
+azure-deploy:
+	TAG=$(TAG) BUILD=$(BUILD) ALLOW_DIRTY=$(ALLOW_DIRTY) ALLOW_BRANCH=$(ALLOW_BRANCH) \
+	  IMAGE_BASE=$(IMAGE_BASE) deploy/scripts/azure-deploy.sh
+
+# One-time DB move GCP -> Azure (stops GCP production for a consistent copy).
+azure-db-migrate:
+	KEEP_GCP_RUNNING=$(KEEP_GCP_RUNNING) deploy/scripts/azure-db-migrate.sh
+
+azure-db-restore:
+	DATE=$(DATE) LATEST=$(LATEST) deploy/scripts/azure-db-restore.sh
+
+azure-cutover-verify:
+	deploy/scripts/azure-cutover-verify.sh
+
+azure-cutover-finalize:
+	deploy/scripts/azure-cutover-finalize.sh
+
+azure-rollback:
+	deploy/scripts/azure-rollback.sh $(ARGS)
