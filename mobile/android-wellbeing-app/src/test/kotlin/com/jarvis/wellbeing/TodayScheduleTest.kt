@@ -100,11 +100,11 @@ class TodayScheduleTest {
     }
 
     @Test
-    fun parseTasksReadsLifeAreaAndDefaults() {
-        val tasks = TodaySchedule.parseTasks(
+    fun parseTaskBoardReadsTaskLifeAreaAndDefaults() {
+        val tasks = TodaySchedule.parseTaskBoard(
             """[{"id":"t1","title":"Ship the report","life_area":"work","priority":1,"status":"confirmed"},""" +
                 """{"id":"t2","title":"Call mum"}]""",
-        )
+        ).tasks
         assertEquals(2, tasks.size)
         assertEquals("work", tasks[0].lifeArea)
         assertEquals(1, tasks[0].priority)
@@ -114,12 +114,12 @@ class TodayScheduleTest {
     }
 
     @Test
-    fun parseTasksToleratesWrapperAndGarbage() {
-        val wrapped = TodaySchedule.parseTasks("""{"tasks":[{"id":"t1","title":"x"}]}""")
-        assertEquals(listOf("t1"), wrapped.map { it.id })
-        assertTrue(TodaySchedule.parseTasks("").isEmpty())
-        assertTrue(TodaySchedule.parseTasks("not json").isEmpty())
-        assertTrue(TodaySchedule.parseTasks("""[{"title":"no id"}]""").isEmpty())
+    fun parseTaskBoardToleratesWrapperAndGarbage() {
+        val wrapped = TodaySchedule.parseTaskBoard("""{"tasks":[{"id":"t1","title":"x"}]}""")
+        assertEquals(listOf("t1"), wrapped.tasks.map { it.id })
+        assertTrue(TodaySchedule.parseTaskBoard("").tasks.isEmpty())
+        assertTrue(TodaySchedule.parseTaskBoard("not json").tasks.isEmpty())
+        assertTrue(TodaySchedule.parseTaskBoard("""[{"title":"no id"}]""").tasks.isEmpty())
     }
 
     @Test
@@ -219,5 +219,86 @@ class TodayScheduleTest {
             "06:00",
             TodaySchedule.formatLocalTime("2026-08-29T10:00:00+00:00", ZoneId.of("America/New_York")),
         )
+    }
+
+    // --- Device tasks envelope: tasks + quota cards (#279) ----------------
+
+    @Test
+    fun parseTaskBoardReadsTheEnvelopeTasksAndQuotaCards() {
+        val board = TodaySchedule.parseTaskBoard(
+            """{"tasks":[{"id":"t1","title":"Ship the report","life_area":"work"}],""" +
+                """"quotas":[{"series_id":"q1","title":"Work out",""" +
+                """"progress_label":"1 of 3 this week · 2 left",""" +
+                """"cadence_label":"3 times a week","remaining":2,"met":false}],""" +
+                """"extra":"ignored"}""",
+        )
+
+        assertEquals(listOf("t1"), board.tasks.map { it.id })
+        assertEquals(listOf("q1"), board.quotas.map { it.seriesId })
+        assertEquals("Work out", board.quotas[0].title)
+        assertEquals("1 of 3 this week · 2 left", board.quotas[0].progressLabel)
+        assertEquals("3 times a week", board.quotas[0].cadenceLabel)
+    }
+
+    @Test
+    fun parseTaskBoardStillReadsALegacyBareArrayAndAMissingQuotaList() {
+        val bare = TodaySchedule.parseTaskBoard("""[{"id":"t1","title":"x"}]""")
+        assertEquals(listOf("t1"), bare.tasks.map { it.id })
+        assertTrue(bare.quotas.isEmpty())
+
+        val tasksOnly = TodaySchedule.parseTaskBoard("""{"tasks":[{"id":"t2","title":"y"}]}""")
+        assertEquals(listOf("t2"), tasksOnly.tasks.map { it.id })
+        assertTrue(tasksOnly.quotas.isEmpty())
+
+        val empty = TodaySchedule.parseTaskBoard("not json")
+        assertTrue(empty.tasks.isEmpty())
+        assertTrue(empty.quotas.isEmpty())
+    }
+
+    @Test
+    fun parseTaskBoardSkipsMalformedQuotaRowsQuietly() {
+        val board = TodaySchedule.parseTaskBoard(
+            """{"tasks":[],"quotas":[{"title":"no series id"},null,""" +
+                """{"series_id":"q1","title":"Run",""" +
+                """"progress_label":"2 of 3 this week · 1 left",""" +
+                """"cadence_label":"3 times a week"}]}""",
+        )
+
+        assertEquals(listOf("q1"), board.quotas.map { it.seriesId })
+        assertEquals("2 of 3 this week · 1 left", board.quotas[0].progressLabel)
+    }
+
+    @Test
+    fun buildViewAttachesQuotaCardsAndCountsThemForEmptiness() {
+        val quota = TodaySchedule.Quota(
+            seriesId = "q1",
+            title = "Work out",
+            progressLabel = "1 of 3 this week · 2 left",
+            cadenceLabel = "3 times a week",
+        )
+
+        val view = TodaySchedule.buildView(emptyList(), emptyList(), listOf(quota), now)
+
+        assertEquals(listOf("q1"), view.quotas.map { it.seriesId })
+        assertNull(view.now)
+        assertTrue(view.upcoming.isEmpty())
+        assertTrue(view.tasks.isEmpty())
+        assertFalse(view.isEmpty)
+    }
+
+    @Test
+    fun legacyBuildViewOverloadsCarryNoQuotas() {
+        // The chat witness and the offline cache pass no quota cards: quotas are
+        // live derived state and are never cached (ADR-0031).
+        assertTrue(TodaySchedule.buildView(emptyList(), emptyList(), now).quotas.isEmpty())
+        assertTrue(TodaySchedule.buildView(emptyList(), now).quotas.isEmpty())
+    }
+
+    @Test
+    fun quotaLogPostsToTheDeviceSeriesRoute() {
+        // The wire is pinned here because the Today tab's log gesture is the
+        // only writer on this route (#279); the day is the server's today.
+        assertEquals("/api/planner/device/quota/abc/log", TodayApi.quotaLogPath("abc"))
+        assertEquals("{}", TodayApi.QUOTA_LOG_BODY)
     }
 }

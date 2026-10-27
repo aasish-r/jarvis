@@ -53,6 +53,7 @@ import com.jarvis.wellbeing.WellbeingSync
 import com.jarvis.wellbeing.data.cache.AndroidConnectivityMonitor
 import com.jarvis.wellbeing.data.cache.CachingTodaySource
 import com.jarvis.wellbeing.data.cache.OfflineCacheProvider
+import com.jarvis.wellbeing.data.cache.TodayFetch
 import com.jarvis.wellbeing.data.cache.TodayLoad
 import com.jarvis.wellbeing.data.coaching.CoachingApiClient
 import com.jarvis.wellbeing.data.coaching.CoachingSnapshotStore
@@ -360,6 +361,9 @@ fun TodayScreen(
                 onSnooze = { slot -> scope.launch { act { TodayApi.snooze(prefs, slot.id) } } },
                 onComplete = { slot -> scope.launch { act { TodayApi.complete(prefs, slot.id) } } },
                 onAddTask = { if (!offline) addingTask = true },
+                onLogQuota = { quota ->
+                    scope.launch { act { TodayApi.logQuota(prefs, quota.seriesId) } }
+                },
             )
         }
     }
@@ -373,19 +377,22 @@ internal fun addTaskBody(title: String, lifeArea: String): String =
         .toString()
 
 /**
- * Fetch today's raw slots and tasks (ADR-0031). The calendar and the tasks-due
- * list are independent routes (#141); one failing (non-auth) must not blank the
- * other, so each degrades to empty. A `401` propagates so the caller can show
- * the pairing line rather than an empty day.
+ * Fetch today's raw slots, tasks and quota cards (ADR-0031). The calendar, the
+ * tasks-due list and the quota cards are independent routes/reads; one failing
+ * (non-auth) must not blank the other, so each degrades to empty. A `401`
+ * propagates so the caller can show the pairing line rather than an empty day.
  */
 private suspend fun fetchDay(
     prefs: SharedPreferences,
-): Pair<List<TodaySchedule.Slot>, List<TodaySchedule.Task>> {
+): TodayFetch {
     val slots = runCatching { TodaySchedule.parse(TodayApi.getToday(prefs)) }
         .getOrElse { if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it else emptyList() }
-    val tasks = runCatching { TodaySchedule.parseTasks(TodayApi.getTasks(prefs)) }
-        .getOrElse { if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it else emptyList() }
-    return slots to tasks
+    val board = runCatching { TodaySchedule.parseTaskBoard(TodayApi.getTasks(prefs)) }
+        .getOrElse {
+            if (it is TodayApi.HttpStatusException && it.statusCode == 401) throw it
+            TodaySchedule.TaskBoard(emptyList(), emptyList())
+        }
+    return TodayFetch(slots = slots, tasks = board.tasks, quotas = board.quotas)
 }
 
 @Composable
@@ -436,6 +443,7 @@ private fun TodayBody(
     onSnooze: (TodaySchedule.Slot) -> Unit,
     onComplete: (TodaySchedule.Slot) -> Unit,
     onAddTask: () -> Unit,
+    onLogQuota: (TodaySchedule.Quota) -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
     LazyColumn(
@@ -491,6 +499,21 @@ private fun TodayBody(
         if (day.upcoming.isNotEmpty()) {
             item { SectionLabel("Upcoming", first = now == null) }
             items(day.upcoming, key = { it.id }) { slot -> BlockCard(slot) }
+        }
+
+        // On repeat: one warm card per quota the week still needs (#279). Network
+        // only — a quota log is a write, so the cache never serves one offline.
+        // The label stays cadence language, not "Habits": a quota need not be
+        // goal-linked, and the glossary reserves Habit for a goal-linked one.
+        if (day.quotas.isNotEmpty()) {
+            item { SectionLabel("On repeat", first = false) }
+            items(day.quotas, key = { it.seriesId }) { quota ->
+                QuotaCard(
+                    quota = quota,
+                    enabled = !offline && !fromCache,
+                    onLog = { onLogQuota(quota) },
+                )
+            }
         }
 
         // Always reachable: "+ Add task" lives here even on an empty day.
@@ -620,6 +643,51 @@ private fun BlockCard(slot: TodaySchedule.Slot) {
             text = slot.title,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = tokens.textPrimary,
+        )
+    }
+}
+
+/**
+ * One quota card on the Today tab (#279): the title, the server's one progress
+ * line ("1 of 3 this week · 2 left"), the quiet cadence line, and one Log it
+ * gesture. The copy is the server's so Today and the web board cannot drift.
+ * Log it is network-only, like "+ Add task": disabled offline or on a cached
+ * day, with no offline write queue (ADR-0031 stays read-only).
+ */
+@Composable
+private fun QuotaCard(
+    quota: TodaySchedule.Quota,
+    enabled: Boolean,
+    onLog: () -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    BlockShell(accentGold = false) {
+        Text(
+            text = quota.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = tokens.textPrimary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = quota.progressLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tokens.textMuted,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = quota.cadenceLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = tokens.textDim,
+        )
+        Spacer(Modifier.height(9.dp))
+        Text(
+            text = "Log it",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (enabled) tokens.gold else tokens.textDisabled,
+            modifier = Modifier
+                .padding(vertical = 3.dp)
+                .testTag("today_log_quota")
+                .clickable(enabled = enabled, onClick = onLog),
         )
     }
 }
