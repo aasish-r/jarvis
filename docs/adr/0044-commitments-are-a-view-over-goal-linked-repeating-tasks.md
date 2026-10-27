@@ -1,5 +1,9 @@
 # Commitments are a view over goal-linked repeating tasks
 
+> **Vocabulary update:** the user-facing word is now **Habit** (ADR-0046). The
+> model, counting contract and rejected alternatives below are unchanged; the
+> internal field/identifier names still say `commitment`.
+
 ## Context
 
 Goals could show a target, a deadline, progress notes and a weekly effort count, but not the thing

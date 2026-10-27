@@ -339,7 +339,7 @@ describe("ProgressCalendar", () => {
       }),
     );
 
-    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
     expect(screen.getByText("Study 1 lecture")).toBeInTheDocument();
     expect(screen.getByText("done")).toBeInTheDocument();
     expect(screen.getByText("still open")).toBeInTheDocument();
@@ -421,7 +421,7 @@ describe("ProgressCalendar", () => {
       { goals: [parent], parentGoals: [parent] },
     );
 
-    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
     expect(screen.getByText("Finish the RL course")).toBeInTheDocument();
     expect(screen.getByText("Get fit")).toBeInTheDocument();
     expect(screen.getByText("Study 1 lecture")).toBeInTheDocument();
@@ -463,7 +463,7 @@ describe("ProgressCalendar", () => {
       { goals: [parent, childA], parentGoals: [] },
     );
 
-    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
     expect(screen.getByText(parent.name)).toBeInTheDocument();
     expect(screen.getByText("Finish the RL course")).toBeInTheDocument();
     expect(screen.getByText("Weekly review")).toBeInTheDocument();
@@ -497,7 +497,7 @@ describe("ProgressCalendar", () => {
     expect(screen.queryByText("Finish the RL course")).not.toBeInTheDocument();
   });
 
-  it("keeps Commitments above Completed tasks", async () => {
+  it("keeps Habits above Completed tasks", async () => {
     const today = todayDate();
     vi.mocked(listCompletedTasksByDate).mockResolvedValue([completedTask]);
 
@@ -512,7 +512,7 @@ describe("ProgressCalendar", () => {
       }),
     );
 
-    const commitmentsHeading = await screen.findByText("Commitments");
+    const commitmentsHeading = await screen.findByText("Habits");
     const completedHeading = await screen.findByText("Completed tasks");
     expect(
       commitmentsHeading.compareDocumentPosition(completedHeading) &
@@ -524,7 +524,7 @@ describe("ProgressCalendar", () => {
     renderCalendar(baseResponse());
 
     expect(await screen.findByText(/No activity recorded/)).toBeInTheDocument();
-    expect(screen.queryByText("Commitments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Habits")).not.toBeInTheDocument();
   });
 
   it("does not show the empty state on a commitments-only day", async () => {
@@ -539,7 +539,7 @@ describe("ProgressCalendar", () => {
       }),
     );
 
-    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
     expect(screen.queryByText(/No activity recorded/)).not.toBeInTheDocument();
   });
 });
@@ -574,7 +574,7 @@ describe("ProgressCalendar quota commitments", () => {
       }),
     );
 
-    expect(await screen.findByText("Commitments")).toBeInTheDocument();
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
     expect(screen.getByText("not done · 2 of 3 this week")).toBeInTheDocument();
     expect(screen.queryByText(/not a repeat day/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Mon, Wed, Fri/)).not.toBeInTheDocument();

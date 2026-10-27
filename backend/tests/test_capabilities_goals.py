@@ -257,7 +257,7 @@ async def test_delete_goal_preview_names_the_commitments_that_keep_running(db, s
     preview = await capability.preview(_ctx(db, sample_user), DeleteGoalInput(goal_id=goal.id))
 
     assert preview.stage is True
-    assert "1 commitment" in preview.summary
+    assert "1 habit" in preview.summary
     assert "keep repeating as ordinary tasks" in preview.summary
     assert [item.label for item in preview.items] == ["Read more"]
 
@@ -328,9 +328,9 @@ async def test_goals_are_reachable_conversationally_and_render_a_view(db, sample
     assert view_events[0].view.params["goals"][0]["name"] == "Run a marathon"
 
 
-def test_goals_list_description_mentions_the_week_commitments():
+def test_goals_list_description_mentions_the_weeks_habits():
     """The Assistant's tool schema must say the payload can answer "how's it going?"."""
     from app.ai.capabilities.goals import list_goals_capability
 
-    assert "commitments" in list_goals_capability.description
+    assert "habits" in list_goals_capability.description
     assert "week" in list_goals_capability.description

@@ -20,9 +20,9 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `GoalProgress` fields: `note`, `sentiment` (default 3), `date`, `status` (default `confirmed`), optional `source_id` (FK to `input_sources`).
 - `list_progress` returns entries for a goal, newest `date` first.
 
-### Commitments (a derived view)
+### Habits (a derived view over goal-linked repeating tasks; the wire field is still `commitments`)
 
-A **Commitment** is not a noun in this domain: it is an ordinary recurring task whose `goal_id` is set (see `GLOSSARY.md`, ADR-0044). Nothing about it is stored — no table, column, status or counter.
+A **Habit** is the user-facing word for this derived view (ADR-0046); it is not a noun in this domain: it is an ordinary recurring task whose `goal_id` is set (see `GLOSSARY.md`, ADR-0044). Nothing about it is stored — no table, column, status or counter.
 
 `list_goal_commitments(db, user_id, goal_ids, week_start, week_end, today)` returns one entry per goal-linked series with `series_id`, `goal_id`, `title`, `cadence`, `since`, `stopped_at`, `planned_this_week`, `done_this_week`, `left_this_week` and seven `states` (`done | skipped | missed | open | planned | not_planned`). The counting contract:
 
@@ -36,7 +36,7 @@ A **Commitment** is not a noun in this domain: it is an ordinary recurring task 
 - A **stopped** series keeps its history and gets no future expectation.
 - Each series and its occurrences are read in two batched queries, not per goal.
 
-The read is surfaced by the REST list route (`GET /api/goals` adds `commitments` per goal) and by the `goals.list` Capability payload; the Progress day detail reuses it via its own additive block.
+Every goal-linked series is listed — including one created from the Tasks page — with no row cap, so a goal card shows all its habits. The read is surfaced by the REST list route (`GET /api/goals` adds `commitments` per goal) and by the `goals.list` Capability payload; the Progress day detail reuses it via its own additive block.
 
 ## Goal delete
 
