@@ -25,7 +25,7 @@ from app.core.effects import EffectResource
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EFFECTS_TS = REPO_ROOT / "frontend" / "src" / "lib" / "effects.ts"
 
-_OBJECT_END = "\n} as const"
+_KEY_RE = re.compile(r"[A-Za-z_]\w*")
 
 
 def _source() -> str:
@@ -34,30 +34,106 @@ def _source() -> str:
     return EFFECTS_TS.read_text(encoding="utf8")
 
 
+def _masked(text: str) -> str:
+    """``text`` with string/comment contents blanked (newlines kept).
+
+    Scanning braces and top-level keys must not trip over a brace or colon that
+    only exists inside a quoted value or a comment; masking keeps every index
+    aligned with the original so slices still read the real text.
+    """
+    masked = list(text)
+    length = len(text)
+    index = 0
+    while index < length:
+        char = text[index]
+        if char == "/" and index + 1 < length and text[index + 1] == "/":
+            end = text.find("\n", index)
+            end = length if end == -1 else end
+        elif char == "/" and index + 1 < length and text[index + 1] == "*":
+            end = text.find("*/", index + 2)
+            end = length if end == -1 else end + 2
+        elif char in "\"'`":
+            quote = char
+            end = index + 1
+            while end < length:
+                if text[end] == "\\":
+                    end += 2
+                elif text[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+        else:
+            index += 1
+            continue
+        for position in range(index, end):
+            if masked[position] != "\n":
+                masked[position] = " "
+        index = end
+    return "".join(masked)
+
+
 def _object_body(source: str, name: str) -> str:
-    """The body of ``export const <name> = { ... } as const``."""
+    """The body of ``export const <name> = { ... }``, brace-matched on code only."""
     marker = f"export const {name} = {{"
     start = source.find(marker)
     if start == -1:
         raise AssertionError(f"{name} not found in {EFFECTS_TS}")
-    end = source.find(_OBJECT_END, start)
-    if end == -1:
-        raise AssertionError(f"{name} object literal is not closed with 'as const'")
-    return source[start + len(marker) : end]
+    masked = _masked(source)
+    open_index = start + len(marker) - 1
+    depth = 0
+    for index in range(open_index, len(masked)):
+        if masked[index] == "{":
+            depth += 1
+        elif masked[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[open_index + 1 : index]
+    raise AssertionError(f"{name} object literal in {EFFECTS_TS} is not brace-balanced")
 
 
 def _object_entries(source: str, name: str) -> dict[str, str]:
-    """Top-level key -> first double-quoted string in its value ("" if none)."""
+    """Top-level key -> first double-quoted string in its value ("" if none).
+
+    Keys are top-level object properties matched at any indentation, so
+    reformatting the client map cannot silently empty these maps. A missing
+    export still fails loudly, naming the file.
+    """
     body = _object_body(source, name)
-    keys = list(re.finditer(r"^ {2}([A-Za-z_]\w*):", body, flags=re.MULTILINE))
-    if not keys:
+    masked = _masked(body)
+    starts: list[tuple[int, str]] = []
+    depth = 0
+    expect_key = True
+    index = 0
+    while index < len(masked):
+        char = masked[index]
+        if char in "{([":
+            depth += 1
+        elif char in "})]":
+            depth -= 1
+        elif depth == 0 and char == ",":
+            expect_key = True
+        elif depth == 0 and char == ":":
+            expect_key = False
+        elif depth == 0 and expect_key and (char.isalpha() or char == "_"):
+            key = _KEY_RE.match(masked, index)
+            if key is not None:
+                colon = key.end()
+                while colon < len(masked) and masked[colon] in " \t\n\r":
+                    colon += 1
+                if colon < len(masked) and masked[colon] == ":":
+                    starts.append((colon + 1, key.group(0)))
+                    expect_key = False
+                    index = colon + 1
+                    continue
+        index += 1
+    if not starts:
         raise AssertionError(f"no keys parsed from {name} in {EFFECTS_TS}")
     entries: dict[str, str] = {}
-    for index, key in enumerate(keys):
-        next_start = keys[index + 1].start() if index + 1 < len(keys) else len(body)
-        value = body[key.end() : next_start]
-        reason = re.search(r'"([^"]*)"', value)
-        entries[key.group(1)] = reason.group(1) if reason else ""
+    for offset, (value_start, key) in enumerate(starts):
+        value_end = starts[offset + 1][0] if offset + 1 < len(starts) else len(body)
+        reason = re.search(r'"([^"]*)"', body[value_start:value_end])
+        entries[key] = reason.group(1) if reason else ""
     return entries
 
 

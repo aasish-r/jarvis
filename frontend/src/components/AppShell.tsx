@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import { useIsMobileLayout } from "../hooks/useMediaQuery";
-import { Button, Drawer } from "../ui";
+import { Button, Drawer, useIsMobileLayout } from "../ui";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
 import { ConversationSpineProvider } from "./ConversationSpine";

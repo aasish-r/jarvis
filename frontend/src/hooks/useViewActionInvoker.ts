@@ -92,6 +92,12 @@ export interface ViewActionInvoker {
   run: (options: RunActionOptions) => Promise<InvokeActionResult | undefined>;
   /** The `actionId:id` currently in flight, or null when idle. */
   busyKey: string | null;
+  /**
+   * The item id currently in flight, or null when idle. Callers that only need
+   * "is this row busy" (the whiteboard's per-card lock) read this instead of
+   * slicing `busyKey` at its last colon.
+   */
+  busyItemId: string | null;
   /** Item ids whose last action returned `pending` (needs confirmation). */
   pendingById: Record<string, boolean>;
   /** The last result recorded for an item id. */
@@ -128,7 +134,14 @@ export function useViewActionInvoker(
 ): ViewActionInvoker {
   const viewActions = useViewActions();
   const showToast = useContext(ToastContext);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  // One state holds both halves of the in-flight key: `busyKey` stays the
+  // `actionId:id` string every surface compares against, and `busyItemId` is
+  // the item half without the string surgery.
+  const [busy, setBusy] = useState<{ key: string; itemId: string } | null>(
+    null,
+  );
+  const busyKey = busy?.key ?? null;
+  const busyItemId = busy?.itemId ?? null;
   const [pendingById, setPendingById] = useState<Record<string, boolean>>({});
   const [resultsById, setResultsById] = useState<
     Record<string, InvokeActionResult>
@@ -143,7 +156,7 @@ export function useViewActionInvoker(
       if (!viewActions || !componentId || !actions?.[actionId]) {
         return undefined;
       }
-      setBusyKey(`${actionId}:${id}`);
+      setBusy({ key: `${actionId}:${id}`, itemId: id });
       try {
         const result = await viewActions.invokeAction(
           componentId,
@@ -156,7 +169,7 @@ export function useViewActionInvoker(
         }
         return result;
       } finally {
-        setBusyKey(null);
+        setBusy(null);
       }
     },
     [viewActions, componentId, actions],
@@ -230,7 +243,7 @@ export function useViewActionInvoker(
   const resultFor = useCallback((id: string) => resultsById[id], [resultsById]);
 
   return useMemo(
-    () => ({ invoke, run, busyKey, pendingById, resultFor }),
-    [invoke, run, busyKey, pendingById, resultFor],
+    () => ({ invoke, run, busyKey, busyItemId, pendingById, resultFor }),
+    [invoke, run, busyKey, busyItemId, pendingById, resultFor],
   );
 }

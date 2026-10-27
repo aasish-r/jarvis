@@ -1,4 +1,3 @@
-import axios from "axios";
 import type {
   DailyReflection,
   ExtractResponse,
@@ -9,6 +8,7 @@ import type {
   WeeklySummary,
 } from "../types/journal";
 import api from "./client";
+import { apiErrorOf } from "./errors";
 
 export async function saveEntry(
   date: string,
@@ -48,7 +48,7 @@ async function getOrNull<T>(url: string): Promise<T | null> {
     const res = await api.get<T>(url);
     return res.data;
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 404) {
+    if (apiErrorOf(error).status === 404) {
       return null;
     }
     throw error;

@@ -160,6 +160,7 @@ export function DayCalendarPane({
         apply: () => setBlockStatus(blockId, "planned"),
         rollback: invalidate,
       },
+      pendingMessage: "Confirm this in the panel to reopen.",
       successMessage: "Reopened — back to planned.",
       failureMessage: "Couldn't reopen that slot. Try again.",
     });
@@ -177,6 +178,7 @@ export function DayCalendarPane({
         apply: () => setBlockSpan(blockId, next),
         rollback: invalidate,
       },
+      pendingMessage: "Confirm this in the panel to move it.",
       failureMessage: "Couldn't move that slot. Try again.",
     });
   }

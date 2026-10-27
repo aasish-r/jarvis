@@ -26,32 +26,17 @@ export type PageId =
   | "planner";
 
 /**
- * Machine-readable codes the backend can put in a failure envelope today.
- *
- * Two envelopes carry a code: the root `{error, message}` object the exception
- * handler returns for an `HTTPException` whose detail is a dict with an `error`
- * key (e.g. `already_resolved`), and the `{detail: {code, ...payload}}` object
- * (e.g. `similar_tasks`). `NormalizedApiError.code` stays an open string
- * because a route may start emitting a new code before this union learns it;
- * keep this list current when the backend's vocabulary changes.
- */
-export type ApiErrorCode =
-  | "already_resolved"
-  | "not_a_check_back"
-  | "expired"
-  | "opened_not_approved"
-  | "integrity"
-  | "validation_error"
-  | "extraction_failed"
-  | "similar_tasks";
-
-/**
  * The backend's root `{error, message}` envelope (also accepted nested under
  * `detail`). This is the wire shape; read failures through
  * `frontend/src/api/errors.ts::apiErrorOf` instead of casting to it.
+ *
+ * `error` is an open string: the backend owns the code vocabulary, and a route
+ * may emit a newer code before this file learns it. Nothing in the client
+ * branches on the value (call sites read `apiErrorOf(error).message`), so a
+ * closed union here would only add a second, stale list of codes.
  */
 export interface ApiError {
-  error: ApiErrorCode;
+  error: string;
   message: string;
 }
 

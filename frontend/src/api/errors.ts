@@ -69,9 +69,7 @@ function payloadOf(
 function rootEnvelope(data: Record<string, unknown>): ApiError | null {
   const code = nonEmptyString(data.error);
   if (!code || typeof data.message !== "string") return null;
-  // The wire may carry a code newer than `ApiErrorCode`; normalize it anyway
-  // rather than dropping the server's message because the union is behind.
-  return { error: code as ApiError["error"], message: data.message };
+  return { error: code, message: data.message };
 }
 
 /** A `detail` object (or the root body) whose code/message the adapter knows. */

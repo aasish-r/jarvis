@@ -361,7 +361,7 @@ export function GoalListView({
   nested = false,
 }: GoalListViewProps) {
   const viewActions = useViewActions();
-  const { invoke, busyKey, pendingById } = useViewActionInvoker(
+  const { run, busyKey, pendingById } = useViewActionInvoker(
     componentId,
     actions,
   );
@@ -404,20 +404,31 @@ export function GoalListView({
   }, [goals]);
 
   function setGoalStatus(goal: GoalListViewItem, nextStatus: string) {
-    void invoke("status", goal.id, {
-      goal_id: goal.id,
-      status: nextStatus,
-    }).then((result) => {
-      if (result && result.status !== "pending") {
-        setStatusById((prev) => ({ ...prev, [goal.id]: nextStatus }));
-      }
-      onActionComplete?.();
+    // One write through the shared lifecycle: the invoker owns the allowlist
+    // guard and the failure toast, so a rejected write is no longer silent.
+    void run({
+      actionId: "status",
+      itemId: goal.id,
+      params: { goal_id: goal.id, status: nextStatus },
+      failureMessage: "Couldn't update that goal. Try again.",
+      onSuccess: (result) => {
+        if (result.status !== "pending") {
+          setStatusById((prev) => ({ ...prev, [goal.id]: nextStatus }));
+        }
+        onActionComplete?.();
+      },
     });
   }
 
   function deleteGoal(goal: GoalListViewItem) {
-    void invoke("delete", goal.id, { goal_id: goal.id }).then(() => {
-      onActionComplete?.();
+    // Destructive: the spine stages a confirmation and the panel owns it, so
+    // the row only reports failure here.
+    void run({
+      actionId: "delete",
+      itemId: goal.id,
+      params: { goal_id: goal.id },
+      failureMessage: "Couldn't delete that goal. Try again.",
+      onSuccess: () => onActionComplete?.(),
     });
   }
 

@@ -26,7 +26,6 @@ import {
   type ReactNode,
 } from "react";
 import { useWhiteboard } from "../hooks/useWhiteboard";
-import { useIsMobileLayout, useIsWideLayout } from "../hooks/useMediaQuery";
 import { useBoardCoach, type BoardCoachState } from "../hooks/useBoardCoach";
 import { useLogQuota, type QuotaLog } from "../hooks/useQuotas";
 import {
@@ -51,6 +50,8 @@ import {
   SectionLabel,
   Text,
   cn,
+  useIsMobileLayout,
+  useIsWideLayout,
 } from "../ui";
 import {
   BACKLOG_PAGE_SIZE,
@@ -666,27 +667,34 @@ function SortableBoardCard({
  * read; this only narrows what is drawn. The query resets the page, and a
  * shrinking zone snaps the page back too so a card moving out can never leave
  * the window past the end.
+ *
+ * `enabled = false` for a surface that draws the whole zone (a non-paged canvas
+ * column, a phone list with no Load more): the hook must still be called, but
+ * its filter, page and reset effect would be dead work there.
  */
-function useBacklogWindow(cards: BoardCard[]) {
+function useBacklogWindow(cards: BoardCard[], enabled = true) {
   const [query, setQuery] = useState("");
   const [loaded, setLoaded] = useState(BACKLOG_PAGE_SIZE);
   const lastCount = useRef(cards.length);
 
   useEffect(() => {
+    if (!enabled) return;
     const shrank = cards.length < lastCount.current;
     lastCount.current = cards.length;
     if (shrank) {
       // Paging is derived from the new list length, not an event.
       setLoaded(BACKLOG_PAGE_SIZE);
     }
-  }, [cards.length]);
+  }, [enabled, cards.length]);
 
-  const filtered = filterBacklog(cards, query);
-  const { visible, remaining } = backlogPage(filtered, loaded);
+  const filtered = enabled ? filterBacklog(cards, query) : cards;
+  const { visible, remaining } = enabled
+    ? backlogPage(filtered, loaded)
+    : { visible: cards, remaining: 0 };
 
   return {
     query,
-    searching: query.trim().length > 0,
+    searching: enabled && query.trim().length > 0,
     visible,
     remaining,
     search(next: string) {
@@ -936,7 +944,7 @@ function DndZone({
   // THIS WEEK pages in place; SOMEDAY's own search and window live in
   // SomedayZoneBody so the canvas and the phone share them.
   const paged = zone.id === "this_week";
-  const backlog = useBacklogWindow(cards);
+  const backlog = useBacklogWindow(cards, paged);
   const zoneCards = paged ? backlog.visible : cards;
   // Every zone is a drop target: the three place zones take a placement and
   // CROSSED OFF takes a completion (a drop there crosses the note off).
@@ -1217,7 +1225,7 @@ function MobileSection({
   /** When set, the list shows one page at a time with this Load-more control. */
   loadMore?: { testId: string };
 }) {
-  const backlog = useBacklogWindow(cards);
+  const backlog = useBacklogWindow(cards, Boolean(loadMore));
   const shown = loadMore ? backlog.visible : cards;
   const hasExtra = extra !== null && extra !== undefined;
   return (

@@ -45,7 +45,7 @@ export function TaskSummaryList({
   testId?: string;
 }) {
   const viewActions = useViewActions();
-  const { invoke, busyKey, pendingById, resultFor } = useViewActionInvoker(
+  const { run, busyKey, pendingById, resultFor } = useViewActionInvoker(
     componentId,
     actions,
   );
@@ -59,11 +59,19 @@ export function TaskSummaryList({
     ? INLINE_ACTIONS.filter((id) => actions?.[id])
     : [];
 
-  function run(actionId: InlineActionId, taskId: string) {
-    void invoke(actionId, taskId, { task_id: taskId }).then((result) => {
-      if (result === undefined) return;
-      setLastActionById((prev) => ({ ...prev, [taskId]: actionId }));
-      onActionComplete?.();
+  function runAction(actionId: InlineActionId, taskId: string) {
+    // One inline write through the shared lifecycle: the invoker owns the
+    // allowlist guard, the single-flight busy key and the failure toast, so a
+    // rejected row write can no longer fail silently.
+    void run({
+      actionId,
+      itemId: taskId,
+      params: { task_id: taskId },
+      failureMessage: "Couldn't update that task. Try again.",
+      onSuccess: () => {
+        setLastActionById((prev) => ({ ...prev, [taskId]: actionId }));
+        onActionComplete?.();
+      },
     });
   }
 
@@ -143,7 +151,7 @@ export function TaskSummaryList({
                           data-testid={`task-action-${actionId}-${task.id}`}
                           disabled={disabled}
                           loading={busyKey === `${actionId}:${task.id}`}
-                          onClick={() => run(actionId, task.id)}
+                          onClick={() => runAction(actionId, task.id)}
                         >
                           {state === actionId
                             ? actionId === "complete"

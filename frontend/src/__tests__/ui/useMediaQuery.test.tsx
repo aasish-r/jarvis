@@ -6,7 +6,7 @@ import {
   useIsMobileLayout,
   useIsWideLayout,
   useMediaQuery,
-} from "../../hooks/useMediaQuery";
+} from "../../ui/useMediaQuery";
 
 type ChangeListener = (event: MediaQueryListEvent) => void;
 

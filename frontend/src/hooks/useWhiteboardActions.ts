@@ -115,10 +115,7 @@ export function useWhiteboardActions(
       ? local.zones
       : (board?.zones ?? EMPTY_ZONES);
 
-  const spineBusyTaskId = invoker.busyKey
-    ? invoker.busyKey.slice(invoker.busyKey.lastIndexOf(":") + 1)
-    : null;
-  const busyTaskId = spineBusyTaskId ?? removingTaskId;
+  const busyTaskId = invoker.busyItemId ?? removingTaskId;
 
   /**
    * One board gesture through the invoker's write lifecycle: the optimistic

@@ -60,6 +60,7 @@ describe("useViewActionInvoker", () => {
     );
 
     expect(result.current.busyKey).toBeNull();
+    expect(result.current.busyItemId).toBeNull();
     expect(result.current.pendingById).toEqual({});
     expect(result.current.resultFor("t1")).toBeUndefined();
   });
@@ -79,6 +80,7 @@ describe("useViewActionInvoker", () => {
     });
 
     expect(result.current.busyKey).toBe("complete:t1");
+    expect(result.current.busyItemId).toBe("t1");
     expect(invokeAction).toHaveBeenCalledWith("tasks.list", "complete", {
       task_id: "t1",
     });
@@ -89,6 +91,7 @@ describe("useViewActionInvoker", () => {
     });
 
     expect(result.current.busyKey).toBeNull();
+    expect(result.current.busyItemId).toBeNull();
     expect(result.current.resultFor("t1")).toEqual({ status: "executed" });
     expect(result.current.pendingById).toEqual({});
   });

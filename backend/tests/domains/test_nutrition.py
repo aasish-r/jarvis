@@ -9,6 +9,18 @@ async def auth_headers(client):
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
 
+async def test_create_nutrition_log_declares_fitness_effect(client, auth_headers):
+    # Nutrition writes declare the `fitness` Effect (the fitness surface renders
+    # the day's meals), so the client's fitness reconciliation runs on create.
+    res = await client.post(
+        "/api/nutrition/logs",
+        headers=auth_headers,
+        json={"date": "2026-04-29", "meal_type": "breakfast", "description": "egg"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.headers.get("x-data-effects") == "fitness"
+
+
 async def test_nutrition_log_is_skipped_default(client, auth_headers):
     res = await client.post(
         "/api/nutrition/logs",
