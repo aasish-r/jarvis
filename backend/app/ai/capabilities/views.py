@@ -246,15 +246,6 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         },
     ),
     ViewComponentSpec(
-        id="mental.mood",
-        title="Mood",
-        description="The user's recent mood and mental fitness sessions.",
-        form="both",
-        actions={
-            "log": ViewComponentAction("mental.log_session", "Log session"),
-        },
-    ),
-    ViewComponentSpec(
         id="planner.sessionResolution",
         title="Session check-in",
         description="Complete a focus or task session with ratings and an optional note.",
