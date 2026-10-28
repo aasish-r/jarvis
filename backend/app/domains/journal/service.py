@@ -14,6 +14,11 @@ from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.goals.service import list_goals
 from app.domains.journal.diff import compute_extraction_targets
+from app.domains.journal.receipts import (
+    create_receipt,
+    created_item,
+    source_ref,
+)
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.service import (
     create_suggestion,
@@ -371,6 +376,23 @@ async def _fetch_owned_record(
             )
         )
     return None
+
+
+def _receipt_item_for(
+    record: object, label: str, entry_id: str, prior_record_ids: set[str]
+) -> dict | None:
+    """The receipt item for a row this run actually created, else ``None``.
+
+    A materializer can hand back a pre-existing row instead of creating one (a
+    manual weight log already confirmed for the day, an identical learning), so
+    the receipt must not claim it: only rows that did not exist before the run
+    and that hang off this entry qualify.
+    """
+    if record is None or getattr(record, "id", None) in prior_record_ids:
+        return None
+    if source_ref(record) != entry_id:
+        return None
+    return created_item(record, label)
 
 
 def _normalize_body(text: str | None) -> str:
@@ -782,7 +804,12 @@ async def _reconcile_items(
     }
 
     valid_record_ids = {(r["kind"], r["id"]) for r in records}
+    prior_record_ids = {r["id"] for r in records}
     valid_task_ids = {t["id"] for t in (active_tasks or [])}
+    # One receipt per live run that created rows; staged suggestions are
+    # counted beside them, never listed as created.
+    created_items: list[dict] = []
+    pending_suggestions = 0
     # Staging a cross-day duplicate must be idempotent across runs; resolved
     # lazily on the first duplicate so ordinary runs pay no extra query.
     pending_similar_task_ids: set[str] | None = None
@@ -883,14 +910,25 @@ async def _reconcile_items(
                 )
                 pending_similar_task_ids.add(matched["id"])
                 counters["staged_duplicate"] += 1
+                pending_suggestions += 1
                 continue
             if kind in MEASUREMENT_KINDS and decision.merge_preferred == "new":
                 row = await _fetch_owned_record(db, user_id, entry.id, kind, matched["id"])
                 if row is not None:
                     await db.delete(row)
                     await db.flush()
-                    await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+                    replaced = await materialize_or_stage_extracted_item(
+                        db, user_id, item, entry.id
+                    )
                     counters["replaced_record"] += 1
+                    if replaced.suggestion is not None:
+                        pending_suggestions += 1
+                    else:
+                        replaced_item = _receipt_item_for(
+                            replaced.record, item.body_text, entry.id, prior_record_ids
+                        )
+                        if replaced_item is not None:
+                            created_items.append(replaced_item)
                     continue
             counters["skipped_record"] += 1
             continue
@@ -904,6 +942,11 @@ async def _reconcile_items(
         outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
         if outcome.suggestion:
             counters["new_created"] += 1
+            pending_suggestions += 1
+        else:
+            created = _receipt_item_for(outcome.record, item.body_text, entry.id, prior_record_ids)
+            if created is not None:
+                created_items.append(created)
 
     logger.info(
         "Extraction complete entry=%s user=%s mode=%s created=%d updated=%d "
@@ -934,6 +977,17 @@ async def _reconcile_items(
             counters,
             settings.simple_model,
             source_id=entry.id,
+        )
+
+    # The receipt is written in the same transaction as the rows it names, so a
+    # rolled-back run can never leave a receipt for records that do not exist.
+    if created_items:
+        await create_receipt(
+            db,
+            user_id,
+            entry.id,
+            items=created_items,
+            suggestion_count=pending_suggestions,
         )
 
     entry.extraction_status = "extracted"
