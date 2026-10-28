@@ -127,8 +127,8 @@ async def test_packs_tasks_in_the_given_order_from_the_next_five_minute_mark(db,
     ]
     assert [block.task_ids for block in plan.blocks] == [[second.id], [first.id], [third.id]]
     assert [block.life_area for block in plan.blocks] == ["personal", "work", "work"]
-    # Only task blocks: the packer neither pads with breaks nor invents anything.
-    assert {block.block_type for block in plan.blocks} == {"task"}
+    # Only focus blocks: the packer neither pads with breaks nor invents anything.
+    assert {block.block_type for block in plan.blocks} == {"focus"}
     assert plan.skipped_tasks == []
 
 
@@ -359,7 +359,7 @@ async def test_suggest_route_returns_the_contract_shape(client, db, user):
             {
                 "starts_at": "08:50",
                 "ends_at": "09:35",
-                "block_type": "task",
+                "block_type": "focus",
                 "life_area": "work",
                 "task_ids": [task.id],
             }
@@ -375,7 +375,7 @@ async def test_suggest_route_never_starts_in_the_past(client, db, user):
 
     first = response.json()["blocks"][0]
     assert first["starts_at"] >= "08:47"
-    assert first["block_type"] == "task"
+    assert first["block_type"] == "focus"
 
 
 async def test_suggest_route_future_date_starts_at_nine_local(client, db, user):

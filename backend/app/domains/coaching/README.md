@@ -395,9 +395,9 @@ reason live on the item the user acted on:
 - a task's own `status` is the outcome; a skipped task's reason is its latest
   `skipped` task-event row.
 
-- **One ask, at the end of the slot.** A planned `focus` or `task` block that
-  ends without a gesture gets exactly one push at `ends_at + 10 min`
-  (`focus_checkin` / `task_checkin`, #209) that deep-links to
+- **One ask, at the end of the slot.** A planned focus block that ends without
+  a gesture gets exactly one push at `ends_at + 10 min` (`focus_checkin`, #209)
+  that deep-links to
   `/planner?slot_id=<id>&action=resolve` and scrolls to and highlights the
   block, where its own tick/cancel controls are the resolution. `in_progress`
   blocks, done/cancelled blocks, all-day tasks and users with push off get none.
@@ -405,7 +405,7 @@ reason live on the item the user acted on:
   day-close signal and card, so no detector can re-introduce batch
   reconciliation.
 - **Day items.** `day_items.list_day_items(db, user_id, day)` returns the local
-  day's focus/task blocks (cancelled included, so drops are visible) and tasks
+  day's focus blocks (cancelled included, so drops are visible) and tasks
   with `scheduled_date = day` (soft-deleted rows excluded, skipped rows kept),
   each as `{ref_type, ref_id, title, status, minutes?, reason?}` with
   `status ∈ planned | done | dropped | open`. There is no nested disposition,

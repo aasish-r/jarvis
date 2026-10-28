@@ -4,7 +4,7 @@ import type { SlotCreateRequest, TaskSummaryOut } from "../types/planner";
 import { Button, IconButton } from "../ui";
 import { SlotFormFields } from "./SlotFormFields";
 import {
-  CREATE_BLOCK_TYPES,
+  BLOCK_TYPES,
   computePopoverPosition,
   useSlotForm,
   useViewportClamp,
@@ -70,7 +70,7 @@ export function ManualSlotPopover({
 
       <SlotFormFields
         form={form}
-        blockTypeOptions={CREATE_BLOCK_TYPES}
+        blockTypeOptions={BLOCK_TYPES}
         blockTypeControl="buttons"
         showTaskPicker={tasks.length > 0}
         goals={goals}

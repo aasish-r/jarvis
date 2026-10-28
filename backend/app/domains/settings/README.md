@@ -51,7 +51,7 @@ Proactive producers call `service.may_initiate(db, user_id, initiation)`; it rea
 Suppressed producers write nothing and return `None` / `[]`. The board's quiet observation and its grounded learning card are not gated: they render on a surface the user opened at every level, and only the ambient line, the suggestions and the learning card's `journal` consent gate them.
 
 Not gated, because they are user-configured reminders or user-initiated surfaces rather than coach agenda:
-- task reminders (`task_reminder`, `task_due`) and planner reminders (`slot_lead`, `slot_start`, `focus_checkin`, `task_checkin`);
+- task reminders (`task_reminder`, `task_due`) and planner reminders (`slot_lead`, `slot_start`, `focus_checkin`; the retired `task_checkin` can still exist only as a pending row from before the slot-type collapse);
 - reflection **generation** — the Journal is a user-opened surface; the copy follows the directness ladder, but a level-1 user still gets the reflection they opened;
 - suggestions extracted from the user's own journal or capture.
 

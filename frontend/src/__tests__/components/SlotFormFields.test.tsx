@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SlotFormFields } from "../../components/SlotFormFields";
-import { CREATE_BLOCK_TYPES, useSlotForm } from "../../hooks/useSlotForm";
+import { BLOCK_TYPES, useSlotForm } from "../../hooks/useSlotForm";
 import type { RecurrenceInput } from "../../types/planner";
 
 const daily: RecurrenceInput = {
@@ -30,7 +30,7 @@ function CreateFields() {
       </button>
       <SlotFormFields
         form={form}
-        blockTypeOptions={CREATE_BLOCK_TYPES}
+        blockTypeOptions={BLOCK_TYPES}
         blockTypeControl="select"
         showTaskPicker
         goals={[]}
@@ -40,6 +40,15 @@ function CreateFields() {
 }
 
 describe("SlotFormFields on a new slot", () => {
+  it("offers only focus and meeting as slot kinds", () => {
+    render(<CreateFields />);
+
+    const options = screen
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual(["Focus", "Meeting"]);
+  });
+
   it("keeps the task picker for a one-off slot", () => {
     render(<CreateFields />);
 
