@@ -503,7 +503,10 @@ export function QuickAddModal({
               {isHabit ? "Habit created" : "Repeat created"}
             </p>
             <p className="text-xs text-text-muted" data-testid="quota-landing">
-              {quotaLandingLabel(quotaCreated.target_count)}
+              {quotaLandingLabel(
+                quotaCreated.target_count,
+                quotaCreated.repeat.period === "month" ? "month" : "week",
+              )}
             </p>
             <p className="text-label text-text-dim">
               ↻{" "}

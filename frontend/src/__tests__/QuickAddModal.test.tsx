@@ -411,7 +411,9 @@ describe("QuickAddModal quota create", () => {
     const { onCreated } = await openPreview();
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
-    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
     expect(
       screen.getByText(
         "any day counts — nothing is planned for a specific day",
@@ -471,7 +473,9 @@ describe("QuickAddModal quota create", () => {
     await openPreview();
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
-    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
     expect(screen.getByLabelText("Quota target")).toHaveTextContent(
       "3 times a week",
     );
@@ -487,6 +491,58 @@ describe("QuickAddModal quota create", () => {
       cadence: "quota",
       period: "week",
       target_count: 3,
+    });
+  });
+
+  it("creates a monthly quota from the same repeat control", async () => {
+    vi.mocked(createTask).mockResolvedValue({
+      series_id: "series-month",
+      repeat: {
+        cadence: "quota",
+        period: "month",
+        target_count: 4,
+        freq: "monthly",
+        interval: 1,
+        weekdays: [],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-01",
+      },
+      repeat_label: "4 times a month",
+      period_start: "2026-10-01",
+      period_end: "2026-11-01",
+      target_count: 4,
+    });
+    await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "3 times a month",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Increase target" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "4 times a month",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ 4 times a month",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("quota-landing")).toHaveTextContent(
+        "Any 4 days this month · 4 left",
+      ),
+    );
+    expect(vi.mocked(createTask).mock.calls[0][0].repeat).toEqual({
+      cadence: "quota",
+      period: "month",
+      target_count: 4,
     });
   });
 });

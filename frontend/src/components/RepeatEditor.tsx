@@ -1,19 +1,26 @@
 import { Button, Input } from "../ui";
 import {
-  MAX_QUOTA_TARGET,
   MIN_QUOTA_TARGET,
+  QUOTA_PERIOD_MONTH,
+  QUOTA_PERIOD_WEEK,
   WEEKDAY_LETTER,
   cadenceLabel,
   changeFrequency,
   changeToQuota,
   isQuotaRule,
+  maxQuotaTarget,
   quotaTarget,
   recurrenceEndMode,
   validateRecurrence,
+  withQuotaPeriod,
   withQuotaTarget,
   type RecurrenceEndMode,
 } from "../lib/recurrence";
-import type { RecurrenceFreq, RecurrenceInput } from "../types/recurrence";
+import type {
+  QuotaPeriod,
+  RecurrenceFreq,
+  RecurrenceInput,
+} from "../types/recurrence";
 
 /** The edit-time frequency row: the three fixed-date frequencies plus quota. */
 type CadenceChoice = RecurrenceFreq | "quota";
@@ -26,8 +33,14 @@ const FREQUENCIES: Array<{ value: RecurrenceFreq; label: string }> = [
 
 const QUOTA_CHOICE: { value: CadenceChoice; label: string } = {
   value: "quota",
-  label: "N times a week",
+  label: "N times a week/month",
 };
+
+/** A quota counts within a week or a month; both name no day. */
+const QUOTA_PERIODS: Array<{ value: QuotaPeriod; label: string }> = [
+  { value: QUOTA_PERIOD_WEEK, label: "Week" },
+  { value: QUOTA_PERIOD_MONTH, label: "Month" },
+];
 
 const END_MODES: Array<{ value: RecurrenceEndMode; label: string }> = [
   { value: "never", label: "Never" },
@@ -107,6 +120,11 @@ export function RepeatEditor({
   const endMode = recurrenceEndMode(value);
   const quota = isQuotaRule(value);
   const target = quotaTarget(value);
+  const period: QuotaPeriod =
+    value.period === QUOTA_PERIOD_MONTH
+      ? QUOTA_PERIOD_MONTH
+      : QUOTA_PERIOD_WEEK;
+  const maxTarget = maxQuotaTarget(period);
   const choices: Array<{ value: CadenceChoice; label: string }> = allowQuota
     ? [...FREQUENCIES, QUOTA_CHOICE]
     : FREQUENCIES;
@@ -166,6 +184,17 @@ export function RepeatEditor({
       {quota && (
         <div className="mb-2">
           <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
+            Count within
+          </p>
+          <div className="mb-2">
+            <SegmentedRow
+              label="Quota period"
+              options={QUOTA_PERIODS}
+              selected={period}
+              onSelect={(next) => onChange(withQuotaPeriod(value, next))}
+            />
+          </div>
+          <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
             Target
           </p>
           <div className="flex items-center gap-2">
@@ -191,7 +220,7 @@ export function RepeatEditor({
               size="sm"
               type="button"
               aria-label="Increase target"
-              disabled={target >= MAX_QUOTA_TARGET}
+              disabled={target >= maxTarget}
               onClick={() => onChange(withQuotaTarget(value, target + 1))}
             >
               +

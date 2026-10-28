@@ -18,6 +18,9 @@ type HostRenderProps<Item> = Omit<
   onOpenDetail?(item: Item): void;
   onEdit?(item: Item): void;
   onAddCommitment?(item: Item): void;
+  /** Workspace-only habit affordances; the commitment's shape is the domain's. */
+  onEditCommitment?(item: Item, commitment: never): void;
+  onStopCommitment?(item: Item, commitment: never): void;
 };
 
 export interface ViewComponentHostProps<Item = unknown> {
@@ -35,6 +38,12 @@ export interface ViewComponentHostProps<Item = unknown> {
   onEdit?(item: Item): void;
   /** Workspace-only affordance to open a create flow pre-filled from an item. */
   onAddCommitment?(item: Item): void;
+  /**
+   * Workspace-only habit affordances. They address the item's series anchor, so
+   * they work on a day with no occurrence row; the Pane never receives them.
+   */
+  onEditCommitment?(item: Item, commitment: never): void;
+  onStopCommitment?(item: Item, commitment: never): void;
   /** Called after a view action resolves so a Workspace can refresh. */
   onActionComplete?(): void;
   /** Workspace-only hierarchy flag (for example, nested goals). */
@@ -57,6 +66,8 @@ export function ViewComponentHost<Item = unknown>({
   onOpenDetail,
   onEdit,
   onAddCommitment,
+  onEditCommitment,
+  onStopCommitment,
   onActionComplete,
   nested,
 }: ViewComponentHostProps<Item>) {
@@ -80,6 +91,8 @@ export function ViewComponentHost<Item = unknown>({
       onOpenDetail={isWorkspace ? onOpenDetail : undefined}
       onEdit={isWorkspace ? onEdit : undefined}
       onAddCommitment={isWorkspace ? onAddCommitment : undefined}
+      onEditCommitment={isWorkspace ? onEditCommitment : undefined}
+      onStopCommitment={isWorkspace ? onStopCommitment : undefined}
       onActionComplete={isWorkspace ? onActionComplete : undefined}
       nested={isWorkspace ? nested : undefined}
     />
