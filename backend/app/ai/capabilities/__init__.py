@@ -37,7 +37,11 @@ from app.ai.capabilities.guidelines import (
     list_guidelines_capability,
     update_guideline_capability,
 )
-from app.ai.capabilities.journal import journal_append_capability
+from app.ai.capabilities.journal import (
+    journal_append_capability,
+    journal_read_capability,
+    journal_search_capability,
+)
 from app.ai.capabilities.learnings import (
     archive_learning_capability,
     create_learning_capability,
@@ -88,6 +92,11 @@ from app.ai.capabilities.planner import (
     uncomplete_slot_capability,
     undo_focus_start_capability,
     update_slot_capability,
+)
+from app.ai.capabilities.reflections import (
+    reflections_daily_capability,
+    reflections_monthly_capability,
+    reflections_weekly_capability,
 )
 from app.ai.capabilities.settings import (
     read_settings_capability,
@@ -254,6 +263,11 @@ def build_default_registry() -> CapabilityRegistry:
         log_mental_session_capability,
         delete_mental_log_capability,
         journal_append_capability,
+        journal_read_capability,
+        journal_search_capability,
+        reflections_daily_capability,
+        reflections_weekly_capability,
+        reflections_monthly_capability,
     ]
     return CapabilityRegistry(capabilities)
 
