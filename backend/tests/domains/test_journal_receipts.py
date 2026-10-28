@@ -55,7 +55,7 @@ def _all_new_items(items):
 
 def _engine_returns(items):
     return patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=items)),
     )
 

@@ -74,7 +74,8 @@ def _task_item(title: str, *, confidence: float = 0.95) -> FullExtractionResult:
 def _extraction(result: FullExtractionResult):
     """Patch the extraction engine and the second judge deterministically."""
     with (
-        patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=result)),
+        patch("app.domains.journal.service.extract_items", AsyncMock(return_value=result)),
+        patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=result)),
         patch(
             "app.ai.suggestion_judge.SuggestionJudge.judge",
             AsyncMock(return_value=[JudgeDecision(new_index=0)]),
