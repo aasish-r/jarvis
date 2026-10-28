@@ -1,10 +1,11 @@
 """Task creation must surface an existing same-intent task before duplicating it.
 
-Two call sites are covered: the REST create route behind the Tasks UI (409 with
-the matches, retried with ``confirm_similar``) and the Assistant's
-``tasks.create`` capability (``needs_clarification`` output, retried with
-``confirm_similar``). The semantic seam itself is tested in
-``tests/ai/test_task_similarity.py``; here it is stubbed at the call site.
+Both user-facing call sites are covered here: the REST create route behind the
+Tasks UI (409 with the matches, retried with ``confirm_similar``) and the
+Assistant's ``tasks.create`` capability (``needs_clarification`` output, retried
+with ``confirm_similar``). Both now ask through the one tasks creation service
+(``domains/tasks/creation.py``); the semantic seam itself is tested in
+``tests/ai/test_task_similarity.py`` and here it is stubbed at that one service.
 """
 
 from datetime import date
@@ -12,8 +13,7 @@ from datetime import date
 import pytest
 from sqlalchemy import func, select
 
-import app.ai.capabilities.tasks as tasks_capability_module
-import app.domains.tasks.router as tasks_router
+import app.domains.tasks.creation as task_creation
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext
 from app.ai.capabilities.tasks import CreateTaskInput
@@ -25,7 +25,11 @@ from app.domains.tasks.models import Task
 async def auth_headers(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "dup@example.com", "password": "secret123", "name": "Dup"},
+        json={
+            "email": "dup@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Dup",
+        },
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
@@ -52,7 +56,7 @@ async def test_create_returns_409_with_the_matching_task(client, auth_headers, d
     async def fake_find(*args, **kwargs):
         return _match()
 
-    monkeypatch.setattr(tasks_router, "find_similar_tasks", fake_find)
+    monkeypatch.setattr(task_creation, "find_similar_tasks", fake_find)
 
     res = await client.post("/api/tasks", headers=auth_headers, json={"title": "Finalise maid"})
 
@@ -68,7 +72,7 @@ async def test_confirm_similar_creates_the_task_anyway(client, auth_headers, db,
     async def fake_find(*args, **kwargs):
         return _match()
 
-    monkeypatch.setattr(tasks_router, "find_similar_tasks", fake_find)
+    monkeypatch.setattr(task_creation, "find_similar_tasks", fake_find)
 
     res = await client.post(
         "/api/tasks",
@@ -92,7 +96,7 @@ async def test_confirm_similar_is_not_a_task_column(client, auth_headers, db, mo
     async def fake_find(*args, **kwargs):
         return []
 
-    monkeypatch.setattr(tasks_router, "find_similar_tasks", fake_find)
+    monkeypatch.setattr(task_creation, "find_similar_tasks", fake_find)
 
     res = await client.post(
         "/api/tasks",
@@ -116,7 +120,7 @@ async def test_capability_does_not_create_and_returns_the_match(db, sample_user,
     async def fake_find(*args, **kwargs):
         return _match()
 
-    monkeypatch.setattr(tasks_capability_module, "find_similar_tasks", fake_find)
+    monkeypatch.setattr(task_creation, "find_similar_tasks", fake_find)
     capability = build_default_registry().get("tasks.create")
 
     result = await capability.run(
@@ -134,7 +138,7 @@ async def test_capability_creates_after_the_user_confirms(db, sample_user, monke
     async def fake_find(*args, **kwargs):
         return _match()
 
-    monkeypatch.setattr(tasks_capability_module, "find_similar_tasks", fake_find)
+    monkeypatch.setattr(task_creation, "find_similar_tasks", fake_find)
     capability = build_default_registry().get("tasks.create")
 
     result = await capability.run(
@@ -176,7 +180,7 @@ async def test_capability_resolves_the_similarity_client_through_the_context(
         seen["llm"] = kwargs.get("llm")
         return []
 
-    monkeypatch.setattr(tasks_capability_module, "find_similar_tasks", fake_find)
+    monkeypatch.setattr(task_creation, "find_similar_tasks", fake_find)
     capability = build_default_registry().get("tasks.create")
     context = CapabilityContext(
         db=db,

@@ -1,0 +1,113 @@
+# One task-creation path; extraction is no longer the canonical write path
+
+## Context
+
+The Conversation bypasses the extraction pipeline ([ADR-0004](0004-conversation-bypasses-extraction.md)):
+a turn calls typed Capabilities directly and never fans through the `ExtractionEngine`. That
+decision deliberately left `ExtractionEngine` + `input_sources` in place "for Journal and
+Telegram until those surfaces retire". Telegram has since been retired
+([ADR-0032](0032-retire-telegram-rail.md)), so the Journal is the last customer of the legacy
+pipeline. [ADR-0040](0040-journal-extraction-single-source.md) then invested further in it — a
+durable extraction backlog, a backfill mode, a second dedupe judge (`SuggestionJudge`) — while
+`docs/architecture.md` kept calling the pipeline "legacy, being retired".
+
+That arrangement has a concrete cost, visible in production and in the code:
+
+- **Two task-creation paths.** `POST /api/tasks` and the Assistant's `tasks.create` capability go
+  through the tasks create seam and ask `app/ai/task_similarity.py::find_similar_tasks` before
+  writing ([ADR-0039](0039-show-similar-task-before-create.md)). The suggestion materializer writes
+  tasks through the same dispatcher but never asks that question, and the Journal has its own
+  `SuggestionJudge` instead. Two judges, two policies, two failure modes for one product gesture.
+- **No shared guard coverage.** The Android device quick-add route and fitness capture create tasks
+  without the semantic check at all — a known, documented gap in ADR-0039 — so the same words are
+  gated on web/chat and duplicated on the phone or from a fitness capture.
+- **Auto-created writes without a receipt.** The materializer's writes had no trust record; T8/#308
+  added the extraction receipt, which is the visible/undoable ledger for that path, not a second
+  write path.
+- **A false documentation signal.** `docs/architecture.md` says the pipeline is "legacy, being
+  retired" beside a table that lists it as active, so a reader cannot tell what is canonical.
+
+The retirement decision is now made; this ADR records the boundary. It does not perform the
+deletion (that is phase B of #311 and #313), and it does not remove the review-first product.
+
+## Decision
+
+1. **One task-creation service is canonical.** `backend/app/domains/tasks/creation.py` owns every
+   question a task create asks: the ADR-0039 semantic duplicate check (`find_similar_tasks`), the
+   single `apply_task_action` create dispatch (status default, done-stamp, `repeat` anchor, list
+   insert, reminders, `tasks` Effect), and the created-write identity an undo is derived from. Every
+   entry point that can manufacture a task calls it: the Assistant's `tasks.create` capability,
+   `POST /api/tasks`, the extraction materializer (Journal live extraction and fitness capture;
+   backfill is stage-only and never creates) and the Android device quick-add route. The ADR-0039 **policy is unchanged** — same candidates, same
+   judge, same conservative "show, don't silently duplicate" outcome, same outage fallback — and a
+   create the user has already confirmed (the retry with `confirm_similar`, or approving a staged
+   suggestion) does not ask twice. Only T14/#313 refines the open-vs-completed decision and the
+   judge tier; this ADR does not.
+2. **`ExtractionEngine` + `input_sources` are not the canonical write path.** They remain, for
+   now, as a *capture-and-stage* pipeline: an input source produces extracted items, the review
+   queue (`Suggestion`) shows them, and the user's approval or the confidence-gated materializer is
+   what writes. The materializer writes through the one task-creation service like any other caller;
+   it does not carry a private duplicate policy or a private write seam. New AI surfaces do not add
+   extraction-side writes.
+3. **Review-first extraction is a product surface, not a legacy artifact.** The suggestions bell,
+   staged items, the confidence threshold, backfill's stage-only behaviour and the Journal's
+   extraction receipts stay. Extraction is being retired as the *write authority*, not as a
+   capture-and-review feature; its outputs move onto the shared capability schema in phase B, and
+   the second judge is deleted in favour of the one duplicate seam.
+4. **The deletion is a separate, explicit step.** Removing `ExtractionEngine`, `input_sources`
+   reads/writes, the second judge and the dead prompt modules is phase B of #311 (with #313 for the
+   duplicate-policy refinement). It lands with its own migration decision (retire the table or
+   leave it inert with an explicit record, keeping historical data readable); no destructive
+   migration ships from this ADR.
+
+This supersedes the "Extraction remains in place for Journal and Telegram until those surfaces
+retire" clause of ADR-0004 (the retirement condition is now decided, and Telegram is already gone),
+and the "invest further in the legacy pipeline" framing of ADR-0040 (its durable-backlog and
+stage-only mechanisms survive as review-first behaviour; its second judge does not survive phase
+B). ADR-0039's policy, the trust spine ([ADR-0026](0026-destructive-actions-are-confirmed-not-gated.md))
+and the T8 receipt contract are unchanged.
+
+## Rejected alternatives
+
+- **Keep the two write paths and only document the difference.** That is the status quo the ticket
+  exists to remove: same gesture, different answers, and two judges to keep in sync.
+- **Delete the legacy pipeline in the same change as the boundary.** The deletion needs the typed
+  extraction schema (phase B) and a migration decision, and a big-bang removal would make the
+  review-first behaviour impossible to compare against the old path. The boundary is recorded
+  first so the deletion is checked against it.
+- **Delete the suggestions bell / review-first extraction.** It is the product's review surface for
+  captured items on both clients; retiring the write authority does not remove the bell.
+- **Make every caller ask the duplicate question forever, including approvals.** Approving a
+  staged suggestion is the user's explicit yes; re-asking would double-prompt and contradict
+  ADR-0039. "One policy" means one place decides, not one prompt per gesture.
+- **A second service for the device/fitness paths.** Those are the paths that drifted; giving
+  them their own seam would preserve exactly the duplication this ADR removes.
+
+## Consequences
+
+- **One duplicate answer per gesture.** The same title, the same existing task and the same
+  candidates now produce the same decision whether the create came from chat, the Tasks UI, the
+  phone's Today tab, a Journal extraction or a fitness capture. Callers still differ in the envelope
+  they render (REST/device `409` with the matches, the Capability's `needs_clarification`, a staged
+  bell suggestion for extraction) — that is presentation, not policy.
+- **Extraction writes are covered.** Fitness capture, which has no `SuggestionJudge`, now asks the
+  shared question before creating a task; a duplicate is staged for review instead of silently
+  created. Journal live extraction keeps `SuggestionJudge` through phase A, so its auto-materialized
+  task items can pay a second small-model check until phase B deletes the judge; the gate is the one
+  the other paths use.
+- **The device quick-add can now be blocked by a duplicate.** It returns the same `409`
+  `similar_tasks` envelope as the REST route. The Android client has no "create anyway" affordance
+  yet, so an intentional repeat typed on the phone is refused visibly rather than duplicated
+  silently; a mobile confirmation is a follow-up UI decision, not a policy fork.
+- **Documentation tells the truth.** `docs/architecture.md` describes extraction as a
+  capture-and-review pipeline that is being retired as the write authority, not as a live second
+  create path; the tasks and suggestions READMEs name the one service and the one policy.
+- **No behaviour change to task fields, trust spine, effects, undo snapshots, the confidence
+  threshold or staged behaviour.** The service centralizes existing behaviour; the effect and audit
+  paths and the T8 receipt contract stay where they are.
+
+## Status
+
+Accepted 2026-10-28. Phase A (#311) adds the service and wires the five entry points; phase B
+(#311 follow-up) removes the legacy engine/table and the second judge, with #313 refining the
+duplicate policy (open vs recently completed, judge tier) on the one seam this ADR establishes.
