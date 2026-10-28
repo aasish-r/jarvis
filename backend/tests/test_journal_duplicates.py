@@ -52,7 +52,11 @@ def _task_item(body_text: str, *, confidence: float = 0.69) -> ExtractedItem:
 async def auth_headers(client):
     res = await client.post(
         "/api/auth/register",
-        json={"email": "dupes@example.com", "password": "secret123", "name": "Dupes"},
+        json={
+            "email": "dupes@example.com",
+            "password": "secret123",  # pragma: allowlist secret
+            "name": "Dupes",
+        },
     )
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
@@ -67,7 +71,7 @@ def _run_extraction(items: list[ExtractedItem], decisions: list[JudgeDecision]):
     judge_mock = AsyncMock(return_value=decisions)
     return (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=FullExtractionResult(items=items)),
         ),
         patch("app.ai.suggestion_judge.SuggestionJudge.judge", judge_mock),
@@ -398,7 +402,7 @@ async def test_own_materialized_task_still_skips_without_staging(client, auth_he
     item = _task_item("Finalise maid", confidence=0.90)  # auto-materializes a task
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item])),
     ):
         await client.post("/api/journal/2026-08-04/extract", headers=auth_headers)

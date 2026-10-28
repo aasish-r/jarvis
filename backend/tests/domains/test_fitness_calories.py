@@ -434,34 +434,27 @@ async def test_materialize_fitness_prefers_parsed_date_over_input_source_date(db
 
 
 async def test_capture_workout_includes_calorie_preview(client, auth_headers, db, user_id):
-    from app.ai.schemas import ExtractedItem
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.domains.fitness.models import PhysicalFitnessLog
 
     await seed_met_values(db)
     await upsert_weight(db, user_id, 70.0, date(2026, 5, 16))
 
-    fake = AsyncMock()
-    fake.run = AsyncMock(
-        return_value=type(
-            "R",
-            (),
-            {
-                "items": [
-                    ExtractedItem(
-                        type="workout",
-                        body_text="ran 30 min",
-                        parsed_data={
-                            "log_type": "workout",
-                            "exercise_name": "running",
-                            "duration_minutes": 30,
-                        },
-                        confidence=0.9,
-                    )
-                ],
-            },
-        )()
+    fake = FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="workout",
+                body_text="ran 30 min",
+                parsed_data={
+                    "log_type": "workout",
+                    "exercise_name": "running",
+                    "duration_minutes": 30,
+                },
+                confidence=0.9,
+            )
+        ]
     )
-    with patch("app.domains.fitness.capture.ExtractionEngine", return_value=fake):
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
         res = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,

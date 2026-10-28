@@ -203,7 +203,7 @@ async def test_rebuild_recreates_a_high_confidence_record_once(client, auth_head
     extraction = FullExtractionResult(items=[task_item])
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         first_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
@@ -221,7 +221,7 @@ async def test_rebuild_recreates_a_high_confidence_record_once(client, auth_head
         json={"text": "Need to call amma.\n\n---\nStill need to call amma."},
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         second_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
@@ -267,7 +267,7 @@ async def test_reextract_journal_weight_preserves_manual_same_day_record(client,
     )
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-03/extract", headers=auth_headers)
@@ -308,7 +308,7 @@ async def test_manual_weight_takeover_survives_journal_reextraction(client, auth
     )
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
@@ -372,7 +372,7 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
     # prior context; stub it so this test never reaches a real model.
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=first_extraction),
         ),
         patch(
@@ -412,7 +412,7 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=second_extraction),
         ),
         patch(
@@ -477,7 +477,7 @@ async def test_reextract_preserves_approved_low_confidence_learning(client, auth
     )
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-05/extract", headers=auth_headers)
@@ -1471,7 +1471,7 @@ async def test_same_intent_in_two_appends_creates_one_suggestion(client, auth_he
     extraction = FullExtractionResult(items=[item])
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-05-31/extract", headers=auth_headers)
@@ -1487,7 +1487,7 @@ async def test_same_intent_in_two_appends_creates_one_suggestion(client, auth_he
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
@@ -1531,7 +1531,7 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
     extraction = FullExtractionResult(items=[item])
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-06-03/extract", headers=auth_headers)
@@ -1554,7 +1554,7 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
     assert entry is not None
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
@@ -1603,7 +1603,7 @@ async def test_cross_day_task_match_is_staged_for_review(client, auth_headers, d
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=FullExtractionResult(items=[item])),
         ),
         patch(
@@ -1661,7 +1661,7 @@ async def test_edited_measurement_replaces_the_existing_row(client, auth_headers
         confidence=0.90,
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[first_item])),
     ):
         await client.post("/api/journal/2026-06-05/extract", headers=auth_headers)
@@ -1684,7 +1684,7 @@ async def test_edited_measurement_replaces_the_existing_row(client, auth_headers
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=FullExtractionResult(items=[second_item])),
         ),
         patch(
@@ -1856,7 +1856,7 @@ async def test_intra_run_duplicate_items_are_deduped(client, auth_headers):
         type="task", body_text="Buy milk", parsed_data={"title": "Buy milk"}, confidence=0.69
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item, item])),
     ):
         res = await client.post("/api/journal/2026-06-07/extract", headers=auth_headers)
@@ -2227,7 +2227,7 @@ async def test_rebuild_preserves_an_approved_task(client, auth_headers, db):
     )
     extraction = FullExtractionResult(items=[item])
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-07-01/extract", headers=auth_headers)
@@ -2247,7 +2247,7 @@ async def test_rebuild_preserves_an_approved_task(client, auth_headers, db):
     # so the cleared task comes back once and never doubles.
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
@@ -2283,7 +2283,7 @@ async def test_rebuild_keeps_a_dismissed_proposal_gone(client, auth_headers, db)
     )
     extraction = FullExtractionResult(items=[item])
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-07-02/extract", headers=auth_headers)
@@ -2296,7 +2296,7 @@ async def test_rebuild_keeps_a_dismissed_proposal_gone(client, auth_headers, db)
 
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
@@ -2336,7 +2336,7 @@ async def test_rebuild_drops_the_row_of_a_deleted_paragraph(client, auth_headers
         confidence=0.30,
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item])),
     ):
         await client.post("/api/journal/2026-07-03/extract", headers=auth_headers)
@@ -2357,7 +2357,7 @@ async def test_rebuild_drops_the_row_of_a_deleted_paragraph(client, auth_headers
         json={"text": "Just a quiet day."},
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[])),
     ):
         rebuilt = await client.post("/api/journal/2026-07-03/extract", headers=auth_headers)
@@ -2412,7 +2412,7 @@ async def test_rebuild_declares_effects_for_cleared_and_recreated_resources(
     )
     begin_effects()
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item])),
     ):
         await rebuild_extraction(db, user_id, entry)
@@ -2430,7 +2430,7 @@ def _rebuild_with_no_extracted_items():
     from app.ai.schemas import FullExtractionResult
 
     return patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[])),
     )
 

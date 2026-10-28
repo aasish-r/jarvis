@@ -1,4 +1,10 @@
-"""V3-M2: extraction-engine wellbeing grounding."""
+"""Wellbeing grounding in the typed extraction pipeline (V3-M2).
+
+The old ``ExtractionEngine`` assembled wellness/active-task/learning context
+before its prompt; the pipeline does the same in ``_gather_context``. These
+tests pin the behaviour through the public ``extract_items`` seam by inspecting
+the system prompt the model receives, so they do not reach into a deleted class.
+"""
 
 from __future__ import annotations
 
@@ -7,14 +13,15 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from app.ai.extraction import ExtractionEngine
 from app.ai.prompts import extraction_prompt
 from app.ai.schemas import FullExtractionResult, TriageResult
+
+TODAY = date(2026, 10, 28)
 
 
 def _wellbeing_summary(active_minutes: int = 80) -> dict:
     return {
-        "range": {"start": date.today(), "end": date.today()},
+        "range": {"start": TODAY, "end": TODAY},
         "totals": {
             "active_seconds": active_minutes * 60,
             "opens": 12,
@@ -38,6 +45,26 @@ def _wellbeing_summary(active_minutes: int = 80) -> dict:
     }
 
 
+class _CaptureLLM:
+    """Triage first, then record the extraction system prompt."""
+
+    def __init__(self, triage: TriageResult):
+        self.triage = triage
+        self.systems: list[str] = []
+
+    async def complete(self, user, *, response_model, system_prompt=None, temperature=None):
+        if response_model is TriageResult:
+            return self.triage
+        self.systems.append(system_prompt or "")
+        return FullExtractionResult(items=[])
+
+
+async def _extract(db, user_id: str, text: str, llm):
+    from app.ai.extraction_pipeline import extract_items
+
+    return await extract_items(db, user_id, text, today=TODAY, llm=llm, goals=[])
+
+
 def test_extraction_prompt_includes_wellbeing_when_given():
     triaged = {
         "has_tasks": False,
@@ -58,7 +85,7 @@ def test_extraction_prompt_includes_wellbeing_when_given():
         "scrolled too much today",
         triaged,
         [],
-        today=date.today(),
+        today=TODAY,
         wellbeing_context=wellbeing,
     )
     assert "wellbeing today" in system.lower()
@@ -83,105 +110,62 @@ def test_extraction_prompt_omits_wellbeing_when_none():
         "buy milk",
         triaged,
         [],
-        today=date.today(),
+        today=TODAY,
         wellbeing_context=None,
     )
     assert "wellbeing today" not in system.lower()
 
 
 @pytest.mark.asyncio
-async def test_engine_loads_wellbeing_when_reflection_and_data(db, sample_user):
+async def test_pipeline_loads_wellbeing_when_reflection_and_data(db, sample_user):
     triage = TriageResult(has_journal_reflection=True, has_goal_progress=True)
-    captured: dict = {}
-
-    async def fake_generic_extract(text, triage, goals=None, today=None, **kwargs):
-        captured["wellbeing_context"] = kwargs.get("wellbeing_context")
-        captured["active_tasks"] = kwargs.get("active_tasks")
-        return FullExtractionResult(items=[])
-
-    engine = ExtractionEngine(llm=AsyncMock())
-    with (
-        patch.object(engine, "triage", new=AsyncMock(return_value=triage)),
-        patch.object(engine.generic_extractor, "extract", side_effect=fake_generic_extract),
-        patch(
-            "app.domains.wellbeing.service.summary",
-            new=AsyncMock(return_value=_wellbeing_summary(active_minutes=80)),
-        ),
+    llm = _CaptureLLM(triage)
+    with patch(
+        "app.domains.wellbeing.service.summary",
+        new=AsyncMock(return_value=_wellbeing_summary(active_minutes=80)),
     ):
-        await engine.run("scrolled too much today", db=db, user_id=sample_user.id)
+        await _extract(db, sample_user.id, "scrolled too much today", llm)
 
-    assert captured["wellbeing_context"] is not None
-    assert captured["wellbeing_context"]["active_minutes"] == 80
-    assert captured["wellbeing_context"]["by_category"][0]["category"] == "social"
+    system = llm.systems[0]
+    assert "active_minutes" in system
+    assert "80" in system
+    assert "social" in system
 
 
 @pytest.mark.asyncio
-async def test_engine_skips_wellbeing_when_no_reflection_flag(db, sample_user):
+async def test_pipeline_skips_wellbeing_when_no_reflection_flag(db, sample_user):
     triage = TriageResult(has_tasks=True)
-    captured: dict = {}
-
-    async def fake_generic_extract(text, triage, goals=None, today=None, **kwargs):
-        captured["wellbeing_context"] = kwargs.get("wellbeing_context")
-        return FullExtractionResult(items=[])
-
-    engine = ExtractionEngine(llm=AsyncMock())
+    llm = _CaptureLLM(triage)
     summary_mock = AsyncMock(return_value=_wellbeing_summary(active_minutes=80))
-    with (
-        patch.object(engine, "triage", new=AsyncMock(return_value=triage)),
-        patch.object(engine.generic_extractor, "extract", side_effect=fake_generic_extract),
-        patch("app.domains.wellbeing.service.summary", new=summary_mock),
-    ):
-        await engine.run("buy milk", db=db, user_id=sample_user.id)
+    with patch("app.domains.wellbeing.service.summary", new=summary_mock):
+        await _extract(db, sample_user.id, "buy milk", llm)
 
-    assert captured["wellbeing_context"] is None
     summary_mock.assert_not_called()
+    assert "active_minutes" not in llm.systems[0]
 
 
 @pytest.mark.asyncio
-async def test_engine_skips_wellbeing_when_zero_data(db, sample_user):
+async def test_pipeline_skips_wellbeing_when_zero_data(db, sample_user):
     triage = TriageResult(has_journal_reflection=True, has_goal_progress=True)
-    captured: dict = {}
-
-    async def fake_generic_extract(text, triage, goals=None, today=None, **kwargs):
-        captured["wellbeing_context"] = kwargs.get("wellbeing_context")
-        return FullExtractionResult(items=[])
-
+    llm = _CaptureLLM(triage)
     empty = _wellbeing_summary(active_minutes=0)
     empty["totals"]["active_seconds"] = 0
-    engine = ExtractionEngine(llm=AsyncMock())
-    with (
-        patch.object(engine, "triage", new=AsyncMock(return_value=triage)),
-        patch.object(engine.generic_extractor, "extract", side_effect=fake_generic_extract),
-        patch(
-            "app.domains.wellbeing.service.summary",
-            new=AsyncMock(return_value=empty),
-        ),
-    ):
-        await engine.run("scrolled too much today", db=db, user_id=sample_user.id)
+    with patch("app.domains.wellbeing.service.summary", new=AsyncMock(return_value=empty)):
+        await _extract(db, sample_user.id, "scrolled too much today", llm)
 
-    assert captured["wellbeing_context"] is None
+    assert "active_minutes" not in llm.systems[0]
 
 
 @pytest.mark.asyncio
-async def test_engine_swallows_wellbeing_errors(db, sample_user):
+async def test_pipeline_swallows_wellbeing_errors(db, sample_user):
     triage = TriageResult(has_journal_reflection=True, has_goal_progress=True)
-    captured: dict = {}
-
-    async def fake_generic_extract(text, triage, goals=None, today=None, **kwargs):
-        captured["wellbeing_context"] = kwargs.get("wellbeing_context")
-        return FullExtractionResult(items=[])
-
-    engine = ExtractionEngine(llm=AsyncMock())
-    with (
-        patch.object(engine, "triage", new=AsyncMock(return_value=triage)),
-        patch.object(engine.generic_extractor, "extract", side_effect=fake_generic_extract),
-        patch(
-            "app.domains.wellbeing.service.summary",
-            new=AsyncMock(side_effect=RuntimeError("boom")),
-        ),
+    llm = _CaptureLLM(triage)
+    with patch(
+        "app.domains.wellbeing.service.summary",
+        new=AsyncMock(side_effect=RuntimeError("boom")),
     ):
-        # Must not raise; pipeline keeps running.
-        result = await engine.run("scrolled today", db=db, user_id=sample_user.id)
+        # Must not raise; the extraction run still completes.
+        result = await _extract(db, sample_user.id, "scrolled today", llm)
 
     assert result.items == []
-    assert captured["wellbeing_context"] is None
+    assert "active_minutes" not in llm.systems[0]

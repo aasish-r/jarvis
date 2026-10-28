@@ -9,17 +9,16 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.enrich import is_low_quality_meal_extraction
-from app.ai.extraction import ExtractionEngine
+from app.ai.extraction_items import validate_item
+from app.ai.extraction_pipeline import reparse_item
 from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import get_llm_client
 from app.ai.schemas import ExtractedItem, TaskAction
 from app.ai.task_similarity import SimilarTaskSummary
 from app.config import settings
 from app.core.cross_domain_reads import (
-    FitnessCreate,
     PhysicalFitnessLog,
     WeightLog,
-    WeightLogCreate,
     estimate_calories,
     upsert_weight,
 )
@@ -31,9 +30,7 @@ from app.domains.coaching import service as coaching_service
 from app.domains.coaching.delivery_models import record_delivery_event
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation import service as conversation_service
-from app.domains.events.schemas import GenericEventCreate
 from app.domains.goals.models import Goal, GoalProgress
-from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.goals.service import list_goals
 from app.domains.health.journal import (
     HEALTH_SUGGESTION_DOMAINS,
@@ -41,17 +38,13 @@ from app.domains.health.journal import (
     validate_health_extracted_item,
 )
 from app.domains.learnings.models import Learning
-from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
-from app.domains.mental.schemas import MentalFitnessLogCreate
-from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, NutritionSkipCreate
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
-from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks import creation
 from app.domains.tasks.models import Task
-from app.domains.tasks.schemas import TaskCreate, TaskUpdate
+from app.domains.tasks.schemas import TaskUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -220,15 +213,19 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
         raise ValueError("Health suggestions require structured confirmation")
     logger.info("Reparse suggestion id=%s user=%s", suggestion.id, suggestion.user_id)
     llm = get_llm_client(settings.extraction_model)
-    engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, suggestion.user_id)
     goals_context = [
         {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
 
-    result = await engine.reparse(
-        new_body, goals=goals_context, today=await user_today(db, suggestion.user_id)
+    result = await reparse_item(
+        db,
+        suggestion.user_id,
+        new_body,
+        goals=goals_context,
+        today=await user_today(db, suggestion.user_id),
+        llm=llm,
     )
 
     suggestion.body_text = result.body_text
@@ -848,16 +845,26 @@ def _schema_data(schema, parsed: dict, **defaults) -> dict:
     return {**known, **defaults}
 
 
-def _validate_task(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    TaskCreate.model_validate(
-        _schema_data(
-            TaskCreate,
-            parsed,
-            title=parsed.get("title") or suggestion.body_text,
-            goal_id=parsed.get("goal_id") or suggestion.goal_id,
-        )
+def _validate_typed(suggestion: Suggestion, source_date: date) -> None:
+    """Validate a staged row against the one typed extraction schema.
+
+    The extraction pipeline and the materializer share :mod:`app.ai.extraction_items`
+    (which in turn reuses the capability/domain input models), so the shape an
+    item is validated against when the model emits it is the same shape it is
+    validated against when the user approves it. Type-specific refinements that
+    need DB context (owned task/goal/learning ids, health domains) stay below.
+    """
+    validate_item(
+        suggestion.type,
+        suggestion.parsed_data or {},
+        suggestion.body_text,
+        goal_id=suggestion.goal_id,
+        source_date=source_date,
     )
+
+
+def _validate_task(suggestion: Suggestion, source_date: date) -> None:
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_task_action(suggestion: Suggestion, source_date: date) -> None:
@@ -871,108 +878,44 @@ def _validate_task_action(suggestion: Suggestion, source_date: date) -> None:
 
 
 def _validate_workout(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    FitnessCreate.model_validate(
-        _schema_data(
-            FitnessCreate,
-            parsed,
-            date=source_date,
-            log_type=parsed.get("log_type") or "workout",
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_meal(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    NutritionCreate.model_validate(
-        _schema_data(
-            NutritionCreate,
-            parsed,
-            date=source_date,
-            meal_type=parsed.get("meal_type") or "meal",
-            description=parsed.get("description") or parsed.get("meal_name") or "meal",
-        )
-    )
-    for ingredient in parsed.get("ingredients", []):
-        MealIngredientItem.model_validate(ingredient)
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_meal_skip(suggestion: Suggestion, source_date: date) -> None:
     from app.domains.nutrition.service import MAIN_MEAL_TYPES
 
-    parsed = suggestion.parsed_data or {}
-    skip = NutritionSkipCreate.model_validate(
-        {"date": _parse_date(parsed.get("date")) or source_date, **parsed}
-    )
-    if skip.meal_type not in MAIN_MEAL_TYPES:
-        raise ValueError(f"Invalid meal_type for skip: {skip.meal_type!r}")
+    _validate_typed(suggestion, source_date)
+    meal_type = (suggestion.parsed_data or {}).get("meal_type")
+    if meal_type not in MAIN_MEAL_TYPES:
+        raise ValueError(f"Invalid meal_type for skip: {meal_type!r}")
 
 
 def _validate_weight(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    WeightLogCreate.model_validate(
-        _schema_data(
-            WeightLogCreate,
-            parsed,
-            weight_kg=parsed["weight_kg"],
-            date=_parse_date(parsed.get("date")) or source_date,
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_sleep(suggestion: Suggestion, source_date: date) -> None:
-    SleepLogCreate.model_validate(
-        _schema_data(SleepLogCreate, suggestion.parsed_data or {}, date=source_date)
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_mental(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    MentalFitnessLogCreate.model_validate(
-        _schema_data(
-            MentalFitnessLogCreate,
-            parsed,
-            date=source_date,
-            session_type=parsed.get("session_type") or "mood",
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_event(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    GenericEventCreate.model_validate(
-        _schema_data(
-            GenericEventCreate,
-            parsed,
-            date=source_date,
-            event_type=parsed.get("event_type") or "general",
-            title=suggestion.body_text,
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_fitness_milestone(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    GenericEventCreate.model_validate(
-        {
-            "date": _parse_date(parsed.get("date")) or source_date,
-            "event_type": "fitness_milestone",
-            "category": parsed.get("category"),
-            "title": parsed.get("title") or suggestion.body_text,
-            "data": {"notes": parsed.get("notes")},
-        }
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_goal_progress(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    GoalProgressCreate.model_validate(
-        {
-            "note": parsed.get("note") or suggestion.body_text,
-            "sentiment": parsed.get("sentiment", 3),
-            "date": _parse_date(parsed.get("date")) or source_date,
-        }
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
@@ -984,24 +927,11 @@ def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
 
 
 def _validate_learning(suggestion: Suggestion, source_date: date) -> None:
-    payload = dict(suggestion.parsed_data or {})
-    if isinstance(payload.get("tags"), str):
-        payload["tags"] = [payload["tags"]] if payload["tags"].strip() else []
-    LearningCreate.model_validate(payload)
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_learning_evidence(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    if not parsed.get("learning_id"):
-        raise ValueError("learning_id is required for learning evidence")
-    EvidenceCreate.model_validate(
-        _schema_data(
-            EvidenceCreate,
-            parsed,
-            occurred_on=_parse_date(parsed.get("occurred_on")) or source_date,
-            input_source_id=suggestion.input_source_id,
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_task_update(suggestion: Suggestion, source_date: date) -> None:

@@ -1,13 +1,14 @@
-"""Golden-set tests for MealExtractor.
+"""Golden-set tests for the meal-only extraction pipeline path.
 
 Mocked LLM runs by default; live runs gated behind ``-m live_api``.
 """
 
+from datetime import date
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.ai.extractors.meal import MealExtractor
+from app.ai.extraction_pipeline import extract_meal_items
 from app.ai.schemas import ExtractedItem, FullExtractionResult
 
 GOLDEN = [
@@ -149,9 +150,9 @@ def _stub_llm_for(case: dict):
 @pytest.mark.parametrize("case", GOLDEN)
 async def test_meal_extractor_mocked(case):
     llm = _stub_llm_for(case)
-    extractor = MealExtractor(llm)
-    out = await extractor.extract(case["text"])
-    item = out.items[0]
+    items = await extract_meal_items(None, "u1", case["text"], today=date(2026, 5, 15), llm=llm)
+    assert items, "meal was dropped by the typed boundary"
+    item = items[0]
     names = [i["name"] for i in item.parsed_data["ingredients"]]
     for expected in case["expected_meal"]["ingredient_names"]:
         assert any(expected in n for n in names), f"missing {expected} in {names}"
@@ -182,9 +183,8 @@ async def test_meal_extractor_live(case):
     if not settings.llm_api_key:
         pytest.skip("LLM_API_KEY not set")
     llm = LiteLLMClient(model=settings.extraction_model, api_key=settings.llm_api_key)
-    extractor = MealExtractor(llm)
-    out = await extractor.extract(case["text"])
-    assert out.items, "no items extracted"
+    items = await extract_meal_items(None, "u1", case["text"], today=date(2026, 5, 15), llm=llm)
+    assert items, "no items extracted"
 
 
 async def test_meal_extractor_drops_non_meal_items():
@@ -206,6 +206,8 @@ async def test_meal_extractor_drops_non_meal_items():
     llm = AsyncMock()
     llm.complete = AsyncMock(return_value=FullExtractionResult(items=[meal, task]))
 
-    out = await MealExtractor(llm).extract("lunch: dal and rice. Finalise maid")
+    items = await extract_meal_items(
+        None, "u1", "lunch: dal and rice. Finalise maid", today=date(2026, 5, 15), llm=llm
+    )
 
-    assert [item.type for item in out.items] == ["meal"]
+    assert [item.type for item in items] == ["meal"]

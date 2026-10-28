@@ -32,7 +32,7 @@ async def test_capture_returns_suggestions(client, auth_headers):
             ),
         ]
     )
-    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
         r = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,
@@ -55,7 +55,7 @@ async def test_capture_weight_at_threshold_saves_without_suggestion(client, auth
             )
         ]
     )
-    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
         response = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,
@@ -96,7 +96,7 @@ async def test_capture_suggestion_includes_full_shape(client, auth_headers):
             ),
         ]
     )
-    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
         r = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,
@@ -120,7 +120,7 @@ async def test_capture_suggestion_includes_full_shape(client, auth_headers):
 
 async def test_capture_extraction_failure_returns_500(client, auth_headers):
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.fitness.capture.extract_items",
         AsyncMock(side_effect=RuntimeError("LLM down")),
     ):
         r = await client.post(
@@ -157,7 +157,7 @@ async def test_capture_user_declared_meal_kcal_flows_to_suggestion(client, auth_
             ),
         ]
     )
-    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
         r = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,
@@ -187,7 +187,7 @@ async def test_capture_user_declared_workout_kcal_flows_to_suggestion(client, au
             ),
         ]
     )
-    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)):
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
         r = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,
@@ -243,9 +243,9 @@ async def test_capture_high_confidence_low_quality_meal_is_gated(client, auth_he
     )
 
     with (
-        patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)),
+        patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)),
         patch(
-            "app.domains.fitness.capture.enrich_meal_extractions",
+            "app.domains.fitness.capture.enrich_meal_items",
             AsyncMock(return_value=fake.items),
         ),
     ):
@@ -266,7 +266,9 @@ async def test_capture_uses_explicit_request_date_for_input_source_and_extractio
     client, auth_headers, db
 ):
     fake = FullExtractionResult(items=[])
-    with patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=fake)) as run_mock:
+    with patch(
+        "app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)
+    ) as run_mock:
         r = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,

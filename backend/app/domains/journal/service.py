@@ -6,7 +6,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.extraction import ExtractionEngine
+from app.ai.extraction_items import coerce_extracted_items
+from app.ai.extraction_pipeline import enrich_meal_items, extract_items
 from app.ai.llm import get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
@@ -478,10 +479,13 @@ def _pending_similar_task_ids(suggestions: list) -> set[str]:
 async def _extract_items(
     db: AsyncSession, user_id: str, entry: InputSource, targets: list[str]
 ) -> list:
-    """Run the engine for one entry and return its deduped items.
+    """Run the typed extraction pipeline for one entry and return its deduped items.
 
-    Marks the entry ``extracting`` first and ``failed`` on an engine error, so
-    whichever caller commits afterwards records the failure either way.
+    Marks the entry ``extracting`` first and ``failed`` on a pipeline error, so
+    whichever caller commits afterwards records the failure either way. The
+    pipeline already drops malformed/invented items at the model boundary; the
+    post-enrichment pass re-checks the enriched shape (macros, calories) before
+    anything is reconciled.
     """
     entry.extraction_status = "extracting"
     await db.flush()
@@ -489,7 +493,6 @@ async def _extract_items(
     logger.info("Extraction run entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
 
     llm = get_llm_client(settings.extraction_model)
-    engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, user_id)
     goals_context = [
@@ -497,13 +500,14 @@ async def _extract_items(
     ]
 
     try:
-        result = await engine.run(
+        result = await extract_items(
+            db,
+            user_id,
             entry.content,
             goals=goals_context,
             today=entry.date,
             targets=targets,
-            db=db,
-            user_id=user_id,
+            llm=llm,
         )
         await log_llm_call(
             db,
@@ -520,11 +524,8 @@ async def _extract_items(
         await db.flush()
         raise
 
-    from app.ai.enrich import enrich_meal_extractions
-
-    result.items = await enrich_meal_extractions(
-        db, user_id, result.items, llm=llm, usda_api_key=settings.usda_api_key
-    )
+    result.items = await enrich_meal_items(db, user_id, result.items, llm=llm)
+    result.items = coerce_extracted_items(result.items, source_date=entry.date)
     result.items = _dedupe_items(result.items)
 
     return result.items
