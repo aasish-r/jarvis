@@ -7,7 +7,7 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 - `schemas.py` — `JournalSave`, `JournalSaveResponse`, `JournalEntryResponse` (with `auto_added`), `ExtractResponse`, `JournalDatesResponse`, and the receipt-undo payloads.
 - `models.py` — `ExtractionReceipt`: the one owned row per extraction run that materialized records (see below).
 - `receipts.py` — `create_receipt` / `get_active_receipt` / `receipt_payload` / `undo_receipt`: the receipt book, the read summary, and the per-entity-type reversal registry that deletes through each owning domain's service.
-- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the durable `extract_journal_backlog_for_user` pass (with `_recover_stuck_extractions` and the backfill staging policy), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write. `_reconcile_items` writes the receipt in the same transaction as the rows it created.
+- `service.py` — entry CRUD over `InputSource` plus the read helpers (`get_entry`, `list_recent`, `list_entry_dates`, `list_entries`, `search_entries`), `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the durable `extract_journal_backlog_for_user` pass (with `_recover_stuck_extractions` and the backfill staging policy), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write. `_reconcile_items` writes the receipt in the same transaction as the rows it created.
 - `diff.py` — `compute_extraction_targets`, the pure seam that decides which parts of an entry a future extraction run may read.
 - `router.py` — HTTP surface mounted at `/api/journal`.
 
@@ -162,6 +162,13 @@ surface or pagination (see the Suggestions README).
 - On success a **live** run auto-completes focus habits from the journal (a backfill never does) and declares the `journal` and `suggestions` Effects through `write_effect` (ADR-0007). Upserts declare `journal`.
 - If the engine or the judge raises, the entry is marked `failed` and the error re-raised; nothing from that run is created, and the previous `extracted_content` snapshot is kept so a retry targets the same delta.
 - Domain READMEs that materialize these suggestions: `suggestions`, plus e.g. `health/journal.py` for `physical_health_issue` / `mental_health_issue`.
+
+## Assistant reads (T2/#301)
+
+- `journal.read` (`app/ai/capabilities/journal.py`) answers "what did I write?" for **one local date** or an inclusive **window of at most 31 days** (the default is `CapabilityContext.today`). It returns the same shape the Journal page shows — date, content, `extraction_status` — and nothing else from `input_sources`. `service.list_entries` is the window read (oldest first); `service.get_entry` backs the single date.
+- `journal.search` is a case-insensitive substring search over the user's entries, newest first, capped at 20 results, each with the date and a bounded snippet (never the whole entry). `service.search_entries` owns the query; `autoescape` keeps `%`/`_` literal instead of LIKE wildcards.
+- Both are pure reads: they never call `trigger_extraction`, `rebuild_extraction` or the scheduler, so reading an entry cannot start extraction or change `extraction_status`. Both filter by `user_id` in the domain query.
+- Tool-surface note: the two reads add the `journal.read`/`journal.search` Capabilities; the write (`journal.append`) is unchanged.
 
 ## Frontend
 

@@ -32,6 +32,13 @@ Owns the week-scoped AI summary: narrative, patterns, wins, and one reflection q
 - `wins` are things **actually completed**; `patterns` and the narrative never fold an intention into a win.
 - There is no separate promise list: a promise is an ordinary task, so the summary has no `promises` field and no live promise view.
 
+## Assistant read (T2/#301)
+
+- `reflections.weekly` (`app/ai/capabilities/reflections.py`) reads the stored summary for the Monday-anchored week containing a date (default: the current week, then `service.get_latest`). It returns the narrative, patterns, wins and reflection question as prose plus structured fields.
+- The week is anchored with `core.time.week_span` (ISO Monday), matching `week_start`; a mid-week date resolves to the same stored row.
+- The read is a pure query: it never calls `generate`/`generate_if_missing`, so it cannot create or regenerate a summary. Owner scoping is the `user_id` filter in `get_by_week`/`get_latest`.
+- A missing explicit week answers honestly ("Nothing generated for the week of …"); no-argument lookups fall back to the latest stored row.
+
 ## Frontend
 
 - `frontend/src/components/WeeklyReflection.tsx`, `WeeklyReflectionBellItem.tsx`, rendered by `frontend/src/pages/Journal.tsx` and the bell dropdown.

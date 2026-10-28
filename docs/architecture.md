@@ -34,7 +34,7 @@ Async work (notifications, scheduled extractions) runs on the in-process schedul
 ## The Conversation (primary interface)
 
 - **Agent loop** — `backend/app/ai/assistant.py::stream_turn`. Hand-rolled on the `LLMClient` protocol (`ai/llm.py`, ADR-0010), injected by the turn endpoint's `get_assistant_llm()`; no agent framework (ADR-0003). Each cross-cutting decision is a named policy (`ClaimCorrection`, `LimitationCapture`, `ViewDedup`) around the loop (ADR-0015), and the confirmation card is built by one `confirmation_view(pending)` shared with the invoke route. The loop is bounded to `MAX_CAPABILITY_STEPS = 12` model steps per turn (raised from 5 because discovery and claim correction each cost a step — ADR-0043 addendum), grounded in the user's local time via `core/time.py` (ADR-0008), and guarded against **unbacked write claims**: if a streamed reply claims a write no tool performed, it retracts and corrects (`MAX_CLAIM_CORRECTIONS`). **Exhaustion is explicit, never a silent truncation:** when all 12 steps are spent without an answer, the loop emits an SSE `error` event carrying the `STEP_BUDGET_EXHAUSTED` handoff ("I couldn't finish that in one turn — here's what I completed. Want me to continue?") and persists that same handoff (prefixed with any partial text) as the assistant message. It also logs one line per turn with steps used, tools discovered, and whether the budget was hit.
-- **Capability registry** — `backend/app/ai/capabilities/__init__.py::build_default_registry` registers 60+ capabilities across namespaces (`tasks`, `planner`, `goals`, `guidelines`, `settings`, `view`, `assistant`, `fitness`, `nutrition`, `sleep`, `mental`, `notes`, `learnings`, `memory`, `journal`, …). Each `Capability` declares its permission scope and whether it is `hidden`; the registry rejects duplicate names, and views render through `views.render()` (ADR-0012). The contract (`capabilities/contract.py`) also defines `PermissionScope` (`read` / `write` / `destructive`), `CapabilityResult`, `UndoSpec`, `ViewReference`, and an optional `CapabilityContext.today` (the turn's user-local date).
+- **Capability registry** — `backend/app/ai/capabilities/__init__.py::build_default_registry` registers 60+ capabilities across namespaces (`tasks`, `planner`, `goals`, `guidelines`, `settings`, `view`, `assistant`, `fitness`, `nutrition`, `sleep`, `mental`, `notes`, `learnings`, `memory`, `journal`, `reflections`, `suggestions`, `progress`, `health`, …). Each `Capability` declares its permission scope and whether it is `hidden`; the registry rejects duplicate names, and views render through `views.render()` (ADR-0012). The contract (`capabilities/contract.py`) also defines `PermissionScope` (`read` / `write` / `destructive`), `CapabilityResult`, `UndoSpec`, `ViewReference`, and an optional `CapabilityContext.today` (the turn's user-local date).
 - **Tool exposure** — a turn starts with the always-on core plus the loop-level `assistant__search_tools` meta-tool, ~5.1k tokens instead of the ~17.4k the full catalog costs today (~20.6k before ADR-0042's trimming, ADR-0043). Core membership is declared on the Capability itself (`Capability.core`, ADR-0049), so `ai/tool_discovery.py::core_tool_names()` derives the 18-name tuple from the registry and the two cannot drift; ADR-0043's discovery mechanics stand (its "constant in tool_discovery.py" sentence is amended). Searching is model-driven and additive: an empty query returns the grouped manifest of every other visible capability (full discoverability), a query appends the matched definitions to the next step's `tools` array, and a visible capability named without a search still executes. Nothing is silently prefiltered; `hidden` (undo/restore adapters, `view.show`, `memory.restore`/`memory.clear_all`) remains the only exposure switch, so ADR-0041's no-starvation guarantee holds. The mid-turn `tools` mutation/caching behaviour on DeepSeek was the ADR's named gate and has now been measured on the real provider (2026-10-28 spike, `backend/scripts/spikes/deepseek_tool_mutation.py`): after a search the model called the newly appended `sleep__log` on the very next step (no fallback required), the grown step stayed 82% prompt-cached and the answer step 97% because discovery only appends to the cached core prefix, and the same action with the full 75-tool catalog offered was ≈2× more expensive (18.8k vs 6.6k input tokens per first step) even after paying the extra search step. The system prompt's clock line, not discovery, resets the cache at each new turn (13.6% hit on a fresh turn). Per-step tokens/latency/cost from that run are the recorded baseline for #304/T5 (ADR-0043 addendum). Still one agent, not a specialist swarm (ADR-0002). `learnings.create` is core: a lesson-save request must never fall back to `notes.add` (2026-10-27 incident). **Prose coherence:** the system prompt, the discovery paragraph, the meta-tool definition, and every visible Capability description may only name tools the initial offered set provides; anything non-core is phrased as a search instruction instead (`tests/test_assistant_prompt_coherence.py`, issue #303). Naming a non-core tool is the same defect as ADR-0041's starvation one layer up — an instruction the offered surface cannot honour.
 - **Trust spine** — `backend/app/ai/trust.py::execute`. `read` runs freely; `write` auto-applies and, when it declares an `UndoSpec`, records an undoable `AssistantAction`; `destructive` always stages a `PendingAction` for explicit approval and records an undo when it declares one (ADR-0026). Undo captures and restores flow through the generated snapshot seam (`ai/serialization.py`, ADR-0009). Every mutating call is audited (`ai/audit.py`).
 - **Turn endpoint** — `POST /api/conversation/turn` → `stream_turn`, persisting the user message, streaming the model, executing capabilities, then persisting the assistant message. SSE event types: `thinking`, `token`, `reset`, `view`, `confirmation`, `data_changed`, `error`, `done`. The frontend consumes SSE with a raw `fetch` reader (`frontend/src/api/conversation.ts`) so it can send the Bearer token; `EventSource` is not used.
@@ -53,9 +53,14 @@ handled. `backend/tests/test_capability_coverage.py` enforces it on every suite
 run: a new domain without a decision fails with instructions, a declared write
 that was renamed or hidden fails, and an empty exemption fails.
 
-The read lists below are derived from the `CapabilityRegistry` (visible `read`
-Capabilities named `<domain>.*`), so they cannot drift from
-`capabilities/__init__.py`; only the primary write is a judgement recorded here.
+The read lists below come from the `CapabilityRegistry`: a visible `read`
+Capability named `<domain>.*` is derived by namespace and cannot drift from
+`capabilities/__init__.py`, while a domain whose Assistant namespace differs from
+its directory name declares its read explicitly (`Covered.reads` — #301 exposes
+the three reflection stores as one `reflections.*` namespace). A declared read is
+still validated against the registry (exists, visible, read scope); only the
+primary write is a judgement recorded here. This table is generated by
+`coverage_table()`.
 
 | Domain | Status | Assistant surface |
 | --- | --- | --- |
@@ -64,33 +69,33 @@ Capabilities named `<domain>.*`), so they cannot drift from
 | `coaching` | covered | reads: coaching.board_context, coaching.methods, coaching.plan_vs_actual, coaching.review_day; write: `coaching.review_week` |
 | `comments` | exempt | Task comments are attachments of the task surface the Assistant already reads; no separate read has been requested. _(not planned in #299; revisit if the Assistant needs comment text)_ |
 | `conversation` | exempt | The Conversation is the Assistant's transport, not a domain it reads. _(internal, never Assistant-facing)_ |
-| `daily_reflections` | exempt | The stored daily reflection has no Assistant read yet. _(#301 (T2))_ |
+| `daily_reflections` | covered | reads: reflections.daily; read-only (The daily reflection is generated by the scheduler from the day's records; the user has no write surface for it, only a read.) |
 | `events` | exempt | Generic one-off records exist for reflections; no product surface reads them today. _(not planned in #299; revisit with a user-facing event surface)_ |
 | `fitness` | covered | reads: fitness.deficit, fitness.weight_trend; write: `fitness.log_workout` |
 | `foods` | exempt | The food catalogue and unit conversions are nutrition's inputs. _(internal, never Assistant-facing)_ |
 | `gcal` | exempt | Calendar reads are deliberately deferred: the busy/free rollup already feeds the day plan, and a calendar read capability is a separate product decision. _(#302 (T3) non-goals — separate decision)_ |
 | `goals` | covered | reads: goals.list; write: `goals.create` |
 | `guidelines` | covered | reads: guidelines.list; write: `guidelines.create` |
-| `health` | exempt | The owner's health record has no owner-only Assistant summary. _(#302 (T3))_ |
+| `health` | covered | reads: health.summary; read-only (The owner's health record is changed in the Whole Health UI; the Assistant gets an owner-only read and no health write Capability.) |
 | `health_connect` | exempt | The Android ingest boundary owns records through sleep/fitness/wellbeing. _(internal, never Assistant-facing)_ |
-| `journal` | exempt | The Journal is append-only for the Assistant: journal.append is the only capability, so 'what did I write?' fails. _(#301 (T2))_ |
+| `journal` | covered | reads: journal.read, journal.search; write: `journal.append` |
 | `learnings` | covered | reads: learnings.list; write: `learnings.create` |
 | `limitations` | exempt | Capture-only diagnostic store: the Assistant writes limitations for product triage; there is no user record to read back. _(internal diagnostic capture; revisit if limitation review becomes a surface)_ |
 | `memory` | covered | reads: memory.list; write: `memory.remember` |
 | `mental` | exempt | Write-only by product decision: #312 removed the mood read surface and the Assistant should not read mood/focus logs in v0. _(#312 (done) — keep capture/data, no Assistant read)_ |
-| `monthly_reflections` | exempt | The stored monthly reflection has no Assistant read yet. _(#301 (T2))_ |
+| `monthly_reflections` | covered | reads: reflections.monthly; read-only (The monthly reflection is generated by the scheduler; it has no user write surface.) |
 | `notes` | covered | reads: notes.lists, notes.search; write: `notes.add` |
 | `notifications` | exempt | Delivery infrastructure plus the inbox UI; no Assistant read has been requested. _(not planned in #299; revisit if notification review becomes a surface)_ |
 | `nutrition` | covered | reads: nutrition.log; write: `nutrition.log_meal` |
 | `planner` | covered | reads: planner.show_day; write: `planner.create_slot` |
 | `profiles` | exempt | Body facts are inputs to fitness targets, not a record the Assistant reads. _(not planned in #299; revisit with a profile surface)_ |
-| `progress` | exempt | The read-only Progress aggregation has no Assistant summary. _(#302 (T3))_ |
+| `progress` | covered | reads: progress.summary; read-only (The transformation-calendar aggregation owns no records and writes nothing; it has no user write surface.) |
 | `settings` | covered | reads: settings.read; write: `settings.update` |
 | `sleep` | covered | reads: sleep.summary; write: `sleep.log` |
-| `suggestions` | exempt | The review bell is a UI gesture surface; the Assistant cannot list it yet. _(#302 (T3))_ |
+| `suggestions` | covered | reads: suggestions.list; read-only (Approve/dismiss are UI gestures on reviewed items; the Assistant only reads the pending bell and has no write Capability here.) |
 | `tasks` | covered | reads: tasks.list; write: `tasks.create` |
 | `timetable` | exempt | No Assistant capability until the sleep/timetable analysis (#314) decides the model. _(#314 analysis (no implementation yet))_ |
-| `weekly_summaries` | exempt | The stored weekly summary has no Assistant read yet. _(#301 (T2))_ |
+| `weekly_summaries` | covered | reads: reflections.weekly; read-only (The weekly summary is generated by the scheduler from journals, goals, progress and wellbeing; it has no user write surface.) |
 | `wellbeing` | exempt | Device telemetry rolled up for Planner/rail reads; no domain read is planned. _(not planned in #299; revisit with a wellbeing surface)_ |
 
 Coverage is about the Assistant's surface, not the domain's existence: an

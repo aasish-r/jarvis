@@ -183,3 +183,40 @@ surface, with the char budget remaining the binding guard. The alternative —
 keeping learnings out of the Assistant and teaching the model to file them as
 notes — was rejected: a note is reference material and is not recallable as a
 lesson.
+
+## Addendum #4 (2026-10-28): the Journal and reflection reads (#301)
+
+The Assistant could append to the Journal but could not read it, and could not
+read any of the three reflections the product generates, so "what did I write
+yesterday?" and "summarise last week" failed against data that exists (epic #299
+finding #2). #301 adds five visible reads — `journal.read`, `journal.search`,
+`reflections.daily`, `reflections.weekly`, `reflections.monthly` — with prose
+(`text`) output and no View Component, so the surface is entirely tool
+definitions.
+
+Measured on the rebased main before this change: **61,558 chars / 75 visible
+tools**. With the five reads: **64,244 chars / 80 tools**, a **+2,686-char
+delta** (journal.read 712, journal.search 499, reflections.daily 436,
+reflections.weekly 525, reflections.monthly 504). That is 15.6% below the 76,079
+pre-hardening surface, so the floor is restated as **at least 15% below** and
+carries the measured delta; `BUDGET_CHARS` moves to **64,500** (256 chars of
+headroom) and stays the binding guard. There is no cheaper shape for this
+surface: every read is a distinct user question the product already answers in
+the UI, and each description is one sentence plus its schema.
+
+## Addendum #5 (2026-10-28): the bell, Progress and health reads (#302)
+
+The suggestion bell, Progress and Whole Health all show the user real data the
+Assistant could not read: "what's waiting for me?", "how did this week go?" and
+"how are my health issues?" failed. #302 adds three visible reads —
+`suggestions.list`, `progress.summary` and `health.summary` — each with prose
+(`text`) output, no View Component and no write.
+
+Measured after #301: **64,244 chars / 80 visible tools**. With the three reads:
+**65,485 chars / 83 tools**, a **+1,241-char delta** (suggestions.list 308,
+progress.summary 623, health.summary 304). That is 13.9% below the 76,079
+pre-hardening surface, so the floor is restated as **at least 13.4% below** (its
+old value plus the measured delta) and `BUDGET_CHARS` moves to **65,750** (258
+chars of headroom), still the binding guard. The reads are one-line descriptions
+over existing domain reads; trimming them further would cost the user vocabulary
+that selects the right tool.
