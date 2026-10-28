@@ -189,6 +189,16 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 
 `input_sources` (`core/models.py`) is a capture table for the Journal path only.
 
+Journal auto-writes are receipted. One owned `extraction_receipts` row
+(``domains/journal/models.py``) is written per extraction run that materialized
+records; the journal read exposes it as `auto_added` and
+`POST /api/journal/receipts/{id}/undo` reverses those rows through the owning
+domain services. The receipt lists the created records only, counts the pending
+suggestions the same run staged (it never resolves them), and reports per-item
+undo outcomes honestly, keeping work the user has since edited or completed. The
+Assistant's trust spine (ADR-0026) stays the undo path for Capability writes;
+this covers the separate extraction materializer, which has no trust record.
+
 ## Deployment and CI/CD
 
 - **Target:** a GCP `e2-micro` VM running a Docker container under **systemd** (`deploy/vm/jarvis.service`), reverse-proxied by **Caddy** with automatic TLS (`deploy/vm/Caddyfile.tmpl`, `jarvis-assist.help`). SQLite lives on a separate persistent disk (`/data/jarvis.db`), backed up daily to GCS; secrets are held in GCP Secret Manager.
