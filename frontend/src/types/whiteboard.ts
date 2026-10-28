@@ -60,6 +60,21 @@ export interface BoardCard {
   repeat_label?: string | null;
 }
 
+/**
+ * The quiet Missed/owed evidence for one recurring series. Derived from the
+ * occurrence rows (a system close keeps its provenance; a past open day is
+ * owed), so a closed day does not vanish without a trace. Additive.
+ */
+export interface BoardEvidence {
+  series_id: string;
+  title: string;
+  /** Recent days the system closed quietly after the grace window. */
+  missed: number;
+  /** Past days still unmarked inside the grace window. */
+  owed: number;
+  last_missed_on?: string | null;
+}
+
 /** One coach-order entry: the card and its one-line, non-shaming reason. */
 export interface BoardCoachOrderEntry {
   task_id: string;
@@ -75,11 +90,17 @@ export interface WhiteboardRead {
   /** Present in coach mode; null/absent in mine mode. */
   coach_order?: BoardCoachOrderEntry[] | null;
   /**
-   * The derived quota cards whose current week target is unmet (additive; the
+   * The derived quota cards whose current period target is unmet (additive; the
    * board renders one note per quota in TODAY and none once met). Absent on a
    * pre-quota payload.
    */
   quotas?: QuotaCard[];
+  /**
+   * Recent Missed/owed evidence for recurring series (additive; TODAY renders
+   * one muted line each, so a closed day keeps its story). Absent on an older
+   * payload.
+   */
+  evidence?: BoardEvidence[];
 }
 
 /**

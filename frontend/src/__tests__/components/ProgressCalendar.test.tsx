@@ -624,6 +624,50 @@ describe("ProgressCalendar quota commitments", () => {
     expect(screen.queryByText(/4 of 3/)).not.toBeInTheDocument();
   });
 
+  it("words a monthly quota with its month, never its week", async () => {
+    const today = todayDate();
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Deep clean",
+            cadence: "3 times a month",
+            cadence_kind: "quota",
+            period: "month",
+            planned_this_week: 3,
+            done_this_week: 2,
+            states: [stateFor(today, "not_planned")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
+    expect(
+      screen.getByText("not done · 2 of 3 this month"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/this week/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the Missed evidence a closed day left behind", async () => {
+    const today = todayDate();
+    renderCalendar(
+      baseResponse({
+        commitments: [
+          commitment({
+            title: "Meditate",
+            cadence: "Daily",
+            cadence_kind: "date_set",
+            states: [stateFor(today, "missed")],
+          }),
+        ],
+      }),
+    );
+
+    expect(await screen.findByText("Habits")).toBeInTheDocument();
+    expect(screen.getByText("closed quietly after 2 days")).toBeInTheDocument();
+  });
+
   it("keeps fixed-day copy for a date-set commitment", async () => {
     const today = todayDate();
     renderCalendar(
