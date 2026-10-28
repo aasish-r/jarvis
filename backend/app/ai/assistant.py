@@ -17,7 +17,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import tool_discovery, trust, turn_context
+from app.ai import telemetry, tool_discovery, trust, turn_context
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
 from app.ai.capabilities.views import render
@@ -441,9 +441,23 @@ async def stream_turn(
             steps_used += 1
             chunks: list[str] = []
             tool_calls: list[ToolCall] = []
-            async for chunk in llm.stream_chat(
-                chat_messages, system_prompt=system_prompt, tools=tools
+            # Each model step is one measured LLM call (#304): the scope carries
+            # the turn's ids so the row lands with the user/conversation and the
+            # step it came from, and the turn's session so it commits with the
+            # turn rather than opening a second SQLite writer. It wraps only the
+            # call that captures it: this generator yields between model chunks,
+            # and the SSE route resumes each step in a fresh task context, so a
+            # context manager held across those yields could not be reset.
+            with telemetry.llm_call_scope(
+                telemetry.PURPOSE_ASSISTANT_TURN,
+                user_id=user_id,
+                conversation_id=conversation.id,
+                message_id=user_message.id,
+                step_index=steps_used,
+                session=db,
             ):
+                stream = llm.stream_chat(chat_messages, system_prompt=system_prompt, tools=tools)
+            async for chunk in stream:
                 if chunk.text:
                     chunks.append(chunk.text)
                     yield AssistantEvent("token", text=chunk.text)
