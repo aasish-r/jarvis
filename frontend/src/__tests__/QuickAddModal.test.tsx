@@ -411,7 +411,9 @@ describe("QuickAddModal quota create", () => {
     const { onCreated } = await openPreview();
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
-    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
     expect(
       screen.getByText(
         "any day counts — nothing is planned for a specific day",
@@ -471,7 +473,9 @@ describe("QuickAddModal quota create", () => {
     await openPreview();
 
     fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
-    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
     expect(screen.getByLabelText("Quota target")).toHaveTextContent(
       "3 times a week",
     );
@@ -487,6 +491,58 @@ describe("QuickAddModal quota create", () => {
       cadence: "quota",
       period: "week",
       target_count: 3,
+    });
+  });
+
+  it("creates a monthly quota from the same repeat control", async () => {
+    vi.mocked(createTask).mockResolvedValue({
+      series_id: "series-month",
+      repeat: {
+        cadence: "quota",
+        period: "month",
+        target_count: 4,
+        freq: "monthly",
+        interval: 1,
+        weekdays: [],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-01",
+      },
+      repeat_label: "4 times a month",
+      period_start: "2026-10-01",
+      period_end: "2026-11-01",
+      target_count: 4,
+    });
+    await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "3 times a month",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Increase target" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "4 times a month",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+    expect(screen.getByRole("button", { name: "Repeat" })).toHaveTextContent(
+      "↻ 4 times a month",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+    await waitFor(() =>
+      expect(screen.getByTestId("quota-landing")).toHaveTextContent(
+        "Any 4 days this month · 4 left",
+      ),
+    );
+    expect(vi.mocked(createTask).mock.calls[0][0].repeat).toEqual({
+      cadence: "quota",
+      period: "month",
+      target_count: 4,
     });
   });
 });
@@ -671,6 +727,65 @@ describe("QuickAddModal similar tasks", () => {
       title: "Workout",
       confirm_similar: true,
     });
+  });
+
+  it("creates without a blocker when the match was completed, as context", async () => {
+    // ADR-0039 amendment: a completed same-intent task informs, it does not gate.
+    vi.mocked(createTask).mockResolvedValueOnce(
+      makeTask({
+        completed_match: {
+          id: "task-0",
+          reference_number: 1116,
+          title: "Finalise maid",
+          status: "done",
+          scheduled_date: null,
+          completed_at: "2026-10-25T06:30:00",
+        },
+        completed_match_note:
+          "Completed 3 days ago — repeat it or create a new task?",
+      }),
+    );
+    const { onCreated, onClose } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    expect(
+      await screen.findByTestId("completed-match-context"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("completed-match-task")).toHaveTextContent(
+      "#1116 · Finalise maid",
+    );
+    expect(screen.getByTestId("completed-match-note")).toHaveTextContent(
+      "Completed 3 days ago — repeat it or create a new task?",
+    );
+
+    // Not a blocker: no similar-tasks panel and no "Create anyway" retry.
+    expect(screen.queryByTestId("similar-tasks")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create anyway" }),
+    ).not.toBeInTheDocument();
+    expect(vi.mocked(createTask).mock.calls).toHaveLength(1);
+    expect(vi.mocked(createTask).mock.calls[0][0]).not.toHaveProperty(
+      "confirm_similar",
+    );
+    // The modal stays open for the context line until the user is done.
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onCreated).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not show completed-match context when the response has none", async () => {
+    vi.mocked(createTask).mockResolvedValueOnce(makeTask());
+    const { onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("completed-match-context"),
+    ).not.toBeInTheDocument();
   });
 
   it("opens a similar task through onOpenTask", async () => {

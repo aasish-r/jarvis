@@ -5,7 +5,7 @@ asserting the domain effect and the undo wiring. The read Capabilities that back
 the health View Components are exercised from real rows. These are wiring tests;
 the domain services already have their own suites.
 
-The meal-logging tests stub `MealExtractor.extract` rather than the model seam:
+The meal-logging tests stub `extract_meal_items` rather than the model seam:
 they assert what happens to an already-parsed meal (enrichment, qualifier
 dropping, low-quality routing), so replacing the extractor output keeps them
 focused on that boundary. The model seam itself is injectable per test through
@@ -357,7 +357,10 @@ async def test_nutrition_log_capability_calculates_nutrients_from_description(
             ]
         )
 
-    monkeypatch.setattr("app.ai.extractors.meal.MealExtractor.extract", extract_meal)
+    async def fake_extract_meal_items(*_args, **_kwargs):
+        return (await extract_meal()).items
+
+    monkeypatch.setattr("app.ai.capabilities.nutrition.extract_meal_items", fake_extract_meal_items)
 
     capability = _registry().get("nutrition.log_meal")
     result = await capability.run(
@@ -423,7 +426,10 @@ async def test_nutrition_log_meal_estimates_dish_and_drops_less_oil_modifier(
             ]
         )
 
-    monkeypatch.setattr("app.ai.extractors.meal.MealExtractor.extract", extract_meal)
+    async def fake_extract_meal_items(*_args, **_kwargs):
+        return (await extract_meal()).items
+
+    monkeypatch.setattr("app.ai.capabilities.nutrition.extract_meal_items", fake_extract_meal_items)
 
     capability = _registry().get("nutrition.log_meal")
     result = await capability.run(
@@ -502,7 +508,10 @@ async def test_nutrition_log_meal_asks_for_clarification_instead_of_writing(
             issue=f"{name}: lookup failed",
         )
 
-    monkeypatch.setattr("app.ai.extractors.meal.MealExtractor.extract", extract_meal)
+    async def fake_extract_meal_items(*_args, **_kwargs):
+        return (await extract_meal()).items
+
+    monkeypatch.setattr("app.ai.capabilities.nutrition.extract_meal_items", fake_extract_meal_items)
     monkeypatch.setattr("app.ai.food_lookup.FoodLookup.resolve", unresolved_lookup)
 
     capability = _registry().get("nutrition.log_meal")

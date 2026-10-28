@@ -11,7 +11,6 @@ from app.ai.insights import compute_insights
 from app.ai.llm import get_llm_client
 from app.ai.task_filter_parser import TaskFilterParser
 from app.ai.task_parser import TaskParser
-from app.ai.task_similarity import find_similar_tasks
 from app.ai.week_planner import WeekPlanner
 from app.config import settings
 from app.core.auth.dependencies import get_current_user
@@ -19,12 +18,14 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as today_helper
 from app.domains.goals.service import list_goals
+from app.domains.tasks import creation
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.events_service import list_events_for_task
 from app.domains.tasks.quota import is_quota_series, quota_period_span, quota_statuses
 from app.domains.tasks.recurrence import repeat_label, repeat_payload
 from app.domains.tasks.schemas import (
     BoardResponse,
+    CompletedMatchContext,
     DeferRequest,
     InsightResponse,
     LogQuotaRequest,
@@ -355,55 +356,72 @@ async def create_task_route(
     so existing clients are untouched. A repeating create returns today's
     ordinary task when the rule matches today, and the documented
     ``TaskSeriesCreatedResponse`` when the first occurrence is in the future —
-    the spec forbids inventing a future row.
+    the spec forbids inventing a future row. An intentionally repeated task is
+    created: a same-intent task the user *completed* recently rides along as
+    ``completed_match``/``completed_match_note`` context, never a blocker.
     """
     data = req.model_dump(exclude_unset=True)
     data.pop("confirm_similar", None)
-    # Show, don't silently duplicate: an existing task with the same intent ends
-    # the create with a 409 carrying the matches. The client re-sends with
-    # ``confirm_similar: true`` once the user chooses to create another.
-    if not req.confirm_similar:
-        similar = await find_similar_tasks(
+    # One creation path: the tasks creation service asks the ADR-0039 duplicate
+    # question and owns the write. A same-intent **open** task ends the create
+    # with a 409 carrying the matches; the client re-sends with
+    # ``confirm_similar: true`` once the user chooses to create another. A
+    # **completed** match is context: the create succeeds and the response says
+    # what was recently completed.
+    try:
+        created = await creation.create_task_request(
             db,
             current_user.id,
-            title=req.title,
-            description=req.description,
-        )
-        if similar:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "similar_tasks",
-                    "message": "This looks like a task you already have.",
-                    "tasks": [task.model_dump(mode="json") for task in similar],
-                },
-            )
-    try:
-        detail = await apply_task_action(
-            db, current_user.id, action="create", payload=data, record_audit=False
+            payload=data,
+            source=creation.TaskCreationSource.user,
+            confirm_similar=req.confirm_similar,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+    if created.duplicates:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=creation.similar_tasks_conflict(created.duplicates),
+        )
+    detail = created.detail
     if "task_id" not in detail:
         await db.commit()
         if "period_start" in detail:
-            return TaskQuotaCreatedResponse(
+            return _with_completed_context(
+                TaskQuotaCreatedResponse(
+                    series_id=detail["series_id"],
+                    repeat=detail["repeat"],
+                    repeat_label=detail["repeat_label"],
+                    period_start=detail["period_start"],
+                    period_end=detail["period_end"],
+                    target_count=detail["target_count"],
+                ),
+                created,
+            )
+        return _with_completed_context(
+            TaskSeriesCreatedResponse(
                 series_id=detail["series_id"],
                 repeat=detail["repeat"],
                 repeat_label=detail["repeat_label"],
-                period_start=detail["period_start"],
-                period_end=detail["period_end"],
-                target_count=detail["target_count"],
-            )
-        return TaskSeriesCreatedResponse(
-            series_id=detail["series_id"],
-            repeat=detail["repeat"],
-            repeat_label=detail["repeat_label"],
-            first_occurrence_date=detail["first_occurrence_date"],
+                first_occurrence_date=detail["first_occurrence_date"],
+            ),
+            created,
         )
     task = await get_task(db, current_user.id, detail["task_id"])
     await db.commit()
-    return TaskResponse.model_validate(task)
+    return _with_completed_context(TaskResponse.model_validate(task), created)
+
+
+def _with_completed_context(response: CompletedMatchContext, created: creation.TaskCreation):
+    """Attach the service's completed-match context to a create echo.
+
+    Context only (ADR-0039 amendment): the create already happened, so the
+    response names the recently completed task and the one copy line. Reads
+    never populate these fields.
+    """
+    response.completed_match = created.completed_match
+    response.completed_match_note = created.completed_match_note
+    return response
 
 
 async def _series_response(db: AsyncSession, user_id: str, series) -> SeriesResponse:
@@ -475,7 +493,7 @@ async def log_quota_route(
     if day is None:
         day = await today_helper(db, current_user.id)
     try:
-        task = await log_quota_occurrence(db, current_user.id, series, day)
+        task = await log_quota_occurrence(db, current_user.id, series, day, req.count)
     except DuplicateQuotaLogError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except ValueError as e:

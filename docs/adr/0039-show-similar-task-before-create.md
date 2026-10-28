@@ -105,3 +105,85 @@ Rejected alternatives:
 Accepted 2026-10-26. Implemented across `tasks` (REST + Assistant capability), `journal` extraction
 and the Tasks UI. Filed as #252; the production evidence is the 2026-10-26 daily backup query
 described above.
+
+Amended 2026-10-28 (#311 phase A, [ADR-0051](0051-one-task-creation-path.md)): the coverage gap
+above is closed. The Android device quick-add route, the extraction/fitness materializer and
+journal extraction now ask the same question through the one tasks creation service
+(`domains/tasks/creation.py::create_task_request`), so the same words produce the same decision on
+every surface. The REST/device routes return the same `409 similar_tasks` envelope, the Capability
+returns `needs_clarification`, and an extracted task duplicate is staged for the bell. The Android
+client has no "create anyway" affordance yet, so an intentional repeat typed on the phone is
+refused visibly rather than duplicated silently (a follow-up UI decision). This amendment changes
+only *where* the policy runs and which paths it covers; the policy recorded above is unchanged.
+T14/#313 refines the open-vs-completed decision and the judge tier on that one seam.
+
+**Amended by [ADR-0051](0051-one-task-creation-path.md) phase B (2026-10-28):** the Journal's second dedupe judge (`SuggestionJudge`) and its own task-duplicate staging branch were deleted, so `find_similar_tasks` through the one creation service is now the only semantic duplicate question any task create asks — including Journal extraction. This ADR's policy (candidates, conservative "show, don't silently duplicate", outage fallback, approval does not re-ask) is unchanged.
+
+**Amended 2026-10-28 (T14/#313): open matches gate, completed matches inform, judge on the cheap tier.**
+
+The policy above was uniform over *any* match, so intentionally repeating a one-off ("Finalise maid",
+"File taxes", "Call the bank", "Review PR" for a new project) paid a "Create anyway" confirmation on
+every cycle. Candidates deliberately included tasks completed in the last 30 days (that is what
+caught the 2026-10-10 duplicate), but the *decision* over such a candidate was wrong. This amendment
+refines the decision on the one creation seam ADR-0051 established; the candidate query, the
+conservative judge, the intra-entry deterministic dedupe, the suggestions bell and the extraction
+confidence threshold are unchanged.
+
+1. **Open matches still gate.** A match that is still open (`pending_review`, `confirmed`,
+   `scheduled`, `in_progress`) keeps the shipped behaviour exactly: nothing is written,
+   `POST /api/tasks` and `POST /api/planner/device/tasks` return the `409 similar_tasks` envelope,
+   `tasks.create` returns `needs_clarification` with `similar_tasks` plus a question, and an
+   extracted task item is staged for the bell. There is still no path that silently duplicates open
+   work. When an open and a completed match both exist, the open one gates and the completed one is
+   not offered as context — the blocker is the same as before this amendment.
+2. **A match completed within the lookback window is context.** The create proceeds with no extra
+   confirmation (a new task is the default for an intentional repeat) and the result carries the
+   match plus one copy line from `domains/tasks/creation.py::completed_match_note`: "Completed N
+   days ago — repeat it or create a new task?" (a same-day completion reads "Completed today").
+   The window is not a second setting: it is the candidate query's existing
+   `TASK_DUPLICATE_LOOKBACK_DAYS` (30), so a match cannot be returned outside it.
+   - `POST /api/tasks` adds `completed_match` / `completed_match_note` additively to the ordinary
+     task response, and the future-start series and quota create payloads carry the same two fields.
+   - `POST /api/planner/device/tasks` adds the same two fields to its `201`; the shipped Android
+     client ignores them and needs no change (a later mobile release can render the line).
+   - `tasks.create` adds them to `CreateTaskOutput` and its description tells the Assistant to name
+     the completed match by `#reference` and title and to state the two choices ("Repeat it" /
+     "Create new") without asking for confirmation.
+   - The extraction/fitness materializer creates the new task instead of staging a bell row on a
+     completed match; it still stages on an open match.
+   - The Tasks UI's QuickAdd shows the match and the line in its result panel ("Task added" /
+     "Repeat created"/"Habit added"), so the intentional repeat is visible without a blocker.
+3. **Reopening is not a new affordance.** The completed task stays an ordinary task; reopening it is
+   the shipped `PATCH /api/tasks/{task_id}` status write through the one status-transition rule
+   (leaving `done` clears `completed_at`). No capability, route, screen or confirmation is added.
+4. **The judge runs on the configured cheap tier, measured.** `find_similar_tasks` no longer
+   constructs a client: the creation service resolves `Settings.task_similarity_model`
+   (`LLM_SIMPLE_MODEL`, then the extraction tier, and the primary `LLM_MODEL` only when neither cheap
+   tier is configured), and the Capability threads its own injected client (ADR-0010) on the same
+   alias. The judgement is wrapped in the T5 telemetry scope with purpose `task_similarity`, so one
+   row per call records model, provider, latency, tokens and status; when the create runs inside an
+   Assistant turn the row keeps the turn's conversation/message linkage. This is what makes "the
+   guard costs a cheap call" observable in production instead of asserted.
+5. **An outage still fails safely, now without friction on repeats.** The exact-normalised-title (or
+   near-total-overlap) fallback still runs when the judge raises; the open-vs-completed split then
+   decides whether that fallback match gates or informs. A judge outage can therefore never block an
+   intentional repeat, and still cannot silently duplicate open work.
+
+Rejected alternatives:
+
+- **Drop the guard for completed matches entirely (no context).** Hides the match the user asked to
+  see (#252) and makes a likely repeat invisible; the context line costs no confirmation.
+- **A second "completed-only" judge or a separate completed-match window setting.** Two windows and
+  two prompts would drift; the candidate query already owns the 30-day window.
+- **Asking before the create (pre-create suggestion or a second confirmation step).** Adds friction
+  to the highest-volume gesture for information the post-create response can carry for free, and the
+  issue explicitly asks for no extra confirmation.
+- **A new mobile or web surface for the choice.** The two choices are already available through the
+  existing update route and the ordinary create; naming them in the response copy is enough.
+
+Consequences: an intentional repeat is one create and one quiet line instead of two taps; open work
+still cannot be silently duplicated on any of the five entry points; every create that has candidate
+tasks now pays one measurable call on the configured cheap tier (simple, else extraction) and records
+it, instead of silently becoming a full completion on the primary model when `LLM_SIMPLE_MODEL` is
+unset. A same-intent task completed *just outside* the 30-day window is not a candidate at all (the
+unchanged candidate query), so it is neither a gate nor context — the same edge this ADR already had.

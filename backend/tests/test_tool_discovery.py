@@ -35,8 +35,10 @@ from app.ai.tool_discovery import (
 from app.domains.goals.models import Goal
 from app.domains.limitations.models import Limitation
 
-# The 14 product domains the empty-query manifest groups. The `assistant`
-# namespace is the loop's own affordance namespace and is not listed.
+# The product domains the empty-query manifest groups. The `assistant`
+# namespace is the loop's own affordance namespace and is not listed. Every
+# domain with at least one non-core visible Capability appears here, so a new
+# read namespace (#301/#302) extends this set deliberately.
 EXPECTED_MANIFEST_DOMAINS = {
     "tasks",
     "planner",
@@ -52,6 +54,10 @@ EXPECTED_MANIFEST_DOMAINS = {
     "sleep",
     "mental",
     "journal",
+    "reflections",
+    "suggestions",
+    "progress",
+    "health",
 }
 
 
@@ -181,7 +187,7 @@ def test_missing_core_tools_are_reported_but_do_not_break_the_turn():
 # --- The empty-query manifest ----------------------------------------------
 
 
-def test_the_manifest_lists_all_fourteen_domains_and_every_visible_tool():
+def test_the_manifest_lists_all_product_domains_and_every_visible_tool():
     registry = build_default_registry()
 
     payload = ToolDiscovery(registry).search({})
@@ -203,7 +209,7 @@ def test_the_manifest_lists_all_fourteen_domains_and_every_visible_tool():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     }
     assert non_core <= listed
-    assert len(listed) == 74
+    assert len(listed) == 82
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -220,9 +226,14 @@ def test_the_manifest_lists_all_fourteen_domains_and_every_visible_tool():
         for name in CORE_TOOL_NAMES
         if not name.startswith("assistant.")
     }
-    # The journal domain is listed even though its only tool is core.
-    assert [tool for tool, _, _ in entries["journal"]] == ["journal__append"]
+    # The journal namespace mixes the core append write with the #301 reads.
+    assert [tool for tool, _, _ in entries["journal"]] == [
+        "journal__append",
+        "journal__read",
+        "journal__search",
+    ]
     assert entries["journal"][0][2] is True
+    assert entries["journal"][1][2] is False
 
 
 def test_the_manifest_fits_its_token_budget():
@@ -274,7 +285,7 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         for capability in registry.all()
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
-    assert len(visible) == 57
+    assert len(visible) == 65
 
     for capability in visible:
         discovery = ToolDiscovery(registry)
@@ -502,7 +513,8 @@ async def test_search_loads_the_matched_tool_for_the_next_step(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_a_no_match_search_is_recoverable_within_the_step_cap(db, sample_user):
-    # Search miss → search hit → call → answer is four of MAX_CAPABILITY_STEPS (5).
+    # Search miss → search hit → call → answer is four of MAX_CAPABILITY_STEPS (12),
+    # so a retry after a miss stays comfortably inside the budget (issue #303).
     llm = ScriptedLLM(
         [
             ChatChunk(

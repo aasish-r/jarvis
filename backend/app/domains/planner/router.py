@@ -59,7 +59,7 @@ from app.domains.planner.service import (
     update_slot,
 )
 from app.domains.planner.suggest import build_suggested_plan
-from app.domains.tasks.actions import apply_task_action
+from app.domains.tasks import creation
 from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import QuotaCard
 from app.domains.tasks.service import (
@@ -444,19 +444,33 @@ async def device_create_task_route(
 ):
     """Create a task from the Today tab's "+ Add task" (#141).
 
-    Mirrors the JWT create route: the tasks dispatcher owns the status default,
-    so this route only scopes the write to the device's user.
+    Goes through the tasks creation service, so the Today tab asks the same
+    ADR-0039 duplicate question as the JWT create route and the Assistant. An
+    open match returns the same ``409 similar_tasks`` envelope; a match the user
+    completed recently is additive context on the 201 (the task is created), so
+    the shipped Android client needs no change.
     """
     data = req.model_dump()
     try:
-        detail = await apply_task_action(
-            db, device.user_id, action="create", payload=data, record_audit=False
+        created = await creation.create_task_request(
+            db,
+            device.user_id,
+            payload=data,
+            source=creation.TaskCreationSource.user,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    task = await get_task(db, device.user_id, detail["task_id"])
+    if created.duplicates:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=creation.similar_tasks_conflict(created.duplicates),
+        )
+    task = await get_task(db, device.user_id, created.detail["task_id"])
     await db.commit()
-    return DeviceTaskOut.model_validate(task)
+    out = DeviceTaskOut.model_validate(task)
+    out.completed_match = created.completed_match
+    out.completed_match_note = created.completed_match_note
+    return out
 
 
 @router.post("/device/slots/{slot_id}/complete", response_model=CompletionOut)

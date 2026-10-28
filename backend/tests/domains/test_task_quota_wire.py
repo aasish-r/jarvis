@@ -146,17 +146,54 @@ async def test_undoing_a_log_lets_the_same_day_be_logged_again(client, db, sampl
     assert [row.deleted_at for row in rows] == [None]
 
 
-async def test_a_second_log_on_the_same_day_is_a_409(client, sample_user):
-    created = await _create_quota(client, sample_user)
+async def test_a_second_log_on_the_same_day_counts_the_same_row(client, db, sample_user):
+    """Two sessions in one day are one per-day row whose count is 2 (T10 #310)."""
+    user = sample_user
+    created = await _create_quota(client, user)
     first = await client.post(
-        f"/api/tasks/series/{created['series_id']}/log", headers=_headers(sample_user.id), json={}
+        f"/api/tasks/series/{created['series_id']}/log", headers=_headers(user.id), json={}
     )
     second = await client.post(
-        f"/api/tasks/series/{created['series_id']}/log", headers=_headers(sample_user.id), json={}
+        f"/api/tasks/series/{created['series_id']}/log", headers=_headers(user.id), json={}
     )
 
     assert first.status_code == 200
-    assert second.status_code == 409
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["count"] == 2
+    rows = await _rows(db, created["series_id"])
+    assert len(rows) == 1
+    assert rows[0].quota_count == 2
+
+
+async def test_the_log_route_accepts_an_explicit_count(client, db, sample_user):
+    user = sample_user
+    created = await _create_quota(client, user)
+    res = await client.post(
+        f"/api/tasks/series/{created['series_id']}/log",
+        headers=_headers(user.id),
+        json={"count": 2},
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["count"] == 2
+    rows = await _rows(db, created["series_id"])
+    assert (len(rows), rows[0].quota_count) == (1, 2)
+
+
+async def test_a_counted_log_reports_the_sum_in_the_quota_read(client, sample_user):
+    user = sample_user
+    created = await _create_quota(client, user)
+    await client.post(
+        f"/api/tasks/series/{created['series_id']}/log",
+        headers=_headers(user.id),
+        json={"count": 2},
+    )
+
+    quotas = (await client.get("/api/tasks/quotas", headers=_headers(user.id))).json()
+    [card] = quotas
+    assert card["done_count"] == 2
+    assert card["progress_label"] == "2 of 3 this week · 1 left"
 
 
 async def test_logging_is_rejected_for_a_fixed_day_series(client, sample_user):
@@ -335,6 +372,56 @@ async def test_a_target_outside_the_week_bounds_is_rejected(client, sample_user,
     )
     # The schema stays permissive (the dispatcher owns consistency), so the
     # domain answers with a clear 400 rather than a wire-shape 422.
+    assert res.status_code == 400
+
+
+async def test_a_monthly_quota_is_created_logged_edited_and_stopped(client, db, sample_user):
+    """The whole accepted path for "3 times a month" (T10 #310)."""
+    user = sample_user
+    created = await _create_quota(client, user, cadence="quota", period="month", target_count=3)
+    assert created["repeat_label"] == "3 times a month"
+    assert created["repeat"]["period"] == "month"
+
+    logged = await client.post(
+        f"/api/tasks/series/{created['series_id']}/log",
+        headers=_headers(user.id),
+        json={"count": 2},
+    )
+    assert logged.status_code == 200, logged.text
+
+    quotas = (await client.get("/api/tasks/quotas", headers=_headers(user.id))).json()
+    [card] = quotas
+    assert (card["period"], card["done_count"], card["target_count"]) == ("month", 2, 3)
+    assert card["progress_label"] == "2 of 3 this month · 1 left"
+
+    # Editing the target goes through the series route even though there is a row.
+    edited = await client.patch(
+        f"/api/tasks/series/{created['series_id']}",
+        headers=_headers(user.id),
+        json={"repeat": {**QUOTA_REPEAT, "period": "month", "target_count": 4}},
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["repeat_label"] == "4 times a month"
+
+    stopped = await client.patch(
+        f"/api/tasks/series/{created['series_id']}",
+        headers=_headers(user.id),
+        json={"repeat": None},
+    )
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.json()["repeat"] is None
+
+
+@pytest.mark.parametrize("count", [0, 32])
+async def test_a_target_outside_the_month_bounds_is_rejected(client, sample_user, count):
+    res = await client.post(
+        "/api/tasks",
+        headers=_headers(sample_user.id),
+        json={
+            "title": "Work out",
+            "repeat": {**QUOTA_REPEAT, "period": "month", "target_count": count},
+        },
+    )
     assert res.status_code == 400
 
 

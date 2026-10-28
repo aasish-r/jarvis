@@ -46,6 +46,11 @@ export interface TaskResponse {
   repeat?: TaskRepeatRule | null;
   repeat_label?: string | null;
   missed?: boolean;
+  // Create-route context (ADR-0039 amendment): a same-intent task the user
+  // completed recently. Context only — the create already happened. Reads never
+  // populate these.
+  completed_match?: SimilarTaskSummary | null;
+  completed_match_note?: string | null;
 }
 
 /**
@@ -159,6 +164,9 @@ export interface TaskSeriesCreatedResponse {
   repeat: TaskRepeatRule;
   repeat_label: string;
   first_occurrence_date: string;
+  /** See `TaskResponse.completed_match` — context, never a blocker. */
+  completed_match?: SimilarTaskSummary | null;
+  completed_match_note?: string | null;
 }
 
 /**
@@ -173,6 +181,9 @@ export interface TaskQuotaCreatedResponse {
   period_start: string;
   period_end: string;
   target_count: number;
+  /** See `TaskResponse.completed_match` — context, never a blocker. */
+  completed_match?: SimilarTaskSummary | null;
+  completed_match_note?: string | null;
 }
 
 /**

@@ -161,8 +161,17 @@ async def test_future_start_rule_creates_the_anchor_and_no_row(client, auth_and_
 
     assert res.status_code == 200, res.text
     body = res.json()
-    # Documented series-created payload: no invented future task row.
-    assert set(body) == {"series_id", "repeat", "repeat_label", "first_occurrence_date"}
+    # Documented series-created payload: no invented future task row. The
+    # completed-match context pair is additive on every create variant (#313);
+    # it is null here because this user has no similar completed task.
+    assert set(body) == {
+        "series_id",
+        "repeat",
+        "repeat_label",
+        "first_occurrence_date",
+        "completed_match",
+        "completed_match_note",
+    }
     assert "id" not in body
     assert body["series_id"] is not None
     assert body["repeat"]["freq"] == "monthly"

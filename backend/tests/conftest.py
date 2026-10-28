@@ -24,6 +24,7 @@ import app.domains.goals.models  # noqa: F401
 import app.domains.guidelines.models  # noqa: F401
 import app.domains.health.models  # noqa: F401
 import app.domains.health_connect.models  # noqa: F401
+import app.domains.journal.models  # noqa: F401
 import app.domains.limitations.models  # noqa: F401
 import app.domains.memory.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401
@@ -145,12 +146,13 @@ def mock_gcal_client(monkeypatch):
 def _no_network_task_similarity(monkeypatch):
     """Keep the task-create duplicate check off the network in tests.
 
-    The check calls an LLM when the user has candidate tasks. Tests that exercise
-    duplicates stub the seam they care about (``app.domains.tasks.router`` or
-    ``app.ai.capabilities.tasks`` import); everything else gets a clean no-match
-    so ordinary task-creation tests stay fast and hermetic.
+    The check calls an LLM when the user has candidate tasks. The judge client is
+    built by the one creation service (``find_similar_tasks`` never constructs
+    one), so this stubs that single factory. Tests that exercise duplicates stub
+    the seam they care about (``app.domains.tasks.creation``); everything else
+    gets a clean no-match so ordinary task-creation tests stay fast and hermetic.
     """
-    from app.ai import task_similarity
+    from app.domains.tasks import creation
 
     class _NoMatchJudge:
         async def complete(
@@ -163,4 +165,4 @@ def _no_network_task_similarity(monkeypatch):
             assert response_model is not None
             return response_model()
 
-    monkeypatch.setattr(task_similarity, "get_llm_client", lambda *args, **kwargs: _NoMatchJudge())
+    monkeypatch.setattr(creation, "get_llm_client", lambda *args, **kwargs: _NoMatchJudge())

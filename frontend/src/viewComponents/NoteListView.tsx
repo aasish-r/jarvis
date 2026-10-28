@@ -1,4 +1,5 @@
-import { Card, Chip, EmptyState, Heading, SectionLabel, Text } from "../ui";
+import { EmptyState, Heading, SectionLabel, Text } from "../ui";
+import { NotesView } from "../components/NotesView";
 import type { ViewComponentProps } from "./registry";
 
 export interface NoteListViewItem {
@@ -36,10 +37,17 @@ function emptyCopy(payload: NoteListViewPayload): string {
 
 /**
  * Renders the `notes.list` View Ref: the Assistant's `notes.search` result.
- * Presentational only — writes happen on `/notes` or through chat capabilities.
+ *
+ * This is only the payload adapter — the note cards themselves come from
+ * `components/NotesView.tsx`, the one Notes renderer shared with `/notes`. The
+ * host decides the affordances: the Pane injects none, so the cards render
+ * read-only; a Workspace host may inject `onEdit` and the same renderer makes
+ * each note editable. `notes.list` declares no capability actions on either the
+ * web registry or the backend spec, so the Pane owns no write of its own.
  */
 export function NoteListView({
   payload,
+  onEdit,
 }: ViewComponentProps<NoteListViewPayload>) {
   const notes = payload.notes ?? [];
   const total = payload.total ?? notes.length;
@@ -63,64 +71,10 @@ export function NoteListView({
       {payload.query ? (
         <Text variant="muted">Matching “{payload.query}”</Text>
       ) : null}
-      <ul className="space-y-2">
-        {notes.map((note) => (
-          <Card
-            as="li"
-            key={note.id}
-            variant={note.is_favourite ? "ai" : "default"}
-            padding="sm"
-          >
-            <div className="flex items-start gap-2">
-              {note.is_favourite ? (
-                <span
-                  role="img"
-                  aria-label="Favourite"
-                  data-testid={`note-star-${note.id}`}
-                  className="text-accent-gold"
-                >
-                  ★
-                </span>
-              ) : null}
-              <div className="min-w-0 flex-1">
-                <Text variant="body-strong">{note.title}</Text>
-                {note.body ? (
-                  <Text variant="muted" className="mt-0.5 block">
-                    {note.body}
-                  </Text>
-                ) : null}
-                {note.url ? (
-                  <Text
-                    variant="label"
-                    className="mt-1 block text-accent-gold-dark"
-                  >
-                    {note.url}
-                  </Text>
-                ) : null}
-                {(note.tags ?? []).length > 0 ? (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {(note.tags ?? []).map((tag) => (
-                      <Chip
-                        key={tag}
-                        variant="neutral"
-                        micro
-                        data-testid={`note-tag-${note.id}-${tag}`}
-                      >
-                        #{tag}
-                      </Chip>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-              {note.is_favourite ? (
-                <Chip variant="gold" micro>
-                  Favourite
-                </Chip>
-              ) : null}
-            </div>
-          </Card>
-        ))}
-      </ul>
+      <NotesView
+        notes={notes}
+        onEdit={onEdit ? (note) => onEdit(note) : undefined}
+      />
     </div>
   );
 }

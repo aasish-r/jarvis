@@ -22,12 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
+from app.domains.tasks.auto_skip import missed_evidence
 from app.domains.tasks.models import Task
 from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import (
     AddedBy,
     BoardCard,
     BoardCounts,
+    BoardEvidence,
     BoardZone,
     BoardZones,
     CoachOrderEntry,
@@ -292,6 +294,20 @@ async def read_whiteboard(
         for status in await quota_statuses(db, user_id, day=day, include_met=False)
     ]
 
+    # A Missed occurrence leaves the open zones by design; this derived line keeps
+    # the evidence honest without a new status or a score. It runs after the
+    # lazy catch-up (which applies the Missed rule), so today's read is current.
+    evidence = [
+        BoardEvidence(
+            series_id=entry.series_id,
+            title=entry.title,
+            missed=entry.missed,
+            owed=entry.owed,
+            last_missed_on=entry.last_missed_on,
+        )
+        for entry in await missed_evidence(db, user_id, day=day)
+    ]
+
     return WhiteboardRead(
         date=day,
         order_mode=order_mode,
@@ -299,4 +315,5 @@ async def read_whiteboard(
         counts=counts,
         coach_order=coach_order,
         quotas=quotas,
+        evidence=evidence,
     )

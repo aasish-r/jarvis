@@ -87,3 +87,42 @@ class InputSource(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()
     )
+
+
+class LLMCall(Base):
+    """One model call made through the LLM seam (issue #304).
+
+    Cross-cutting measurement data, so it lives in core beside the other
+    shared tables rather than in a domain. ``user_id`` is nullable because
+    some calls are system work (background extraction, planning); the scope
+    fills it when a user is in context. Deliberately stores no prompt or
+    response content: this is a metrics table, not a transcript.
+    """
+
+    __tablename__ = "ai_llm_calls"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        ForeignKey("conversations.id"), nullable=True, index=True
+    )
+    message_id: Mapped[str | None] = mapped_column(
+        ForeignKey("messages.id"), nullable=True, index=True
+    )
+    # Short caller-set label: assistant_turn, tool_parse, extraction,
+    # task_similarity, weekly_plan, reflection, … (see app/ai/telemetry.py).
+    purpose: Mapped[str] = mapped_column(String(50), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # LiteLLM's reported usage, or NULL when the provider did not report it.
+    # Never estimated.
+    input_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    latency_ms: Mapped[int] = mapped_column(nullable=False)
+    step_index: Mapped[int | None] = mapped_column(nullable=True)
+    tool_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_class: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False, index=True
+    )

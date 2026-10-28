@@ -3,10 +3,27 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
+from app.ai.task_similarity import SimilarTaskSummary
+
 if TYPE_CHECKING:
     from app.domains.tasks.quota import QuotaStatus
 
 LifeArea = Literal["work", "personal"]
+
+
+class CompletedMatchContext(BaseModel):
+    """Create-route context: a same-intent task the user completed recently.
+
+    ADR-0039 as amended: an **open** match still gates the create and never
+    reaches this payload; a match the user **completed** inside the lookback
+    window is context only, because a new task is the default for an intentional
+    repeat. ``completed_match_note`` is the service's one copy string
+    ("Completed 3 days ago — repeat it or create a new task?"), so every surface
+    reads the same sentence. Ordinary task reads leave both fields null.
+    """
+
+    completed_match: SimilarTaskSummary | None = None
+    completed_match_note: str | None = None
 
 
 class TaskFilter(BaseModel):
@@ -64,12 +81,13 @@ class RepeatRuleInput(BaseModel):
     indexes; the stored form is the Planner-compatible ``MTWTFSS`` mask.
     """
 
-    #: ``date_set`` (default) names dates; ``quota`` is "N times a week, any day"
-    #: and derives no date at all (#272).
+    #: ``date_set`` (default) names dates; ``quota`` is "N times a period, any
+    #: day" and derives no date at all (#272).
     cadence: str | None = Field(default=None, description="date_set or quota.")
-    period: str | None = Field(default=None, description="Quota period: week.")
+    period: str | None = Field(default=None, description="Quota period: week or month.")
     target_count: int | None = Field(
-        default=None, description="Quota: how many completions per period (1-7)."
+        default=None,
+        description="Quota: completions per period (week 1-7, month 1-31).",
     )
     freq: str = Field(default="weekly", description="daily, weekly, or monthly.")
     interval: int = Field(default=1, description="Every N periods.")
@@ -135,7 +153,7 @@ class TaskUpdate(BaseModel):
     repeat: RepeatRuleInput | None = None
 
 
-class TaskResponse(BaseModel):
+class TaskResponse(CompletedMatchContext):
     id: str
     user_id: str
     reference_number: int
@@ -167,11 +185,14 @@ class TaskResponse(BaseModel):
     repeat: RepeatRule | None = None
     repeat_label: str | None = None
     missed: bool = False
+    #: A quota log row's completed-session count (one row per local day). The
+    #: log route accepts and returns it; every other task reads null.
+    count: int | None = None
 
     model_config = {"from_attributes": True}
 
 
-class TaskSeriesCreatedResponse(BaseModel):
+class TaskSeriesCreatedResponse(CompletedMatchContext):
     """The documented create response when a series has no occurrence today.
 
     A future-start rule ("pay rent on the 1st" created on the 20th) creates the
@@ -186,7 +207,7 @@ class TaskSeriesCreatedResponse(BaseModel):
     first_occurrence_date: date
 
 
-class TaskQuotaCreatedResponse(BaseModel):
+class TaskQuotaCreatedResponse(CompletedMatchContext):
     """The documented create response for a quota cadence ("3 times a week, any day").
 
     A quota names no day, so there is no task row and no ``first_occurrence_date``
@@ -233,9 +254,14 @@ class SeriesResponse(BaseModel):
 
 
 class LogQuotaRequest(BaseModel):
-    """A quota log: the local day the act happened (defaults to the user's today)."""
+    """A quota log: the local day the act happened (default: the user's today).
+
+    ``count`` records how many completions this log stands for. Two sessions in
+    one day are still one per-day row; the count is what the reads sum.
+    """
 
     day: date | None = Field(default=None, alias="date")
+    count: int = Field(default=1, ge=1, description="Completions this log records.")
 
 
 class ScheduleRequest(BaseModel):
@@ -407,6 +433,22 @@ class QuotaCard(BaseModel):
         return cls(**status.as_card())
 
 
+class BoardEvidence(BaseModel):
+    """A recurring series' quiet Missed/owed evidence on the day surface.
+
+    Derived from the occurrence rows (the system close's provenance plus the
+    still-open past days), never a new status, row or score. ``owed`` is the day
+    still unmarked inside the grace window; ``missed`` is the day the system has
+    already closed quietly.
+    """
+
+    series_id: str
+    title: str
+    missed: int = 0
+    owed: int = 0
+    last_missed_on: date | None = None
+
+
 class WhiteboardRead(BaseModel):
     """The four zones, counts, carried markers and the drawer's order."""
 
@@ -418,6 +460,9 @@ class WhiteboardRead(BaseModel):
     #: Active quota series whose target is not yet met for the current period.
     #: Derived, never a row: the board renders one card with the log gesture.
     quotas: list[QuotaCard] = Field(default_factory=list)
+    #: Recent Missed/owed evidence for recurring series, so a closed day does not
+    #: vanish without a trace (additive; the board renders one quiet line each).
+    evidence: list[BoardEvidence] = Field(default_factory=list)
 
 
 class InsightResponse(BaseModel):

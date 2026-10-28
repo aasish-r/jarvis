@@ -219,3 +219,106 @@ async def test_transformation_calendar_carries_a_quota_commitment(
     states = {state["date"]: state["state"] for state in commitment["states"]}
     assert states[today_d.isoformat()] == "done"
     assert states[week_start.isoformat()] in {"done", "not_planned"}
+
+
+async def test_transformation_calendar_carries_a_missed_day_state(
+    client, db, auth_and_calendar_seed
+):
+    """The day detail keeps the Missed evidence an auto-close left behind (#310)."""
+    headers, parent_id = auth_and_calendar_seed
+    goals = (await client.get("/api/goals", headers=headers)).json()
+    child = next(goal for goal in goals if goal["parent_goal_id"] == parent_id)
+    user = (await db.execute(select(User).where(User.email == "nova@example.com"))).scalar_one()
+
+    series = TaskSeries(
+        user_id=user.id,
+        title="Meditate",
+        freq="daily",
+        interval=1,
+        start_date=date(2026, 7, 1),
+        goal_id=child["id"],
+    )
+    db.add(series)
+    await db.flush()
+    db.add(
+        Task(
+            user_id=user.id,
+            title="Meditate",
+            status="skipped",
+            scheduled_date=date(2026, 7, 2),
+            series_id=series.id,
+            goal_id=child["id"],
+            auto_skipped_at=datetime(2026, 7, 4, 8, tzinfo=UTC),
+        )
+    )
+    await db.flush()
+
+    body = (
+        await client.get(
+            f"/api/progress/transformation-calendar?goal_id={parent_id}"
+            "&start=2026-07-01&end=2026-07-07",
+            headers=headers,
+        )
+    ).json()
+
+    [commitment] = body["commitments"]
+    assert commitment["period"] == "week"
+    states = {state["date"]: state["state"] for state in commitment["states"]}
+    # The system close stays distinguishable from a user skip and from an
+    # open/planned day, exactly as the Goals card reads it (ADR-0038).
+    assert states["2026-07-02"] == "missed"
+
+
+async def test_transformation_calendar_carries_a_monthly_quota_commitment(
+    client, db, auth_and_calendar_seed
+):
+    """A monthly quota reads its month's numbers and its own period word (#310)."""
+    headers, parent_id = auth_and_calendar_seed
+    goals = (await client.get("/api/goals", headers=headers)).json()
+    child = next(goal for goal in goals if goal["parent_goal_id"] == parent_id)
+    user = (await db.execute(select(User).where(User.email == "nova@example.com"))).scalar_one()
+
+    today_d = await today_helper(db, user.id)
+    month_start = date(today_d.year, today_d.month, 1)
+    series = TaskSeries(
+        user_id=user.id,
+        title="Deep clean",
+        freq="monthly",
+        interval=1,
+        start_date=month_start,
+        goal_id=child["id"],
+        cadence="quota",
+        period="month",
+        target_count=3,
+    )
+    db.add(series)
+    await db.flush()
+    db.add(
+        Task(
+            user_id=user.id,
+            title="Deep clean",
+            status="done",
+            scheduled_date=month_start,
+            series_id=series.id,
+            goal_id=child["id"],
+            quota_target=3,
+            quota_count=2,
+            completed_at=datetime.now(UTC),
+        )
+    )
+    await db.flush()
+
+    body = (
+        await client.get(
+            "/api/progress/transformation-calendar"
+            f"?goal_id={parent_id}&start={month_start.isoformat()}"
+            f"&end={(month_start + timedelta(days=6)).isoformat()}",
+            headers=headers,
+        )
+    ).json()
+
+    [commitment] = body["commitments"]
+    assert commitment["cadence_kind"] == "quota"
+    assert commitment["cadence"] == "3 times a month"
+    assert commitment["period"] == "month"
+    assert (commitment["planned_this_week"], commitment["done_this_week"]) == (3, 2)

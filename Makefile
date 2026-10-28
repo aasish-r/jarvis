@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint lint-frontend typecheck format db-migrate db-reset map clean docker-build docker-run
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint lint-frontend typecheck format db-migrate db-reset eval-tools map clean docker-build docker-run
 
 # Frontend commands must run on the Node version pinned in .nvmrc (Node 24).
 # `make` runs recipes in a fresh non-interactive shell that never sources nvm,
@@ -49,6 +49,13 @@ format:
 
 db-migrate:
 	cd backend && uv run alembic upgrade head
+
+# Tool-selection eval for the Assistant's tool surface (#304). Offline by
+# default: it validates the sanitized seed and reports step-one coverage with no
+# network. Live mode is opt-in and costs real API calls:
+#   JARVIS_EVAL_LIVE=1 make eval-tools ARGS=--live
+eval-tools:
+	cd backend && uv run python scripts/eval/tool_selection.py $(ARGS)
 
 db-reset:
 	rm -f data/jarvis.db

@@ -2,15 +2,25 @@
 
 Every path that can manufacture a duplicate task asks this one question before
 writing: the Assistant's ``tasks.create`` capability (chat), the REST create
-route behind the Tasks UI, and journal extraction. The decision is semantic — an
-LLM compares the new task against the user's real task summaries — because
-titles that mean the same thing rarely share words ("Finalise maid" vs "Finish
-the maid work"). The deterministic pass here only bounds and ranks the candidate
-list so the prompt stays small; it never decides a match.
+route behind the Tasks UI, the extraction/fitness materializer and the Android
+device quick-add route — all through the one creation service
+(``domains/tasks/creation.py``). The decision is semantic — an LLM compares the
+new task against the user's real task summaries — because titles that mean the
+same thing rarely share words ("Finalise maid" vs "Finish the maid work"). The
+deterministic pass here only bounds and ranks the candidate list so the prompt
+stays small; it never decides a match. Candidates include the user's active
+tasks and tasks completed inside the lookback window, because the *caller's*
+policy (ADR-0039) treats an open match as a gate and a recently completed one
+as context only.
+
+The judge client is injected, never constructed here: the caller owns the model
+tier (``Settings.task_similarity_model`` — the configured cheap tier), and the
+call is measured through the T5 telemetry seam under the ``task_similarity``
+purpose so its latency/tokens are attributable per create.
 
 Failure policy: if the judge raises, an exact-normalised-title fallback still
-surfaces the obvious duplicate instead of silently creating one. Callers treat
-any returned match as "do not create without the user's confirmation".
+surfaces the obvious match instead of silently creating one; the caller's
+open-vs-completed policy then decides whether that match gates or informs.
 """
 
 import logging
@@ -21,11 +31,11 @@ from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import telemetry
 from app.ai.active_tasks_context import ACTIVE_TASK_STATUSES, TASK_DUPLICATE_LOOKBACK_DAYS
-from app.ai.llm import LLMClient, get_llm_client
+from app.ai.llm import LLMClient
 from app.ai.prompts import task_similarity_prompt
 from app.ai.schemas import SimilarTaskJudgement
-from app.config import settings
 from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
@@ -143,18 +153,40 @@ def _fallback_matches(candidates: list[Task], title: str) -> list[SimilarTaskSum
     return [_summary(task) for task in matches]
 
 
+def _judge_scope(user_id: str, db: AsyncSession):
+    """Label the judge call for T5 telemetry, keeping the ambient turn's linkage.
+
+    The create may be running inside an Assistant turn; that turn's scope owns
+    the conversation/message identity. This narrows the purpose without losing
+    it, so ``task_similarity`` rows are attributable to the turn that paid them.
+    """
+    ambient = telemetry.current_scope()
+    return telemetry.llm_call_scope(
+        telemetry.PURPOSE_TASK_SIMILARITY,
+        user_id=user_id,
+        conversation_id=ambient.conversation_id if ambient else None,
+        message_id=ambient.message_id if ambient else None,
+        step_index=ambient.step_index if ambient else None,
+        tool_name=ambient.tool_name if ambient else None,
+        session=db,
+        sink=ambient.sink if ambient else None,
+    )
+
+
 async def find_similar_tasks(
     db: AsyncSession,
     user_id: str,
     *,
     title: str,
     description: str | None = None,
-    llm: LLMClient | None = None,
+    llm: LLMClient,
 ) -> list[SimilarTaskSummary]:
     """Return the user's tasks that mean the same thing as ``title``.
 
-    Empty means "nothing similar": creation may proceed. Any returned row means
-    the caller must show it to the user and only create on an explicit retry.
+    Empty means "nothing similar". Any returned row is the caller's to interpret
+    under ADR-0039's policy: an open match gates the create, a recently completed
+    one is context. The client is required so its model tier is chosen by the
+    caller, never silently here.
     """
     if not title.strip():
         return []
@@ -181,13 +213,13 @@ async def find_similar_tasks(
     )
 
     try:
-        judge = llm or get_llm_client(settings.simple_model)
-        result = await judge.complete(
-            prompt,
-            response_model=SimilarTaskJudgement,
-            system_prompt=system,
-            temperature=0,
-        )
+        with _judge_scope(user_id, db):
+            result = await llm.complete(
+                prompt,
+                response_model=SimilarTaskJudgement,
+                system_prompt=system,
+                temperature=0,
+            )
     except Exception:
         logger.exception(
             "Task similarity judge failed user=%s title=%.80s; using exact fallback",

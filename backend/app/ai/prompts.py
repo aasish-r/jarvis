@@ -11,7 +11,7 @@ WITNESS_FRAMING = (
 )
 
 # The item-type vocabulary the extraction prompt offers, and the vocabulary the
-# engine's post-LLM guard enforces (``ExtractionEngine`` drops anything else).
+# typed-item boundary enforces (``app.ai.extraction_items`` drops anything else).
 # One source of truth so the prompt and the guard cannot drift; a test also
 # holds every type here to a materializer in the suggestions registry.
 BASE_EXTRACTION_ITEM_TYPES = (
@@ -582,99 +582,6 @@ def weekly_summary_prompt(
         f"Domain summaries:\n{json.dumps(domain_summaries, indent=2, default=str)}\n\n"
         f"Active goals:\n{json.dumps(goals, indent=2, default=str)}"
     )
-    return system, user
-
-
-def suggestion_judge_prompt(
-    existing: list[dict],
-    new_items: list[dict],
-    records: list[dict] | None = None,
-    active_tasks: list[dict] | None = None,
-) -> tuple[str, str]:
-    records = records or []
-    active_tasks = active_tasks or []
-    extended = bool(records) or bool(active_tasks)
-
-    decision_lines = [
-        "- new_index: the item's index in the new_items list",
-        "- match_id: the id of an existing item it duplicates, or null if it is genuinely new",
-        "- duplicate_of_new_index: when the item duplicates an EARLIER item in "
-        "new_items (same type and same underlying intent), that earlier item's "
-        "index; otherwise null. This is the intra-run duplicate check.",
-    ]
-    if extended:
-        decision_lines.append(
-            '- matched_record: {"kind": <kind>, "id": <row id>} when the item '
-            "duplicates a record already materialized for this journal day (see "
-            "EXISTING RECORDS) or an EXISTING TASK, or null. kind is one of task, "
-            "workout, weight, meal, sleep, mood, event, goal_progress, learning, "
-            'health. An item that duplicates an EXISTING TASK uses kind "task" and '
-            "that task's id."
-        )
-    merge_line = (
-        "- merge_preferred: when match_id is set and the matched item is "
-        "pending, set this to 'new' if the new item has more/better "
-        "information (richer parsed_data, more specific scheduling, clearer "
-        "title), 'existing' if the existing item has more/better info, or "
-        "null if they are roughly equivalent. Ignored for approved/dismissed "
-        "matches."
-    )
-    if extended:
-        merge_line += (
-            " For a matched_record, set 'new' when the new item's data is "
-            "fresher/better than the stored record (e.g. a corrected measurement)."
-        )
-    decision_lines.append(merge_line)
-
-    constraints = [
-        "- Every new_index MUST appear exactly once in decisions.",
-        "- match_id MUST be one of the ids in the existing list, or null. Never invent ids.",
-        "- duplicate_of_new_index MUST be the index of an EARLIER new item (a "
-        "lower new_index), or null. Never point at itself or a later item.",
-        "- At most one of match_id, matched_record and duplicate_of_new_index "
-        "may be set for one decision.",
-    ]
-    if extended:
-        constraints.append(
-            "- matched_record MUST reference a kind:id that appears in the "
-            "EXISTING RECORDS or EXISTING TASKS sections below, or be null. Never "
-            "invent ids."
-        )
-        constraints.append(
-            "- Only match items of the same type/kind. Set at most one of "
-            "match_id and matched_record; if neither applies, leave both null."
-        )
-
-    system = (
-        f"{WITNESS_FRAMING}\n\n"
-        "You decide whether newly-extracted items from a journal entry are "
-        "duplicates of something that already exists: an earlier item in the "
-        "same extraction batch, a suggestion from an earlier run, a record "
-        "already materialized for the day, or an existing task.\n\n"
-        "Two items are the same if they refer to the same underlying intent "
-        "or activity, even if reworded. Only match items of the same `type`. "
-        "Never match across types (e.g. do not match a task to a workout).\n\n"
-        "For each new item, return a decision:\n"
-        + "\n".join(decision_lines)
-        + "\n\nConstraints:\n"
-        + "\n".join(constraints)
-        + "\n\n"
-        'Return JSON: {"decisions": [...]}'
-    )
-    user = (
-        f"existing:\n{json.dumps(existing, indent=2, default=str)}\n\n"
-        f"new_items:\n{json.dumps(new_items, indent=2, default=str)}"
-    )
-    if records:
-        lines = [f"[{r.get('kind')}:{r.get('id')}] | {r.get('summary')}" for r in records]
-        user += "\n\nEXISTING RECORDS already materialized for this journal day:\n" + "\n".join(
-            lines
-        )
-    if active_tasks:
-        lines = [f"{t.get('id')} | {t.get('title')} | {t.get('status')}" for t in active_tasks]
-        user += "\n\nEXISTING TASKS (active or recently completed; for task items):\n" + "\n".join(
-            lines
-        )
     return system, user
 
 

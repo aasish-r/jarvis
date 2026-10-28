@@ -31,6 +31,16 @@ async def get_by_day(db: AsyncSession, user_id: str, day: date) -> DailyReflecti
     )
 
 
+async def get_latest(db: AsyncSession, user_id: str) -> DailyReflection | None:
+    """The most recent stored reflection, if any (read-only; never generates)."""
+    return await db.scalar(
+        select(DailyReflection)
+        .where(DailyReflection.user_id == user_id)
+        .order_by(DailyReflection.date.desc())
+        .limit(1)
+    )
+
+
 async def generate_if_missing(
     db: AsyncSession,
     user_id: str,

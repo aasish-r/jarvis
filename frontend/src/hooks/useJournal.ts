@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { extractEntry, getEntry, saveEntry } from "../api/journal";
+import { extractEntry, getEntry, saveEntry, undoReceipt } from "../api/journal";
 import { todayLocalIso } from "../lib/dates";
+import type { AutoAddedReceipt, ReceiptUndoResponse } from "../types/journal";
 
 function todayDate(): string {
   return todayLocalIso();
@@ -16,8 +17,12 @@ export function useJournal(selectedDate?: string) {
   );
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [extractionStatus, setExtractionStatus] = useState<string>("pending");
+  // The active extraction receipt's created-record summary. The journal read is
+  // the only source of truth for it, so every refresh replaces it wholesale.
+  const [autoAdded, setAutoAdded] = useState<AutoAddedReceipt | null>(null);
   const [wordCount, setWordCount] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(null);
 
@@ -28,6 +33,7 @@ export function useJournal(selectedDate?: string) {
         if (cancelled) return;
         setText(entry.text);
         setExtractionStatus(entry.extraction_status);
+        setAutoAdded(entry.auto_added ?? null);
         const words = entry.text.trim().split(/\s+/).filter(Boolean).length;
         setWordCount(words);
       })
@@ -42,8 +48,16 @@ export function useJournal(selectedDate?: string) {
       setSaveStatus("idle");
       setLastSaved(null);
       setExtractionStatus("pending");
+      setAutoAdded(null);
       setWordCount(0);
     };
+  }, [date]);
+
+  const refresh = useCallback(async () => {
+    const entry = await getEntry(date);
+    setExtractionStatus(entry.extraction_status);
+    setAutoAdded(entry.auto_added ?? null);
+    return entry;
   }, [date]);
 
   const save = useCallback(
@@ -76,14 +90,29 @@ export function useJournal(selectedDate?: string) {
     setExtracting(true);
     try {
       await extractEntry(date);
-      // The rebuild returns only a count; re-read the entry so the status and
-      // the button reflect what the run actually did.
-      const entry = await getEntry(date);
-      setExtractionStatus(entry.extraction_status);
+      // The rebuild returns only a count; re-read the entry so the status, the
+      // button and the receipt line reflect what the run actually did.
+      await refresh();
     } finally {
       setExtracting(false);
     }
-  }, [text, save, date]);
+  }, [text, save, date, refresh]);
+
+  const undoAutoAdded =
+    useCallback(async (): Promise<ReceiptUndoResponse | null> => {
+      const receipt = autoAdded;
+      if (!receipt) return null;
+      setUndoing(true);
+      try {
+        const result = await undoReceipt(receipt.receipt_id);
+        // The receipt line is server state: re-read it rather than assuming the
+        // undo removed everything (the response may report kept/missing items).
+        await refresh();
+        return result;
+      } finally {
+        setUndoing(false);
+      }
+    }, [autoAdded, refresh]);
 
   return {
     text,
@@ -91,8 +120,11 @@ export function useJournal(selectedDate?: string) {
     saveStatus,
     lastSaved,
     extracting,
+    undoing,
+    autoAdded,
     handleChange,
     extract,
+    undoAutoAdded,
     isToday,
     extractionStatus,
     wordCount,
