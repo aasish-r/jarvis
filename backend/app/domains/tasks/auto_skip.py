@@ -27,9 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as today_helper
-from app.domains.tasks.events_service import log_event
 from app.domains.tasks.models import Task
-from app.domains.tasks.service import sync_task_notifications
+from app.domains.tasks.service import apply_status_transition, sync_task_notifications
 
 logger = logging.getLogger(__name__)
 
@@ -79,19 +78,17 @@ async def auto_skip_missed_occurrences(
     occurrences = list(result.scalars().all())
 
     for occurrence in occurrences:
-        old_status = occurrence.status
-        occurrence.status = "skipped"
-        occurrence.auto_skipped_at = instant
-        await db.flush()
-        await log_event(
+        # The shared status rule writes the close and its transition event; the
+        # system close then stamps the provenance the reads derive "Missed" from.
+        await apply_status_transition(
             db,
-            occurrence.id,
-            user_id,
-            old_status,
+            occurrence,
             "skipped",
             reason=AUTO_SKIP_REASON,
             metadata={"auto_skipped": True},
         )
+        occurrence.auto_skipped_at = instant
+        await db.flush()
         # Skipped is reminder-inactive, so this cancels the occurrence's pending
         # reminder and schedules none, through the ordinary reminder seam.
         await sync_task_notifications(db, occurrence)
