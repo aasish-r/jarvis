@@ -729,6 +729,65 @@ describe("QuickAddModal similar tasks", () => {
     });
   });
 
+  it("creates without a blocker when the match was completed, as context", async () => {
+    // ADR-0039 amendment: a completed same-intent task informs, it does not gate.
+    vi.mocked(createTask).mockResolvedValueOnce(
+      makeTask({
+        completed_match: {
+          id: "task-0",
+          reference_number: 1116,
+          title: "Finalise maid",
+          status: "done",
+          scheduled_date: null,
+          completed_at: "2026-10-25T06:30:00",
+        },
+        completed_match_note:
+          "Completed 3 days ago — repeat it or create a new task?",
+      }),
+    );
+    const { onCreated, onClose } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    expect(
+      await screen.findByTestId("completed-match-context"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("completed-match-task")).toHaveTextContent(
+      "#1116 · Finalise maid",
+    );
+    expect(screen.getByTestId("completed-match-note")).toHaveTextContent(
+      "Completed 3 days ago — repeat it or create a new task?",
+    );
+
+    // Not a blocker: no similar-tasks panel and no "Create anyway" retry.
+    expect(screen.queryByTestId("similar-tasks")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create anyway" }),
+    ).not.toBeInTheDocument();
+    expect(vi.mocked(createTask).mock.calls).toHaveLength(1);
+    expect(vi.mocked(createTask).mock.calls[0][0]).not.toHaveProperty(
+      "confirm_similar",
+    );
+    // The modal stays open for the context line until the user is done.
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onCreated).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not show completed-match context when the response has none", async () => {
+    vi.mocked(createTask).mockResolvedValueOnce(makeTask());
+    const { onCreated } = await openPreview();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(
+      screen.queryByTestId("completed-match-context"),
+    ).not.toBeInTheDocument();
+  });
+
   it("opens a similar task through onOpenTask", async () => {
     const onOpenTask = vi.fn();
     vi.mocked(createTask).mockRejectedValueOnce(

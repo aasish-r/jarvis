@@ -7,6 +7,7 @@ never stored. The scope is the enable switch and supplies the transaction, so a
 call outside a scope writes nothing.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,6 +127,38 @@ async def test_complete_records_a_failed_call_then_reraises():
     assert record.status == telemetry.STATUS_ERROR
     assert record.error_class == "RuntimeError"
     assert record.input_tokens is None
+
+
+async def test_the_task_similarity_judge_records_its_purpose_and_latency(db, sample_user):
+    """The ADR-0039 duplicate judge is a measured call on the cheap tier (#313).
+
+    The judge runs inside the turn's scope but labels itself ``task_similarity``,
+    keeping the ambient linkage (here the sink), so its latency/tokens are
+    attributable without a second telemetry seam.
+    """
+    from app.ai.task_similarity import find_similar_tasks
+    from app.domains.tasks.models import Task
+
+    db.add(Task(user_id=sample_user.id, title="Finalise maid", status="confirmed"))
+    await db.flush()
+
+    sink = RecordingSink()
+    judge = _client(model="deepseek/deepseek-chat")
+    response = _completion(content=json.dumps({"matches": []}), usage=_usage())
+
+    with (
+        telemetry.llm_call_scope("assistant_turn", user_id=sample_user.id, sink=sink),
+        patch("app.ai.llm.acompletion", return_value=response),
+    ):
+        assert await find_similar_tasks(db, sample_user.id, title="Finalise maid", llm=judge) == []
+
+    assert len(sink.records) == 1
+    record = sink.records[0]
+    assert record.purpose == telemetry.PURPOSE_TASK_SIMILARITY
+    assert record.model == "deepseek/deepseek-chat"
+    assert record.user_id == sample_user.id
+    assert (record.input_tokens, record.output_tokens) == (11, 7)
+    assert record.latency_ms >= 0
 
 
 async def test_complete_tool_call_records_one_row():

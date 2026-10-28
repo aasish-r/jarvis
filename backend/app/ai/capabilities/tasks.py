@@ -232,10 +232,15 @@ class CreateTaskOutput(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
     target_count: int | None = None
-    # Nothing was written: the user already has a task with this meaning.
+    # Nothing was written: the user already has an **open** task with this meaning.
     needs_clarification: bool = False
     question: str | None = None
     similar_tasks: list[SimilarTaskSummary] = Field(default_factory=list)
+    # The task WAS created. ``completed_match`` is a same-intent task the user
+    # completed recently: context, not a blocker (ADR-0039 amendment). Name it
+    # and offer the two choices ("Repeat it" / "Create new") without asking.
+    completed_match: SimilarTaskSummary | None = None
+    completed_match_note: str | None = None
 
 
 def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
@@ -247,16 +252,26 @@ def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
     )
 
 
+def _completed_context(created: creation.TaskCreation) -> dict:
+    """The completed-match context fields a created output carries."""
+    return {
+        "completed_match": created.completed_match,
+        "completed_match_note": created.completed_match_note,
+    }
+
+
 @typed_runner(CreateTaskInput)
 async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> CapabilityResult:
     # One creation path: the tasks creation service owns the ADR-0039 duplicate
-    # question and the write. A same-intent existing task is returned to the
-    # model as a clarification ("nothing was saved; ask the user") instead of
-    # creating a second row. A retry with confirm_similar=true is the user's yes.
+    # question and the write. A same-intent **open** task is returned to the model
+    # as a clarification ("nothing was saved; ask the user") instead of creating a
+    # second row; a retry with confirm_similar=true is the user's yes. A task the
+    # user **completed** recently is context: the create happens and the output
+    # names the match so the Assistant can say "repeat it or create new".
     # The model call goes through the Capability's injected client seam
-    # (ADR-0010); a test context without a factory falls back to the module
-    # default, which tests patch.
-    llm = context.llm(settings.simple_model) if context.llm_factory is not None else None
+    # (ADR-0010) on the configured cheap tier; a test context without a factory
+    # lets the creation service resolve the same tier.
+    llm = context.llm(settings.task_similarity_model) if context.llm_factory is not None else None
     payload = params.model_dump(mode="json", exclude_none=True)
     payload.pop("confirm_similar", None)
     created_request = await creation.create_task_request(
@@ -286,6 +301,7 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
                 period_start=date.fromisoformat(detail["period_start"]),
                 period_end=date.fromisoformat(detail["period_end"]),
                 target_count=detail["target_count"],
+                **_completed_context(created_request),
             )
             return CapabilityResult(
                 output=output.model_dump(mode="json"),
@@ -298,6 +314,7 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
             series_id=detail["series_id"],
             repeat_label=detail["repeat_label"],
             first_occurrence_date=detail["first_occurrence_date"],
+            **_completed_context(created_request),
         )
         return CapabilityResult(
             output=output.model_dump(mode="json"),
@@ -316,6 +333,7 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         series_id=summary.series_id,
         repeat_label=summary.repeat_label,
         missed=summary.missed,
+        **_completed_context(created_request),
     )
     return CapabilityResult(
         output=output.model_dump(),
@@ -327,13 +345,14 @@ create_task_capability = Capability(
     name="tasks.create",
     description=(
         "Create a task ('add', 'capture', 'remember'). Repeat schedules ('work out "
-        "every day', 'pay rent on the 1st') go in repeat: one ordinary task per "
-        "scheduled day; a future first occurrence returns the series identity and "
-        "first_occurrence_date instead of a task today. Link a named goal with "
-        "goal_id. If a task with the same meaning exists, nothing is created "
-        "(needs_clarification + similar_tasks): name it, ask, re-call with "
-        "confirm_similar true only after the user agrees. Applies immediately; "
-        "undoable."
+        "every day', 'pay rent on the 1st') go in repeat: one task per scheduled "
+        "day; a future first occurrence returns the series identity + "
+        "first_occurrence_date, never a future row. Link a named goal with goal_id. "
+        "An open same-meaning task creates nothing (needs_clarification + "
+        "similar_tasks): name it, ask, re-call with confirm_similar true only after "
+        "the user agrees. If created with completed_match, the user recently "
+        "finished that task: name it, offer 'Repeat it' / 'Create new' from "
+        "completed_match_note, do not ask. Applies immediately; undoable."
     ),
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
