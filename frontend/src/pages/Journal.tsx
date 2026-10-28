@@ -18,7 +18,7 @@ import { useDateParam } from "../hooks/useDateParam";
 import { useJournal } from "../hooks/useJournal";
 import { formatLocalDate } from "../lib/dates";
 import { queryKeys } from "../lib/queryKeys";
-import { Heading, SectionLabel } from "../ui";
+import { Heading, SectionLabel, useToast } from "../ui";
 
 function weekStart(date: string): string {
   const selected = new Date(`${date}T12:00:00`);
@@ -86,13 +86,17 @@ export function Journal() {
     saveStatus,
     lastSaved,
     extracting,
+    undoing,
+    autoAdded,
     handleChange,
     extract,
+    undoAutoAdded,
     isToday,
     extractionStatus,
     wordCount,
     date,
   } = useJournal(selectedDate);
+  const toast = useToast();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -124,6 +128,37 @@ export function Journal() {
     if (extractionStatus === "stale") return "needs refresh";
     if (extractionStatus === "failed") return "extraction failed";
     return "not extracted";
+  }
+
+  async function handleUndo() {
+    try {
+      const result = await undoAutoAdded();
+      if (!result) return;
+      if (result.status === "already_undone") {
+        toast({ message: "That was already undone." });
+        return;
+      }
+      const total = result.items.length;
+      if (result.removed === total) {
+        toast({
+          message: `Undone — removed ${result.removed} ${
+            result.removed === 1 ? "item" : "items"
+          }.`,
+        });
+        return;
+      }
+      const changed = result.kept + result.failed;
+      toast({
+        message: `Undone — removed ${result.removed} of ${total}; ${changed} ${
+          changed === 1 ? "item had" : "items had"
+        } changed since.`,
+      });
+    } catch {
+      toast({
+        message: "Couldn't undo what Jarvis added. Try again.",
+        tone: "danger",
+      });
+    }
   }
 
   const manualExtractionLabel =
@@ -200,6 +235,27 @@ export function Journal() {
 
       {!isToday && (
         <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
+      )}
+
+      {autoAdded && (
+        <p className="mt-3 text-label text-text-dim">
+          Jarvis added {autoAdded.count}{" "}
+          {autoAdded.count === 1 ? "item" : "items"}
+          {autoAdded.suggestion_count > 0
+            ? ` · ${autoAdded.suggestion_count} ${
+                autoAdded.suggestion_count === 1 ? "suggestion" : "suggestions"
+              } waiting`
+            : ""}
+          {" · "}
+          <button
+            type="button"
+            onClick={() => void handleUndo()}
+            disabled={undoing}
+            className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Undo
+          </button>
+        </p>
       )}
 
       {reflections?.daily && <DailyReflection reflection={reflections.daily} />}
