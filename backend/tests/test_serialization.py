@@ -41,6 +41,7 @@ _TASK_RESTORABLE = {
     "added_by",
     "auto_skipped_at",
     "quota_target",
+    "quota_count",
 }
 
 

@@ -865,6 +865,7 @@ async def apply_status_transition(
     reason: str | None = None,
     metadata: dict | None = None,
     stamp_completed: bool = True,
+    force_event: bool = False,
 ) -> bool:
     """Move a task to ``new_status`` under the one transition rule.
 
@@ -872,7 +873,10 @@ async def apply_status_transition(
     and the bulk verbs that reuse them — lands here, so the completion stamp and
     the Missed provenance cannot drift between paths. ``old_status`` is for
     callers that already wrote their fields (the update/restore seams); it
-    defaults to the row's current status. Returns True when the status moved.
+    defaults to the row's current status. ``force_event`` records the event even
+    when the status is unchanged: skip/defer/schedule carry a reason or a plan
+    change that belongs in the history ("cancelled because …", "moved from …").
+    Returns True when the status moved.
 
     The caller still owns the write obligations (``_finish_task_write``): this
     only stamps, sets the status, flushes the transition log and, when the
@@ -891,13 +895,19 @@ async def apply_status_transition(
         task.status = new_status
     task.completed_at = completed_at
     task.auto_skipped_at = auto_skipped_at
-    if not changed:
+    if not changed and not (force_event and new_status is not None):
         return False
     await db.flush()
     await log_event(
-        db, task.id, task.user_id, previous, new_status, reason=reason, metadata=metadata
+        db,
+        task.id,
+        task.user_id,
+        previous,
+        new_status if new_status is not None else previous,
+        reason=reason,
+        metadata=metadata,
     )
-    return True
+    return changed
 
 
 async def _finish_task_write(db: AsyncSession, task: Task) -> None:
@@ -1165,7 +1175,9 @@ async def schedule_task(
     await _assert_series_date_free(db, task, scheduled_date)
     task.scheduled_date = scheduled_date
     task.scheduled_time = scheduled_time
-    await apply_status_transition(db, task, "scheduled")
+    # A schedule move is a plan edit: the event records it even when the row was
+    # already scheduled (the defer-aware history the coaching read consumes).
+    await apply_status_transition(db, task, "scheduled", force_event=True)
     await _finish_task_write(db, task)
     logger.info("Task scheduled id=%s date=%s user=%s", task.id, scheduled_date, task.user_id)
     return task
@@ -1189,7 +1201,9 @@ async def complete_task(db: AsyncSession, task: Task) -> Task:
 
 
 async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> Task:
-    await apply_status_transition(db, task, "skipped", reason=reason)
+    # A skip may record a reason on a row that is already skipped (the user is
+    # stating why it was dropped), so the event is always written.
+    await apply_status_transition(db, task, "skipped", reason=reason, force_event=True)
     await _finish_task_write(db, task)
     logger.info("Task skipped id=%s user=%s", task.id, task.user_id)
     return task
@@ -1220,6 +1234,7 @@ async def defer_task(
         new_status,
         reason=reason,
         metadata={"original_date": original_date} if original_date else None,
+        force_event=True,
     )
     await _finish_task_write(db, task)
     logger.info("Task deferred id=%s count=%d user=%s", task.id, task.deferred_count, task.user_id)
