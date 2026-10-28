@@ -333,7 +333,7 @@ create_slot_capability = Capability(
     description=(
         "Create a planner slot (focus, task, break, personal, meeting) with "
         "start/end and optional tasks or goal. For a focus session with a length "
-        "use planner__create_focus_session. Applies immediately; undoable."
+        "search for 'focus session'. Applies immediately; undoable."
     ),
     input_schema=CreateSlotInput,
     output_schema=SlotMutationOutput,
@@ -400,8 +400,8 @@ update_slot_capability = Capability(
     name="planner.update_slot",
     description=(
         "Update a slot's title, time, type, life area, effort, notes, goal, or "
-        "tasks; scope selects this/following/all of a repeat. For tasks use "
-        "tasks__update. Applies immediately; undoable."
+        "tasks; scope selects this/following/all of a repeat. For a task search for "
+        "'update task'. Applies immediately; undoable."
     ),
     input_schema=UpdateSlotInput,
     output_schema=SlotMutationOutput,
@@ -746,7 +746,7 @@ start_focus_capability = Capability(
     name="planner.start_focus",
     description=(
         "Start an open-ended focus session now. For a named length or time window "
-        "use planner__create_focus_session; for a task use tasks__start. Applies "
+        "search for 'focus session'; for a task search for 'start task'. Applies "
         "immediately; undoable."
     ),
     input_schema=StartFocusInput,

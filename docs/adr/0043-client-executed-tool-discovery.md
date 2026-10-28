@@ -173,3 +173,29 @@ The lesson-save gesture must be visible next to `notes.add` on every turn rather
 than left to a discovery step the model may not take. The core + meta token test
 still passes (≈5,111 tokens against the 6,000 limit), and the pinned core set in
 `tests/test_tool_discovery.py` records the incident as the reason.
+
+## Addendum (2026-10-28): the step budget is 12, and exhaustion is explicit
+
+Point 7's sentence "`MAX_CAPABILITY_STEPS = 5` still works" is superseded.
+Discovery costs a model step before the tool it loads can be called, a claim
+correction costs a step, and a multi-intent ask chains several tools before the
+answer step — so an ordinary turn could spend all five steps and never reach its
+answer. On exhaustion the loop logged a warning, persisted whatever partial text
+it had (possibly none) and emitted `done`: a silent empty reply with no signal
+that the turn had been cut short (issue #303). Separately, the prompt named
+non-core tools as if they were callable at step one ("prefer calling
+`fitness__log_weight`", "call `nutrition__log` to find the meal"), which is the
+same starvation defect one layer up.
+
+`MAX_CAPABILITY_STEPS` is now **12**, pinned by
+`backend/tests/test_assistant_turn_budget.py`. The bound stays a bound: a
+confused model still cannot loop or grow the turn without limit. Exhaustion is
+now user-visible: the turn emits an SSE `error` event with `STEP_BUDGET_EXHAUSTED`
+and persists the same handoff (prefixed with any partial text) as the assistant
+message, so a reload shows the truth instead of an empty reply. Every turn also
+logs steps used, tools discovered and whether the budget was hit (feeds the #304
+telemetry/eval work). The prompt and every visible Capability description now
+name only tools the initial offered set provides, phrasing anything non-core as a
+search instruction (`tests/test_assistant_prompt_coherence.py`). No other loop
+policy, trust path, pending-action path, discovery-additivity rule or
+`MAX_TOOL_DEFINITIONS` changed.

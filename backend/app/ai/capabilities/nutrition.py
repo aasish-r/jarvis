@@ -299,7 +299,8 @@ update_nutrition_log_capability = Capability(
     name="nutrition.update_log",
     description=(
         "Update a logged meal (description, type, time, macros, notes, status). "
-        "Resolve the meal id with nutrition__log first. Applies immediately; "
+        "Resolve the meal id with the nutrition log (search for 'nutrition log') "
+        "first. Applies immediately; "
         "undoable."
     ),
     input_schema=UpdateNutritionLogInput,
