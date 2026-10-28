@@ -140,8 +140,8 @@ async def test_list_day_items_collects_blocks_and_tasks(db, sample_user):
     other_day = _block(sample_user.id, day=TODAY + timedelta(days=1), title="Tomorrow")
     deleted = _task(sample_user.id, title="Deleted")
     deleted.deleted_at = datetime.now(UTC).replace(tzinfo=None)
-    break_block = _block(sample_user.id, block_type="break", title="Lunch")
-    db.add_all([block, task, other_day, deleted, break_block])
+    meeting_block = _block(sample_user.id, block_type="meeting", title="Lunch")
+    db.add_all([block, task, other_day, deleted, meeting_block])
     await db.flush()
 
     items = await list_day_items(db, sample_user.id, TODAY)
@@ -149,7 +149,7 @@ async def test_list_day_items_collects_blocks_and_tasks(db, sample_user):
     ids = {(item.ref_type, item.ref_id) for item in items}
     assert ("time_block", block.id) in ids
     assert ("task", task.id) in ids
-    assert not {other_day.id, deleted.id, break_block.id} & {item.ref_id for item in items}
+    assert not {other_day.id, deleted.id, meeting_block.id} & {item.ref_id for item in items}
     by_id = {item.ref_id: item for item in items}
     assert by_id[block.id].status == "planned"
     assert by_id[block.id].minutes == 45
