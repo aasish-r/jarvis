@@ -282,6 +282,23 @@ async def list_matching_tasks(
     return list(result.scalars().all())
 
 
+async def list_bulk_tasks(
+    db: AsyncSession, user_id: str, filters: TaskFilter | None = None
+) -> list[Task]:
+    """The rows a bulk lifecycle verb acts on: open ones unless the filter says otherwise.
+
+    A bulk verb ("complete everything from today") must never reopen a resolved
+    row: done and skipped rows are history, so they are excluded when the caller
+    gives no explicit ``status``. An explicit status (``status="done"``) still
+    wins, because the filter is the user's statement of which rows they mean.
+    """
+    query = _apply_task_filter(_tasks_query(user_id), filters)
+    if filters is None or filters.status is None:
+        query = query.where(Task.status.not_in(OCCURRENCE_RESOLVED_STATUSES))
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
 async def count_matching_tasks(
     db: AsyncSession, user_id: str, filters: TaskFilter | None = None
 ) -> int:
@@ -800,42 +817,87 @@ async def discard_series(db: AsyncSession, user_id: str, series_id: str) -> list
     return rows
 
 
+def transition_stamps(
+    old_status: str | None,
+    new_status: str | None,
+    *,
+    completed_at: datetime | None,
+    auto_skipped_at: datetime | None,
+    now: datetime | None = None,
+    stamp_completed: bool = True,
+) -> tuple[datetime | None, datetime | None]:
+    """The stamps one status change implies — the one rule every write shares.
+
+    Entering ``done`` stamps ``completed_at`` (one instant) and clears the
+    Missed provenance, so a late completion un-misses the day. Leaving ``done``
+    clears the completion stamp, and *any* move back to an open status clears
+    the system close, so a reopened occurrence can never keep reading as Missed.
+    ``stamp_completed=False`` is the restore inverse: it writes the snapshot's
+    exact stamps instead of deriving new ones.
+    """
+    if new_status is None or new_status == old_status or not stamp_completed:
+        return completed_at, auto_skipped_at
+    if new_status == "done":
+        return completed_at or now or datetime.now(UTC), None
+    return (None if old_status == "done" else completed_at), None
+
+
 def completed_at_for_status(
     old_status: str | None, new_status: str | None, current: datetime | None
 ) -> datetime | None:
-    """The ``completed_at`` a status change implies.
+    """The ``completed_at`` a status change implies (used by the create seam).
 
-    Entering ``done`` stamps the instant; leaving ``done`` clears it; any other
-    move (or no move) leaves it as it was. Shared by the create dispatcher
-    (``actions._handle_create``, with ``old_status=None``) and
-    ``_apply_status_transition`` (update/restore) so the done-stamp rule lives
-    in one place.
+    Delegates to the one transition rule so a created ``done`` task and a row
+    moved to ``done`` stamp the same instant.
     """
-    if new_status is None or new_status == old_status:
-        return current
-    if old_status == "done":
-        return None
-    if new_status == "done" and current is None:
-        return datetime.now(UTC)
-    return current
+    completed_at, _ = transition_stamps(
+        old_status, new_status, completed_at=current, auto_skipped_at=None
+    )
+    return completed_at
 
 
-async def _apply_status_transition(
-    db: AsyncSession, task: Task, old_status: str, new_status: str | None
-) -> None:
-    """Stamp ``completed_at`` and log the transition when the status moved.
+async def apply_status_transition(
+    db: AsyncSession,
+    task: Task,
+    new_status: str | None,
+    *,
+    old_status: str | None = None,
+    reason: str | None = None,
+    metadata: dict | None = None,
+    stamp_completed: bool = True,
+) -> bool:
+    """Move a task to ``new_status`` under the one transition rule.
 
-    Shared by ``update_task`` and ``restore_task`` so the inverse of a write
-    records the same transition the write did.
+    Every status write — complete, skip, start, schedule, update, defer, restore
+    and the bulk verbs that reuse them — lands here, so the completion stamp and
+    the Missed provenance cannot drift between paths. ``old_status`` is for
+    callers that already wrote their fields (the update/restore seams); it
+    defaults to the row's current status. Returns True when the status moved.
+
+    The caller still owns the write obligations (``_finish_task_write``): this
+    only stamps, sets the status, flushes the transition log and, when the
+    status is unchanged, leaves the row exactly as it was.
     """
-    if new_status is not None and new_status != old_status:
-        task.completed_at = completed_at_for_status(old_status, new_status, task.completed_at)
-        await log_event(db, task.id, task.user_id, old_status, new_status)
-    if new_status == "done":
-        # A late completion through an ordinary update clears the Missed mark; the
-        # historical auto-skip event stays in the task's history. ``complete_task``
-        # applies the same rule at the dedicated completion seam (T4 #247).
-        task.auto_skipped_at = None
+    previous = task.status if old_status is None else old_status
+    completed_at, auto_skipped_at = transition_stamps(
+        previous,
+        new_status,
+        completed_at=task.completed_at,
+        auto_skipped_at=task.auto_skipped_at,
+        stamp_completed=stamp_completed,
+    )
+    changed = new_status is not None and new_status != previous
+    if changed:
+        task.status = new_status
+    task.completed_at = completed_at
+    task.auto_skipped_at = auto_skipped_at
+    if not changed:
+        return False
+    await db.flush()
+    await log_event(
+        db, task.id, task.user_id, previous, new_status, reason=reason, metadata=metadata
+    )
+    return True
 
 
 async def _finish_task_write(db: AsyncSession, task: Task) -> None:
@@ -897,15 +959,19 @@ async def update_task(db: AsyncSession, task: Task, data: dict) -> Task:
     # skipped or Missed) is evidence: the write changes that history only.
     propagate_template = is_open_occurrence(task) and bool(set(data) & OCCURRENCE_TEMPLATE_FIELDS)
 
+    # The status is not a plain column write: the one transition rule stamps and
+    # logs it, so a reopen through this seam clears the completion stamp exactly
+    # as complete/skip/schedule/defer do.
     for key, value in data.items():
-        setattr(task, key, value)
+        if key != "status":
+            setattr(task, key, value)
 
     if propagate_template:
         series = await get_owned_series(db, task.user_id, task.series_id)
         for key in set(data) & OCCURRENCE_TEMPLATE_FIELDS:
             setattr(series, key, getattr(task, key))
 
-    await _apply_status_transition(db, task, old_status, new_status)
+    await apply_status_transition(db, task, new_status, old_status=old_status)
     await _finish_task_write(db, task)
     return task
 
@@ -922,7 +988,11 @@ async def restore_task(db: AsyncSession, task: Task, data: dict) -> Task:
     new_status = data.get("status")
     for key, value in data.items():
         setattr(task, key, value)
-    await _apply_status_transition(db, task, old_status, new_status)
+    # The snapshot already carries the exact prior stamps; the rule records the
+    # move but must not derive a new completion instant over them.
+    await apply_status_transition(
+        db, task, new_status, old_status=old_status, stamp_completed=False
+    )
     await _finish_task_write(db, task)
     return task
 
@@ -1093,57 +1163,35 @@ async def schedule_task(
     db: AsyncSession, task: Task, scheduled_date: date, scheduled_time: time | None = None
 ) -> Task:
     await _assert_series_date_free(db, task, scheduled_date)
-    old_status = task.status
     task.scheduled_date = scheduled_date
     task.scheduled_time = scheduled_time
-    task.status = "scheduled"
-    await db.flush()
-    await log_event(db, task.id, task.user_id, old_status, "scheduled")
-    await db.refresh(task)
-    await sync_task_notifications(db, task)
+    await apply_status_transition(db, task, "scheduled")
+    await _finish_task_write(db, task)
     logger.info("Task scheduled id=%s date=%s user=%s", task.id, scheduled_date, task.user_id)
-    write_effect(EffectResource.tasks)
     return task
 
 
 async def start_task(db: AsyncSession, task: Task) -> Task:
-    old_status = task.status
-    task.status = "in_progress"
-    await db.flush()
-    await log_event(db, task.id, task.user_id, old_status, "in_progress")
-    await db.refresh(task)
-    await sync_task_notifications(db, task)
+    await apply_status_transition(db, task, "in_progress")
+    await _finish_task_write(db, task)
     logger.info("Task started id=%s user=%s", task.id, task.user_id)
-    write_effect(EffectResource.tasks)
     return task
 
 
 async def complete_task(db: AsyncSession, task: Task) -> Task:
-    old_status = task.status
-    task.status = "done"
-    task.completed_at = datetime.now(UTC)
-    # Completing an already-Missed occurrence later is still possible through
-    # REST/Assistant: it writes done and clears the provenance, while the
-    # historical auto-skip event stays in the task's history (T4 #247).
-    task.auto_skipped_at = None
-    await db.flush()
-    await log_event(db, task.id, task.user_id, old_status, "done")
-    await db.refresh(task)
-    await sync_task_notifications(db, task)
+    # Completing an already-Missed occurrence later writes done and clears the
+    # provenance through the shared rule, while the historical auto-skip event
+    # stays in the task's history (ADR-0038).
+    await apply_status_transition(db, task, "done")
+    await _finish_task_write(db, task)
     logger.info("Task completed id=%s user=%s", task.id, task.user_id)
-    write_effect(EffectResource.tasks)
     return task
 
 
 async def skip_task(db: AsyncSession, task: Task, reason: str | None = None) -> Task:
-    old_status = task.status
-    task.status = "skipped"
-    await db.flush()
-    await log_event(db, task.id, task.user_id, old_status, "skipped", reason=reason)
-    await db.refresh(task)
-    await sync_task_notifications(db, task)
+    await apply_status_transition(db, task, "skipped", reason=reason)
+    await _finish_task_write(db, task)
     logger.info("Task skipped id=%s user=%s", task.id, task.user_id)
-    write_effect(EffectResource.tasks)
     return task
 
 
@@ -1156,31 +1204,25 @@ async def defer_task(
         raise ValueError(
             "this is a logged completion of a quota, not a planned day; delete it to undo the log"
         )
-    old_status = task.status
     original_date = str(task.scheduled_date) if task.scheduled_date else None
     await _assert_series_date_free(db, task, new_date)
     task.deferred_count += 1
     if new_date:
         task.scheduled_date = new_date
-        task.status = "scheduled"
+        new_status = "scheduled"
     else:
         task.scheduled_date = None
         task.scheduled_time = None
-        task.status = "confirmed"
-    await db.flush()
-    await log_event(
+        new_status = "confirmed"
+    await apply_status_transition(
         db,
-        task.id,
-        task.user_id,
-        old_status,
-        task.status,
+        task,
+        new_status,
         reason=reason,
         metadata={"original_date": original_date} if original_date else None,
     )
-    await db.refresh(task)
-    await sync_task_notifications(db, task)
+    await _finish_task_write(db, task)
     logger.info("Task deferred id=%s count=%d user=%s", task.id, task.deferred_count, task.user_id)
-    write_effect(EffectResource.tasks)
     return task
 
 

@@ -1165,7 +1165,7 @@ class BulkCompleteInput(TaskFilter):
 async def _run_bulk_complete(
     context: CapabilityContext, params: BulkCompleteInput
 ) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [task_undo_params("complete", task) for task in tasks]
@@ -1241,7 +1241,7 @@ def _summarize_bulk_update(params: BulkUpdateInput) -> str:
 
 @typed_runner(BulkUpdateInput)
 async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(
+    tasks = await tasks_service.list_bulk_tasks(
         context.db, context.user_id, _bulk_update_filter(params)
     )
     if not tasks:
@@ -1292,7 +1292,7 @@ class BulkRescheduleInput(TaskFilter):
 async def _run_bulk_reschedule(
     context: CapabilityContext, params: BulkRescheduleInput
 ) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [task_undo_params("schedule", task) for task in tasks]
@@ -1336,7 +1336,7 @@ class BulkDeferInput(TaskFilter):
 
 @typed_runner(BulkDeferInput)
 async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [
