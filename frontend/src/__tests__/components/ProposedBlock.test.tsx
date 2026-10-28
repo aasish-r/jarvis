@@ -21,7 +21,7 @@ function makeBlock(overrides: Partial<SuggestedBlock> = {}): SuggestedBlock {
   return {
     starts_at: "14:45",
     ends_at: "15:00",
-    block_type: "task",
+    block_type: "focus",
     life_area: "work",
     task_ids: ["task-1"],
     ...overrides,
@@ -77,7 +77,7 @@ describe("ProposedBlock", () => {
 
     const cell = screen.getByRole("gridcell");
     expect(cell).toHaveStyle({ height: "96px" });
-    expect(cell).toHaveTextContent("task");
+    expect(cell).toHaveTextContent("focus");
     expect(cell).toHaveTextContent("Work");
     expect(cell.querySelector(".overflow-hidden")).not.toBeNull();
   });

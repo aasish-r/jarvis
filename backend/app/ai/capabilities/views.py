@@ -248,7 +248,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
     ViewComponentSpec(
         id="planner.sessionResolution",
         title="Session check-in",
-        description="Complete a focus or task session with ratings and an optional note.",
+        description="Complete a focus session with ratings and an optional note.",
         form="pane",
         actions={
             "resolve": ViewComponentAction("planner.resolve_session", "Resolve session"),

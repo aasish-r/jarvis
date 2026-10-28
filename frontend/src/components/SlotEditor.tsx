@@ -12,7 +12,7 @@ import { CancelBlockPopover } from "./CancelBlockPopover";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { SlotFormFields } from "./SlotFormFields";
 import {
-  EDIT_BLOCK_TYPES,
+  BLOCK_TYPES,
   computeEditorPosition,
   useSlotForm,
   useViewportClamp,
@@ -161,7 +161,7 @@ export function SlotEditor({
 
         <SlotFormFields
           form={form}
-          blockTypeOptions={EDIT_BLOCK_TYPES}
+          blockTypeOptions={BLOCK_TYPES}
           blockTypeControl="select"
           showTaskPicker
           goals={goals}

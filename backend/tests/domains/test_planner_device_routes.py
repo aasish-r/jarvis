@@ -361,7 +361,7 @@ async def test_device_complete_marks_slot_done_without_conversation_message(
     block = TimeBlock(
         user_id=sample_user.id,
         title="Write the memo",
-        block_type="task",
+        block_type="focus",
         source="manual",
         starts_at=datetime.now(UTC),
         ends_at=datetime.now(UTC) + timedelta(minutes=30),
