@@ -38,9 +38,10 @@ from app.ai.capabilities.task_writes import (
 )
 from app.ai.capabilities.views import render
 from app.ai.serialization import restore_input_model
-from app.ai.task_similarity import SimilarTaskSummary, find_similar_tasks
+from app.ai.task_similarity import SimilarTaskSummary
 from app.config import settings
 from app.core.time import today as today_helper
+from app.domains.tasks import creation
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task, TaskSeries
@@ -248,38 +249,33 @@ def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
 
 @typed_runner(CreateTaskInput)
 async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> CapabilityResult:
-    # Show, don't silently duplicate: a same-intent existing task is returned to
-    # the model as a clarification ("nothing was saved; ask the user") instead of
+    # One creation path: the tasks creation service owns the ADR-0039 duplicate
+    # question and the write. A same-intent existing task is returned to the
+    # model as a clarification ("nothing was saved; ask the user") instead of
     # creating a second row. A retry with confirm_similar=true is the user's yes.
-    if not params.confirm_similar:
-        # The model call goes through the Capability's injected client seam
-        # (ADR-0010); a test context without a factory falls back to the module
-        # default, which tests patch.
-        llm = context.llm(settings.simple_model) if context.llm_factory is not None else None
-        similar = await find_similar_tasks(
-            context.db,
-            context.user_id,
-            title=params.title,
-            description=params.description,
-            llm=llm,
-        )
-        if similar:
-            output = CreateTaskOutput(
-                needs_clarification=True,
-                question=_similar_task_question(similar),
-                similar_tasks=similar,
-            )
-            return CapabilityResult(output=output.model_dump(mode="json"))
+    # The model call goes through the Capability's injected client seam
+    # (ADR-0010); a test context without a factory falls back to the module
+    # default, which tests patch.
+    llm = context.llm(settings.simple_model) if context.llm_factory is not None else None
     payload = params.model_dump(mode="json", exclude_none=True)
     payload.pop("confirm_similar", None)
-    detail = await apply_task_action(
+    created_request = await creation.create_task_request(
         context.db,
         context.user_id,
-        action="create",
         payload=payload,
-        auto_applied=True,
-        record_audit=False,
+        source=creation.TaskCreationSource.user,
+        confirm_similar=params.confirm_similar,
+        llm=llm,
     )
+    if created_request.duplicates:
+        output = CreateTaskOutput(
+            needs_clarification=True,
+            question=_similar_task_question(list(created_request.duplicates)),
+            similar_tasks=list(created_request.duplicates),
+        )
+        return CapabilityResult(output=output.model_dump(mode="json"))
+    detail = created_request.detail
+    creation_undo = created_request.undo()
     if "task_id" not in detail:
         if "period_start" in detail:
             # A quota creates no row: report the current period and target, and
@@ -294,8 +290,8 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
             return CapabilityResult(
                 output=output.model_dump(mode="json"),
                 undo=UndoSpec(
-                    capability="tasks.discard_series",
-                    params={"series_id": detail["series_id"], "occurrence_ids": []},
+                    capability=creation_undo.capability,
+                    params=creation_undo.params,
                 ),
             )
         output = CreateTaskOutput(
@@ -306,8 +302,8 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         return CapabilityResult(
             output=output.model_dump(mode="json"),
             undo=UndoSpec(
-                capability="tasks.discard_series",
-                params={"series_id": detail["series_id"], "occurrence_ids": []},
+                capability=creation_undo.capability,
+                params=creation_undo.params,
             ),
         )
     created = await tasks_service.get_task(context.db, context.user_id, detail["task_id"])
@@ -321,17 +317,10 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         repeat_label=summary.repeat_label,
         missed=summary.missed,
     )
-    series_id = detail.get("series_id")
-    if series_id is not None:
-        # A repeating create is one write: undo removes the whole creation (its
-        # occurrence rows plus the generating anchor), not just today's row.
-        undo = UndoSpec(
-            capability="tasks.discard_series",
-            params={"series_id": series_id, "occurrence_ids": [detail["task_id"]]},
-        )
-    else:
-        undo = UndoSpec(capability="tasks.delete", params={"task_id": detail["task_id"]})
-    return CapabilityResult(output=output.model_dump(), undo=undo)
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec(capability=creation_undo.capability, params=creation_undo.params),
+    )
 
 
 create_task_capability = Capability(

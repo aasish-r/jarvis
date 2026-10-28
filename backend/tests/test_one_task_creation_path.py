@@ -1,0 +1,288 @@
+"""One task-creation path: every entry point calls the one service.
+
+Two guarantees are pinned here, the phase-A half of #311's test deliverable:
+
+1. **One creation path.** A spy on
+   :func:`app.domains.tasks.creation.create_task_request` records a call for every
+   entry point that can manufacture a task: the REST create route, the Assistant's
+   ``tasks.create`` capability, the Android device quick-add route, Journal
+   extraction and fitness capture. None of them writes a task by another route.
+2. **Duplicate-policy parity.** With the semantic judge stubbed to return the
+   same match, every path sends the *same title and description* to the judge and
+   makes the *same decision* (write nothing, surface the match in its own
+   envelope): a REST/device ``409``, the Capability's ``needs_clarification``, or
+   a staged bell suggestion carrying ``parsed_data.similar_task``. A create the
+   user has explicitly confirmed (``confirm_similar`` or approving the staged
+   suggestion) goes through without asking again (ADR-0039).
+"""
+
+from contextlib import contextmanager
+from unittest.mock import AsyncMock, patch
+
+import bcrypt
+import pytest
+from sqlalchemy import func, select
+
+import app.domains.tasks.creation as creation
+from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import CapabilityContext
+from app.ai.capabilities.tasks import CreateTaskInput
+from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+from app.ai.task_similarity import SimilarTaskSummary
+from app.core.auth.service import create_token
+from app.core.time import today as user_today
+from app.domains.suggestions.models import Suggestion
+from app.domains.tasks.models import Task
+from app.domains.wellbeing.models import WellbeingDevice
+
+_SECRET = "secret"  # pragma: allowlist secret
+
+
+def _match() -> list[SimilarTaskSummary]:
+    return [
+        SimilarTaskSummary(
+            id="existing-task",
+            reference_number=1116,
+            title="Finalise maid",
+            status="confirmed",
+        )
+    ]
+
+
+async def _task_count(db) -> int:
+    return await db.scalar(select(func.count()).select_from(Task))
+
+
+def _auth(user_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_token(user_id)}"}
+
+
+def _task_item(title: str, *, confidence: float = 0.95) -> FullExtractionResult:
+    return FullExtractionResult(
+        items=[
+            ExtractedItem(
+                type="task",
+                body_text=title,
+                parsed_data={"title": title, "priority": 3},
+                confidence=confidence,
+            )
+        ]
+    )
+
+
+@contextmanager
+def _extraction(result: FullExtractionResult):
+    """Patch the extraction engine and the second judge deterministically."""
+    with (
+        patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=result)),
+        patch(
+            "app.ai.suggestion_judge.SuggestionJudge.judge",
+            AsyncMock(return_value=[JudgeDecision(new_index=0)]),
+        ),
+    ):
+        yield
+
+
+@pytest.fixture
+def creation_spy(monkeypatch) -> list[dict]:
+    """Instrument the service: every create request is recorded, then forwarded."""
+    calls: list[dict] = []
+    real = creation.create_task_request
+
+    async def spy(*args, **kwargs):
+        calls.append(
+            {
+                "source": kwargs.get("source"),
+                "title": (kwargs.get("payload") or {}).get("title"),
+            }
+        )
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(creation, "create_task_request", spy)
+    return calls
+
+
+@pytest.fixture
+def no_duplicates(monkeypatch) -> None:
+    async def fake_find(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(creation, "find_similar_tasks", fake_find)
+
+
+async def _device_for(db, user_id: str) -> WellbeingDevice:
+    device = WellbeingDevice(
+        user_id=user_id,
+        name="Phone",
+        token_hash=bcrypt.hashpw(_SECRET.encode(), bcrypt.gensalt()).decode(),
+    )
+    db.add(device)
+    await db.flush()
+    return device
+
+
+# --- The five entry points --------------------------------------------------
+
+
+async def test_every_entry_point_creates_through_the_one_service(
+    client, db, sample_user, creation_spy, no_duplicates
+):
+    headers = _auth(sample_user.id)
+    registry = build_default_registry()
+    capability = registry.get("tasks.create")
+    today = await user_today(db, sample_user.id)
+
+    # 1. REST create route (Tasks UI).
+    res = await client.post("/api/tasks", headers=headers, json={"title": "REST task"})
+    assert res.status_code == 200, res.text
+
+    # 2. Assistant capability.
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=today),
+        CreateTaskInput(title="Capability task"),
+    )
+    assert result.output["task_id"]
+
+    # 3. Android device quick-add.
+    device = await _device_for(db, sample_user.id)
+    res = await client.post(
+        "/api/planner/device/tasks",
+        headers={"Authorization": f"Bearer {device.id}.{_SECRET}"},
+        json={"title": "Device task"},
+    )
+    assert res.status_code == 201, res.text
+
+    # 4. Journal extraction (live path).
+    saved = await client.put(
+        f"/api/journal/{today}", headers=headers, json={"text": "Need to journal task."}
+    )
+    assert saved.status_code == 200, saved.text
+    with _extraction(_task_item("Journal task")):
+        res = await client.post(f"/api/journal/{today}/extract", headers=headers)
+    assert res.status_code == 200, res.text
+
+    # 5. Fitness capture.
+    with _extraction(_task_item("Fitness task")):
+        res = await client.post(
+            "/api/fitness/capture",
+            headers=headers,
+            json={"text": "I should fitness task.", "source_type": "fitness_page"},
+        )
+    assert res.status_code == 200, res.text
+
+    assert [call["source"] for call in creation_spy] == [
+        creation.TaskCreationSource.user,
+        creation.TaskCreationSource.user,
+        creation.TaskCreationSource.user,
+        creation.TaskCreationSource.extraction,
+        creation.TaskCreationSource.extraction,
+    ]
+    assert [call["title"] for call in creation_spy] == [
+        "REST task",
+        "Capability task",
+        "Device task",
+        "Journal task",
+        "Fitness task",
+    ]
+    assert await _task_count(db) == 5
+
+
+async def test_the_same_duplicate_decision_on_every_path(client, db, sample_user, monkeypatch):
+    """Same candidates, same decision: no path writes a second same-intent task."""
+    seen: list[tuple[str, str | None]] = []
+
+    async def fake_find(*args, **kwargs):
+        seen.append((kwargs.get("title"), kwargs.get("description")))
+        return _match()
+
+    monkeypatch.setattr(creation, "find_similar_tasks", fake_find)
+    headers = _auth(sample_user.id)
+    registry = build_default_registry()
+    capability = registry.get("tasks.create")
+    today = await user_today(db, sample_user.id)
+
+    # 1. REST create route -> 409 with the matches.
+    res = await client.post("/api/tasks", headers=headers, json={"title": "Finalise maid"})
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"]["code"] == "similar_tasks"
+
+    # 2. Assistant capability -> clarification, nothing saved.
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=today),
+        CreateTaskInput(title="Finalise maid"),
+    )
+    assert result.output["needs_clarification"] is True
+    assert result.output["similar_tasks"][0]["title"] == "Finalise maid"
+
+    # 3. Android device quick-add -> the same 409 envelope as REST.
+    device = await _device_for(db, sample_user.id)
+    res = await client.post(
+        "/api/planner/device/tasks",
+        headers={"Authorization": f"Bearer {device.id}.{_SECRET}"},
+        json={"title": "Finalise maid"},
+    )
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"]["code"] == "similar_tasks"
+
+    # 4. Journal extraction -> staged for review, never created.
+    saved = await client.put(
+        f"/api/journal/{today}", headers=headers, json={"text": "Maid still needs finalising."}
+    )
+    assert saved.status_code == 200, saved.text
+    with _extraction(_task_item("Finalise maid")):
+        res = await client.post(f"/api/journal/{today}/extract", headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["suggestion_count"] == 1
+
+    # 5. Fitness capture -> staged for review, never created.
+    with _extraction(_task_item("Finalise maid")):
+        res = await client.post(
+            "/api/fitness/capture",
+            headers=headers,
+            json={"text": "Finalise the maid.", "source_type": "fitness_page"},
+        )
+    assert res.status_code == 200, res.text
+
+    # Same question: every asking path sent the identical title (and no
+    # description, which none of the gestures carried).
+    assert seen == [("Finalise maid", None)] * 5
+    # Same decision: nothing was written; the bell holds the review rows.
+    assert await _task_count(db) == 0
+    suggestions = (await db.scalars(select(Suggestion))).all()
+    assert sorted(s.type for s in suggestions) == ["task", "task"]
+    assert [s.parsed_data["similar_task"]["reference_number"] for s in suggestions] == [1116, 1116]
+
+
+async def test_a_confirmed_create_on_any_path_does_not_ask_again(
+    client, db, sample_user, monkeypatch
+):
+    """The user's yes is honoured everywhere: the retry and the approval."""
+
+    async def raising_find(*args, **kwargs):
+        raise AssertionError("a confirmed create must not re-ask")
+
+    monkeypatch.setattr(creation, "find_similar_tasks", raising_find)
+    headers = _auth(sample_user.id)
+
+    # REST retry ("Create anyway").
+    res = await client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Finalise maid", "confirm_similar": True},
+    )
+    assert res.status_code == 200, res.text
+
+    # Approving a staged suggestion (the bell's approve gesture).
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Finalise maid",
+        parsed_data={"title": "Finalise maid", "priority": 3},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+    assert res.status_code == 200, res.text
+
+    assert await _task_count(db) == 2

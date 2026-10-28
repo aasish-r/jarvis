@@ -2,6 +2,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 
 from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
@@ -12,6 +13,7 @@ from app.ai.extraction import ExtractionEngine
 from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import get_llm_client
 from app.ai.schemas import ExtractedItem, TaskAction
+from app.ai.task_similarity import SimilarTaskSummary
 from app.config import settings
 from app.core.cross_domain_reads import (
     FitnessCreate,
@@ -47,6 +49,7 @@ from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks import creation
 from app.domains.tasks.models import Task
 from app.domains.tasks.schemas import TaskCreate, TaskUpdate
 
@@ -366,11 +369,15 @@ class MaterializeResult:
     ``record`` is the created ORM row (or ``None`` for types that only mutate
     existing state). ``record_id`` is reported in ``record_summary`` even when
     there is no new row. ``ok`` is False when a type could not be applied.
+    ``duplicates`` is non-empty when the shared task-creation service refused the
+    write because the user already has a same-intent task; the caller stages the
+    item for review instead (the bell is the review surface, ADR-0039).
     """
 
     record: object | None = None
     record_id: str | None = None
     ok: bool = True
+    duplicates: tuple[SimilarTaskSummary, ...] = ()
 
 
 def _created(record: object) -> MaterializeResult:
@@ -378,9 +385,15 @@ def _created(record: object) -> MaterializeResult:
 
 
 async def _materialize_task(
-    db: AsyncSession, user_id: str, suggestion: Suggestion
+    db: AsyncSession, user_id: str, suggestion: Suggestion, *, approved: bool = False
 ) -> MaterializeResult:
-    from app.domains.tasks.actions import apply_task_action
+    """Materialize a ``task`` suggestion through the one task-creation service.
+
+    ``approved`` is the user's explicit yes (approving the staged row); an
+    extracted item that auto-materializes has not been approved, so it still
+    asks the shared duplicate question. A match returns the duplicates instead
+    of writing; the staging seam turns that into a pending bell row.
+    """
     from app.domains.tasks.service import get_task
 
     parsed = suggestion.parsed_data or {}
@@ -400,8 +413,8 @@ async def _materialize_task(
         "effort_level": parsed.get("effort_level"),
         "effort_category": parsed.get("effort_category"),
     }
-    # The dispatcher owns the status default and the done-stamp; only a parsed
-    # ``done`` is passed explicitly.
+    # The creation service's dispatch owns the status default and the done-stamp;
+    # only a parsed ``done`` is passed explicitly.
     if parsed.get("status") == "done":
         data["status"] = "done"
     # Deliberately no ``repeat`` here: the task parsed-data spec never emits one
@@ -409,8 +422,19 @@ async def _materialize_task(
     # and the recurring create contract can answer with a series payload that has
     # no task id — which this materializer's record expects. A stray parsed
     # ``repeat`` is ignored rather than forwarded (#248 review fix).
-    detail = await apply_task_action(db, user_id, action="create", payload=data, record_audit=False)
-    return _created(await get_task(db, user_id, detail["task_id"]))
+    created = await creation.create_task_request(
+        db,
+        user_id,
+        payload=data,
+        source=(
+            creation.TaskCreationSource.approval
+            if approved
+            else creation.TaskCreationSource.extraction
+        ),
+    )
+    if created.duplicates:
+        return MaterializeResult(ok=False, duplicates=created.duplicates)
+    return _created(await get_task(db, user_id, created.detail["task_id"]))
 
 
 async def _materialize_fitness(
@@ -1046,16 +1070,26 @@ class Materializer:
 
     One instance per suggestion type. ``materialize`` returns a
     :class:`MaterializeResult` and should delegate to the owning domain's
-    service instead of constructing ORM rows directly.
+    service instead of constructing ORM rows directly. ``materialize_approved``
+    is set only where approving the staged row changes the materialization (the
+    ``task`` type: the user's approval is the duplicate question's answer).
     """
 
     table: str
     validate: Callable[[Suggestion, date], None]
     materialize: Callable[[AsyncSession, str, Suggestion], Awaitable[MaterializeResult]]
+    materialize_approved: (
+        Callable[[AsyncSession, str, Suggestion], Awaitable[MaterializeResult]] | None
+    ) = None
 
 
 REGISTRY: dict[str, Materializer] = {
-    "task": Materializer("tasks", _validate_task, _materialize_task),
+    "task": Materializer(
+        "tasks",
+        _validate_task,
+        _materialize_task,
+        partial(_materialize_task, approved=True),
+    ),
     "task_action": Materializer("task_action", _validate_task_action, _materialize_task_action),
     "workout": Materializer("fitness", _validate_workout, _materialize_workout),
     "meal": Materializer("nutrition", _validate_meal, _materialize_meal),
@@ -1142,14 +1176,61 @@ async def _dispatch_materializer(
     db: AsyncSession,
     user_id: str,
     suggestion: Suggestion,
+    *,
+    approved: bool = False,
 ) -> MaterializeResult:
-    """Single execution seam shared by extraction and manual approval."""
-    result = await materializer.materialize(db, user_id, suggestion)
+    """Single execution seam shared by extraction and manual approval.
+
+    ``approved`` means the user approved the staged row, so a materializer that
+    asks a question with a different answer on approval (the ``task`` duplicate
+    check) uses its approved variant.
+    """
+    materialize = materializer.materialize
+    if approved and materializer.materialize_approved is not None:
+        materialize = materializer.materialize_approved
+    result = await materialize(db, user_id, suggestion)
     if result.record is not None:
         await db.flush()
         if result.record_id is None:
             result = replace(result, record_id=getattr(result.record, "id", None))
     return result
+
+
+async def _stage_similar_task_duplicate(
+    db: AsyncSession,
+    user_id: str,
+    item: ExtractedItem,
+    input_source_id: str,
+    duplicates: tuple[SimilarTaskSummary, ...],
+) -> Suggestion:
+    """Stage an extracted task whose intent the user already has.
+
+    The bell is the review surface (ADR-0039): the item is neither created nor
+    silently dropped, and ``parsed_data.similar_task`` names the task it
+    duplicates so the card can say so. Same shape as the Journal's cross-day
+    duplicate stage.
+    """
+    match = duplicates[0]
+    parsed_data = dict(item.parsed_data or {})
+    parsed_data["title"] = parsed_data.get("title") or item.body_text
+    parsed_data["similar_task"] = {
+        "id": match.id,
+        "reference_number": match.reference_number,
+        "title": match.title,
+        "status": match.status,
+    }
+    return await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": input_source_id,
+            "type": item.type,
+            "body_text": item.body_text,
+            "parsed_data": parsed_data,
+            "goal_id": item.goal_id,
+            "confidence": item.confidence,
+        },
+    )
 
 
 async def materialize_or_stage_extracted_item(
@@ -1232,6 +1313,11 @@ async def materialize_or_stage_extracted_item(
         return MaterializationOutcome(suggestion=suggestion)
 
     result = await _dispatch_materializer(materializer, db, user_id, materialization_input)
+    if result.duplicates:
+        suggestion = await _stage_similar_task_duplicate(
+            db, user_id, item, input_source_id, result.duplicates
+        )
+        return MaterializationOutcome(suggestion=suggestion)
     if not result.ok:
         if item.type == "task_action":
             raise ValueError("Task action could not be materialized")
@@ -1250,7 +1336,9 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     if materializer is None:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
 
-    result = await _dispatch_materializer(materializer, db, suggestion.user_id, suggestion)
+    result = await _dispatch_materializer(
+        materializer, db, suggestion.user_id, suggestion, approved=True
+    )
     if not result.ok and suggestion.type != "task_action":
         # ``task_action`` reports "staged, not auto-dispatched" through the
         # payload's ``dispatched`` flag (it is resolved, just not applied); for
