@@ -153,3 +153,11 @@ Accepted 2026-10-26. Implemented in `journal` extraction (`extract_journal_backl
 and Alembic revision `2026_10_26_drop_journal_mining`. Replaces #181's journal mining (closed) and
 supersedes #211's "no historical backfill/cleanup" non-goal; the dedupe context stays
 [ADR-0039](0039-show-similar-task-before-create.md)'s.
+
+**Amended by [ADR-0051](0051-one-task-creation-path.md) phase B (2026-10-28):** this ADR's second
+dedupe judge (`SuggestionJudge`, §6) is deleted. Backfill's source-scoped dedupe is now the
+deterministic `journal/dedupe.py` policy (the entry's own suggestions and already-derived records);
+the task duplicate *question* belongs to the one task-creation service and only applies when an
+item materializes. The extraction engine named here (`ExtractionEngine`) is also deleted in favour
+of the typed pipeline (`ai/extraction_pipeline.py` + `ai/extraction_items.py`). Backfill's
+stage-only behaviour, caps, stuck-recovery, old-date dropping and the nightly sweep are unchanged.

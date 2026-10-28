@@ -23,7 +23,7 @@ CONTEXT.md decision **D-17** for Phase 7 explicitly excludes AI / LLM dependency
 locked phase scope is user-declared guidelines only. This capability was deferred during
 the same context-gathering session (CONTEXT.md `<deferred>` section: *"AI extraction of
 Guidelines from journal/Telegram text … future capability, plug into
-`app/ai/extraction.py` triage layer"*).
+`app/ai/extraction_pipeline.py` triage layer"*).
 
 The sketch round on 2026-05-22 surfaced strong design preference for AI prompt as the
 **primary** entry surface. To honor the locked Phase 7 scope without losing the design
@@ -36,7 +36,7 @@ Variant D was selected from a 2026-05-22 sketch round (resting / thinking / extr
 
 ### Implementation hints (high-level only — discuss-phase will refine)
 
-- **AI extraction service:** `app/ai/extraction.py` already has the triage → fan-out pattern. Add a `guidelines` extractor that returns a list of `time_budget` + `rule` records keyed off the discriminated-union schema from Phase 7's `app/domains/guidelines/schemas.py`.
+- **AI extraction service:** `app/ai/extraction_pipeline.py` already has the triage → single typed extraction pattern, and `app/ai/extraction_items.py` maps each item type to its input model. Add a `guidelines` item type (with its input model) that returns a list of `time_budget` + `rule` records keyed off the discriminated-union schema from Phase 7's `app/domains/guidelines/schemas.py`.
 - **Status flow:** AI-created records start as `status: pending_review` (per CLAUDE.md); user confirm flips to `status: active`. Discard archives.
 - **Audit:** every extraction call writes to `ai_audit_logs` (existing pattern).
 - **API:** new endpoint, e.g. `POST /api/guidelines/extract` → `{ prompt: string }` returns `[Guideline]` in pending state. Confirmation reuses existing PATCH `/api/guidelines/{id}` to flip status.
