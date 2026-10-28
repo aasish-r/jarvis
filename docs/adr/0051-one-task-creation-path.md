@@ -37,8 +37,8 @@ deletion (that is phase B of #311 and #313), and it does not remove the review-f
    single `apply_task_action` create dispatch (status default, done-stamp, `repeat` anchor, list
    insert, reminders, `tasks` Effect), and the created-write identity an undo is derived from. Every
    entry point that can manufacture a task calls it: the Assistant's `tasks.create` capability,
-   `POST /api/tasks`, the extraction materializer (Journal live/backfill and fitness capture), and
-   the Android device quick-add route. The ADR-0039 **policy is unchanged** — same candidates, same
+   `POST /api/tasks`, the extraction materializer (Journal live extraction and fitness capture;
+   backfill is stage-only and never creates) and the Android device quick-add route. The ADR-0039 **policy is unchanged** — same candidates, same
    judge, same conservative "show, don't silently duplicate" outcome, same outage fallback — and a
    create the user has already confirmed (the retry with `confirm_similar`, or approving a staged
    suggestion) does not ask twice. Only T14/#313 refines the open-vs-completed decision and the
