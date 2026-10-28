@@ -105,3 +105,14 @@ Rejected alternatives:
 Accepted 2026-10-26. Implemented across `tasks` (REST + Assistant capability), `journal` extraction
 and the Tasks UI. Filed as #252; the production evidence is the 2026-10-26 daily backup query
 described above.
+
+Amended 2026-10-28 (#311 phase A, [ADR-0051](0051-one-task-creation-path.md)): the coverage gap
+above is closed. The Android device quick-add route, the extraction/fitness materializer and
+journal extraction now ask the same question through the one tasks creation service
+(`domains/tasks/creation.py::create_task_request`), so the same words produce the same decision on
+every surface. The REST/device routes return the same `409 similar_tasks` envelope, the Capability
+returns `needs_clarification`, and an extracted task duplicate is staged for the bell. The Android
+client has no "create anyway" affordance yet, so an intentional repeat typed on the phone is
+refused visibly rather than duplicated silently (a follow-up UI decision). This amendment changes
+only *where* the policy runs and which paths it covers; the policy recorded above is unchanged.
+T14/#313 refines the open-vs-completed decision and the judge tier on that one seam.
