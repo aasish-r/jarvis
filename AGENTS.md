@@ -1,6 +1,6 @@
 # Jarvis
 
-Personal life-management product. A conversation with an assistant is the primary interface: it answers questions and performs actions across every module. Domain vocabulary lives in `GLOSSARY.md`; architecture in `docs/architecture.md`.
+Personal life-management product. A conversation with an assistant is the primary interface: it answers questions and performs actions across the modules it exposes (`backend/app/ai/capabilities/coverage.py` is the coverage contract; update it when a domain gains or loses a surface). Domain vocabulary lives in `GLOSSARY.md`; architecture in `docs/architecture.md`.
 
 ## Commands
 

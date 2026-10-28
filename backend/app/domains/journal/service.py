@@ -2,18 +2,31 @@ import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select, text
+from pydantic import ValidationError
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
-from app.ai.extraction import ExtractionEngine
+from app.ai.extraction_items import coerce_extracted_items
+from app.ai.extraction_pipeline import enrich_meal_items, extract_items
 from app.ai.llm import get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.goals.service import list_goals
+from app.domains.journal.dedupe import (
+    BACKFILL_MODE,
+    LIVE_MODE,
+    DedupeDecision,
+    dedupe_extracted_items,
+)
 from app.domains.journal.diff import compute_extraction_targets
+from app.domains.journal.receipts import (
+    create_receipt,
+    created_item,
+    source_ref,
+)
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.service import (
     create_suggestion,
@@ -22,25 +35,17 @@ from app.domains.suggestions.service import (
 
 logger = logging.getLogger(__name__)
 
-# Judge retry policy: a transient judge outage must not silently recreate every
-# item. Three attempts total, then the run aborts with nothing created.
-JUDGE_MAX_ATTEMPTS = 3
-
-# Record kinds a corrected (edited) item may replace outright. Everything else
-# is skipped when it duplicates an already-materialized record.
-MEASUREMENT_KINDS = {"sleep", "weight", "meal", "workout", "mood"}
+# Record kinds a changed one-per-entry measurement may replace outright
+# (deterministic dedupe: a re-extracted sleep/weight value updates the row).
+# Meals/workouts/moods are additive because one entry can legitimately name
+# several; the user removes a stale row from the day view.
+MEASUREMENT_KINDS = {"sleep", "weight"}
 
 # Types whose approval mutates an EXISTING row rather than creating a row derived
 # from this entry. A rebuild has nothing to restore for them, and replaying them
 # would re-apply an action the user already saw take effect.
 _REBUILD_NON_RECORD_TYPES = frozenset({"task_action", "task_update"})
 
-# Extraction modes. ``live`` is the ordinary write-time path: a confident item is
-# materialized and the rest waits in the bell. ``backfill`` reconciles an old
-# entry for review only — it stages the entry's pending action items as ordinary
-# suggestions and never materializes history silently.
-LIVE_MODE = "live"
-BACKFILL_MODE = "backfill"
 _BACKFILL_DATE_FIELDS = ("scheduled_date", "due_date")
 
 # A historical entry is review noise if it arrives at the same confidence the
@@ -226,6 +231,53 @@ async def list_entry_dates(
     return list(result.scalars().all())
 
 
+async def list_entries(
+    db: AsyncSession, user_id: str, from_date: date, to_date: date
+) -> list[InputSource]:
+    """The user's entries in an inclusive local-date window, oldest first.
+
+    The read seam behind the Assistant's ``journal.read`` (T2/#301): it returns
+    the same rows the Journal page shows (date + text + extraction status) and
+    nothing else from ``input_sources``. Read-only — no extraction is scheduled.
+    """
+    result = await db.execute(
+        select(InputSource)
+        .where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date >= from_date,
+            InputSource.date <= to_date,
+        )
+        .order_by(InputSource.date.asc())
+    )
+    return list(result.scalars().all())
+
+
+async def search_entries(
+    db: AsyncSession, user_id: str, query: str, *, limit: int = 20
+) -> list[InputSource]:
+    """Case-insensitive substring search over the user's entries, newest first.
+
+    The read seam behind ``journal.search`` (T2/#301). ``autoescape`` keeps a
+    query's ``%``/``_`` literal instead of turning them into LIKE wildcards; the
+    caller caps ``limit`` at 20 so one search never dumps the whole journal.
+    """
+    needle = query.strip().lower()
+    if not needle:
+        return []
+    result = await db.execute(
+        select(InputSource)
+        .where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            func.lower(InputSource.content).contains(needle, autoescape=True),
+        )
+        .order_by(InputSource.date.desc())
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
 async def _clear_direct_records_for_journal_source(
     db: AsyncSession, user_id: str, input_source_id: str
 ) -> None:
@@ -329,13 +381,62 @@ def _record_specs():
     )
 
 
+def _record_labels(kind: str, row: object) -> list[str]:
+    """The human identity strings a re-extracted item can match a record on.
+
+    Deterministic dedupe compares an item's body/title against these labels; it
+    is not a semantic match (that belongs to the one task-creation service). A
+    one-per-entry measurement (sleep, weight) has no label — it is matched by
+    kind/date in the dedupe policy instead.
+    """
+    if kind == "task":
+        return [getattr(row, "title", None) or ""]
+    if kind == "workout":
+        return [
+            value
+            for value in (getattr(row, "exercise_name", None), getattr(row, "log_type", None))
+            if value
+        ]
+    if kind == "meal":
+        return [
+            value
+            for value in (getattr(row, "description", None), getattr(row, "meal_name", None))
+            if value
+        ]
+    if kind == "mood":
+        return [
+            value
+            for value in (
+                getattr(row, "session_type", None),
+                getattr(row, "emotional_notes", None),
+            )
+            if value
+        ]
+    if kind == "event":
+        return [getattr(row, "title", None) or ""]
+    if kind == "goal_progress":
+        return [getattr(row, "note", None) or ""]
+    if kind == "learning":
+        return [getattr(row, "title", None) or ""]
+    if kind == "health":
+        return [
+            value
+            for value in (
+                getattr(row, "note", None),
+                getattr(row, "source_excerpt", None),
+            )
+            if value
+        ]
+    return []
+
+
 async def _dedup_records_context(
     db: AsyncSession, user_id: str, input_source_id: str
 ) -> list[dict]:
-    """Compact summaries of every record already materialized for this journal day.
+    """Identity context for every record already materialized for this journal day.
 
-    The judge uses these to recognise a re-extracted item that is already a real
-    row (a task, a sleep log, …) rather than a pending suggestion.
+    Deterministic dedupe uses these to recognise a re-extracted item that is
+    already a real row (a task, a sleep log, …) rather than a pending suggestion.
     """
     context: list[dict] = []
     for kind, model, source_column, summarize in _record_specs():
@@ -348,7 +449,14 @@ async def _dedup_records_context(
             )
         ).all()
         for row in rows:
-            context.append({"kind": kind, "id": row.id, "summary": summarize(row)})
+            context.append(
+                {
+                    "kind": kind,
+                    "id": row.id,
+                    "summary": summarize(row),
+                    "labels": _record_labels(kind, row),
+                }
+            )
     return context
 
 
@@ -357,8 +465,8 @@ async def _fetch_owned_record(
 ):
     """Re-fetch a record by id, scoped to the user and this journal source.
 
-    Guards a targeted replace against a stale id the judge may have echoed: a row
-    that moved to another source (a manual takeover) must never be deleted.
+    Guards a targeted replace against a stale id the dedupe context handed back:
+    a row that moved to another source (a manual takeover) must never be deleted.
     """
     for spec_kind, model, source_column, _summarize in _record_specs():
         if spec_kind != kind:
@@ -371,6 +479,23 @@ async def _fetch_owned_record(
             )
         )
     return None
+
+
+def _receipt_item_for(
+    record: object, label: str, entry_id: str, prior_record_ids: set[str]
+) -> dict | None:
+    """The receipt item for a row this run actually created, else ``None``.
+
+    A materializer can hand back a pre-existing row instead of creating one (a
+    manual weight log already confirmed for the day, an identical learning), so
+    the receipt must not claim it: only rows that did not exist before the run
+    and that hang off this entry qualify.
+    """
+    if record is None or getattr(record, "id", None) in prior_record_ids:
+        return None
+    if source_ref(record) != entry_id:
+        return None
+    return created_item(record, label)
 
 
 def _normalize_body(text: str | None) -> str:
@@ -390,29 +515,16 @@ def _dedupe_items(items: list) -> list:
     return deduped
 
 
-def _pending_similar_task_ids(suggestions: list) -> set[str]:
-    """Task ids already named by a pending duplicate-review suggestion.
-
-    A cross-day duplicate is staged once per user; re-running extraction (a
-    rebuild or an edit) must not add a second identical pending review item.
-    """
-    ids: set[str] = set()
-    for suggestion in suggestions:
-        if suggestion.type != "task":
-            continue
-        similar_task = (suggestion.parsed_data or {}).get("similar_task")
-        if isinstance(similar_task, dict) and similar_task.get("id"):
-            ids.add(similar_task["id"])
-    return ids
-
-
 async def _extract_items(
     db: AsyncSession, user_id: str, entry: InputSource, targets: list[str]
 ) -> list:
-    """Run the engine for one entry and return its deduped items.
+    """Run the typed extraction pipeline for one entry and return its deduped items.
 
-    Marks the entry ``extracting`` first and ``failed`` on an engine error, so
-    whichever caller commits afterwards records the failure either way.
+    Marks the entry ``extracting`` first and ``failed`` on a pipeline error, so
+    whichever caller commits afterwards records the failure either way. The
+    pipeline already drops malformed/invented items at the model boundary; the
+    post-enrichment pass re-checks the enriched shape (macros, calories) before
+    anything is reconciled.
     """
     entry.extraction_status = "extracting"
     await db.flush()
@@ -420,7 +532,6 @@ async def _extract_items(
     logger.info("Extraction run entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
 
     llm = get_llm_client(settings.extraction_model)
-    engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, user_id)
     goals_context = [
@@ -428,13 +539,14 @@ async def _extract_items(
     ]
 
     try:
-        result = await engine.run(
+        result = await extract_items(
+            db,
+            user_id,
             entry.content,
             goals=goals_context,
             today=entry.date,
             targets=targets,
-            db=db,
-            user_id=user_id,
+            llm=llm,
         )
         await log_llm_call(
             db,
@@ -451,11 +563,8 @@ async def _extract_items(
         await db.flush()
         raise
 
-    from app.ai.enrich import enrich_meal_extractions
-
-    result.items = await enrich_meal_extractions(
-        db, user_id, result.items, llm=llm, usda_api_key=settings.usda_api_key
-    )
+    result.items = await enrich_meal_items(db, user_id, result.items, llm=llm)
+    result.items = coerce_extracted_items(result.items, source_date=entry.date)
     result.items = _dedupe_items(result.items)
 
     return result.items
@@ -680,21 +789,24 @@ async def _reconcile_items(
     mode: str = LIVE_MODE,
     today: date | None = None,
 ) -> int:
-    """Judge the extracted items against what already exists, then write.
+    """Dedupe the extracted items deterministically, then write.
 
-    Owns the dedup decisions, the materialization, the audit log, the snapshot
-    and the final status. ``items`` are what the engine found for this run.
+    Owns the dedup decisions, the materialization, the snapshot and the final
+    status. ``items`` are the typed items the pipeline found for this run.
+
+    The dedupe itself is deterministic (``journal.dedupe``): a verbatim repeat,
+    this entry's own suggestion, or a row this entry already materialized. The
+    *task duplicate policy* is not re-implemented here — a task item create goes
+    through the tasks domain's one creation service (ADR-0039/ADR-0051), which
+    asks the same question every create entry point asks and stages its
+    ``similar_task`` review envelope. A malformed item is dropped, never raised:
+    one bad item must not abort the entry's run.
 
     In ``backfill`` mode only pending ``task`` items survive: they are staged as
-    ordinary bell suggestions (review, never silent history). Already-derived
-    tasks/suggestions for this entry — at any age — are skipped by the same
-    source-scoped judge context the live path uses.
+    ordinary bell suggestions (review, never silent history).
     """
-    from app.ai.schemas import JudgeDecision
-    from app.ai.suggestion_judge import SuggestionJudge
     from app.domains.suggestions.service import (
         list_by_input_source,
-        list_pending,
         update_suggestion,
     )
 
@@ -711,64 +823,9 @@ async def _reconcile_items(
 
     existing = await list_by_input_source(db, user_id, entry.id)
     records = await _dedup_records_context(db, user_id, entry.id)
-    active_tasks = None
-    if any(item.type == "task" for item in items):
-        # Cross-day dedupe sees active work *and* work recently closed, so a
-        # chore mentioned again after completion is not re-created.
-        from app.ai.active_tasks_context import get_duplicate_check_tasks_context
+    decisions = dedupe_extracted_items(items, existing=existing, derived=records, mode=mode)
+    decisions_by_index = {decision.new_index: decision for decision in decisions}
 
-        try:
-            active_tasks = await get_duplicate_check_tasks_context(db, user_id)
-        except Exception:
-            logger.exception("Failed to load duplicate-check tasks context user=%s", user_id)
-            active_tasks = None
-
-    # The judge must also run for a multi-item batch: one engine response can
-    # carry the same intent twice, and that is only detectable by comparing the
-    # new items with each other.
-    judge_called = bool(items) and (
-        bool(existing) or bool(records) or bool(active_tasks) or len(items) > 1
-    )
-    if judge_called:
-        judge_llm = get_llm_client(settings.simple_model)
-        judge = SuggestionJudge(judge_llm)
-        decisions = None
-        last_exc: Exception | None = None
-        for attempt in range(1, JUDGE_MAX_ATTEMPTS + 1):
-            try:
-                decisions = await judge.judge(
-                    existing, items, records=records, active_tasks=active_tasks
-                )
-                logger.info("Judge returned %d decisions", len(decisions))
-                break
-            except Exception as exc:
-                last_exc = exc
-                logger.warning(
-                    "Judge attempt %d/%d failed entry=%s user=%s",
-                    attempt,
-                    JUDGE_MAX_ATTEMPTS,
-                    entry.id,
-                    user_id,
-                    exc_info=True,
-                )
-        if decisions is None:
-            # No fallback: a judge outage aborts the run with nothing created.
-            logger.error(
-                "Judge failed after %d attempts entry=%s user=%s",
-                JUDGE_MAX_ATTEMPTS,
-                entry.id,
-                user_id,
-            )
-            entry.extraction_status = "failed"
-            await db.flush()
-            raise last_exc if last_exc is not None else RuntimeError("Judge failed")
-    else:
-        decisions = [
-            JudgeDecision(new_index=i, match_id=None, merge_preferred=None)
-            for i in range(len(items))
-        ]
-
-    decisions_by_index = {d.new_index: d for d in decisions}
     counters = {
         "new_created": 0,
         "updated_in_place": 0,
@@ -778,28 +835,25 @@ async def _reconcile_items(
         "skipped_record": 0,
         "replaced_record": 0,
         "skipped_duplicate": 0,
-        "staged_duplicate": 0,
+        "skipped_invalid": 0,
     }
 
-    valid_record_ids = {(r["kind"], r["id"]) for r in records}
-    valid_task_ids = {t["id"] for t in (active_tasks or [])}
-    # Staging a cross-day duplicate must be idempotent across runs; resolved
-    # lazily on the first duplicate so ordinary runs pay no extra query.
-    pending_similar_task_ids: set[str] | None = None
+    valid_record_ids = {(record["kind"], record["id"]) for record in records}
+    prior_record_ids = {record["id"] for record in records}
+    # One receipt per live run that created rows; staged suggestions are
+    # counted beside them, never listed as created.
+    created_items: list[dict] = []
+    pending_suggestions = 0
 
     def _matched_is_valid(matched: dict) -> bool:
         kind = matched.get("kind")
         record_id = matched.get("id")
         if not kind or not record_id:
             return False
-        if kind == "task":
-            return record_id in valid_task_ids or ("task", record_id) in valid_record_ids
         return (kind, record_id) in valid_record_ids
 
     for i, item in enumerate(items):
-        decision = decisions_by_index.get(i) or JudgeDecision(
-            new_index=i, match_id=None, merge_preferred=None
-        )
+        decision = decisions_by_index.get(i) or DedupeDecision(new_index=i)
         if decision.duplicate_of_new_index is not None:
             # An earlier item in this batch owns the row; never materialize the
             # same intent twice in one run.
@@ -808,13 +862,6 @@ async def _reconcile_items(
         match = next((s for s in existing if s.id == decision.match_id), None)
 
         if match is not None:
-            if mode == BACKFILL_MODE and match.status != "dismissed":
-                # The entry already produced this suggestion (any age): pending
-                # means it is in the bell, approved means the user took it. A
-                # row dismissed by or for the retired miner (or by the user when
-                # the card was junk) must not veto its clean replacement.
-                counters["skipped_pending"] += 1
-                continue
             if match.status == "approved":
                 counters["skipped_approved"] += 1
                 continue
@@ -846,51 +893,34 @@ async def _reconcile_items(
                 counters["skipped_record"] += 1
                 continue
             kind = matched["kind"]
-            if kind == "task" and ("task", matched["id"]) not in valid_record_ids:
-                # Cross-day duplicate: the matched task lives outside this
-                # entry, so it is neither re-created nor silently dropped —
-                # stage a pending suggestion the user can approve or dismiss.
-                if pending_similar_task_ids is None:
-                    pending_similar_task_ids = _pending_similar_task_ids(
-                        await list_pending(db, user_id)
-                    )
-                if matched["id"] in pending_similar_task_ids:
-                    # The same duplicate is already waiting in the bell.
-                    counters["skipped_pending"] += 1
-                    continue
-                matched_task = next(
-                    (t for t in (active_tasks or []) if t["id"] == matched["id"]), {}
-                )
-                parsed_data = dict(item.parsed_data or {})
-                parsed_data["title"] = parsed_data.get("title") or item.body_text
-                parsed_data["similar_task"] = {
-                    "id": matched["id"],
-                    "reference_number": matched_task.get("reference_number"),
-                    "title": matched_task.get("title"),
-                    "status": matched_task.get("status"),
-                }
-                await create_suggestion(
-                    db,
-                    user_id,
-                    {
-                        "input_source_id": entry.id,
-                        "type": "task",
-                        "body_text": item.body_text,
-                        "parsed_data": parsed_data,
-                        "goal_id": item.goal_id,
-                        "confidence": item.confidence,
-                    },
-                )
-                pending_similar_task_ids.add(matched["id"])
-                counters["staged_duplicate"] += 1
-                continue
             if kind in MEASUREMENT_KINDS and decision.merge_preferred == "new":
                 row = await _fetch_owned_record(db, user_id, entry.id, kind, matched["id"])
                 if row is not None:
                     await db.delete(row)
                     await db.flush()
-                    await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+                    try:
+                        replaced = await materialize_or_stage_extracted_item(
+                            db, user_id, item, entry.id
+                        )
+                    except (ValueError, LookupError, ValidationError) as exc:
+                        counters["skipped_invalid"] += 1
+                        logger.warning(
+                            "Dropping invalid extracted item type=%s entry=%s user=%s: %s",
+                            item.type,
+                            entry.id,
+                            user_id,
+                            exc,
+                        )
+                        continue
                     counters["replaced_record"] += 1
+                    if replaced.suggestion is not None:
+                        pending_suggestions += 1
+                    else:
+                        replaced_item = _receipt_item_for(
+                            replaced.record, item.body_text, entry.id, prior_record_ids
+                        )
+                        if replaced_item is not None:
+                            created_items.append(replaced_item)
                     continue
             counters["skipped_record"] += 1
             continue
@@ -901,15 +931,33 @@ async def _reconcile_items(
             counters["new_created"] += 1
             continue
 
-        outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+        try:
+            outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+        except (ValueError, LookupError, ValidationError) as exc:
+            # Typed validation dropped most malformed items at the pipeline
+            # boundary; this is the last guard (owned-reference misses, health
+            # domain mismatch) so one item never aborts the run.
+            counters["skipped_invalid"] += 1
+            logger.warning(
+                "Dropping invalid extracted item type=%s entry=%s user=%s: %s",
+                item.type,
+                entry.id,
+                user_id,
+                exc,
+            )
+            continue
         if outcome.suggestion:
             counters["new_created"] += 1
+            pending_suggestions += 1
+        else:
+            created = _receipt_item_for(outcome.record, item.body_text, entry.id, prior_record_ids)
+            if created is not None:
+                created_items.append(created)
 
     logger.info(
         "Extraction complete entry=%s user=%s mode=%s created=%d updated=%d "
         "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d "
-        "skipped_record=%d replaced_record=%d skipped_duplicate=%d "
-        "staged_duplicate=%d",
+        "skipped_record=%d replaced_record=%d skipped_duplicate=%d skipped_invalid=%d",
         entry.id,
         user_id,
         mode,
@@ -921,19 +969,18 @@ async def _reconcile_items(
         counters["skipped_record"],
         counters["replaced_record"],
         counters["skipped_duplicate"],
-        counters["staged_duplicate"],
+        counters["skipped_invalid"],
     )
 
-    # Only log a judge audit entry when we actually called the judge
-    if judge_called:
-        await log_llm_call(
+    # The receipt is written in the same transaction as the rows it names, so a
+    # rolled-back run can never leave a receipt for records that do not exist.
+    if created_items:
+        await create_receipt(
             db,
             user_id,
-            "judge",
-            f"{len(existing)} existing, {len(items)} new",
-            counters,
-            settings.simple_model,
-            source_id=entry.id,
+            entry.id,
+            items=created_items,
+            suggestion_count=pending_suggestions,
         )
 
     entry.extraction_status = "extracted"
@@ -962,7 +1009,7 @@ async def _reconcile_items(
 
     write_effect(EffectResource.journal)
     write_effect(EffectResource.suggestions)
-    return counters["new_created"] + counters["updated_in_place"] + counters["staged_duplicate"]
+    return counters["new_created"] + counters["updated_in_place"]
 
 
 async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:

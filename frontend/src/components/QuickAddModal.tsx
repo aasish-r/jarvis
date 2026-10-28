@@ -167,6 +167,40 @@ function defaultHabitRepeat(): RecurrenceInput {
   return changeToQuota(defaultRecurrence(todayLocalIso()));
 }
 
+/**
+ * A create's completed-match context (ADR-0039 amendment).
+ *
+ * A same-intent task the user *completed* recently is not a duplicate: the new
+ * task was created by default and this quiet line says what exists, with the
+ * backend's one copy string ("Completed 3 days ago — repeat it or create a new
+ * task?"). It replaces the old "Create anyway" blocker; no extra confirmation.
+ */
+function CompletedMatchLine({
+  match,
+  note,
+}: {
+  match: SimilarTaskSummary;
+  note: string;
+}) {
+  return (
+    <div
+      role="status"
+      data-testid="completed-match-context"
+      className="space-y-1"
+    >
+      <p
+        className="text-xs text-text-secondary"
+        data-testid="completed-match-task"
+      >
+        #{match.reference_number} · {match.title}
+      </p>
+      <p className="text-xs text-text-muted" data-testid="completed-match-note">
+        {note}
+      </p>
+    </div>
+  );
+}
+
 export function QuickAddModal({
   onClose,
   onCreated,
@@ -222,6 +256,13 @@ export function QuickAddModal({
     useState<TaskSeriesCreatedResponse | null>(null);
   const [quotaCreated, setQuotaCreated] =
     useState<TaskQuotaCreatedResponse | null>(null);
+  // The create succeeded and its response carried a same-intent task the user
+  // completed recently. Context, not a blocker: the modal stays open for one
+  // quiet line instead of a "Create anyway" confirmation.
+  const [completedContext, setCompletedContext] = useState<{
+    match: SimilarTaskSummary;
+    note: string;
+  } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
   const activeGoals = useMemo(
@@ -379,6 +420,16 @@ export function QuickAddModal({
     if (similarTasks) payload.confirm_similar = true;
     try {
       const created = await createTask(payload);
+      // A completed same-intent task arrives as context on the successful
+      // response, so the create is already done; show the line, not a blocker.
+      const context =
+        created.completed_match && created.completed_match_note
+          ? {
+              match: created.completed_match,
+              note: created.completed_match_note,
+            }
+          : null;
+      if (context) setCompletedContext(context);
       if (isQuotaCreatedResponse(created)) {
         // A quota names no day: there is no first task to report, only the
         // period's target and what is still open in it.
@@ -390,6 +441,7 @@ export function QuickAddModal({
         setSeriesCreated(created);
         return;
       }
+      if (context) return;
       onCreated();
     } catch (error) {
       const candidates = similarTasksFromError(error);
@@ -463,6 +515,9 @@ export function QuickAddModal({
         ? "Add & Schedule"
         : "Add to Backlog";
 
+  // The draft hides while a create's own receipt/context panel is showing.
+  const draftVisible = !seriesCreated && !quotaCreated && !completedContext;
+
   return (
     <Modal
       open
@@ -472,6 +527,19 @@ export function QuickAddModal({
       initialFocusRef={inputRef}
     >
       <div className="space-y-4">
+        {completedContext && !seriesCreated && !quotaCreated && (
+          <div
+            className="space-y-2 rounded-lg border border-border-subtle bg-bg-page p-4"
+            data-testid="task-created-context"
+          >
+            <p className="text-sm font-medium text-text-primary">
+              {isHabit ? "Habit added" : "Task added"}
+            </p>
+            <CompletedMatchLine {...completedContext} />
+            <Button onClick={onCreated}>Done</Button>
+          </div>
+        )}
+
         {seriesCreated && (
           <div
             className="space-y-2 rounded-lg border border-border-subtle bg-bg-page p-4"
@@ -490,6 +558,7 @@ export function QuickAddModal({
             <p className="text-label text-text-dim">
               ↻ {seriesCreated.repeat_label}
             </p>
+            {completedContext && <CompletedMatchLine {...completedContext} />}
             <Button onClick={onCreated}>Done</Button>
           </div>
         )}
@@ -503,7 +572,10 @@ export function QuickAddModal({
               {isHabit ? "Habit created" : "Repeat created"}
             </p>
             <p className="text-xs text-text-muted" data-testid="quota-landing">
-              {quotaLandingLabel(quotaCreated.target_count)}
+              {quotaLandingLabel(
+                quotaCreated.target_count,
+                quotaCreated.repeat.period === "month" ? "month" : "week",
+              )}
             </p>
             <p className="text-label text-text-dim">
               ↻{" "}
@@ -512,11 +584,12 @@ export function QuickAddModal({
                 quotaCreated.repeat_label,
               )}
             </p>
+            {completedContext && <CompletedMatchLine {...completedContext} />}
             <Button onClick={onCreated}>Done</Button>
           </div>
         )}
 
-        {!seriesCreated && !quotaCreated && isHabit && (
+        {draftVisible && isHabit && (
           <div className="space-y-2">
             <p className="text-xs text-text-muted" data-testid="habit-goal">
               For{" "}
@@ -529,7 +602,7 @@ export function QuickAddModal({
           </div>
         )}
 
-        {!seriesCreated && !quotaCreated && (
+        {draftVisible && (
           <div className="flex gap-2 items-stretch">
             <input
               ref={inputRef}
@@ -567,7 +640,7 @@ export function QuickAddModal({
           </div>
         )}
 
-        {!seriesCreated && !quotaCreated && parseError && (
+        {draftVisible && parseError && (
           <p
             role="status"
             data-testid="parse-error"
@@ -577,7 +650,7 @@ export function QuickAddModal({
           </p>
         )}
 
-        {!seriesCreated && !quotaCreated && preview && (
+        {draftVisible && preview && (
           <div className="bg-bg-page border border-border-subtle rounded-lg p-4 space-y-3">
             <p className="text-sm text-text-primary font-medium">
               {preview.title}

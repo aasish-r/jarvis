@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
@@ -8,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.time import day_bounds, to_local, user_tz
+from app.core.time import day_bounds, to_local, user_tz, week_span
 from app.core.time import today as today_helper
 from app.domains.goals.aggregation import list_goal_commitments
 from app.domains.goals.models import Goal, GoalProgress
@@ -225,6 +226,7 @@ async def build_transformation_calendar(
             # The commitments read is the one counting contract; the calendar
             # only places its week numbers and per-day states onto the window.
             cadence_kind=entry["cadence_kind"],
+            period=entry.get("period", "week"),
             planned_this_week=entry["planned_this_week"],
             done_this_week=entry["done_this_week"],
             stopped_at=entry["stopped_at"],
@@ -411,4 +413,107 @@ async def build_transformation_calendar(
         weekly_wins=list(weekly_wins_by_front.values()),
         recovery_notes=recovery_notes,
         commitments=commitments,
+    )
+
+
+# --- week summary (T3/#302) -------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ProgressWeekHabit:
+    """One recurring, goal-linked task with its week's planned/done counts."""
+
+    title: str
+    planned: int
+    done: int
+
+
+@dataclass(frozen=True, slots=True)
+class ProgressWeekSummary:
+    """The Progress reads over one Monday-anchored local week.
+
+    A read-only aggregation for the Assistant's ``progress.summary`` (T3/#302):
+    it reuses the transformation calendar (goal evidence, wins, recovery, focus
+    minutes, habits) instead of re-deriving any of it, and adds only the
+    week-level rollup. ``quiet_week`` uses the calendar's own ``days_with_proof``
+    (≤2 proof days), the product's quiet-week line, never a streak or a score.
+    """
+
+    week_start: date
+    week_end: date
+    goal_id: str | None
+    goal_name: str | None
+    days_with_proof: int
+    multi_front_days: int
+    recovery_days: int
+    protected_focus_minutes: int
+    done_items: int
+    planned_items: int
+    quiet_week: bool
+    wins: list[str]
+    habits: list[ProgressWeekHabit]
+
+
+async def build_week_summary(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    week_start: date | None = None,
+    goal_id: str | None = None,
+    today: date | None = None,
+) -> ProgressWeekSummary:
+    """The Progress week read: one Monday-anchored week for the selected goal.
+
+    ``week_start`` is any local date; it is snapped to that week's Monday with
+    ``core.time.week_span`` so a mid-week date resolves to the same week. With
+    none supplied, the current week (``today``, the user-local clock) is used.
+    No active goal produces an honest empty summary rather than an error.
+    """
+    anchor = week_start or today or await today_helper(db, user_id)
+    monday, _ = week_span(anchor)
+    week_end = monday + timedelta(days=6)
+    goal = await resolve_selected_goal(db, user_id, goal_id=goal_id)
+    if goal is None:
+        return ProgressWeekSummary(
+            week_start=monday,
+            week_end=week_end,
+            goal_id=None,
+            goal_name=None,
+            days_with_proof=0,
+            multi_front_days=0,
+            recovery_days=0,
+            protected_focus_minutes=0,
+            done_items=0,
+            planned_items=0,
+            quiet_week=True,
+            wins=[],
+            habits=[],
+        )
+
+    calendar = await build_transformation_calendar(
+        db, user_id, goal=goal, start=monday, end=week_end
+    )
+    habits = [
+        ProgressWeekHabit(
+            title=commitment.title,
+            planned=commitment.planned_this_week,
+            done=commitment.done_this_week,
+        )
+        for commitment in calendar.commitments
+    ]
+    wins = list(dict.fromkeys(win for day in calendar.days for win in day.wins))
+    return ProgressWeekSummary(
+        week_start=monday,
+        week_end=week_end,
+        goal_id=goal.id,
+        goal_name=goal.name,
+        days_with_proof=calendar.summary.days_with_proof,
+        multi_front_days=calendar.summary.multi_front_days,
+        recovery_days=calendar.summary.recovery_days,
+        protected_focus_minutes=calendar.summary.protected_focus_minutes,
+        done_items=sum(habit.done for habit in habits),
+        planned_items=sum(habit.planned for habit in habits),
+        quiet_week=calendar.summary.days_with_proof <= 2,
+        wins=wins,
+        habits=habits,
     )

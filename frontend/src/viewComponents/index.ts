@@ -192,6 +192,9 @@ function registerDefaultViewComponents(): void {
       forget: { capability: "memory.forget", label: "Forget" },
     },
   });
+  // Draws the shared `components/NotesView.tsx` renderer through a thin payload
+  // adapter. The Pane host injects no write affordances and the spec declares no
+  // actions, so the Pane stays read-only (#309).
   registerViewComponent<NoteListViewPayload>({
     id: "notes.list",
     title: "Notes",

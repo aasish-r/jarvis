@@ -24,6 +24,16 @@ Also present: `stores/` (small client stores, e.g. `proposalStore.ts`),
 `__tests__/` (shared test suites), `assets/`, and the entry points `main.tsx`
 and `App.tsx`.
 
+## Notes render once
+
+`/notes` and the `notes.list` Pane draw note cards from the **one** renderer,
+[`src/components/NotesView.tsx`](src/components/NotesView.tsx), with the one
+editor in [`src/components/NoteEditor.tsx`](src/components/NoteEditor.tsx).
+`viewComponents/NoteListView.tsx` is only the payload adapter: it passes the
+affordances its host injects (the Pane injects none, so that surface renders
+read-only). Add note-facing behaviour to the shared renderer/editor, never to a
+host — the two surfaces must not fork again.
+
 ## Where to put a new file
 
 - **New route screen** → `frontend/src/pages/<Name>.tsx`, then add a `<Route>`

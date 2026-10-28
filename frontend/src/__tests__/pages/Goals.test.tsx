@@ -10,11 +10,16 @@ vi.mock("../../api/goals", () => ({
 
 vi.mock("../../api/tasks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/tasks")>();
-  return { ...actual, parseTask: vi.fn(), createTask: vi.fn() };
+  return {
+    ...actual,
+    parseTask: vi.fn(),
+    createTask: vi.fn(),
+    updateTaskSeries: vi.fn(),
+  };
 });
 
 import { listGoals } from "../../api/goals";
-import { createTask, parseTask } from "../../api/tasks";
+import { createTask, parseTask, updateTaskSeries } from "../../api/tasks";
 import { Goals } from "../../pages/Goals";
 import type { GoalCommitment, GoalResponse } from "../../types/goals";
 import type { ParsedTaskResponse, TaskResponse } from "../../types/tasks";
@@ -98,6 +103,126 @@ describe("Goals Workspace", () => {
     fireEvent.click(await screen.findByTestId("goal-action-edit-g1"));
 
     expect(await screen.findByDisplayValue("Parent goal")).toBeInTheDocument();
+  });
+});
+
+describe("Goals habit edit and stop", () => {
+  function renderPage() {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        <Goals />
+      </QueryClientProvider>,
+    );
+  }
+
+  function habit(overrides: Partial<GoalCommitment> = {}): GoalCommitment {
+    return {
+      series_id: "s1",
+      goal_id: "g1",
+      title: "Meditate",
+      cadence: "Daily",
+      cadence_kind: "date_set",
+      period: "week",
+      since: "2026-10-01",
+      stopped_at: null,
+      planned_this_week: 7,
+      done_this_week: 2,
+      left_this_week: 5,
+      states: [],
+      repeat: {
+        cadence: "date_set",
+        period: null,
+        target_count: null,
+        freq: "daily",
+        interval: 1,
+        weekdays: [],
+        month_day: null,
+        until: null,
+        count: null,
+        start_date: "2026-10-01",
+      },
+      ...overrides,
+    };
+  }
+
+  it("edits a habit through the series route without needing an occurrence", async () => {
+    vi.mocked(listGoals).mockResolvedValue([
+      makeGoal({ id: "g1", name: "Be present", commitments: [habit()] }),
+    ]);
+    vi.mocked(updateTaskSeries).mockResolvedValue({
+      series_id: "s1",
+      repeat: null,
+      repeat_label: "3 times a week",
+      period_start: null,
+      period_end: null,
+      target_count: 3,
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId("habit-edit-s1"));
+    expect(screen.getByText("Edit habit · Meditate")).toBeInTheDocument();
+    // The series rule pre-fills the one repeat editor.
+    expect(screen.getByRole("button", { name: "Daily" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Switch the date-set habit to a monthly quota and save.
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save repeat" }));
+
+    await waitFor(() => expect(updateTaskSeries).toHaveBeenCalled());
+    expect(vi.mocked(updateTaskSeries).mock.calls[0][0]).toBe("s1");
+    expect(vi.mocked(updateTaskSeries).mock.calls[0][1]).toMatchObject({
+      cadence: "quota",
+      period: "month",
+      target_count: 3,
+    });
+  });
+
+  it("stops a habit from its Goals row on any day", async () => {
+    vi.mocked(listGoals).mockResolvedValue([
+      makeGoal({ id: "g1", name: "Be present", commitments: [habit()] }),
+    ]);
+    vi.mocked(updateTaskSeries).mockResolvedValue({
+      series_id: "s1",
+      repeat: null,
+      repeat_label: null,
+      period_start: null,
+      period_end: null,
+      target_count: null,
+    });
+
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId("habit-stop-s1"));
+
+    await waitFor(() =>
+      expect(updateTaskSeries).toHaveBeenCalledWith("s1", null),
+    );
+  });
+
+  it("hides the affordances on a stopped habit row", async () => {
+    vi.mocked(listGoals).mockResolvedValue([
+      makeGoal({
+        id: "g1",
+        name: "Be present",
+        commitments: [habit({ stopped_at: "2026-10-02", repeat: null })],
+      }),
+    ]);
+
+    renderPage();
+
+    await screen.findByTestId("goals-list-view");
+    expect(screen.queryByTestId("habit-edit-s1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("habit-stop-s1")).not.toBeInTheDocument();
   });
 });
 

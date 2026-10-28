@@ -42,7 +42,7 @@ Every layer gets `logger = logging.getLogger(__name__)`:
 ### AI Layer
 - **`app/ai/llm.py`** — Log every LLM call (model, prompt length), log errors on failure
 - **`app/ai/narration.py`** — Log data aggregation steps, LLM call, fallback usage (standardize existing logging)
-- **`app/ai/extraction.py`** — Log extraction attempts, parse results, failures (if file exists)
+- **`app/ai/extraction_pipeline.py` / `app/ai/extraction_items.py`** — Log extraction attempts, typed-validation drops, failures
 
 ### Core
 - **`app/core/auth/dependencies.py`** — Log auth failures (invalid/expired token)
@@ -74,7 +74,7 @@ Every layer gets `logger = logging.getLogger(__name__)`:
 - `backend/app/main.py` — Call configure_logging(), register middleware, add exception handler
 - `backend/app/ai/llm.py`
 - `backend/app/ai/narration.py`
-- `backend/app/ai/extraction.py` (if exists)
+- `backend/app/ai/extraction_pipeline.py`
 - `backend/app/core/auth/dependencies.py`
 - `backend/app/core/db.py`
 - Every `service.py` in `app/domains/*/`

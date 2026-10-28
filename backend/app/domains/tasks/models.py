@@ -57,7 +57,8 @@ class TaskSeries(OwnedBase, TimestampMixin):
     cadence: Mapped[str] = mapped_column(
         String(20), nullable=False, default="date_set", server_default="date_set"
     )
-    #: The quota's period: ``week`` (Monday-anchored, the commitment read's week).
+    #: The quota's period: ``week`` (Monday-anchored, the commitment read's week)
+    #: or ``month`` (the user-local calendar month). NULL for a date-set series.
     period: Mapped[str | None] = mapped_column(String(10), nullable=True)
     #: The quota's target count per period; NULL for a date-set series.
     target_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -134,9 +135,23 @@ class Task(OwnedBase, TimestampMixin):
     #: logged, so a later target change cannot rewrite a past week's denominator.
     #: NULL for every date-set occurrence and every one-off task.
     quota_target: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: How many completions one quota log row records. There is still one row per
+    #: local day ("twice today" is one row with ``quota_count = 2``), and every
+    #: counting read sums this instead of counting rows. NULL on every other task
+    #: (and on pre-count quota rows), read as 1.
+    quota_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Populated dynamically by service.py for response serialization. Not a column.
     comment_count: int = 0  # type: ignore[assignment]
+
+    @property
+    def count(self) -> int | None:
+        """The wire's ``count``: completions this quota row records, else None.
+
+        The column is ``quota_count`` so it reads beside ``quota_target``; the
+        add-only API field is the plain word ``count`` the log route accepts.
+        """
+        return self.quota_count
 
     @property
     def repeat(self) -> dict | None:

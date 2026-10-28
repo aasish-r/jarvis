@@ -43,6 +43,24 @@ interface GoalListViewProps extends ViewComponentProps<GoalListViewPayload> {
    * keeps the section but loses the create gesture.
    */
   onAddCommitment?: (goal: GoalListViewItem) => void;
+  /**
+   * Workspace-only affordance for editing a habit. It addresses the series
+   * directly, so it works on a day with no occurrence row (a quota always, and
+   * a date-set habit outside its days). The Pane host omits it.
+   */
+  onEditCommitment?: (
+    goal: GoalListViewItem,
+    commitment: GoalCommitment,
+  ) => void;
+  /**
+   * Workspace-only affordance for stopping a habit. Stopping keeps the days
+   * already logged and ends future expectations; it is the same series write
+   * the edit sheet's stop uses. The Pane host omits it.
+   */
+  onStopCommitment?: (
+    goal: GoalListViewItem,
+    commitment: GoalCommitment,
+  ) => void;
   /** Called after an inline action resolves so a Workspace can refetch. */
   onActionComplete?: () => void;
   /**
@@ -237,12 +255,13 @@ function commitmentCount(commitment: GoalCommitment): {
 } | null {
   const planned = commitment.planned_this_week;
   const done = commitment.done_this_week;
+  const unit = commitment.period === "month" ? "month" : "week";
   if (commitment.cadence_kind === "quota") {
     return {
       text:
         planned > 0 && done <= planned
-          ? `${done} of ${planned} this week`
-          : `${done} done this week`,
+          ? `${done} of ${planned} this ${unit}`
+          : `${done} done this ${unit}`,
       left: commitment.left_this_week,
     };
   }
@@ -253,7 +272,15 @@ function commitmentCount(commitment: GoalCommitment): {
   };
 }
 
-function CommitmentRow({ commitment }: { commitment: GoalCommitment }) {
+function CommitmentRow({
+  commitment,
+  onEdit,
+  onStop,
+}: {
+  commitment: GoalCommitment;
+  onEdit?: () => void;
+  onStop?: () => void;
+}) {
   const count = commitmentCount(commitment);
   // A stopped series keeps its history but has no running expectation to name.
   const cadence = commitment.stopped_at
@@ -280,6 +307,30 @@ function CommitmentRow({ commitment }: { commitment: GoalCommitment }) {
         <p className="min-w-0 truncate text-label text-text-dim">{cadence}</p>
         <CommitmentTrail commitment={commitment} />
       </div>
+      {(onEdit || onStop) && !commitment.stopped_at && (
+        <div className="mt-1 flex items-center gap-1">
+          {onEdit && (
+            <Button
+              variant="text"
+              size="sm"
+              data-testid={`habit-edit-${commitment.series_id}`}
+              onClick={onEdit}
+            >
+              Edit habit
+            </Button>
+          )}
+          {onStop && (
+            <Button
+              variant="text"
+              size="sm"
+              data-testid={`habit-stop-${commitment.series_id}`}
+              onClick={onStop}
+            >
+              Stop habit
+            </Button>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -296,11 +347,21 @@ function GoalCommitments({
   status,
   childCommitmentCount,
   onAddCommitment,
+  onEditCommitment,
+  onStopCommitment,
 }: {
   goal: GoalListViewItem;
   status: string | undefined;
   childCommitmentCount: number;
   onAddCommitment?: (goal: GoalListViewItem) => void;
+  onEditCommitment?: (
+    goal: GoalListViewItem,
+    commitment: GoalCommitment,
+  ) => void;
+  onStopCommitment?: (
+    goal: GoalListViewItem,
+    commitment: GoalCommitment,
+  ) => void;
 }) {
   const commitments = goal.commitments;
   if (!commitments) return null;
@@ -337,6 +398,16 @@ function GoalCommitments({
               <CommitmentRow
                 key={commitment.series_id}
                 commitment={commitment}
+                onEdit={
+                  onEditCommitment
+                    ? () => onEditCommitment(goal, commitment)
+                    : undefined
+                }
+                onStop={
+                  onStopCommitment
+                    ? () => onStopCommitment(goal, commitment)
+                    : undefined
+                }
               />
             ))}
           </ul>
@@ -357,6 +428,8 @@ export function GoalListView({
   actions,
   onEdit,
   onAddCommitment,
+  onEditCommitment,
+  onStopCommitment,
   onActionComplete,
   nested = false,
 }: GoalListViewProps) {
@@ -514,6 +587,8 @@ export function GoalListView({
           status={status}
           childCommitmentCount={childCommitmentCountById.get(goal.id) ?? 0}
           onAddCommitment={onAddCommitment}
+          onEditCommitment={onEditCommitment}
+          onStopCommitment={onStopCommitment}
         />
         {children.length > 0 && (
           <ul

@@ -286,6 +286,60 @@ describe("WhiteboardView", () => {
     expect(screen.getByText("Learn to solder")).toBeInTheDocument();
   });
 
+  it("shows the quiet Missed evidence where a closed day would have been", () => {
+    state.board = read(
+      {},
+      {
+        evidence: [
+          {
+            series_id: "s1",
+            title: "Meditate",
+            missed: 2,
+            owed: 1,
+            last_missed_on: "2026-10-21",
+          },
+        ],
+      },
+    );
+
+    render(<WhiteboardView payload={{}} />);
+
+    const evidence = screen.getByTestId("board-evidence");
+    expect(evidence).toBeInTheDocument();
+    expect(evidence).toHaveTextContent("Meditate · Missed · 2 · owed · 1");
+    // Quiet, never red and never a score: the line is muted body copy.
+    expect(evidence.className).not.toMatch(/accent-red/);
+    expect(screen.queryByText(/score|streak|overdue|behind/i)).toBeNull();
+  });
+
+  it("renders the evidence line on the phone Today list too", () => {
+    mockViewport(true);
+    state.board = read(
+      {},
+      {
+        evidence: [{ series_id: "s1", title: "Meditate", missed: 1, owed: 0 }],
+      },
+    );
+
+    render(<WhiteboardView payload={{}} />);
+
+    expect(screen.getByTestId("board-evidence")).toHaveTextContent(
+      "Meditate · Missed · 1",
+    );
+    // A board carrying only evidence is not the empty state.
+    expect(
+      screen.queryByTestId("whiteboard-ghost-card"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no evidence line on a clean board", () => {
+    state.board = read();
+
+    render(<WhiteboardView payload={{}} />);
+
+    expect(screen.queryByTestId("board-evidence")).not.toBeInTheDocument();
+  });
+
   it("shows a loading state while the read loads", () => {
     state.loading = true;
 

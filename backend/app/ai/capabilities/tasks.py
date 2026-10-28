@@ -38,9 +38,10 @@ from app.ai.capabilities.task_writes import (
 )
 from app.ai.capabilities.views import render
 from app.ai.serialization import restore_input_model
-from app.ai.task_similarity import SimilarTaskSummary, find_similar_tasks
+from app.ai.task_similarity import SimilarTaskSummary
 from app.config import settings
 from app.core.time import today as today_helper
+from app.domains.tasks import creation
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.actions import apply_task_action
 from app.domains.tasks.models import Task, TaskSeries
@@ -231,10 +232,15 @@ class CreateTaskOutput(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
     target_count: int | None = None
-    # Nothing was written: the user already has a task with this meaning.
+    # Nothing was written: the user already has an **open** task with this meaning.
     needs_clarification: bool = False
     question: str | None = None
     similar_tasks: list[SimilarTaskSummary] = Field(default_factory=list)
+    # The task WAS created. ``completed_match`` is a same-intent task the user
+    # completed recently: context, not a blocker (ADR-0039 amendment). Name it
+    # and offer the two choices ("Repeat it" / "Create new") without asking.
+    completed_match: SimilarTaskSummary | None = None
+    completed_match_note: str | None = None
 
 
 def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
@@ -246,40 +252,45 @@ def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
     )
 
 
+def _completed_context(created: creation.TaskCreation) -> dict:
+    """The completed-match context fields a created output carries."""
+    return {
+        "completed_match": created.completed_match,
+        "completed_match_note": created.completed_match_note,
+    }
+
+
 @typed_runner(CreateTaskInput)
 async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> CapabilityResult:
-    # Show, don't silently duplicate: a same-intent existing task is returned to
-    # the model as a clarification ("nothing was saved; ask the user") instead of
-    # creating a second row. A retry with confirm_similar=true is the user's yes.
-    if not params.confirm_similar:
-        # The model call goes through the Capability's injected client seam
-        # (ADR-0010); a test context without a factory falls back to the module
-        # default, which tests patch.
-        llm = context.llm(settings.simple_model) if context.llm_factory is not None else None
-        similar = await find_similar_tasks(
-            context.db,
-            context.user_id,
-            title=params.title,
-            description=params.description,
-            llm=llm,
-        )
-        if similar:
-            output = CreateTaskOutput(
-                needs_clarification=True,
-                question=_similar_task_question(similar),
-                similar_tasks=similar,
-            )
-            return CapabilityResult(output=output.model_dump(mode="json"))
+    # One creation path: the tasks creation service owns the ADR-0039 duplicate
+    # question and the write. A same-intent **open** task is returned to the model
+    # as a clarification ("nothing was saved; ask the user") instead of creating a
+    # second row; a retry with confirm_similar=true is the user's yes. A task the
+    # user **completed** recently is context: the create happens and the output
+    # names the match so the Assistant can say "repeat it or create new".
+    # The model call goes through the Capability's injected client seam
+    # (ADR-0010) on the configured cheap tier; a test context without a factory
+    # lets the creation service resolve the same tier.
+    llm = context.llm(settings.task_similarity_model) if context.llm_factory is not None else None
     payload = params.model_dump(mode="json", exclude_none=True)
     payload.pop("confirm_similar", None)
-    detail = await apply_task_action(
+    created_request = await creation.create_task_request(
         context.db,
         context.user_id,
-        action="create",
         payload=payload,
-        auto_applied=True,
-        record_audit=False,
+        source=creation.TaskCreationSource.user,
+        confirm_similar=params.confirm_similar,
+        llm=llm,
     )
+    if created_request.duplicates:
+        output = CreateTaskOutput(
+            needs_clarification=True,
+            question=_similar_task_question(list(created_request.duplicates)),
+            similar_tasks=list(created_request.duplicates),
+        )
+        return CapabilityResult(output=output.model_dump(mode="json"))
+    detail = created_request.detail
+    creation_undo = created_request.undo()
     if "task_id" not in detail:
         if "period_start" in detail:
             # A quota creates no row: report the current period and target, and
@@ -290,24 +301,26 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
                 period_start=date.fromisoformat(detail["period_start"]),
                 period_end=date.fromisoformat(detail["period_end"]),
                 target_count=detail["target_count"],
+                **_completed_context(created_request),
             )
             return CapabilityResult(
                 output=output.model_dump(mode="json"),
                 undo=UndoSpec(
-                    capability="tasks.discard_series",
-                    params={"series_id": detail["series_id"], "occurrence_ids": []},
+                    capability=creation_undo.capability,
+                    params=creation_undo.params,
                 ),
             )
         output = CreateTaskOutput(
             series_id=detail["series_id"],
             repeat_label=detail["repeat_label"],
             first_occurrence_date=detail["first_occurrence_date"],
+            **_completed_context(created_request),
         )
         return CapabilityResult(
             output=output.model_dump(mode="json"),
             undo=UndoSpec(
-                capability="tasks.discard_series",
-                params={"series_id": detail["series_id"], "occurrence_ids": []},
+                capability=creation_undo.capability,
+                params=creation_undo.params,
             ),
         )
     created = await tasks_service.get_task(context.db, context.user_id, detail["task_id"])
@@ -320,31 +333,26 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
         series_id=summary.series_id,
         repeat_label=summary.repeat_label,
         missed=summary.missed,
+        **_completed_context(created_request),
     )
-    series_id = detail.get("series_id")
-    if series_id is not None:
-        # A repeating create is one write: undo removes the whole creation (its
-        # occurrence rows plus the generating anchor), not just today's row.
-        undo = UndoSpec(
-            capability="tasks.discard_series",
-            params={"series_id": series_id, "occurrence_ids": [detail["task_id"]]},
-        )
-    else:
-        undo = UndoSpec(capability="tasks.delete", params={"task_id": detail["task_id"]})
-    return CapabilityResult(output=output.model_dump(), undo=undo)
+    return CapabilityResult(
+        output=output.model_dump(),
+        undo=UndoSpec(capability=creation_undo.capability, params=creation_undo.params),
+    )
 
 
 create_task_capability = Capability(
     name="tasks.create",
     description=(
         "Create a task ('add', 'capture', 'remember'). Repeat schedules ('work out "
-        "every day', 'pay rent on the 1st') go in repeat: one ordinary task per "
-        "scheduled day; a future first occurrence returns the series identity and "
-        "first_occurrence_date instead of a task today. Link a named goal with "
-        "goal_id. If a task with the same meaning exists, nothing is created "
-        "(needs_clarification + similar_tasks): name it, ask, re-call with "
-        "confirm_similar true only after the user agrees. Applies immediately; "
-        "undoable."
+        "every day', 'pay rent on the 1st') go in repeat: one task per scheduled "
+        "day; a future first occurrence returns the series identity + "
+        "first_occurrence_date, never a future row. Link a named goal with goal_id. "
+        "An open same-meaning task creates nothing (needs_clarification + "
+        "similar_tasks): name it, ask, re-call with confirm_similar true only after "
+        "the user agrees. If created with completed_match, the user recently "
+        "finished that task: name it, offer 'Repeat it' / 'Create new' from "
+        "completed_match_note, do not ask. Applies immediately; undoable."
     ),
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
@@ -418,8 +426,8 @@ delete_task_capability = Capability(
     name="tasks.delete",
     description=(
         "Delete a task. For one day of a repeating task removes only that day and "
-        "the repeat continues; to stop the series use tasks__update with repeat "
-        "null. Destructive: requires confirmation; undoable."
+        "the repeat continues; to stop the series search for 'update task' and set "
+        "repeat null. Destructive: requires confirmation; undoable."
     ),
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
@@ -490,8 +498,8 @@ update_task_capability = Capability(
     name="tasks.update",
     description=(
         "Update a task's title, description, priority, life area, due date, or "
-        "estimate. repeat changes the rule from now; null stops it. For planner "
-        "slots use planner__update_slot. Applies immediately; undoable."
+        "estimate. repeat changes the rule from now; null stops it. For a planner "
+        "slot search for 'update slot'. Applies immediately; undoable."
     ),
     input_schema=UpdateTaskInput,
     output_schema=TaskMutationOutput,
@@ -525,7 +533,7 @@ reschedule_task_capability = Capability(
     name="tasks.reschedule",
     description=(
         "Reschedule a task to a specific date and optional time. For a later date "
-        "or the backlog use tasks__defer. Applies immediately; undoable."
+        "or the backlog search for 'defer task'. Applies immediately; undoable."
     ),
     input_schema=RescheduleTaskInput,
     output_schema=TaskMutationOutput,
@@ -627,8 +635,8 @@ defer_task_capability = Capability(
     name="tasks.defer",
     description=(
         "Defer a task to a later date, or back to the backlog when no date is "
-        "given. For an exact date use tasks__reschedule. Applies immediately; "
-        "undoable."
+        "given. For an exact date search for 'reschedule task'. Applies "
+        "immediately; undoable."
     ),
     input_schema=DeferTaskInput,
     output_schema=TaskMutationOutput,
@@ -816,6 +824,11 @@ class LogQuotaOccurrenceInput(BaseModel):
     day: date | None = Field(
         default=None, alias="date", description="Local day it happened (defaults to today)."
     )
+    count: int = Field(
+        default=1,
+        ge=1,
+        description="Completions this log records (2 for 'I worked out twice today').",
+    )
 
 
 class LogQuotaOccurrenceOutput(TaskMutationOutput):
@@ -860,7 +873,9 @@ async def _run_log_occurrence(
 ) -> CapabilityResult:
     series = await _resolve_quota_series(context, params.series_id, params.title)
     day = params.day or await today_helper(context.db, context.user_id)
-    task = await tasks_service.log_quota_occurrence(context.db, context.user_id, series, day)
+    task = await tasks_service.log_quota_occurrence(
+        context.db, context.user_id, series, day, params.count
+    )
     [status] = [
         item
         for item in await quota_statuses(
@@ -885,9 +900,9 @@ async def _run_log_occurrence(
 log_quota_occurrence_capability = Capability(
     name="tasks.log_quota",
     description=(
-        "Log one completion of a quota ('3 times a week, any day') — the user "
-        "says 'I worked out'. Resolve it by series_id or title; one log per "
-        "local day. Undoable."
+        "Log a quota completion ('3 times a week, any day') — the user says "
+        "'I worked out' (count 2 for twice). Resolve it by series_id or title; "
+        "one counted row per local day. Undoable."
     ),
     input_schema=LogQuotaOccurrenceInput,
     output_schema=LogQuotaOccurrenceOutput,
@@ -897,7 +912,7 @@ log_quota_occurrence_capability = Capability(
 
 
 class UpdateSeriesInput(BaseModel):
-    series_id: str = Field(description="Id of the quota series to change.")
+    series_id: str = Field(description="Id of the repeating series to change.")
     repeat: RepeatRuleInput | None = Field(
         default=None,
         description="New rule (quota target, or fixed days), or null to stop it.",
@@ -1135,7 +1150,8 @@ bulk_delete_capability = Capability(
     name="tasks.bulk_delete",
     description=(
         "Delete every task matching a filter ('clear the backlog'). For one task "
-        "by id use tasks__delete. Destructive: requires confirmation; undoable."
+        "by id search for 'delete task'. Destructive: requires confirmation; "
+        "undoable."
     ),
     input_schema=BulkDeleteInput,
     output_schema=BulkMutationOutput,
@@ -1157,7 +1173,7 @@ class BulkCompleteInput(TaskFilter):
 async def _run_bulk_complete(
     context: CapabilityContext, params: BulkCompleteInput
 ) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [task_undo_params("complete", task) for task in tasks]
@@ -1233,7 +1249,7 @@ def _summarize_bulk_update(params: BulkUpdateInput) -> str:
 
 @typed_runner(BulkUpdateInput)
 async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(
+    tasks = await tasks_service.list_bulk_tasks(
         context.db, context.user_id, _bulk_update_filter(params)
     )
     if not tasks:
@@ -1284,7 +1300,7 @@ class BulkRescheduleInput(TaskFilter):
 async def _run_bulk_reschedule(
     context: CapabilityContext, params: BulkRescheduleInput
 ) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [task_undo_params("schedule", task) for task in tasks]
@@ -1302,7 +1318,8 @@ bulk_reschedule_capability = Capability(
     name="tasks.bulk_reschedule",
     description=(
         "Reschedule all tasks matching a filter to one date and time. For later "
-        "dates or the backlog use tasks__bulk_defer. Applies immediately; undoable."
+        "dates or the backlog search for 'bulk defer'. Applies immediately; "
+        "undoable."
     ),
     input_schema=BulkRescheduleInput,
     output_schema=BulkMutationOutput,
@@ -1327,7 +1344,7 @@ class BulkDeferInput(TaskFilter):
 
 @typed_runner(BulkDeferInput)
 async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [

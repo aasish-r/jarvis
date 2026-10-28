@@ -21,7 +21,7 @@ from app.ai.capabilities.contract import (
 )
 from app.ai.capabilities.views import render
 from app.ai.enrich import enrich_meal_extractions, is_low_quality_meal_extraction
-from app.ai.extractors.meal import MealExtractor
+from app.ai.extraction_pipeline import extract_meal_items
 from app.config import settings
 from app.domains.nutrition.models import NutritionLog
 from app.domains.nutrition.service import (
@@ -171,10 +171,10 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
     else:
         qualifiers = _preparation_qualifiers(params.description)
         llm = context.llm(settings.extraction_model)
-        extracted = await MealExtractor(llm).extract(
-            params.description, today=day, db=context.db, user_id=context.user_id
+        extracted = await extract_meal_items(
+            context.db, context.user_id, params.description, today=day, llm=llm
         )
-        meal = next((item for item in extracted.items if item.type == "meal"), None)
+        meal = next((item for item in extracted if item.type == "meal"), None)
         if meal is None:
             raise ValueError("Could not identify a meal to log.")
         if qualifiers:
@@ -299,7 +299,8 @@ update_nutrition_log_capability = Capability(
     name="nutrition.update_log",
     description=(
         "Update a logged meal (description, type, time, macros, notes, status). "
-        "Resolve the meal id with nutrition__log first. Applies immediately; "
+        "Resolve the meal id with the nutrition log (search for 'nutrition log') "
+        "first. Applies immediately; "
         "undoable."
     ),
     input_schema=UpdateNutritionLogInput,

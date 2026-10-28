@@ -2,22 +2,23 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 
 from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.enrich import is_low_quality_meal_extraction
-from app.ai.extraction import ExtractionEngine
+from app.ai.extraction_items import validate_item
+from app.ai.extraction_pipeline import reparse_item
 from app.ai.goal_nudge_composer import GoalNudgeComposer
 from app.ai.llm import get_llm_client
 from app.ai.schemas import ExtractedItem, TaskAction
+from app.ai.task_similarity import SimilarTaskSummary
 from app.config import settings
 from app.core.cross_domain_reads import (
-    FitnessCreate,
     PhysicalFitnessLog,
     WeightLog,
-    WeightLogCreate,
     estimate_calories,
     upsert_weight,
 )
@@ -29,9 +30,7 @@ from app.domains.coaching import service as coaching_service
 from app.domains.coaching.delivery_models import record_delivery_event
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation import service as conversation_service
-from app.domains.events.schemas import GenericEventCreate
 from app.domains.goals.models import Goal, GoalProgress
-from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.goals.service import list_goals
 from app.domains.health.journal import (
     HEALTH_SUGGESTION_DOMAINS,
@@ -39,16 +38,13 @@ from app.domains.health.journal import (
     validate_health_extracted_item,
 )
 from app.domains.learnings.models import Learning
-from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
-from app.domains.mental.schemas import MentalFitnessLogCreate
-from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, NutritionSkipCreate
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
-from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
+from app.domains.tasks import creation
 from app.domains.tasks.models import Task
-from app.domains.tasks.schemas import TaskCreate, TaskUpdate
+from app.domains.tasks.schemas import TaskUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -217,15 +213,19 @@ async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body:
         raise ValueError("Health suggestions require structured confirmation")
     logger.info("Reparse suggestion id=%s user=%s", suggestion.id, suggestion.user_id)
     llm = get_llm_client(settings.extraction_model)
-    engine = ExtractionEngine(llm)
 
     goals = await list_goals(db, suggestion.user_id)
     goals_context = [
         {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
 
-    result = await engine.reparse(
-        new_body, goals=goals_context, today=await user_today(db, suggestion.user_id)
+    result = await reparse_item(
+        db,
+        suggestion.user_id,
+        new_body,
+        goals=goals_context,
+        today=await user_today(db, suggestion.user_id),
+        llm=llm,
     )
 
     suggestion.body_text = result.body_text
@@ -366,11 +366,15 @@ class MaterializeResult:
     ``record`` is the created ORM row (or ``None`` for types that only mutate
     existing state). ``record_id`` is reported in ``record_summary`` even when
     there is no new row. ``ok`` is False when a type could not be applied.
+    ``duplicates`` is non-empty when the shared task-creation service refused the
+    write because the user already has a same-intent task; the caller stages the
+    item for review instead (the bell is the review surface, ADR-0039).
     """
 
     record: object | None = None
     record_id: str | None = None
     ok: bool = True
+    duplicates: tuple[SimilarTaskSummary, ...] = ()
 
 
 def _created(record: object) -> MaterializeResult:
@@ -378,9 +382,15 @@ def _created(record: object) -> MaterializeResult:
 
 
 async def _materialize_task(
-    db: AsyncSession, user_id: str, suggestion: Suggestion
+    db: AsyncSession, user_id: str, suggestion: Suggestion, *, approved: bool = False
 ) -> MaterializeResult:
-    from app.domains.tasks.actions import apply_task_action
+    """Materialize a ``task`` suggestion through the one task-creation service.
+
+    ``approved`` is the user's explicit yes (approving the staged row); an
+    extracted item that auto-materializes has not been approved, so it still
+    asks the shared duplicate question. A match returns the duplicates instead
+    of writing; the staging seam turns that into a pending bell row.
+    """
     from app.domains.tasks.service import get_task
 
     parsed = suggestion.parsed_data or {}
@@ -400,8 +410,8 @@ async def _materialize_task(
         "effort_level": parsed.get("effort_level"),
         "effort_category": parsed.get("effort_category"),
     }
-    # The dispatcher owns the status default and the done-stamp; only a parsed
-    # ``done`` is passed explicitly.
+    # The creation service's dispatch owns the status default and the done-stamp;
+    # only a parsed ``done`` is passed explicitly.
     if parsed.get("status") == "done":
         data["status"] = "done"
     # Deliberately no ``repeat`` here: the task parsed-data spec never emits one
@@ -409,8 +419,19 @@ async def _materialize_task(
     # and the recurring create contract can answer with a series payload that has
     # no task id — which this materializer's record expects. A stray parsed
     # ``repeat`` is ignored rather than forwarded (#248 review fix).
-    detail = await apply_task_action(db, user_id, action="create", payload=data, record_audit=False)
-    return _created(await get_task(db, user_id, detail["task_id"]))
+    created = await creation.create_task_request(
+        db,
+        user_id,
+        payload=data,
+        source=(
+            creation.TaskCreationSource.approval
+            if approved
+            else creation.TaskCreationSource.extraction
+        ),
+    )
+    if created.duplicates:
+        return MaterializeResult(ok=False, duplicates=created.duplicates)
+    return _created(await get_task(db, user_id, created.detail["task_id"]))
 
 
 async def _materialize_fitness(
@@ -824,16 +845,26 @@ def _schema_data(schema, parsed: dict, **defaults) -> dict:
     return {**known, **defaults}
 
 
-def _validate_task(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    TaskCreate.model_validate(
-        _schema_data(
-            TaskCreate,
-            parsed,
-            title=parsed.get("title") or suggestion.body_text,
-            goal_id=parsed.get("goal_id") or suggestion.goal_id,
-        )
+def _validate_typed(suggestion: Suggestion, source_date: date) -> None:
+    """Validate a staged row against the one typed extraction schema.
+
+    The extraction pipeline and the materializer share :mod:`app.ai.extraction_items`
+    (which in turn reuses the capability/domain input models), so the shape an
+    item is validated against when the model emits it is the same shape it is
+    validated against when the user approves it. Type-specific refinements that
+    need DB context (owned task/goal/learning ids, health domains) stay below.
+    """
+    validate_item(
+        suggestion.type,
+        suggestion.parsed_data or {},
+        suggestion.body_text,
+        goal_id=suggestion.goal_id,
+        source_date=source_date,
     )
+
+
+def _validate_task(suggestion: Suggestion, source_date: date) -> None:
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_task_action(suggestion: Suggestion, source_date: date) -> None:
@@ -847,108 +878,44 @@ def _validate_task_action(suggestion: Suggestion, source_date: date) -> None:
 
 
 def _validate_workout(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    FitnessCreate.model_validate(
-        _schema_data(
-            FitnessCreate,
-            parsed,
-            date=source_date,
-            log_type=parsed.get("log_type") or "workout",
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_meal(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    NutritionCreate.model_validate(
-        _schema_data(
-            NutritionCreate,
-            parsed,
-            date=source_date,
-            meal_type=parsed.get("meal_type") or "meal",
-            description=parsed.get("description") or parsed.get("meal_name") or "meal",
-        )
-    )
-    for ingredient in parsed.get("ingredients", []):
-        MealIngredientItem.model_validate(ingredient)
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_meal_skip(suggestion: Suggestion, source_date: date) -> None:
     from app.domains.nutrition.service import MAIN_MEAL_TYPES
 
-    parsed = suggestion.parsed_data or {}
-    skip = NutritionSkipCreate.model_validate(
-        {"date": _parse_date(parsed.get("date")) or source_date, **parsed}
-    )
-    if skip.meal_type not in MAIN_MEAL_TYPES:
-        raise ValueError(f"Invalid meal_type for skip: {skip.meal_type!r}")
+    _validate_typed(suggestion, source_date)
+    meal_type = (suggestion.parsed_data or {}).get("meal_type")
+    if meal_type not in MAIN_MEAL_TYPES:
+        raise ValueError(f"Invalid meal_type for skip: {meal_type!r}")
 
 
 def _validate_weight(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    WeightLogCreate.model_validate(
-        _schema_data(
-            WeightLogCreate,
-            parsed,
-            weight_kg=parsed["weight_kg"],
-            date=_parse_date(parsed.get("date")) or source_date,
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_sleep(suggestion: Suggestion, source_date: date) -> None:
-    SleepLogCreate.model_validate(
-        _schema_data(SleepLogCreate, suggestion.parsed_data or {}, date=source_date)
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_mental(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    MentalFitnessLogCreate.model_validate(
-        _schema_data(
-            MentalFitnessLogCreate,
-            parsed,
-            date=source_date,
-            session_type=parsed.get("session_type") or "mood",
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_event(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    GenericEventCreate.model_validate(
-        _schema_data(
-            GenericEventCreate,
-            parsed,
-            date=source_date,
-            event_type=parsed.get("event_type") or "general",
-            title=suggestion.body_text,
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_fitness_milestone(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    GenericEventCreate.model_validate(
-        {
-            "date": _parse_date(parsed.get("date")) or source_date,
-            "event_type": "fitness_milestone",
-            "category": parsed.get("category"),
-            "title": parsed.get("title") or suggestion.body_text,
-            "data": {"notes": parsed.get("notes")},
-        }
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_goal_progress(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    GoalProgressCreate.model_validate(
-        {
-            "note": parsed.get("note") or suggestion.body_text,
-            "sentiment": parsed.get("sentiment", 3),
-            "date": _parse_date(parsed.get("date")) or source_date,
-        }
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
@@ -960,24 +927,11 @@ def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
 
 
 def _validate_learning(suggestion: Suggestion, source_date: date) -> None:
-    payload = dict(suggestion.parsed_data or {})
-    if isinstance(payload.get("tags"), str):
-        payload["tags"] = [payload["tags"]] if payload["tags"].strip() else []
-    LearningCreate.model_validate(payload)
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_learning_evidence(suggestion: Suggestion, source_date: date) -> None:
-    parsed = suggestion.parsed_data or {}
-    if not parsed.get("learning_id"):
-        raise ValueError("learning_id is required for learning evidence")
-    EvidenceCreate.model_validate(
-        _schema_data(
-            EvidenceCreate,
-            parsed,
-            occurred_on=_parse_date(parsed.get("occurred_on")) or source_date,
-            input_source_id=suggestion.input_source_id,
-        )
-    )
+    _validate_typed(suggestion, source_date)
 
 
 def _validate_task_update(suggestion: Suggestion, source_date: date) -> None:
@@ -1046,16 +1000,26 @@ class Materializer:
 
     One instance per suggestion type. ``materialize`` returns a
     :class:`MaterializeResult` and should delegate to the owning domain's
-    service instead of constructing ORM rows directly.
+    service instead of constructing ORM rows directly. ``materialize_approved``
+    is set only where approving the staged row changes the materialization (the
+    ``task`` type: the user's approval is the duplicate question's answer).
     """
 
     table: str
     validate: Callable[[Suggestion, date], None]
     materialize: Callable[[AsyncSession, str, Suggestion], Awaitable[MaterializeResult]]
+    materialize_approved: (
+        Callable[[AsyncSession, str, Suggestion], Awaitable[MaterializeResult]] | None
+    ) = None
 
 
 REGISTRY: dict[str, Materializer] = {
-    "task": Materializer("tasks", _validate_task, _materialize_task),
+    "task": Materializer(
+        "tasks",
+        _validate_task,
+        _materialize_task,
+        partial(_materialize_task, approved=True),
+    ),
     "task_action": Materializer("task_action", _validate_task_action, _materialize_task_action),
     "workout": Materializer("fitness", _validate_workout, _materialize_workout),
     "meal": Materializer("nutrition", _validate_meal, _materialize_meal),
@@ -1142,14 +1106,61 @@ async def _dispatch_materializer(
     db: AsyncSession,
     user_id: str,
     suggestion: Suggestion,
+    *,
+    approved: bool = False,
 ) -> MaterializeResult:
-    """Single execution seam shared by extraction and manual approval."""
-    result = await materializer.materialize(db, user_id, suggestion)
+    """Single execution seam shared by extraction and manual approval.
+
+    ``approved`` means the user approved the staged row, so a materializer that
+    asks a question with a different answer on approval (the ``task`` duplicate
+    check) uses its approved variant.
+    """
+    materialize = materializer.materialize
+    if approved and materializer.materialize_approved is not None:
+        materialize = materializer.materialize_approved
+    result = await materialize(db, user_id, suggestion)
     if result.record is not None:
         await db.flush()
         if result.record_id is None:
             result = replace(result, record_id=getattr(result.record, "id", None))
     return result
+
+
+async def _stage_similar_task_duplicate(
+    db: AsyncSession,
+    user_id: str,
+    item: ExtractedItem,
+    input_source_id: str,
+    duplicates: tuple[SimilarTaskSummary, ...],
+) -> Suggestion:
+    """Stage an extracted task whose intent the user already has.
+
+    The bell is the review surface (ADR-0039): the item is neither created nor
+    silently dropped, and ``parsed_data.similar_task`` names the task it
+    duplicates so the card can say so. Same shape as the Journal's cross-day
+    duplicate stage.
+    """
+    match = duplicates[0]
+    parsed_data = dict(item.parsed_data or {})
+    parsed_data["title"] = parsed_data.get("title") or item.body_text
+    parsed_data["similar_task"] = {
+        "id": match.id,
+        "reference_number": match.reference_number,
+        "title": match.title,
+        "status": match.status,
+    }
+    return await create_suggestion(
+        db,
+        user_id,
+        {
+            "input_source_id": input_source_id,
+            "type": item.type,
+            "body_text": item.body_text,
+            "parsed_data": parsed_data,
+            "goal_id": item.goal_id,
+            "confidence": item.confidence,
+        },
+    )
 
 
 async def materialize_or_stage_extracted_item(
@@ -1232,6 +1243,11 @@ async def materialize_or_stage_extracted_item(
         return MaterializationOutcome(suggestion=suggestion)
 
     result = await _dispatch_materializer(materializer, db, user_id, materialization_input)
+    if result.duplicates:
+        suggestion = await _stage_similar_task_duplicate(
+            db, user_id, item, input_source_id, result.duplicates
+        )
+        return MaterializationOutcome(suggestion=suggestion)
     if not result.ok:
         if item.type == "task_action":
             raise ValueError("Task action could not be materialized")
@@ -1250,7 +1266,9 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     if materializer is None:
         raise ValueError(f"Unknown suggestion type: {suggestion.type}")
 
-    result = await _dispatch_materializer(materializer, db, suggestion.user_id, suggestion)
+    result = await _dispatch_materializer(
+        materializer, db, suggestion.user_id, suggestion, approved=True
+    )
     if not result.ok and suggestion.type != "task_action":
         # ``task_action`` reports "staged, not auto-dispatched" through the
         # payload's ``dispatched`` flag (it is resolved, just not applied); for

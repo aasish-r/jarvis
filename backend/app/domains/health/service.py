@@ -11,9 +11,10 @@ appropriate HTTP status.
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -330,4 +331,118 @@ async def serialize_access(db: AsyncSession, grant: HealthProfileAccess) -> Heal
         invited_at=grant.invited_at,
         accepted_at=grant.accepted_at,
         revoked_at=grant.revoked_at,
+    )
+
+
+# --- owner-only Assistant summary (T3/#302) --------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerHealthOccurrence:
+    """One recent occurrence, reduced to the owner-safe state fields.
+
+    Deliberately excludes ``note``, ``user_context``, ``impact``,
+    ``things_tried``, ``reported_response``, ``body_area``, ``duration_text`` and
+    every ``source_*`` excerpt: the Assistant summarises that an issue occurred,
+    not the medically sensitive prose describing it.
+    """
+
+    start_date: date
+    end_date: date | None
+    severity: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerHealthIssue:
+    """An open issue with its occurrences inside the trailing window."""
+
+    id: str
+    name: str
+    domain: str
+    category: str
+    status: str
+    occurrences: list[OwnerHealthOccurrence]
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerHealthSummary:
+    """The owner's own open issues and recent occurrences.
+
+    Owner-only by construction: every statement filters ``user_id == owner_id``
+    and no access grant or ``resolve_health_profile`` path is consulted. Shared
+    profiles are a UI surface; the Assistant answers about the user's own body.
+    """
+
+    as_of: date
+    window_start: date
+    window_days: int
+    issues: list[OwnerHealthIssue]
+
+
+async def owner_summary(
+    db: AsyncSession, owner_id: str, *, as_of: date, window_days: int = 30
+) -> OwnerHealthSummary:
+    """Open issues plus their occurrences in the trailing window, owner-only.
+
+    Reuses ``merged_issue_ids`` so an occurrence recorded on an issue that was
+    later merged still counts under its canonical issue, and reads only open,
+    unmerged issues. A ``start_date`` on/before ``as_of`` keeps a future-dated
+    record from leaking in; the coalesced end date makes a multi-day occurrence
+    count while it overlaps the window.
+    """
+    window_start = as_of - timedelta(days=window_days)
+    issues = list(
+        (
+            await db.execute(
+                select(HealthIssue)
+                .where(
+                    HealthIssue.user_id == owner_id,
+                    HealthIssue.status == "open",
+                    HealthIssue.merged_into_id.is_(None),
+                )
+                .order_by(HealthIssue.display_name.asc(), HealthIssue.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    reads: list[OwnerHealthIssue] = []
+    for issue in issues:
+        issue_ids = await merged_issue_ids(db, owner_id, issue.id)
+        occurrences = list(
+            (
+                await db.execute(
+                    select(HealthOccurrence)
+                    .where(
+                        HealthOccurrence.user_id == owner_id,
+                        HealthOccurrence.issue_id.in_(issue_ids),
+                        HealthOccurrence.start_date <= as_of,
+                        func.coalesce(HealthOccurrence.end_date, HealthOccurrence.start_date)
+                        >= window_start,
+                    )
+                    .order_by(HealthOccurrence.start_date.desc(), HealthOccurrence.id.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        reads.append(
+            OwnerHealthIssue(
+                id=issue.id,
+                name=issue.display_name,
+                domain=issue.domain,
+                category=issue.primary_category,
+                status=issue.status,
+                occurrences=[
+                    OwnerHealthOccurrence(
+                        start_date=occurrence.start_date,
+                        end_date=occurrence.end_date,
+                        severity=occurrence.severity,
+                    )
+                    for occurrence in occurrences
+                ],
+            )
+        )
+    return OwnerHealthSummary(
+        as_of=as_of, window_start=window_start, window_days=window_days, issues=reads
     )
