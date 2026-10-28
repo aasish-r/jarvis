@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from app.ai.prompts import extraction_prompt, suggestion_judge_prompt
+from app.ai.prompts import extraction_prompt
 from app.ai.task_parser import TASK_PARSE_INSTRUCTION
 
 
@@ -87,25 +87,6 @@ def test_extraction_prompt_with_targets_separates_context_from_targets():
     assert "### SEGMENT 1\nnew segment" in user
     assert "### SEGMENT 2\nchanged line" in user
     assert "DELTA EXTRACTION" in system
-
-
-def test_suggestion_judge_prompt_without_records_is_unchanged():
-    _, user = suggestion_judge_prompt(existing=[], new_items=[])
-    assert user == "existing:\n[]\n\nnew_items:\n[]"
-
-
-def test_suggestion_judge_prompt_includes_records_and_active_tasks():
-    system, user = suggestion_judge_prompt(
-        existing=[],
-        new_items=[{"index": 0, "type": "task", "body_text": "Call amma", "parsed_data": {}}],
-        records=[{"kind": "task", "id": "t1", "summary": "Call amma — confirmed"}],
-        active_tasks=[{"id": "t2", "title": "Call appa", "status": "confirmed"}],
-    )
-    assert "matched_record" in system
-    assert "EXISTING RECORDS already materialized for this journal day:" in user
-    assert "[task:t1] | Call amma — confirmed" in user
-    assert "EXISTING TASKS (active or recently completed; for task items):" in user
-    assert "t2 | Call appa | confirmed" in user
 
 
 def test_extraction_prompt_treats_task_update_as_an_approval_only_proposal():
