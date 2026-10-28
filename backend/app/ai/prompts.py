@@ -506,7 +506,7 @@ def daily_reflection_prompt(
         "is only named when it is one of the supplied digest items.\n\n"
         "If a `wellbeing` block is present, `digital_entertainment_minutes` means time on "
         "social and entertainment sites or apps. `digital_distraction_minutes` means the "
-        "portion overlapping planned focus or task blocks. Use those exact meanings; do not "
+        "portion overlapping planned focus blocks. Use those exact meanings; do not "
         "call either metric focused time or physical activity. Witness, do not warn."
     )
     user = f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"

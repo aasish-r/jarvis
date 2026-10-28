@@ -98,7 +98,7 @@ async def test_session_resolution_payload_lists_the_slot_tasks(db, sample_user):
     from app.ai.capabilities.planner import build_session_resolution_payload
     from app.domains.tasks.models import Task
 
-    block = _block(sample_user.id, block_type="task")
+    block = _block(sample_user.id)
     task = Task(
         user_id=sample_user.id,
         title="Draft the outline",
@@ -238,13 +238,13 @@ async def test_seed_endpoint_rejects_a_foreign_or_nonresolvable_slot(client, db,
     )
     assert missing.status_code == 404
 
-    break_block = _block(sample_user.id, block_type="break")
-    db.add(break_block)
+    meeting_block = _block(sample_user.id, block_type="meeting")
+    db.add(meeting_block)
     await db.flush()
     not_resolvable = await client.post(
         "/api/conversation/session-resolution",
         headers=_headers(sample_user.id),
-        json={"slot_id": break_block.id},
+        json={"slot_id": meeting_block.id},
     )
     assert not_resolvable.status_code == 409
 

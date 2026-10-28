@@ -18,8 +18,8 @@ The user-approved rule:
   in-progress slots that have an end, and timed Google Calendar events, are
   immovable. All-day GCal events do not block: they carry no busy hours to
   reserve, so they are skipped deliberately.
-- **Shape.** Only ``block_type="task"`` blocks are emitted — never a break or a
-  padding block. A task that cannot fit before 22:00 local is reported in
+- **Shape.** Only ``block_type="focus"`` blocks are emitted — never a break or
+  a padding block. A task that cannot fit before 22:00 local is reported in
   ``skipped_tasks`` with one fixed reason; later tasks still try the remaining
   room, and the user's order is preserved among everything placed.
 
@@ -125,7 +125,7 @@ def _wall_clock(moment: datetime) -> str:
 async def build_suggested_plan(
     db: AsyncSession, user_id: str, day: date, task_ids: list[str] | None
 ) -> SuggestedPlanOut:
-    """Suggest deterministic task blocks for ``day``, without writing anything.
+    """Suggest deterministic focus blocks for ``day``, without writing anything.
 
     ``task_ids`` is the board's ordered selection; absent, the computed day's
     unscheduled tasks (in the tasks domain's computed order) are the candidates.
@@ -159,7 +159,7 @@ async def build_suggested_plan(
             SuggestedBlockOut(
                 starts_at=_wall_clock(slot_start),
                 ends_at=_wall_clock(slot_end),
-                block_type="task",
+                block_type="focus",
                 life_area=task.life_area,
                 task_ids=[task.id],
             )

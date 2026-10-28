@@ -87,7 +87,7 @@ async def test_compute_day_scheduled_blocks(client, auth_and_user, mock_gcal_emp
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "break",
+            "block_type": "meeting",
             "starts_at": "2026-05-26T10:00:00",
             "ends_at": "2026-05-26T10:30:00",
         },
@@ -97,7 +97,7 @@ async def test_compute_day_scheduled_blocks(client, auth_and_user, mock_gcal_emp
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "break",
+            "block_type": "meeting",
             "starts_at": "2026-05-26T11:00:00",
             "ends_at": "2026-05-26T11:30:00",
         },

@@ -100,13 +100,13 @@ describe("TimeGrid manual slot creation", () => {
     expect(screen.queryByLabelText("Slot title")).not.toBeInTheDocument();
   });
 
-  it("shows the block type tag for manual personal slots", () => {
-    const personalBlock: TimeBlockOut = {
+  it("shows the block type tag for manual meeting slots", () => {
+    const meetingBlock: TimeBlockOut = {
       id: "slot-1",
       title: "Dinner",
       starts_at: "2026-05-28T18:00:00",
       ends_at: "2026-05-28T18:30:00",
-      block_type: "personal",
+      block_type: "meeting",
       source: "manual",
       status: "planned",
       life_area: "personal",
@@ -119,7 +119,7 @@ describe("TimeGrid manual slot creation", () => {
       <QueryClientProvider client={queryClient}>
         <DndContext>
           <TimeGrid
-            scheduledBlocks={[personalBlock]}
+            scheduledBlocks={[meetingBlock]}
             gcalEvents={[]}
             selectedDate="2026-05-28"
           />
@@ -127,7 +127,8 @@ describe("TimeGrid manual slot creation", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getAllByText("Personal")).toHaveLength(2);
+    expect(screen.getByText("Meeting")).toBeInTheDocument();
+    expect(screen.getByText("Personal")).toBeInTheDocument();
   });
 
   it("lets the user nudge the start/end times before saving", () => {

@@ -49,7 +49,7 @@ export function usePlannerDragReschedule({
         const durationMin = task.estimated_minutes || 30;
 
         createSlot({
-          block_type: "task",
+          block_type: "focus",
           source: "manual",
           starts_at: buildDateTime(selectedDate, startsAt),
           ends_at: slotEnd(selectedDate, startsAt, durationMin),

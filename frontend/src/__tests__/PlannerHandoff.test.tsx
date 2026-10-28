@@ -159,7 +159,7 @@ describe("suggestPlan task ids", () => {
       {
         starts_at: "09:00",
         ends_at: "09:30",
-        block_type: "task",
+        block_type: "focus",
         life_area: "work",
         task_ids: ["task-1"],
       },

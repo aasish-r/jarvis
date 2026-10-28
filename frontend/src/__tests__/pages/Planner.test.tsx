@@ -293,14 +293,14 @@ const suggestedPlan: SuggestedPlan = {
     {
       starts_at: "09:00",
       ends_at: "09:30",
-      block_type: "task",
+      block_type: "focus",
       life_area: "work",
       task_ids: ["task-work"],
     },
     {
       starts_at: "11:30",
       ends_at: "12:00",
-      block_type: "task",
+      block_type: "focus",
       life_area: "personal",
       task_ids: ["task-personal"],
     },
@@ -348,7 +348,7 @@ beforeEach(() => {
           title: "Personal errand",
           starts_at: "2026-05-28T11:00:00",
           ends_at: "2026-05-28T11:30:00",
-          block_type: "personal",
+          block_type: "meeting",
           source: "manual",
           status: "planned",
           life_area: "personal",
@@ -669,15 +669,15 @@ describe("Planner", () => {
     );
   });
 
-  it("highlights a task-block check-in deep link the same way", async () => {
-    // #209 emits the same `action=resolve` link for task blocks; the handler
-    // must not care which check-in kind produced it.
+  it("highlights a check-in deep link the same way", async () => {
+    // #209 emits the same `action=resolve` link for every focus check-in; the
+    // handler must not care which block produced it.
     mocks.dayPlan.dayPlan?.scheduled_blocks.push({
       id: "block-task",
       title: "Inbox zero",
       starts_at: "2026-05-28T13:00:00",
       ends_at: "2026-05-28T14:00:00",
-      block_type: "task",
+      block_type: "focus",
       source: "manual",
       status: "planned",
       life_area: "work",

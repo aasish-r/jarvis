@@ -42,7 +42,7 @@ DROPPED_AFTER_HOUR = 14
 FIRST_OBSERVATION_COOLDOWN = timedelta(days=3650)
 
 _GROUNDED_STATUSES = ("done", "cancelled")
-_COUNTED_BLOCK_TYPES = ("focus", "task")
+_COUNTED_BLOCK_TYPES = ("focus",)
 
 _SOFT_QUESTION = "Is that still the week you want?"
 _DIRECT_QUESTION = "Want to look at what got in the way?"
@@ -59,7 +59,7 @@ def _was(count: int) -> str:
 def _statement(finished: int, done: int, dropped: int, after_14: int) -> str:
     """The evidence-bearing observation; deterministic, no LLM wording."""
     statement = (
-        f"You planned {finished} focus and task {_plural(finished, 'block')} in the last "
+        f"You planned {finished} focus {_plural(finished, 'block')} in the last "
         f"{FIRST_OBSERVATION_WINDOW_DAYS} days: {done} {_was(done)} finished and "
         f"{dropped} {_was(dropped)} cancelled."
     )

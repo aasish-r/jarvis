@@ -82,7 +82,7 @@ async def test_grounded_observation_reports_counts_and_time_of_day(db, sample_us
     assert signal.sample_size == 3
     assert signal.minimum == FIRST_OBSERVATION_MIN_BLOCKS
     assert signal.ref_type is None and signal.ref_id is None
-    assert "3 focus and task blocks" in signal.statement
+    assert "3 focus blocks" in signal.statement
     assert "1 was finished" in signal.statement
     assert "2 were cancelled" in signal.statement
     assert "2 of the 2 cancellations started after 14:00" in signal.statement

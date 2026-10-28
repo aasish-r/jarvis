@@ -71,7 +71,7 @@ async def test_audit_generic_reality_evaluator():
             starts_at=datetime(2026, 7, 4, 9, 0),
             ends_at=datetime(2026, 7, 4, 10, 0),
             title="Work",
-            block_type="task",
+            block_type="focus",
             effort_category="deep_work",
             status="planned",
             notes=None,
