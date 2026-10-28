@@ -24,7 +24,7 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 
 A **Habit** is the user-facing word for this derived view (ADR-0046); it is not a noun in this domain: it is an ordinary recurring task whose `goal_id` is set (see `GLOSSARY.md`, ADR-0044). Nothing about it is stored — no table, column, status or counter.
 
-`list_goal_commitments(db, user_id, goal_ids, week_start, week_end, today)` returns one entry per goal-linked series with `series_id`, `goal_id`, `title`, `cadence`, `since`, `stopped_at`, `planned_this_week`, `done_this_week`, `left_this_week` and seven `states` (`done | skipped | missed | open | planned | not_planned`). The counting contract:
+`list_goal_commitments(db, user_id, goal_ids, week_start, week_end, today)` returns one entry per goal-linked series with `series_id`, `goal_id`, `title`, `cadence`, `cadence_kind`, `period`, `repeat` (the rule the habit row's editor opens), `since`, `stopped_at`, `planned_this_week`, `done_this_week`, `left_this_week` and seven `states` (`done | skipped | missed | open | planned | not_planned`). The counting contract:
 
 - The week is the user's **local** Monday-anchored span (`core.time.week_span`) supplied by the caller; never a server date.
 - The **past** comes from occurrence rows bucketed by `scheduled_date` — a late tick inside the two-day grace still scores its planned day.
@@ -32,8 +32,9 @@ A **Habit** is the user-facing word for this derived view (ADR-0046); it is not 
 - A **soft-deleted** occurrence is not part of the plan and is never re-derived from the rule, even for today or later.
 - **Missed** (system auto-close) and **skipped** (user) stay distinct (ADR-0038); neither counts as done.
 - `planned_this_week` is the whole plan; `left_this_week` is only what is still actionable (today and later), so a past Missed day never reads as "left".
-- A **quota** series (`cadence="quota"`, ADR-0045) branches the same contract: `planned_this_week` = the target snapshot (its first completion's `quota_target` in the week, else `target_count`), `done_this_week` = its done completions in the week, `left_this_week = max(0, planned - done)`, and day states are only `done` / `not_planned` (never `planned`/`open`). Every row carries additive `cadence_kind` (`date_set` | `quota`) so a surface can branch without parsing the label; the quota cadence label is ``3 times a week``.
-- A **stopped** series keeps its history and gets no future expectation.
+- A **quota** series (`cadence="quota"`, ADR-0045) branches the same contract: `planned_this_week` = the target snapshot (its first completion's `quota_target` in the period, else `target_count`), `done_this_week` = the **sum of its counted completions** (`quota_count`, so "twice today" counts twice) in the period, `left_this_week = max(0, planned - done)`, and day states are only `done` / `not_planned` (never `planned`/`open`). Every row carries additive `cadence_kind` (`date_set` | `quota`) so a surface can branch without parsing the label, and additive `period` (`week` | `month`) so the copy words the quota's own unit; the quota cadence label is ``3 times a week`` / ``3 times a month``. The shipped field names keep `_this_week` for wire compatibility even on a monthly quota; `period` is the unit authority.
+- A **stopped** series keeps its history and gets no future expectation. Stopping (and editing the rule) goes through the tasks domain's series-addressed `PATCH /api/tasks/series/{id}`, so the Goals habit row can act on any day; `repeat` reads `null` once stopped and the row hides its edit/stop affordances.
+- The additive `repeat` field is the current rule, so the habit row can open the one repeat editor without fetching an occurrence row (a quota has none, and a date-set habit has none on a non-habit day).
 - Each series and its occurrences are read in two batched queries, not per goal.
 
 Every goal-linked series is listed — including one created from the Tasks page — with no row cap, so a goal card shows all its habits. The read is surfaced by the REST list route (`GET /api/goals` adds `commitments` per goal) and by the `goals.list` Capability payload; the Progress day detail reuses it via its own additive block.
@@ -65,5 +66,5 @@ Deleting a goal is a hard delete, but its commitments keep running as ordinary r
 ## Tests
 
 - Backend: `backend/tests/domains/test_goals.py`, `test_goal_progress.py`, `test_goal_status.py`, `test_goals_why.py`, `test_goal_context_why.py`; `backend/tests/test_capabilities_goals.py`, `test_goal_decomposer.py`, `test_goal_nudge_composer.py`, `test_goal_nudges.py`.
-- Frontend: `frontend/src/__tests__/pages/Goals.test.tsx`, `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`.
+- Frontend: `frontend/src/__tests__/pages/Goals.test.tsx` (incl. habit edit/stop through the series route), `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`.
 - Commitments: `backend/tests/domains/test_goal_commitments.py`, `backend/tests/test_capabilities_goals.py`; frontend `viewComponents/GoalListView.test.tsx` and `components/ProgressCalendar.test.tsx`.
