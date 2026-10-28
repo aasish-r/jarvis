@@ -301,3 +301,41 @@ async def test_a_skipped_row_with_a_stale_stamp_is_never_missed_after_reopen(db,
 
     assert task.missed is False
     assert (await db.execute(select(Task).where(Task.id == task.id))).scalar_one() is task
+
+
+# --- Plan-change events survive an unchanged status -------------------------
+#
+# The transition log is also the plan-change history the coaching day read
+# consumes: a reschedule or defer keeps the row's status (`scheduled`), so the
+# event must still be written or "moved from the 5th to the 9th" disappears.
+
+
+async def test_rescheduling_an_already_scheduled_row_logs_the_plan_change(db, sample_user):
+    task = await create_task(
+        db,
+        sample_user.id,
+        {"title": "Write", "status": "scheduled", "scheduled_date": date.today()},
+    )
+
+    await schedule_task(db, task, date.today() + timedelta(days=3))
+
+    events = await list_events_for_task(db, task.id)
+    assert [(event.from_status, event.to_status) for event in events] == [
+        ("scheduled", "scheduled")
+    ]
+
+
+async def test_deferring_an_already_scheduled_row_keeps_its_original_date(db, sample_user):
+    original = date.today()
+    task = await create_task(
+        db,
+        sample_user.id,
+        {"title": "Write", "status": "scheduled", "scheduled_date": original},
+    )
+
+    await defer_task(db, task, new_date=date.today() + timedelta(days=2), reason="busy")
+
+    [event] = await list_events_for_task(db, task.id)
+    assert (event.from_status, event.to_status) == ("scheduled", "scheduled")
+    assert event.reason == "busy"
+    assert event.metadata_json == {"original_date": original.isoformat()}
