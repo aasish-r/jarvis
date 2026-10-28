@@ -331,13 +331,21 @@ async def test_device_actions_are_owner_scoped_and_accept_blank_focus_feedback(c
         name="Phone",
         token_hash=bcrypt.hashpw(secret.encode(), bcrypt.gensalt()).decode(),
     )
+    # Anchor the block inside the user's local day. A fixed "now + 30 min"
+    # offset rolls past local midnight on a late run (CI at 18:00 UTC is 23:30
+    # in the user's timezone), so the device "today" read correctly excluded
+    # the block and this test failed with no product bug.
+    from app.core.time import day_bounds
+    from app.core.time import today as local_today
+
+    local_day_start, _ = await day_bounds(db, user.id, await local_today(db, user.id))
     block = TimeBlock(
         user_id=user.id,
         title="Focus",
         block_type="focus",
         source="manual",
-        starts_at=datetime.now(UTC) + timedelta(minutes=30),
-        ends_at=datetime.now(UTC) + timedelta(minutes=60),
+        starts_at=local_day_start + timedelta(hours=9),
+        ends_at=local_day_start + timedelta(hours=10),
     )
     db.add_all([device, block])
     await db.flush()
