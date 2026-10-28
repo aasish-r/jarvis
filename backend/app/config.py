@@ -81,6 +81,17 @@ class Settings(BaseSettings):
     def simple_model(self) -> str:
         return self.llm_simple_model or self.llm_model
 
+    @property
+    def task_similarity_model(self) -> str:
+        """The cheap tier for the ADR-0039 duplicate judge.
+
+        The judge runs on the highest-volume create gesture, so it must not
+        silently become a full completion on the primary model: prefer the
+        configured cheap tier (``LLM_SIMPLE_MODEL``), then the extraction tier.
+        The primary model is the last resort only when neither is configured.
+        """
+        return self.llm_simple_model or self.llm_extraction_model or self.llm_model
+
     model_config = {"env_file": ENV_FILE, "env_file_encoding": "utf-8", "extra": "ignore"}
 
 

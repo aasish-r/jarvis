@@ -65,7 +65,13 @@ from app.ai.capabilities import build_default_registry
 # That is 13.9% below the 76,079 pre-hardening surface, so the floor moves to the
 # measured delta ("at least 13.4% below") and the budget gains the same ~250-char
 # headroom.
-BUDGET_CHARS = 65_750
+# 2026-10-28 (ADR-0042 addendum #6): #313 refines the duplicate policy (ADR-0039
+# amendment) and the tasks.create description now tells the Assistant how to
+# relay a completed same-intent match ("Repeat it" / "Create new", no extra
+# confirmation). That one sentence adds 258 chars: measured 65,485 -> 65,743.
+# That is 13.6% below the 76,079 pre-hardening surface, so the floor moves to
+# "at least 13% below" and the budget gains the same ~250-char headroom.
+BUDGET_CHARS = 66_000
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -89,13 +95,13 @@ def test_tool_surface_stays_inside_its_char_budget():
 def test_tool_surface_keeps_its_hardening_win():
     # ADR-0042 promised a 30% reduction. Its addenda record the quota gestures
     # (+2.2k), the assistant-memory surface (+3.2k), the learnings surface
-    # (+1.7k), the #301 Journal/reflection reads (+2.7k) and the #302 bell/
-    # Progress/health reads (+1.2k), so the promise is restated as "still at
-    # least 13.4% below the pre-hardening surface". Both bounds sit just above
-    # the measured 65,485.
+    # (+1.7k), the #301 Journal/reflection reads (+2.7k), the #302 bell/
+    # Progress/health reads (+1.2k) and the #313 completed-match sentence (+258),
+    # so the promise is restated as "still at least 13% below the pre-hardening
+    # surface". Both bounds sit just above the measured 65,743.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.866, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.87, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

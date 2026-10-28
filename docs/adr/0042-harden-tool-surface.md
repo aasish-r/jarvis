@@ -220,3 +220,18 @@ old value plus the measured delta) and `BUDGET_CHARS` moves to **65,750** (258
 chars of headroom), still the binding guard. The reads are one-line descriptions
 over existing domain reads; trimming them further would cost the user vocabulary
 that selects the right tool.
+
+## Addendum #6 (2026-10-28): the completed-duplicate context (#313)
+
+The duplicate-policy refinement (#313, [ADR-0039](0039-show-similar-task-before-create.md) amendment)
+tells the Assistant what to say when a create carried a same-intent task the user **completed**
+recently: name the match and offer "Repeat it" / "Create new" without asking for a confirmation the
+policy no longer needs. That is one added sentence in the `tasks.create` description; the schema is
+unchanged.
+
+Measured after #302: **65,485 chars / 83 visible tools**. With the refined description:
+**65,743 chars / 83 tools**, a **+258-char delta**. The change is a real user-facing surface, not
+prose for its own sake: without it the model either asks for the removed confirmation or silently
+drops the match. `BUDGET_CHARS` moves to **66,000** (257 chars of headroom) and the floor is restated
+as **at least 13% below** the pre-hardening surface (its old 13.4% restated with the measured delta),
+so both guards move together and the budget stays the binding guard.

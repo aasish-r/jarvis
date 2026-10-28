@@ -3,10 +3,27 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
+from app.ai.task_similarity import SimilarTaskSummary
+
 if TYPE_CHECKING:
     from app.domains.tasks.quota import QuotaStatus
 
 LifeArea = Literal["work", "personal"]
+
+
+class CompletedMatchContext(BaseModel):
+    """Create-route context: a same-intent task the user completed recently.
+
+    ADR-0039 as amended: an **open** match still gates the create and never
+    reaches this payload; a match the user **completed** inside the lookback
+    window is context only, because a new task is the default for an intentional
+    repeat. ``completed_match_note`` is the service's one copy string
+    ("Completed 3 days ago — repeat it or create a new task?"), so every surface
+    reads the same sentence. Ordinary task reads leave both fields null.
+    """
+
+    completed_match: SimilarTaskSummary | None = None
+    completed_match_note: str | None = None
 
 
 class TaskFilter(BaseModel):
@@ -136,7 +153,7 @@ class TaskUpdate(BaseModel):
     repeat: RepeatRuleInput | None = None
 
 
-class TaskResponse(BaseModel):
+class TaskResponse(CompletedMatchContext):
     id: str
     user_id: str
     reference_number: int
@@ -175,7 +192,7 @@ class TaskResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class TaskSeriesCreatedResponse(BaseModel):
+class TaskSeriesCreatedResponse(CompletedMatchContext):
     """The documented create response when a series has no occurrence today.
 
     A future-start rule ("pay rent on the 1st" created on the 20th) creates the
@@ -190,7 +207,7 @@ class TaskSeriesCreatedResponse(BaseModel):
     first_occurrence_date: date
 
 
-class TaskQuotaCreatedResponse(BaseModel):
+class TaskQuotaCreatedResponse(CompletedMatchContext):
     """The documented create response for a quota cadence ("3 times a week, any day").
 
     A quota names no day, so there is no task row and no ``first_occurrence_date``

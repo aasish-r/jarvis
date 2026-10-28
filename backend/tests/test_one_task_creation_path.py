@@ -9,15 +9,20 @@ Two guarantees are pinned here, the phase-A half of #311's test deliverable:
    extraction and fitness capture. None of them writes a task by another route.
 2. **Duplicate-policy parity.** With the semantic judge stubbed to return the
    same match, every path sends the *same title and description* to the judge and
-   makes the *same decision* (write nothing, surface the match in its own
-   envelope): a REST/device ``409``, the Capability's ``needs_clarification``, or
-   a staged bell suggestion carrying ``parsed_data.similar_task``. A create the
+   makes the *same decision*: an **open** same-intent task writes nothing and
+   surfaces the match in its own envelope (a REST/device ``409``, the
+   Capability's ``needs_clarification``, a staged bell suggestion carrying
+   ``parsed_data.similar_task``), while a task **completed in the last 30 days**
+   is context only — every path creates the new task, and the surfaces that can
+   carry it report the completed match (ADR-0039 amendment, #313). A create the
    user has explicitly confirmed (``confirm_similar`` or approving the staged
    suggestion) goes through without asking again (ADR-0039).
 """
 
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, Mock, patch
+from zoneinfo import ZoneInfo
 
 import bcrypt
 import pytest
@@ -30,6 +35,7 @@ from app.ai.capabilities.tasks import CreateTaskInput
 from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.ai.task_similarity import SimilarTaskSummary
 from app.core.auth.service import create_token
+from app.core.time import to_naive_utc
 from app.core.time import today as user_today
 from app.domains.journal.dedupe import DedupeDecision
 from app.domains.suggestions.models import Suggestion
@@ -37,6 +43,9 @@ from app.domains.tasks.models import Task
 from app.domains.wellbeing.models import WellbeingDevice
 
 _SECRET = "secret"  # pragma: allowlist secret
+
+#: A fixed user-local afternoon, so "completed N days ago" copy is exact.
+_FROZEN_LOCAL_NOW = datetime(2026, 10, 28, 12, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
 
 
 def _match() -> list[SimilarTaskSummary]:
@@ -48,6 +57,23 @@ def _match() -> list[SimilarTaskSummary]:
             status="confirmed",
         )
     ]
+
+
+def _completed_match(days_ago: int = 3) -> SimilarTaskSummary:
+    return SimilarTaskSummary(
+        id="completed-task",
+        reference_number=1116,
+        title="Finalise maid",
+        status="done",
+        completed_at=to_naive_utc(_FROZEN_LOCAL_NOW - timedelta(days=days_ago)),
+    )
+
+
+def _freeze_creation_clock(monkeypatch) -> None:
+    async def frozen_now(_db, _user_id):
+        return _FROZEN_LOCAL_NOW
+
+    monkeypatch.setattr(creation, "user_now", frozen_now)
 
 
 async def _task_count(db) -> int:
@@ -258,6 +284,87 @@ async def test_the_same_duplicate_decision_on_every_path(client, db, sample_user
     suggestions = (await db.scalars(select(Suggestion))).all()
     assert sorted(s.type for s in suggestions) == ["task", "task"]
     assert [s.parsed_data["similar_task"]["reference_number"] for s in suggestions] == [1116, 1116]
+
+
+async def test_the_same_completed_match_decision_on_every_path(
+    client, db, sample_user, creation_spy, monkeypatch
+):
+    """A completed match is context: no path is gated, by the same service policy.
+
+    This is the open-vs-completed half of the parity guarantee (#313): with the
+    judge returning a task the user *completed* three days ago, all five entry
+    points create the new task (instead of a 409/clarification/staged row), and
+    the surfaces that have room for it report the completed match as context.
+    """
+    completed = _completed_match()
+    seen: list[tuple[str, str | None]] = []
+
+    async def fake_find(*args, **kwargs):
+        seen.append((kwargs.get("title"), kwargs.get("description")))
+        return [completed]
+
+    monkeypatch.setattr(creation, "find_similar_tasks", fake_find)
+    _freeze_creation_clock(monkeypatch)
+    headers = _auth(sample_user.id)
+    registry = build_default_registry()
+    capability = registry.get("tasks.create")
+    today = await user_today(db, sample_user.id)
+
+    # 1. REST create route -> 200 (no 409), with the completed match as context.
+    res = await client.post("/api/tasks", headers=headers, json={"title": "Finalise maid"})
+    assert res.status_code == 200, res.text
+    assert res.json()["completed_match"]["id"] == completed.id
+    assert res.json()["completed_match_note"] == (
+        "Completed 3 days ago — repeat it or create a new task?"
+    )
+
+    # 2. Assistant capability -> created, no clarification, same context.
+    result = await capability.run(
+        CapabilityContext(db=db, user_id=sample_user.id, today=today),
+        CreateTaskInput(title="Finalise maid"),
+    )
+    assert result.output["task_id"]
+    assert result.output["needs_clarification"] is False
+    assert result.output["completed_match"]["id"] == completed.id
+    assert result.output["completed_match_note"] == (
+        "Completed 3 days ago — repeat it or create a new task?"
+    )
+
+    # 3. Android device quick-add -> 201 with the same additive context.
+    device = await _device_for(db, sample_user.id)
+    res = await client.post(
+        "/api/planner/device/tasks",
+        headers={"Authorization": f"Bearer {device.id}.{_SECRET}"},
+        json={"title": "Finalise maid"},
+    )
+    assert res.status_code == 201, res.text
+    assert res.json()["completed_match"]["id"] == completed.id
+
+    # 4. Journal extraction -> materialized, not staged in the bell.
+    saved = await client.put(
+        f"/api/journal/{today}", headers=headers, json={"text": "Maid still needs finalising."}
+    )
+    assert saved.status_code == 200, saved.text
+    with _extraction(_task_item("Finalise maid")):
+        res = await client.post(f"/api/journal/{today}/extract", headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["suggestion_count"] == 0
+
+    # 5. Fitness capture -> materialized, not staged in the bell.
+    with _extraction(_task_item("Finalise maid")):
+        res = await client.post(
+            "/api/fitness/capture",
+            headers=headers,
+            json={"text": "Finalise the maid.", "source_type": "fitness_page"},
+        )
+    assert res.status_code == 200, res.text
+    assert res.json()["suggestions"] == []
+    assert [entry["table"] for entry in res.json()["saved"]] == ["tasks"]
+
+    # Same question on every path, same decision: create. Nothing staged.
+    assert seen == [("Finalise maid", None)] * 5
+    assert await _task_count(db) == 5
+    assert (await db.scalars(select(Suggestion))).all() == []
 
 
 async def test_a_confirmed_create_on_any_path_does_not_ask_again(
