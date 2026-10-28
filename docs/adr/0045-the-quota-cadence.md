@@ -147,3 +147,55 @@ final-completion case). Old APKs keep working: they already read the `{"tasks": 
 wrapper and ignore `quotas`. The web↔Android quota surface now has parity; ADR-0031's
 cache stays read-only (quota cards are live derived state and are never cached; the
 log is network-only with no offline queue).
+
+## Addendum (2026-10-28): month periods and counted logs (#310)
+
+Two limits of the shipped v1 are lifted without changing the shape of the
+decision: a quota is still a cadence on the same anchor (no `Habit`/`Quota`
+object, no new page, no second lifecycle), and a log is still the ordinary done
+task row.
+
+### 1. A quota's period can be a week or a month
+
+`TaskSeries.period` accepts `week | month`; the target bound is per period
+(week 1–7, month 1–31), validated in the tasks domain (`quota.validate_quota`)
+rather than by a wire schema, so every write path gets the same 4xx. The week
+stays the Monday-anchored local week (`core.time.week_span`); the month is the
+user-local calendar month. Both are derived spans, so nothing new is stored and
+`core/recurrence.py` is still never called for a quota. Labels and progress
+copy follow the period (`3 times a month`, `2 of 3 this month · 1 left`).
+
+The same period-agnostic rule covers the surfaces: the repeat editor gains one
+Week/Month choice inside its existing quota option, the Goals habit row and the
+Progress day detail word `this week`/`this month` from the additive `period`
+field the commitments read now carries, and the Tasks week summary line keeps
+its place.
+
+### 2. A log row is counted, not duplicated
+
+The one-row-per-day rule stays: the `(series_id, scheduled_date)` unique index
+is unchanged, so "twice today" cannot become two rows. Instead the row gains
+`quota_count` (default 1, additive migration, `NULL` reads as 1 for pre-#310
+rows), a repeated log increments it, and every counting read **sums** it rather
+than counting rows. The quota status, the commitment read and the week line all
+agree that two sessions today are 2 done, and an over-target period still says
+`4 done this week`/`4 done this month`, never `4 of 3`.
+
+The log route (`POST /api/tasks/series/{id}/log`) and `tasks.log_quota` accept
+and echo the additive `count`, so Android and the Assistant can record a
+double session without a second row. A duplicate log is no longer a 409; only
+the narrow concurrent-insert race remains one.
+
+The per-period snapshot is untouched (the first completion's `quota_target`
+denominator), including its accepted limitation: an entirely empty period reads
+against the current target because it has nothing to snapshot. Monthly periods
+inherit that limitation exactly as weekly ones do.
+
+### 3. One status rule and the evidence surface
+
+This addendum also records the two neighbouring fixes that keep the cadence
+honest: every status write (complete/skip/start/schedule/update/defer/restore/
+bulk) now goes through one transition rule, so reopening a done or Missed row
+clears its stamps; and the day surface derives a quiet Missed/owed evidence line
+from the same occurrence rows, so a system close does not erase the day without
+a trace. Neither adds a status, table, score or push.
