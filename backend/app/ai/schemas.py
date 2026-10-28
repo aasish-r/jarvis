@@ -222,22 +222,6 @@ class WeekPlanResult(BaseModel):
     arrangements: list[ArrangementItem] = []
 
 
-class JudgeDecision(BaseModel):
-    new_index: int
-    match_id: str | None = None
-    merge_preferred: Literal["new", "existing"] | None = None
-    # {"kind": <kind>, "id": <row id>} when the item duplicates an already
-    # materialized record for the journal day (or an existing task, kind "task").
-    matched_record: dict | None = None
-    # Index of an earlier item in the same extraction batch that this item
-    # duplicates. Set instead of match_id/matched_record for intra-run dupes.
-    duplicate_of_new_index: int | None = None
-
-
-class JudgeResult(BaseModel):
-    decisions: list[JudgeDecision] = []
-
-
 class SimilarTaskMatch(BaseModel):
     """One candidate the judge considers the same task as the new one."""
 
