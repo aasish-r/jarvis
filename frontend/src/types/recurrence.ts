@@ -15,8 +15,11 @@ export type RecurrenceFreq = "daily" | "weekly" | "monthly";
 /** `date_set` names dates; `quota` is "N times a week, any day". */
 export type RecurrenceCadence = "date_set" | "quota";
 
-/** A quota's period. v1 ships the Monday-anchored local week only. */
-export type QuotaPeriod = "week";
+/**
+ * A quota's period: the Monday-anchored local week or the local calendar month.
+ * Both are derived spans on the same anchor; a quota still names no day.
+ */
+export type QuotaPeriod = "week" | "month";
 
 /** 0 = Monday … 6 = Sunday, matching the backend `dow_mask`. */
 export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -26,7 +29,7 @@ export interface RecurrenceInput {
   cadence?: RecurrenceCadence;
   /** Quota only: the period the target counts within. */
   period?: QuotaPeriod | null;
-  /** Quota only: how many completions the period needs (1…7 for a week). */
+  /** Quota only: how many completions the period needs (1…7 week, 1…31 month). */
   target_count?: number | null;
   freq: RecurrenceFreq;
   interval: number;

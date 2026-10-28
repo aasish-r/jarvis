@@ -475,7 +475,7 @@ async def log_quota_route(
     if day is None:
         day = await today_helper(db, current_user.id)
     try:
-        task = await log_quota_occurrence(db, current_user.id, series, day)
+        task = await log_quota_occurrence(db, current_user.id, series, day, req.count)
     except DuplicateQuotaLogError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except ValueError as e:

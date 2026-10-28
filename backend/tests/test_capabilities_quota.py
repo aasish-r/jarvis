@@ -95,13 +95,25 @@ async def test_a_fixed_day_series_cannot_be_logged_as_a_quota(db, sample_user):
         await _run(db, user, "tasks.log_quota", {"series_id": series.id})
 
 
-async def test_a_duplicate_log_is_refused(db, sample_user):
+async def test_a_second_log_on_the_same_day_counts_the_row(db, sample_user):
     user = sample_user
     await _quota(db, user)
     await _run(db, user, "tasks.log_quota", {"title": "Work out"})
 
-    with pytest.raises(ValueError, match="already logged"):
-        await _run(db, user, "tasks.log_quota", {"title": "Work out"})
+    again = await _run(db, user, "tasks.log_quota", {"title": "Work out", "count": 2})
+
+    assert again.output["count"] == 3
+    assert again.output["done_this_week"] == 3
+
+
+async def test_one_log_can_record_two_sessions(db, sample_user):
+    user = sample_user
+    await _quota(db, user)
+
+    out = await _run(db, user, "tasks.log_quota", {"title": "Work out", "count": 2})
+
+    assert out.output["count"] == 2
+    assert out.output["done_this_week"] == 2
 
 
 async def test_updating_the_series_target_and_stopping_it(db, sample_user):

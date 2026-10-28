@@ -9,6 +9,7 @@ import {
   normalizeRecurrence,
   quotaLandingLabel,
   recurrenceEditorInput,
+  withQuotaPeriod,
   recurrenceEquals,
   repeatDisplayLabel,
   taskRepeatPayload,
@@ -317,5 +318,43 @@ describe("quota cadence", () => {
     );
     expect(repeatDisplayLabel(quota(), null)).toBe("3 times a week");
     expect(repeatDisplayLabel(null, null)).toBeNull();
+  });
+});
+
+describe("monthly quota cadence", () => {
+  it("labels and validates a monthly target against its own bound", () => {
+    const monthly = quota({ period: "month", target_count: 8 });
+    expect(cadenceLabel(monthly)).toBe("8 times a month");
+    expect(validateRecurrence(monthly)).toBeNull();
+    expect(validateRecurrence({ ...monthly, target_count: 32 })).toBe(
+      "Pick between 1 and 31 times a month.",
+    );
+  });
+
+  it("switches the period without losing a valid target and clamps week→7", () => {
+    const monthly = withQuotaPeriod(quota({ target_count: 3 }), "month");
+    expect(monthly.period).toBe("month");
+    expect(monthly.target_count).toBe(3);
+    const many = withQuotaTarget(monthly, 12);
+    expect(many.target_count).toBe(12);
+
+    const weekly = withQuotaPeriod(many, "week");
+    expect(weekly.period).toBe("week");
+    expect(weekly.target_count).toBe(7);
+  });
+
+  it("sends the month period on the wire", () => {
+    const monthly = withQuotaPeriod(quota({ target_count: 3 }), "month");
+    expect(taskRepeatPayload(monthly)).toEqual({
+      cadence: "quota",
+      period: "month",
+      target_count: 3,
+    });
+  });
+
+  it("words the landing line with the month", () => {
+    expect(quotaLandingLabel(3, "month")).toBe(
+      "Any 3 days this month · 3 left",
+    );
   });
 });

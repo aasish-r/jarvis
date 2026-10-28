@@ -1,4 +1,5 @@
 import type { LifeArea } from "./api";
+import type { RecurrenceOut } from "./recurrence";
 
 export interface GoalResponse {
   id: string;
@@ -79,6 +80,16 @@ export interface GoalCommitment {
    * Additive, so older payloads omit it (read as `date_set`).
    */
   cadence_kind?: "date_set" | "quota";
+  /**
+   * The unit the quota's counts use (additive, #310). Absent on older payloads,
+   * which read as the weekly behaviour.
+   */
+  period?: "week" | "month";
+  /**
+   * The series rule the habit row's edit affordance opens (additive, #310). A
+   * stopped series reads `null`; absent means "read from the occurrence row".
+   */
+  repeat?: RecurrenceOut | null;
   /** First planned day, ISO date. */
   since: string;
   stopped_at: string | null;

@@ -58,12 +58,18 @@ class GoalCommitment(BaseModel):
     #: Additive (older payloads omit it): ``date_set`` for a fixed-day rule,
     #: ``quota`` for "N times a week, any day".
     cadence_kind: CadenceKind = "date_set"
+    #: Additive: the quota's own period (``week``/``month``). A date-set row's
+    #: counts are weekly, so it reads ``week``.
+    period: str = "week"
     since: date
     stopped_at: date | None = None
     planned_this_week: int
     done_this_week: int
     left_this_week: int
     states: list[CommitmentDayState] = Field(default_factory=list)
+    #: Additive (#310): the current rule, so the habit row's edit affordance can
+    #: open the one repeat editor even when today has no occurrence row to read.
+    repeat: dict | None = None
 
 
 class GoalResponse(BaseModel):

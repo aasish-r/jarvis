@@ -674,7 +674,8 @@ async def test_device_log_creates_one_done_completion_and_returns_the_card(clien
 
 
 @pytest.mark.asyncio
-async def test_device_log_rejects_a_duplicate_same_day(client, db, sample_user):
+async def test_device_log_counts_a_second_same_day_session(client, db, sample_user):
+    """Android parity: a second log is a counted session, not a conflict (#310)."""
     secret = "secret"  # pragma: allowlist secret
     device = await _device_for(db, sample_user, secret)
     series = await _quota_series(db, sample_user.id, target=3)
@@ -691,10 +692,12 @@ async def test_device_log_rejects_a_duplicate_same_day(client, db, sample_user):
         headers=_headers(device, secret),
         json={},
     )
-    assert second.status_code == 409, second.text
+    assert second.status_code == 200, second.text
+    assert second.json()["done_count"] == 2
 
     rows = (await db.execute(select(Task).where(Task.series_id == series.id))).scalars().all()
     assert len(rows) == 1
+    assert rows[0].quota_count == 2
 
 
 @pytest.mark.asyncio

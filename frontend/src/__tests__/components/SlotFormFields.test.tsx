@@ -65,7 +65,7 @@ describe("SlotFormFields on a new slot", () => {
 
     expect(screen.getByRole("button", { name: "Weekly" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "N times a week" }),
+      screen.queryByRole("button", { name: "N times a week/month" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Quota target")).not.toBeInTheDocument();
   });
