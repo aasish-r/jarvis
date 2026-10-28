@@ -272,7 +272,8 @@ async def test_unmaterializable_item_is_not_staged(db, sample_user, confidence):
     db.add(source)
     await db.flush()
 
-    with pytest.raises(KeyError, match="weight_kg"):
+    # The typed item schema rejects the missing weight; the item is never staged.
+    with pytest.raises(ValueError, match="weight_kg"):
         await materialize_or_stage_extracted_item(
             db,
             sample_user.id,

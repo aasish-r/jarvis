@@ -17,7 +17,7 @@ Two guarantees are pinned here, the phase-A half of #311's test deliverable:
 """
 
 from contextlib import contextmanager
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import bcrypt
 import pytest
@@ -27,10 +27,11 @@ import app.domains.tasks.creation as creation
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext
 from app.ai.capabilities.tasks import CreateTaskInput
-from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.ai.task_similarity import SimilarTaskSummary
 from app.core.auth.service import create_token
 from app.core.time import today as user_today
+from app.domains.journal.dedupe import DedupeDecision
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 from app.domains.wellbeing.models import WellbeingDevice
@@ -72,12 +73,18 @@ def _task_item(title: str, *, confidence: float = 0.95) -> FullExtractionResult:
 
 @contextmanager
 def _extraction(result: FullExtractionResult):
-    """Patch the extraction engine and the second judge deterministically."""
+    """Patch the typed extraction pipeline and the deterministic dedupe.
+
+    The Journal and fitness-capture paths both call the one pipeline function;
+    the dedupe is deterministic (no second judge), so the decision is supplied
+    directly when a test needs no matches.
+    """
     with (
-        patch("app.ai.extraction.ExtractionEngine.run", AsyncMock(return_value=result)),
+        patch("app.domains.journal.service.extract_items", AsyncMock(return_value=result)),
+        patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=result)),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(return_value=[JudgeDecision(new_index=0)]),
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(return_value=[DedupeDecision(new_index=i) for i in range(len(result.items))]),
         ),
     ):
         yield

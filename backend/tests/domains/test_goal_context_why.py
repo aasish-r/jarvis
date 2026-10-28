@@ -24,20 +24,16 @@ async def test_journal_extraction_builds_context_with_why(db, auth_and_user, mon
 
     captured = {}
 
-    class FakeEngine:
-        def __init__(self, llm):
-            pass
+    async def fake_extract_items(
+        db, user_id, text, *, goals=None, today=None, targets=None, llm=None
+    ):
+        captured["goals"] = goals
+        captured["today"] = today
+        from app.ai.schemas import FullExtractionResult
 
-        async def run(self, text, goals=None, today=None, *, targets=None, db=None, user_id=None):
-            captured["goals"] = goals
-            captured["today"] = today
+        return FullExtractionResult(items=[])
 
-            class R:
-                items = []
-
-            return R()
-
-    monkeypatch.setattr("app.domains.journal.service.ExtractionEngine", FakeEngine)
+    monkeypatch.setattr("app.domains.journal.service.extract_items", fake_extract_items)
 
     from datetime import date as DateT
 
@@ -94,21 +90,17 @@ async def test_reparse_suggestion_builds_context_with_why(db, auth_and_user, mon
 
     captured = {}
 
-    class FakeEngine:
-        def __init__(self, llm):
-            pass
+    async def fake_reparse_item(db, user_id, text, *, goals=None, today=None, llm=None):
+        captured["goals"] = goals
+        captured["today"] = today
 
-        async def reparse(self, text, goals, today=None):
-            captured["goals"] = goals
-            captured["today"] = today
+        from app.ai.schemas import ExtractedItem
 
-            from app.ai.schemas import ExtractedItem
+        return ExtractedItem(
+            type="event", body_text=text, parsed_data={}, goal_id=None, confidence=0.9
+        )
 
-            return ExtractedItem(
-                type="event", body_text=text, parsed_data={}, goal_id=None, confidence=0.9
-            )
-
-    monkeypatch.setattr("app.domains.suggestions.service.ExtractionEngine", FakeEngine)
+    monkeypatch.setattr("app.domains.suggestions.service.reparse_item", fake_reparse_item)
 
     from app.domains.suggestions.models import Suggestion
 

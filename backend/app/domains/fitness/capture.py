@@ -5,8 +5,8 @@ from datetime import date as date_type
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.enrich import enrich_meal_extractions
-from app.ai.extraction import ExtractionEngine
+from app.ai.extraction_items import coerce_extracted_items
+from app.ai.extraction_pipeline import enrich_meal_items, extract_items
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
@@ -41,13 +41,14 @@ async def capture_text(
     await db.flush()
 
     llm = llm or get_llm_client(model=settings.extraction_model)
-    engine = ExtractionEngine(llm)
     goals = await list_goals(db, user_id)
     goals_ctx = [
         {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
     ]
     try:
-        result = await engine.run(text, goals=goals_ctx, today=capture_date, db=db, user_id=user_id)
+        result = await extract_items(
+            db, user_id, text, goals=goals_ctx, today=capture_date, llm=llm
+        )
     except Exception:
         logger.exception("Capture extraction failed source=%s user=%s", src.id, user_id)
         src.extraction_status = "failed"
@@ -60,13 +61,8 @@ async def capture_text(
         await db.commit()
         raise
 
-    result.items = await enrich_meal_extractions(
-        db,
-        user_id,
-        result.items,
-        llm=llm,
-        usda_api_key=getattr(settings, "usda_api_key", "") or "",
-    )
+    result.items = await enrich_meal_items(db, user_id, result.items, llm=llm)
+    result.items = coerce_extracted_items(result.items, source_date=capture_date)
 
     suggestions = []
     saved = []
