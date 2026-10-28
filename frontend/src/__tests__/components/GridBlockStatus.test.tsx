@@ -150,10 +150,10 @@ describe("GridBlock drag rule", () => {
     drag.disabled = false;
   });
 
-  it("a planned task block is draggable", () => {
+  it("a planned focus block is draggable", () => {
     render(
       <GridBlock
-        block={makeBlock("planned", { block_type: "task" })}
+        block={makeBlock("planned", { block_type: "focus" })}
         type="task"
         now={BEFORE_BLOCK}
       />,
@@ -162,12 +162,12 @@ describe("GridBlock drag rule", () => {
   });
 
   it.each(["done", "cancelled", "in_progress"] as const)(
-    "refuses to drag a %s task block",
+    "refuses to drag a %s focus block",
     (status) => {
       render(
         <GridBlock
           block={makeBlock(status, {
-            block_type: "task",
+            block_type: "focus",
             ...(status === "in_progress" ? { ends_at: null } : {}),
           })}
           type="task"
@@ -178,7 +178,7 @@ describe("GridBlock drag rule", () => {
     },
   );
 
-  it.each(["focus", "personal", "break", "meeting"] as const)(
+  it.each(["focus", "meeting"] as const)(
     "a planned %s planner block is still draggable",
     (blockType) => {
       render(
@@ -218,7 +218,7 @@ describe("GridBlock cancel X", () => {
     cancelSlotMock.mockResolvedValue({});
   });
 
-  it.each(["task", "focus"] as const)(
+  it.each(["focus"] as const)(
     "shows the X on a %s block and opens the cancel popover without writing",
     (blockType) => {
       renderBlock(makeBlock("planned", { block_type: blockType }));
@@ -232,16 +232,13 @@ describe("GridBlock cancel X", () => {
     },
   );
 
-  it.each(["personal", "break", "meeting"] as const)(
-    "shows no X on a %s block",
-    (blockType) => {
-      renderBlock(makeBlock("planned", { block_type: blockType }));
+  it.each(["meeting"] as const)("shows no X on a %s block", (blockType) => {
+    renderBlock(makeBlock("planned", { block_type: blockType }));
 
-      expect(
-        screen.queryByRole("button", { name: "Cancel block" }),
-      ).not.toBeInTheDocument();
-    },
-  );
+    expect(
+      screen.queryByRole("button", { name: "Cancel block" }),
+    ).not.toBeInTheDocument();
+  });
 
   it("hides the X while the block is running, done or already cancelled", () => {
     const { unmount } = renderBlock(
@@ -252,20 +249,20 @@ describe("GridBlock cancel X", () => {
     ).not.toBeInTheDocument();
     unmount();
 
-    const done = renderBlock(makeBlock("done", { block_type: "task" }));
+    const done = renderBlock(makeBlock("done", { block_type: "focus" }));
     expect(
       screen.queryByRole("button", { name: "Cancel block" }),
     ).not.toBeInTheDocument();
     done.unmount();
 
-    renderBlock(makeBlock("cancelled", { block_type: "task" }));
+    renderBlock(makeBlock("cancelled", { block_type: "focus" }));
     expect(
       screen.queryByRole("button", { name: "Cancel block" }),
     ).not.toBeInTheDocument();
   });
 
   it("writes nothing when the cancel popover is dismissed", () => {
-    renderBlock(makeBlock("planned", { block_type: "task" }));
+    renderBlock(makeBlock("planned", { block_type: "focus" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
     expect(screen.getByTestId("cancel-popover")).toBeInTheDocument();
@@ -277,7 +274,7 @@ describe("GridBlock cancel X", () => {
   });
 
   it("writes one planner cancel on commit", async () => {
-    renderBlock(makeBlock("planned", { block_type: "task" }));
+    renderBlock(makeBlock("planned", { block_type: "focus" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
     fireEvent.click(screen.getByTestId("cancel-submit"));
@@ -291,7 +288,7 @@ describe("GridBlock cancel X", () => {
   });
 
   it("does not open the editor when a reason chip is pressed", () => {
-    renderBlock(makeBlock("planned", { block_type: "task" }));
+    renderBlock(makeBlock("planned", { block_type: "focus" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
     const forgot = screen.getByTestId("cancel-reason-no-cue");
@@ -304,7 +301,7 @@ describe("GridBlock cancel X", () => {
   });
 
   it("does not open the editor when the popover commits", async () => {
-    renderBlock(makeBlock("planned", { block_type: "task" }));
+    renderBlock(makeBlock("planned", { block_type: "focus" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel block" }));
     fireEvent.click(screen.getByTestId("cancel-submit"));
@@ -317,7 +314,7 @@ describe("GridBlock cancel X", () => {
 });
 
 describe("GridBlock planner-block edit gating", () => {
-  it.each(["task", "focus", "personal", "break", "meeting"] as const)(
+  it.each(["focus", "meeting"] as const)(
     "a planned %s block opens the editor on click",
     (blockType) => {
       const { unmount } = renderBlock(
@@ -331,7 +328,7 @@ describe("GridBlock planner-block edit gating", () => {
     },
   );
 
-  it.each(["task", "focus", "personal"] as const)(
+  it.each(["focus", "meeting"] as const)(
     "a planned %s block renders both resize handles",
     (blockType) => {
       const { unmount } = renderBlock(
@@ -344,8 +341,8 @@ describe("GridBlock planner-block edit gating", () => {
     },
   );
 
-  it("keeps a done task block click-to-editable but not draggable", () => {
-    renderBlock(makeBlock("done", { block_type: "task" }));
+  it("keeps a done focus block click-to-editable but not draggable", () => {
+    renderBlock(makeBlock("done", { block_type: "focus" }));
     fireEvent.click(screen.getByRole("gridcell"));
     expect(
       screen.getByRole("dialog", { name: "Edit slot" }),
@@ -354,7 +351,7 @@ describe("GridBlock planner-block edit gating", () => {
   });
 
   it("closes the editor from its close control without re-opening it", () => {
-    renderBlock(makeBlock("planned", { block_type: "task" }));
+    renderBlock(makeBlock("planned", { block_type: "focus" }));
 
     fireEvent.click(screen.getByRole("gridcell"));
     expect(

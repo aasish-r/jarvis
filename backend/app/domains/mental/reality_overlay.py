@@ -1,4 +1,4 @@
-"""Plan-vs-reality overlay for planner focus/task blocks.
+"""Plan-vs-reality overlay for planner focus blocks.
 
 Attention sessions come from wellbeing's public ``sessions`` seam: this module
 groups a block's events by source, then calls ``group_sessions`` and
@@ -30,7 +30,7 @@ from app.domains.wellbeing.sessions import (
 )
 
 BIG_OPEN_SECONDS = 5 * 60
-REALITY_BLOCK_TYPES = {"focus", "task"}
+REALITY_BLOCK_TYPES = {"focus"}
 
 
 def _event_key(event: WellbeingEvent) -> tuple[str, str]:

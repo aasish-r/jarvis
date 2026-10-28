@@ -63,6 +63,22 @@ async def test_create_slot_basic(client, auth_and_user):
     assert "id" in body
 
 
+async def test_create_slot_rejects_a_retired_block_type(client, auth_and_user):
+    """ADR-0050: the API accepts only the two surviving slot kinds."""
+    headers, _ = auth_and_user
+    for block_type in ("task", "break", "personal"):
+        res = await client.post(
+            "/api/planner/slots",
+            headers=headers,
+            json={
+                "block_type": block_type,
+                "starts_at": "2026-05-26T09:00:00",
+                "ends_at": "2026-05-26T10:00:00",
+            },
+        )
+        assert res.status_code == 422, (block_type, res.text)
+
+
 async def test_create_slot_persists_custom_title(client, auth_and_user):
     headers, _ = auth_and_user
     res = await client.post(
@@ -113,7 +129,7 @@ async def test_create_task_slot_with_mixed_task_life_areas_requires_explicit_lif
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-27T14:00:00",
             "ends_at": "2026-05-27T15:00:00",
             "task_ids": [work_task.json()["id"], personal_task.json()["id"]],
@@ -131,7 +147,7 @@ async def test_create_slot_with_tasks_mirrors_date(client, auth_and_user, task_i
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-27T14:00:00",
             "ends_at": "2026-05-27T15:00:00",
             "task_ids": [task_id],
@@ -175,7 +191,7 @@ async def test_create_task_slot_derives_title_from_shared_goal(client, auth_and_
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-27T14:00:00",
             "ends_at": "2026-05-27T15:00:00",
             "task_ids": [first_task.json()["id"], second_task.json()["id"]],
@@ -195,7 +211,7 @@ async def test_update_slot_time_mirrors_date(client, auth_and_user, task_id):
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-27T14:00:00",
             "ends_at": "2026-05-27T15:00:00",
             "task_ids": [task_id],
@@ -261,7 +277,7 @@ async def test_update_slot_task_ids(client, auth_and_user, task_id):
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-27T09:00:00",
             "ends_at": "2026-05-27T10:00:00",
             "task_ids": [task_id],
@@ -292,7 +308,7 @@ async def test_cancel_slot_soft(client, auth_and_user, task_id):
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-27T14:00:00",
             "ends_at": "2026-05-27T15:00:00",
             "task_ids": [task_id],
@@ -426,7 +442,7 @@ async def test_create_slot_auto_derives_goal_from_single_task(client, auth_and_u
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-07-03T07:00:00",
             "ends_at": "2026-07-03T08:00:00",
             "task_ids": [task_id],
@@ -465,7 +481,7 @@ async def test_create_slot_no_goal_when_tasks_have_conflicting_goals(client, aut
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-07-03T14:00:00",
             "ends_at": "2026-07-03T15:00:00",
             "task_ids": [task_a.json()["id"], task_b.json()["id"]],
@@ -680,7 +696,7 @@ async def test_create_slot_with_task_declares_task_effect(client, auth_and_user,
         "/api/planner/slots",
         headers=headers,
         json={
-            "block_type": "task",
+            "block_type": "focus",
             "starts_at": "2026-05-26T09:00:00",
             "ends_at": "2026-05-26T10:00:00",
             "task_ids": [task_id],

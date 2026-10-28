@@ -24,14 +24,14 @@ const plan: SuggestedPlan = {
     {
       starts_at: "09:00",
       ends_at: "09:30",
-      block_type: "task",
+      block_type: "focus",
       life_area: "work",
       task_ids: ["task-1"],
     },
     {
       starts_at: "11:30",
       ends_at: "12:00",
-      block_type: "task",
+      block_type: "focus",
       life_area: "personal",
       task_ids: ["task-2"],
     },
@@ -112,7 +112,7 @@ describe("useSuggestedPlan", () => {
     });
 
     expect(mocks.createSlot).toHaveBeenCalledWith({
-      block_type: "task",
+      block_type: "focus",
       source: "ai",
       starts_at: "2026-05-28T09:00:00",
       ends_at: "2026-05-28T09:30:00",
@@ -372,14 +372,14 @@ describe("blockToSlotRequest", () => {
         {
           starts_at: "09:00",
           ends_at: "09:30",
-          block_type: "task",
+          block_type: "focus",
           life_area: "work",
           task_ids: ["task-1"],
         },
         "2026-05-28",
       ),
     ).toEqual({
-      block_type: "task",
+      block_type: "focus",
       source: "ai",
       starts_at: "2026-05-28T09:00:00",
       ends_at: "2026-05-28T09:30:00",
@@ -394,7 +394,7 @@ describe("blockToSlotRequest", () => {
         {
           starts_at: "08:00",
           ends_at: "08:45",
-          block_type: "task",
+          block_type: "focus",
           task_ids: ["task-1"],
         },
         "2026-05-28",
@@ -409,7 +409,7 @@ describe("blockToSlotRequest", () => {
         {
           starts_at: "08:00",
           ends_at: "08:45",
-          block_type: "task",
+          block_type: "focus",
           task_ids: ["task-1", "task-2"],
         },
         "2026-05-28",
@@ -424,7 +424,7 @@ describe("blockToSlotRequest", () => {
         {
           starts_at: "08:00",
           ends_at: "08:45",
-          block_type: "task",
+          block_type: "focus",
           task_ids: ["task-1"],
         },
         "2026-05-28",
@@ -439,7 +439,7 @@ describe("blockToSlotRequest", () => {
         {
           starts_at: "11:30",
           ends_at: "12:00",
-          block_type: "task",
+          block_type: "focus",
           task_ids: [],
         },
         "2026-05-28",

@@ -220,20 +220,17 @@ export function GridBlock({
     Boolean(onComplete);
   const isResolved = plannerBlock ? isResolvedSlot(plannerBlock) : false;
   // `type === "task"` means "planner block" here (GCal is `"gcal"`), so every
-  // planner block — focus/personal/break/meeting included — stays draggable and
-  // click-to-editable, as before this feature. `canDrag` itself is planned-only.
-  const isTaskBlock = plannerBlock?.block_type === "task";
+  // planner block — focus or meeting — stays draggable and click-to-editable,
+  // as before this feature. `canDrag` itself is planned-only.
   const isFocusBlock = plannerBlock?.block_type === "focus";
   const canDragBlock = plannerBlock != null && canDrag(plannerBlock);
   const canEditBlock = plannerBlock != null && canEdit(plannerBlock);
-  // The X is the cancel anchor for the two day-loop block types the owner
-  // asked for; it never deletes directly, it opens the reason popover. The
-  // planner's cancel route accepts a planned block only, so a done block has no
-  // X (and a running or already-cancelled one does not either).
+  // The X is the cancel anchor for the day-loop block kind (a focus block); it
+  // never deletes directly, it opens the reason popover. The planner's cancel
+  // route accepts a planned block only, so a done block has no X (and a running
+  // or already-cancelled one does not either).
   const canCancelBlock =
-    plannerBlock != null &&
-    (isTaskBlock || isFocusBlock) &&
-    plannerBlock.status === "planned";
+    plannerBlock != null && isFocusBlock && plannerBlock.status === "planned";
   // The tick is the one completion gesture, for every block type in the
   // workspace — planned, and derived-unanswered once its end has passed.
   const showsCompletionCue =
@@ -426,10 +423,7 @@ export function GridBlock({
       `}</style>
 
       <div className="p-1.5 h-full flex flex-col justify-center relative overflow-hidden">
-        {plannerBlock &&
-        !isRunning &&
-        (plannerBlock.block_type === "focus" ||
-          plannerBlock.block_type === "task") ? (
+        {plannerBlock && !isRunning && plannerBlock.block_type === "focus" ? (
           <RealityOverlay block={plannerBlock} />
         ) : null}
         <div className="flex min-w-0 items-center gap-1.5">

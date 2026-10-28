@@ -13,7 +13,9 @@ export type {
   WeekdayIndex,
 } from "./recurrence";
 
-export type BlockType = "task" | "focus" | "break" | "personal" | "meeting";
+/** The two kinds of slot: a focus block (work the day asks of you) and a
+ * meeting (a fixed-time block that is the shape of the day). */
+export type BlockType = "focus" | "meeting";
 export type SlotSource = "manual" | "ai" | "telegram";
 export type SlotStatus = "planned" | "in_progress" | "done" | "cancelled";
 export type EffortCategory =
