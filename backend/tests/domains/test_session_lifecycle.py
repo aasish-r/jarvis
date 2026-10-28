@@ -101,8 +101,8 @@ async def test_create_feedback_rejects_planned_block(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_create_feedback_rejects_break_block(db, sample_user):
-    block = await _block(db, sample_user, status="done", block_type="break")
+async def test_create_feedback_rejects_meeting_block(db, sample_user):
+    block = await _block(db, sample_user, status="done", block_type="meeting")
     with pytest.raises(ValueError):
         assert_block_accepts_feedback(block)
 

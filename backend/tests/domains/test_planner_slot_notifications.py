@@ -51,40 +51,40 @@ async def test_sync_slot_notifications_schedules_future_focus_without_past_lead(
 
 
 @pytest.mark.asyncio
-async def test_planned_task_block_schedules_one_task_checkin_at_end_plus_grace(db, sample_user):
+async def test_a_retired_task_checkin_row_is_cancelled_by_the_next_sync(db, sample_user):
+    """``task_checkin`` is retired: a pending row from before the slot-type
+    collapse must not survive a later sync for the same block."""
     from app.domains.notifications.models import Notification
     from app.domains.planner.models import TimeBlock
-    from app.domains.planner.service import sync_slot_notifications
+    from app.domains.planner.service import schedule, sync_slot_notifications
 
     now = datetime.now(UTC)
     block = TimeBlock(
         user_id=sample_user.id,
         title="Inbox zero",
-        block_type="task",
+        block_type="focus",
         source="manual",
         starts_at=now + timedelta(minutes=20),
         ends_at=now + timedelta(minutes=50),
     )
     db.add(block)
     await db.flush()
+    await schedule(
+        db,
+        sample_user.id,
+        kind="task_checkin",
+        send_at=block.ends_at + timedelta(minutes=10),
+        title="Time's up",
+        body="How did it go?",
+        deep_link=f"/planner?slot_id={block.id}&action=resolve",
+        ref_id=block.id,
+    )
 
     await sync_slot_notifications(db, block, now=now)
 
-    checkins = [
-        row
-        for row in (await db.execute(select(Notification))).scalars().all()
-        if row.kind.endswith("_checkin")
-    ]
-    assert [row.kind for row in checkins] == ["task_checkin"]
-    checkin = checkins[0]
-    assert checkin.send_at.replace(tzinfo=UTC) == block.ends_at.replace(tzinfo=UTC) + timedelta(
-        minutes=10
-    )
-    assert checkin.deep_link == f"/planner?slot_id={block.id}&action=resolve"
-    assert checkin.payload["title"] == "Time's up on Inbox zero"
-    window, _, question = checkin.payload["body"].partition(" · ")
-    assert re.fullmatch(r"\d{2}:\d{2}\u2013\d{2}:\d{2}", window)
-    assert question == "How did it go? Tap to decide."
+    rows = (await db.execute(select(Notification))).scalars().all()
+    assert ("task_checkin", "cancelled") in {(row.kind, row.status) for row in rows}
+    assert any(row.kind == "focus_checkin" and row.status == "pending" for row in rows)
 
 
 @pytest.mark.asyncio
@@ -127,10 +127,10 @@ async def test_no_checkin_for_non_plannable_blocks_or_missing_end(db, sample_use
     from app.domains.planner.service import sync_slot_notifications
 
     now = datetime.now(UTC)
-    break_block = TimeBlock(
+    meeting_block = TimeBlock(
         user_id=sample_user.id,
         title="Lunch",
-        block_type="break",
+        block_type="meeting",
         source="manual",
         starts_at=now + timedelta(minutes=20),
         ends_at=now + timedelta(minutes=50),
@@ -138,15 +138,15 @@ async def test_no_checkin_for_non_plannable_blocks_or_missing_end(db, sample_use
     open_ended = TimeBlock(
         user_id=sample_user.id,
         title="Open ended",
-        block_type="task",
+        block_type="focus",
         source="manual",
         starts_at=now + timedelta(minutes=20),
         ends_at=None,
     )
-    db.add_all([break_block, open_ended])
+    db.add_all([meeting_block, open_ended])
     await db.flush()
 
-    for block in (break_block, open_ended):
+    for block in (meeting_block, open_ended):
         await sync_slot_notifications(db, block, now=now)
 
     checkin_kinds = {
@@ -170,11 +170,11 @@ async def test_terminal_block_states_cancel_pending_checkins(db, sample_user):
 
     now = datetime.now(UTC)
 
-    def _task_block(**overrides) -> TimeBlock:
+    def _focus_block(**overrides) -> TimeBlock:
         values = {
             "user_id": sample_user.id,
             "title": "Email",
-            "block_type": "task",
+            "block_type": "focus",
             "source": "manual",
             "starts_at": now + timedelta(minutes=20),
             "ends_at": now + timedelta(minutes=50),
@@ -182,10 +182,10 @@ async def test_terminal_block_states_cancel_pending_checkins(db, sample_user):
         values.update(overrides)
         return TimeBlock(**values)
 
-    done = _task_block(title="Done task")
-    cancelled = _task_block(title="Cancelled task")
-    in_progress = _task_block(
-        title="Running task", status="in_progress", starts_at=now - timedelta(minutes=10)
+    done = _focus_block(title="Done focus")
+    cancelled = _focus_block(title="Cancelled focus")
+    in_progress = _focus_block(
+        title="Running focus", status="in_progress", starts_at=now - timedelta(minutes=10)
     )
     db.add_all([done, cancelled, in_progress])
     await db.flush()
@@ -213,7 +213,7 @@ async def test_snooze_then_cancel_reschedules_and_suppresses_slot_notifications(
     block = TimeBlock(
         user_id=sample_user.id,
         title="Plan",
-        block_type="personal",
+        block_type="meeting",
         source="manual",
         starts_at=now + timedelta(minutes=30),
         ends_at=now + timedelta(minutes=60),

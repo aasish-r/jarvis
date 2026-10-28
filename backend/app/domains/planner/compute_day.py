@@ -58,7 +58,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
                 "ends_at": block_out.ends_at.astimezone(tz) if block_out.ends_at else None,
             }
         )
-        if block.block_type in {"focus", "task"}:
+        if block.block_type == "focus":
             reality = reality_map.get(str(block.id))
             if reality and reality["total_opens"] > 0:
                 block_out.reality = RealityBlock(**reality)
@@ -71,7 +71,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
     focus_windows = [
         (block.starts_at, block.ends_at)
         for block in day_blocks
-        if block.block_type in {"focus", "task"} and block.ends_at is not None
+        if block.block_type == "focus" and block.ends_at is not None
     ]
     dw_payload = await planner_day_wellbeing(db, user_id, d, focus_blocks=focus_windows)
     focus_summary = await get_focus_summary(db, user_id, d)
@@ -83,7 +83,7 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
             "distraction_minutes": summary_block["distraction_minutes"],
         }
         for block, summary_block in zip(
-            [block for block in day_blocks if block.block_type in {"focus", "task"}],
+            [block for block in day_blocks if block.block_type == "focus"],
             focus_summary["blocks"],
             strict=False,
         )

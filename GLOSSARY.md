@@ -37,7 +37,7 @@ A task-level decision to move a task to a later day (`tasks.defer_task`). There 
 _Avoid_: Moved (the removed disposition outcome), carry-over.
 
 **Check-in**:
-The one automatic end-of-slot prompt: a planned focus or task block that ends without an outcome gets a single push at `ends_at + 10 minutes`; tapping it selects the day and highlights the item in the planner, where its tick and cancel controls are. Dismissing writes nothing and the item stays unanswered. Completing a focus block — from the tick — opens the existing focus check-in ratings/note, which can be skipped. Done, cancelled and in-progress blocks get none, all-day tasks get none, and it replaces the batch day close rather than asking about every item at once. Scheduling lives in `backend/app/domains/planner/service.py` (#209); the focus check-in is `SessionFeedbackForm`.
+The one automatic end-of-slot prompt: a planned focus block that ends without an outcome gets a single push at `ends_at + 10 minutes`; tapping it selects the day and highlights the item in the planner, where its tick and cancel controls are. Dismissing writes nothing and the item stays unanswered. Completing a focus block — from the tick — opens the existing focus check-in ratings/note, which can be skipped. Done, cancelled and in-progress blocks get none, all-day tasks get none, and it replaces the batch day close rather than asking about every item at once. Scheduling lives in `backend/app/domains/planner/service.py` (#209); the focus check-in is `SessionFeedbackForm`.
 _Avoid_: Reminder (that is `task_reminder`/`slot_lead`), check-back (bell only), day close.
 
 **Check-back**:
@@ -92,6 +92,10 @@ _Avoid_: Page, full-screen view.
 **Panel Set**:
 The set of View Components the Assistant currently shows in the Side Panel for the current line of thought. A turn that renders any View Component replaces it; a turn that renders none leaves it in place.
 _Avoid_: Focus, view set, results (Focus collides with focus sessions).
+
+**Slot**:
+A planned time block on the Planner (`time_blocks`; a repeating slot is a `slot_series` plus its materialized occurrences). It has one of two kinds: a **focus block** is work the day asks of you — a coaching day item with an end-of-slot check-in and a focus-trend entry — and a **meeting** is a fixed-time block that is the shape of the day rather than work you keep or drop. Tasks attach to either kind, and the kind is not derived from the content. `task`, `break` and `personal` were retired as kinds (ADR-0050).
+_Avoid_: Event, calendar entry (a Google Calendar event is a separate read), block type, task block.
 
 **Focus session**:
 A `focus` time block the user worked through rather than only planned. It can be started and ended live (`planner.start_focus` / `planner.finish_focus`), or logged after the fact with a length and an end time — "a 1 hour focus session ending now" — through `planner.create_focus_session`; a window that has not ended yet is a planned focus block. Logged sessions are recorded `done` with their real start and end.
