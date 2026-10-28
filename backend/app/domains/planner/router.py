@@ -445,9 +445,10 @@ async def device_create_task_route(
     """Create a task from the Today tab's "+ Add task" (#141).
 
     Goes through the tasks creation service, so the Today tab asks the same
-    ADR-0039 duplicate question as the JWT create route and the Assistant (and
-    returns the same ``409 similar_tasks`` envelope when the user already has a
-    same-intent task).
+    ADR-0039 duplicate question as the JWT create route and the Assistant. An
+    open match returns the same ``409 similar_tasks`` envelope; a match the user
+    completed recently is additive context on the 201 (the task is created), so
+    the shipped Android client needs no change.
     """
     data = req.model_dump()
     try:
@@ -466,7 +467,10 @@ async def device_create_task_route(
         )
     task = await get_task(db, device.user_id, created.detail["task_id"])
     await db.commit()
-    return DeviceTaskOut.model_validate(task)
+    out = DeviceTaskOut.model_validate(task)
+    out.completed_match = created.completed_match
+    out.completed_match_note = created.completed_match_note
+    return out
 
 
 @router.post("/device/slots/{slot_id}/complete", response_model=CompletionOut)

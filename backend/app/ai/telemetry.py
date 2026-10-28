@@ -51,6 +51,9 @@ logger = logging.getLogger(__name__)
 PURPOSE_UNSPECIFIED = "unspecified"
 #: Purpose for a Conversation turn model step.
 PURPOSE_ASSISTANT_TURN = "assistant_turn"
+#: Purpose for the ADR-0039 task-similarity judge (a cheap-tier judgement call
+#: made from inside a create, including creates inside a turn).
+PURPOSE_TASK_SIMILARITY = "task_similarity"
 
 #: How long a telemetry row is kept. 90 days is enough to compare a change over
 #: a release cycle without letting an append-only metrics table grow forever.

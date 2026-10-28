@@ -25,6 +25,7 @@ from app.domains.tasks.quota import is_quota_series, quota_period_span, quota_st
 from app.domains.tasks.recurrence import repeat_label, repeat_payload
 from app.domains.tasks.schemas import (
     BoardResponse,
+    CompletedMatchContext,
     DeferRequest,
     InsightResponse,
     LogQuotaRequest,
@@ -355,14 +356,18 @@ async def create_task_route(
     so existing clients are untouched. A repeating create returns today's
     ordinary task when the rule matches today, and the documented
     ``TaskSeriesCreatedResponse`` when the first occurrence is in the future —
-    the spec forbids inventing a future row.
+    the spec forbids inventing a future row. An intentionally repeated task is
+    created: a same-intent task the user *completed* recently rides along as
+    ``completed_match``/``completed_match_note`` context, never a blocker.
     """
     data = req.model_dump(exclude_unset=True)
     data.pop("confirm_similar", None)
     # One creation path: the tasks creation service asks the ADR-0039 duplicate
-    # question and owns the write. A same-intent existing task ends the create
+    # question and owns the write. A same-intent **open** task ends the create
     # with a 409 carrying the matches; the client re-sends with
-    # ``confirm_similar: true`` once the user chooses to create another.
+    # ``confirm_similar: true`` once the user chooses to create another. A
+    # **completed** match is context: the create succeeds and the response says
+    # what was recently completed.
     try:
         created = await creation.create_task_request(
             db,
@@ -382,23 +387,41 @@ async def create_task_route(
     if "task_id" not in detail:
         await db.commit()
         if "period_start" in detail:
-            return TaskQuotaCreatedResponse(
+            return _with_completed_context(
+                TaskQuotaCreatedResponse(
+                    series_id=detail["series_id"],
+                    repeat=detail["repeat"],
+                    repeat_label=detail["repeat_label"],
+                    period_start=detail["period_start"],
+                    period_end=detail["period_end"],
+                    target_count=detail["target_count"],
+                ),
+                created,
+            )
+        return _with_completed_context(
+            TaskSeriesCreatedResponse(
                 series_id=detail["series_id"],
                 repeat=detail["repeat"],
                 repeat_label=detail["repeat_label"],
-                period_start=detail["period_start"],
-                period_end=detail["period_end"],
-                target_count=detail["target_count"],
-            )
-        return TaskSeriesCreatedResponse(
-            series_id=detail["series_id"],
-            repeat=detail["repeat"],
-            repeat_label=detail["repeat_label"],
-            first_occurrence_date=detail["first_occurrence_date"],
+                first_occurrence_date=detail["first_occurrence_date"],
+            ),
+            created,
         )
     task = await get_task(db, current_user.id, detail["task_id"])
     await db.commit()
-    return TaskResponse.model_validate(task)
+    return _with_completed_context(TaskResponse.model_validate(task), created)
+
+
+def _with_completed_context(response: CompletedMatchContext, created: creation.TaskCreation):
+    """Attach the service's completed-match context to a create echo.
+
+    Context only (ADR-0039 amendment): the create already happened, so the
+    response names the recently completed task and the one copy line. Reads
+    never populate these fields.
+    """
+    response.completed_match = created.completed_match
+    response.completed_match_note = created.completed_match_note
+    return response
 
 
 async def _series_response(db: AsyncSession, user_id: str, series) -> SeriesResponse:

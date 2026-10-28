@@ -11,10 +11,14 @@ The service owns both questions a create asks:
 
 1. **"Does the user already have a task with this meaning?"** — the ADR-0039
    duplicate check (``app.ai.task_similarity.find_similar_tasks``: same
-   candidates, same conservative judge, same exact-title outage fallback). A
-   match means nothing is written; the caller renders the match in its own
+   candidates, same conservative judge, same exact-title outage fallback, run on
+   the configured cheap tier). The *policy* over the matches is the service's:
+   an **open** match means nothing is written; the caller renders it in its own
    envelope (a REST/device ``409``, the Capability's ``needs_clarification``, a
-   staged bell suggestion for a materializer).
+   staged bell suggestion for a materializer). A match **completed inside the
+   lookback window** is context only: the create proceeds (a new task is the
+   default for an intentional repeat) and the result carries the match plus the
+   one context note. Reopening stays available through the existing update route.
 2. **"What is the write?"** — the one ``apply_task_action`` create dispatch
    (status default, done-stamp, ``repeat`` anchor + today's row, list insert,
    reminder sync, ``tasks`` Effect). The created write's identity is returned so
@@ -29,12 +33,17 @@ re-ask, ADR-0039).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.llm import LLMClient
+from app.ai.active_tasks_context import ACTIVE_TASK_STATUSES
+from app.ai.llm import LLMClient, get_llm_client
 from app.ai.task_similarity import SimilarTaskSummary, find_similar_tasks
+from app.config import settings
+from app.core.time import now as user_now
+from app.core.time import to_local
 from app.domains.tasks.actions import apply_task_action
 
 
@@ -74,16 +83,23 @@ class TaskCreationUndo:
 
 @dataclass(frozen=True)
 class TaskCreation:
-    """Outcome of one create request: either a write or the matches that stopped it.
+    """Outcome of one create request.
 
     ``detail`` is the dispatcher's create echo today (``task_id``/``title``, the
     series identity for a future-start or quota rule). ``duplicates`` is
-    non-empty only when nothing was written because the user already has a task
-    with this meaning.
+    non-empty only when nothing was written because the user already has an
+    **open** task with this meaning.
+
+    ``completed_match``/``completed_match_note`` are the ADR-0039 amendment's
+    context: a same-intent task the user completed inside the lookback window.
+    The create still happened (a new task is the default); the caller shows the
+    note so an intentional repeat is visible instead of silently duplicated.
     """
 
     detail: dict | None = None
     duplicates: tuple[SimilarTaskSummary, ...] = ()
+    completed_match: SimilarTaskSummary | None = None
+    completed_match_note: str | None = None
 
     @property
     def created(self) -> bool:
@@ -94,6 +110,27 @@ class TaskCreation:
         if self.detail is None:
             return None
         return creation_undo(self.detail)
+
+
+#: Statuses that still mean "this work is open". Shared with the candidate query
+#: so the open-vs-completed split can never drift from what the judge is shown.
+_OPEN_STATUSES = frozenset(ACTIVE_TASK_STATUSES)
+
+
+def completed_match_note(days_ago: int) -> str:
+    """The one completed-match context line every surface shows.
+
+    "Completed 3 days ago — repeat it or create a new task?": the create already
+    happened, so this is context, not a confirmation. A same-day completion reads
+    "Completed today" rather than "0 days ago".
+    """
+    if days_ago <= 0:
+        when = "Completed today"
+    elif days_ago == 1:
+        when = "Completed 1 day ago"
+    else:
+        when = f"Completed {days_ago} days ago"
+    return f"{when} — repeat it or create a new task?"
 
 
 def similar_tasks_conflict(duplicates: tuple[SimilarTaskSummary, ...]) -> dict:
@@ -145,6 +182,27 @@ def _asks_the_duplicate_question(source: TaskCreationSource, *, confirm_similar:
     return source is not TaskCreationSource.approval
 
 
+async def _days_since_completion(db: AsyncSession, user_id: str, completed_at: datetime) -> int:
+    """Whole user-local days between the completion and now (never negative)."""
+    local_now = await user_now(db, user_id)
+    completed_local = to_local(completed_at, local_now.tzinfo)
+    return max(0, (local_now.date() - completed_local.date()).days)
+
+
+def _split_matches(
+    similar: list[SimilarTaskSummary],
+) -> tuple[tuple[SimilarTaskSummary, ...], tuple[SimilarTaskSummary, ...]]:
+    """ADR-0039's open-vs-completed policy, in one place.
+
+    Open work gates the create; a recently completed match is context. The
+    candidate query already bounds completions to the lookback window, so any
+    non-open match here is "recently completed".
+    """
+    open_matches = tuple(match for match in similar if match.status in _OPEN_STATUSES)
+    completed = tuple(match for match in similar if match.status not in _OPEN_STATUSES)
+    return open_matches, completed
+
+
 async def create_task_request(
     db: AsyncSession,
     user_id: str,
@@ -154,19 +212,32 @@ async def create_task_request(
     confirm_similar: bool = False,
     llm: LLMClient | None = None,
 ) -> TaskCreation:
-    """Ask the duplicate question, then create through the one write dispatch."""
+    """Ask the duplicate question, then create through the one write dispatch.
+
+    An **open** match writes nothing and returns in ``duplicates`` (the caller's
+    existing gate). A match the user **completed** inside the lookback window is
+    context only: the create proceeds and the result carries the match plus the
+    one context note. The judge client is the cheap tier unless the caller
+    injected its own (the Assistant capability's ADR-0010 seam).
+    """
     title = (payload.get("title") or "").strip()
+    completed: tuple[SimilarTaskSummary, ...] = ()
     if title and _asks_the_duplicate_question(source, confirm_similar=confirm_similar):
         similar = await find_similar_tasks(
             db,
             user_id,
             title=title,
             description=payload.get("description"),
-            llm=llm,
+            llm=llm or get_llm_client(settings.task_similarity_model),
         )
-        if similar:
-            return TaskCreation(duplicates=tuple(similar))
+        open_matches, completed = _split_matches(similar)
+        if open_matches:
+            return TaskCreation(duplicates=open_matches)
     detail = await apply_task_action(
         db, user_id, action="create", payload=payload, record_audit=False
     )
-    return TaskCreation(detail=detail)
+    match = completed[0] if completed else None
+    note = None
+    if match is not None and match.completed_at is not None:
+        note = completed_match_note(await _days_since_completion(db, user_id, match.completed_at))
+    return TaskCreation(detail=detail, completed_match=match, completed_match_note=note)
