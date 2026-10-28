@@ -1,6 +1,6 @@
 # Jarvis — Architecture
 
-Jarvis is a personal life-management product whose primary surface is a **Conversation** with a single Assistant that both answers questions and performs actions across every module. Domain vocabulary lives in [`GLOSSARY.md`](../GLOSSARY.md); durable decisions are recorded in [`docs/adr/`](./adr/).
+Jarvis is a personal life-management product whose primary surface is a **Conversation** with a single Assistant that both answers questions and performs actions across the modules it exposes to the Assistant. That is deliberately narrower than "every module": the reviewed [coverage contract](#assistant-coverage-contract) records which domains are Assistable and why the rest are exempt. Domain vocabulary lives in [`GLOSSARY.md`](../GLOSSARY.md); durable decisions are recorded in [`docs/adr/`](./adr/).
 
 ## System overview
 
@@ -41,6 +41,62 @@ Async work (notifications, scheduled extractions) runs on the in-process schedul
 - **Persistence** — `domains/conversation/models.py`: `conversations` (one active per user via a partial unique index) and `messages` (role, content, `view_references`). Pending/undo state lives in `domains/assistant_actions/models.py` (`pending_actions`, `assistant_actions`) via the model-parameterized `PendingStore` (`core/pending.py`, ADR-0022).
 - **Per-turn standing context** — `ai/turn_context.py::build` assembles the user's remembered facts into a bounded digest (≤20 active `memories`, ≤2,500 chars, schedule-bearing first with their next occurrence pre-resolved, no ids) and `_system_prompt_for(now, standing_context)` appends it after the clock. This is the one seam where per-user knowledge enters a turn; guidelines or learnings could join it later without a second refactor (ADR-0048).
 - **Approval / undo / view actions** — `/pending-actions/{id}/approve|reject`, `/actions/{id}/undo`, and `/actions/invoke` (an allowlist for actions a rendered View Component may trigger).
+
+### Assistant coverage contract
+
+The Assistant is not advertised as covering "every module" until the registry
+actually does. `backend/app/ai/capabilities/coverage.py` is the one reviewed
+place that decides, for every directory under `backend/app/domains/`, whether
+the domain is **covered** (a visible read derived from the real registry plus a
+declared primary write) or **exempt** with a reason and where the gap is
+handled. `backend/tests/test_capability_coverage.py` enforces it on every suite
+run: a new domain without a decision fails with instructions, a declared write
+that was renamed or hidden fails, and an empty exemption fails.
+
+The read lists below are derived from the `CapabilityRegistry` (visible `read`
+Capabilities named `<domain>.*`), so they cannot drift from
+`capabilities/__init__.py`; only the primary write is a judgement recorded here.
+
+| Domain | Status | Assistant surface |
+| --- | --- | --- |
+| `assistant_actions` | exempt | Pending actions and undo recipes are the trust spine's own bookkeeping; the user acts through Conversation affordances. _(internal, never Assistant-facing)_ |
+| `audit` | exempt | The AI audit trail is a diagnostic record, not user content. _(internal, never Assistant-facing)_ |
+| `coaching` | covered | reads: coaching.board_context, coaching.methods, coaching.plan_vs_actual, coaching.review_day; write: `coaching.review_week` |
+| `comments` | exempt | Task comments are attachments of the task surface the Assistant already reads; no separate read has been requested. _(not planned in #299; revisit if the Assistant needs comment text)_ |
+| `conversation` | exempt | The Conversation is the Assistant's transport, not a domain it reads. _(internal, never Assistant-facing)_ |
+| `daily_reflections` | exempt | The stored daily reflection has no Assistant read yet. _(#301 (T2))_ |
+| `events` | exempt | Generic one-off records exist for reflections; no product surface reads them today. _(not planned in #299; revisit with a user-facing event surface)_ |
+| `fitness` | covered | reads: fitness.deficit, fitness.weight_trend; write: `fitness.log_workout` |
+| `foods` | exempt | The food catalogue and unit conversions are nutrition's inputs. _(internal, never Assistant-facing)_ |
+| `gcal` | exempt | Calendar reads are deliberately deferred: the busy/free rollup already feeds the day plan, and a calendar read capability is a separate product decision. _(#302 (T3) non-goals — separate decision)_ |
+| `goals` | covered | reads: goals.list; write: `goals.create` |
+| `guidelines` | covered | reads: guidelines.list; write: `guidelines.create` |
+| `health` | exempt | The owner's health record has no owner-only Assistant summary. _(#302 (T3))_ |
+| `health_connect` | exempt | The Android ingest boundary owns records through sleep/fitness/wellbeing. _(internal, never Assistant-facing)_ |
+| `journal` | exempt | The Journal is append-only for the Assistant: journal.append is the only capability, so 'what did I write?' fails. _(#301 (T2))_ |
+| `learnings` | covered | reads: learnings.list; write: `learnings.create` |
+| `limitations` | exempt | Capture-only diagnostic store: the Assistant writes limitations for product triage; there is no user record to read back. _(internal diagnostic capture; revisit if limitation review becomes a surface)_ |
+| `memory` | covered | reads: memory.list; write: `memory.remember` |
+| `mental` | exempt | Write-only by product decision: #312 removed the mood read surface and the Assistant should not read mood/focus logs in v0. _(#312 (done) — keep capture/data, no Assistant read)_ |
+| `monthly_reflections` | exempt | The stored monthly reflection has no Assistant read yet. _(#301 (T2))_ |
+| `notes` | covered | reads: notes.lists, notes.search; write: `notes.add` |
+| `notifications` | exempt | Delivery infrastructure plus the inbox UI; no Assistant read has been requested. _(not planned in #299; revisit if notification review becomes a surface)_ |
+| `nutrition` | covered | reads: nutrition.log; write: `nutrition.log_meal` |
+| `planner` | covered | reads: planner.show_day; write: `planner.create_slot` |
+| `profiles` | exempt | Body facts are inputs to fitness targets, not a record the Assistant reads. _(not planned in #299; revisit with a profile surface)_ |
+| `progress` | exempt | The read-only Progress aggregation has no Assistant summary. _(#302 (T3))_ |
+| `settings` | covered | reads: settings.read; write: `settings.update` |
+| `sleep` | covered | reads: sleep.summary; write: `sleep.log` |
+| `suggestions` | exempt | The review bell is a UI gesture surface; the Assistant cannot list it yet. _(#302 (T3))_ |
+| `tasks` | covered | reads: tasks.list; write: `tasks.create` |
+| `timetable` | exempt | No Assistant capability until the sleep/timetable analysis (#314) decides the model. _(#314 analysis (no implementation yet))_ |
+| `weekly_summaries` | exempt | The stored weekly summary has no Assistant read yet. _(#301 (T2))_ |
+| `wellbeing` | exempt | Device telemetry rolled up for Planner/rail reads; no domain read is planned. _(not planned in #299; revisit with a wellbeing surface)_ |
+
+Coverage is about the Assistant's surface, not the domain's existence: an
+exempt domain needs no new Capability, View Component or screen, and a covered
+one needs no second list. Later reads move their domain to covered in the same
+change that registers the Capability (T2/#301, T3/#302).
 
 The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed Capabilities directly and never fans a turn through the Extraction Engine. The journal's canonical store is still the legacy `input_sources` table, so `journal.append` writes an entry there through the journal domain — but it never turns the turn into an input record or calls extraction (the `stale` flag lets the nightly scheduler re-extract an appended entry).
 
