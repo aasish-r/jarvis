@@ -1,7 +1,7 @@
 import asyncio
 import json
 from datetime import date
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -203,7 +203,7 @@ async def test_rebuild_recreates_a_high_confidence_record_once(client, auth_head
     extraction = FullExtractionResult(items=[task_item])
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         first_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
@@ -221,7 +221,7 @@ async def test_rebuild_recreates_a_high_confidence_record_once(client, auth_head
         json={"text": "Need to call amma.\n\n---\nStill need to call amma."},
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         second_response = await client.post("/api/journal/2026-05-02/extract", headers=auth_headers)
@@ -267,7 +267,7 @@ async def test_reextract_journal_weight_preserves_manual_same_day_record(client,
     )
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-03/extract", headers=auth_headers)
@@ -308,7 +308,7 @@ async def test_manual_weight_takeover_survives_journal_reextraction(client, auth
     )
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-04/extract", headers=auth_headers)
@@ -338,8 +338,9 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
 ):
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
+    from app.domains.journal.dedupe import DedupeDecision
     from app.domains.learnings.models import Learning, LearningEvidence
 
     await client.put(
@@ -372,15 +373,15 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
     # prior context; stub it so this test never reaches a real model.
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=first_extraction),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(new_index=0),
-                    JudgeDecision(new_index=1),
+                    DedupeDecision(new_index=0),
+                    DedupeDecision(new_index=1),
                 ]
             ),
         ),
@@ -412,19 +413,19 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=second_extraction),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(
+                    DedupeDecision(
                         new_index=0,
                         match_id=None,
                         matched_record={"kind": "learning", "id": close_loops_id},
                     ),
-                    JudgeDecision(
+                    DedupeDecision(
                         new_index=1,
                         match_id=None,
                         matched_record={"kind": "learning", "id": small_batches_id},
@@ -451,8 +452,9 @@ async def test_reextract_high_confidence_learnings_preserve_identity_and_manual_
 async def test_reextract_preserves_approved_low_confidence_learning(client, auth_headers, db):
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
+    from app.domains.journal.dedupe import DedupeDecision
     from app.domains.learnings.models import Learning
     from app.domains.suggestions.models import Suggestion
     from app.domains.suggestions.service import approve_suggestion
@@ -477,7 +479,7 @@ async def test_reextract_preserves_approved_low_confidence_learning(client, auth
     )
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extracted),
     ):
         await client.post("/api/journal/2026-05-05/extract", headers=auth_headers)
@@ -491,10 +493,10 @@ async def test_reextract_preserves_approved_low_confidence_learning(client, auth
             json={"text": "Small starts count.\n\n---\nSmall starts still count."},
         )
         with patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(
+                    DedupeDecision(
                         new_index=0,
                         match_id=suggestion.id,
                         merge_preferred="existing",
@@ -853,7 +855,7 @@ async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
 
     Two genuinely distinct items therefore still create two suggestions.
     """
-    from app.ai.schemas import JudgeDecision
+    from app.domains.journal.dedupe import DedupeDecision
 
     await client.put(
         "/api/journal/2026-05-10",
@@ -901,19 +903,19 @@ async def test_re_extract_no_existing_creates_all_new(client, auth_headers):
             return _mock_llm_response(triage)
         return _mock_llm_response(extract)
 
-    judge_mock = AsyncMock(
+    judge_mock = Mock(
         return_value=[
-            JudgeDecision(new_index=0),
-            JudgeDecision(new_index=1),
+            DedupeDecision(new_index=0),
+            DedupeDecision(new_index=1),
         ]
     )
     with (
         patch("app.ai.llm.acompletion", side_effect=mock_calls),
-        patch("app.ai.suggestion_judge.SuggestionJudge.judge", judge_mock),
+        patch("app.domains.journal.service.dedupe_extracted_items", judge_mock),
     ):
         res = await client.post("/api/journal/2026-05-10/extract", headers=auth_headers)
 
-    assert judge_mock.await_count == 1  # multi-item batch: intra-run check runs
+    assert judge_mock.call_count == 1  # multi-item batch: intra-run check runs
     assert res.status_code == 200
     assert res.json()["suggestion_count"] == 2
 
@@ -1026,9 +1028,12 @@ async def test_re_extract_skips_duplicate_of_pending(client, auth_headers):
 
 
 async def test_re_extract_updates_pending_in_place_when_new_preferred(client, auth_headers):
-    """
-    Judge identifies a match with merge_preferred=new. The pending suggestion
-    is updated in place with the new body_text/parsed_data.
+    """The same sentence with fresher structured data keeps one card, refreshed.
+
+    With the second judge deleted, this is deterministic: the item matches the
+    entry's pending suggestion by normalized body text, and the parsed data it
+    carries is newer than the card's, so reconcile updates the row in place
+    instead of adding a duplicate.
     """
     await client.put(
         "/api/journal/2026-05-12",
@@ -1052,7 +1057,7 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
                 {
                     "type": "workout",
                     "body_text": "Run 3 miles",
-                    "parsed_data": {"activity": "running", "distance": 3},
+                    "parsed_data": {"log_type": "run", "value": 3, "unit": "miles"},
                     "goal_id": None,
                     "confidence": 0.69,
                 },
@@ -1064,8 +1069,8 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
             "items": [
                 {
                     "type": "workout",
-                    "body_text": "Run 5 miles instead",
-                    "parsed_data": {"activity": "running", "distance": 5},
+                    "body_text": "Run 3 miles",
+                    "parsed_data": {"log_type": "run", "value": 5, "unit": "miles"},
                     "goal_id": None,
                     "confidence": 0.69,
                 },
@@ -1079,28 +1084,9 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
     async def mock_llm(**kwargs):
         nonlocal call_count, first_extract_done
         call_count += 1
-        # Check if this is a judge call FIRST
-        messages = kwargs.get("messages", [])
-        prompt_text = json.dumps(messages)
-        if "existing:" in prompt_text and "new_items:" in prompt_text:
-            sugs_res = await client.get("/api/suggestions", headers=auth_headers)
-            first_id = sugs_res.json()[0]["id"]
-            judge = json.dumps(
-                {
-                    "decisions": [
-                        {
-                            "new_index": 0,
-                            "match_id": first_id,
-                            "merge_preferred": "new",
-                        }
-                    ]
-                }
-            )
-            return _mock_llm_response(judge)
-        # Otherwise use content-based detection
+        prompt_text = json.dumps(kwargs.get("messages", []))
         if "has_tasks" in prompt_text or "has_fitness" in prompt_text:
             return _mock_llm_response(triage)
-        # Extraction calls - use flag to determine which version
         if not first_extract_done:
             return _mock_llm_response(extract_v1)
         return _mock_llm_response(extract_v2)
@@ -1125,8 +1111,7 @@ async def test_re_extract_updates_pending_in_place_when_new_preferred(client, au
         sugs2 = await client.get("/api/suggestions", headers=auth_headers)
         assert len(sugs2.json()) == 1
         assert sugs2.json()[0]["id"] == original_id
-        assert sugs2.json()[0]["body_text"] == "Run 5 miles instead"
-        assert sugs2.json()[0]["parsed_data"]["distance"] == 5
+        assert sugs2.json()[0]["parsed_data"]["value"] == 5
 
 
 async def test_re_extract_does_not_resurrect_dismissed(client, auth_headers):
@@ -1336,8 +1321,12 @@ async def test_re_extract_genuinely_new_item_creates_suggestion(client, auth_hea
         assert "workout" in types
 
 
-async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
-    """A judge call should produce an AiAuditLog with action_type='judge'."""
+async def test_re_extract_logs_no_second_judge_audit_entry(client, auth_headers, db):
+    """Dedupe is deterministic now: no second model call, so no 'judge' audit row.
+
+    The old judge wrote an ``AiAuditLog(action_type="judge")``; retargeted to the
+    new path, the extraction audit row is what remains and no judge row exists.
+    """
     from sqlalchemy import select
 
     from app.domains.audit.models import AiAuditLog
@@ -1372,52 +1361,29 @@ async def test_re_extract_logs_judge_audit_entry(client, auth_headers, db):
         }
     )
 
-    # First extract creates 1 suggestion
     call_count = 0
 
-    async def first_pass(**kwargs):
+    async def extraction_llm(**kwargs):
         nonlocal call_count
         call_count += 1
         if call_count == 1:
             return _mock_llm_response(triage_json)
         return _mock_llm_response(extract_json)
 
-    with patch("app.ai.llm.acompletion", side_effect=first_pass):
+    with patch("app.ai.llm.acompletion", side_effect=extraction_llm) as llm_mock:
         await client.post("/api/journal/2026-05-08/extract", headers=auth_headers)
 
-    before = await client.get("/api/suggestions", headers=auth_headers)
-    pending_id = before.json()[0]["id"]
-
-    # Delta flow: append text so the re-extract has targets.
-    await client.put(
-        "/api/journal/2026-05-08",
-        headers=auth_headers,
-        json={"text": "Call amma.\n\n---\nStill need to call amma."},
-    )
-
-    judge_json = json.dumps(
-        {"decisions": [{"new_index": 0, "match_id": pending_id, "merge_preferred": "existing"}]}
-    )
-    call_count = 0
-
-    async def second_pass(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return _mock_llm_response(triage_json)
-        if call_count == 2:
-            return _mock_llm_response(extract_json)
-        return _mock_llm_response(judge_json)
-
-    with patch("app.ai.llm.acompletion", side_effect=second_pass):
-        await client.post("/api/journal/2026-05-08/extract", headers=auth_headers)
+    # Exactly the two extraction calls: triage + extraction. No judge call.
+    assert llm_mock.call_count == 2
 
     result = await db.execute(select(AiAuditLog).where(AiAuditLog.action_type == "judge"))
-    judge_logs = list(result.scalars().all())
-    assert len(judge_logs) == 1
-    output = judge_logs[0].output_data
-    assert output["skipped_pending"] == 1
-    assert output["new_created"] == 0
+    assert list(result.scalars().all()) == []
+    extract_logs = list(
+        (await db.execute(select(AiAuditLog).where(AiAuditLog.action_type == "extract")))
+        .scalars()
+        .all()
+    )
+    assert len(extract_logs) == 1
 
 
 # ---- Delta extraction (#213) ----
@@ -1458,7 +1424,8 @@ async def test_automatic_reextract_with_unchanged_content_is_a_noop(client, auth
 
 async def test_same_intent_in_two_appends_creates_one_suggestion(client, auth_headers):
     """A second run whose item duplicates a pending suggestion adds no new row."""
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.domains.journal.dedupe import DedupeDecision
 
     await client.put(
         "/api/journal/2026-05-31",
@@ -1471,7 +1438,7 @@ async def test_same_intent_in_two_appends_creates_one_suggestion(client, auth_he
     extraction = FullExtractionResult(items=[item])
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-05-31/extract", headers=auth_headers)
@@ -1487,14 +1454,14 @@ async def test_same_intent_in_two_appends_creates_one_suggestion(client, auth_he
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(
+                    DedupeDecision(
                         new_index=0,
                         match_id=original_id,
                         merge_preferred="existing",
@@ -1516,8 +1483,9 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
     """A high-confidence task is a real row; a repeat must not create a second one."""
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
+    from app.domains.journal.dedupe import DedupeDecision
     from app.domains.tasks.models import Task
 
     await client.put(
@@ -1531,7 +1499,7 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
     extraction = FullExtractionResult(items=[item])
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-06-03/extract", headers=auth_headers)
@@ -1554,14 +1522,14 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
     assert entry is not None
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(
+                    DedupeDecision(
                         new_index=0,
                         match_id=None,
                         matched_record={"kind": "task", "id": task_id},
@@ -1580,10 +1548,17 @@ async def test_high_confidence_item_matching_existing_record_is_skipped(client, 
 
 
 async def test_cross_day_task_match_is_staged_for_review(client, auth_headers, db):
-    """A task from an earlier day is shown as a pending duplicate, never re-created."""
+    """A task from an earlier day is staged by the one creation-service policy.
+
+    Retargeted from the judge-era test: the confident extracted item reaches the
+    materializer, which hands the create to ``tasks.creation``; the shared
+    semantic duplicate check matches the existing task, so nothing is written and
+    the same ``similar_task`` review envelope as every create path is staged.
+    """
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
+    from app.ai.task_similarity import SimilarTaskSummary
     from app.core.models import User
     from app.domains.suggestions.models import Suggestion
     from app.domains.tasks.models import Task
@@ -1599,24 +1574,21 @@ async def test_cross_day_task_match_is_staged_for_review(client, auth_headers, d
         json={"text": "Need to call amma."},
     )
     item = ExtractedItem(
-        type="task", body_text="Call amma", parsed_data={"title": "Call amma"}, confidence=0.69
+        type="task", body_text="Call amma", parsed_data={"title": "Call amma"}, confidence=0.95
     )
+    match = [
+        SimilarTaskSummary(
+            id=task_id, reference_number=task_ref, title="Call amma", status="confirmed"
+        )
+    ]
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=FullExtractionResult(items=[item])),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
-                return_value=[
-                    JudgeDecision(
-                        new_index=0,
-                        match_id=None,
-                        matched_record={"kind": "task", "id": task_id},
-                    )
-                ]
-            ),
+            "app.domains.tasks.creation.find_similar_tasks",
+            AsyncMock(return_value=match),
         ),
     ):
         res = await client.post("/api/journal/2026-06-04/extract", headers=auth_headers)
@@ -1645,8 +1617,9 @@ async def test_edited_measurement_replaces_the_existing_row(client, auth_headers
     """Editing a measured value replaces the materialized row instead of duplicating it."""
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
+    from app.domains.journal.dedupe import DedupeDecision
     from app.domains.sleep.models import SleepLog
 
     await client.put(
@@ -1661,7 +1634,7 @@ async def test_edited_measurement_replaces_the_existing_row(client, auth_headers
         confidence=0.90,
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[first_item])),
     ):
         await client.post("/api/journal/2026-06-05/extract", headers=auth_headers)
@@ -1684,14 +1657,14 @@ async def test_edited_measurement_replaces_the_existing_row(client, auth_headers
     )
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=FullExtractionResult(items=[second_item])),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(
+                    DedupeDecision(
                         new_index=0,
                         match_id=None,
                         matched_record={"kind": "sleep", "id": original_id},
@@ -1711,10 +1684,13 @@ async def test_edited_measurement_replaces_the_existing_row(client, auth_headers
     assert rows[0].wake_time.strftime("%H:%M") == "06:00"
 
 
-async def test_judge_failure_retries_then_aborts_without_creating_anything(
-    client, auth_headers, db
-):
-    """A judge outage is retried three times, then aborts with nothing created."""
+async def test_extraction_failure_marks_entry_failed_then_retry_succeeds(client, auth_headers, db):
+    """A pipeline failure keeps the entry retryable (and creates nothing).
+
+    Retargeted from the judge-outage test: the second judge is gone, but the
+    extraction pipeline can still fail (model outage). The failed marker must be
+    committed, nothing from the run created, and a later retry must succeed.
+    """
     from sqlalchemy import select
 
     from app.core.models import InputSource
@@ -1735,7 +1711,7 @@ async def test_judge_failure_retries_then_aborts_without_creating_anything(
             "has_events": False,
         }
     )
-    extract_v1 = json.dumps(
+    extract = json.dumps(
         {
             "items": [
                 {
@@ -1748,69 +1724,30 @@ async def test_judge_failure_retries_then_aborts_without_creating_anything(
             ]
         }
     )
-    extract_v2 = json.dumps(
-        {
-            "items": [
-                {
-                    "type": "task",
-                    "body_text": "Email bhabhi",
-                    "parsed_data": {"title": "Email bhabhi"},
-                    "goal_id": None,
-                    "confidence": 0.69,
-                },
-            ]
-        }
-    )
 
-    judge_attempts = 0
+    first_pass = True
 
-    async def failing_llm(**kwargs):
-        nonlocal judge_attempts
+    async def flaky_llm(**kwargs):
+        nonlocal first_pass
         prompt_text = json.dumps(kwargs.get("messages", []))
-        if "existing:" in prompt_text and "new_items:" in prompt_text:
-            judge_attempts += 1
-            raise RuntimeError("judge boom")
-        if "has_tasks" in prompt_text:
+        if "has_tasks" in prompt_text or "has_fitness" in prompt_text:
             return _mock_llm_response(triage)
-        return _mock_llm_response(extract_v1)
-
-    with patch("app.ai.llm.acompletion", side_effect=failing_llm):
-        first = await client.post("/api/journal/2026-06-06/extract", headers=auth_headers)
-    assert first.status_code == 200
-    assert first.json()["suggestion_count"] == 1
-    assert judge_attempts == 0
-
-    await client.put(
-        "/api/journal/2026-06-06",
-        headers=auth_headers,
-        json={"text": "Need to call amma.\n\n---\nNeed to email bhabhi."},
-    )
-
-    async def failing_judge(**kwargs):
-        nonlocal judge_attempts
-        prompt_text = json.dumps(kwargs.get("messages", []))
-        if "existing:" in prompt_text and "new_items:" in prompt_text:
-            judge_attempts += 1
-            raise RuntimeError("judge boom")
-        if "has_tasks" in prompt_text:
-            return _mock_llm_response(triage)
-        return _mock_llm_response(extract_v2)
+        if first_pass:
+            raise RuntimeError("extraction boom")
+        return _mock_llm_response(extract)
 
     # The unhandled exception is re-raised by ASGITransport by default; opt out
-    # so the 500 response the app produced can be asserted. The dependency
-    # override (shared `db` session) is installed on the app itself, so this
-    # client sees the same state as `client`.
+    # so the 500 response the app produced can be asserted.
     from httpx import ASGITransport, AsyncClient
 
     from app.main import app as fastapi_app
 
-    with patch("app.ai.llm.acompletion", side_effect=failing_judge):
+    with patch("app.ai.llm.acompletion", side_effect=flaky_llm):
         transport = ASGITransport(app=fastapi_app, raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://test") as raw_client:
             failed = await raw_client.post("/api/journal/2026-06-06/extract", headers=auth_headers)
 
     assert failed.status_code == 500
-    assert judge_attempts == 3  # 3 attempts total, then abort
 
     entry = await db.scalar(
         select(InputSource).where(
@@ -1821,26 +1758,16 @@ async def test_judge_failure_retries_then_aborts_without_creating_anything(
     await db.refresh(entry)
     assert entry.extraction_status == "failed"
     suggestions = await client.get("/api/suggestions", headers=auth_headers)
-    assert len(suggestions.json()) == 1  # nothing new was created
-    assert suggestions.json()[0]["body_text"] == "Call amma"
+    assert suggestions.json() == []  # nothing from the failed run was created
 
-    async def succeeding_llm(**kwargs):
-        nonlocal judge_attempts
-        prompt_text = json.dumps(kwargs.get("messages", []))
-        if "existing:" in prompt_text and "new_items:" in prompt_text:
-            judge_attempts += 1
-            return _mock_llm_response(json.dumps({"decisions": [{"new_index": 0}]}))
-        if "has_tasks" in prompt_text:
-            return _mock_llm_response(triage)
-        return _mock_llm_response(extract_v2)
-
-    with patch("app.ai.llm.acompletion", side_effect=succeeding_llm):
+    first_pass = False
+    with patch("app.ai.llm.acompletion", side_effect=flaky_llm):
         retry = await client.post("/api/journal/2026-06-06/extract", headers=auth_headers)
 
     assert retry.status_code == 200
     assert retry.json()["suggestion_count"] == 1
     suggestions = await client.get("/api/suggestions", headers=auth_headers)
-    assert sorted(s["body_text"] for s in suggestions.json()) == ["Call amma", "Email bhabhi"]
+    assert sorted(s["body_text"] for s in suggestions.json()) == ["Call amma"]
 
 
 async def test_intra_run_duplicate_items_are_deduped(client, auth_headers):
@@ -1856,7 +1783,7 @@ async def test_intra_run_duplicate_items_are_deduped(client, auth_headers):
         type="task", body_text="Buy milk", parsed_data={"title": "Buy milk"}, confidence=0.69
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item, item])),
     ):
         res = await client.post("/api/journal/2026-06-07/extract", headers=auth_headers)
@@ -2227,7 +2154,7 @@ async def test_rebuild_preserves_an_approved_task(client, auth_headers, db):
     )
     extraction = FullExtractionResult(items=[item])
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-07-01/extract", headers=auth_headers)
@@ -2247,12 +2174,12 @@ async def test_rebuild_preserves_an_approved_task(client, auth_headers, db):
     # so the cleared task comes back once and never doubles.
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(return_value=[]),
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(return_value=[]),
         ),
     ):
         rebuilt = await client.post("/api/journal/2026-07-01/extract", headers=auth_headers)
@@ -2266,8 +2193,9 @@ async def test_rebuild_keeps_a_dismissed_proposal_gone(client, auth_headers, db)
     """A dismissed proposal neither replays nor resurrects on a rebuild."""
     from sqlalchemy import select
 
-    from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+    from app.ai.schemas import ExtractedItem, FullExtractionResult
     from app.core.models import User
+    from app.domains.journal.dedupe import DedupeDecision
     from app.domains.tasks.models import Task
 
     await client.put(
@@ -2283,7 +2211,7 @@ async def test_rebuild_keeps_a_dismissed_proposal_gone(client, auth_headers, db)
     )
     extraction = FullExtractionResult(items=[item])
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=extraction),
     ):
         await client.post("/api/journal/2026-07-02/extract", headers=auth_headers)
@@ -2296,14 +2224,14 @@ async def test_rebuild_keeps_a_dismissed_proposal_gone(client, auth_headers, db)
 
     with (
         patch(
-            "app.ai.extraction.ExtractionEngine.run",
+            "app.domains.journal.service.extract_items",
             AsyncMock(return_value=extraction),
         ),
         patch(
-            "app.ai.suggestion_judge.SuggestionJudge.judge",
-            AsyncMock(
+            "app.domains.journal.service.dedupe_extracted_items",
+            Mock(
                 return_value=[
-                    JudgeDecision(new_index=0, match_id=dismissed_id, merge_preferred=None)
+                    DedupeDecision(new_index=0, match_id=dismissed_id, merge_preferred=None)
                 ]
             ),
         ),
@@ -2336,7 +2264,7 @@ async def test_rebuild_drops_the_row_of_a_deleted_paragraph(client, auth_headers
         confidence=0.30,
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item])),
     ):
         await client.post("/api/journal/2026-07-03/extract", headers=auth_headers)
@@ -2357,7 +2285,7 @@ async def test_rebuild_drops_the_row_of_a_deleted_paragraph(client, auth_headers
         json={"text": "Just a quiet day."},
     )
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[])),
     ):
         rebuilt = await client.post("/api/journal/2026-07-03/extract", headers=auth_headers)
@@ -2412,7 +2340,7 @@ async def test_rebuild_declares_effects_for_cleared_and_recreated_resources(
     )
     begin_effects()
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[item])),
     ):
         await rebuild_extraction(db, user_id, entry)
@@ -2430,7 +2358,7 @@ def _rebuild_with_no_extracted_items():
     from app.ai.schemas import FullExtractionResult
 
     return patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[])),
     )
 

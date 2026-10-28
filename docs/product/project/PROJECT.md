@@ -112,10 +112,10 @@ The user can see *why* their day went the way it did — across food, training, 
 - **AI calls**: All LLM access goes through `app/ai/llm.py` `LiteLLMClient` (never `litellm` direct)
 - **Data scoping**: Every query filters by `user_id`; no admin/multi-tenant queries exist
 - **AI-generated records**: Start as `status: pending_review` until user confirms
-- **Extraction integration**: Cross-domain reads from the AI layer use late-binding imports (see `extraction.py:79-86`)
+- **Extraction integration**: Cross-domain reads from the AI layer use late-binding imports (see `app/ai/extraction_pipeline.py` `_gather_context`)
 - **Wellbeing reads**: Anything reading wellbeing data goes through `wellbeing.summary()` only — preserves the future-extraction boundary
 - **UI design**: paper.design via Paper MCP — confirm tokens before coding new surfaces
-- **Capture surfaces**: The Telegram rail was retired end-to-end (ADR-0032). Journal capture still routes through the generic `ExtractionEngine` + `input_sources`; the Android app uses the Conversation + typed Capabilities
+- **Capture surfaces**: The Telegram rail was retired end-to-end (ADR-0032). Journal capture routes through the typed extraction pipeline (`ai/extraction_pipeline.py` + `ai/extraction_items.py`); `input_sources` is retained as the Journal's own storage (ADR-0051 addendum). The Android app uses the Conversation + typed Capabilities
 
 ## Key Decisions
 

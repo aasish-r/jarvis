@@ -111,3 +111,124 @@ and the T8 receipt contract are unchanged.
 Accepted 2026-10-28. Phase A (#311) adds the service and wires the five entry points; phase B
 (#311 follow-up) removes the legacy engine/table and the second judge, with #313 refining the
 duplicate policy (open vs recently completed, judge tier) on the one seam this ADR establishes.
+
+## Addendum — phase B (2026-10-28): the deletion
+
+Phase B of #311 lands the deletion this ADR scheduled. Two things changed since
+the decision above: extraction output is now a typed schema at the model
+boundary, and the second dedupe judge is gone. The product surface is unchanged:
+review-first extraction, the bell, the confidence threshold, the backfill
+stage-only policy and the T8 receipts/undo all stay, and the one task-creation
+service is still the only task write path.
+
+### 1. Typed extraction items
+
+- `backend/app/ai/extraction_items.py` is the one extraction-item schema gate.
+  Each materializer type's `parsed_data` validates against the **same Pydantic
+  input model the Capabilities/domains use** — `TaskCreate`, `NutritionCreate`,
+  `NutritionSkipCreate`, `FitnessCreate`, `WeightLogCreate`, `SleepLogCreate`,
+  `MentalFitnessLogCreate`, `GenericEventCreate`, `GoalProgressCreate`,
+  `LearningCreate`, `EvidenceCreate`, `HealthOccurrenceCreate` — i.e. the T8
+  receipt coverage (`task, workout, meal, weight, sleep, mental, event,
+  goal_progress, learning, learning_evidence, health`). The suggestion
+  materializer delegates its per-type validators to this module, so the shape an
+  item is validated against when the model emits it is the shape it is validated
+  against when the user approves it. There is one model authority, not two.
+- `backend/app/ai/extraction_pipeline.py` replaces the `ExtractionEngine`: one
+  triage call plus one extraction call, then `coerce_extracted_items` drops an
+  **invented type or malformed payload** with a log line instead of raising. The
+  prompt text is unchanged (ADR-0040 owns extraction quality); the meal-only
+  parse behind `nutrition.log` survives as `extract_meal_items`. The
+  materializer also drops a still-invalid item per item (owned-reference misses,
+  health-domain mismatch) rather than aborting the run.
+- ADR-0047's tool-shape seam does **not** fit extraction: it is one tool call
+  with one argument object, while an extraction response is a batch of items
+  across many types. The reuse here is its principle — the Capability's own input
+  schema is the shape authority — not its `ToolShape`/`complete_tool_call`
+  harness. The two one-shot parses (quick-add, filter bar) keep using that
+  harness unchanged.
+- `FullExtractionResult`/`ExtractedItem` remain the wire/response models; only
+  their `parsed_data` is now gated by the typed input models.
+
+### 2. Deletions (the deletion checklist)
+
+Deleted:
+
+- `backend/app/ai/extraction.py` (`ExtractionEngine` — class and engine seam);
+- `backend/app/ai/extractors/` (`generic.py`, `meal.py`; the meal path moved to
+  `extraction_pipeline.extract_meal_items`);
+- `backend/app/ai/suggestion_judge.py` (the second dedupe judge) and
+  `prompts.suggestion_judge_prompt`;
+- `schemas.JudgeResult`; `schemas.JudgeDecision` was retargeted into the small
+  deterministic `DedupeDecision` in `domains/journal/dedupe.py`;
+- the journal reconcile's judge call/retry loop, the `JUDGE_MAX_ATTEMPTS` policy,
+  the `judge` `AiAuditLog` row, and the journal's own cross-day `similar_task`
+  staging branch (`_pending_similar_task_ids` + `staged_duplicate` counter) —
+  that envelope now comes from the one creation service through
+  `materialize_or_stage_extracted_item`, so it is written in one place only;
+- judge-specific tests (`test_suggestion_judge.py`, the judge unit tests in
+  `test_journal_duplicates.py`, the judge-audit/outage tests); their behaviour is
+  retargeted, not hidden: deterministic dedupe is pinned by
+  `tests/domains/test_journal_dedupe.py`, semantic task dedupe by
+  `tests/test_task_similarity.py` and policy parity by
+  `tests/test_one_task_creation_path.py`.
+
+**Not deleted — explicitly retained:** `input_sources`
+(`backend/app/core/models.py`). See §3.
+
+### 3. Table decision: retain `input_sources` (the ticket-permitted option)
+
+`input_sources` is **not** deleted or migrated. It is the Journal's own entry
+storage (one `InputSource(type="journal")` per user/date) and the provenance
+link every materialized record points back to (`Task.source_id`,
+`NutritionLog.source_id`, `Learning.input_source_id`,
+`HealthOccurrence.source_journal_id`, …). Deleting or migrating it would destroy
+historical journal text and every derived row's provenance, and would need a
+destructive migration with no reconstructable rollback. Per #311's permitted
+option it is therefore **retained as the Journal's own storage with this
+recorded decision** and a follow-up ticket — #317
+(https://github.com/aasish-r/jarvis/issues/317) — covering any future
+archive/rename. No Alembic revision ships from phase B; the head remains
+`2026_10_28_task_quota_count`.
+
+### 4. Dedupe after the judge
+
+The one question a *write* asks is still ADR-0039's, owned by the creation
+service. What remains at extraction is deterministic bookkeeping in
+`backend/app/domains/journal/dedupe.py`: a verbatim repeat in one model response,
+the entry's own suggestion for the same normalized `(type, body_text)`, and a
+record this entry already materialized (matched by the record's own identity
+labels). A changed one-per-entry measurement (sleep/weight) replaces that row;
+meals/workouts/moods are additive because one entry can name several and the
+user can remove a stale row from the day view. A task item that materializes
+goes to the creation service, which asks the shared duplicate question and stages
+the one `similar_task` review envelope; a staged (low-confidence) task is not a
+write, so it is simply reviewed.
+
+Consequences / accepted behaviour deltas:
+
+- **No judge outage path.** Deterministic dedupe does no network call, so the
+  old "retry the judge three times then abort with nothing created" path is gone;
+  an extraction-model outage still marks the entry `failed` and aborts the run.
+- **No judge audit row.** The extraction `AiAuditLog` row remains; the
+  `action_type="judge"` row is gone with the judge.
+- **Semantic intra-run dedupe moves to write time.** Two differently worded
+  versions of one *task* intent in a single response are caught by the creation
+  service when the first materializes (the second becomes the review envelope).
+  Two *low-confidence* staged task items with different wording are simply two
+  cards; there is no silent semantic merge of unresolved proposals.
+- **Edited measurements:** sleep/weight replacements are deterministic; an
+  edited meal/workout/mood sentence is additive rather than silently replacing a
+  previously materialized row the judge used to match semantically.
+- Everything else — staging, the bell, confidence threshold, backfill
+  stage-only, old-date dropping, receipts, undo, the Assistant reads
+  (`journal.read`/`journal.search`, `suggestions.list`) — is unchanged.
+
+## Status
+
+Accepted 2026-10-28. Phase A (#311) added the service and wired the five entry
+points; **phase B (#311, branch `feat/t11-legacy-removal`) deletes the legacy
+engine/table reads and the second judge**, types the extraction items, and
+retains `input_sources` with the recorded decision above (follow-up #317). #313
+refines the duplicate policy (open vs recently completed, judge tier) on the one
+seam this ADR establishes.

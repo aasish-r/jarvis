@@ -10,16 +10,17 @@ ownership boundary (another user cannot see or undo a receipt) and idempotency.
 
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from sqlalchemy import select
 
-from app.ai.schemas import ExtractedItem, FullExtractionResult, JudgeDecision
+from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.core.models import User
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals.models import Goal, GoalProgress
+from app.domains.journal.dedupe import DedupeDecision
 from app.domains.journal.models import ExtractionReceipt
 from app.domains.journal.service import get_entry, trigger_extraction
 from app.domains.mental.models import MentalFitnessLog
@@ -48,14 +49,14 @@ async def _user_id(db, email="receipts@example.com") -> str:
 
 def _all_new_items(items):
     return patch(
-        "app.ai.suggestion_judge.SuggestionJudge.judge",
-        AsyncMock(return_value=[JudgeDecision(new_index=i) for i in range(len(items))]),
+        "app.domains.journal.service.dedupe_extracted_items",
+        Mock(return_value=[DedupeDecision(new_index=i) for i in range(len(items))]),
     )
 
 
 def _engine_returns(items):
     return patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.journal.service.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=items)),
     )
 

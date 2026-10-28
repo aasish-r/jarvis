@@ -18,7 +18,7 @@ async def auth_headers(client):
 # Scenario: Triage LLM fails → 500 extraction_failed, source still created
 async def test_triage_failure_returns_500_but_source_persists(client, auth_headers, db):
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.fitness.capture.extract_items",
         AsyncMock(side_effect=RuntimeError("triage timeout")),
     ):
         r = await client.post(
@@ -49,7 +49,7 @@ async def test_failed_capture_source_survives_request_rollback(client, auth_head
     from tests.conftest import test_session
 
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.fitness.capture.extract_items",
         AsyncMock(side_effect=RuntimeError("DeepseekException: Insufficient Balance")),
     ):
         r = await client.post(
@@ -78,7 +78,7 @@ async def test_failed_capture_source_survives_request_rollback(client, auth_head
 # Scenario: Extraction returns no items → empty suggestions, resolution_issues
 async def test_extraction_no_items_returns_empty(client, auth_headers):
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.fitness.capture.extract_items",
         AsyncMock(return_value=FullExtractionResult(items=[])),
     ):
         r = await client.post(

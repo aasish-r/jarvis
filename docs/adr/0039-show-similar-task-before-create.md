@@ -116,3 +116,5 @@ client has no "create anyway" affordance yet, so an intentional repeat typed on 
 refused visibly rather than duplicated silently (a follow-up UI decision). This amendment changes
 only *where* the policy runs and which paths it covers; the policy recorded above is unchanged.
 T14/#313 refines the open-vs-completed decision and the judge tier on that one seam.
+
+**Amended by [ADR-0051](0051-one-task-creation-path.md) phase B (2026-10-28):** the Journal's second dedupe judge (`SuggestionJudge`) and its own task-duplicate staging branch were deleted, so `find_similar_tasks` through the one creation service is now the only semantic duplicate question any task create asks — including Journal extraction. This ADR's policy (candidates, conservative "show, don't silently duplicate", outage fallback, approval does not re-ask) is unchanged.

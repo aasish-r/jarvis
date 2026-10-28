@@ -32,7 +32,7 @@ async def test_full_api_surface_is_routed(client, auth_headers):
 
 async def test_capture_with_disabled_llm_returns_500(client, auth_headers):
     with patch(
-        "app.ai.extraction.ExtractionEngine.run",
+        "app.domains.fitness.capture.extract_items",
         AsyncMock(side_effect=RuntimeError("no key")),
     ):
         r = await client.post(
