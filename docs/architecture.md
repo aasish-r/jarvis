@@ -103,7 +103,7 @@ exempt domain needs no new Capability, View Component or screen, and a covered
 one needs no second list. Later reads move their domain to covered in the same
 change that registers the Capability (T2/#301, T3/#302).
 
-The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed Capabilities directly and never fans a turn through the Extraction Engine. The journal's canonical store is still the legacy `input_sources` table, so `journal.append` writes an entry there through the journal domain — but it never turns the turn into an input record or calls extraction (the `stale` flag lets the nightly scheduler re-extract an appended entry).
+The Conversation **bypasses the extraction pipeline** (ADR-0004): it calls typed Capabilities directly and never fans a turn through the Extraction Engine. The journal's canonical store is still the legacy `input_sources` table, so `journal.append` writes an entry there through the journal domain — but it never turns the turn into an input record or calls extraction (the `stale` flag lets the nightly scheduler re-extract an appended entry). `input_sources`/`ExtractionEngine` are a **capture-and-review** pipeline, not the canonical write path (ADR-0051): extracted items are staged in the suggestions bell and materialized through the owning domain's service. Every entry point that can create a task — the Assistant Capability, the Tasks UI's `POST /api/tasks`, the extraction/fitness materializer and the Android device quick-add route — goes through the one tasks creation service (`domains/tasks/creation.py::create_task_request`), so there is one duplicate policy (ADR-0039) and one audit/effect/undo outcome per gesture.
 
 ## Side Panel and View Components
 
@@ -144,7 +144,7 @@ Each domain keeps its own README describing current behavior; see `backend/app/d
 - **Tool-selection eval (#304):** `backend/scripts/eval/tool_selection.py` over the sanitized seed `backend/tests/evals/tool_selection_seed.jsonl` (44 asks derived from the production conversation snapshot and its `limitations` table, all personal data stripped). Offline (default, no network) validates the seed and reports step-one coverage — *core* / *loadable via search* / *missing* — so a bad expectation or a registry rename fails loudly. `--live` (gated by `JARVIS_EVAL_LIVE=1`, not CI, costs real tokens) runs the real model through exactly the exposure a turn gets and reports hit@1 / hit@loaded / no-match with latency and tokens. `make eval-tools` runs the offline report; core additions and budget raises must cite its results or telemetry (ADR-0043 addendum).
 - **Undo protocol:** `ai/serialization.py` owns `jsonable`, `snapshot`, and `restore_input_model`, deriving a hidden `*.restore` Capability from a model's own columns rather than retyping the field set per write (ADR-0009).
 - **Orchestration:** none beyond the hand-rolled loop — no LangGraph or framework magic. Revisit only if orchestration becomes a genuinely graph-shaped, durable workflow (ADR-0003).
-- **AI services:** the legacy `ExtractionEngine` (`ai/extraction.py`), the week planner (`ai/week_planner.py`, behind the tasks `/plan-week` endpoint — a separate feature), and the feedback→learning extractor. Day-plan generation is **deterministic**: the board→Planner handoff is the planner domain's own `POST /api/planner/suggest` packer (`domains/planner/suggest.py`), which reads the day, packs tasks in the user's order from the current time, and never calls a model.
+- **AI services:** the `ExtractionEngine` (`ai/extraction.py`) — the Journal/fitness capture-and-review extractor, no longer the canonical write path and being retired per ADR-0051 — the week planner (`ai/week_planner.py`, behind the tasks `/plan-week` endpoint — a separate feature), and the feedback→learning extractor. Day-plan generation is **deterministic**: the board→Planner handoff is the planner domain's own `POST /api/planner/suggest` packer (`domains/planner/suggest.py`), which reads the day, packs tasks in the user's order from the current time, and never calls a model.
 
 ## Frozen seams
 
@@ -174,6 +174,7 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 | Planner slot rules | `frontend/src/lib/slotStatus.ts` + `lib/plannerSlots.ts` (one legality table and one wall clock for every planner renderer) | — |
 | Effects reconciliation | `frontend/src/api/client.ts` — `awaitReconciled` / `effectsSettled`; typed `EFFECT_RESOURCES` in `lib/effects.ts`, pinned from both lanes (`backend/tests/test_effects_contract.py` reads the TS map) | 0005 amendment |
 | Task writes | `ai/capabilities/task_writes.py` — `TASK_WRITE_RULES` + `task_write`; `ai/serialization.py::snapshot_touched` | 0009 |
+| Task creation | `domains/tasks/creation.py` — `create_task_request` (the one ADR-0039 duplicate question + the one `apply_task_action` create dispatch + `creation_undo`) used by REST, the Assistant, the extraction/fitness materializer and the Android device route | 0039, 0051 |
 | Plannable day read | `domains/tasks/service.py::plannable_tasks` — the one OR-shaped day read (the documented ADR-0024 named-read exception) | 0024 |
 | Session pairing | `domains/wellbeing/sessions.py` — `group_sessions` / `session_seconds` / `source_label` | 0020 |
 | View Component contract | `ai/capabilities/views.py` — `VIEW_COMPONENTS` + `render()`; backend↔web contract parity (ids, titles, forms, fills, action→Capability) pinned by `backend/tests/test_view_component_ids.py` | 0012 amendment |
@@ -189,13 +190,13 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 | Surface | Status | Path |
 | --- | --- | --- |
 | Conversation (web) | Primary, shipped | `domains/conversation/`, `ai/assistant.py` |
-| Journal | Active; still uses the legacy extraction path | `domains/journal/service.py` |
+| Journal | Active; capture-and-review via extraction (not the canonical write path, ADR-0051) | `domains/journal/service.py` |
 | Android wellbeing app | Shipped (App Distribution / Play AAB) | `mobile/android-wellbeing-app/` |
 | Chrome extension | Shipped (MV3, sideload) | `extension/` |
 | Health Connect (Android) | Active | `domains/health_connect/` |
 | Notifications | Active: web push + FCM | `domains/notifications/` |
 
-`input_sources` (`core/models.py`) is a capture table for the Journal path only.
+`input_sources` (`core/models.py`) is a capture table for the Journal path only. It is not a canonical write path: extracted items are staged as suggestions and materialized through the owning domain's service (ADR-0051).
 
 Journal auto-writes are receipted. One owned `extraction_receipts` row
 (``domains/journal/models.py``) is written per extraction run that materialized
@@ -206,6 +207,8 @@ suggestions the same run staged (it never resolves them), and reports per-item
 undo outcomes honestly, keeping work the user has since edited or completed. The
 Assistant's trust spine (ADR-0026) stays the undo path for Capability writes;
 this covers the separate extraction materializer, which has no trust record.
+Created-task undo inside that path is the one derived by the tasks creation
+service (`domains/tasks/creation.py::creation_undo`), not a second mapping.
 
 ## Deployment and CI/CD
 
@@ -220,5 +223,5 @@ this covers the separate extraction materializer, which has no trust record.
 
 ## Legacy, being retired
 
-- The **AI Extraction Engine + `input_sources`** path serves Journal only; new work should use Capabilities.
+- The **AI Extraction Engine + `input_sources`** path is no longer the canonical write path (ADR-0051). It remains, for now, a capture-and-review pipeline serving the Journal and fitness capture: it stages items in the suggestions bell and materializes them through the owning domain's service. New work uses Capabilities. The retirement is scheduled as phase B of #311: delete `ExtractionEngine`, the `input_sources` reads/writes, the extraction-side duplicate judge (`SuggestionJudge`) and the dead prompt modules, with its own migration decision (retire the table or leave it inert with an explicit record, keeping historical data readable).
 - The **Companion Rail** (`frontend/src/widgets/`, `components/CompanionRail.tsx`) was deleted in the refactor (ADR-0017); the Conversation and Side Panel replaced it. Read-only aggregations survive as backend Widgets (`app/widgets/registry.py`, ADR-0016) and as View Components.
