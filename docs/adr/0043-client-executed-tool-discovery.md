@@ -335,3 +335,80 @@ with schema-valid arguments (`bed_time 23:40`, `wake_time 07:10`, `quality_score
 
 A negative or ambiguous result would have triggered the documented fallback in `stream_turn` with
 scripted loop tests; this run's positive result is why no such change shipped.
+## Addendum (2026-10-28): the AI stack is measured, and core membership needs evidence (#304)
+
+Every "measure in production" follow-up on ADR-0041/0042/0043/0047 was
+impossible: 23 model-call sites, ~21 prompt tasks, no token/latency/step or
+tool-selection data, reads unaudited. Two seams now close that gap.
+
+**`ai_llm_calls` telemetry.** One row per call made through the LLM seam:
+`id`, `user_id?` (null for system work), `conversation_id?`, `message_id?`,
+`purpose` (caller-set short label: `assistant_turn`, `tool_parse`,
+`extraction`, `task_similarity`, `weekly_plan`, `reflection`, …), `model`,
+`provider`, `input_tokens?`, `output_tokens?`, `latency_ms`, `step_index?`,
+`tool_name?`, `status` (`ok|error`), `error_class?`, `created_at`. **No prompt or
+response content** — it is a metrics table, not a transcript.
+`ai/telemetry.py::llm_call_scope` is the enable switch and carries the caller's
+turn/user context plus the DB session the row commits with;
+`LiteLLMClient.complete` / `complete_tool_call` / `stream_chat` write exactly one
+row per call, failures included, from LiteLLM's reported usage (NULL when
+absent — never a guess) and a monotonic timer. A call outside a scope writes
+nothing, deliberately: telemetry must not open a second SQLite writer from
+inside the caller's transaction. The assistant turn is instrumented per model
+step (`assistant_turn`, `step_index`, turn ids); streaming asks providers for a
+usage chunk so a turn's tokens are real. The scope is captured when a stream is
+created, not read from the contextvar at recording time, because an SSE turn
+resumes each step in a fresh task context. **Retention:** rows are kept **90
+days** and purged daily by the scheduler via the core-owned retention seam
+(`purge_old_llm_calls` → `core/purge.py`, ADR-0025). Chosen rather than keeping
+forever because a metrics table that is never pruned eventually outgrows the
+SQLite budget, and 90 days spans a release cycle for comparisons.
+
+**Streamed calls and token accounting.** A streamed completion only reports
+usage if the request asks for it, so `stream_chat` sends
+`stream_options={"include_usage": True}` (additive; a provider that does not
+support it simply omits the usage chunk and the row keeps NULL tokens). The
+final usage-only chunk has empty `choices`, so the loop skips it after adding
+its usage. `input_tokens` is LiteLLM's `prompt_tokens`, which already includes
+any cached prefix (DeepSeek also reports `prompt_tokens_details.cached_tokens`);
+the schema deliberately keeps only input/output tokens and no cache column. The spike addendum
+above records what that cache looks like on real turns, including that a new
+turn resets the cache to ~14% because the clock line changes. If cache-hit
+tuning becomes a goal, a cache column is the additive next step.
+
+**Tool-selection eval.** `backend/scripts/eval/tool_selection.py` +
+`backend/tests/evals/tool_selection_seed.jsonl`: 44 asks derived from the local
+read-only production conversation snapshot and its `limitations` table, fully
+sanitized (names, dates, weights, brands, locations, links and personal details
+rewritten; the loader rejects emails, URLs and phone-like digit runs).
+Offline (default, no network) validates the seed and reports step-one coverage;
+live (`--live`, gated by `JARVIS_EVAL_LIVE=1`, not in CI because it costs real
+tokens) runs the model through the same exposure a turn gets and reports
+hit@1 / hit@loaded / no-match with latency and tokens. `make eval-tools` runs
+the offline report.
+
+**Core-admission policy.** `Capability.core` (the always-on 18), the discovery
+prompt/descriptions, and the step/tool budgets are now evidence-gated:
+
+1. Adding or removing a core tool must cite production `ai_llm_calls` evidence
+   or the `make eval-tools` baseline (offline coverage, or a `--live` delta).
+   Judgement-only changes are not accepted; the read half of the core is
+   explicitly the first candidate once read usage is measured.
+2. A budget change (`MAX_CAPABILITY_STEPS`, `MAX_TOOL_DEFINITIONS`) requires the
+   measured delta — steps-per-turn distribution, latency and token cost — not a
+   hunch.
+3. `MAX_TOOL_DEFINITIONS` stays a context cap, never a selection knob.
+4. The eval seed stays ≤50 asks and sanitized; adding a case to cover a real
+   regression is the preferred response to a mis-selection.
+
+**Baseline (2026-10-28, `deepseek/deepseek-v4-flash`, 44 asks, one live sweep).**
+hit@1 **35/44 (79.5%)**, hit@loaded **36/44 (81.8%)**, no-match 3/44, errors 0;
+77.7 s total (1,766 ms/ask), 444,308 input / 6,192 output tokens. Offline
+coverage before the sweep: 21/41 expected tools core at step one, 20/41 loadable
+via search, 0 missing, 3 no-capability asks. The live misses are the useful
+part: two asks reached no tool at all (`planner__create_slot` for a time-window
+slot, `fitness__log_workout`), and three non-core-only intents
+(`mental__log_session`, `guidelines__list`, `notes__lists`) lost to a core
+neighbour (`tasks__list`, `notes__search`) rather than taking a discovery step.
+Those are candidates for description/prompt work or core reconsideration — with
+this baseline as the before/after, not by feel.

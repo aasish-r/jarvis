@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar, runtime_checkable
@@ -10,6 +11,7 @@ import litellm
 from litellm import acompletion
 from pydantic import BaseModel, ValidationError
 
+from app.ai import telemetry
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,36 @@ class ChatChunk:
 
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
+
+
+def _provider_for(model: str) -> str | None:
+    """The provider LiteLLM resolves for this model string, or None if unknown."""
+    try:
+        _model, provider, _key, _base = litellm.get_llm_provider(model)
+    except Exception:
+        return None
+    return provider
+
+
+def _elapsed_ms(started: float) -> int:
+    """Whole milliseconds since a ``time.monotonic()`` reading (never negative)."""
+    return max(0, round((time.monotonic() - started) * 1000))
+
+
+def _add_usage(totals: tuple[int | None, int | None], usage) -> tuple[int | None, int | None]:
+    """Accumulate LiteLLM's reported usage across the calls inside one method.
+
+    A missing usage window leaves the column NULL rather than guessing; a
+    present one adds to whatever an earlier attempt in the same method reported.
+    """
+    input_tokens, output_tokens = telemetry.model_usage_tokens(usage)
+    total_in, total_out = totals
+    if input_tokens is not None:
+        total_in = (total_in or 0) + input_tokens
+    if output_tokens is not None:
+        total_out = (total_out or 0) + output_tokens
+    return total_in, total_out
+
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 # Deepseek's public API occasionally hits a 30s read timeout on small prompts.
@@ -123,6 +155,28 @@ class LiteLLMClient:
     def __init__(self, model: str, api_key: str = ""):
         self.model = model
         self.api_key = api_key
+        self.provider = _provider_for(model)
+
+    async def _record_call(
+        self,
+        *,
+        started: float,
+        tokens: tuple[int | None, int | None],
+        status: str,
+        error_class: str | None = None,
+        scope: telemetry.LLMCallScope | None = None,
+    ) -> None:
+        """Write this call's telemetry row (no-op outside an ``llm_call_scope``)."""
+        await telemetry.record_llm_call(
+            model=self.model,
+            provider=self.provider,
+            latency_ms=_elapsed_ms(started),
+            status=status,
+            input_tokens=tokens[0],
+            output_tokens=tokens[1],
+            error_class=error_class,
+            scope=scope,
+        )
 
     async def complete(
         self,
@@ -145,43 +199,63 @@ class LiteLLMClient:
         }
         if temperature is not None:
             kwargs["temperature"] = temperature
-        response = await _acompletion_with_retry(**kwargs)
-        content = response.choices[0].message.content
-        logger.debug("LLM response len=%d", len(content))
+        scope = telemetry.current_scope()
+        started = time.monotonic()
+        tokens: tuple[int | None, int | None] = (None, None)
+        status = telemetry.STATUS_OK
+        error_class: str | None = None
+        try:
+            response = await _acompletion_with_retry(**kwargs)
+            tokens = _add_usage(tokens, getattr(response, "usage", None))
+            content = response.choices[0].message.content
+            logger.debug("LLM response len=%d", len(content))
 
-        if response_model is not None:
-            try:
-                parsed = json.loads(_strip_json_fences(content))
-                return response_model.model_validate(parsed)
-            except (json.JSONDecodeError, ValidationError) as exc:
-                logger.error(
-                    "LLM response parse failed model=%s error=%s content=%.200s",
-                    self.model,
-                    exc,
-                    content,
-                )
-                repair_messages = [
-                    *messages,
-                    {
-                        "role": "user",
-                        "content": (
-                            "Your previous response was not valid for the requested JSON "
-                            "structure. "
-                            "Return only corrected JSON for the original request.\n\n"
-                            f"Original request:\n{prompt}\n\n"
-                            f"Validation error:\n{exc}\n\n"
-                            f"Previous response:\n{content}"
-                        ),
-                    },
-                ]
-                repair_response = await _acompletion_with_retry(
-                    **{**kwargs, "messages": repair_messages}
-                )
-                repaired_content = repair_response.choices[0].message.content
-                parsed = json.loads(_strip_json_fences(repaired_content))
-                return response_model.model_validate(parsed)
+            if response_model is not None:
+                try:
+                    parsed = json.loads(_strip_json_fences(content))
+                    return response_model.model_validate(parsed)
+                except (json.JSONDecodeError, ValidationError) as exc:
+                    logger.error(
+                        "LLM response parse failed model=%s error=%s content=%.200s",
+                        self.model,
+                        exc,
+                        content,
+                    )
+                    repair_messages = [
+                        *messages,
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your previous response was not valid for the requested JSON "
+                                "structure. "
+                                "Return only corrected JSON for the original request.\n\n"
+                                f"Original request:\n{prompt}\n\n"
+                                f"Validation error:\n{exc}\n\n"
+                                f"Previous response:\n{content}"
+                            ),
+                        },
+                    ]
+                    repair_response = await _acompletion_with_retry(
+                        **{**kwargs, "messages": repair_messages}
+                    )
+                    tokens = _add_usage(tokens, getattr(repair_response, "usage", None))
+                    repaired_content = repair_response.choices[0].message.content
+                    parsed = json.loads(_strip_json_fences(repaired_content))
+                    return response_model.model_validate(parsed)
 
-        return content
+            return content
+        except Exception as exc:
+            status = telemetry.STATUS_ERROR
+            error_class = type(exc).__name__
+            raise
+        finally:
+            await self._record_call(
+                started=started,
+                tokens=tokens,
+                status=status,
+                error_class=error_class,
+                scope=scope,
+            )
 
     async def complete_tool_call(
         self,
@@ -207,40 +281,59 @@ class LiteLLMClient:
             len(prompt),
             len(tools),
         )
-        response = await _acompletion_with_retry(
-            model=self.model,
-            messages=messages,
-            api_key=self.api_key if self.api_key else None,
-            timeout=DEFAULT_TIMEOUT_SECONDS,
-            tools=tools,
-            tool_choice="auto",
-        )
-        message = response.choices[0].message
-        tool_calls = getattr(message, "tool_calls", None) or []
-        if not tool_calls:
-            logger.info("LLM returned no tool call model=%s", self.model)
-            return None
-        call = tool_calls[0]
-        function = getattr(call, "function", None)
-        name = getattr(function, "name", "") or ""
-        raw_arguments = getattr(function, "arguments", "") or "{}"
+        scope = telemetry.current_scope()
+        started = time.monotonic()
+        tokens: tuple[int | None, int | None] = (None, None)
+        status = telemetry.STATUS_OK
+        error_class: str | None = None
         try:
-            arguments = json.loads(raw_arguments)
-        except json.JSONDecodeError:
-            logger.warning(
-                "LLM tool call arguments were not JSON name=%s raw=%.200s",
-                name,
-                raw_arguments,
+            response = await _acompletion_with_retry(
+                model=self.model,
+                messages=messages,
+                api_key=self.api_key if self.api_key else None,
+                timeout=DEFAULT_TIMEOUT_SECONDS,
+                tools=tools,
+                tool_choice="auto",
             )
-            return None
-        if not isinstance(arguments, dict):
-            logger.warning(
-                "LLM tool call arguments were not an object name=%s raw=%.200s",
-                name,
-                raw_arguments,
+            tokens = _add_usage(tokens, getattr(response, "usage", None))
+            message = response.choices[0].message
+            tool_calls = getattr(message, "tool_calls", None) or []
+            if not tool_calls:
+                logger.info("LLM returned no tool call model=%s", self.model)
+                return None
+            call = tool_calls[0]
+            function = getattr(call, "function", None)
+            name = getattr(function, "name", "") or ""
+            raw_arguments = getattr(function, "arguments", "") or "{}"
+            try:
+                arguments = json.loads(raw_arguments)
+            except json.JSONDecodeError:
+                logger.warning(
+                    "LLM tool call arguments were not JSON name=%s raw=%.200s",
+                    name,
+                    raw_arguments,
+                )
+                return None
+            if not isinstance(arguments, dict):
+                logger.warning(
+                    "LLM tool call arguments were not an object name=%s raw=%.200s",
+                    name,
+                    raw_arguments,
+                )
+                return None
+            return ToolCall(id=getattr(call, "id", "") or "", name=name, arguments=arguments)
+        except Exception as exc:
+            status = telemetry.STATUS_ERROR
+            error_class = type(exc).__name__
+            raise
+        finally:
+            await self._record_call(
+                started=started,
+                tokens=tokens,
+                status=status,
+                error_class=error_class,
+                scope=scope,
             )
-            return None
-        return ToolCall(id=getattr(call, "id", "") or "", name=name, arguments=arguments)
 
     async def stream(
         self,
@@ -252,7 +345,7 @@ class LiteLLMClient:
             if chunk.text:
                 yield chunk.text
 
-    async def stream_chat(
+    def stream_chat(
         self,
         messages: list[dict],
         system_prompt: str | None = None,
@@ -262,7 +355,28 @@ class LiteLLMClient:
 
         Text deltas are yielded as they arrive. Tool-call fragments are
         accumulated per index and yielded once complete, after the stream ends.
+
+        The scope is captured *at call time*, in the caller's context, and handed
+        to the generator: a streaming turn yields between model chunks and the
+        loop resumes each ``__anext__`` in a fresh task context, so a contextvar
+        read when the stream finishes would be empty.
         """
+        return self._stream_chat(
+            messages,
+            system_prompt=system_prompt,
+            tools=tools,
+            scope=telemetry.current_scope(),
+        )
+
+    async def _stream_chat(
+        self,
+        messages: list[dict],
+        system_prompt: str | None = None,
+        tools: list[dict] | None = None,
+        *,
+        scope: telemetry.LLMCallScope | None = None,
+    ) -> AsyncIterator[ChatChunk]:
+        """The stream generator. One telemetry row per call, failures included."""
         full_messages: list[dict] = []
         if system_prompt:
             full_messages.append({"role": "system", "content": system_prompt})
@@ -279,44 +393,79 @@ class LiteLLMClient:
             "messages": full_messages,
             "api_key": self.api_key if self.api_key else None,
             "stream": True,
+            # Ask the provider to close the stream with a usage chunk: without
+            # it no streaming call reports tokens at all, and the Assistant (the
+            # primary interface) would have NULL token telemetry forever (#304).
+            # Providers that do not support it simply omit the usage chunk, and
+            # then the row keeps NULL tokens rather than a guess.
+            "stream_options": {"include_usage": True},
             "timeout": DEFAULT_TIMEOUT_SECONDS,
         }
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
-        response = await acompletion(**kwargs)
+        started = time.monotonic()
+        tokens: tuple[int | None, int | None] = (None, None)
+        status = telemetry.STATUS_OK
+        error_class: str | None = None
+        finished = False
+        try:
+            response = await acompletion(**kwargs)
 
-        pending: dict[int, dict[str, str]] = {}
-        async for chunk in response:
-            delta = chunk.choices[0].delta
-            text = getattr(delta, "content", None)
-            if text:
-                yield ChatChunk(text=text)
-            for fragment in getattr(delta, "tool_calls", None) or []:
-                index = fragment.index if fragment.index is not None else 0
-                slot = pending.setdefault(index, {"id": "", "name": "", "arguments": ""})
-                if fragment.id:
-                    slot["id"] = fragment.id
-                if fragment.function is not None:
-                    if fragment.function.name:
-                        slot["name"] = fragment.function.name
-                    if fragment.function.arguments:
-                        slot["arguments"] += fragment.function.arguments
+            pending: dict[int, dict[str, str]] = {}
+            async for chunk in response:
+                tokens = _add_usage(tokens, getattr(chunk, "usage", None))
+                choices = getattr(chunk, "choices", None) or []
+                if not choices:
+                    # The final usage-only chunk carries no choices.
+                    continue
+                delta = choices[0].delta
+                text = getattr(delta, "content", None)
+                if text:
+                    yield ChatChunk(text=text)
+                for fragment in getattr(delta, "tool_calls", None) or []:
+                    index = fragment.index if fragment.index is not None else 0
+                    slot = pending.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                    if fragment.id:
+                        slot["id"] = fragment.id
+                    if fragment.function is not None:
+                        if fragment.function.name:
+                            slot["name"] = fragment.function.name
+                        if fragment.function.arguments:
+                            slot["arguments"] += fragment.function.arguments
 
-        for index in sorted(pending):
-            slot = pending[index]
-            raw_arguments = slot["arguments"]
-            try:
-                arguments = json.loads(raw_arguments) if raw_arguments else {}
-            except json.JSONDecodeError:
-                logger.warning(
-                    "LLM tool call arguments were not JSON name=%s raw=%.200s",
-                    slot["name"],
-                    raw_arguments,
+            for index in sorted(pending):
+                slot = pending[index]
+                raw_arguments = slot["arguments"]
+                try:
+                    arguments = json.loads(raw_arguments) if raw_arguments else {}
+                except json.JSONDecodeError:
+                    logger.warning(
+                        "LLM tool call arguments were not JSON name=%s raw=%.200s",
+                        slot["name"],
+                        raw_arguments,
+                    )
+                    arguments = {}
+                yield ChatChunk(
+                    tool_call=ToolCall(id=slot["id"], name=slot["name"], arguments=arguments)
                 )
-                arguments = {}
-            yield ChatChunk(
-                tool_call=ToolCall(id=slot["id"], name=slot["name"], arguments=arguments)
+            finished = True
+        except Exception as exc:
+            status = telemetry.STATUS_ERROR
+            error_class = type(exc).__name__
+            raise
+        finally:
+            if status == telemetry.STATUS_OK and not finished:
+                # The consumer closed the stream before it completed (client
+                # disconnect, cancellation, early break): not a successful call.
+                status = telemetry.STATUS_ERROR
+                error_class = "StreamAborted"
+            await self._record_call(
+                started=started,
+                tokens=tokens,
+                status=status,
+                error_class=error_class,
+                scope=scope,
             )
 
 
