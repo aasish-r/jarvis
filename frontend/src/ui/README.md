@@ -23,8 +23,8 @@ See the live reference at `/design-system` (dev only).
    `tracking-[0.1em]`), or off-system radius/shadow (`rounded-2xl`, `shadow-lg`).
    `npm run lint` rejects these via `design-system/no-off-system-utilities`.
 4. **Pick a semantic type variant**, never a raw size: `Text variant="prose" |
-"body" | "label" | "micro"`, `Heading variant="display" | "hero" | "section" |
-"rail"`. Future copy therefore looks like existing copy.
+   "body" | "label" | "micro"`, `Heading variant="display" | "hero" | "section" |
+   "rail"`. Future copy therefore looks like existing copy.
 5. **Use a variant prop, not a className override.** There is no tailwind-merge;
    conflicting utilities resolve by stylesheet order, not class order. If you
    need a variant the primitive lacks, add it to the primitive.
