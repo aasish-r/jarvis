@@ -11,7 +11,7 @@ before this revision) keeps ``quota_count NULL``, which the reads treat as 1 —
 so no backfill is needed and nothing changes for a date-set or one-off task.
 
 Revision ID: 2026_10_28_task_quota_count
-Revises: 2026_10_27_memory_enabled
+Revises: 2026_10_28_ai_llm_calls
 """
 
 from collections.abc import Sequence
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_10_28_task_quota_count"
-down_revision: str | Sequence[str] | None = "2026_10_27_memory_enabled"
+down_revision: str | Sequence[str] | None = "2026_10_28_ai_llm_calls"
 branch_labels = None
 depends_on = None
 
