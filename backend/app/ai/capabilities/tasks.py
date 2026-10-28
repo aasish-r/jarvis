@@ -345,16 +345,14 @@ create_task_capability = Capability(
     name="tasks.create",
     description=(
         "Create a task ('add', 'capture', 'remember'). Repeat schedules ('work out "
-        "every day', 'pay rent on the 1st') go in repeat: one ordinary task per "
-        "scheduled day; a future first occurrence returns the series identity and "
-        "first_occurrence_date instead of a task today. Link a named goal with "
-        "goal_id. If an **open** task with the same meaning exists, nothing is "
-        "created (needs_clarification + similar_tasks): name it, ask, re-call with "
-        "confirm_similar true only after the user agrees. If the task WAS created "
-        "and completed_match is present, the user finished that same-intent task "
-        "recently: mention it by its #reference and title and note the two choices "
-        "(repeat it, or keep the new task) using completed_match_note — do not ask "
-        "for confirmation. Applies immediately; undoable."
+        "every day', 'pay rent on the 1st') go in repeat: one task per scheduled "
+        "day; a future first occurrence returns the series identity + "
+        "first_occurrence_date, never a future row. Link a named goal with goal_id. "
+        "An open same-meaning task creates nothing (needs_clarification + "
+        "similar_tasks): name it, ask, re-call with confirm_similar true only after "
+        "the user agrees. If created with completed_match, the user recently "
+        "finished that task: name it, offer 'Repeat it' / 'Create new' from "
+        "completed_match_note, do not ask. Applies immediately; undoable."
     ),
     input_schema=CreateTaskInput,
     output_schema=CreateTaskOutput,
