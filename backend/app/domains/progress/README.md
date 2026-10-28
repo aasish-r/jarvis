@@ -29,6 +29,11 @@ Owns read-only aggregation for the Progress page's **Transformation Calendar** â
 - Cross-domain reads: goals (`Goal`, `GoalProgress`), tasks (completed `Task` linked to fronts), planner (`TimeBlock` with status `planned`), and the mental domain's `get_focus_dashboard`.
 - `strength`/`icon` mapping is a keyword heuristic over `category` + `name` (`_goal_icon`), not stored.
 
+## Assistant read (T3/#302)
+
+- `build_week_summary(db, user_id, *, week_start=None, goal_id=None, today=None)` is the week-shaped read the domain was missing: it snaps the anchor to that week's Monday with `core.time.week_span`, resolves the selected active goal, and reuses `build_transformation_calendar` over the week. It returns the calendar summary (proof days, multi-front days, recovery days, protected focus minutes), the done/planned habit counts from the commitments block, the week's wins, and the quiet-week state (`days_with_proof <= 2`). No active goal returns an honest empty summary.
+- `progress.summary` (`app/ai/capabilities/progress.py`) renders that read as prose; it writes nothing (the domain owns no tables) and emits no View Component.
+
 ## Frontend
 
 - `frontend/src/pages/Progress.tsx` (route `/progress`), `frontend/src/api/progress.ts`, `frontend/src/types/progress.ts`.

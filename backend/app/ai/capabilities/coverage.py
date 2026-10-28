@@ -135,17 +135,27 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         reads=("reflections.monthly",),
     ),
     "journal": Covered(primary_write="journal.append"),
-    "suggestions": Exempt(
-        reason="The review bell is a UI gesture surface; the Assistant cannot list it yet.",
-        follow_up="#302 (T3)",
+    # --- The reads #302 ships. ----------------------------------------------
+    "suggestions": Covered(
+        primary_write=None,
+        read_only_reason=(
+            "Approve/dismiss are UI gestures on reviewed items; the Assistant only "
+            "reads the pending bell and has no write Capability here."
+        ),
     ),
-    "progress": Exempt(
-        reason="The read-only Progress aggregation has no Assistant summary.",
-        follow_up="#302 (T3)",
+    "progress": Covered(
+        primary_write=None,
+        read_only_reason=(
+            "The transformation-calendar aggregation owns no records and writes "
+            "nothing; it has no user write surface."
+        ),
     ),
-    "health": Exempt(
-        reason="The owner's health record has no owner-only Assistant summary.",
-        follow_up="#302 (T3)",
+    "health": Covered(
+        primary_write=None,
+        read_only_reason=(
+            "The owner's health record is changed in the Whole Health UI; the "
+            "Assistant gets an owner-only read and no health write Capability."
+        ),
     ),
     # --- Internal / derived / not-planned surfaces. -------------------------
     "comments": Exempt(
