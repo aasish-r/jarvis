@@ -34,6 +34,7 @@ from app.domains.tasks.quota import (
     quota_period_span,
     target_snapshot,
 )
+from app.domains.tasks.recurrence import repeat_payload
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +215,9 @@ def _quota_commitment(
         "cadence": quota_label(target, period),
         "cadence_kind": CADENCE_QUOTA,
         "period": period,
+        # The rule itself, so the Goals habit row can open the one repeat editor
+        # even on a day with no occurrence row (it edits the series directly).
+        "repeat": repeat_payload(series),
         "since": series.start_date.isoformat(),
         "stopped_at": stopped_at,
         "planned_this_week": target,
@@ -402,6 +406,7 @@ async def list_goal_commitments(
                 "cadence": cadence_label(_series_rule(series)),
                 "cadence_kind": CADENCE_DATE_SET,
                 "period": PERIOD_WEEK,
+                "repeat": repeat_payload(series),
                 "since": series.start_date.isoformat(),
                 "stopped_at": stopped_at,
                 "planned_this_week": planned,

@@ -20,12 +20,30 @@ export const WEEKDAY_LETTER = ["M", "T", "W", "T", "F", "S", "S"] as const;
 /** The Weekday preset: weekly on Mon–Fri. */
 export const WEEKDAY_PRESET = [0, 1, 2, 3, 4];
 
-/** A weekly quota's target bounds (a week cannot hold more than 7 days). */
+/** A quota's target bounds: a week holds at most 7 days, a month at most 31. */
 export const MIN_QUOTA_TARGET = 1;
-export const MAX_QUOTA_TARGET = 7;
+export const MAX_QUOTA_TARGET_WEEK = 7;
+export const MAX_QUOTA_TARGET_MONTH = 31;
+/** The weekly bound kept as the default constant older callers import. */
+export const MAX_QUOTA_TARGET = MAX_QUOTA_TARGET_WEEK;
 export const DEFAULT_QUOTA_TARGET = 3;
-/** The quota period v1 ships: the Monday-anchored local week. */
+/** The default quota period: the Monday-anchored local week. */
 export const QUOTA_PERIOD_WEEK: QuotaPeriod = "week";
+export const QUOTA_PERIOD_MONTH: QuotaPeriod = "month";
+
+/** The largest target a quota's period can hold. */
+export function maxQuotaTarget(period: QuotaPeriod | null | undefined): number {
+  return period === QUOTA_PERIOD_MONTH
+    ? MAX_QUOTA_TARGET_MONTH
+    : MAX_QUOTA_TARGET_WEEK;
+}
+
+/** The unit word a quota period reads as ("week" / "month"). */
+export function quotaPeriodUnit(
+  period: QuotaPeriod | null | undefined,
+): string {
+  return period === QUOTA_PERIOD_MONTH ? "month" : "week";
+}
 
 export function weekdayIndex(isoDate: string): number {
   const date = new Date(`${isoDate}T00:00:00`);
@@ -54,14 +72,14 @@ export function isQuotaRule(rule: RecurrenceInput | null | undefined): boolean {
   return rule?.cadence === "quota";
 }
 
-/** A quota target clamped to the valid weekly range, defaulting to 3. */
+/** A quota target clamped to its period's valid range, defaulting to 3. */
 export function quotaTarget(rule: RecurrenceInput): number {
   const target = rule.target_count;
   if (
     typeof target === "number" &&
     Number.isInteger(target) &&
     target >= MIN_QUOTA_TARGET &&
-    target <= MAX_QUOTA_TARGET
+    target <= maxQuotaTarget(rule.period)
   ) {
     return target;
   }
@@ -73,20 +91,25 @@ export function changeToQuota(rule: RecurrenceInput): RecurrenceInput {
   return normalizeRecurrence({
     ...rule,
     cadence: "quota",
-    period: QUOTA_PERIOD_WEEK,
+    period:
+      rule.period === QUOTA_PERIOD_MONTH
+        ? QUOTA_PERIOD_MONTH
+        : QUOTA_PERIOD_WEEK,
     target_count: quotaTarget(rule),
     weekdays: [],
     month_day: null,
   });
 }
 
-/** Set a quota's target, clamped to 1…7. The cadence stays `quota`. */
+/** Set a quota's target, clamped to its period's range. The cadence stays `quota`. */
 export function withQuotaTarget(
   rule: RecurrenceInput,
   target: number,
 ): RecurrenceInput {
+  const period =
+    rule.period === QUOTA_PERIOD_MONTH ? QUOTA_PERIOD_MONTH : QUOTA_PERIOD_WEEK;
   const clamped = Math.min(
-    MAX_QUOTA_TARGET,
+    maxQuotaTarget(period),
     Math.max(
       MIN_QUOTA_TARGET,
       Number.isFinite(target) ? Math.round(target) : 1,
@@ -95,8 +118,31 @@ export function withQuotaTarget(
   return normalizeRecurrence({
     ...rule,
     cadence: "quota",
-    period: QUOTA_PERIOD_WEEK,
+    period,
     target_count: clamped,
+  });
+}
+
+/**
+ * Set a quota's period, keeping the target valid: switching month → week clamps
+ * a 31 target down to 7 rather than carrying an impossible promise.
+ */
+export function withQuotaPeriod(
+  rule: RecurrenceInput,
+  period: QuotaPeriod,
+): RecurrenceInput {
+  const target =
+    typeof rule.target_count === "number" && Number.isFinite(rule.target_count)
+      ? Math.min(
+          maxQuotaTarget(period),
+          Math.max(MIN_QUOTA_TARGET, Math.round(rule.target_count)),
+        )
+      : DEFAULT_QUOTA_TARGET;
+  return normalizeRecurrence({
+    ...rule,
+    cadence: "quota",
+    period,
+    target_count: target,
   });
 }
 
@@ -107,7 +153,10 @@ export function normalizeRecurrence(rule: RecurrenceInput): RecurrenceInput {
     // and the interval grid does not apply (the period is a week).
     return {
       cadence: "quota",
-      period: QUOTA_PERIOD_WEEK,
+      period:
+        rule.period === QUOTA_PERIOD_MONTH
+          ? QUOTA_PERIOD_MONTH
+          : QUOTA_PERIOD_WEEK,
       target_count: quotaTarget(rule),
       freq: rule.freq,
       interval: 1,
@@ -145,6 +194,7 @@ export function recurrenceEquals(
     const left = normalizeRecurrence(a);
     const right = normalizeRecurrence(b);
     return (
+      left.period === right.period &&
       left.target_count === right.target_count &&
       left.until === right.until &&
       left.count === right.count
@@ -190,7 +240,7 @@ function ordinal(value: number): string {
 export function cadenceLabel(rule: RecurrenceInput): string {
   if (isQuotaRule(rule)) {
     const target = quotaTarget(rule);
-    return `${target} time${target === 1 ? "" : "s"} a week`;
+    return `${target} time${target === 1 ? "" : "s"} a ${quotaPeriodUnit(rule.period)}`;
   }
   const every = Math.max(1, rule.interval);
   if (rule.freq === "daily") {
@@ -232,10 +282,16 @@ export function repeatDisplayLabel(
  * for and how many are still open. A new quota has no completions, so left ==
  * target. Mirrors the backend's `QuotaStatus.progress_label` wording.
  */
-export function quotaLandingLabel(target: number): string {
-  const count = Math.min(MAX_QUOTA_TARGET, Math.max(MIN_QUOTA_TARGET, target));
+export function quotaLandingLabel(
+  target: number,
+  period: QuotaPeriod = QUOTA_PERIOD_WEEK,
+): string {
+  const count = Math.min(
+    maxQuotaTarget(period),
+    Math.max(MIN_QUOTA_TARGET, target),
+  );
   const days = count === 1 ? "day" : "days";
-  return `Any ${count} ${days} this week · ${count} left`;
+  return `Any ${count} ${days} this ${quotaPeriodUnit(period)} · ${count} left`;
 }
 
 export type RecurrenceEndMode = "never" | "on" | "after";
@@ -249,13 +305,14 @@ export function recurrenceEndMode(rule: RecurrenceInput): RecurrenceEndMode {
 export function validateRecurrence(rule: RecurrenceInput): string | null {
   if (isQuotaRule(rule)) {
     const target = rule.target_count;
+    const maximum = maxQuotaTarget(rule.period);
     if (
       typeof target !== "number" ||
       !Number.isInteger(target) ||
       target < MIN_QUOTA_TARGET ||
-      target > MAX_QUOTA_TARGET
+      target > maximum
     ) {
-      return "Pick between 1 and 7 times a week.";
+      return `Pick between 1 and ${maximum} times a ${quotaPeriodUnit(rule.period)}.`;
     }
   } else {
     if (
@@ -366,7 +423,10 @@ export function taskRepeatPayload(rule: RecurrenceInput): RecurrenceWireInput {
   if (isQuotaRule(normalized)) {
     const payload: RecurrenceWireInput = {
       cadence: "quota",
-      period: QUOTA_PERIOD_WEEK,
+      period:
+        normalized.period === QUOTA_PERIOD_MONTH
+          ? QUOTA_PERIOD_MONTH
+          : QUOTA_PERIOD_WEEK,
       target_count: quotaTarget(normalized),
     };
     if (normalized.until) payload.until = normalized.until;

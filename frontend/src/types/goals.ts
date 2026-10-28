@@ -1,4 +1,5 @@
 import type { LifeArea } from "./api";
+import type { RecurrenceOut } from "./recurrence";
 
 export interface GoalResponse {
   id: string;
@@ -84,6 +85,11 @@ export interface GoalCommitment {
    * which read as the weekly behaviour.
    */
   period?: "week" | "month";
+  /**
+   * The series rule the habit row's edit affordance opens (additive, #310). A
+   * stopped series reads `null`; absent means "read from the occurrence row".
+   */
+  repeat?: RecurrenceOut | null;
   /** First planned day, ISO date. */
   since: string;
   stopped_at: string | null;
