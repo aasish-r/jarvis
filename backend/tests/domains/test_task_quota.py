@@ -18,6 +18,7 @@ from app.domains.tasks.materialization import materialize_occurrences
 from app.domains.tasks.models import Task, TaskSeries
 from app.domains.tasks.quota import (
     CADENCE_QUOTA,
+    PERIOD_MONTH,
     QuotaStatus,
     is_quota_series,
     quota_label,
@@ -96,12 +97,30 @@ def test_sunday_belongs_to_the_week_that_started_monday():
 
 def test_an_unknown_period_is_rejected():
     with pytest.raises(ValueError):
-        quota_period_span(TODAY, period="month")
+        quota_period_span(TODAY, period="quarter")
+
+
+def test_a_month_period_is_the_local_calendar_month():
+    assert quota_period_span(date(2026, 10, 22), period=PERIOD_MONTH) == (
+        date(2026, 10, 1),
+        date(2026, 11, 1),
+    )
+    # December rolls the year, and the first/last day belong to the month.
+    assert quota_period_span(date(2026, 12, 1), period=PERIOD_MONTH) == (
+        date(2026, 12, 1),
+        date(2027, 1, 1),
+    )
+    assert quota_period_span(date(2026, 12, 31), period=PERIOD_MONTH) == (
+        date(2026, 12, 1),
+        date(2027, 1, 1),
+    )
 
 
 def test_label_states_the_quota_as_a_cadence_not_a_count_in_the_title():
     assert quota_label(3) == "3 times a week"
     assert quota_label(1) == "1 time a week"
+    assert quota_label(3, PERIOD_MONTH) == "3 times a month"
+    assert quota_label(1, PERIOD_MONTH) == "1 time a month"
 
 
 def test_progress_label_states_the_act_when_a_target_is_exceeded():
@@ -111,6 +130,21 @@ def test_progress_label_states_the_act_when_a_target_is_exceeded():
     assert _status(4).progress_label == "4 done this week"
     assert _status(4).remaining == 0
     assert _status(4).met is True
+
+
+def test_a_monthly_progress_label_says_month_never_week():
+    status = QuotaStatus(
+        series_id="series-1",
+        title="Work out",
+        goal_id=None,
+        target=3,
+        done=2,
+        period=PERIOD_MONTH,
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 11, 1),
+    )
+    assert status.progress_label == "2 of 3 this month · 1 left"
+    assert quota_label(status.target, status.period) == "3 times a month"
 
 
 def test_a_series_from_another_cadence_is_not_a_quota():
@@ -128,9 +162,18 @@ def test_validate_quota_requires_a_period_a_target_and_a_sane_count():
     with pytest.raises(ValueError):
         validate_quota(cadence="quota", period="week", target_count=8)
     with pytest.raises(ValueError):
-        validate_quota(cadence="quota", period="month", target_count=3)
+        validate_quota(cadence="quota", period="quarter", target_count=3)
     # A date-set rule never carries quota fields.
     assert validate_quota(cadence="date_set", period="week", target_count=3) == (None, None)
+
+
+def test_a_monthly_target_is_validated_against_its_own_bound():
+    assert validate_quota(cadence="quota", period="month", target_count=8) == ("month", 8)
+    assert validate_quota(cadence="quota", period="month", target_count=31) == ("month", 31)
+    with pytest.raises(ValueError):
+        validate_quota(cadence="quota", period="month", target_count=0)
+    with pytest.raises(ValueError):
+        validate_quota(cadence="quota", period="month", target_count=32)
 
 
 # --- Derived period status ---------------------------------------------------
@@ -267,3 +310,63 @@ async def test_a_quota_completion_cannot_be_deferred(db, sample_user):
 
     with pytest.raises(ValueError, match="logged completion"):
         await defer_task(db, completion)
+
+
+# --- Counted logs (T10 #310) -------------------------------------------------
+
+
+async def test_a_counted_day_contributes_its_count_to_the_period(db, sample_user):
+    user = sample_user
+    series = await _quota_series(db, user.id)
+    await _completion(db, user.id, series, WEEK[0], target=3, quota_count=2)
+    # A legacy row written before the count column reads as one session.
+    await _completion(db, user.id, series, WEEK[2], target=3)
+
+    [status] = await quota_statuses(db, user.id, day=TODAY)
+
+    assert status.done == 3
+    assert status.remaining == 0
+    assert status.progress_label == "3 of 3 this week"
+    assert status.done_dates == (WEEK[0], WEEK[2])
+
+
+async def test_two_sessions_in_one_day_are_still_one_row(db, sample_user):
+    user = sample_user
+    series = await _quota_series(db, user.id)
+    await _completion(db, user.id, series, WEEK[0], target=3, quota_count=2)
+
+    [status] = await quota_statuses(db, user.id, day=TODAY)
+
+    assert status.done == 2
+    assert status.done_dates == (WEEK[0],)
+
+
+async def test_an_over_target_counted_week_states_the_act_not_the_ratio(db, sample_user):
+    user = sample_user
+    series = await _quota_series(db, user.id, target_count=3)
+    await _completion(db, user.id, series, WEEK[0], target=3, quota_count=4)
+
+    [status] = await quota_statuses(db, user.id, day=TODAY)
+
+    assert status.done == 4
+    assert status.progress_label == "4 done this week"
+
+
+async def test_a_monthly_quota_counts_its_calendar_month(db, sample_user):
+    user = sample_user
+    series = await _quota_series(
+        db, user.id, period="month", target_count=5, start_date=date(2026, 9, 1)
+    )
+    # Last day of September is history; the 1st and 31st of October are the month.
+    await _completion(db, user.id, series, date(2026, 9, 30), target=5)
+    await _completion(db, user.id, series, date(2026, 10, 1), target=5, quota_count=2)
+    await _completion(db, user.id, series, date(2026, 10, 31), target=5)
+
+    [status] = await quota_statuses(db, user.id, day=TODAY)
+
+    assert status.period == "month"
+    assert status.period_start == date(2026, 10, 1)
+    assert status.period_end == date(2026, 11, 1)
+    assert status.done == 3
+    assert status.target == 5
+    assert status.progress_label == "3 of 5 this month · 2 left"

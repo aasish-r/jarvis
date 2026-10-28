@@ -47,7 +47,12 @@ _TASK_REMINDER_BODIES = {
 
 
 class DuplicateQuotaLogError(ValueError):
-    """A quota completion already exists for that local day (one log per day)."""
+    """A concurrent quota log lost the race for the same local day.
+
+    A repeated log is no longer a conflict — it increments the day's count
+    (#310) — so this now covers only the narrow insert race the unique index
+    rejects. Callers still map it to a clear 409.
+    """
 
 
 #: Statuses a task can still carry while unscheduled and owed by a day.
@@ -598,16 +603,20 @@ async def update_task_series(
 
 
 async def log_quota_occurrence(
-    db: AsyncSession, user_id: str, series: TaskSeries, day: date
+    db: AsyncSession, user_id: str, series: TaskSeries, day: date, count: int = 1
 ) -> Task:
-    """Log one quota completion on the local day it happened.
+    """Log quota completions on the local day they happened.
 
     The completion is an ordinary ``done`` task carrying the target snapshot, so
     every existing task read (board crossed-off, goal effort, done history) works
-    without a quota-only branch. One log per local day: the ``(series_id,
-    scheduled_date)`` unique index is the backstop and a duplicate is a clear
-    domain error (a 409), never an ``IntegrityError``.
+    without a quota-only branch. There is still **one row per local day** (the
+    ``(series_id, scheduled_date)`` unique index is the backstop); a second log on
+    the same day increments that row's ``quota_count`` instead of writing a
+    duplicate, so "twice today" is one row with count 2 and the counting reads
+    sum it. ``count`` is how many completions this log records (default 1).
     """
+    if count < 1:
+        raise ValueError("a quota log count must be at least 1")
     if not is_quota_series(series):
         raise ValueError("this repeating task is not a quota; log it on its scheduled day")
     if series.ended_at is not None:
@@ -625,13 +634,32 @@ async def log_quota_occurrence(
     existing = existing_result.scalar_one_or_none()
     if existing is not None:
         if existing.deleted_at is None:
-            raise DuplicateQuotaLogError("this quota is already logged for that day")
+            # Two sessions in one day: one row, counted. The log is still the
+            # ordinary done row, so reads sum ``quota_count`` rather than rows.
+            existing.quota_count = (existing.quota_count or 1) + count
+            if existing.quota_target is None:
+                existing.quota_target = series.target_count
+            if existing.status != "done" or existing.completed_at is None:
+                existing.status = "done"
+                existing.completed_at = datetime.now(UTC)
+                existing.auto_skipped_at = None
+            await db.flush()
+            await db.refresh(existing)
+            write_effect(EffectResource.tasks)
+            logger.info(
+                "Quota completion counted id=%s series=%s count=%d",
+                existing.id,
+                series.id,
+                existing.quota_count,
+            )
+            return existing
         # Undo then log again: the unique index keeps the soft-deleted row's
         # slot, so re-logging restores that row instead of colliding with it.
         existing.deleted_at = None
         existing.status = "done"
         existing.completed_at = datetime.now(UTC)
         existing.quota_target = series.target_count
+        existing.quota_count = count
         await db.flush()
         await db.refresh(existing)
         write_effect(EffectResource.tasks)
@@ -649,10 +677,11 @@ async def log_quota_occurrence(
     data["status"] = "done"
     data["completed_at"] = datetime.now(UTC)
     data["quota_target"] = series.target_count
+    data["quota_count"] = count
     try:
         return await create_task(db, user_id, data)
     except IntegrityError as error:  # a concurrent log for the same day won the race
-        raise DuplicateQuotaLogError("this quota is already logged for that day") from error
+        raise DuplicateQuotaLogError("this quota was just logged for that day") from error
 
 
 async def get_owned_series(db: AsyncSession, user_id: str, series_id: str) -> TaskSeries:
