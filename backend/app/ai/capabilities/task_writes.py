@@ -47,6 +47,8 @@ class TaskSummary(BaseModel):
     series_id: str | None = None
     repeat_label: str | None = None
     missed: bool = False
+    #: A quota log row's counted completions; null for every other task.
+    count: int | None = None
 
 
 class TaskMutationOutput(TaskSummary):
@@ -68,6 +70,7 @@ def summarize_task(task: Task) -> TaskSummary:
         series_id=task.series_id,
         repeat_label=task.repeat_label,
         missed=task.missed,
+        count=task.count,
     )
 
 

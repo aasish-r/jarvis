@@ -29,7 +29,9 @@ from app.domains.tasks.quota import (
     MIN_TARGET,
     PERIOD_WEEK,
     is_quota_series,
+    log_count,
     quota_label,
+    quota_period_span,
     target_snapshot,
 )
 
@@ -170,26 +172,32 @@ def _quota_commitment(
     *,
     rows: dict[date, Task],
     week: list[date],
-    today_week_start: date,
-    today_week_end: date,
+    today: date,
     stopped_at: str | None,
 ) -> dict:
     """A quota row: the target is the plan, completions are the done count.
 
-    The denominator is the target in force when the week was kept — the first
-    completion's ``quota_target`` snapshot, else the current ``target_count``
-    (a week with no completion has nothing to snapshot). Days carry only
+    The denominator is the target in force when its period was kept — the first
+    completion's ``quota_target`` snapshot, else the current ``target_count`` (a
+    period with no completion has nothing to snapshot). Days carry only
     ``done``/``not_planned``: a quota names no day, so it can never be planned,
     open, skipped or missed. ``left`` never goes negative, and an over-target
-    week simply reports ``done > planned`` (the surfaces word that honestly).
+    period simply reports ``done > planned`` (the surfaces word that honestly).
+
+    The period is the quota's own (local week or calendar month). The numeric
+    fields keep their shipped ``_this_week`` names for wire compatibility, but
+    they count the quota's period; the additive ``period`` says which unit the
+    surfaces should word. A doubled log day is counted by ``quota_count``.
     """
-    week_rows = [
+    period = series.period or PERIOD_WEEK
+    period_start, period_end = quota_period_span(today, period)
+    period_rows = [
         row
         for day, row in rows.items()
-        if today_week_start <= day < today_week_end and row.status == "done"
+        if period_start <= day < period_end and row.status == "done"
     ]
-    target = target_snapshot(week_rows, series.target_count or MIN_TARGET)
-    done = len(week_rows)
+    target = target_snapshot(period_rows, series.target_count or MIN_TARGET)
+    done = sum(log_count(row) for row in period_rows)
     states: list[dict] = []
     for day in week:
         row = rows.get(day)
@@ -203,8 +211,9 @@ def _quota_commitment(
         "series_id": series.id,
         "goal_id": series.goal_id,
         "title": series.title,
-        "cadence": quota_label(target, series.period or PERIOD_WEEK),
+        "cadence": quota_label(target, period),
         "cadence_kind": CADENCE_QUOTA,
+        "period": period,
         "since": series.start_date.isoformat(),
         "stopped_at": stopped_at,
         "planned_this_week": target,
@@ -303,13 +312,17 @@ async def list_goal_commitments(
     if not series_list:
         return []
 
-    # A quota always reads "this week" against the local week containing
-    # ``today``, while the requested window (a month, for the Progress day
-    # detail) only supplies the per-day states. Read the union so a month read
-    # still counts the current week, and a week read stays a week.
+    # A quota counts its own current period (week or month) while the requested
+    # window (a month, for the Progress day detail) only supplies the per-day
+    # states. Read the union so a month read still counts the current week and a
+    # monthly quota still sees its whole month; a week read stays a week.
     today_week_start, today_week_end = week_span(today)
-    query_start = min(week_start, today_week_start)
-    query_end = max(week_end, today_week_end)
+    today_month_start = date(today.year, today.month, 1)
+    today_month_end = (
+        date(today.year + 1, 1, 1) if today.month == 12 else date(today.year, today.month + 1, 1)
+    )
+    query_start = min(week_start, today_week_start, today_month_start)
+    query_end = max(week_end, today_week_end, today_month_end)
 
     # Soft-deleted occurrences are read too: a day the user removed must not
     # fall back to the rule and be re-invented as planned (the unique index
@@ -344,8 +357,7 @@ async def list_goal_commitments(
                     series,
                     rows=rows,
                     week=week,
-                    today_week_start=today_week_start,
-                    today_week_end=today_week_end,
+                    today=today,
                     stopped_at=stopped_at,
                 )
             )
@@ -389,6 +401,7 @@ async def list_goal_commitments(
                 "title": series.title,
                 "cadence": cadence_label(_series_rule(series)),
                 "cadence_kind": CADENCE_DATE_SET,
+                "period": PERIOD_WEEK,
                 "since": series.start_date.isoformat(),
                 "stopped_at": stopped_at,
                 "planned_this_week": planned,

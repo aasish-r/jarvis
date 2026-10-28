@@ -64,12 +64,13 @@ class RepeatRuleInput(BaseModel):
     indexes; the stored form is the Planner-compatible ``MTWTFSS`` mask.
     """
 
-    #: ``date_set`` (default) names dates; ``quota`` is "N times a week, any day"
-    #: and derives no date at all (#272).
+    #: ``date_set`` (default) names dates; ``quota`` is "N times a period, any
+    #: day" and derives no date at all (#272).
     cadence: str | None = Field(default=None, description="date_set or quota.")
-    period: str | None = Field(default=None, description="Quota period: week.")
+    period: str | None = Field(default=None, description="Quota period: week or month.")
     target_count: int | None = Field(
-        default=None, description="Quota: how many completions per period (1-7)."
+        default=None,
+        description="Quota: completions per period (week 1-7, month 1-31).",
     )
     freq: str = Field(default="weekly", description="daily, weekly, or monthly.")
     interval: int = Field(default=1, description="Every N periods.")
@@ -167,6 +168,9 @@ class TaskResponse(BaseModel):
     repeat: RepeatRule | None = None
     repeat_label: str | None = None
     missed: bool = False
+    #: A quota log row's completed-session count (one row per local day). The
+    #: log route accepts and returns it; every other task reads null.
+    count: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -233,9 +237,14 @@ class SeriesResponse(BaseModel):
 
 
 class LogQuotaRequest(BaseModel):
-    """A quota log: the local day the act happened (defaults to the user's today)."""
+    """A quota log: the local day the act happened (default: the user's today).
+
+    ``count`` records how many completions this log stands for. Two sessions in
+    one day are still one per-day row; the count is what the reads sum.
+    """
 
     day: date | None = Field(default=None, alias="date")
+    count: int = Field(default=1, ge=1, description="Completions this log records.")
 
 
 class ScheduleRequest(BaseModel):
