@@ -63,6 +63,12 @@ delegates back to `approve_suggestion` / `dismiss_suggestion` here.
 - The check-back seed route is `POST /api/conversation/coaching/check-backs/{id}/seed` (conversation domain); it validates the task is still open, persists the question, leaves the suggestion pending, and appends an `opened` coaching delivery event (#183). The `check_back` metadata block and message-metadata column are still future (M6).
 - `tomorrow_candidate` approval materializes nothing — it keeps the reviewed preference on the Journal suggestion for the planner to read.
 
+## Assistant read (T3/#302)
+
+- `suggestions.list` (`app/ai/capabilities/suggestions.py`) reads the pending bell through `service.list_pending`, so it keeps the same filters the UI uses: retired types hidden, expired coaching items hidden, and check-backs whose task is no longer open dropped. It returns the count plus a one-line title/type/created date per item.
+- It is a pure read of the same service the bell calls: no approve, dismiss, reparse or generation path is reachable, and it does not run the route-level first-observation evaluation (that write happens at the bell/count route, not in this Capability).
+- Owner scoping is the `user_id` filter inside `list_pending`; another user's suggestions never appear.
+
 ## Frontend
 
 - `api/suggestions.ts`, `hooks/useSuggestions.ts`, `useApproveSuggestion.ts`, `useUpdateSuggestion.ts`, `usePlanningSuggestions.ts`.

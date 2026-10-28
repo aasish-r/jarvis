@@ -46,6 +46,11 @@ Owns the user's health record: issues and their dated occurrences, visit briefs,
 - Emits Effect `health` on writes via `write_effect(EffectResource.health)`; `journal.py` marks a confirmed suggestion `approved` only when it was pending, and refuses (raising `HealthSuggestionAlreadyResolvedError`, surfaced as `409 already_resolved`) to materialize from an already resolved suggestion.
 - `similarity.py` reads the model through an injected `LLMClient` (default `get_llm_client(model=settings.simple_model)`); quick-add extraction receives `observed_on` from `app.core.time.today` at the router boundary.
 
+## Assistant read (T3/#302)
+
+- `owner_summary(db, owner_id, *, as_of, window_days=30)` in `service.py` is the owner-only read: open, unmerged issues plus their occurrences overlapping the trailing window (merged issue ids are followed so a merged-away occurrence still counts under its canonical issue). It filters `user_id == owner_id` and never consults `HealthProfileAccess`, `resolve_health_profile` or any consent path, so a shared-profile viewer cannot reach another user's record through the Assistant.
+- `health.summary` (`app/ai/capabilities/health.py`) renders that read as prose: issue title/domain/status, occurrence count in the window, and the most recent date and severity. It deliberately excludes `note`, `user_context`, `impact`, `things_tried`, `reported_response`, `body_area`, `duration_text` and every `source_*` excerpt, so the Assistant summarises state without restating medically sensitive notes.
+
 ## Frontend
 
 - `frontend/src/pages/WholeHealth.tsx`, `MentalHealth.tsx`, `HealthAccess.tsx`, `HealthVisitBrief.tsx`; `contexts/HealthProfileContext.tsx`; `hooks/useHealthApi.ts`, `useHealthIssues.ts`, `useHealthTimeline.ts`, `useHealthCycleRail.ts`; `api/health.ts`, `types/health.ts`; `components/HealthIssueCard.tsx`, `HealthOccurrenceEditor.tsx`, `HealthMergeDialog.tsx`, `HealthSuggestionCard.tsx`, `HealthAccessPanel.tsx`.
