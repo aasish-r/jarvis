@@ -34,6 +34,7 @@ import {
 } from "../hooks/useWhiteboardActions";
 import type {
   BoardCard,
+  BoardEvidence,
   BoardNeighbours,
   BoardPlaceZone,
   BoardZone,
@@ -572,12 +573,14 @@ function PlainZone({
 function PlainBoardCanvas({
   zones,
   quotas,
+  evidence,
   crossedOnly,
   laterRow,
   onToggleLater,
 }: {
   zones: BoardZones;
   quotas: QuotaCard[];
+  evidence: BoardEvidence[];
   crossedOnly: boolean;
   laterRow: LaterRow;
   onToggleLater: () => void;
@@ -593,7 +596,12 @@ function PlainBoardCanvas({
           zone={zone}
           cards={zones[zone.id]}
           extra={
-            zone.id === "today" ? <QuotaNotes quotas={quotas} /> : undefined
+            zone.id === "today" ? (
+              <>
+                <QuotaNotes quotas={quotas} />
+                <EvidenceNotes evidence={evidence} />
+              </>
+            ) : undefined
           }
         />
       ))}
@@ -922,11 +930,35 @@ function QuotaNotes({
   );
 }
 
+/**
+ * The quiet evidence lines for series that lost days: `Meditate · Missed · 2`
+ * and `Meditate · owed · 1`. Muted text, no red, no count-as-score: the product
+ * witnesses the days, it does not grade them (ADR-0038).
+ */
+function EvidenceNotes({ evidence }: { evidence: BoardEvidence[] }) {
+  if (evidence.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1" data-testid="board-evidence">
+      {evidence.map((entry) => (
+        <Text
+          key={entry.series_id}
+          variant="label"
+          data-testid={`board-evidence-${entry.series_id}`}
+        >
+          {entry.title}
+          {entry.missed > 0 ? ` · Missed · ${entry.missed}` : ""}
+          {entry.owed > 0 ? ` · owed · ${entry.owed}` : ""}
+        </Text>
+      ))}
+    </div>
+  );
+}
+
 function DndZone({
   zone,
   cards,
   boardActions,
-  quotaSlot,
+  todaySlot,
   onOpenBacklog,
   onOpenCard,
   onRequestDelete,
@@ -934,8 +966,8 @@ function DndZone({
   zone: ZoneDef;
   cards: BoardCard[];
   boardActions: WhiteboardActionHandlers;
-  /** TODAY's derived quota notes above its task cards (not cards themselves). */
-  quotaSlot?: ReactNode;
+  /** TODAY's derived notes (quota cards, Missed evidence) above its task cards. */
+  todaySlot?: ReactNode;
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
   onRequestDelete?: (card: BoardCard) => void;
@@ -961,7 +993,7 @@ function DndZone({
       isOver={isOver}
       hint={crossedOff && isOver ? "drop to cross it off" : undefined}
     >
-      {quotaSlot}
+      {todaySlot}
       {zone.id === "someday" ? (
         <SomedayZoneBody
           layout="canvas"
@@ -1040,6 +1072,7 @@ function DndZone({
 function DndBoardCanvas({
   zones,
   quotas,
+  evidence,
   quotaLog,
   onLogQuota,
   crossedOnly,
@@ -1052,6 +1085,7 @@ function DndBoardCanvas({
 }: {
   zones: BoardZones;
   quotas: QuotaCard[];
+  evidence: BoardEvidence[];
   quotaLog?: QuotaLog;
   onLogQuota?: (seriesId: string) => void;
   crossedOnly: boolean;
@@ -1104,9 +1138,16 @@ function DndBoardCanvas({
       zone={zone}
       cards={zones[zone.id]}
       boardActions={boardActions}
-      quotaSlot={
+      todaySlot={
         zone.id === "today" ? (
-          <QuotaNotes quotas={quotas} quotaLog={quotaLog} onLog={onLogQuota} />
+          <>
+            <QuotaNotes
+              quotas={quotas}
+              quotaLog={quotaLog}
+              onLog={onLogQuota}
+            />
+            <EvidenceNotes evidence={evidence} />
+          </>
         ) : undefined
       }
       onOpenBacklog={onOpenBacklog}
@@ -1156,6 +1197,7 @@ function DndBoardCanvas({
 function BoardCanvas({
   zones,
   quotas,
+  evidence,
   quotaLog,
   onLogQuota,
   crossedOnly,
@@ -1168,6 +1210,7 @@ function BoardCanvas({
 }: {
   zones: BoardZones;
   quotas: QuotaCard[];
+  evidence: BoardEvidence[];
   quotaLog?: QuotaLog;
   onLogQuota?: (seriesId: string) => void;
   crossedOnly: boolean;
@@ -1182,6 +1225,7 @@ function BoardCanvas({
     <DndBoardCanvas
       zones={zones}
       quotas={quotas}
+      evidence={evidence}
       quotaLog={quotaLog}
       onLogQuota={onLogQuota}
       crossedOnly={crossedOnly}
@@ -1196,6 +1240,7 @@ function BoardCanvas({
     <PlainBoardCanvas
       zones={zones}
       quotas={quotas}
+      evidence={evidence}
       crossedOnly={crossedOnly}
       laterRow={laterRow}
       onToggleLater={onToggleLater}
@@ -1313,6 +1358,7 @@ function MobileSomeday({
 function MobileBoardList({
   zones,
   quotas,
+  evidence,
   quotaLog,
   onLogQuota,
   crossedOnly,
@@ -1326,6 +1372,7 @@ function MobileBoardList({
 }: {
   zones: BoardZones;
   quotas: QuotaCard[];
+  evidence: BoardEvidence[];
   quotaLog?: QuotaLog;
   onLogQuota?: (seriesId: string) => void;
   crossedOnly: boolean;
@@ -1353,11 +1400,14 @@ function MobileBoardList({
           cards={zones.today}
           boardActions={boardActions}
           extra={
-            <QuotaNotes
-              quotas={quotas}
-              quotaLog={quotaLog}
-              onLog={onLogQuota}
-            />
+            <>
+              <QuotaNotes
+                quotas={quotas}
+                quotaLog={quotaLog}
+                onLog={onLogQuota}
+              />
+              <EvidenceNotes evidence={evidence} />
+            </>
           }
           onOpenCard={onOpenCard}
         />
@@ -1417,6 +1467,7 @@ function BoardSurface({
   date,
   zones,
   quotas,
+  evidence,
   quotaLog,
   onLogQuota,
   isMobile,
@@ -1434,6 +1485,8 @@ function BoardSurface({
   zones: BoardZones;
   /** The derived, still-unmet quota cards the read embedded. */
   quotas: QuotaCard[];
+  /** The derived Missed/owed lines the read embedded (additive). */
+  evidence: BoardEvidence[];
   quotaLog?: QuotaLog;
   onLogQuota?: (seriesId: string) => void;
   isMobile: boolean;
@@ -1475,7 +1528,9 @@ function BoardSurface({
   // without being task cards, so they must keep the canvas (and their Log it
   // gesture) on screen.
   const empty =
-    quotas.length === 0 && ZONES.every((zone) => zones[zone.id].length === 0);
+    quotas.length === 0 &&
+    evidence.length === 0 &&
+    ZONES.every((zone) => zones[zone.id].length === 0);
   const crossedOnly =
     zones.crossed_off.length > 0 &&
     ZONES.every(
@@ -1494,6 +1549,7 @@ function BoardSurface({
     <BoardCanvas
       zones={zones}
       quotas={quotas}
+      evidence={evidence}
       quotaLog={quotaLog}
       onLogQuota={onLogQuota}
       crossedOnly={crossedOnly}
@@ -1515,6 +1571,7 @@ function BoardSurface({
         <MobileBoardList
           zones={zones}
           quotas={quotas}
+          evidence={evidence}
           quotaLog={quotaLog}
           onLogQuota={onLogQuota}
           crossedOnly={crossedOnly}
@@ -1637,6 +1694,7 @@ function InteractiveBoard({
         date={board?.date}
         zones={coachedActions.zones}
         quotas={board?.quotas ?? []}
+        evidence={board?.evidence ?? []}
         quotaLog={quotaLog}
         onLogQuota={(seriesId) => void quotaLog.log(seriesId)}
         isMobile={isMobile}
@@ -1733,6 +1791,7 @@ export function WhiteboardView({
       date={board?.date}
       zones={board?.zones ?? EMPTY_ZONES}
       quotas={board?.quotas ?? []}
+      evidence={board?.evidence ?? []}
       isMobile={isMobile}
       isWide={isWide}
       boardActions={null}

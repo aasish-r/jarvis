@@ -52,9 +52,14 @@ export interface ProgressCommitment {
   goal_id: string;
   title: string;
   cadence: string;
-  /** `date_set` (fixed days) or `quota` (N times a week, any day) — #277. */
+  /** `date_set` (fixed days) or `quota` (N times a week/month, any day) — #277. */
   cadence_kind: "date_set" | "quota";
-  /** The commitment read's week numbers, passed through: a quota's target/done. */
+  /**
+   * The unit the quota's counts use (additive, #310). Absent on older payloads,
+   * which read as the weekly behaviour. A monthly quota says "this month".
+   */
+  period?: "week" | "month";
+  /** The commitment read's period numbers, passed through: a quota's target/done. */
   planned_this_week: number;
   done_this_week: number;
   stopped_at: string | null;

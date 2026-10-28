@@ -416,6 +416,22 @@ class QuotaCard(BaseModel):
         return cls(**status.as_card())
 
 
+class BoardEvidence(BaseModel):
+    """A recurring series' quiet Missed/owed evidence on the day surface.
+
+    Derived from the occurrence rows (the system close's provenance plus the
+    still-open past days), never a new status, row or score. ``owed`` is the day
+    still unmarked inside the grace window; ``missed`` is the day the system has
+    already closed quietly.
+    """
+
+    series_id: str
+    title: str
+    missed: int = 0
+    owed: int = 0
+    last_missed_on: date | None = None
+
+
 class WhiteboardRead(BaseModel):
     """The four zones, counts, carried markers and the drawer's order."""
 
@@ -427,6 +443,9 @@ class WhiteboardRead(BaseModel):
     #: Active quota series whose target is not yet met for the current period.
     #: Derived, never a row: the board renders one card with the log gesture.
     quotas: list[QuotaCard] = Field(default_factory=list)
+    #: Recent Missed/owed evidence for recurring series, so a closed day does not
+    #: vanish without a trace (additive; the board renders one quiet line each).
+    evidence: list[BoardEvidence] = Field(default_factory=list)
 
 
 class InsightResponse(BaseModel):
