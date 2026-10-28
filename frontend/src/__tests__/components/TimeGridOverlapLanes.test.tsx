@@ -13,7 +13,7 @@ function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
     title: "Demo · Ship the coaching project",
     starts_at: "2026-05-28T08:00:00",
     ends_at: "2026-05-28T08:45:00",
-    block_type: "task",
+    block_type: "focus",
     source: "manual",
     status: "planned",
     effort_category: null,

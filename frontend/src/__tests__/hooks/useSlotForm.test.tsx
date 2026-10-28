@@ -128,7 +128,7 @@ describe("useSlotForm shared rules", () => {
     );
   });
 
-  it("strips effort_category on edit unless the block type is task", async () => {
+  it("keeps the effort_category derived from linked tasks on edit", async () => {
     const onUpdate = vi.fn();
     const task = makeTask();
     const { result } = renderHook(() =>
@@ -148,7 +148,10 @@ describe("useSlotForm shared rules", () => {
 
     expect(onUpdate).toHaveBeenCalledWith(
       "slot-1",
-      expect.objectContaining({ effort_category: null, task_ids: ["task-1"] }),
+      expect.objectContaining({
+        effort_category: "deep_work",
+        task_ids: ["task-1"],
+      }),
     );
   });
 

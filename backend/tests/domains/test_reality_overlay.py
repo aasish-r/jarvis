@@ -162,10 +162,10 @@ async def test_overlay_returns_empty_for_no_blocks(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_overlay_skips_non_focus_task_blocks(db, sample_user):
+async def test_overlay_skips_meeting_blocks(db, sample_user):
     start = datetime(2026, 7, 3, 9, 0, 0)
     end = datetime(2026, 7, 3, 10, 0, 0)
-    await _seed_block(db, sample_user.id, start=start, end=end, block_type="break")
+    await _seed_block(db, sample_user.id, start=start, end=end, block_type="meeting")
 
     overlay = await get_reality_overlay(db, sample_user.id, start.date())
 
@@ -246,7 +246,7 @@ async def test_day_read_attaches_reality_to_focus_block(client, auth_and_user, m
 
 
 @pytest.mark.asyncio
-async def test_day_read_reality_null_for_break_block(client, auth_and_user, mock_gcal_empty):
+async def test_day_read_reality_null_for_meeting_block(client, auth_and_user, mock_gcal_empty):
     headers, _ = auth_and_user
     start = datetime(2026, 7, 3, 9, 0, 0)
 
@@ -255,7 +255,7 @@ async def test_day_read_reality_null_for_break_block(client, auth_and_user, mock
         headers=headers,
         json={
             "title": "Break",
-            "block_type": "break",
+            "block_type": "meeting",
             "starts_at": start.isoformat(),
             "ends_at": (start + timedelta(minutes=30)).isoformat(),
             "source": "manual",
@@ -267,8 +267,8 @@ async def test_day_read_reality_null_for_break_block(client, auth_and_user, mock
     assert response.status_code == 200, response.text
 
     blocks = response.json()["scheduled_blocks"]
-    break_block = next(block for block in blocks if block["block_type"] == "break")
-    assert break_block["reality"] is None
+    meeting_block = next(block for block in blocks if block["block_type"] == "meeting")
+    assert meeting_block["reality"] is None
 
 
 @pytest.mark.asyncio

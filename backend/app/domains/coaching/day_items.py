@@ -41,9 +41,9 @@ REF_TYPES: tuple[str, ...] = ("time_block", "task")
 #: planned block whose end passed is derived *unanswered* by the client clock.
 DAY_ITEM_STATUSES: tuple[str, ...] = ("planned", "done", "dropped", "open")
 
-#: Only focus and task blocks are day-loop items; breaks and personal blocks are
-#: the shape of the day, not work the user keeps or drops.
-_DAY_BLOCK_TYPES = ("focus", "task")
+#: Only focus blocks are day-loop items; meetings are the shape of the day, not
+#: work the user keeps or drops.
+_DAY_BLOCK_TYPES = ("focus",)
 
 
 @dataclass(frozen=True, slots=True)

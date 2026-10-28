@@ -29,7 +29,7 @@ mental_logs = OwnerScopedResource(
 
 RECENT_MENTAL_STATUSES = frozenset({"confirmed", "pending_review"})
 
-TREND_BLOCK_TYPES = {"focus", "task"}
+TREND_BLOCK_TYPES = {"focus"}
 
 DEFAULT_FOCUS_HABITS = [
     ("Phone away", ["phone away", "kept my phone away"]),
@@ -286,7 +286,7 @@ async def _focus_day_data(
     slots = [
         slot
         for slot in await list_slots_for_day(db, user_id, day)
-        if slot.block_type in {"focus", "task"} and slot.ends_at is not None
+        if slot.block_type == "focus" and slot.ends_at is not None
     ]
     focus_windows = [(slot.starts_at, slot.ends_at) for slot in slots]
     wb = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_windows)
