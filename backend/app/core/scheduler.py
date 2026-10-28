@@ -353,6 +353,19 @@ async def _purge_deleted_tasks_job() -> None:
         logger.exception("Soft-deleted task purge job failed")
 
 
+async def _purge_ai_llm_calls_job() -> None:
+    """Daily retention delete of LLM call telemetry older than 90 days (#304)."""
+    try:
+        from app.ai.telemetry import purge_old_llm_calls
+        from app.core.db import async_session
+
+        async with async_session() as db:
+            await purge_old_llm_calls(db)
+            await db.commit()
+    except Exception:
+        logger.exception("AI LLM call telemetry purge job failed")
+
+
 def register_jobs() -> None:
     """Idempotently register all in-process cron jobs.
 
@@ -412,6 +425,14 @@ def register_jobs() -> None:
         _purge_deleted_tasks_job,
         trigger=CronTrigger.from_crontab("15 4 * * *"),
         id="purge_deleted_tasks",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _purge_ai_llm_calls_job,
+        trigger=CronTrigger.from_crontab("25 4 * * *"),
+        id="purge_ai_llm_calls",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
