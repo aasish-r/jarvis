@@ -816,6 +816,11 @@ class LogQuotaOccurrenceInput(BaseModel):
     day: date | None = Field(
         default=None, alias="date", description="Local day it happened (defaults to today)."
     )
+    count: int = Field(
+        default=1,
+        ge=1,
+        description="Completions this log records (2 for 'I worked out twice today').",
+    )
 
 
 class LogQuotaOccurrenceOutput(TaskMutationOutput):
@@ -860,7 +865,9 @@ async def _run_log_occurrence(
 ) -> CapabilityResult:
     series = await _resolve_quota_series(context, params.series_id, params.title)
     day = params.day or await today_helper(context.db, context.user_id)
-    task = await tasks_service.log_quota_occurrence(context.db, context.user_id, series, day)
+    task = await tasks_service.log_quota_occurrence(
+        context.db, context.user_id, series, day, params.count
+    )
     [status] = [
         item
         for item in await quota_statuses(
@@ -885,9 +892,9 @@ async def _run_log_occurrence(
 log_quota_occurrence_capability = Capability(
     name="tasks.log_quota",
     description=(
-        "Log one completion of a quota ('3 times a week, any day') — the user "
-        "says 'I worked out'. Resolve it by series_id or title; one log per "
-        "local day. Undoable."
+        "Log a quota completion ('3 times a week, any day') — the user says "
+        "'I worked out' (count 2 for twice). Resolve it by series_id or title; "
+        "one counted row per local day. Undoable."
     ),
     input_schema=LogQuotaOccurrenceInput,
     output_schema=LogQuotaOccurrenceOutput,
@@ -897,7 +904,7 @@ log_quota_occurrence_capability = Capability(
 
 
 class UpdateSeriesInput(BaseModel):
-    series_id: str = Field(description="Id of the quota series to change.")
+    series_id: str = Field(description="Id of the repeating series to change.")
     repeat: RepeatRuleInput | None = Field(
         default=None,
         description="New rule (quota target, or fixed days), or null to stop it.",
@@ -1158,7 +1165,7 @@ class BulkCompleteInput(TaskFilter):
 async def _run_bulk_complete(
     context: CapabilityContext, params: BulkCompleteInput
 ) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [task_undo_params("complete", task) for task in tasks]
@@ -1234,7 +1241,7 @@ def _summarize_bulk_update(params: BulkUpdateInput) -> str:
 
 @typed_runner(BulkUpdateInput)
 async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(
+    tasks = await tasks_service.list_bulk_tasks(
         context.db, context.user_id, _bulk_update_filter(params)
     )
     if not tasks:
@@ -1285,7 +1292,7 @@ class BulkRescheduleInput(TaskFilter):
 async def _run_bulk_reschedule(
     context: CapabilityContext, params: BulkRescheduleInput
 ) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [task_undo_params("schedule", task) for task in tasks]
@@ -1329,7 +1336,7 @@ class BulkDeferInput(TaskFilter):
 
 @typed_runner(BulkDeferInput)
 async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) -> CapabilityResult:
-    tasks = await tasks_service.list_matching_tasks(context.db, context.user_id, params)
+    tasks = await tasks_service.list_bulk_tasks(context.db, context.user_id, params)
     if not tasks:
         return CapabilityResult(output=BulkMutationOutput(matched=0, task_ids=[]).model_dump())
     snapshots = [

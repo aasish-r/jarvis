@@ -2,7 +2,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { RepeatEditor } from "../components/RepeatEditor";
-import { changeToQuota } from "../lib/recurrence";
+import {
+  changeToQuota,
+  withQuotaPeriod,
+  withQuotaTarget,
+} from "../lib/recurrence";
 import type { RecurrenceInput } from "../types/recurrence";
 
 function weeklyRule(): RecurrenceInput {
@@ -47,7 +51,9 @@ describe("RepeatEditor quota choice", () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "N times a week" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "N times a week/month" }),
+    );
 
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -122,6 +128,50 @@ describe("RepeatEditor quota choice", () => {
   });
 });
 
+describe("RepeatEditor monthly quota", () => {
+  it("switches the period and lets the target rise to 31", () => {
+    const onChange = vi.fn();
+    render(
+      <Harness initial={changeToQuota(weeklyRule())} onChange={onChange} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(onChange.mock.calls.at(-1)?.[0]).toMatchObject({
+      cadence: "quota",
+      period: "month",
+      target_count: 3,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Increase target" }));
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "4 times a month",
+    );
+
+    const twelve = withQuotaTarget(onChange.mock.calls.at(-1)?.[0], 12);
+    expect(twelve.target_count).toBe(12);
+  });
+
+  it("clamps a monthly target back to seven when the week returns", () => {
+    const monthly = withQuotaTarget(
+      withQuotaPeriod(changeToQuota(weeklyRule()), "month"),
+      12,
+    );
+    render(<Harness initial={monthly} />);
+
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "12 times a month",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+
+    expect(screen.getByLabelText("Quota target")).toHaveTextContent(
+      "7 times a week",
+    );
+    expect(
+      screen.getByRole("button", { name: "Increase target" }),
+    ).toBeDisabled();
+  });
+});
+
 describe("RepeatEditor without quota", () => {
   it("keeps the planner slot editor to the three fixed frequencies", () => {
     render(<Harness allowQuota={false} />);
@@ -130,7 +180,7 @@ describe("RepeatEditor without quota", () => {
     expect(screen.getByRole("button", { name: "Weekly" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Monthly" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "N times a week" }),
+      screen.queryByRole("button", { name: "N times a week/month" }),
     ).not.toBeInTheDocument();
   });
 });

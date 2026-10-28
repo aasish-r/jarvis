@@ -129,7 +129,7 @@ The one declarative task predicate — status, priority, life area, goal, due/cr
 _Avoid_: Query, criteria, view (a Filter is one value; a view is a rendering of it).
 
 **Recurring task**:
-A task that comes back on a schedule: a repeat rule plus one ordinary task for each scheduled day. Every day's task is its own record, so whether the task was done that day is visible; the rule itself lives on an internal anchor the user never sees. When it is linked to a goal it is presented as that goal's **Habit**. A rule is either **date-set** (named days) or a **quota** ("3 times a week, any day", no named day).
+A task that comes back on a schedule: a repeat rule plus one ordinary task for each scheduled day. Every day's task is its own record, so whether the task was done that day is visible; the rule itself lives on an internal anchor the user never sees. When it is linked to a goal it is presented as that goal's **Habit**. A rule is either **date-set** (named days) or a **quota** ("3 times a week/month, any day", no named day).
 _Avoid_: routine (as an object), series (as a user-visible noun), repeating commitment (a recurring task is the substrate; **Habit** is the goal-linked view).
 
 **Occurrence**:
@@ -141,7 +141,7 @@ A recurring task linked to a goal, presented as that goal's habit — the days i
 _Avoid_: Habit object/table, tracker, streak, habit log, commitment (as the screen word).
 
 **Repeat rule**:
-The schedule behind a recurring task. Two shapes: **date-set** — daily, weekly by weekday, or monthly by day of month, with an interval and an optional end (a date or a count); or **quota** — a target count per Monday-anchored week ("3 times a week") with no named day, where any day counts and logging one writes an ordinary done task. It is edited through the task's repeat control; clearing it stops future occurrences.
+The schedule behind a recurring task. Two shapes: **date-set** — daily, weekly by weekday, or monthly by day of month, with an interval and an optional end (a date or a count); or **quota** — a target count per Monday-anchored week or calendar month ("3 times a week" / "3 times a month") with no named day, where any day counts and logging writes an ordinary done task. A log row counts the sessions on its day (two sessions are one row with count 2). It is edited through the task's repeat control, or from the Goals habit row through the series-addressed write; clearing it stops future occurrences.
 _Avoid_: Recurrence, RRULE, template, habit object.
 
 **Soft delete**:

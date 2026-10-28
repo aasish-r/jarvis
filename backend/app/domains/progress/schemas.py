@@ -62,8 +62,10 @@ class ProgressCommitment(BaseModel):
     straight from this block, so selecting a day costs no extra request.
 
     The three week fields are the commitments read's values passed through
-    untouched (#277): a quota's target/done are its week's numbers, so the
+    untouched (#277): a quota's target/done are its period's numbers, so the
     day-detail copy needs no label parsing. They default for older payloads.
+    ``period`` is the additive unit (``week`` or ``month``) the copy words, so a
+    monthly quota reads "2 of 3 this month" instead of borrowing "this week".
     """
 
     series_id: str
@@ -71,6 +73,7 @@ class ProgressCommitment(BaseModel):
     title: str
     cadence: str
     cadence_kind: str = "date_set"
+    period: str = "week"
     planned_this_week: int = 0
     done_this_week: int = 0
     stopped_at: date | None = None

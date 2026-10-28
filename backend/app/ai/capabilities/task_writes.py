@@ -47,6 +47,8 @@ class TaskSummary(BaseModel):
     series_id: str | None = None
     repeat_label: str | None = None
     missed: bool = False
+    #: A quota log row's counted completions; null for every other task.
+    count: int | None = None
 
 
 class TaskMutationOutput(TaskSummary):
@@ -68,6 +70,7 @@ def summarize_task(task: Task) -> TaskSummary:
         series_id=task.series_id,
         repeat_label=task.repeat_label,
         missed=task.missed,
+        count=task.count,
     )
 
 
@@ -166,12 +169,19 @@ TASK_WRITE_RULES: Mapping[str, TaskWriteRule] = MappingProxyType(
                     "estimated_minutes",
                 }
             ),
-            # Changing priority re-ranks the task within its new band.
-            extras={"priority": frozenset({"sort_rank"})},
+            # Changing priority re-ranks the task within its new band; sending a
+            # status runs the transition rule, which may rewrite the stamps.
+            extras={
+                "priority": frozenset({"sort_rank"}),
+                "status": frozenset({"completed_at", "auto_skipped_at"}),
+            },
         ),
         "schedule": TaskWriteRule(
             action="schedule",
-            fields=frozenset({"status", "scheduled_date", "scheduled_time"}),
+            # Reopening a done/skipped row clears the stamps the status rule owns.
+            fields=frozenset(
+                {"status", "scheduled_date", "scheduled_time", "completed_at", "auto_skipped_at"}
+            ),
         ),
         "complete": TaskWriteRule(
             # ``auto_skipped_at`` joins the restorable set: undoing a late
@@ -179,11 +189,24 @@ TASK_WRITE_RULES: Mapping[str, TaskWriteRule] = MappingProxyType(
             action="complete",
             fields=frozenset({"status", "completed_at", "auto_skipped_at"}),
         ),
-        "skip": TaskWriteRule(action="skip", fields=frozenset({"status"})),
-        "start": TaskWriteRule(action="start", fields=frozenset({"status"})),
+        "skip": TaskWriteRule(
+            action="skip", fields=frozenset({"status", "completed_at", "auto_skipped_at"})
+        ),
+        "start": TaskWriteRule(
+            action="start", fields=frozenset({"status", "completed_at", "auto_skipped_at"})
+        ),
         "defer": TaskWriteRule(
             action="defer",
-            fields=frozenset({"status", "scheduled_date", "scheduled_time", "deferred_count"}),
+            fields=frozenset(
+                {
+                    "status",
+                    "scheduled_date",
+                    "scheduled_time",
+                    "deferred_count",
+                    "completed_at",
+                    "auto_skipped_at",
+                }
+            ),
         ),
         "reorder": TaskWriteRule(
             action="reorder",

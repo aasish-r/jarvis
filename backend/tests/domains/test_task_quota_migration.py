@@ -19,8 +19,9 @@ from alembic import command
 
 PARENT_REVISION = "2026_10_26_drop_journal_mining"
 QUOTA_REVISION = "2026_10_27_task_quota"
+COUNT_REVISION = "2026_10_28_task_quota_count"
 NEW_SERIES_COLUMNS = {"cadence", "period", "target_count"}
-NEW_TASK_COLUMNS = {"quota_target"}
+NEW_TASK_COLUMNS = {"quota_target", "quota_count"}
 
 
 def _config(tmp_path: Path) -> tuple[Config, str]:
@@ -63,6 +64,7 @@ def test_quota_migration_is_on_the_single_head():
     script = ScriptDirectory.from_config(config)
     revisions = {revision.revision for revision in script.walk_revisions()}
     assert QUOTA_REVISION in revisions
+    assert COUNT_REVISION in revisions
     assert len(script.get_heads()) == 1
 
 
@@ -88,11 +90,11 @@ def test_migration_adds_the_quota_columns_and_downgrades_cleanly(tmp_path):
         cadence, period, target = connection.execute(
             text("SELECT cadence, period, target_count FROM task_series WHERE id = 's1'")
         ).one()
-        quota_target = connection.execute(
-            text("SELECT quota_target FROM tasks WHERE id = 't1'")
-        ).scalar_one()
+        quota_target, quota_count = connection.execute(
+            text("SELECT quota_target, quota_count FROM tasks WHERE id = 't1'")
+        ).one()
     assert (cadence, period, target) == ("date_set", None, None)
-    assert quota_target is None
+    assert (quota_target, quota_count) == (None, None)
 
     # A quota row round-trips through the new columns...
     with engine.begin() as connection:
@@ -110,6 +112,18 @@ def test_migration_adds_the_quota_columns_and_downgrades_cleanly(tmp_path):
     # ...and a non-positive target is refused by the check constraint.
     with pytest.raises(IntegrityError), engine.begin() as connection:
         connection.execute(text("UPDATE task_series SET target_count = 0 WHERE id = 's1'"))
+
+    # A counted log round-trips, and a zero/negative count is refused.
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE tasks SET quota_count = 2, quota_target = 3 WHERE id = 't1'")
+        )
+    with engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT quota_count, quota_target FROM tasks WHERE id = 't1'")
+        ).one() == (2, 3)
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(text("UPDATE tasks SET quota_count = 0 WHERE id = 't1'"))
 
     command.downgrade(config, PARENT_REVISION)
     assert NEW_SERIES_COLUMNS.isdisjoint(_columns(engine, "task_series"))

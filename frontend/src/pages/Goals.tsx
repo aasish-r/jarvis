@@ -1,14 +1,25 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createGoal, updateGoal } from "../api/goals";
+import { updateTaskSeries } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
 import { queryKeys } from "../lib/queryKeys";
+import { recurrenceEditorInput, taskRepeatPayload } from "../lib/recurrence";
 import { CreateGoalForm } from "../components/CreateGoalForm";
 import { GoalCard } from "../components/GoalCard";
 import { QuickAddModal } from "../components/QuickAddModal";
+import { RepeatEditor } from "../components/RepeatEditor";
 import { Heading } from "../ui";
 import { ViewComponentHost, type GoalListViewItem } from "../viewComponents";
 import type { GoalCommitment, GoalResponse } from "../types/goals";
+import type { RecurrenceInput } from "../types/recurrence";
+
+/** The habit being edited: its series, its title and the rule the editor shows. */
+interface HabitDraft {
+  seriesId: string;
+  title: string;
+  rule: RecurrenceInput;
+}
 
 /**
  * The REST list carries the additive commitments read (#263) even though the
@@ -44,12 +55,62 @@ export function Goals() {
   const [addingCommitmentTo, setAddingCommitmentTo] = useState<string | null>(
     null,
   );
+  // Habit edit/stop address the series anchor, not an occurrence row, so they
+  // work on any day — including a date-set habit on a non-habit day and a quota
+  // that has no row at all.
+  const [editingHabit, setEditingHabit] = useState<HabitDraft | null>(null);
+  const [habitError, setHabitError] = useState<string | null>(null);
 
   // A task tick or an Assistant write declares its effects; the shared query
-  // key is what makes this page reconcile with them instead of going stale.
+  // keys are what make this page reconcile with them instead of going stale.
+  // A habit edit/stop is a series write, so it also invalidates the task reads
+  // (board, week, quotas) and the Progress calendar that read the same anchor.
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
+    void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.progress.transformationCalendar(),
+    });
   }, [queryClient]);
+
+  function editHabit(
+    _goal: GoalListViewItem,
+    commitment: GoalCommitment,
+  ): void {
+    if (!commitment.repeat) return;
+    setHabitError(null);
+    setEditingHabit({
+      seriesId: commitment.series_id,
+      title: commitment.title,
+      rule: recurrenceEditorInput(commitment.repeat),
+    });
+  }
+
+  async function saveHabit(): Promise<void> {
+    if (!editingHabit) return;
+    setHabitError(null);
+    try {
+      await updateTaskSeries(
+        editingHabit.seriesId,
+        taskRepeatPayload(editingHabit.rule),
+      );
+      setEditingHabit(null);
+      refresh();
+    } catch {
+      setHabitError("Couldn't update that habit. Try again.");
+    }
+  }
+
+  async function stopHabitSeries(seriesId: string): Promise<void> {
+    setHabitError(null);
+    try {
+      await updateTaskSeries(seriesId, null);
+      setEditingHabit(null);
+      refresh();
+    } catch {
+      setHabitError("Couldn't stop that habit. Try again.");
+    }
+  }
 
   async function handleCreate({
     name,
@@ -115,6 +176,29 @@ export function Goals() {
         </div>
       )}
 
+      {editingHabit && (
+        <div className="mb-6">
+          <p className="mb-2 text-tiny font-medium uppercase tracking-label text-text-dim">
+            Edit habit · {editingHabit.title}
+          </p>
+          <RepeatEditor
+            value={editingHabit.rule}
+            onChange={(rule) =>
+              setEditingHabit((draft) => (draft ? { ...draft, rule } : draft))
+            }
+            onSave={() => void saveHabit()}
+            onRemove={() => void stopHabitSeries(editingHabit.seriesId)}
+            onCancel={() => setEditingHabit(null)}
+            removeHint="Stopping keeps the days you already logged and ends the future ones."
+          />
+          {habitError && (
+            <p role="alert" className="mt-2 text-tiny text-accent-red">
+              {habitError}
+            </p>
+          )}
+        </div>
+      )}
+
       {loading && <p className="text-sm italic text-text-dim">Loading…</p>}
 
       {!loading && (
@@ -127,6 +211,11 @@ export function Goals() {
           onAddCommitment={(goal: GoalListViewItem) =>
             setAddingCommitmentTo(goal.id)
           }
+          onEditCommitment={editHabit}
+          onStopCommitment={(
+            _goal: GoalListViewItem,
+            commitment: GoalCommitment,
+          ) => void stopHabitSeries(commitment.series_id)}
           onActionComplete={refresh}
         />
       )}
