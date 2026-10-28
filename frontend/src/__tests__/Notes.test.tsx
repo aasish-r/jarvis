@@ -8,6 +8,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note, NoteList } from "../types/notes";
+import type { TaskResponse } from "../types/tasks";
 
 vi.mock("../api/notes", () => ({
   listNoteLists: vi.fn(),
@@ -24,16 +25,20 @@ vi.mock("../api/notes", () => ({
 }));
 
 vi.mock("../api/tasks", () => ({
-  listOpenTasks: vi.fn(async () => ({ data: [] })),
+  listOpenTasks: vi.fn(async () => ({ data: [], total: null })),
 }));
 
 import {
   createNote,
+  deleteNote,
   getTags,
+  linkNoteListTask,
   listNoteLists,
   listNotes,
+  unlinkNoteListTask,
   updateNote,
 } from "../api/notes";
+import { listOpenTasks } from "../api/tasks";
 import { Notes } from "../pages/Notes";
 
 const LISTS: NoteList[] = [
@@ -42,7 +47,7 @@ const LISTS: NoteList[] = [
     name: "Recipes",
     description: "",
     note_count: 2,
-    linked_tasks: [],
+    linked_tasks: [{ id: "t2", title: "Linked task" }],
     created_at: "2026-09-01T00:00:00Z",
     updated_at: "2026-09-01T00:00:00Z",
   },
@@ -64,6 +69,35 @@ function makeNote(overrides: Partial<Note> = {}): Note {
   };
 }
 
+function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
+  return {
+    id: "t1",
+    user_id: "u1",
+    reference_number: 1000,
+    title: "Bake bread",
+    description: null,
+    priority: 3,
+    status: "open",
+    due_date: null,
+    goal_id: null,
+    life_area: "personal",
+    source_id: null,
+    ai_reasoning: null,
+    estimated_minutes: null,
+    effort_level: null,
+    effort_category: null,
+    scheduled_date: null,
+    scheduled_time: null,
+    completed_at: null,
+    deferred_count: 0,
+    comment_count: 0,
+    sort_rank: 1000,
+    created_at: "2026-09-01T00:00:00Z",
+    updated_at: "2026-09-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -75,7 +109,7 @@ function renderPage() {
   );
 }
 
-describe("Notes page tags", () => {
+describe("Notes page", () => {
   beforeEach(() => {
     vi.mocked(listNoteLists).mockResolvedValue(LISTS);
     vi.mocked(listNotes).mockResolvedValue([
@@ -88,6 +122,22 @@ describe("Notes page tags", () => {
     ]);
     vi.mocked(createNote).mockResolvedValue(makeNote());
     vi.mocked(updateNote).mockResolvedValue(makeNote());
+    vi.mocked(deleteNote).mockResolvedValue();
+    vi.mocked(linkNoteListTask).mockResolvedValue();
+    vi.mocked(unlinkNoteListTask).mockResolvedValue();
+    vi.mocked(listOpenTasks).mockResolvedValue({ data: [], total: null });
+  });
+
+  it("renders note cards through the shared NotesView renderer", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+
+    const list = screen.getByTestId("note-list");
+    expect(within(list).getByText("Ramen")).toBeInTheDocument();
+    expect(within(list).getByText("Sourdough")).toBeInTheDocument();
+    expect(within(list).getByTestId("note-tag-n1-tried")).toHaveTextContent(
+      "#tried",
+    );
   });
 
   it("renders note tags as chips and filters when one is clicked", async () => {
@@ -109,6 +159,69 @@ describe("Notes page tags", () => {
         "true",
       ),
     );
+  });
+
+  it("toggles a favourite from a note card", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Add .*Ramen.* to favourites/,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(updateNote).toHaveBeenCalledWith("n1", { is_favourite: true }),
+    );
+  });
+
+  it("creates a note from the new-note editor", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+
+    fireEvent.click(screen.getByRole("button", { name: /new note/i }));
+
+    const titleInput = screen.getAllByRole("textbox")[0];
+    fireEvent.change(titleInput, { target: { value: "New note" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    await waitFor(() =>
+      expect(createNote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          list_id: "l1",
+          title: "New note",
+          is_favourite: false,
+          tags: [],
+        }),
+      ),
+    );
+  });
+
+  it("edits a note through the shared editor", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+
+    const titleInput = screen.getAllByRole("textbox")[0];
+    expect(titleInput).toHaveValue("Ramen");
+    fireEvent.change(titleInput, { target: { value: "Ramen v2" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    await waitFor(() =>
+      expect(updateNote).toHaveBeenCalledWith(
+        "n1",
+        expect.objectContaining({ title: "Ramen v2" }),
+      ),
+    );
+  });
+
+  it("deletes a note from the shared editor", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+
+    fireEvent.click(screen.getByRole("button", { name: /^Delete$/i }));
+
+    await waitFor(() => expect(deleteNote).toHaveBeenCalledWith("n1"));
   });
 
   it("adds and removes tags in the note editor", async () => {
@@ -158,5 +271,33 @@ describe("Notes page tags", () => {
     fireEvent.click(suggestion);
 
     expect(screen.getByTestId("note-editor-tags")).toHaveTextContent("tried");
+  });
+
+  it("links and unlinks a task from the list settings", async () => {
+    vi.mocked(listOpenTasks).mockResolvedValue({
+      data: [
+        makeTask({ id: "t1", title: "Bake bread" }),
+        makeTask({ id: "t2", title: "Linked task" }),
+      ],
+      total: null,
+    });
+    renderPage();
+    await screen.findByText("Ramen");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit list" }));
+    const queryInput = await screen.findByPlaceholderText("Search tasks…");
+
+    fireEvent.change(queryInput, { target: { value: "bake" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Bake bread/ }));
+
+    await waitFor(() =>
+      expect(linkNoteListTask).toHaveBeenCalledWith("l1", "t1"),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Linked task" }));
+
+    await waitFor(() =>
+      expect(unlinkNoteListTask).toHaveBeenCalledWith("l1", "t2"),
+    );
   });
 });
