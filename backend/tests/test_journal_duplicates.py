@@ -103,8 +103,8 @@ async def test_verbatim_repeat_in_one_response_creates_one_row(client, auth_head
 # ---- Cross-day duplicates: the one creation-service policy -----------------
 
 
-async def test_cross_day_completed_task_is_staged_for_review(client, auth_headers, db):
-    """A finished task re-mentioned becomes the one duplicate review envelope."""
+async def test_cross_day_completed_task_creates_a_new_task(client, auth_headers, db):
+    """A finished one-off re-mentioned is created: completed matches are context (ADR-0039)."""
     from app.domains.suggestions.models import Suggestion
     from app.domains.tasks.models import Task
 
@@ -117,7 +117,7 @@ async def test_cross_day_completed_task_is_staged_for_review(client, auth_header
 
     await _save_entry(client, auth_headers, "2026-08-02", "Maid still needs finalising.")
     # A confident item goes through the materializer, which hands the create to
-    # the one service; the service finds the existing task and stages review.
+    # the one service; the completed match does not gate or stage the create.
     with (
         _extraction(_task_item("Finish the maid work", confidence=0.95)),
         patch(
@@ -128,23 +128,12 @@ async def test_cross_day_completed_task_is_staged_for_review(client, auth_header
         res = await client.post("/api/journal/2026-08-02/extract", headers=auth_headers)
 
     assert res.status_code == 200, res.text
-    assert res.json()["suggestion_count"] == 1
+    assert res.json()["suggestion_count"] == 0
 
     tasks = (await db.scalars(select(Task))).all()
-    assert [task.id for task in tasks] == [task_id]  # no second row
-
-    suggestions = (await db.scalars(select(Suggestion))).all()
-    assert len(suggestions) == 1
-    staged = suggestions[0]
-    assert staged.status == "pending"
-    assert staged.type == "task"
-    assert staged.body_text == "Finish the maid work"
-    assert staged.parsed_data["similar_task"] == {
-        "id": task_id,
-        "reference_number": task_ref,
-        "title": "Finalise maid",
-        "status": "done",
-    }
+    # The completed task plus the intentionally repeated new one; no review row.
+    assert len(tasks) == 2
+    assert (await db.scalars(select(Suggestion))).all() == []
 
 
 async def test_cross_day_active_task_is_staged_for_review(client, auth_headers, db):

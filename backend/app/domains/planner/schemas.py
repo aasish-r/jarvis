@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.domains.tasks.schemas import QuotaCard
+from app.domains.tasks.schemas import CompletedMatchContext, QuotaCard
 
 LifeArea = Literal["work", "personal"]
 #: The two kinds of slot: a focus block (anything the day asks of you) and a
@@ -306,8 +306,14 @@ class DeviceTaskRefOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class DeviceTaskOut(BaseModel):
-    """A task due for the Today tab, carrying the life-area chip (#141)."""
+class DeviceTaskOut(CompletedMatchContext):
+    """A task due for the Today tab, carrying the life-area chip (#141).
+
+    The additive ``completed_match``/``completed_match_note`` fields are the same
+    ADR-0039 context the JWT create route returns (a recently completed
+    same-intent task). They are additive only: the shipped Android client keeps
+    working untouched and can render the line in a later release.
+    """
 
     id: str
     title: str
