@@ -24,6 +24,7 @@ import app.domains.goals.models  # noqa: F401
 import app.domains.guidelines.models  # noqa: F401
 import app.domains.health.models  # noqa: F401
 import app.domains.health_connect.models  # noqa: F401
+import app.domains.journal.models  # noqa: F401
 import app.domains.limitations.models  # noqa: F401
 import app.domains.memory.models  # noqa: F401
 import app.domains.mental.models  # noqa: F401

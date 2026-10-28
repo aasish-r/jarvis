@@ -36,6 +36,7 @@ vi.mock("../../api/journal", () => ({
   listEntryDates: vi.fn(async () => []),
   saveEntry: vi.fn(),
   extractEntry: vi.fn(),
+  undoReceipt: vi.fn(),
   getDailyReflection,
   getWeeklySummary,
   getMonthlyReflection,
@@ -46,6 +47,7 @@ vi.mock("../../api/weekly-summary", () => ({
   getHistory: getWeeklySummaryHistory,
 }));
 
+import { ToastProvider } from "../../ui";
 import { Journal } from "../../pages/Journal";
 
 function renderAt(route: string) {
@@ -54,9 +56,11 @@ function renderAt(route: string) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[route]}>
-        <Journal />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <Journal />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }

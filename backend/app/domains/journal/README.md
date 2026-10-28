@@ -1,14 +1,15 @@
 # Journal domain
 
-Owns the daily journal entry and the extraction run that turns it into suggestions. **Legacy path:** there is no `models.py`; entries live in the shared `input_sources` table as `InputSource(type="journal")`, and extraction is driven by the legacy `app.ai.extraction.ExtractionEngine` rather than this domain's own models. The LLM `ExtractionEngine` is the **single** journal extractor (ADR-0040): there is no deterministic mining path, and recent missed entries are extracted by the durable backlog below (journal history is deliberately not replayed). This README is the living record of what the domain does; update it when behavior changes.
+Owns the daily journal entry and the extraction run that turns it into suggestions. **Legacy path:** entries live in the shared `input_sources` table as `InputSource(type="journal")`, and extraction is driven by the legacy `app.ai.extraction.ExtractionEngine` rather than this domain's own models. The domain's one own table is the extraction receipt (`ExtractionReceipt`), which records what a run auto-created so the Journal can show it and undo it. The LLM `ExtractionEngine` is the **single** journal extractor (ADR-0040): there is no deterministic mining path, and recent missed entries are extracted by the durable backlog below (journal history is deliberately not replayed). This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
-- `schemas.py` — `JournalSave`, `JournalSaveResponse`, `JournalEntryResponse`, `ExtractResponse`, `JournalDatesResponse`.
-- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the durable `extract_journal_backlog_for_user` pass (with `_recover_stuck_extractions` and the backfill staging policy), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write.
+- `schemas.py` — `JournalSave`, `JournalSaveResponse`, `JournalEntryResponse` (with `auto_added`), `ExtractResponse`, `JournalDatesResponse`, and the receipt-undo payloads.
+- `models.py` — `ExtractionReceipt`: the one owned row per extraction run that materialized records (see below).
+- `receipts.py` — `create_receipt` / `get_active_receipt` / `receipt_payload` / `undo_receipt`: the receipt book, the read summary, and the per-entity-type reversal registry that deletes through each owning domain's service.
+- `service.py` — entry CRUD over `InputSource` plus `trigger_extraction` (delta), `rebuild_extraction` (manual full rebuild), the durable `extract_journal_backlog_for_user` pass (with `_recover_stuck_extractions` and the backfill staging policy), the per-entry `extraction_lock`, and the debounced-scheduling hook on every write. `_reconcile_items` writes the receipt in the same transaction as the rows it created.
 - `diff.py` — `compute_extraction_targets`, the pure seam that decides which parts of an entry a future extraction run may read.
 - `router.py` — HTTP surface mounted at `/api/journal`.
-- No `models.py` — uses `app.core.models.InputSource` and the legacy AI extraction pipeline.
 
 ## Model and invariants
 
@@ -21,6 +22,48 @@ Owns the daily journal entry and the extraction run that turns it into suggestio
 - A re-extraction never blanket-deletes derived records. Each new item is deduped against **all** prior outputs of the day: existing suggestions, records already materialized for this journal day (tasks, fitness, weight, nutrition, sleep, mental, events, goal progress, learnings, health) and — for task items — the user's tasks from any day that are **active or were completed in the last 30 days**. The judge returns `match_id` for a suggestion, `matched_record` (`{kind, id}`) for a day record or a task from another entry, `duplicate_of_new_index` for a repeat of an earlier item in the same batch, or nothing. A duplicate is skipped; an edited measurement (sleep, weight, meal, workout, mood) with a fresher value is replaced in place (the old row is re-fetched, re-checked against the user and this source, then deleted and re-materialized). A **cross-day task** duplicate is the exception: instead of creating the task again (or silently dropping it) the run stages a pending `task` suggestion whose `parsed_data.similar_task` names the existing task (`id`, `reference_number`, `title`, `status`), so the bell shows it for review. The automatic path never clears; only the manual rebuild below calls `_clear_direct_records_for_journal_source`.
 - Verbatim repeats within one engine response are deduped by `(type, normalized body_text)` before the judge runs, and semantic repeats are caught by the judge: it runs for **any multi-item batch**, even when nothing pre-exists, and a validated `duplicate_of_new_index` (strictly earlier item) skips the later wording while the earlier one is materialized or staged. This is what stops one run from emitting "Finalise maid" and "Finish the maid work" as two tasks.
 - A judge failure is retried up to three attempts total; if all fail the entry is marked `failed` and the error re-raised with **nothing created** (there is no dismiss-and-recreate fallback).
+
+## Extraction receipts and undo
+
+A run that materializes at least one record writes exactly **one** owned
+`extraction_receipts` row (never one per item), in the same transaction as the
+records it created:
+
+- `source` — `journal`; `input_source_id` — the entry the run read.
+- `items` — the created rows as `{entity_type, entity_id, label}`. `entity_type`
+  names the row's kind (`task`, `workout`, `meal`, `weight`, `sleep`, `mental`,
+  `event`, `goal_progress`, `learning`, `learning_evidence`, `health`), so undo
+  resolves the row that was actually written: a `fitness_milestone` records as an
+  `event` and an orphaned `goal_progress` as an `event` reflection.
+- `suggestion_count` — how many pending suggestions the same run staged. Pending
+  suggestions are **counted, never listed as created**, and never resolved by an
+  undo: the bell is the user's to review.
+- `undone_at` — set when the user undoes the receipt.
+
+A materializer that hands back a pre-existing row (a manual same-day weight log
+already confirmed, an identical learning) created nothing, so it is not
+recorded: the receipt only claims rows that did not exist before the run and
+hang off this entry. **Backfill** mode never materializes records, so it writes
+no receipt. A manual "Extract insights" rebuild is an extraction run too — it
+clears and re-materializes rows and writes a fresh receipt, so the receipt on the
+read is always the newest active one.
+
+`GET /api/journal/{date}` includes `auto_added: {receipt_id, count, items,
+suggestion_count}` when an active receipt exists for the entry, and nothing when
+there is none. `POST /api/journal/receipts/{id}/undo` reverses the created rows
+through their owning domain services (soft-deleting tasks, deleting logs through
+the domain delete seams, declaring those domains' Effects) and sets
+`undone_at`. It is owner-scoped (another user's id is a `404`) and idempotent (a
+second call answers `already_undone`). The response lists each item as
+`removed`, `kept`, `missing` or `unsupported` plus `removed` / `kept` / `failed`
+counts: a task the user completed, a record they edited since extraction, or a
+health occurrence that gained attachments is **kept** and reported rather than
+force-deleted. Undo flags of the day's records are the ordinary domain effects,
+plus `journal` for the line itself.
+
+The confidence threshold and the staged-suggestion behaviour are unchanged
+(ADR-0040): a receipt explains and reverses auto-writes, it does not make
+extraction more eager. Retiring the extraction engine is a separate ticket.
 
 ## Scheduling extraction
 
@@ -103,9 +146,10 @@ surface or pagination (see the Suggestions README).
 
 - `PUT /{entry_date}` — upsert the entry for a date; returns `input_source_id` and `saved_at`. Accepts **either** a user JWT **or** a paired wellbeing device token (ADR-0029), resolving to the same user; all writes are scoped by the resolved `user_id`. This is the route the #138 no-loss Android fallback calls.
 - `POST /{entry_date}/extract` — manual **full rebuild** of an existing entry (`404` if none); returns `suggestion_count` of newly created/updated suggestions. See below.
+- `POST /receipts/{receipt_id}/undo` — undo one extraction receipt (see above). Owner-scoped, idempotent, per-item honest result.
 - `GET /recent?days=1..90` — most recent entries (default 7).
 - `GET /dates?from_date=&to_date=` — dates that have entries.
-- `GET /{entry_date}` — one entry (`404` if none).
+- `GET /{entry_date}` — one entry (`404` if none), including `auto_added` for its newest active extraction receipt.
 
 ## Behavior and gotchas
 
@@ -121,7 +165,7 @@ surface or pagination (see the Suggestions README).
 
 ## Frontend
 
-- `frontend/src/pages/Journal.tsx` — the editor and the "Extract insights" button, which is ungated (any day, any hour) and calls the rebuild endpoint; `api/journal.ts`, `types/journal.ts`, `hooks/useJournal.ts`, `components/JournalCalendar.tsx`.
+- `frontend/src/pages/Journal.tsx` — the editor, the "Extract insights" button, and the one quiet receipt line under the extraction status ("Jarvis added 2 items · 1 suggestion waiting · Undo"). The line is server state from the journal read; Undo calls `POST /journal/receipts/{id}/undo`, re-reads the entry, and reports the per-item outcome in the existing toast. `api/journal.ts`, `types/journal.ts`, `hooks/useJournal.ts`, `components/JournalCalendar.tsx`.
 
 ## Tests
 
@@ -129,5 +173,7 @@ surface or pagination (see the Suggestions README).
 - `backend/tests/domains/test_journal_scheduling.py`
 - `backend/tests/domains/test_journal_diff.py`
 - `backend/tests/domains/test_journal_snapshot_migration.py`
+- `backend/tests/domains/test_journal_receipts.py` — extraction receipt per run (created rows listed, staged suggestions counted), the `auto_added` read, undo of every materializer kind, partial undo that keeps completed/edited work, owner scoping, and idempotency.
+- `backend/tests/domains/test_journal_receipts_migration.py` — the receipts migration up/down and the single alembic head.
 - `backend/tests/domains/test_journal_backlog.py` — durable backlog and backfill mode (ADR-0040): newest-first per-pass caps, stuck-`extracting` recovery, per-entry failure isolation, today's entry on the live path, stage-only backfill with past dates dropped, `done`/non-task items skipped, and dedupe against what the entry already produced.
 - `backend/tests/test_journal_duplicates.py` — intra-batch and cross-day semantic dedupe
