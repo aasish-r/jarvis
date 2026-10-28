@@ -502,7 +502,8 @@ async def test_search_loads_the_matched_tool_for_the_next_step(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_a_no_match_search_is_recoverable_within_the_step_cap(db, sample_user):
-    # Search miss → search hit → call → answer is four of MAX_CAPABILITY_STEPS (5).
+    # Search miss → search hit → call → answer is four of MAX_CAPABILITY_STEPS (12),
+    # so a retry after a miss stays comfortably inside the budget (issue #303).
     llm = ScriptedLLM(
         [
             ChatChunk(

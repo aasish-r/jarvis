@@ -418,8 +418,8 @@ delete_task_capability = Capability(
     name="tasks.delete",
     description=(
         "Delete a task. For one day of a repeating task removes only that day and "
-        "the repeat continues; to stop the series use tasks__update with repeat "
-        "null. Destructive: requires confirmation; undoable."
+        "the repeat continues; to stop the series search for 'update task' and set "
+        "repeat null. Destructive: requires confirmation; undoable."
     ),
     input_schema=DeleteTaskInput,
     output_schema=DeleteTaskOutput,
@@ -490,8 +490,8 @@ update_task_capability = Capability(
     name="tasks.update",
     description=(
         "Update a task's title, description, priority, life area, due date, or "
-        "estimate. repeat changes the rule from now; null stops it. For planner "
-        "slots use planner__update_slot. Applies immediately; undoable."
+        "estimate. repeat changes the rule from now; null stops it. For a planner "
+        "slot search for 'update slot'. Applies immediately; undoable."
     ),
     input_schema=UpdateTaskInput,
     output_schema=TaskMutationOutput,
@@ -525,7 +525,7 @@ reschedule_task_capability = Capability(
     name="tasks.reschedule",
     description=(
         "Reschedule a task to a specific date and optional time. For a later date "
-        "or the backlog use tasks__defer. Applies immediately; undoable."
+        "or the backlog search for 'defer task'. Applies immediately; undoable."
     ),
     input_schema=RescheduleTaskInput,
     output_schema=TaskMutationOutput,
@@ -627,8 +627,8 @@ defer_task_capability = Capability(
     name="tasks.defer",
     description=(
         "Defer a task to a later date, or back to the backlog when no date is "
-        "given. For an exact date use tasks__reschedule. Applies immediately; "
-        "undoable."
+        "given. For an exact date search for 'reschedule task'. Applies "
+        "immediately; undoable."
     ),
     input_schema=DeferTaskInput,
     output_schema=TaskMutationOutput,
@@ -1135,7 +1135,8 @@ bulk_delete_capability = Capability(
     name="tasks.bulk_delete",
     description=(
         "Delete every task matching a filter ('clear the backlog'). For one task "
-        "by id use tasks__delete. Destructive: requires confirmation; undoable."
+        "by id search for 'delete task'. Destructive: requires confirmation; "
+        "undoable."
     ),
     input_schema=BulkDeleteInput,
     output_schema=BulkMutationOutput,
@@ -1302,7 +1303,8 @@ bulk_reschedule_capability = Capability(
     name="tasks.bulk_reschedule",
     description=(
         "Reschedule all tasks matching a filter to one date and time. For later "
-        "dates or the backlog use tasks__bulk_defer. Applies immediately; undoable."
+        "dates or the backlog search for 'bulk defer'. Applies immediately; "
+        "undoable."
     ),
     input_schema=BulkRescheduleInput,
     output_schema=BulkMutationOutput,
