@@ -44,19 +44,18 @@ _UPDATABLE_FIELDS = frozenset(
 )
 
 _DEFAULT_TITLES = {
-    "task": "Task Block",
     "focus": "Focus Block",
-    "break": "Break",
-    "personal": "Personal Block",
+    "meeting": "Meeting",
 }
-_FEEDBACK_BLOCK_TYPES = ("focus", "task")
+_FEEDBACK_BLOCK_TYPES = ("focus",)
 _FEEDBACK_STATUSES = ("done",)
 #: Minutes after ``ends_at`` before the end-of-slot check-in push (#209). The
 #: grace keeps the ask out of the moment the block is still winding down.
 CHECKIN_GRACE_MINUTES = 10
 #: The single automatic prompt (#209): one tap-to-resolve check-in per planned
-#: focus/task block. ``focus_checkin`` is the pre-#209 kind Android routes to its
-#: native check-in; ``task_checkin`` is new and Android falls back to Today.
+#: focus block, delivered as ``focus_checkin``. ``task_checkin`` is retired but
+#: stays in the list so a pending row scheduled before the slot-type collapse is
+#: still cancelled rather than firing for a resolved block.
 _SLOT_NOTIFICATION_KINDS = ("slot_lead", "slot_start", "focus_checkin", "task_checkin")
 # A focus session created from a duration and/or window: the maximum length and
 # how far the end may sit past "now" and still count as already ended (clock skew
@@ -116,14 +115,13 @@ async def sync_slot_notifications(
     # its own gesture — tick done or cancel dropped (#209). `in_progress` blocks
     # never reach here (the Finish button owns that check-in), and all-day blocks
     # have no end, so they get no push.
-    if block.block_type in ("focus", "task") and block.ends_at is not None:
+    if block.block_type == "focus" and block.ends_at is not None:
         tz = await user_tz(db, block.user_id)
         start_local = to_local(block.starts_at, tz).strftime("%H:%M")
         end_local = to_local(block.ends_at, tz).strftime("%H:%M")
-        kind = "focus_checkin" if block.block_type == "focus" else "task_checkin"
         reminders.append(
             (
-                kind,
+                "focus_checkin",
                 block.ends_at + timedelta(minutes=CHECKIN_GRACE_MINUTES),
                 f"Time's up on {block.title}",
                 f"{start_local}\u2013{end_local} \u00b7 How did it go? Tap to decide.",
@@ -1400,9 +1398,7 @@ async def momentum(db: AsyncSession, user_id: str, day: date_type) -> MomentumOu
 
 def assert_block_accepts_feedback(block: TimeBlock) -> None:
     if block.block_type not in _FEEDBACK_BLOCK_TYPES:
-        raise ValueError(
-            f"Feedback is only available on focus/task blocks, not {block.block_type}."
-        )
+        raise ValueError(f"Feedback is only available on focus blocks, not {block.block_type}.")
     if block.status not in _FEEDBACK_STATUSES:
         raise ValueError(f"Feedback requires the session to be done, not {block.status}.")
 

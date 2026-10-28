@@ -208,7 +208,7 @@ async def test_web_bell_read_stages_lazily_and_never_duplicates(client, db, samp
     assert len(items) == 1
     assert items[0]["type"] == coaching_suggestions.COACHING_OFFER
     assert items[0]["parsed_data"]["signal_kind"] == "first_observation"
-    assert "focus and task blocks" in items[0]["body_text"]
+    assert "focus blocks" in items[0]["body_text"]
     assert "suggestions" in (first.headers.get("x-data-effects") or "")
 
     second = await client.get("/api/suggestions", headers=_headers(sample_user.id))

@@ -101,7 +101,7 @@ describe("SlotEditor", () => {
       target: { value: "10:30" },
     });
     fireEvent.change(screen.getByLabelText("Slot type"), {
-      target: { value: "personal" },
+      target: { value: "meeting" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -110,7 +110,7 @@ describe("SlotEditor", () => {
       title: "Planner polish",
       starts_at: "2026-05-28T09:30:00",
       ends_at: "2026-05-28T10:30:00",
-      block_type: "personal",
+      block_type: "meeting",
       life_area: "work",
       goal_id: null,
       task_ids: [],
@@ -243,7 +243,7 @@ describe("SlotEditor", () => {
 
     render(
       <SlotEditor
-        block={makeBlock({ block_type: "task", tasks: [] })}
+        block={makeBlock({ block_type: "focus", tasks: [] })}
         anchorRect={{ top: 10, left: 10, width: 260 }}
         goals={[]}
         tasks={[newTask]}

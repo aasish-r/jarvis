@@ -36,19 +36,8 @@ export interface BlockTypeOption {
 
 export const LIFE_AREAS: LifeArea[] = ["work", "personal"];
 
-export const EDIT_BLOCK_TYPES: BlockTypeOption[] = [
-  { value: "task", label: "Task" },
+export const BLOCK_TYPES: BlockTypeOption[] = [
   { value: "focus", label: "Focus" },
-  { value: "personal", label: "Personal" },
-  { value: "break", label: "Break" },
-  { value: "meeting", label: "Meeting" },
-];
-
-export const CREATE_BLOCK_TYPES: BlockTypeOption[] = [
-  { value: "focus", label: "Focus" },
-  { value: "personal", label: "Personal" },
-  { value: "break", label: "Break" },
-  { value: "task", label: "Task" },
   { value: "meeting", label: "Meeting" },
 ];
 
@@ -441,9 +430,7 @@ export function useSlotForm({
           life_area: resolvedLifeArea,
           goal_id: effectiveGoalId,
           effort_category:
-            blockType === "task"
-              ? (derivedEffortCategory as SlotUpdateRequest["effort_category"])
-              : null,
+            derivedEffortCategory as SlotUpdateRequest["effort_category"],
         };
         // Leave the occurrence's attached work alone unless it changed: a
         // series edit must not silently unlink the tasks on this occurrence.

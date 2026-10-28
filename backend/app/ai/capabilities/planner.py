@@ -58,12 +58,12 @@ from app.domains.planner.service import (
 )
 
 _RESOLVABLE_STATUSES = ("planned", "done")
-_RESOLVABLE_BLOCK_TYPES = ("focus", "task")
+_RESOLVABLE_BLOCK_TYPES = ("focus",)
 
 # Feedback columns a session restore does not put back; the rest are derived.
 _SESSION_FEEDBACK_NON_RESTORABLE = frozenset({"time_block_id", "learning_id"})
 
-BlockType = Literal["task", "focus", "break", "personal", "meeting"]
+BlockType = Literal["focus", "meeting"]
 LifeArea = Literal["work", "personal"]
 EffortCategory = Literal["deep_work", "errand", "admin", "creative", "social", "exercise"]
 SlotSource = Literal["manual", "ai"]
@@ -220,7 +220,7 @@ async def _run_resolve_session(
 resolve_session_capability = Capability(
     name="planner.resolve_session",
     description=(
-        "Complete a focus or task session from its check-in: mark it done with "
+        "Complete a focus session from its check-in: mark it done with "
         "ratings and an optional note. The write applies immediately and refreshes "
         "the session-resolution Pane. Invoked by the session-resolution View "
         "Component rather than the model."
@@ -331,7 +331,7 @@ async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) 
 create_slot_capability = Capability(
     name="planner.create_slot",
     description=(
-        "Create a planner slot (focus, task, break, personal, meeting) with "
+        "Create a planner slot (focus or meeting) with "
         "start/end and optional tasks or goal. For a focus session with a length "
         "use planner__create_focus_session. Applies immediately; undoable."
     ),

@@ -12,6 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.domains.tasks.schemas import QuotaCard
 
 LifeArea = Literal["work", "personal"]
+#: The two kinds of slot: a focus block (anything the day asks of you) and a
+#: meeting (a fixed-time block that is not work you keep or drop).
+BlockType = Literal["focus", "meeting"]
 RecurrenceFreq = Literal["daily", "weekly", "monthly"]
 RecurrenceScope = Literal["this", "following", "all"]
 SessionStatus = Literal["planned", "in_progress", "done", "cancelled"]
@@ -102,7 +105,7 @@ class TimeBlockOut(BaseModel):
     title: str
     starts_at: datetime
     ends_at: datetime | None
-    block_type: Literal["task", "focus", "break", "personal", "meeting"]
+    block_type: BlockType
     life_area: LifeArea
     # "telegram" is retained for historical rows only; no new slot is written with it.
     source: Literal["manual", "ai", "telegram"]
@@ -176,7 +179,7 @@ class SessionFeedbackOut(BaseModel):
 
 class SlotCreateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
-    block_type: Literal["task", "focus", "break", "personal", "meeting"]
+    block_type: BlockType
     life_area: LifeArea | None = None
     source: Literal["manual", "ai"] = "manual"
     starts_at: datetime
@@ -194,7 +197,7 @@ class SlotUpdateRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     starts_at: datetime | None = None
     ends_at: datetime | None = None
-    block_type: Literal["task", "focus", "break", "personal", "meeting"] | None = None
+    block_type: BlockType | None = None
     life_area: LifeArea | None = None
     effort_category: (
         Literal["deep_work", "errand", "admin", "creative", "social", "exercise"] | None
@@ -256,12 +259,12 @@ class SuggestedBlockOut(BaseModel):
     """One grey ghost block the Planner may accept into a slot.
 
     Wall-clock ``HH:MM`` in the user's timezone; the client composes a real
-    slot from them once the user accepts. ``block_type`` is always ``task``.
+    slot from them once the user accepts. ``block_type`` is always ``focus``.
     """
 
     starts_at: str = Field(pattern=r"^\d{2}:\d{2}$")
     ends_at: str = Field(pattern=r"^\d{2}:\d{2}$")
-    block_type: Literal["task"] = "task"
+    block_type: Literal["focus"] = "focus"
     life_area: LifeArea
     task_ids: list[str] = Field(default_factory=list)
 
@@ -286,7 +289,7 @@ class DeviceTodaySlotOut(BaseModel):
     title: str
     starts_at: datetime
     ends_at: datetime | None
-    block_type: Literal["task", "focus", "break", "personal", "meeting"]
+    block_type: BlockType
     status: SessionStatus
     life_area: LifeArea
     tasks: list["DeviceTaskRefOut"] = Field(default_factory=list)

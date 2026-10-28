@@ -337,7 +337,7 @@ async def seed_session_resolution_route(
     block = await get_slot(db, current_user.id, req.slot_id)
     if block is None:
         raise HTTPException(status_code=404, detail="Slot not found")
-    if block.block_type not in ("focus", "task") or block.status not in (
+    if block.block_type != "focus" or block.status not in (
         "planned",
         "done",
     ):
