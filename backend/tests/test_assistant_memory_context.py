@@ -91,13 +91,18 @@ def test_system_prompt_carries_the_standing_block_after_the_clock():
 
 
 def test_memory_policy_only_names_offered_tools():
-    """The static policy is part of the prompt the model receives."""
+    """The static policy is part of the prompt the model receives (issue #303)."""
     from app.ai.assistant import ASSISTANT_SYSTEM_PROMPT
 
+    # Saving and listing are core, so the policy may name them directly.
     assert "memory__remember" in ASSISTANT_SYSTEM_PROMPT
     assert "memory__list" in ASSISTANT_SYSTEM_PROMPT
-    assert "memory__update" in ASSISTANT_SYSTEM_PROMPT
-    assert "memory__forget" in ASSISTANT_SYSTEM_PROMPT
+    # Correcting and forgetting are not core: naming them would point the model
+    # at tools step one does not offer, so the policy routes through the search
+    # meta-tool instead.
+    assert "memory__update" not in ASSISTANT_SYSTEM_PROMPT
+    assert "memory__forget" not in ASSISTANT_SYSTEM_PROMPT
+    assert "search for 'update memory' or 'forget memory'" in ASSISTANT_SYSTEM_PROMPT
 
 
 @pytest.mark.asyncio
