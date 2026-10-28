@@ -47,7 +47,16 @@ from app.ai.capabilities import build_default_registry
 # measured 61,788 chars — 18.8% below the pre-hardening surface, after the
 # memory surface above. The floor is restated as "at least 18% below" and both
 # guards move together.
-BUDGET_CHARS = 62_000
+#
+# 2026-10-28 (ADR-0042 addendum #4): #301 gives the Assistant the five reads the
+# Journal/reflection half of the product was missing — journal.read,
+# journal.search and reflections.daily/weekly/monthly. They add 2,686 chars of
+# real user-facing surface (measured without them on the rebased main: 61,558
+# chars / 75 visible tools; with them: 64,244 chars / 80 tools). That is 15.6%
+# below the 76,079 pre-hardening surface, so the floor is restated as "at least
+# 15% below" and carries the measured delta; the budget rises by the measured
+# delta plus the same ~250-char headroom as before.
+BUDGET_CHARS = 64_500
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -69,13 +78,14 @@ def test_tool_surface_stays_inside_its_char_budget():
 
 
 def test_tool_surface_keeps_its_hardening_win():
-    # ADR-0042 promised a 30% reduction. Its 2026-10-27 addenda record the quota
-    # gestures (+2.2k), the assistant-memory surface (+3.2k) and the learnings
-    # surface (+1.7k), so the promise is restated as "still at least 18% below
-    # the pre-hardening surface". Both bounds sit just above the measured 61,788.
+    # ADR-0042 promised a 30% reduction. Its addenda record the quota gestures
+    # (+2.2k), the assistant-memory surface (+3.2k), the learnings surface
+    # (+1.7k) and the #301 Journal/reflection reads (+2.7k), so the promise is
+    # restated as "still at least 15% below the pre-hardening surface". Both
+    # bounds sit just above the measured 64,244.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.82, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.85, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

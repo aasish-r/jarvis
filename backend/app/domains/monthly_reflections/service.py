@@ -26,6 +26,16 @@ async def get_by_month(
     )
 
 
+async def get_latest(db: AsyncSession, user_id: str) -> MonthlyReflection | None:
+    """The most recent stored reflection, if any (read-only; never generates)."""
+    return await db.scalar(
+        select(MonthlyReflection)
+        .where(MonthlyReflection.user_id == user_id)
+        .order_by(MonthlyReflection.month_start.desc())
+        .limit(1)
+    )
+
+
 async def list_history(db: AsyncSession, user_id: str) -> list[MonthlyReflection]:
     return list(
         (

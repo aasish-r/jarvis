@@ -2,7 +2,7 @@ import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.audit import log_llm_call
@@ -222,6 +222,53 @@ async def list_entry_dates(
             InputSource.date <= to_date,
         )
         .order_by(InputSource.date.asc())
+    )
+    return list(result.scalars().all())
+
+
+async def list_entries(
+    db: AsyncSession, user_id: str, from_date: date, to_date: date
+) -> list[InputSource]:
+    """The user's entries in an inclusive local-date window, oldest first.
+
+    The read seam behind the Assistant's ``journal.read`` (T2/#301): it returns
+    the same rows the Journal page shows (date + text + extraction status) and
+    nothing else from ``input_sources``. Read-only — no extraction is scheduled.
+    """
+    result = await db.execute(
+        select(InputSource)
+        .where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            InputSource.date >= from_date,
+            InputSource.date <= to_date,
+        )
+        .order_by(InputSource.date.asc())
+    )
+    return list(result.scalars().all())
+
+
+async def search_entries(
+    db: AsyncSession, user_id: str, query: str, *, limit: int = 20
+) -> list[InputSource]:
+    """Case-insensitive substring search over the user's entries, newest first.
+
+    The read seam behind ``journal.search`` (T2/#301). ``autoescape`` keeps a
+    query's ``%``/``_`` literal instead of turning them into LIKE wildcards; the
+    caller caps ``limit`` at 20 so one search never dumps the whole journal.
+    """
+    needle = query.strip().lower()
+    if not needle:
+        return []
+    result = await db.execute(
+        select(InputSource)
+        .where(
+            InputSource.user_id == user_id,
+            InputSource.type == "journal",
+            func.lower(InputSource.content).contains(needle, autoescape=True),
+        )
+        .order_by(InputSource.date.desc())
+        .limit(limit)
     )
     return list(result.scalars().all())
 

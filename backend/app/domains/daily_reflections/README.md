@@ -6,7 +6,7 @@ Owns the once-a-day AI reflection: a short narrative and one reflection question
 
 - `models.py` — `DailyReflection`, the persisted day reflection, including the day's `digest_items` snapshot.
 - `schemas.py` — `DailyReflectionResponse` (the digest snapshot is part of the response).
-- `service.py` — read and lazy generation (`get_by_day`, `generate_if_missing`).
+- `service.py` — read and lazy generation (`get_by_day`, `get_latest`, `generate_if_missing`).
 - `router.py` — HTTP surface, mounted at `/api/daily-reflections`.
 
 ## Model and invariants
@@ -31,6 +31,12 @@ Owns the once-a-day AI reflection: a short narrative and one reflection question
 - Every generated reflection declares the `journal` Effect (`write_effect(EffectResource.journal)`); the `journal` resource owns the `journal-reflections` query key. The scheduler path collects it but never drains it.
 - The scheduler's `_scheduled_reflections_job` (`app/core/scheduler.py`) runs every minute and, at **22:00 local** for each user's timezone, generates the summary. The scheduler is expected to call `app.ai.coaching_digest.generate_daily_with_digest` (the digest and summary together); the same job at 23:00 extracts journal entries and creates the next-day reminder.
 - No notification row is written by the digest or the summary.
+
+## Assistant read (T2/#301)
+
+- `reflections.daily` (`app/ai/capabilities/reflections.py`) reads the stored row for a local date (default `CapabilityContext.today`, then the latest via `service.get_latest`). It returns the narrative, reflection question and push level as prose plus structured fields.
+- The read is a pure query: it never calls `generate_if_missing`, so asking the Assistant what it said cannot create a reflection or make an LLM call. Owner scoping is the `user_id` filter in `get_by_day`/`get_latest`.
+- A missing period answers honestly ("Nothing generated for … yet") instead of generating on read.
 
 ## Frontend
 

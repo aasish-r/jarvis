@@ -6,7 +6,7 @@ Owns the month-scoped AI reflection: a narrative and one reflection question cov
 
 - `models.py` — `MonthlyReflection`, the persisted monthly reflection.
 - `schemas.py` — `MonthlyReflectionResponse`.
-- `service.py` — read, history, and lazy generation (`get_by_month`, `list_history`, `generate_if_missing`).
+- `service.py` — read, history, and lazy generation (`get_by_month`, `get_latest`, `list_history`, `generate_if_missing`).
 - `router.py` — HTTP surface, mounted at `/api/monthly-reflections`.
 
 ## Model and invariants
@@ -28,6 +28,13 @@ Owns the month-scoped AI reflection: a narrative and one reflection question cov
 - Month end is derived arithmetically (`replace(day=28) + 4 days` → next month start minus one day).
 - The scheduler's `_scheduled_reflections_job` at **22:00 local on the 1st** generates the reflection for the *previous* month.
 - User scoping is by `user_id` on every read.
+
+## Assistant read (T2/#301)
+
+- `reflections.monthly` (`app/ai/capabilities/reflections.py`) reads the stored reflection for a local month (default: the current month, then `service.get_latest`). It returns the narrative and reflection question as prose plus structured fields.
+- A date inside the month anchors to its first day, matching `month_start`.
+- The read is a pure query: it never calls `generate_if_missing`, so it cannot create a reflection. Owner scoping is the `user_id` filter in `get_by_month`/`get_latest`.
+- A missing explicit month answers honestly ("Nothing generated for the month of …"); no-argument lookups fall back to the latest stored row.
 
 ## Frontend
 
