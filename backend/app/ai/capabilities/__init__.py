@@ -37,6 +37,7 @@ from app.ai.capabilities.guidelines import (
     list_guidelines_capability,
     update_guideline_capability,
 )
+from app.ai.capabilities.health import health_summary_capability
 from app.ai.capabilities.journal import (
     journal_append_capability,
     journal_read_capability,
@@ -93,6 +94,7 @@ from app.ai.capabilities.planner import (
     undo_focus_start_capability,
     update_slot_capability,
 )
+from app.ai.capabilities.progress import progress_summary_capability
 from app.ai.capabilities.reflections import (
     reflections_daily_capability,
     reflections_monthly_capability,
@@ -107,6 +109,7 @@ from app.ai.capabilities.sleep import (
     log_sleep_capability,
     sleep_summary_capability,
 )
+from app.ai.capabilities.suggestions import suggestions_list_capability
 from app.ai.capabilities.task_board import board_update_capability
 from app.ai.capabilities.tasks import (
     bulk_complete_capability,
@@ -268,6 +271,9 @@ def build_default_registry() -> CapabilityRegistry:
         reflections_daily_capability,
         reflections_weekly_capability,
         reflections_monthly_capability,
+        suggestions_list_capability,
+        progress_summary_capability,
+        health_summary_capability,
     ]
     return CapabilityRegistry(capabilities)
 

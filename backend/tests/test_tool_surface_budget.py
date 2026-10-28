@@ -56,7 +56,16 @@ from app.ai.capabilities import build_default_registry
 # below the 76,079 pre-hardening surface, so the floor is restated as "at least
 # 15% below" and carries the measured delta; the budget rises by the measured
 # delta plus the same ~250-char headroom as before.
-BUDGET_CHARS = 64_500
+#
+# 2026-10-28 (ADR-0042 addendum #5): #302 gives the Assistant the three remaining
+# user-facing reads — suggestions.list (the pending bell's count plus items),
+# progress.summary (the Progress week) and health.summary (owner-only open issues
+# plus 30-day occurrences). They add 1,241 chars (suggestions.list 308,
+# progress.summary 623, health.summary 304): measured 64,244 -> 65,485 chars.
+# That is 13.9% below the 76,079 pre-hardening surface, so the floor moves to the
+# measured delta ("at least 13.4% below") and the budget gains the same ~250-char
+# headroom.
+BUDGET_CHARS = 65_750
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -80,12 +89,13 @@ def test_tool_surface_stays_inside_its_char_budget():
 def test_tool_surface_keeps_its_hardening_win():
     # ADR-0042 promised a 30% reduction. Its addenda record the quota gestures
     # (+2.2k), the assistant-memory surface (+3.2k), the learnings surface
-    # (+1.7k) and the #301 Journal/reflection reads (+2.7k), so the promise is
-    # restated as "still at least 15% below the pre-hardening surface". Both
-    # bounds sit just above the measured 64,244.
+    # (+1.7k), the #301 Journal/reflection reads (+2.7k) and the #302 bell/
+    # Progress/health reads (+1.2k), so the promise is restated as "still at
+    # least 13.4% below the pre-hardening surface". Both bounds sit just above
+    # the measured 65,485.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.85, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.866, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

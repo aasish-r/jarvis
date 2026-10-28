@@ -203,3 +203,20 @@ carries the measured delta; `BUDGET_CHARS` moves to **64,500** (256 chars of
 headroom) and stays the binding guard. There is no cheaper shape for this
 surface: every read is a distinct user question the product already answers in
 the UI, and each description is one sentence plus its schema.
+
+## Addendum #5 (2026-10-28): the bell, Progress and health reads (#302)
+
+The suggestion bell, Progress and Whole Health all show the user real data the
+Assistant could not read: "what's waiting for me?", "how did this week go?" and
+"how are my health issues?" failed. #302 adds three visible reads —
+`suggestions.list`, `progress.summary` and `health.summary` — each with prose
+(`text`) output, no View Component and no write.
+
+Measured after #301: **64,244 chars / 80 visible tools**. With the three reads:
+**65,485 chars / 83 tools**, a **+1,241-char delta** (suggestions.list 308,
+progress.summary 623, health.summary 304). That is 13.9% below the 76,079
+pre-hardening surface, so the floor is restated as **at least 13.4% below** (its
+old value plus the measured delta) and `BUDGET_CHARS` moves to **65,750** (258
+chars of headroom), still the binding guard. The reads are one-line descriptions
+over existing domain reads; trimming them further would cost the user vocabulary
+that selects the right tool.
