@@ -6,7 +6,7 @@ on upgrade: pre-existing derived rows stay as they are, they simply have no
 receipt to show.
 
 Revision ID: 2026_10_28_journal_extraction_receipts
-Revises: 2026_10_27_memory_enabled
+Revises: 2026_10_28_slot_types
 """
 
 from collections.abc import Sequence
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_10_28_journal_extraction_receipts"
-down_revision: str | Sequence[str] | None = "2026_10_27_memory_enabled"
+down_revision: str | Sequence[str] | None = "2026_10_28_slot_types"
 branch_labels = None
 depends_on = None
 
