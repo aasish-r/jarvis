@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   Banner,
   Button,
-  Card,
   Chip,
   cn,
   Divider,
@@ -14,229 +13,19 @@ import {
   LoadingText,
   Popover,
   SectionLabel,
-  Select,
   Text,
-  Textarea,
 } from "../ui";
+import { NoteEditor } from "../components/NoteEditor";
+import { NotesView } from "../components/NotesView";
 import { useNotesPage } from "../hooks/useNotesPage";
-import type { NoteFormValues } from "../hooks/useNotesPage";
-import type { Note, NoteList, NoteTag } from "../types/notes";
+import type { NoteList } from "../types/notes";
 import type { TaskSummaryOut } from "../types/planner";
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
 
 function subtitleFor(list: NoteList, starred: number): string {
   const count = list.note_count === 1 ? "note" : "notes";
   const linked = (list.linked_tasks ?? []).map((task) => task.title).join(", ");
   const link = linked ? `linked to ${linked}` : "not linked to a task";
   return `${list.note_count} ${count} · ${starred} starred · ${link}`;
-}
-
-function NoteEditor({
-  note,
-  lists,
-  tagVocabulary,
-  defaultListId,
-  onSave,
-  onDelete,
-  onCancel,
-  pending,
-}: {
-  note: Note | null;
-  lists: NoteList[];
-  tagVocabulary: NoteTag[];
-  defaultListId: string | null;
-  onSave: (values: NoteFormValues) => void;
-  onDelete: () => void;
-  onCancel: () => void;
-  pending: boolean;
-}) {
-  const [title, setTitle] = useState(note?.title ?? "");
-  const [body, setBody] = useState(note?.body ?? "");
-  const [url, setUrl] = useState(note?.url ?? "");
-  const [listId, setListId] = useState(note?.list_id ?? defaultListId ?? "");
-  const [favourite, setFavourite] = useState(note?.is_favourite ?? false);
-  const [tags, setTags] = useState<string[]>(note?.tags ?? []);
-  const [tagDraft, setTagDraft] = useState("");
-
-  const canSave = title.trim().length > 0 && listId.length > 0 && !pending;
-
-  function addTagParts(parts: string[]) {
-    setTagDraft("");
-    if (parts.length === 0) return;
-    setTags((current) => {
-      const seen = new Set(current.map((tag) => tag.toLowerCase()));
-      const next = [...current];
-      for (const part of parts) {
-        const key = part.toLowerCase();
-        if (seen.has(key) || next.length >= 20) continue;
-        seen.add(key);
-        next.push(part);
-      }
-      return next;
-    });
-  }
-
-  function addTags(raw: string) {
-    addTagParts(
-      raw
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean),
-    );
-  }
-
-  const tagNeedle = tagDraft.trim().toLowerCase();
-  const addedTagKeys = new Set(tags.map((tag) => tag.toLowerCase()));
-  const tagSuggestions = tagNeedle
-    ? tagVocabulary
-        .filter(
-          (candidate) =>
-            candidate.tag.toLowerCase().includes(tagNeedle) &&
-            !addedTagKeys.has(candidate.tag.toLowerCase()),
-        )
-        .slice(0, 5)
-    : [];
-
-  return (
-    <div className="w-80 space-y-3">
-      <Heading variant="rail">{note ? "Edit note" : "New note"}</Heading>
-      <Field label="Title">
-        <Input
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          autoFocus
-        />
-      </Field>
-      <Field label="Body">
-        <Textarea
-          rows={3}
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-        />
-      </Field>
-      <Field label="Link (optional)">
-        <Input value={url} onChange={(event) => setUrl(event.target.value)} />
-      </Field>
-      <Field label="List">
-        <Select
-          value={listId}
-          onChange={(event) => setListId(event.target.value)}
-        >
-          {lists.map((list) => (
-            <option key={list.id} value={list.id}>
-              {list.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={favourite}
-        onClick={() => setFavourite((value) => !value)}
-        className={cn(
-          "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-label transition-colors",
-          favourite
-            ? "border-accent-gold-soft bg-accent-gold-pale text-accent-gold-dark"
-            : "border-border-default bg-bg-card text-text-muted hover:text-text-primary",
-        )}
-      >
-        <span aria-hidden="true">{favourite ? "★" : "☆"}</span> Favourite
-      </button>
-      <Field label="Tags">
-        <Input
-          value={tagDraft}
-          placeholder="Add a tag, comma or Enter"
-          onChange={(event) => setTagDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === ",") {
-              event.preventDefault();
-              addTags(tagDraft);
-            }
-          }}
-          onBlur={() => addTags(tagDraft)}
-        />
-      </Field>
-      {tagSuggestions.length > 0 ? (
-        <div
-          data-testid="note-tag-suggestions"
-          className="divide-y divide-border-subtle overflow-hidden rounded-md border border-border-subtle"
-        >
-          {tagSuggestions.map((suggestion) => (
-            <Button
-              key={suggestion.tag}
-              variant="text"
-              size="sm"
-              fullWidth
-              className="justify-start py-2"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => addTagParts([suggestion.tag])}
-            >
-              #{suggestion.tag}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {tags.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5" data-testid="note-editor-tags">
-          {tags.map((tag) => (
-            <Chip key={tag} variant="neutral" micro>
-              {tag}
-              <button
-                type="button"
-                aria-label={`Remove tag ${tag}`}
-                onClick={() =>
-                  setTags((current) => current.filter((item) => item !== tag))
-                }
-                className="ml-0.5 text-text-dim hover:text-text-primary"
-              >
-                ×
-              </button>
-            </Chip>
-          ))}
-        </div>
-      ) : null}
-      <div className="flex justify-end gap-2 pt-1">
-        {note ? (
-          <Button
-            variant="danger"
-            size="sm"
-            onClick={onDelete}
-            disabled={pending}
-            className="mr-auto"
-          >
-            Delete
-          </Button>
-        ) : null}
-        <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
-          Cancel
-        </Button>
-        <Button
-          variant="gold"
-          size="sm"
-          loading={pending}
-          disabled={!canSave}
-          onClick={() =>
-            onSave({
-              list_id: listId,
-              title: title.trim(),
-              body: body.trim(),
-              url: url.trim(),
-              is_favourite: favourite,
-              tags,
-            })
-          }
-        >
-          Save
-        </Button>
-      </div>
-    </div>
-  );
 }
 
 function NewListPopover({
@@ -409,6 +198,12 @@ function ListSettingsPopover({
   );
 }
 
+/**
+ * The `/notes` workspace host. The note cards and the editor are the shared
+ * Notes renderer/editor (`components/NotesView.tsx`, `components/NoteEditor.tsx`)
+ * — the same renderer the `notes.list` Pane draws; this file owns only the
+ * page chrome (list rail, filters, and the popovers' list settings).
+ */
 export function Notes() {
   const {
     lists,
@@ -593,94 +388,13 @@ export function Notes() {
                   : "No notes in this list yet."}
             </EmptyState>
           ) : (
-            <ul className="space-y-2.5">
-              {notes.map((note) => (
-                <Card
-                  as="li"
-                  key={note.id}
-                  variant="default"
-                  padding="sm"
-                  className={cn(
-                    "flex items-start gap-3",
-                    note.is_favourite && "border-l-[3px] border-l-accent-gold",
-                  )}
-                >
-                  <IconButton
-                    size="md"
-                    label={
-                      note.is_favourite
-                        ? `Remove “${note.title}” from favourites`
-                        : `Add “${note.title}” to favourites`
-                    }
-                    onClick={() => void toggleFavourite(note)}
-                    className={
-                      note.is_favourite ? "text-accent-gold" : undefined
-                    }
-                  >
-                    <span aria-hidden="true">
-                      {note.is_favourite ? "★" : "☆"}
-                    </span>
-                  </IconButton>
-                  <div className="min-w-0 flex-1">
-                    <button
-                      type="button"
-                      onClick={(event) => openEditNote(event, note)}
-                      className="w-full text-left"
-                    >
-                      <Text variant="body-strong" className="block">
-                        {note.title}
-                      </Text>
-                      {note.body ? (
-                        <Text variant="muted" className="mt-0.5 block">
-                          {note.body}
-                        </Text>
-                      ) : null}
-                      {note.url ? (
-                        <Text
-                          variant="label"
-                          className="mt-1 block text-accent-gold-dark"
-                        >
-                          {note.url}
-                        </Text>
-                      ) : null}
-                      <span className="mt-1.5 flex items-center gap-2">
-                        <Text variant="micro">
-                          Added {formatDate(note.created_at)}
-                        </Text>
-                        {note.is_favourite ? (
-                          <Chip variant="gold" micro>
-                            ★ Favourite
-                          </Chip>
-                        ) : null}
-                      </span>
-                    </button>
-                    {note.tags.length > 0 ? (
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {note.tags.map((tag) => {
-                          const active = selectedTags.some(
-                            (selected) =>
-                              selected.toLowerCase() === tag.toLowerCase(),
-                          );
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              aria-pressed={active}
-                              data-testid={`note-tag-${note.id}-${tag}`}
-                              onClick={() => toggleTagFilter(tag)}
-                            >
-                              <Chip variant={active ? "gold" : "neutral"} micro>
-                                #{tag}
-                              </Chip>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ) : null}
-                  </div>
-                </Card>
-              ))}
-            </ul>
+            <NotesView
+              notes={notes}
+              selectedTags={selectedTags}
+              onToggleTag={toggleTagFilter}
+              onToggleFavourite={(note) => void toggleFavourite(note)}
+              onEdit={(note, event) => openEditNote(event, note)}
+            />
           )}
         </div>
       </section>
