@@ -580,7 +580,14 @@ async def test_count_bounds_generation_at_the_lifecycle_level(db, sample_user):
 async def test_timed_series_reminds_once_per_occurrence_and_untimed_never(db, sample_user):
     today_d = await today_helper(db, sample_user.id)
     tz = await user_tz(db, sample_user.id)
-    future = (datetime.now(UTC).astimezone(tz) + timedelta(hours=2)).time().replace(microsecond=0)
+    # A fixed +2h offset wraps past midnight when the suite runs late, which puts
+    # the reminder in the past and flips this test red without any product bug.
+    # Use the end of the same local day instead, and skip the last minute.
+    now_local = datetime.now(UTC).astimezone(tz)
+    end_of_day = now_local.replace(hour=23, minute=59, second=0, microsecond=0)
+    if end_of_day <= now_local:
+        pytest.skip("no later same-day wall clock left to schedule a reminder")
+    future = end_of_day.time()
 
     timed = await _make_anchor(
         db, sample_user.id, start_date=today_d, watermark=None, scheduled_time=future
