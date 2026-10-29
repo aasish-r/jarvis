@@ -47,6 +47,11 @@ export default defineConfig([
       'src/components/WellbeingPairingCode.tsx',
       // The suggestion review Pane is built entirely from src/ui primitives.
       'src/viewComponents/SuggestionReviewView.tsx',
+      // Note detail + its comment composer are built entirely from src/ui
+      // primitives (ADR-0053 annotation surface).
+      'src/components/NoteDetailModal.tsx',
+      'src/components/CommentComposer.tsx',
+      'src/components/CommentThread.tsx',
     ],
     plugins: { 'design-system': designSystem },
     rules: {

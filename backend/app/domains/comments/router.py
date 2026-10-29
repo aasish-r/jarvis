@@ -26,20 +26,20 @@ def _to_response(c) -> CommentResponse:
 
 
 @router.get("/tasks/{task_id}/comments", response_model=list[CommentResponse])
-async def list_comments(
+async def list_task_comments(
     task_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        rows = await service.list_comments_for_task(db, current_user.id, task_id)
+        rows = await service.list_comments(db, current_user.id, task_id=task_id)
     except LookupError as err:
         raise HTTPException(status_code=404, detail="Task not found") from err
     return [_to_response(c) for c in rows]
 
 
 @router.post("/tasks/{task_id}/comments", response_model=CommentResponse)
-async def create_comment(
+async def create_task_comment(
     task_id: str,
     payload: CommentCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -49,13 +49,49 @@ async def create_comment(
         c = await service.create_comment(
             db,
             current_user.id,
-            task_id,
             body=payload.body,
             source="web",
             attachment_ids=payload.attachment_ids,
+            task_id=task_id,
         )
     except LookupError as err:
         raise HTTPException(status_code=404, detail="Task or attachment not found") from err
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from err
+    return _to_response(c)
+
+
+@router.get("/comments/notes/{note_id}/comments", response_model=list[CommentResponse])
+async def list_note_comments(
+    note_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        rows = await service.list_comments(db, current_user.id, note_id=note_id)
+    except LookupError as err:
+        raise HTTPException(status_code=404, detail="Note not found") from err
+    return [_to_response(c) for c in rows]
+
+
+@router.post("/comments/notes/{note_id}/comments", response_model=CommentResponse)
+async def create_note_comment(
+    note_id: str,
+    payload: CommentCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        c = await service.create_comment(
+            db,
+            current_user.id,
+            body=payload.body,
+            source="web",
+            attachment_ids=payload.attachment_ids,
+            note_id=note_id,
+        )
+    except LookupError as err:
+        raise HTTPException(status_code=404, detail="Note or attachment not found") from err
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from err
     return _to_response(c)

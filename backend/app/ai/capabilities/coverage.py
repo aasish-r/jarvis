@@ -28,11 +28,12 @@ later ticket ships a read (T2/#301, T3/#302), it moves that domain's row to
 ``Covered`` in the same change that registers the Capability.
 
 Reads are derived from the registry by the ``<domain>.<action>`` name convention.
-The one exception is a read-only domain whose Assistant namespace is not its
-directory name — #301 exposes the three reflection stores as
-``reflections.daily|weekly|monthly`` — so ``Covered.reads`` can name them
-explicitly; the same validation still rejects a missing, hidden or non-read
-declaration.
+The exception is a domain whose Assistant namespace is not its directory name:
+#301 exposes the three reflection stores as ``reflections.daily|weekly|monthly``,
+and the comments domain (ADR-0053) is annotated as ``notes.comment`` /
+``notes.comments`` because a Comment hangs off its parent's surface. For those
+``Covered.reads`` names the read explicitly; the same validation still rejects a
+missing, hidden or non-read declaration.
 """
 
 from __future__ import annotations
@@ -152,13 +153,6 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         ),
     ),
     # --- Internal / derived / not-planned surfaces. -------------------------
-    "comments": Exempt(
-        reason=(
-            "Task comments are attachments of the task surface the Assistant "
-            "already reads; no separate read has been requested."
-        ),
-        follow_up="not planned in #299; revisit if the Assistant needs comment text",
-    ),
     "events": Exempt(
         reason=(
             "Generic one-off records exist for reflections; no product surface reads them today."
@@ -210,6 +204,14 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
     ),
     # --- Covered: a visible read plus a declared primary write. -------------
     "coaching": Covered(primary_write="coaching.review_week"),
+    "comments": Covered(
+        # Comments are an annotation over another surface, so their Assistant
+        # namespace is the parent's ("notes.comment" / "notes.comments") rather
+        # than the comments directory's name — the same cross-namespace read
+        # precedent as the three reflection stores above.
+        primary_write="notes.comment",
+        reads=("notes.comments",),
+    ),
     "fitness": Covered(primary_write="fitness.log_workout"),
     "goals": Covered(primary_write="goals.create"),
     "guidelines": Covered(primary_write="guidelines.create"),

@@ -28,6 +28,18 @@ vi.mock("../api/tasks", () => ({
   listOpenTasks: vi.fn(async () => ({ data: [], total: null })),
 }));
 
+const { listCommentsMock } = vi.hoisted(() => ({
+  listCommentsMock: vi.fn(),
+}));
+
+vi.mock("../api/comments", () => ({
+  listComments: listCommentsMock,
+  createComment: vi.fn(),
+  signUpload: vi.fn(),
+  uploadFileToGcs: vi.fn(),
+  finalizeAttachment: vi.fn(),
+}));
+
 import {
   createNote,
   deleteNote,
@@ -126,6 +138,7 @@ describe("Notes page", () => {
     vi.mocked(linkNoteListTask).mockResolvedValue();
     vi.mocked(unlinkNoteListTask).mockResolvedValue();
     vi.mocked(listOpenTasks).mockResolvedValue({ data: [], total: null });
+    listCommentsMock.mockResolvedValue([]);
   });
 
   it("renders note cards through the shared NotesView renderer", async () => {
@@ -198,9 +211,36 @@ describe("Notes page", () => {
     );
   });
 
-  it("edits a note through the shared editor", async () => {
+  it("opens the note detail, not the popover editor, when a note is clicked", async () => {
+    vi.mocked(listNotes).mockResolvedValue([
+      makeNote({
+        url: "https://example.com/ramen",
+        comment_count: 2,
+      }),
+    ]);
     renderPage();
     fireEvent.click(await screen.findByText("Ramen"));
+
+    const dialog = await screen.findByRole("dialog", { name: "Note: Ramen" });
+    expect(within(dialog).getByTestId("note-detail-url")).toHaveAttribute(
+      "href",
+      "https://example.com/ramen",
+    );
+    expect(
+      within(dialog).getByTestId("note-detail-tag-tried"),
+    ).toHaveTextContent("#tried");
+    // The comment thread (and its composer) lives inside the detail.
+    expect(
+      await within(dialog).findByPlaceholderText(/add a comment/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/add a tag/i)).not.toBeInTheDocument();
+  });
+
+  it("edits a note through the shared editor from the detail", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit$/i }));
 
     const titleInput = screen.getAllByRole("textbox")[0];
     expect(titleInput).toHaveValue("Ramen");
@@ -215,13 +255,30 @@ describe("Notes page", () => {
     );
   });
 
-  it("deletes a note from the shared editor", async () => {
+  it("deletes a note from the detail's shared editor", async () => {
     renderPage();
     fireEvent.click(await screen.findByText("Ramen"));
 
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Delete$/i }));
 
     await waitFor(() => expect(deleteNote).toHaveBeenCalledWith("n1"));
+  });
+
+  it("shows the comment count chip on a note card", async () => {
+    vi.mocked(listNotes).mockResolvedValue([
+      makeNote({ comment_count: 2 }),
+      makeNote({ id: "n2", title: "Sourdough", comment_count: 0 }),
+    ]);
+    renderPage();
+    await screen.findByText("Ramen");
+
+    expect(screen.getByTestId("note-comment-count-n1")).toHaveTextContent(
+      "2 comments",
+    );
+    expect(
+      screen.queryByTestId("note-comment-count-n2"),
+    ).not.toBeInTheDocument();
   });
 
   it("adds and removes tags in the note editor", async () => {

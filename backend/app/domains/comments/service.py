@@ -8,6 +8,7 @@ from app.core.effects import EffectResource, write_effect
 from app.domains.comments import storage
 from app.domains.comments.models import CommentAttachment, TaskComment
 from app.domains.health.models import HealthOccurrenceAttachment
+from app.domains.notes.models import Note
 from app.domains.tasks.models import Task
 
 logger = logging.getLogger(__name__)
@@ -21,35 +22,86 @@ async def _ensure_task_owned(db: AsyncSession, user_id: str, task_id: str) -> Ta
     return task
 
 
-async def list_comments_for_task(db: AsyncSession, user_id: str, task_id: str) -> list[TaskComment]:
-    await _ensure_task_owned(db, user_id, task_id)
-    result = await db.execute(
-        select(TaskComment)
-        .where(TaskComment.task_id == task_id, TaskComment.user_id == user_id)
-        .order_by(TaskComment.created_at.asc())
-    )
+async def _ensure_note_owned(db: AsyncSession, user_id: str, note_id: str) -> Note:
+    result = await db.execute(select(Note).where(Note.id == note_id, Note.user_id == user_id))
+    note = result.scalar_one_or_none()
+    if note is None:
+        raise LookupError(f"Note not found: {note_id}")
+    return note
+
+
+def _validate_parent(task_id: str | None, note_id: str | None) -> None:
+    """A comment attaches to exactly one parent: a task or a note."""
+    if (task_id is None) == (note_id is None):
+        raise ValueError("Comment must have exactly one parent: task_id or note_id")
+
+
+async def list_comments(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    task_id: str | None = None,
+    note_id: str | None = None,
+) -> list[TaskComment]:
+    """List a parent's comments oldest-first, checking the parent is owned."""
+    _validate_parent(task_id, note_id)
+    if task_id is not None:
+        await _ensure_task_owned(db, user_id, task_id)
+        stmt = select(TaskComment).where(
+            TaskComment.task_id == task_id, TaskComment.user_id == user_id
+        )
+    else:
+        await _ensure_note_owned(db, user_id, note_id)
+        stmt = select(TaskComment).where(
+            TaskComment.note_id == note_id, TaskComment.user_id == user_id
+        )
+    result = await db.execute(stmt.order_by(TaskComment.created_at.asc()))
     return list(result.scalars().all())
+
+
+async def list_comments_for_task(db: AsyncSession, user_id: str, task_id: str) -> list[TaskComment]:
+    """Task-only read kept for callers written before the note parent existed."""
+    return await list_comments(db, user_id, task_id=task_id)
 
 
 async def create_comment(
     db: AsyncSession,
     user_id: str,
-    task_id: str,
-    *,
+    *legacy_task_id: str,
     body: str | None,
-    source: str,
     attachment_ids: list[str],
+    source: str = "web",
+    task_id: str | None = None,
+    note_id: str | None = None,
     source_message_id: str | None = None,
     ai_confidence: float | None = None,
 ) -> TaskComment:
+    """Create a comment attached to exactly one parent (a task or a note).
+
+    ``*legacy_task_id`` keeps the task action materializer's pre-split positional
+    call (``create_comment(db, user_id, task_id, ...)``) working; new callers pass
+    ``task_id=``/``note_id=`` by keyword.
+    """
+    if legacy_task_id:
+        if len(legacy_task_id) > 1:
+            raise TypeError("create_comment accepts at most one positional task id")
+        if task_id is not None:
+            raise TypeError("task_id passed both positionally and by keyword")
+        task_id = legacy_task_id[0]
+
     if not body and not attachment_ids:
         raise ValueError("Comment must have body or attachments")
 
-    await _ensure_task_owned(db, user_id, task_id)
+    _validate_parent(task_id, note_id)
+    if task_id is not None:
+        await _ensure_task_owned(db, user_id, task_id)
+    else:
+        await _ensure_note_owned(db, user_id, note_id)
 
     c = TaskComment(
         user_id=user_id,
         task_id=task_id,
+        note_id=note_id,
         body=body,
         source=source,
         source_message_id=source_message_id,
@@ -76,7 +128,14 @@ async def create_comment(
 
     await db.refresh(c)
     write_effect(EffectResource.comments)
-    logger.info("Comment created id=%s task=%s user=%s source=%s", c.id, task_id, user_id, source)
+    logger.info(
+        "Comment created id=%s task=%s note=%s user=%s source=%s",
+        c.id,
+        task_id,
+        note_id,
+        user_id,
+        source,
+    )
     return c
 
 
