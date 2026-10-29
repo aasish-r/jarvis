@@ -11,6 +11,8 @@ export interface NoteListViewItem {
   url?: string | null;
   is_favourite: boolean;
   tags?: string[];
+  /** Present once notes carry comments; older payloads omit it. */
+  comment_count?: number;
 }
 
 export interface NoteListViewList {
@@ -73,7 +75,7 @@ export function NoteListView({
       ) : null}
       <NotesView
         notes={notes}
-        onEdit={onEdit ? (note) => onEdit(note) : undefined}
+        onOpen={onEdit ? (note) => onEdit(note) : undefined}
       />
     </div>
   );

@@ -4,8 +4,9 @@ import { Card, Chip, cn, IconButton, Text } from "../ui";
 /**
  * The one Notes renderer. Both hosts draw the same note cards from it:
  *
- * - `pages/Notes.tsx` passes the page's write affordances (`onEdit`,
- *   `onToggleFavourite`, `onToggleTag`), so every card is interactive.
+ * - `pages/Notes.tsx` passes the page's write affordances (`onOpen`,
+ *   `onToggleFavourite`, `onToggleTag`), so every card is interactive and
+ *   opening one shows the note detail (body + comments).
  * - `viewComponents/NoteListView.tsx` passes only the affordances its host
  *   injects. The Pane host injects none, so the same tree renders read-only —
  *   the star and tags become quiet status marks instead of controls.
@@ -17,7 +18,8 @@ import { Card, Chip, cn, IconButton, Text } from "../ui";
 /**
  * The minimum a surface must know about a note to render it. `Note` from
  * `/notes` and the Assistant's `notes.list` payload item both satisfy it;
- * `created_at` is optional because the search payload omits it.
+ * `created_at` is optional because the search payload omits it, and
+ * `comment_count` is optional because older payloads predate note comments.
  */
 export interface NoteViewItem {
   id: string;
@@ -27,6 +29,7 @@ export interface NoteViewItem {
   is_favourite: boolean;
   tags?: string[];
   created_at?: string | null;
+  comment_count?: number;
 }
 
 export interface NotesViewProps<T extends NoteViewItem> {
@@ -37,8 +40,9 @@ export interface NotesViewProps<T extends NoteViewItem> {
   onToggleTag?(tag: string): void;
   /** When present, the star is a write; otherwise it is a status mark. */
   onToggleFavourite?(note: T): void;
-  /** Host-injected edit affordance; the Pane host injects none. */
-  onEdit?(note: T, event: MouseEvent<HTMLButtonElement>): void;
+  /** Host-injected open affordance (note detail on `/notes`); the Pane host
+   * injects none, so that surface stays read-only. */
+  onOpen?(note: T): void;
 }
 
 function formatDate(value: string): string {
@@ -52,7 +56,7 @@ export function NotesView<T extends NoteViewItem>({
   selectedTags,
   onToggleTag,
   onToggleFavourite,
-  onEdit,
+  onOpen,
 }: NotesViewProps<T>) {
   return (
     <ul className="space-y-2.5" data-testid="note-list">
@@ -95,12 +99,7 @@ export function NotesView<T extends NoteViewItem>({
             <div className="min-w-0 flex-1">
               <NoteBody
                 note={note}
-                onEdit={
-                  onEdit
-                    ? (event: MouseEvent<HTMLButtonElement>) =>
-                        onEdit(note, event)
-                    : undefined
-                }
+                onOpen={onOpen ? () => onOpen(note) : undefined}
               />
               {tags.length > 0 ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -149,12 +148,12 @@ export function NotesView<T extends NoteViewItem>({
 
 function NoteBody({
   note,
-  onEdit,
+  onOpen,
 }: {
   note: NoteViewItem;
-  onEdit?: (event: MouseEvent<HTMLButtonElement>) => void;
+  onOpen?: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
-  const contents = (
+  const text = (
     <>
       <Text variant="body-strong" className="block">
         {note.title}
@@ -168,13 +167,40 @@ function NoteBody({
           {note.body}
         </Text>
       ) : null}
+    </>
+  );
+
+  const commentCount = note.comment_count ?? 0;
+  const hasMeta =
+    Boolean(note.created_at) || note.is_favourite || commentCount > 0;
+
+  return (
+    <div>
+      {/* The link is a sibling of the open button, never nested inside it: an
+          anchor inside a button is invalid nesting, and clicking the link must
+          navigate rather than open the note. */}
+      {onOpen ? (
+        <button type="button" onClick={onOpen} className="w-full text-left">
+          {text}
+        </button>
+      ) : (
+        text
+      )}
       {note.url ? (
-        <Text variant="label" className="mt-1 block text-accent-gold-dark">
+        <Text
+          as="a"
+          href={note.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="label"
+          className="mt-1 block break-all text-accent-gold-dark hover:underline"
+          data-testid={`note-url-${note.id}`}
+        >
           {note.url}
         </Text>
       ) : null}
-      {note.created_at || note.is_favourite ? (
-        <span className="mt-1.5 flex items-center gap-2">
+      {hasMeta ? (
+        <span className="mt-1.5 flex flex-wrap items-center gap-2">
           {note.created_at ? (
             <Text variant="micro">Added {formatDate(note.created_at)}</Text>
           ) : null}
@@ -183,16 +209,17 @@ function NoteBody({
               ★ Favourite
             </Chip>
           ) : null}
+          {commentCount > 0 ? (
+            <Chip
+              variant="neutral"
+              micro
+              data-testid={`note-comment-count-${note.id}`}
+            >
+              {commentCount} {commentCount === 1 ? "comment" : "comments"}
+            </Chip>
+          ) : null}
         </span>
       ) : null}
-    </>
-  );
-
-  if (!onEdit) return <div>{contents}</div>;
-
-  return (
-    <button type="button" onClick={onEdit} className="w-full text-left">
-      {contents}
-    </button>
+    </div>
   );
 }

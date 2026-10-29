@@ -50,7 +50,7 @@ async def _list_response(db: AsyncSession, user_id: str, note_list: NoteList) ->
 async def _note_response(db: AsyncSession, user_id: str, note) -> NoteResponse:
     note_list = await get_note_list(db, user_id, note.list_id)
     list_name = note_list.name if note_list is not None else ""
-    return serialize_note(note, list_name)
+    return serialize_note(note, list_name, note.comment_count)
 
 
 @router.get("/lists", response_model=list[NoteListResponse])
@@ -172,7 +172,7 @@ async def list_notes_route(
             query=q,
             tags=tag,
         )
-        return [serialize_note(note, note_list.name) for note in notes]
+        return [serialize_note(note, note_list.name, note.comment_count) for note in notes]
 
     notes = await list_notes(
         db, current_user.id, favourites_only=favourites_only, query=q, tags=tag
@@ -180,7 +180,7 @@ async def list_notes_route(
     names = {
         note_list.id: note_list.name for note_list in await list_note_lists(db, current_user.id)
     }
-    return [serialize_note(note, names.get(note.list_id, "")) for note in notes]
+    return [serialize_note(note, names.get(note.list_id, ""), note.comment_count) for note in notes]
 
 
 @router.post("", response_model=NoteResponse)

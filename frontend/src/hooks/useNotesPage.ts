@@ -1,4 +1,6 @@
 import { useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../lib/queryKeys";
 import type { Note, NoteFilters } from "../types/notes";
 import {
   useNoteLists,
@@ -32,9 +34,8 @@ export function useNotesPage() {
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
   const [favouritesOnly, setFavouritesOnly] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [editor, setEditor] = useState<
-    { mode: "new" } | { mode: "edit"; note: Note } | null
-  >(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [detailNote, setDetailNote] = useState<Note | null>(null);
   const [newListOpen, setNewListOpen] = useState(false);
   const [listSettingsOpen, setListSettingsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +44,7 @@ export function useNotesPage() {
   const newListAnchorRef = useRef<HTMLElement | null>(null);
   const listAnchorRef = useRef<HTMLElement | null>(null);
 
+  const queryClient = useQueryClient();
   const { tasks } = useOpenTasks();
   const {
     createList,
@@ -75,13 +77,15 @@ export function useNotesPage() {
   const { data: notes = [], isLoading: notesLoading } = useNotes(filters);
   const starred = notes.filter((note) => note.is_favourite).length;
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>): Promise<boolean> {
     setPending(true);
     setError(null);
     try {
       await action();
+      return true;
     } catch {
       setError("That didn’t save. Try again.");
+      return false;
     } finally {
       setPending(false);
     }
@@ -89,15 +93,24 @@ export function useNotesPage() {
 
   function openNewNote(event: React.MouseEvent<HTMLButtonElement>) {
     editorAnchorRef.current = event.currentTarget;
-    setEditor({ mode: "new" });
+    setEditorOpen(true);
   }
 
-  function openEditNote(
-    event: React.MouseEvent<HTMLButtonElement>,
-    note: Note,
-  ) {
-    editorAnchorRef.current = event.currentTarget;
-    setEditor({ mode: "edit", note });
+  function openNoteDetail(note: Note) {
+    setDetailNote(note);
+  }
+
+  function closeNoteDetail() {
+    setDetailNote(null);
+  }
+
+  /**
+   * Comment writes refresh the thread imperatively and declare the `comments`
+   * effect (unmapped by the client), so the note list — whose cards show the
+   * comment count — is refreshed by hand when a comment lands.
+   */
+  function refreshNotes() {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
   }
 
   function openNewList(event: React.MouseEvent<HTMLButtonElement>) {
@@ -133,7 +146,7 @@ export function useNotesPage() {
   }
 
   function closeEditor() {
-    setEditor(null);
+    setEditorOpen(false);
   }
 
   function closeNewList() {
@@ -163,20 +176,34 @@ export function useNotesPage() {
 
   function saveNote(values: NoteFormValues) {
     return run(async () => {
-      if (editor?.mode === "edit") {
-        await updateNote({ id: editor.note.id, data: values });
-      } else {
-        await createNote(values);
-      }
-      setEditor(null);
+      await createNote(values);
+      setEditorOpen(false);
     });
   }
 
-  function deleteCurrentNote() {
+  /**
+   * Edit and delete from the note detail. The detail keeps its own copy of the
+   * note so a save is reflected immediately instead of waiting for the list
+   * query to refetch; both this copy and the list reconcile from the same API
+   * response (the server declares the `notes` data effect).
+   */
+  function saveDetailNote(values: NoteFormValues) {
+    const current = detailNote;
+    if (!current) return Promise.resolve(false);
     return run(async () => {
-      if (editor?.mode !== "edit") return;
-      await deleteNote(editor.note.id);
-      setEditor(null);
+      const updated = await updateNote({ id: current.id, data: values });
+      setDetailNote((note) =>
+        note && note.id === current.id ? updated : note,
+      );
+    });
+  }
+
+  function deleteDetailNote() {
+    const current = detailNote;
+    if (!current) return Promise.resolve(false);
+    return run(async () => {
+      await deleteNote(current.id);
+      setDetailNote((note) => (note && note.id === current.id ? null : note));
     });
   }
 
@@ -222,7 +249,8 @@ export function useNotesPage() {
     starred,
     favouritesOnly,
     selectedTags,
-    editor,
+    editorOpen,
+    detailNote,
     newListOpen,
     listSettingsOpen,
     error,
@@ -232,7 +260,9 @@ export function useNotesPage() {
     newListAnchorRef,
     listAnchorRef,
     openNewNote,
-    openEditNote,
+    openNoteDetail,
+    closeNoteDetail,
+    refreshNotes,
     openNewList,
     openListSettings,
     selectList,
@@ -245,7 +275,8 @@ export function useNotesPage() {
     toggleFavourite,
     saveNewList,
     saveNote,
-    deleteCurrentNote,
+    saveDetailNote,
+    deleteDetailNote,
     linkTaskToList,
     unlinkTaskFromList,
     saveListSettings,

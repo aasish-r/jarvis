@@ -72,6 +72,11 @@ from app.ai.capabilities.notes import (
     tag_note_capability,
     unlink_note_list_capability,
 )
+from app.ai.capabilities.notes_comments import (
+    comment_on_note_capability,
+    delete_note_comment_capability,
+    read_note_comments_capability,
+)
 from app.ai.capabilities.nutrition import (
     delete_nutrition_log_capability,
     log_meal_capability,
@@ -246,6 +251,9 @@ def build_default_registry() -> CapabilityRegistry:
         unlink_note_list_capability,
         delete_note_capability,
         delete_note_list_capability,
+        read_note_comments_capability,
+        comment_on_note_capability,
+        delete_note_comment_capability,
         read_settings_capability,
         update_settings_capability,
         show_view_capability,

@@ -1,5 +1,14 @@
 # Capture trackable things as tasks, never as one plan note
 
+> **Status: superseded for capture semantics (2026-10-30) by
+> [ADR-0053](0053-notes-are-items-comments-are-annotations.md).** The failure it
+> records is real and its lesson stands — never one prose plan note, and
+> commitments are tasks — but its policy "every idea/option is its own task,
+> never a note" over-corrected: a candidate the user is *considering* is a Note
+> item, a Comment annotates it, only commitments are tasks, and a conversation
+> weighing candidates produces one decision task. The text below is kept as the
+> history of why capture needed a model, not as current policy.
+
 ## Context
 
 On 2026-10-29 a production Conversation about career security went wrong. The user

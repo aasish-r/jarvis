@@ -256,3 +256,34 @@ headroom), still the binding guard. The alternative — no chat write Capabiliti
 modal-only edits — was rejected: the review's whole point is that the user can
 say "make it repeat daily" in the rail before approving, and a Pane-only edit
 would be a second surface for the same action.
+
+## Addendum #8 (2026-10-30): the Note item / Comment annotation surface
+
+[ADR-0053](0053-notes-are-items-comments-are-annotations.md) splits capture into
+a Note List → Note (candidate item) → Comment (annotation) funnel, and gives the
+Assistant the note-comment half: `notes.comments` (read) and `notes.comment`
+(write), plus the hidden `notes.delete_comment` undo — hidden Capabilities are
+not on the model's tool surface, so the undo costs the budget nothing. Each
+visible tool is a one-line description over a small resolution schema (`note_id`,
+or `title` + `list`, the same resolution semantics `notes.search` uses). The
+capture-v3 steering also edits two existing definitions: `notes.add` now saves
+one candidate/reference note per call, and `tasks.create` names its object as a
+commitment and the weighing discussion as one decision task.
+
+Measured 2026-10-30 on `feat/notes-comments-detail`: **69,596 chars / 86 visible
+tools** before the change; **71,198 chars / 88 tools** after, a **+1,602-char
+delta**. That is 6.4% below the 76,079 pre-hardening surface, so the floor is
+restated as **at least 5.9% below** (its old 8% restated with the measured
+delta) and `BUDGET_CHARS` moves to **71,550** (352 chars of headroom), still the
+binding guard. Two adjacent one-line tools in the same namespace are the
+cheapest honest shape: a read that cannot name the note cannot answer "what did
+I write about this?", and a write is the user gesture ADR-0053 introduces; the
+alternative — one polymorphic `notes.comments` tool with a mode argument — was
+rejected because it puts a read/write branch inside one write-scoped schema and
+loses the undo direction the trust spine keys on.
+
+The empty-query manifest is one line per visible tool, so it grew by the same two
+lines: `tests/test_tool_discovery.py`'s manifest token ceiling moves **2,200 →
+2,300** (measured ~2,234 tokens, up ~34) and its pinned tool counts move
+**85 → 87** listed / **68 → 70** non-core. Core + meta-tool tokens are unchanged
+(≈5,234 against the 6,000 limit) because neither new tool is core.

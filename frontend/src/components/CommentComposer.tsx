@@ -4,11 +4,14 @@ import {
   finalizeAttachment,
   signUpload,
   uploadFileToGcs,
+  type CommentParent,
 } from "../api/comments";
 import { apiErrorOf } from "../api/errors";
+import { Button, Card, Input, Text, Textarea } from "../ui";
 
 interface Props {
-  taskId: string;
+  /** The comment collection to post to: a task or a note. */
+  parent: CommentParent;
   onPosted: () => void;
 }
 
@@ -35,7 +38,7 @@ function uploadErrorMessage(e: unknown): string {
   return "Upload failed";
 }
 
-export function CommentComposer({ taskId, onPosted }: Props) {
+export function CommentComposer({ parent, onPosted }: Props) {
   const [body, setBody] = useState("");
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [posting, setPosting] = useState(false);
@@ -107,7 +110,7 @@ export function CommentComposer({ taskId, onPosted }: Props) {
       const ids = uploads
         .filter((u) => u.status === "done" && u.attachmentId)
         .map((u) => u.attachmentId!);
-      await createComment(taskId, body.trim() || null, ids);
+      await createComment(parent, body.trim() || null, ids);
       setBody("");
       setUploads([]);
       onPosted();
@@ -136,60 +139,71 @@ export function CommentComposer({ taskId, onPosted }: Props) {
   }
 
   return (
-    <div
-      className="border rounded p-2 space-y-2"
+    <Card
+      variant="subtle"
+      padding="sm"
+      className="space-y-2"
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >
-      <textarea
+      <Textarea
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onPaste={onPaste}
         placeholder="Add a comment…"
-        className="w-full text-sm border rounded p-2 resize-none"
+        aria-label="Comment"
         rows={2}
       />
       {topError && (
         <div
           role="alert"
-          className="text-xs text-accent-red bg-danger-bg border border-accent-red/20 rounded px-2 py-1"
+          className="rounded-md border border-accent-red/20 bg-danger-bg px-2 py-1"
         >
-          Image upload failed: {topError}
+          <Text variant="label" className="text-accent-red">
+            Image upload failed: {topError}
+          </Text>
         </div>
       )}
       {uploads.length > 0 && (
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex flex-wrap gap-2">
           {uploads.map((u) => (
             <div
               key={u.localId}
-              className="text-xs flex flex-col items-center w-20"
+              className="flex w-20 flex-col items-center gap-1"
             >
-              <div className="w-20 h-20 bg-bg-chip rounded flex items-center justify-center">
+              <div className="flex h-20 w-20 items-center justify-center rounded-md bg-bg-chip">
                 {u.status === "uploading" && (
-                  <span>{Math.round(u.progress)}%</span>
+                  <Text variant="label">{Math.round(u.progress)}%</Text>
                 )}
-                {u.status === "done" && <span>✓</span>}
+                {u.status === "done" && <Text variant="label">✓</Text>}
                 {u.status === "error" && (
-                  <button
-                    onClick={() => uploadOne(u)}
-                    className="text-accent-red"
+                  <Button
+                    variant="danger-text"
+                    size="sm"
+                    onClick={() => void uploadOne(u)}
                   >
-                    retry
-                  </button>
+                    Retry
+                  </Button>
                 )}
               </div>
-              <span className="truncate w-20">{u.file.name}</span>
+              <Text variant="label" className="w-20 truncate">
+                {u.file.name}
+              </Text>
               {u.status === "error" && u.error && (
-                <span className="truncate w-20 text-accent-red" title={u.error}>
+                <Text
+                  variant="label"
+                  className="w-20 truncate text-accent-red"
+                  title={u.error}
+                >
                   {u.error}
-                </span>
+                </Text>
               )}
             </div>
           ))}
         </div>
       )}
       <div className="flex items-center gap-2">
-        <input
+        <Input
           ref={fileRef}
           data-testid="file-input"
           type="file"
@@ -198,23 +212,24 @@ export function CommentComposer({ taskId, onPosted }: Props) {
           hidden
           onChange={(e) => e.target.files && addFiles(e.target.files)}
         />
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           aria-label="Attach file"
+          leftIcon={<span aria-hidden="true">📎</span>}
           onClick={() => fileRef.current?.click()}
-          className="text-xs"
         >
-          📎 Attach
-        </button>
-        <button
-          type="button"
-          onClick={send}
+          Attach
+        </Button>
+        <Button
+          size="sm"
+          className="ml-auto"
+          onClick={() => void send()}
           disabled={!canSend}
-          className="ml-auto bg-text-primary text-bg-page px-3 py-1 rounded text-xs disabled:opacity-50"
         >
           Send
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   );
 }

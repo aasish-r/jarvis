@@ -22,6 +22,8 @@ export interface Note {
   url: string | null;
   is_favourite: boolean;
   tags: string[];
+  /** Number of comments on the note; absent from older payloads. */
+  comment_count?: number;
   created_at: string;
   updated_at: string;
 }
