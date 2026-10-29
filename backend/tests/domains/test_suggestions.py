@@ -1325,24 +1325,69 @@ async def test_dismiss_declares_suggestions_effect(client, seed_suggestions):
 
 
 @pytest.mark.asyncio
-async def test_task_suggestion_with_a_stray_repeat_payload_cannot_crash_the_materializer(
-    db, sample_user
-):
-    """Extraction never emits ``repeat`` (the task parsed-data spec has no such
-    field), and a recurring create whose first date is in the future returns the
-    series-created payload instead of a task id. The materializer must not
-    forward a stray repeat: it creates the ordinary one-off task it always did."""
+async def test_task_suggestion_with_repeat_creates_the_recurring_task(db, sample_user):
+    """Approving a repeat-carrying task suggestion creates the real recurring task.
+
+    The review Pane's field edit and the chat edit write ``parsed_data.repeat``;
+    approving it rides the one task-creation path, so today's occurrence row is
+    written with the internal series anchor (#rail-native review)."""
+    from app.core.time import today as user_today
     from app.domains.suggestions.service import approve_suggestion
     from app.domains.tasks.models import TaskSeries
     from app.domains.tasks.service import list_tasks
 
+    on = await user_today(db, sample_user.id)
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Spend 1 hour on up-skilling",
+        parsed_data={"title": "Up-skill", "repeat": {"freq": "daily"}},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    payload = await approve_suggestion(db, suggestion)
+
+    tasks = await list_tasks(db, sample_user.id)
+    assert [task.title for task in tasks] == ["Up-skill"]
+    assert tasks[0].series_id is not None
+    assert tasks[0].scheduled_date == on
+    series = list(
+        (await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(series) == 1
+    assert series[0].freq == "daily"
+    assert series[0].start_date == on
+    assert payload["table"] == "tasks"
+    assert payload["id"] == tasks[0].id
+    assert suggestion.status == "approved"
+
+
+@pytest.mark.asyncio
+async def test_task_suggestion_with_a_future_start_repeat_reports_the_series(db, sample_user):
+    """A repeat whose first occurrence is later creates no row yet.
+
+    The materializer must not read a task id that does not exist; it reports the
+    series identity (and its repeat label/first date) so approve says what
+    happened instead of claiming a task was created."""
+    from app.core.time import today as user_today
+    from app.domains.suggestions.service import approve_suggestion
+    from app.domains.tasks.models import TaskSeries
+    from app.domains.tasks.service import list_tasks
+
+    on = await user_today(db, sample_user.id)
+    # Always a later day (next month when today is the 28th-31st).
+    month_day = on.day % 28 + 1
     suggestion = Suggestion(
         user_id=sample_user.id,
         type="task",
         body_text="Pay rent on the 1st",
         parsed_data={
             "title": "Pay rent",
-            "repeat": {"freq": "monthly", "month_day": 1},
+            "repeat": {"freq": "monthly", "month_day": month_day},
         },
         status="pending",
     )
@@ -1351,9 +1396,252 @@ async def test_task_suggestion_with_a_stray_repeat_payload_cannot_crash_the_mate
 
     payload = await approve_suggestion(db, suggestion)
 
-    assert payload["table"] == "tasks"
     tasks = await list_tasks(db, sample_user.id)
-    assert [task.title for task in tasks] == ["Pay rent"]
-    assert tasks[0].series_id is None
-    series = await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id))
-    assert list(series.scalars().all()) == []
+    assert tasks == []
+    series = list(
+        (await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert len(series) == 1
+    assert payload["table"] == "tasks"
+    # No row was created, so the historical ``id`` contract stays None and the
+    # created series identity rides additively.
+    assert payload["id"] is None
+    assert payload["series_id"] == series[0].id
+    assert payload["first_occurrence_date"] == series[0].start_date.isoformat()
+    assert payload["repeat_label"].startswith("Monthly on the ")
+    assert suggestion.status == "approved"
+
+
+@pytest.mark.asyncio
+async def test_unapproved_task_materialization_still_ignores_a_stray_repeat(db, sample_user):
+    """Extraction auto-materialization ignores parsed_data.repeat as before (#248).
+
+    Only the user's approval may act on a rule written by the review surface; an
+    unapproved extracted item that somehow carries one stays a one-off task, so a
+    model guess can never silently create a series."""
+    from app.domains.suggestions.service import _materialize_task
+    from app.domains.tasks.models import TaskSeries
+
+    suggestion = Suggestion(
+        user_id=sample_user.id,
+        type="task",
+        body_text="Pay rent",
+        parsed_data={"title": "Pay rent", "repeat": {"freq": "daily"}},
+        status="approved",  # staged row shape; the materializer is asked unapproved
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    result = await _materialize_task(db, sample_user.id, suggestion)
+
+    assert result.record is not None
+    assert result.record.series_id is None
+    series = list(
+        (await db.execute(select(TaskSeries).where(TaskSeries.user_id == sample_user.id)))
+        .scalars()
+        .all()
+    )
+    assert series == []
+
+
+async def test_approving_a_quota_repeat_creates_the_quota_and_no_row(client, db, auth_and_user):
+    """A quota cadence derives no dates: approving it creates the anchor only."""
+    headers, user_id = auth_and_user
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Run three times a week",
+        parsed_data={
+            "title": "Run",
+            "repeat": {"cadence": "quota", "period": "week", "target_count": 3},
+        },
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+
+    assert res.status_code == 200, res.text
+    created = res.json()["created_record"]
+    assert created["table"] == "tasks"
+    assert created["id"] is None
+    assert created["series_id"]
+    assert created["repeat_label"] == "3 times a week"
+    assert created["target_count"] == 3
+    assert created["period_start"] and created["period_end"]
+    assert [task.title for task in await _tasks_for(db, user_id)] == []
+
+
+async def test_approving_a_task_suggestion_with_an_invalid_repeat_is_a_400(
+    client, db, auth_and_user
+):
+    """The Capability/Pane validate rules on write; approve is the safety net."""
+    headers, user_id = auth_and_user
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Pay rent monthly",
+        parsed_data={
+            "title": "Pay rent",
+            # A daily rule cannot carry a weekday mask.
+            "repeat": {"freq": "daily", "weekdays": [0]},
+        },
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
+
+    assert res.status_code == 400
+    await db.refresh(suggestion)
+    assert suggestion.status == "pending"
+    assert [task.title for task in await _tasks_for(db, user_id)] == []
+
+
+async def _tasks_for(db, user_id: str):
+    from app.domains.tasks.service import list_tasks
+
+    return await list_tasks(db, user_id)
+
+
+# ---- Rail-native review: the Pane's direct field edit ----------------
+
+
+async def test_field_edit_updates_the_staged_task_and_declares_its_effect(
+    client, db, auth_and_user
+):
+    headers, user_id = auth_and_user
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Spend 1 hour on up-skilling",
+        parsed_data={"title": "Up-skill"},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.patch(
+        f"/api/suggestions/{suggestion.id}/fields",
+        headers=headers,
+        json={
+            "title": "Up-skill for 1 hour",
+            "priority": 2,
+            "due_date": "2026-11-02",
+            "scheduled_date": "2026-11-01",
+            "scheduled_time": "07:30",
+            "estimated_minutes": 60,
+            "effort_level": "medium",
+            "effort_category": "creative",
+            "repeat": {"freq": "weekly", "weekdays": [0, 2]},
+        },
+    )
+
+    assert res.status_code == 200, res.text
+    parsed = res.json()["parsed_data"]
+    assert parsed["title"] == "Up-skill for 1 hour"
+    assert parsed["priority"] == 2
+    assert parsed["due_date"] == "2026-11-02"
+    assert parsed["scheduled_date"] == "2026-11-01"
+    assert parsed["scheduled_time"] == "07:30"
+    assert parsed["estimated_minutes"] == 60
+    assert parsed["effort_level"] == "medium"
+    assert parsed["effort_category"] == "creative"
+    assert parsed["repeat"]["freq"] == "weekly"
+    assert parsed["repeat"]["interval"] == 1  # defaults explicit, never a partial guess
+    assert parsed["repeat"]["weekdays"] == [0, 2]
+    assert parsed["repeat_label"] == "Mon, Wed"  # server wording authority
+    assert "suggestions" in res.headers.get("x-data-effects", "").split(",")
+    assert res.json()["type"] == "task"
+
+
+async def test_field_edit_null_clears_repeat_and_omitted_fields_are_untouched(
+    client, db, auth_and_user
+):
+    headers, user_id = auth_and_user
+    repeat = {"cadence": "date_set", "freq": "daily", "interval": 1, "weekdays": None}
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Up-skill",
+        parsed_data={
+            "title": "Up-skill",
+            "priority": 2,
+            "repeat": repeat,
+            "repeat_label": "Daily",
+        },
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.patch(
+        f"/api/suggestions/{suggestion.id}/fields", headers=headers, json={"repeat": None}
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["parsed_data"] == {"title": "Up-skill", "priority": 2}
+
+
+async def test_field_edit_rejects_non_task_and_resolved_suggestions(client, db, auth_and_user):
+    headers, user_id = auth_and_user
+    workout = Suggestion(
+        user_id=user_id,
+        type="workout",
+        body_text="Ran 5k",
+        parsed_data={"log_type": "workout"},
+        status="pending",
+    )
+    resolved = Suggestion(
+        user_id=user_id, type="task", body_text="Done", parsed_data={}, status="dismissed"
+    )
+    db.add_all([workout, resolved])
+    await db.flush()
+
+    not_editable = await client.patch(
+        f"/api/suggestions/{workout.id}/fields", headers=headers, json={"title": "Nope"}
+    )
+    assert not_editable.status_code == 422
+    assert not_editable.json()["error"] == "not_editable"
+
+    already = await client.patch(
+        f"/api/suggestions/{resolved.id}/fields", headers=headers, json={"title": "Nope"}
+    )
+    assert already.status_code == 409
+    assert already.json()["error"] == "already_resolved"
+
+
+async def test_field_edit_rejects_an_invalid_repeat_without_writing(client, db, auth_and_user):
+    headers, user_id = auth_and_user
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="task",
+        body_text="Pay rent",
+        parsed_data={"title": "Pay rent"},
+        status="pending",
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    res = await client.patch(
+        f"/api/suggestions/{suggestion.id}/fields",
+        headers=headers,
+        json={"repeat": {"freq": "daily", "weekdays": [0]}},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["error"] == "invalid_fields"
+    await db.refresh(suggestion)
+    assert suggestion.parsed_data == {"title": "Pay rent"}
+
+
+async def test_field_edit_is_owner_scoped(client, auth_and_user):
+    headers, _ = auth_and_user
+    missing = await client.patch(
+        "/api/suggestions/does-not-exist/fields", headers=headers, json={"title": "Nope"}
+    )
+    assert missing.status_code == 404

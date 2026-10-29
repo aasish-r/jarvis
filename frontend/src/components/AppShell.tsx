@@ -14,7 +14,20 @@ interface Props {
   onLogout: () => void;
 }
 
+/**
+ * The shell composition root. The Conversation spine sits above the top bar so
+ * a bell tap can seed a review into the Conversation's Panel Set (the bell is
+ * rendered inside `TopNav`, which would otherwise be a sibling of the provider).
+ */
 export function AppShell({ userName, onLogout }: Props) {
+  return (
+    <ConversationSpineProvider>
+      <AppShellBody userName={userName} onLogout={onLogout} />
+    </ConversationSpineProvider>
+  );
+}
+
+function AppShellBody({ userName, onLogout }: Props) {
   const location = useLocation();
   const isHome = location.pathname === "/";
   // Below `md` the home is a single scroll region with a compact Conversation
@@ -55,46 +68,57 @@ export function AppShell({ userName, onLogout }: Props) {
     }
   }
 
+  /**
+   * A bell suggestion opens as a review in the Conversation: the seed lands the
+   * review Pane in the Panel Set, and this makes sure the Conversation itself is
+   * visible to talk to. The review always navigates to `/`, so the home state is
+   * what expands (the mobile Drawer is the home's collapsed Conversation).
+   */
+  function openConversationForReview() {
+    setMobileConversationOpen(true);
+    setHomeConversationCollapsed(false);
+  }
+
+  const bellSlot = (
+    <BellDropdown onOpenConversation={openConversationForReview} />
+  );
+
   if (compactHome) {
     return (
       <div className="flex h-screen flex-col bg-bg-page">
         <TopNav
           userName={userName}
           onLogout={onLogout}
-          bellSlot={<BellDropdown />}
+          bellSlot={bellSlot}
           railCollapsed={!mobileConversationOpen}
           onToggleRail={toggleConversation}
         />
-        <ConversationSpineProvider>
-          <PlannerHandoffProvider>
-            <div className="flex min-h-0 flex-1 flex-col">
-              <main
-                className="flex min-h-0 flex-1 flex-col"
-                data-conversation={
-                  mobileConversationOpen ? "open" : "collapsed"
-                }
-              >
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  <SidePanel workspace={null} />
-                </div>
-                <div className="shrink-0 border-t border-border-subtle bg-bg-card px-4 py-3">
-                  <ConversationBar
-                    open={mobileConversationOpen}
-                    onToggle={toggleConversation}
-                  />
-                </div>
-              </main>
-              <Drawer
-                open={mobileConversationOpen}
-                onClose={() => setMobileConversationOpen(false)}
-                title="Jarvis"
-                testId="mobile-conversation-drawer"
-              >
-                <AssistantConversation />
-              </Drawer>
-            </div>
-          </PlannerHandoffProvider>
-        </ConversationSpineProvider>
+        <PlannerHandoffProvider>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <main
+              className="flex min-h-0 flex-1 flex-col"
+              data-conversation={mobileConversationOpen ? "open" : "collapsed"}
+            >
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <SidePanel workspace={null} />
+              </div>
+              <div className="shrink-0 border-t border-border-subtle bg-bg-card px-4 py-3">
+                <ConversationBar
+                  open={mobileConversationOpen}
+                  onToggle={toggleConversation}
+                />
+              </div>
+            </main>
+            <Drawer
+              open={mobileConversationOpen}
+              onClose={() => setMobileConversationOpen(false)}
+              title="Jarvis"
+              testId="mobile-conversation-drawer"
+            >
+              <AssistantConversation />
+            </Drawer>
+          </div>
+        </PlannerHandoffProvider>
       </div>
     );
   }
@@ -104,20 +128,18 @@ export function AppShell({ userName, onLogout }: Props) {
       <TopNav
         userName={userName}
         onLogout={onLogout}
-        bellSlot={<BellDropdown />}
+        bellSlot={bellSlot}
         railCollapsed={conversationCollapsed}
         onToggleRail={toggleConversation}
       />
-      <ConversationSpineProvider>
-        <PlannerHandoffProvider>
-          <DesktopShell
-            workspace={isWorkspace ? <Outlet /> : null}
-            isWorkspace={isWorkspace}
-            conversationCollapsed={conversationCollapsed}
-            onToggleConversation={toggleConversation}
-          />
-        </PlannerHandoffProvider>
-      </ConversationSpineProvider>
+      <PlannerHandoffProvider>
+        <DesktopShell
+          workspace={isWorkspace ? <Outlet /> : null}
+          isWorkspace={isWorkspace}
+          conversationCollapsed={conversationCollapsed}
+          onToggleConversation={toggleConversation}
+        />
+      </PlannerHandoffProvider>
     </div>
   );
 }

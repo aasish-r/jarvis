@@ -4,6 +4,7 @@ import {
   suggestionProvenance,
   suggestionTypeLabel,
 } from "../lib/coachingBell";
+import { suggestionRepeatLabel } from "../lib/suggestions";
 import type { Suggestion } from "../types/api";
 import { Chip, SectionLabel } from "../ui";
 import { CaloriesChip } from "./CaloriesChip";
@@ -278,6 +279,38 @@ function similarTaskLabel(value: unknown): string | null {
   return `#${value.reference_number} ${value.title}`;
 }
 
+/**
+ * The task suggestion's read-only provenance: the duplicate reference the
+ * extraction carried and/or the extractor's reasoning. Shared by the review
+ * Pane (below its editable form) and `TaskDetails` (the read-only details card).
+ */
+export function TaskProvenance({
+  parsedData,
+}: {
+  parsedData: Record<string, unknown>;
+}) {
+  const reasoning = parsedData["ai_reasoning"];
+  const similarTask = similarTaskLabel(parsedData["similar_task"]);
+  if (!similarTask && (typeof reasoning !== "string" || !reasoning)) {
+    return null;
+  }
+  return (
+    <>
+      {similarTask && (
+        <p className="mt-3 text-tiny text-text-dim">
+          Similar to existing task {similarTask}
+        </p>
+      )}
+      {typeof reasoning === "string" && reasoning.length > 0 && (
+        <div className="mt-3">
+          <SectionLabel className="mb-1">AI Reasoning</SectionLabel>
+          <p className="text-xs text-text-secondary italic">{reasoning}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
   const priority = parsedData["priority"];
   const estimate = parsedData["estimated_minutes"];
@@ -286,8 +319,7 @@ function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
   const dueDate = parsedData["due_date"];
   const scheduledDate = parsedData["scheduled_date"];
   const scheduledTime = parsedData["scheduled_time"];
-  const reasoning = parsedData["ai_reasoning"];
-  const similarTask = similarTaskLabel(parsedData["similar_task"]);
+  const repeatLabel = suggestionRepeatLabel(parsedData);
 
   const effortDisplay =
     level && category ? `${String(level)} · ${String(category)}` : "—";
@@ -307,18 +339,9 @@ function TaskDetails({ parsedData }: { parsedData: Record<string, unknown> }) {
         <Field label="Effort" value={effortDisplay} />
         <Field label="Due date" value={dueDate ? String(dueDate) : "—"} />
         <Field label="Scheduled" value={scheduledDisplay} />
+        {repeatLabel && <Field label="Repeat" value={repeatLabel} />}
       </div>
-      {similarTask && (
-        <p className="mt-3 text-tiny text-text-dim">
-          Similar to existing task {similarTask}
-        </p>
-      )}
-      {typeof reasoning === "string" && reasoning.length > 0 && (
-        <div className="mt-3">
-          <SectionLabel className="mb-1">AI Reasoning</SectionLabel>
-          <p className="text-xs text-text-secondary italic">{reasoning}</p>
-        </div>
-      )}
+      <TaskProvenance parsedData={parsedData} />
     </>
   );
 }

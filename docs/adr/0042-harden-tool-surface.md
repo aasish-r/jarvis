@@ -235,3 +235,24 @@ prose for its own sake: without it the model either asks for the removed confirm
 drops the match. `BUDGET_CHARS` moves to **66,000** (257 chars of headroom) and the floor is restated
 as **at least 13% below** the pre-hardening surface (its old 13.4% restated with the measured delta),
 so both guards move together and the budget stays the binding guard.
+
+## Addendum #7 (2026-10-29): rail-native suggestion review
+
+The bell suggestion review moved out of a modal and into the Conversation: the
+Pane edits the staged suggestion directly over REST, while the Assistant gets the
+chat half of the same review. Three visible write Capabilities are added —
+`suggestions.update`, `suggestions.approve` and `suggestions.dismiss` — plus the
+hidden `suggestions.restore` undo (hidden Capabilities are not on the model's tool
+surface, so the restore costs the budget nothing). The update tool repeats the
+`tasks.create` repeat-rule schema, which is most of its cost; there is no cheaper
+typed shape that keeps one repeat vocabulary across create/edit.
+
+Measured after #313: **65,743 chars / 83 visible tools**. With the three writes:
+**69,381 chars / 86 tools**, a **+3,638-char delta** (suggestions.update 2,536,
+suggestions.approve 600, suggestions.dismiss 502). That is 8.8% below the 76,079
+pre-hardening surface, so the floor is restated as **at least 8% below** the
+pre-hardening surface and `BUDGET_CHARS` moves to **69,650** (269 chars of
+headroom), still the binding guard. The alternative — no chat write Capabilities,
+modal-only edits — was rejected: the review's whole point is that the user can
+say "make it repeat daily" in the rail before approving, and a Pane-only edit
+would be a second surface for the same action.

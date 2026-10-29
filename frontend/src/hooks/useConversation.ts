@@ -7,6 +7,7 @@ import {
   invokeAction as invokeActionRequest,
   rejectPendingAction,
   seedSessionResolution,
+  seedSuggestionReview,
   streamTurn,
   undoAction as undoActionRequest,
 } from "../api/conversation";
@@ -204,6 +205,22 @@ export function useConversation() {
     [refreshConversation],
   );
 
+  // A bell suggestion is a conversation starter: seed the assistant turn that
+  // renders the suggestions.review Pane, then surface it immediately. The pane
+  // carries a snapshot, so the review survives a reload and a later turn that
+  // renders no view.
+  const startSuggestionReview = useCallback(
+    async (suggestionId: string) => {
+      const result = await seedSuggestionReview(suggestionId);
+      if (result.views?.length) {
+        setLivePanelSet(dedupeByComponent(result.views));
+      }
+      await refreshConversation();
+      return result;
+    },
+    [refreshConversation],
+  );
+
   return {
     conversation,
     loading,
@@ -218,6 +235,7 @@ export function useConversation() {
     send,
     clear,
     startSessionResolution,
+    startSuggestionReview,
     approvePending,
     rejectPending,
     undoAction,

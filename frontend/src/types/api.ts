@@ -1,3 +1,5 @@
+import type { RecurrenceWireInput } from "./recurrence";
+
 export interface Suggestion {
   id: string;
   type: string;
@@ -7,6 +9,28 @@ export interface Suggestion {
   goal_name: string | null;
   input_source_id: string | null;
   created_at: string;
+  /** Extraction confidence, when the row carries one. */
+  confidence?: number | null;
+}
+
+/**
+ * The task-shaped fields a review Pane may patch on a pending suggestion
+ * (`PATCH /api/suggestions/{id}/fields`). Every field is optional: the server
+ * merges only the keys sent, so the Pane sends a diff of what the user changed.
+ * An explicit `null` clears a value (dates, estimate, effort, repeat); `repeat`
+ * takes the same wire shape a recurring task create sends.
+ */
+export interface SuggestionFieldsPatch {
+  title?: string | null;
+  description?: string | null;
+  priority?: number | null;
+  due_date?: string | null;
+  scheduled_date?: string | null;
+  scheduled_time?: string | null;
+  estimated_minutes?: number | null;
+  effort_level?: string | null;
+  effort_category?: string | null;
+  repeat?: RecurrenceWireInput | null;
 }
 
 export type LifeArea = "work" | "personal";

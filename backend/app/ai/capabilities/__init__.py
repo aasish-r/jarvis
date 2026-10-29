@@ -109,7 +109,13 @@ from app.ai.capabilities.sleep import (
     log_sleep_capability,
     sleep_summary_capability,
 )
-from app.ai.capabilities.suggestions import suggestions_list_capability
+from app.ai.capabilities.suggestions import (
+    approve_suggestion_capability,
+    dismiss_suggestion_capability,
+    restore_suggestion_capability,
+    suggestions_list_capability,
+    update_suggestion_capability,
+)
 from app.ai.capabilities.task_board import board_update_capability
 from app.ai.capabilities.tasks import (
     bulk_complete_capability,
@@ -272,6 +278,10 @@ def build_default_registry() -> CapabilityRegistry:
         reflections_weekly_capability,
         reflections_monthly_capability,
         suggestions_list_capability,
+        update_suggestion_capability,
+        approve_suggestion_capability,
+        dismiss_suggestion_capability,
+        restore_suggestion_capability,
         progress_summary_capability,
         health_summary_capability,
     ]
