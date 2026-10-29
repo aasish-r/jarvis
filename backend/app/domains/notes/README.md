@@ -35,6 +35,10 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 - `GET ""` — list notes, filterable by `list_id`, `favourites_only`, free-text `q`, and a repeated `tag` query parameter (e.g. `?tag=tried&tag=good`).
 - `POST ""`, `PATCH/DELETE /{note_id}` — note CRUD; `PATCH` can move a note to another list.
 
+## Capture policy
+
+- A Note is reference material (an article, recipe, link, or a note the user asked to save). Plans, idea lists and anything the user wants to track or act on are captured as tasks — one task per item — never as one plan Note; the Assistant's prompt and `notes.add` description say so (ADR-0052).
+
 ## Behavior and gotchas
 
 - Every write emits the `notes` Effect.

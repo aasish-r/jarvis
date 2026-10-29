@@ -344,7 +344,8 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
 create_task_capability = Capability(
     name="tasks.create",
     description=(
-        "Create a task ('add', 'capture', 'remember'). Repeat schedules ('work out "
+        "Create a task ('add', 'capture', 'remember'). When the user lists several "
+        "things to track, create one task per item. Repeat schedules ('work out "
         "every day', 'pay rent on the 1st') go in repeat: one task per scheduled "
         "day; a future first occurrence returns the series identity + "
         "first_occurrence_date, never a future row. Link a named goal with goal_id. "

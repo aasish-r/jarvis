@@ -270,9 +270,10 @@ async def _run_add(context: CapabilityContext, params: AddNoteInput) -> Capabili
 add_note_capability = Capability(
     name="notes.add",
     description=(
-        "Save a note to a list, creating the list if needed. For a journal entry "
-        "use journal__append; for a durable lesson or principle use "
-        "learnings__create. Applies immediately; undoable."
+        "Save reference material to a list, creating it if needed — never a plan or "
+        "a list of ideas; capture each idea as its own task. For a journal entry use "
+        "journal__append; for a lesson use learnings__create. Applies immediately; "
+        "undoable."
     ),
     input_schema=AddNoteInput,
     output_schema=AddNoteOutput,
