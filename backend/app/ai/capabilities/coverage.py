@@ -135,14 +135,8 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         reads=("reflections.monthly",),
     ),
     "journal": Covered(primary_write="journal.append"),
-    # --- The reads #302 ships. ----------------------------------------------
-    "suggestions": Covered(
-        primary_write=None,
-        read_only_reason=(
-            "Approve/dismiss are UI gestures on reviewed items; the Assistant only "
-            "reads the pending bell and has no write Capability here."
-        ),
-    ),
+    # --- The reads #302 ships, plus the rail-native review write. -----------
+    "suggestions": Covered(primary_write="suggestions.update"),
     "progress": Covered(
         primary_write=None,
         read_only_reason=(

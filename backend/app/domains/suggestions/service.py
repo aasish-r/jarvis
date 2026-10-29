@@ -24,6 +24,7 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
+from app.core.recurrence import cadence_label
 from app.core.time import to_naive_utc
 from app.core.time import today as user_today
 from app.domains.coaching import service as coaching_service
@@ -42,9 +43,16 @@ from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions.models import Suggestion
+from app.domains.suggestions.schemas import SuggestionFieldsEdit
 from app.domains.tasks import creation
 from app.domains.tasks.models import Task
-from app.domains.tasks.schemas import TaskUpdate
+from app.domains.tasks.quota import CADENCE_QUOTA, quota_label
+from app.domains.tasks.recurrence import (
+    anchored_rule_from_repeat,
+    parse_repeat,
+    quota_fields_from_repeat,
+)
+from app.domains.tasks.schemas import TaskCreate, TaskUpdate
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +186,28 @@ async def get_suggestion(db: AsyncSession, user_id: str, suggestion_id: str) -> 
     return result.scalar_one_or_none()
 
 
+async def get_suggestion_with_goal(
+    db: AsyncSession, user_id: str, suggestion_id: str
+) -> Suggestion | None:
+    """Load one owned suggestion with the same ``goal_name`` the bell list carries.
+
+    The review Pane renders a self-contained snapshot (there is no per-id
+    suggestion read), so the one suggestion a seed route or write Capability
+    loads carries its goal name the way ``list_pending`` attaches it.
+    """
+    result = await db.execute(
+        select(Suggestion, Goal.name.label("goal_name"))
+        .outerjoin(Goal, Goal.id == Suggestion.goal_id)
+        .where(Suggestion.id == suggestion_id, Suggestion.user_id == user_id)
+    )
+    row = result.one_or_none()
+    if row is None:
+        return None
+    suggestion, goal_name = row
+    suggestion.goal_name = goal_name
+    return suggestion
+
+
 async def create_suggestion(db: AsyncSession, user_id: str, data: dict) -> Suggestion:
     if data.get("type") == "goal_progress" and not data.get("goal_id"):
         logger.info(
@@ -206,6 +236,149 @@ async def update_suggestion(db: AsyncSession, suggestion: Suggestion, data: dict
     write_effect(EffectResource.suggestions)
     await db.refresh(suggestion)
     return suggestion
+
+
+#: The `parsed_data` keys a staged suggestion may be edited through, one vocabulary
+#: shared by the Pane's field edit and the Assistant's `suggestions.update`.
+_EDITABLE_TASK_FIELDS: frozenset[str] = frozenset(SuggestionFieldsEdit.model_fields)
+
+
+def _json_field_value(field: str, value: object) -> object:
+    """Convert an edit value into the JSON-native shape ``parsed_data`` stores.
+
+    ``parsed_data`` is a JSON column read by the materializer's string parsers, so
+    dates/times stay strings and the repeat rule is a plain dict; anything JSON
+    cannot hold would otherwise land in the column and break approve.
+    """
+    if value is None:
+        return None
+    if field in ("due_date", "scheduled_date") and isinstance(value, date):
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        return value.isoformat()
+    if field == "scheduled_time":
+        if isinstance(value, time):
+            return value.strftime("%H:%M")
+        return value
+    if field == "repeat":
+        # Store the canonical rule, never a partial wire guess: defaults (interval
+        # etc.) explicit, so a later read can label it without local inference.
+        return parse_repeat(value).model_dump(mode="json")
+    return value
+
+
+def _merged_parsed_data(parsed: dict, patch: dict) -> dict:
+    """Merge an edit patch into ``parsed_data``: set values, explicit null clears."""
+    merged = dict(parsed)
+    for field, value in patch.items():
+        if field not in _EDITABLE_TASK_FIELDS:
+            raise ValueError(f"'{field}' is not an editable suggestion field")
+        converted = _json_field_value(field, value)
+        if converted is None:
+            merged.pop(field, None)
+        else:
+            merged[field] = converted
+    return merged
+
+
+def _validate_edited_task_fields(merged: dict, body_text: str) -> None:
+    """The shared typed gate for an edited task suggestion.
+
+    Same ``TaskCreate`` the materializer validates against. A changed repeat rule
+    is validated by :func:`_repeat_label_for` (which the caller runs first), so a
+    bad rule fails here-adjacent instead of surfacing as a 400 on approve.
+    """
+    TaskCreate.model_validate(
+        _schema_data(TaskCreate, merged, title=merged.get("title") or body_text)
+    )
+
+
+def _repeat_label_for(repeat: dict, *, today: date) -> str:
+    """Validate one written repeat rule and return the server's human label.
+
+    The label is stored on ``parsed_data`` next to the rule so the review Pane
+    (and the bell card) render the server's wording instead of re-deriving it;
+    rewording it here is the one edit every rule write goes through.
+    """
+    parsed_repeat = parse_repeat(repeat)
+    if parsed_repeat.cadence == CADENCE_QUOTA:
+        period, target_count = quota_fields_from_repeat(parsed_repeat)
+        return quota_label(target_count or 1, period)
+    rule, _first = anchored_rule_from_repeat(parsed_repeat, today=today)
+    return cadence_label(rule)
+
+
+def _apply_repeat_write(merged: dict, *, today: date) -> dict:
+    """Canonicalise a written repeat rule and stamp its human label."""
+    repeat = merged.get("repeat")
+    if repeat is None:
+        merged.pop("repeat_label", None)
+        return merged
+    merged["repeat"] = parse_repeat(repeat).model_dump(mode="json")
+    merged["repeat_label"] = _repeat_label_for(merged["repeat"], today=today)
+    return merged
+
+
+async def update_task_suggestion_fields(
+    db: AsyncSession, user_id: str, suggestion_id: str, patch: dict
+) -> Suggestion:
+    """Edit a pending ``task`` suggestion's ``parsed_data`` through one write seam.
+
+    Shared by ``PATCH /api/suggestions/{id}/fields`` and the Assistant's
+    ``suggestions.update`` Capability, so a Pane edit and a chat edit cannot
+    diverge. Task-type only: the task-shaped fields are the ones this row will
+    materialize; every other suggestion type has its own editor or an LLM reparse.
+    """
+    suggestion = await get_suggestion(db, user_id, suggestion_id)
+    if suggestion is None:
+        raise LookupError("Suggestion not found")
+    if suggestion.type != "task":
+        raise ValueError("Only task suggestions can be edited field by field.")
+    if suggestion.status != "pending":
+        raise ValueError(f"Suggestion is already {suggestion.status}.")
+    if not patch:
+        raise ValueError("No fields to update")
+    merged = _merged_parsed_data(suggestion.parsed_data or {}, patch)
+    if "repeat" in patch:
+        merged = _apply_repeat_write(merged, today=await user_today(db, user_id))
+    _validate_edited_task_fields(merged, suggestion.body_text)
+    return await update_suggestion(db, suggestion, {"parsed_data": merged})
+
+
+async def restore_suggestion(
+    db: AsyncSession,
+    suggestion: Suggestion,
+    *,
+    snapshot: dict | None = None,
+    reopen: bool = False,
+) -> bool:
+    """Put a suggestion back so the Conversation's Undo affordance can work.
+
+    Two shapes share this one hidden Capability: ``reopen`` re-pends a dismissed
+    row (undo of ``suggestions.dismiss``), and ``snapshot`` restores the columns an
+    edit replaced (undo of ``suggestions.update``). Deliberately lenient: once the
+    suggestion has been approved/dismissed it may be impossible to restore, and an
+    undo must be a quiet no-op rather than a failed request. Returns whether
+    anything was written.
+    """
+    snapshot = snapshot or {}
+    changed = False
+    if reopen and suggestion.status == "dismissed":
+        suggestion.status = "pending"
+        suggestion.resolved_at = None
+        changed = True
+    if suggestion.status != "pending":
+        return False
+    for field in ("body_text", "parsed_data", "goal_id"):
+        if field in snapshot and getattr(suggestion, field) != snapshot[field]:
+            setattr(suggestion, field, snapshot[field])
+            changed = True
+    if not changed:
+        return False
+    await db.flush()
+    write_effect(EffectResource.suggestions)
+    await db.refresh(suggestion)
+    return True
 
 
 async def reparse_suggestion(db: AsyncSession, suggestion: Suggestion, new_body: str) -> Suggestion:
@@ -364,17 +537,21 @@ class MaterializeResult:
     """Normalized result of running one suggestion-type materializer.
 
     ``record`` is the created ORM row (or ``None`` for types that only mutate
-    existing state). ``record_id`` is reported in ``record_summary`` even when
-    there is no new row. ``ok`` is False when a type could not be applied.
-    ``duplicates`` is non-empty when the shared task-creation service refused the
-    write because the user already has a same-intent task; the caller stages the
-    item for review instead (the bell is the review surface, ADR-0039).
+    existing state, and for a repeating create whose first occurrence is in the
+    future: no row is invented). ``record_id`` is reported in ``record_summary``
+    even when there is no new row. ``extra`` carries the approve payload fields
+    for a write whose identity is richer than a row id (a created task series'
+    repeat label and first occurrence). ``ok`` is False when a type could not be
+    applied. ``duplicates`` is non-empty when the shared task-creation service
+    refused the write because the user already has a same-intent task; the caller
+    stages the item for review instead (the bell is the review surface, ADR-0039).
     """
 
     record: object | None = None
     record_id: str | None = None
     ok: bool = True
     duplicates: tuple[SimilarTaskSummary, ...] = ()
+    extra: dict[str, object] | None = None
 
 
 def _created(record: object) -> MaterializeResult:
@@ -414,11 +591,16 @@ async def _materialize_task(
     # only a parsed ``done`` is passed explicitly.
     if parsed.get("status") == "done":
         data["status"] = "done"
-    # Deliberately no ``repeat`` here: the task parsed-data spec never emits one
-    # (recurring capture is the Assistant / quick-add surface, not extraction),
-    # and the recurring create contract can answer with a series payload that has
-    # no task id — which this materializer's record expects. A stray parsed
-    # ``repeat`` is ignored rather than forwarded (#248 review fix).
+    # A repeat rule rides parsed_data only when the review surface (Pane field
+    # edit or a chat edit) put it there, and only the user's approval may act on
+    # it: extraction auto-materialization still ignores a stray parsed ``repeat``
+    # (#248) so an unapproved item can never silently create a series. Approving
+    # is the user's yes, and the recurring create may answer with no task row at
+    # all (a future first date, or a quota), so the result is handled by identity
+    # below rather than assumed to be a task.
+    repeat = parsed.get("repeat")
+    if repeat is not None and approved:
+        data["repeat"] = repeat
     created = await creation.create_task_request(
         db,
         user_id,
@@ -431,7 +613,28 @@ async def _materialize_task(
     )
     if created.duplicates:
         return MaterializeResult(ok=False, duplicates=created.duplicates)
-    return _created(await get_task(db, user_id, created.detail["task_id"]))
+    detail = created.detail or {}
+    task_id = detail.get("task_id")
+    if task_id is None:
+        # No row was invented: report the created series' identity (and, for the
+        # UI, its repeat label / first occurrence / quota span) so approve can say
+        # what happened instead of claiming a task was created.
+        return MaterializeResult(
+            record_id=str(detail["series_id"]),
+            extra={
+                key: detail[key]
+                for key in (
+                    "series_id",
+                    "repeat_label",
+                    "first_occurrence_date",
+                    "period_start",
+                    "period_end",
+                    "target_count",
+                )
+                if key in detail
+            },
+        )
+    return _created(await get_task(db, user_id, str(task_id)))
 
 
 async def _materialize_fitness(
@@ -1288,8 +1491,14 @@ async def approve_suggestion(db: AsyncSession, suggestion: Suggestion) -> dict:
     write_effect(EffectResource.suggestions)
     payload: dict = {
         "table": materializer.table,
+        # The id is the created row, exactly as before. A write that creates no
+        # row (a future-start or quota repeating create) reports the series
+        # identity through the additive ``extra`` keys below instead of
+        # pretending an id exists.
         "id": result.record.id if result.record else None,
     }
+    if result.extra:
+        payload.update(result.extra)
     if suggestion.type == "task_action":
         payload["dispatched"] = result.ok
     return payload

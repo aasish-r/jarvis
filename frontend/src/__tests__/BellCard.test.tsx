@@ -38,12 +38,50 @@ describe("BellCard", () => {
     expect(screen.getByText(/from journal/)).toBeInTheDocument();
   });
 
-  it("keeps task details available for the review modal", () => {
+  it("keeps task details available for the review pane", () => {
     render(<SuggestionDetails suggestion={makeSuggestion()} />);
 
     expect(screen.getByText("P4")).toBeInTheDocument();
     expect(screen.getByText("~90m")).toBeInTheDocument();
     expect(screen.getByText("high · deep")).toBeInTheDocument();
+  });
+
+  it("shows the server's repeat label on the task details", () => {
+    render(
+      <SuggestionDetails
+        suggestion={makeSuggestion({
+          parsed_data: {
+            ...makeSuggestion().parsed_data,
+            repeat_label: "Every Monday",
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Repeat")).toBeInTheDocument();
+    expect(screen.getByText("Every Monday")).toBeInTheDocument();
+  });
+
+  it("derives the repeat label from the rule when the server omitted it", () => {
+    render(
+      <SuggestionDetails
+        suggestion={makeSuggestion({
+          parsed_data: {
+            ...makeSuggestion().parsed_data,
+            repeat: {
+              freq: "weekly",
+              interval: 1,
+              weekdays: [0],
+              month_day: null,
+              until: null,
+              count: null,
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Mon")).toBeInTheDocument();
   });
 
   it("notes when a task looks like one that already exists", () => {

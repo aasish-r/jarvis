@@ -6,6 +6,7 @@ import {
   clearConversation,
   getConversation,
   seedSessionResolution,
+  seedSuggestionReview,
   streamTurn,
 } from "../../api/conversation";
 import { useConversation } from "../../hooks/useConversation";
@@ -29,6 +30,7 @@ vi.mock("../../api/conversation", () => ({
   streamTurn: vi.fn(),
   invokeAction: vi.fn(async () => ({ status: "executed" })),
   seedSessionResolution: vi.fn(async () => ({ status: "executed" })),
+  seedSuggestionReview: vi.fn(async () => ({ status: "executed" })),
   approvePendingAction: vi.fn(async () => ({ status: "approved" })),
   rejectPendingAction: vi.fn(async () => ({ status: "rejected" })),
   undoAction: vi.fn(async () => ({ status: "undone" })),
@@ -337,6 +339,24 @@ describe("useConversation", () => {
 
     expect(seedSessionResolution).toHaveBeenCalledWith("block-1");
     expect(componentIds(result)).toEqual(["planner.sessionResolution"]);
+  });
+
+  it("seeds a suggestion-review turn and surfaces its view", async () => {
+    vi.mocked(seedSuggestionReview).mockResolvedValue({
+      status: "executed",
+      message_id: "m-seed",
+      views: [view("suggestions.review", "Review suggestion")],
+    });
+
+    const { result } = renderHook(() => useConversation(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.startSuggestionReview("sug-1");
+    });
+
+    expect(seedSuggestionReview).toHaveBeenCalledWith("sug-1");
+    expect(componentIds(result)).toEqual(["suggestions.review"]);
   });
 
   it("surfaces an error event from the stream", async () => {

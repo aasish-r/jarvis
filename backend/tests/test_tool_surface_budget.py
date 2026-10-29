@@ -71,7 +71,17 @@ from app.ai.capabilities import build_default_registry
 # confirmation). That one sentence adds 258 chars: measured 65,485 -> 65,743.
 # That is 13.6% below the 76,079 pre-hardening surface, so the floor moves to
 # "at least 13% below" and the budget gains the same ~250-char headroom.
-BUDGET_CHARS = 66_000
+#
+# 2026-10-29 (ADR-0042 addendum #7): rail-native suggestion review gives the
+# Assistant the chat half of the bell — suggestions.update (2,536), approve (600)
+# and dismiss (502) — while the hidden restore costs the model nothing. The
+# update tool repeats the tasks.create repeat-rule schema, which is the bulk of
+# its cost; there is no cheaper typed shape that keeps the same rule vocabulary.
+# Measured: 65,743 -> 69,381 chars / 83 -> 86 visible tools (+3,638). That is
+# 8.8% below the 76,079 pre-hardening surface, so the floor is restated as
+# "at least 8% below" and BUDGET_CHARS moves to 69,650 (269 chars of headroom),
+# still the binding guard.
+BUDGET_CHARS = 69_650
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -97,11 +107,11 @@ def test_tool_surface_keeps_its_hardening_win():
     # (+2.2k), the assistant-memory surface (+3.2k), the learnings surface
     # (+1.7k), the #301 Journal/reflection reads (+2.7k), the #302 bell/
     # Progress/health reads (+1.2k) and the #313 completed-match sentence (+258),
-    # so the promise is restated as "still at least 13% below the pre-hardening
-    # surface". Both bounds sit just above the measured 65,743.
+    # so the promise is restated as "still at least 8% below the pre-hardening
+    # surface". Both bounds sit just above the measured 69,381.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.87, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.92, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

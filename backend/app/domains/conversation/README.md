@@ -6,7 +6,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 - `models.py` — `Conversation`, `Message`.
 - `schemas.py` — wire models (`ConversationOut`, `MessageOut`, `ActionOut`, turn/invoke requests).
-- `service.py` — active-Conversation lifecycle and message persistence, including the coaching seed helper (`seed_coaching_message`).
+- `service.py` — active-Conversation lifecycle and message persistence, including the coaching seed helper (`seed_coaching_message`) and the Panel-Set helpers: `latest_view_bearing_message` / `active_view_references` (the newest view-bearing assistant message is the one whose View References are on screen) and `find_active_view_reference` (one component in that active set, with its message). Both the seed route's idempotency and the review write Capabilities' "this"/"it" resolution use them, so the server cannot act on a Pane the web shell no longer shows.
 - `auth.py` — `get_conversation_user`: accepts a user JWT or a paired wellbeing device token (ADR-0029); delegates to the shared `app.core.auth.dependencies.get_user_from_jwt_or_device`.
 - `router.py` — HTTP surface mounted at `/api/conversation`.
 
@@ -24,6 +24,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `POST /clear` — archive active Conversations and start a fresh one.
 - `POST /turn` — SSE stream of one turn; events are `thinking | token | reset | view | confirmation | done | error`, followed by `data_changed` carrying Effects. The JSON body is `{message, attachment?}`; `attachment` is an optional `{media_type, data}` image (base64, no data-URL prefix) persisted on the user message so it renders in the transcript (#147). A turn without `attachment` is unchanged.
 - `POST /session-resolution` — seed a session-resolution Pane for a slot, used by Android's `focus_checkin` tap (idempotent per slot). Web's check-in tap scrolls to and highlights the block in the Planner instead since #209; the block's own tick/cancel gestures are the resolution.
+- `POST /suggestions/{suggestion_id}/open` — open a bell suggestion for review in the rail: appends one assistant message carrying the `suggestions.review` Pane (a full suggestion snapshot) so the user can chat about it and edit it in the Side Panel. 404 for unknown/foreign/retired rows, 409 `already_resolved`, 409 `open_a_check_back` (check-backs keep their own seed), 409 `expired` (expired coaching items). Idempotent while that suggestion is the latest review reference (re-taps return the existing message id with a freshly rendered snapshot); no commit-time marker and no `EffectResource` — the Conversation cache is client-owned.
 - `POST /coaching/check-backs/{suggestion_id}/seed` — open a coaching check-back (#179): appends the coach's persisted question to the active Conversation and leaves the bell item pending. User-initiated by definition (the bell only pulls), idempotent while the question is the last message; `404` unknown, `409` wrong type / already resolved / expired / task no longer open. No LLM, no View Component, no notification.
 - `POST /actions/invoke` — invoke a View Component action's allowlisted Capability through the trust spine.
 - `POST /pending-actions/{pending_id}/approve` and `/reject` — resolve a staged destructive action **or** a bell suggestion (see below).
@@ -49,7 +50,8 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - Coaching check-backs are **opened, not approved** (#179): `POST /pending-actions/{id}/approve` answers `409 {"error":"opened_not_approved"}` for `coaching_check_back`; the seed route above opens it. Android's generic Approve affordance is replaced by #190's coaching cards.
 - The seeded check-back question is a plain persisted assistant message today. The richer `check_back` metadata block (task id, allowed outcomes, one-tap eligibility, expiry) and the persisted message-metadata field it needs land with #183 (migration M6).
 - `undo` only works for `status == "applied"` with an `undo_capability_name`; otherwise `409`.
-- Cross-domain reads: `assistant_actions` (actions per message), `planner` (slot + session feedback for session resolution), and `suggestions` (the pending bell list embedded in `GET ""`).
+- Cross-domain reads: `assistant_actions` (actions per message), `planner` (slot + session feedback for session resolution), and `suggestions` (the pending bell list embedded in `GET ""`, the seeded review Pane, and the active-Panel-Set focus lookup the review write Capabilities use).
+- The seeded suggestion-review message is the server-side record of "the Pane is open": the write Capabilities read its `view_references` to resolve "this"/"it", because the model only ever sees message content. `suggestions.review` is rendered in one place (`app/ai/capabilities/suggestions.py::suggestion_review_view`), shared by this seed route and every write Capability.
 
 ## Frontend
 
@@ -60,4 +62,4 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 
 ## Tests
 
-- Backend: `backend/tests/test_conversation.py`, `test_conversation_turn_heartbeat.py`, `test_session_resolution.py`, `test_pane_actions.py`, `test_assistant_trust.py`, `test_conversation_coaching_seed.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.
+- Backend: `backend/tests/test_conversation.py`, `test_conversation_turn_heartbeat.py`, `test_session_resolution.py`, `test_conversation_suggestion_open.py`, `test_pane_actions.py`, `test_assistant_trust.py`, `test_conversation_coaching_seed.py`; the pending-suggestion read/resolve over the device token is covered in `test_conversation.py`.
