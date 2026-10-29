@@ -25,6 +25,26 @@ describe("NotesView — the one Notes renderer", () => {
     expect(screen.getByTestId("note-tag-n1-good")).toHaveTextContent("#good");
   });
 
+  it("preserves the line breaks in a note body", () => {
+    // Notes saved from a conversation (or typed by hand) use blank lines,
+    // numbered steps and "-" bullets. Collapsing whitespace turns the whole
+    // note into one wall of text — the bug this guards.
+    const body = [
+      "Three buckets:",
+      "1. Become indispensable at work.",
+      "2. Upskill.",
+      "",
+      "Open questions:",
+      "- music",
+      "- Jarvis",
+    ].join("\n");
+    render(<NotesView notes={[{ ...NOTE, body }]} />);
+
+    const rendered = screen.getByText(/Three buckets:/);
+    expect(rendered.textContent).toBe(body);
+    expect(rendered).toHaveClass("whitespace-pre-line");
+  });
+
   it("renders read-only when the host injects no affordances", () => {
     render(<NotesView notes={[NOTE]} />);
 
