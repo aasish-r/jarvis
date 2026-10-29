@@ -45,6 +45,8 @@ export default defineConfig([
       'src/components/WellbeingTrackedItemsCard.tsx',
       'src/components/WellbeingEraseCard.tsx',
       'src/components/WellbeingPairingCode.tsx',
+      // The suggestion review Pane is built entirely from src/ui primitives.
+      'src/viewComponents/SuggestionReviewView.tsx',
     ],
     plugins: { 'design-system': designSystem },
     rules: {

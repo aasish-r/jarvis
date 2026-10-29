@@ -17,6 +17,10 @@ import {
   SessionResolutionView,
   type SessionResolutionPayload,
 } from "./SessionResolutionView";
+import {
+  SuggestionReviewView,
+  type SuggestionReviewPayload,
+} from "./SuggestionReviewView";
 import { TaskBacklogView, type TaskBacklogPayload } from "./TaskBacklogView";
 import { TaskBoardView, type TaskBoardPayload } from "./TaskBoardView";
 import { TaskListView, type TaskListViewPayload } from "./TaskListView";
@@ -47,6 +51,7 @@ export * from "./DeficitView";
 export * from "./NutritionLogView";
 export * from "./PlanVsActualView";
 export * from "./SessionResolutionView";
+export * from "./SuggestionReviewView";
 
 export const CONFIRMATION_COMPONENT_ID = "assistant.confirmation";
 
@@ -241,6 +246,17 @@ function registerDefaultViewComponents(): void {
         label: "Resolve session",
       },
     },
+  });
+  // The bell's review surface: a staged suggestion opened as a Conversation.
+  // The Pane edits the live staged row (direct edits through the suggestions
+  // REST write, chat edits through the Assistant Capabilities) and keeps
+  // Approve/Dismiss on the card; it declares no trust-spine action because the
+  // suggestion writes are the suggestions domain's own REST surface.
+  registerViewComponent<SuggestionReviewPayload>({
+    id: "suggestions.review",
+    title: "Review suggestion",
+    form: "pane",
+    component: SuggestionReviewView,
   });
   // Read-only on purpose: the Pane shows the honest numbers and owns no
   // write of its own.

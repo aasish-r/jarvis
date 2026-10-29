@@ -1,4 +1,4 @@
-import type { Suggestion } from "../types/api";
+import type { Suggestion, SuggestionFieldsPatch } from "../types/api";
 import api, { awaitReconciled } from "./client";
 
 export async function listPending(): Promise<Suggestion[]> {
@@ -23,6 +23,19 @@ export async function editSuggestion(
   body_text: string,
 ): Promise<Suggestion> {
   const res = await api.patch<Suggestion>(`/suggestions/${id}`, { body_text });
+  return awaitReconciled(res);
+}
+
+/**
+ * Patch the task-shaped fields of a pending suggestion from the review Pane.
+ * The server merges only the keys sent and validates the merged payload with
+ * the task create schema, so a bad repeat/date comes back as a 422 message.
+ */
+export async function updateSuggestionFields(
+  id: string,
+  patch: SuggestionFieldsPatch,
+): Promise<Suggestion> {
+  const res = await api.patch<Suggestion>(`/suggestions/${id}/fields`, patch);
   return awaitReconciled(res);
 }
 

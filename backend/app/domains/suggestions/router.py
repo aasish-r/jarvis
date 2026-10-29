@@ -15,6 +15,7 @@ from app.domains.suggestions.schemas import (
     BulkActionRequest,
     PlanningSuggestionEdit,
     SuggestionEdit,
+    SuggestionFieldsEdit,
     SuggestionResponse,
 )
 from app.domains.suggestions.service import (
@@ -27,6 +28,7 @@ from app.domains.suggestions.service import (
     list_pending_planning,
     reparse_suggestion,
     update_suggestion,
+    update_task_suggestion_fields,
 )
 
 logger = logging.getLogger(__name__)
@@ -87,6 +89,51 @@ async def update_planning_suggestion_route(
     if suggestion.type == "tomorrow_candidate" and parsed.get("prefer_tomorrow") is not True:
         raise HTTPException(status_code=422, detail="Tomorrow candidate must prefer tomorrow")
     updated = await update_suggestion(db, suggestion, {"parsed_data": parsed})
+    await db.commit()
+    return SuggestionResponse.model_validate(updated)
+
+
+@router.patch("/{suggestion_id}/fields", response_model=SuggestionResponse)
+async def update_suggestion_fields_route(
+    suggestion_id: str,
+    req: SuggestionFieldsEdit,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The review Pane's direct edit of a pending task suggestion.
+
+    The same write seam the Assistant's ``suggestions.update`` Capability uses, so
+    the right-hand form and a chat edit cannot diverge. Task-type only: every other
+    suggestion type has its own editor or the LLM reparse route.
+    """
+    suggestion = await get_suggestion(db, current_user.id, suggestion_id)
+    if not suggestion:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Suggestion not found")
+    if suggestion.type != "task":
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "not_editable",
+                "message": "Only task suggestions can be edited field by field.",
+            },
+        )
+    if suggestion.status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "already_resolved",
+                "message": f"Suggestion is already {suggestion.status}.",
+            },
+        )
+    try:
+        updated = await update_task_suggestion_fields(
+            db, current_user.id, suggestion_id, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "invalid_fields", "message": str(exc)},
+        ) from exc
     await db.commit()
     return SuggestionResponse.model_validate(updated)
 

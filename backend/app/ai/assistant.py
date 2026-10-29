@@ -420,7 +420,15 @@ async def stream_turn(
     chat_messages = _to_chat_messages(history)
     now_local = await local_now(db, user_id)
     standing_context = await turn_context.build(db, user_id, now_local)
-    system_prompt = _system_prompt_for(now_local, standing_context)
+    # A bell suggestion can be open in the side panel; ``view_references`` never
+    # reach the model, so this block is how a later turn learns what "this" is
+    # and its current (possibly Pane-edited) fields. Empty unless a review Pane
+    # is the latest rendered view.
+    review_context = await turn_context.build_active_review(db, user_id, history)
+    system_prompt = _system_prompt_for(
+        now_local,
+        "\n\n".join(block for block in (standing_context, review_context) if block),
+    )
     # A turn starts with the always-on core plus the discovery meta-tool
     # (ADR-0043). Every visible Capability stays reachable through
     # assistant__search_tools, so this is additive discovery, never the

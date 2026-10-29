@@ -35,6 +35,7 @@ vi.mock("../hooks/useConversation", () => ({
     send: vi.fn(),
     clear: vi.fn(),
     startSessionResolution: vi.fn(),
+    startSuggestionReview: vi.fn(),
     approvePending: vi.fn(),
     rejectPending: vi.fn(),
     undoAction: vi.fn(),
@@ -73,13 +74,46 @@ function mockDesktopViewport() {
   });
 }
 
+/** The phone layout: the `max-width: 767px` query matches (the home Drawer). */
+function mockMobileViewport() {
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    configurable: true,
+    value: vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("max-width"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+}
+
 vi.mock("../components/BellDropdown", () => ({
-  BellDropdown: () => <div data-testid="bell" />,
+  BellDropdown: ({
+    onOpenConversation,
+  }: {
+    onOpenConversation?: () => void;
+  }) => (
+    <div data-testid="bell">
+      <button onClick={onOpenConversation}>open-review</button>
+    </div>
+  ),
 }));
 
 vi.mock("../components/TopNav", () => ({
-  TopNav: ({ onToggleRail }: { onToggleRail: () => void }) => (
+  TopNav: ({
+    onToggleRail,
+    bellSlot,
+  }: {
+    onToggleRail: () => void;
+    bellSlot?: React.ReactNode;
+  }) => (
     <header data-testid="topnav">
+      {bellSlot}
       <button onClick={onToggleRail}>Jarvis</button>
     </header>
   ),
@@ -311,5 +345,43 @@ describe("AppShell", () => {
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
     expect(screen.queryByTestId("view-panel")).not.toBeInTheDocument();
+  });
+
+  it("expands a collapsed home Conversation when a suggestion review opens", () => {
+    renderShell("/");
+
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "open-review" }));
+
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+  });
+
+  it("keeps the home Conversation expanded for a review opened from a workspace", () => {
+    renderShell("/goals");
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "open-review" }));
+    fireEvent.click(screen.getByText("Open home"));
+
+    expect(screen.getByTestId("loc-path").textContent).toBe("/");
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+  });
+
+  it("opens the mobile Conversation drawer when a suggestion review opens", () => {
+    mockMobileViewport();
+    renderShell("/");
+
+    expect(
+      screen.queryByTestId("mobile-conversation-drawer"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "open-review" }));
+
+    expect(
+      screen.getByTestId("mobile-conversation-drawer"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });
 });
