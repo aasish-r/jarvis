@@ -63,6 +63,7 @@ class NoteResponse(BaseModel):
     url: str | None = None
     is_favourite: bool
     tags: list[str]
+    comment_count: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -85,8 +86,8 @@ def serialize_note_list(note_list: NoteList, note_count: int, linked_tasks) -> N
     )
 
 
-def serialize_note(note: Note, list_name: str) -> NoteResponse:
-    """Build a ``NoteResponse`` from a row and its owning list's name."""
+def serialize_note(note: Note, list_name: str, comment_count: int = 0) -> NoteResponse:
+    """Build a ``NoteResponse`` from a row, its list name, and its comment count."""
     return NoteResponse(
         id=note.id,
         list_id=note.list_id,
@@ -96,6 +97,7 @@ def serialize_note(note: Note, list_name: str) -> NoteResponse:
         url=note.url,
         is_favourite=note.is_favourite,
         tags=list(note.tags or []),
+        comment_count=comment_count,
         created_at=note.created_at,
         updated_at=note.updated_at,
     )

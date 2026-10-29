@@ -8,7 +8,10 @@ export interface CommentAttachment {
 
 export interface Comment {
   id: string;
-  task_id: string;
+  /** Exactly one parent id is set: a task comment carries `task_id`, a note
+   * comment carries `note_id`. */
+  task_id: string | null;
+  note_id?: string | null;
   body: string | null;
   source: "web" | "ai" | "telegram_reply" | "telegram_ai";
   ai_confidence: number | null;

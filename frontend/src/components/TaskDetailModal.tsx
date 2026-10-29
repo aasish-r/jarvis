@@ -452,7 +452,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
 
         <div className="mt-3 border-t pt-3">
           <SectionLabel className="mb-2 block">Comments</SectionLabel>
-          <CommentThread taskId={task.id} />
+          <CommentThread parent={{ taskId: task.id }} />
         </div>
 
         {events.length > 0 && (

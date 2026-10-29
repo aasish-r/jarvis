@@ -15,7 +15,9 @@ class CommentAttachmentResponse(BaseModel):
 
 class CommentResponse(BaseModel):
     id: str
-    task_id: str
+    #: Exactly one of task_id/note_id is set — the comment's single parent.
+    task_id: str | None = None
+    note_id: str | None = None
     body: str | None
     source: str
     ai_confidence: float | None

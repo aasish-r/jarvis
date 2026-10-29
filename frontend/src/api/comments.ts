@@ -1,17 +1,32 @@
 import type { Comment } from "../types/comments";
 import api from "./client";
 
-export async function listComments(taskId: string): Promise<Comment[]> {
-  const res = await api.get<Comment[]>(`/tasks/${taskId}/comments`);
+/**
+ * A comment parent is either a task or a note. Comments are the same object on
+ * both surfaces — only the collection path differs — so the shared thread,
+ * composer and photo-attachment flow take this union instead of a task id.
+ */
+export type CommentParent = { taskId: string } | { noteId: string };
+
+function commentsPath(parent: CommentParent): string {
+  // The API client prepends `/api`. The comments router owns both collections:
+  // `/api/tasks/{id}/comments` and `/api/comments/notes/{id}/comments`.
+  return "taskId" in parent
+    ? `/tasks/${parent.taskId}/comments`
+    : `/comments/notes/${parent.noteId}/comments`;
+}
+
+export async function listComments(parent: CommentParent): Promise<Comment[]> {
+  const res = await api.get<Comment[]>(commentsPath(parent));
   return res.data;
 }
 
 export async function createComment(
-  taskId: string,
+  parent: CommentParent,
   body: string | null,
   attachmentIds: string[],
 ): Promise<Comment> {
-  const res = await api.post<Comment>(`/tasks/${taskId}/comments`, {
+  const res = await api.post<Comment>(commentsPath(parent), {
     body,
     attachment_ids: attachmentIds,
   });

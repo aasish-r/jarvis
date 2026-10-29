@@ -31,6 +31,11 @@ class NoteSummary(BaseModel):
     url: str | None = None
     is_favourite: bool
     tags: list[str] = Field(default_factory=list)
+    # The notes service attaches a dynamic ``comment_count`` to its rows (the
+    # tasks-service precedent) so the read-only Pane can render the comment chip.
+    # It is not on the ORM model, so a note built by an older code path still
+    # serializes 0 rather than failing.
+    comment_count: int = 0
 
 
 class NoteListIndexEntry(BaseModel):
@@ -115,6 +120,7 @@ async def _run_search(context: CapabilityContext, params: SearchNotesInput) -> C
             url=note.url,
             is_favourite=note.is_favourite,
             tags=list(note.tags or []),
+            comment_count=getattr(note, "comment_count", 0),
         )
         for note in notes
     ]
@@ -270,10 +276,11 @@ async def _run_add(context: CapabilityContext, params: AddNoteInput) -> Capabili
 add_note_capability = Capability(
     name="notes.add",
     description=(
-        "Save reference material to a list, creating it if needed — never a plan or "
-        "a list of ideas; capture each idea as its own task. For a journal entry use "
-        "journal__append; for a lesson use learnings__create. Applies immediately; "
-        "undoable."
+        "Save one note — a candidate item the user is considering, or reference "
+        "material — to a list, creating it if needed: one call per item, never one "
+        "note that lists several. Search first and reuse an existing list. For a "
+        "journal entry use journal__append; for a lesson use learnings__create. "
+        "Applies immediately; undoable."
     ),
     input_schema=AddNoteInput,
     output_schema=AddNoteOutput,

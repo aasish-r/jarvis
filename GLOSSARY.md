@@ -165,8 +165,12 @@ The filter-bar mode that turns a typed sentence into a Task Filter, so ordinary 
 _Avoid_: AI search, semantic search (it is not embedding retrieval).
 
 **Note**:
-The generic capture primitive: a titled piece of free text with an optional link, living in exactly one Note List and carrying any number of Tags. A saved recipe or article is a Note.
-_Avoid_: Idea, entry, item, bookmark.
+A candidate item or reference material: a titled piece of free text with an optional link, living in exactly one Note List and carrying any number of Tags. A saved recipe or article is a Note, and so is a candidate the user is considering ("maybe grow medicinal plants") — its own Note, never one prose Note that lists several. A Note is not a commitment: only a Task is. Its state ("explored", "dropped", "considering") is a Tag in the user's own wording, never a typed field and never a deletion. ADR-0027, ADR-0053; ADR-0052 is superseded for capture semantics.
+_Avoid_: Idea domain, entry, bookmark, Task (that is a commitment).
+
+**Comment**:
+An annotation on exactly one parent — a Task or a Note — carrying free text plus optional photos, for thoughts, things to try, progress, or anything that belongs to that object rather than to the user's backlog. It is append-only and never a Note or a Task itself; the Note item stays the thing being considered. Domain: `backend/app/domains/comments/`.
+_Avoid_: Message, reply, update, note (that is the item).
 
 **Note List**:
 The single home a Note belongs to: a named container of Notes, with a description and links to tasks. A Note cannot be unfiled and cannot belong to more than one.
@@ -177,7 +181,7 @@ A durable lesson the user wants to keep and revisit: a title, the lesson itself,
 _Avoid_: Insight, takeaway, entry (as the stored noun). A Note is reference material, not a Learning.
 
 **Tag**:
-A free-form label on a Note, used for grouping and — by convention only — for state such as `tried` or `good`. There is no reserved namespace and no typed status field; the Assistant reuses an existing Tag when intent matches and otherwise creates one.
+A free-form label on a Note, used for grouping and — by convention only — for state such as `tried`, `explored`, `dropped` or `considering`. There is no reserved namespace and no typed status field; state is whatever wording the user uses, and the Assistant reuses an existing Tag spelling when intent matches rather than inventing one (ADR-0027, ADR-0053).
 _Avoid_: Label, category, status, field.
 
 **Board card**:

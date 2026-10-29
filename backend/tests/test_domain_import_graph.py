@@ -28,7 +28,11 @@ CYCLE_PAIRS = (
 # into one transitive blob with the rest. When a later pass dissolves one,
 # update this constant on purpose.
 KNOWN_CYCLE_GROUPS = (
-    frozenset({"comments", "goals", "health", "tasks"}),
+    # ADR-0053: a Comment now attaches to a task OR a note, so `comments` checks
+    # note ownership (notes.models) while `notes` counts a note's comments
+    # (comments.models) for `comment_count`. Deliberate both ways — the parent
+    # seam is what makes one comments surface serve both parents.
+    frozenset({"comments", "goals", "health", "notes", "tasks"}),
     frozenset({"fitness", "health_connect"}),
     frozenset({"mental", "planner"}),
     # #179: approving a coaching offer seeds the Conversation. The materializer
