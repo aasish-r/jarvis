@@ -160,7 +160,11 @@ function NoteBody({
         {note.title}
       </Text>
       {note.body ? (
-        <Text variant="muted" className="mt-0.5 block">
+        // The body is written text, not a label: a note saved from a
+        // conversation arrives as paragraphs and "-"/"1." lists, and the AI
+        // and the user both rely on those line breaks to keep it scannable.
+        // Preserve them; without this every note renders as one wall of text.
+        <Text variant="muted" className="mt-0.5 block whitespace-pre-line">
           {note.body}
         </Text>
       ) : null}
