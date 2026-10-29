@@ -81,7 +81,19 @@ from app.ai.capabilities import build_default_registry
 # 8.8% below the 76,079 pre-hardening surface, so the floor is restated as
 # "at least 8% below" and BUDGET_CHARS moves to 69,650 (269 chars of headroom),
 # still the binding guard.
-BUDGET_CHARS = 69_650
+#
+# 2026-10-30 (ADR-0042 addendum #8): ADR-0053 gives the Assistant the note
+# comment surface — notes.comments (read) and notes.comment (write), plus the
+# hidden notes.delete_comment undo, which costs the model nothing. Two visible
+# tools, each a one-line description over a small resolution schema, plus the
+# capture-v3 steering in notes.add and tasks.create. Measured 2026-10-30:
+# 69,596 -> 71,198 chars / 86 -> 88 visible tools (+1,602). That is 6.4% below
+# the 76,079 pre-hardening surface, so the floor is restated as "at least 5.9%
+# below" and BUDGET_CHARS moves to 71,550 (352 chars of headroom), still the
+# binding guard. No description was trimmed to dodge the number: resolving a
+# note by id or title/list is the user gesture, and the two tools cost what one
+# visible read and one visible write cost.
+BUDGET_CHARS = 71_550
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -106,12 +118,13 @@ def test_tool_surface_keeps_its_hardening_win():
     # ADR-0042 promised a 30% reduction. Its addenda record the quota gestures
     # (+2.2k), the assistant-memory surface (+3.2k), the learnings surface
     # (+1.7k), the #301 Journal/reflection reads (+2.7k), the #302 bell/
-    # Progress/health reads (+1.2k) and the #313 completed-match sentence (+258),
-    # so the promise is restated as "still at least 8% below the pre-hardening
-    # surface". Both bounds sit just above the measured 69,381.
+    # Progress/health reads (+1.2k), the #313 completed-match sentence (+258),
+    # the #320 suggestion-review writes (+3.6k) and the ADR-0053 note-comment
+    # tools (+1.6k), so the promise is restated as "still at least 5.9% below
+    # the pre-hardening surface". Both bounds sit just above the measured 71,198.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.92, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.941, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

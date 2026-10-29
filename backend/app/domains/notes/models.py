@@ -22,6 +22,9 @@ class Note(OwnedBase, TimestampMixin):
     is_favourite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
 
+    # Populated dynamically by service.py for response serialization. Not a column.
+    comment_count: int = 0  # type: ignore[assignment]
+
 
 class NoteListTask(OwnedBase):
     __tablename__ = "note_list_tasks"

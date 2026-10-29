@@ -1,6 +1,6 @@
 # Notes domain
 
-Owns the user's note lists: named collections of notes (each with an optional body, URL, and favourite flag, and any number of free-form tags) that can be linked to tasks. This README is the living record of what the domain does; update it when behavior changes.
+Owns the user's note lists: named collections of notes (each with an optional body, URL, and favourite flag, and any number of free-form tags) that can be linked to tasks. A note is also a comment parent (see the comments domain): note responses carry `comment_count`. This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
@@ -14,6 +14,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 - `NoteList` name is unique per user **case-insensitively**, enforced in the service (no DB constraint); empty names are rejected.
 - `Note` belongs to a list; `title` is required and trimmed, `body` defaults to `""`, `url` is optional, `is_favourite` defaults false.
 - `Note.tags` is a JSON list (`[]` by default) of free-form labels. It is the only state mechanism: there are no typed `status`/`rating` columns and no reserved tag namespaces.
+- `Note.comment_count` is **computed, not stored**: `service.py` attaches it to the row for response serialization (one grouped query per note list, one query per single-note read). It counts comments whose `note_id` is the note; see the comments domain for the parent seam.
 - `NoteListTask` is unique on `(list_id, task_id)`; linking is idempotent, and a linked task must be owned by the user.
 - Every read/write is scoped by `user_id`; deleting a list cascade-deletes its notes and task links in the service.
 
@@ -32,12 +33,14 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 - `GET/POST /lists`, `PATCH/DELETE /lists/{list_id}` — list CRUD.
 - `POST /lists/{list_id}/tasks`, `DELETE /lists/{list_id}/tasks/{task_id}` — link/unlink a task.
 - `GET /tags` — the Tag vocabulary as `[{tag, count}]` (see Tags above).
-- `GET ""` — list notes, filterable by `list_id`, `favourites_only`, free-text `q`, and a repeated `tag` query parameter (e.g. `?tag=tried&tag=good`).
-- `POST ""`, `PATCH/DELETE /{note_id}` — note CRUD; `PATCH` can move a note to another list.
+- `GET ""` — list notes, filterable by `list_id`, `favourites_only`, free-text `q`, and a repeated `tag` query parameter (e.g. `?tag=tried&tag=good`). Every note response (list, create, patch) carries `comment_count`.
+- `POST ""`, `PATCH/DELETE /{note_id}` — note CRUD; `PATCH` can move a note to another list. Note comments are served by the comments domain at `GET/POST /api/comments/notes/{note_id}/comments`.
 
 ## Capture policy
 
-- A Note is reference material (an article, recipe, link, or a note the user asked to save). Plans, idea lists and anything the user wants to track or act on are captured as tasks — one task per item — never as one plan Note; the Assistant's prompt and `notes.add` description say so (ADR-0052).
+- A Note is one item: a candidate the user is considering ("maybe grow medicinal plants"), reference material (an article, recipe, link), or a note the user asked to save. A multi-item plan or idea list is captured as **one Note per item**, never one prose Note that lists them; the Assistant files candidates unprompted, searching and reusing the existing list/notes first (ADR-0053; ADR-0052 is superseded for capture semantics).
+- Only a commitment the user has decided to do is a Task. A discussion that weighs several candidates produces one *decision* task, never one task per candidate. A note's state ("explored", "dropped", "considering") is a Tag in the user's own wording — never a typed field, and never a deletion.
+- A Note is an annotation parent: thoughts, things to try and photos about it live in its **comments** (comments domain), read/written by the Assistant through `notes.comments` / `notes.comment`.
 
 ## Behavior and gotchas
 
@@ -45,7 +48,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 - The `tag` filter is exact and case-insensitive; multiple tags **AND** together, so every requested tag must be present on the note.
 - Search (`q`) matches case-insensitively over list name, title, body, **and tag values**: the whole query first, then any single token.
 - `resolve_note_list` / `get_or_create_note_list` resolve a list by id or case-insensitive name — used by the Assistant's `notes.*` Capabilities.
-- Cross-domain: reads `tasks.models.Task` to link; no writes to other domains.
+- Cross-domain: reads `tasks.models.Task` to link and `comments.models.TaskComment` to count comments; no writes to other domains.
 
 ## Frontend
 
@@ -53,4 +56,4 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 
 ## Tests
 
-- `backend/tests/domains/test_notes_router.py`, `backend/tests/domains/test_notes_service.py`, `backend/tests/test_capabilities_notes.py`.
+- `backend/tests/domains/test_notes_router.py`, `backend/tests/domains/test_notes_service.py`, `backend/tests/domains/test_notes_comment_count.py`, `backend/tests/test_capabilities_notes.py`.

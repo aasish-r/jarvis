@@ -11,6 +11,18 @@ async def sample_task(db, sample_user):
     return t
 
 
+@pytest.fixture
+async def sample_note(db, sample_user):
+    from app.domains.notes.service import create_note, create_note_list
+
+    note_list = await create_note_list(db, sample_user.id, "Ideas")
+    return await create_note(
+        db,
+        sample_user.id,
+        {"list_id": note_list.id, "title": "Ramen places"},
+    )
+
+
 @pytest.mark.asyncio
 async def test_create_comment_text_only(db, sample_user, sample_task):
     from app.domains.comments.service import create_comment
@@ -176,3 +188,96 @@ async def test_delete_comment_cascades_and_queues_gcs_deletes(
     gcs_obj = a.gcs_object
     await delete_comment(db, sample_user.id, c.id)
     assert gcs_obj in fake_gcs.deleted
+
+
+@pytest.mark.asyncio
+async def test_create_and_list_note_comments(db, sample_user, sample_note):
+    from app.domains.comments.service import create_comment, list_comments
+
+    first = await create_comment(
+        db, sample_user.id, body="try Ichiran", attachment_ids=[], note_id=sample_note.id
+    )
+    second = await create_comment(
+        db, sample_user.id, body="also try Ippudo", attachment_ids=[], note_id=sample_note.id
+    )
+
+    assert first.task_id is None
+    assert first.note_id == sample_note.id
+    rows = await list_comments(db, sample_user.id, note_id=sample_note.id)
+    assert [c.id for c in rows] == [first.id, second.id]
+
+
+@pytest.mark.asyncio
+async def test_note_comment_claims_attachments(db, sample_user, sample_note, fake_gcs):
+    from app.domains.comments.service import (
+        create_comment,
+        register_attachment_for_upload,
+    )
+
+    a = await register_attachment_for_upload(
+        db,
+        sample_user.id,
+        filename="ramen.jpg",
+        mime_type="image/jpeg",
+        size_bytes=100,
+    )
+    c = await create_comment(
+        db, sample_user.id, body=None, attachment_ids=[a.id], note_id=sample_note.id
+    )
+
+    await db.refresh(a)
+    assert a.comment_id == c.id
+
+
+@pytest.mark.asyncio
+async def test_note_comments_are_owner_scoped(db, sample_user, sample_note):
+    from app.core.models import User
+    from app.domains.comments.service import create_comment, list_comments
+
+    other = User(email="other-commenter@e.com", password_hash="x", name="O")
+    db.add(other)
+    await db.flush()
+
+    with pytest.raises(LookupError):
+        await list_comments(db, other.id, note_id=sample_note.id)
+    with pytest.raises(LookupError):
+        await create_comment(
+            db, other.id, body="not mine", attachment_ids=[], note_id=sample_note.id
+        )
+
+
+@pytest.mark.asyncio
+async def test_comment_requires_exactly_one_parent(db, sample_user, sample_task, sample_note):
+    from app.domains.comments.service import create_comment, list_comments
+
+    with pytest.raises(ValueError):
+        await create_comment(db, sample_user.id, body="orphan", attachment_ids=[])
+    with pytest.raises(ValueError):
+        await create_comment(
+            db,
+            sample_user.id,
+            body="two parents",
+            attachment_ids=[],
+            task_id=sample_task.id,
+            note_id=sample_note.id,
+        )
+    with pytest.raises(ValueError):
+        await list_comments(db, sample_user.id)
+    with pytest.raises(ValueError):
+        await list_comments(db, sample_user.id, task_id=sample_task.id, note_id=sample_note.id)
+
+
+@pytest.mark.asyncio
+async def test_positional_task_parent_stays_supported_for_the_materializer(
+    db, sample_user, sample_task
+):
+    """The task action materializer predates the parent split and passes task_id positionally."""
+    from app.domains.comments.service import create_comment
+
+    c = await create_comment(
+        db, sample_user.id, sample_task.id, body="legacy", source="ai", attachment_ids=[]
+    )
+
+    assert c.task_id == sample_task.id
+    assert c.note_id is None
+    assert c.source == "ai"

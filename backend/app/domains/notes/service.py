@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
+from app.domains.comments.models import TaskComment
 from app.domains.notes.models import Note, NoteList, NoteListTask
 from app.domains.tasks.models import Task
 
@@ -67,6 +68,23 @@ async def _get_note_list_by_name(db: AsyncSession, user_id: str, name: str) -> N
 async def _list_names_by_id(db: AsyncSession, user_id: str) -> dict[str, str]:
     result = await db.execute(select(NoteList.id, NoteList.name).where(NoteList.user_id == user_id))
     return {row[0]: row[1] for row in result.all()}
+
+
+async def _attach_comment_counts(db: AsyncSession, user_id: str, notes: list[Note]) -> None:
+    """Set ``note.comment_count`` for each note with one grouped query."""
+    if not notes:
+        return
+    result = await db.execute(
+        select(TaskComment.note_id, func.count(TaskComment.id))
+        .where(
+            TaskComment.note_id.in_([note.id for note in notes]),
+            TaskComment.user_id == user_id,
+        )
+        .group_by(TaskComment.note_id)
+    )
+    counts = {note_id: int(count) for note_id, count in result.all()}
+    for note in notes:
+        note.comment_count = counts.get(note.id, 0)
 
 
 def _note_matches(note: Note, list_name: str, query: str) -> bool:
@@ -213,6 +231,7 @@ async def list_notes(
         notes = [
             note for note in notes if _note_matches(note, names.get(note.list_id, ""), clean_query)
         ]
+    await _attach_comment_counts(db, user_id, notes)
     logger.debug("Listed notes user=%s count=%d", user_id, len(notes))
     return notes
 
@@ -242,7 +261,10 @@ async def list_tags(db: AsyncSession, user_id: str) -> list[TagCount]:
 
 async def get_note(db: AsyncSession, user_id: str, note_id: str) -> Note | None:
     result = await db.execute(select(Note).where(Note.id == note_id, Note.user_id == user_id))
-    return result.scalar_one_or_none()
+    note = result.scalar_one_or_none()
+    if note is not None:
+        await _attach_comment_counts(db, user_id, [note])
+    return note
 
 
 async def create_note(db: AsyncSession, user_id: str, data: dict) -> Note:
@@ -285,6 +307,7 @@ async def update_note(db: AsyncSession, note: Note, data: dict) -> Note:
         setattr(note, key, value)
     await db.flush()
     await db.refresh(note)
+    await _attach_comment_counts(db, note.user_id, [note])
     write_effect(EffectResource.notes)
     logger.info("Note updated id=%s user=%s", note.id, note.user_id)
     return note

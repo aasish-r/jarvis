@@ -15,6 +15,7 @@ import {
   SectionLabel,
   Text,
 } from "../ui";
+import { NoteDetailModal } from "../components/NoteDetailModal";
 import { NoteEditor } from "../components/NoteEditor";
 import { NotesView } from "../components/NotesView";
 import { useNotesPage } from "../hooks/useNotesPage";
@@ -199,10 +200,11 @@ function ListSettingsPopover({
 }
 
 /**
- * The `/notes` workspace host. The note cards and the editor are the shared
- * Notes renderer/editor (`components/NotesView.tsx`, `components/NoteEditor.tsx`)
- * — the same renderer the `notes.list` Pane draws; this file owns only the
- * page chrome (list rail, filters, and the popovers' list settings).
+ * The `/notes` workspace host. The note cards, the detail and the editor are
+ * the shared Notes renderer/detail/editor (`components/NotesView.tsx`,
+ * `components/NoteDetailModal.tsx`, `components/NoteEditor.tsx`) — the same
+ * renderer the `notes.list` Pane draws; this file owns only the page chrome
+ * (list rail, filters, and the popovers' list settings).
  */
 export function Notes() {
   const {
@@ -216,7 +218,8 @@ export function Notes() {
     starred,
     favouritesOnly,
     selectedTags,
-    editor,
+    editorOpen,
+    detailNote,
     newListOpen,
     listSettingsOpen,
     error,
@@ -226,7 +229,9 @@ export function Notes() {
     newListAnchorRef,
     listAnchorRef,
     openNewNote,
-    openEditNote,
+    openNoteDetail,
+    closeNoteDetail,
+    refreshNotes,
     openNewList,
     openListSettings,
     selectList,
@@ -239,7 +244,8 @@ export function Notes() {
     toggleFavourite,
     saveNewList,
     saveNote,
-    deleteCurrentNote,
+    saveDetailNote,
+    deleteDetailNote,
     linkTaskToList,
     unlinkTaskFromList,
     saveListSettings,
@@ -393,7 +399,7 @@ export function Notes() {
               selectedTags={selectedTags}
               onToggleTag={toggleTagFilter}
               onToggleFavourite={(note) => void toggleFavourite(note)}
-              onEdit={(note, event) => openEditNote(event, note)}
+              onOpen={openNoteDetail}
             />
           )}
         </div>
@@ -440,7 +446,7 @@ export function Notes() {
         </Popover>
       ) : null}
 
-      {editor ? (
+      {editorOpen ? (
         <Popover
           open
           onClose={closeEditor}
@@ -452,17 +458,30 @@ export function Notes() {
           className="p-4"
         >
           <NoteEditor
-            key={editor.mode === "edit" ? editor.note.id : "new"}
-            note={editor.mode === "edit" ? editor.note : null}
+            note={null}
             lists={lists}
             tagVocabulary={tagVocabulary}
             defaultListId={activeListId}
             pending={pending}
             onCancel={closeEditor}
             onSave={saveNote}
-            onDelete={deleteCurrentNote}
+            onDelete={closeEditor}
           />
         </Popover>
+      ) : null}
+
+      {detailNote ? (
+        <NoteDetailModal
+          note={detailNote}
+          lists={lists}
+          tagVocabulary={tagVocabulary}
+          pending={pending}
+          error={error}
+          onClose={closeNoteDetail}
+          onCommentsChanged={refreshNotes}
+          onSave={saveDetailNote}
+          onDelete={deleteDetailNote}
+        />
       ) : null}
     </div>
   );

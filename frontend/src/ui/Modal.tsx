@@ -8,6 +8,9 @@ const SIZES = {
   sm: "max-w-[400px]",
   md: "max-w-[480px]",
   lg: "max-w-[560px]",
+  // Wide record surfaces (e.g. a note detail with a body and a comment
+  // thread); content still reads at a comfortable line length inside.
+  xl: "max-w-[720px]",
 } as const;
 
 export type ModalSize = keyof typeof SIZES;

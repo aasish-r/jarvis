@@ -99,6 +99,40 @@ describe("notes.list View Component", () => {
     expect(screen.getByTestId("note-tag-i1-good")).toHaveTextContent("#good");
   });
 
+  it("shows the URL link and the comment count chip on the read-only Pane", () => {
+    render(
+      <ViewComponentHost
+        componentId="notes.list"
+        payload={{
+          matched: true,
+          total: 1,
+          lists: [],
+          notes: [
+            {
+              id: "i1",
+              list_id: "l1",
+              list_name: "Recipes",
+              title: "Ramen",
+              body: null,
+              url: "https://example.com/ramen",
+              is_favourite: false,
+              tags: [],
+              comment_count: 2,
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByTestId("note-url-i1")).toHaveAttribute(
+      "href",
+      "https://example.com/ramen",
+    );
+    expect(screen.getByTestId("note-comment-count-i1")).toHaveTextContent(
+      "2 comments",
+    );
+  });
+
   it("registers as a both-form component with no capability actions", () => {
     expect(getViewComponent("notes.list")).toBeDefined();
     expect(getViewComponentForm("notes.list")).toBe("both");
