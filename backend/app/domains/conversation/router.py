@@ -19,6 +19,10 @@ from app.ai.assistant import (
 )
 from app.ai.capabilities import get_capability_registry, get_view_component_spec
 from app.ai.capabilities.planner import session_resolution_view
+from app.ai.capabilities.suggestions import (
+    SUGGESTION_REVIEW_COMPONENT_ID,
+    suggestion_review_view,
+)
 from app.core.db import get_db
 from app.core.effects import drain_effects
 from app.core.models import User
@@ -43,6 +47,7 @@ from app.domains.conversation.schemas import (
 from app.domains.conversation.service import (
     append_message,
     clear_conversation,
+    find_active_view_reference,
     find_seeded_coaching_message,
     get_active,
     get_or_create_active,
@@ -377,6 +382,96 @@ async def seed_session_resolution_route(
     )
 
 
+_SEED_SUGGESTION_TITLE_LIMIT = 120
+
+
+def _seed_suggestion_title(suggestion) -> str:
+    """The suggestion's short name for the seed copy: one line, bounded."""
+    title = " ".join(
+        str((suggestion.parsed_data or {}).get("title") or suggestion.body_text or "").split()
+    )
+    if len(title) <= _SEED_SUGGESTION_TITLE_LIMIT:
+        return title
+    return title[: _SEED_SUGGESTION_TITLE_LIMIT - 1].rstrip() + "…"
+
+
+@router.post("/suggestions/{suggestion_id}/open", response_model=InvokeActionResponse)
+async def open_suggestion_route(
+    suggestion_id: str,
+    current_user: User = Depends(get_conversation_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Open a bell suggestion for review in the Conversation.
+
+    Seeds an assistant message carrying the ``suggestions.review`` Pane, so the
+    review lives in the rail: the user can ask for changes in chat, edit the Pane
+    directly, then approve or dismiss. User-initiated by definition (the bell only
+    pulls), idempotent while this suggestion is the latest review reference, and
+    never used for a check-back (which keeps its own answer flow).
+    """
+    suggestion = await suggestions_service.get_suggestion_with_goal(
+        db, current_user.id, suggestion_id
+    )
+    if suggestion is None or suggestion.type in suggestions_service.RETIRED_SUGGESTION_TYPES:
+        raise HTTPException(status_code=404, detail="Suggestion not found")
+    if suggestion.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "already_resolved",
+                "message": f"Suggestion is already {suggestion.status}.",
+            },
+        )
+    if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "open_a_check_back",
+                "message": "Check-backs open through their own seed.",
+            },
+        )
+    on = await user_today(db, current_user.id)
+    if coaching_suggestions.is_expired(suggestion, on):
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "expired", "message": "That suggestion has expired."},
+        )
+
+    view = suggestion_review_view(suggestion)
+    # Only the Panel Set that is actually on screen counts: a later view-bearing
+    # turn (e.g. "show my tasks") closed the review, so re-opening must append a
+    # fresh seed message rather than early-return a message the Pane never shows.
+    active = await find_active_view_reference(
+        db,
+        current_user.id,
+        component_id=SUGGESTION_REVIEW_COMPONENT_ID,
+        match=lambda params: ((params.get("suggestion") or {}).get("id")) == suggestion.id,
+    )
+    if active is not None:
+        message, _reference = active
+        # A re-tap must not stack prompts. Return a freshly rendered view (never
+        # the stored one) so the Pane shows the suggestion's current state.
+        return InvokeActionResponse(
+            status="executed", message_id=message.id, views=[view.to_dict()]
+        )
+
+    conversation = await get_or_create_active(db, current_user.id)
+    title = _seed_suggestion_title(suggestion)
+    message = await append_message(
+        db,
+        conversation.id,
+        "assistant",
+        (
+            f"Let's review this suggestion: “{title}”. I can change it for you — for "
+            "example “make it repeat daily”, “set priority to 2”, or “schedule it "
+            "tomorrow” — or you can edit it on the right. Approve it when it looks right."
+        ),
+        view_references=[view.to_dict()],
+    )
+    await db.commit()
+    return InvokeActionResponse(status="executed", message_id=message.id, views=[view.to_dict()])
+
+
 def _unknown_params(input_schema, params: dict) -> list[str]:
     """Param keys the Capability's input schema does not declare."""
     return sorted(set(params) - set(input_schema.model_fields))
@@ -688,13 +783,23 @@ async def undo_action_route(
     await actions_service.mark_undone(db, action)
     message_id: str | None = None
     if action.message_id is not None:
+        # An undo can legitimately write nothing: a lenient restore (suggestion
+        # already reviewed elsewhere) reports ``restored: False``. Say that instead
+        # of claiming an undo that did not happen.
+        wrote = not (isinstance(result.output, dict) and result.output.get("restored") is False)
+        label = action.capability_name.replace(".", " ")
+        content = (
+            f"Undone — {label}."
+            if wrote
+            else f"Couldn't undo — {label}: it has already been reviewed."
+        )
         # An ambient write has no marker message, so its undo is silent too: the
         # board's toast owns the affordance and the Conversation stays clean.
         message = await append_message(
             db,
             conversation.id,
             "assistant",
-            f"Undone — {action.capability_name.replace('.', ' ')}.",
+            content,
             view_references=[view.to_dict() for view in result.views],
         )
         message_id = message.id

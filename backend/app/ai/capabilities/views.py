@@ -118,6 +118,40 @@ class TaskWhiteboardParams(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class SuggestionReviewSuggestion(BaseModel):
+    """The staged suggestion snapshot the `suggestions.review` Pane renders.
+
+    Mirrors the ``SuggestionResponse`` wire shape (the suggestions domain owns
+    the real schema); only the fields the Pane cannot render without are
+    required, and ``created_at`` is an ISO string because the payload is
+    persisted into ``messages.view_references`` JSON.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    type: str
+    body_text: str
+    parsed_data: dict[str, Any]
+    goal_id: str | None = None
+    goal_name: str | None = None
+    input_source_id: str | None = None
+    confidence: float | None = None
+    created_at: str | None = None
+
+
+class SuggestionReviewParams(BaseModel):
+    """`suggestions.review`: one suggestion, serialized as its API snapshot.
+
+    The snapshot travels with the View Reference (there is no per-id suggestion
+    read route), so the Pane renders from it and overlays the live pending list.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    suggestion: SuggestionReviewSuggestion
+
+
 # The bulk actions every task View Component offers, declared once. A task view
 # adds its single-task actions and spreads this in, so the five bulk ids and
 # their Capability names cannot drift across the four components.
@@ -308,6 +342,19 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Notes",
         description="The user's saved notes, ranked favourites first.",
         form="both",
+    ),
+    ViewComponentSpec(
+        id="suggestions.review",
+        title="Review suggestion",
+        description=(
+            "Review one staged bell suggestion: its parsed details with approve and dismiss."
+        ),
+        form="pane",
+        params_schema=SuggestionReviewParams,
+        # No actions: the Pane's approve/dismiss are the suggestions REST write,
+        # not an action-allowlist Capability, and its direct edits use the
+        # field-edit route. Keeping the spec action-free means no second approval
+        # affordance.
     ),
     ViewComponentSpec(
         id="assistant.confirmation",

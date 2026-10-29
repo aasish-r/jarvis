@@ -16,8 +16,16 @@ const seedCheckBack = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ status: "executed", message_id: "m1" }),
 );
 
+const seedReview = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ status: "executed", message_id: "m2" }),
+);
+
 vi.mock("../../api/conversation", () => ({
   seedCoachingCheckBack: seedCheckBack,
+}));
+
+vi.mock("../../components/useConversationSpine", () => ({
+  useConversationSpine: () => ({ startSuggestionReview: seedReview }),
 }));
 
 const hooks = vi.hoisted(() => ({
@@ -71,6 +79,7 @@ afterEach(() => {
   hooks.dismissNotification.mockClear();
   hooks.approve.mockClear();
   seedCheckBack.mockClear();
+  seedReview.mockClear();
 });
 
 function LocationPath() {
@@ -104,6 +113,25 @@ function wrap(children: React.ReactNode, initialEntries: string[] = ["/"]) {
       <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
     </QueryClientProvider>
   );
+}
+
+/** Render the bell with a location probe and an optional expansion spy. */
+function renderBell(initialEntries: string[] = ["/"]) {
+  const onOpenConversation = vi.fn();
+  render(
+    wrap(
+      <>
+        <BellDropdown onOpenConversation={onOpenConversation} />
+        <LocationPath />
+      </>,
+      initialEntries,
+    ),
+  );
+  return onOpenConversation;
+}
+
+function openBell() {
+  fireEvent.click(screen.getByLabelText(/Notifications/));
 }
 
 describe("BellCard new suggestion types", () => {
@@ -173,8 +201,8 @@ describe("BellDropdown", () => {
     ];
     hooks.suggestions = [make({ created_at: "2026-08-02T16:00:00Z" })];
 
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    renderBell();
+    openBell();
 
     const weeklyItem = screen.getAllByRole("article")[0];
     expect(weeklyItem).toHaveTextContent("Your weekly reflection is ready");
@@ -185,8 +213,8 @@ describe("BellDropdown", () => {
 
   it("keeps the bell dropdown within a narrow viewport", () => {
     hooks.suggestions = [make({})];
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    renderBell();
+    openBell();
 
     expect(
       screen.getByText("Notifications").parentElement?.parentElement,
@@ -206,15 +234,8 @@ describe("BellDropdown", () => {
       },
     ];
 
-    render(
-      wrap(
-        <>
-          <BellDropdown />
-          <LocationPath />
-        </>,
-      ),
-    );
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    renderBell();
+    openBell();
     fireEvent.click(
       screen.getByRole("button", { name: "Your weekly reflection is ready" }),
     );
@@ -237,8 +258,8 @@ describe("BellDropdown", () => {
         read_at: null,
       },
     ];
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    renderBell();
+    openBell();
     fireEvent.click(
       screen.getByRole("button", { name: /dismiss weekly reflection/i }),
     );
@@ -250,28 +271,54 @@ describe("BellDropdown", () => {
     expect(screen.queryByText("Dismiss")).not.toBeInTheDocument();
   });
 
-  it("opens a suggestion in a review modal instead of expanding it in the bell", () => {
+  it("opens a task suggestion as a review in the Conversation", async () => {
     hooks.suggestions = [make({ type: "task", body_text: "Call amma" })];
 
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    const onOpenConversation = renderBell(["/planner"]);
+    openBell();
     fireEvent.click(screen.getByRole("button", { name: "task: Call amma" }));
 
-    expect(
-      screen.getByRole("dialog", { name: /review task suggestion/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Call amma")).toBeInTheDocument();
+    await waitFor(() => expect(seedReview).toHaveBeenCalledWith("s1"));
+    await waitFor(() => expect(screen.getByText("/")).toBeInTheDocument());
+    expect(onOpenConversation).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("returns focus to the bell after closing a review modal", async () => {
-    hooks.suggestions = [make({ type: "task", body_text: "Call amma" })];
-    render(wrap(<BellDropdown />));
-    const bell = screen.getByLabelText(/Notifications/);
-    fireEvent.click(bell);
-    fireEvent.click(screen.getByRole("button", { name: "task: Call amma" }));
-    fireEvent.keyDown(document, { key: "Escape" });
+  it("opens a health suggestion in the same rail review", async () => {
+    hooks.suggestions = [
+      make({
+        id: "health-1",
+        type: "physical_health_issue",
+        body_text: "Knee pain after running",
+        parsed_data: { issue_name: "Knee pain" },
+      }),
+    ];
 
-    await waitFor(() => expect(bell).toHaveFocus());
+    const onOpenConversation = renderBell(["/journal"]);
+    openBell();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "physical_health_issue: Knee pain after running",
+      }),
+    );
+
+    await waitFor(() => expect(seedReview).toHaveBeenCalledWith("health-1"));
+    await waitFor(() => expect(screen.getByText("/")).toBeInTheDocument());
+    expect(onOpenConversation).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("refreshes the bell instead of navigating when the review cannot open", async () => {
+    seedReview.mockRejectedValueOnce(new Error("already resolved"));
+    hooks.suggestions = [make({ type: "task", body_text: "Call amma" })];
+
+    const onOpenConversation = renderBell(["/planner"]);
+    openBell();
+    fireEvent.click(screen.getByRole("button", { name: "task: Call amma" }));
+
+    await waitFor(() => expect(seedReview).toHaveBeenCalledWith("s1"));
+    expect(screen.getByText("/planner")).toBeInTheDocument();
+    expect(onOpenConversation).not.toHaveBeenCalled();
   });
 });
 
@@ -312,8 +359,8 @@ describe("coaching bell items (#179)", () => {
       },
     ];
 
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    renderBell();
+    openBell();
 
     const orderedLabels = screen
       .getAllByRole("button")
@@ -339,16 +386,8 @@ describe("coaching bell items (#179)", () => {
       }),
     ];
 
-    render(
-      wrap(
-        <>
-          <BellDropdown />
-          <LocationPath />
-        </>,
-        ["/planner"],
-      ),
-    );
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+    const onOpenConversation = renderBell(["/planner"]);
+    openBell();
     fireEvent.click(
       screen.getByRole("button", {
         name: "Check-back: You said “Run twice this week”. How did it go?",
@@ -359,10 +398,12 @@ describe("coaching bell items (#179)", () => {
       expect(seedCheckBack).toHaveBeenCalledWith("check-back-1"),
     );
     await waitFor(() => expect(screen.getByText("/")).toBeInTheDocument());
+    expect(seedReview).not.toHaveBeenCalled();
+    expect(onOpenConversation).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("shows the offer review copy", () => {
+  it("opens a coaching offer in the rail review like any other suggestion", async () => {
     hooks.suggestions = [
       make({
         id: "offer-1",
@@ -372,13 +413,13 @@ describe("coaching bell items (#179)", () => {
         parsed_data: { expires_at: "2099-01-01" },
       }),
     ];
-    render(wrap(<BellDropdown />));
-    fireEvent.click(screen.getByLabelText(/Notifications/));
+
+    renderBell();
+    openBell();
     fireEvent.click(screen.getByRole("button", { name: /^Plan offer:/ }));
 
-    expect(screen.getByText("Talk this through?")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Talk it through" }),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(seedReview).toHaveBeenCalledWith("offer-1"));
+    expect(seedCheckBack).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

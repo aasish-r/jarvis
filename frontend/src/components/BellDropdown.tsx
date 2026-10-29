@@ -11,8 +11,8 @@ import { applyEffects } from "../lib/effects";
 import type { Suggestion } from "../types/api";
 import { Popover } from "../ui";
 import { BellCard } from "./BellCard";
-import { SuggestionReviewModal } from "./SuggestionReviewModal";
 import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
+import { useConversationSpine } from "./useConversationSpine";
 import { WeeklyReflectionBellItem } from "./WeeklyReflectionBellItem";
 
 type BellFeedItem =
@@ -29,8 +29,16 @@ function feedRank(item: BellFeedItem): number {
     : bellRank(null);
 }
 
-export function BellDropdown() {
-  const { suggestions, count, approve, dismiss, edit, editPlanning } =
+interface Props {
+  /**
+   * Called once a suggestion has been seeded into the Conversation, so the
+   * shell can make the Conversation (or its mobile Drawer) visible.
+   */
+  onOpenConversation?: () => void;
+}
+
+export function BellDropdown({ onOpenConversation }: Props) {
+  const { suggestions, count, approve, dismiss, editPlanning } =
     useSuggestions();
   const {
     notifications,
@@ -38,11 +46,10 @@ export function BellDropdown() {
     markRead,
     dismiss: dismissNotification,
   } = useNotificationInbox();
+  const { startSuggestionReview } = useConversationSpine();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [selectedSuggestion, setSelectedSuggestion] =
-    useState<Suggestion | null>(null);
   const [planningNotification, setPlanningNotification] =
     useState<InAppNotification | null>(null);
   const journalDate = planningNotification
@@ -80,32 +87,39 @@ export function BellDropdown() {
     if (focusable.length > 0) focusable[0].focus();
   }, [open, suggestions]);
 
-  function closeSuggestion() {
-    setSelectedSuggestion(null);
-    requestAnimationFrame(() => bellRef.current?.focus());
-  }
-
   /**
-   * A check-back opens the seeded conversation (user-initiated by definition);
-   * every other suggestion keeps the review modal. If the server says the
-   * check-back was resolved or expired elsewhere, refresh the bell instead of
-   * inventing a conversation.
+   * Opens a bell suggestion as a review in the Conversation (never a modal).
+   *
+   * A check-back keeps its own seed: it is a question, not a staged record, and
+   * it is answered from the transcript. Every other type seeds the
+   * `suggestions.review` Pane, which makes the Conversation the review surface.
+   * If the server says the item was resolved/expired elsewhere, refresh the bell
+   * instead of inventing a conversation.
    */
   async function openSuggestion(suggestion: Suggestion) {
     setOpen(false);
-    if (suggestion.type !== COACHING_CHECK_BACK) {
-      setSelectedSuggestion(suggestion);
+    if (suggestion.type === COACHING_CHECK_BACK) {
+      try {
+        // `seedCoachingCheckBack` reconciles the Conversation and suggestion
+        // caches itself; the seed route declares no server effect because the
+        // Conversation cache is client-owned.
+        await seedCoachingCheckBack(suggestion.id);
+        onOpenConversation?.();
+        navigate("/");
+      } catch {
+        // The server may have resolved or expired the check-back before
+        // rejecting, so refresh the bell rather than leaving a dead card.
+        await applyEffects(queryClient, [{ resource: "suggestions" }]);
+      }
       return;
     }
     try {
-      // `seedCoachingCheckBack` reconciles the Conversation and suggestion
-      // caches itself; the seed route declares no server effect because the
-      // Conversation cache is client-owned.
-      await seedCoachingCheckBack(suggestion.id);
+      await startSuggestionReview(suggestion.id);
+      onOpenConversation?.();
       navigate("/");
     } catch {
-      // The server may have resolved or expired the check-back before
-      // rejecting, so refresh the bell rather than leaving a dead card.
+      // Already resolved (409), gone (404), or otherwise unopenable: refresh the
+      // bell so the dead card disappears instead of opening an empty review.
       await applyEffects(queryClient, [{ resource: "suggestions" }]);
     }
   }
@@ -197,23 +211,6 @@ export function BellDropdown() {
         )}
       </Popover>
 
-      {selectedSuggestion && (
-        <SuggestionReviewModal
-          suggestion={selectedSuggestion}
-          onClose={closeSuggestion}
-          onApprove={async () => {
-            await approve(selectedSuggestion.id);
-            closeSuggestion();
-          }}
-          onDismiss={async () => {
-            await dismiss(selectedSuggestion.id);
-            closeSuggestion();
-          }}
-          onEdit={async (text) => {
-            await edit(selectedSuggestion.id, text);
-          }}
-        />
-      )}
       {planningNotification && (
         <NextDayPlanningReviewModal
           suggestions={planningSuggestions}

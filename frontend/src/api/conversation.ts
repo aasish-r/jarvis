@@ -108,6 +108,23 @@ export async function seedCoachingCheckBack(
 }
 
 /**
+ * Open a bell suggestion as a review in the Conversation: the server appends an
+ * assistant turn whose View Reference renders the `suggestions.review` Pane, so
+ * the user can talk the staged suggestion through before approve/dismiss.
+ * Idempotent while the review is the last assistant message; the Conversation
+ * cache is client-owned, so `useConversation.startSuggestionReview` refreshes it
+ * and replaces the Panel Set with the returned views.
+ */
+export async function seedSuggestionReview(
+  suggestionId: string,
+): Promise<InvokeActionResult> {
+  const res = await api.post<InvokeActionResult>(
+    `/conversation/suggestions/${suggestionId}/open`,
+  );
+  return res.data;
+}
+
+/**
  * POST a turn and consume the SSE response. `fetch` is used rather than the
  * axios client because we need to set the Authorization header while reading a
  * streamed body, which EventSource cannot do.

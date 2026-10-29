@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -49,6 +50,63 @@ async def list_messages(db: AsyncSession, conversation_id: str) -> list[Message]
         .order_by(Message.created_at, Message.id)
     )
     return list(result.scalars().all())
+
+
+def latest_view_bearing_message(messages: Sequence[Message]) -> Message | None:
+    """The newest assistant message that rendered views: the Panel-Set decider.
+
+    The Side Panel is rebuilt from the most recent assistant message carrying
+    View References (``useConversation.persistedPanelSet`` on the web): a
+    text-only turn leaves the current set in place, while a later view-bearing
+    turn replaces it. This message — not the newest reference of a component
+    anywhere in the thread — is the one definition of "what is on screen".
+    """
+    for message in reversed(messages):
+        if message.role != "assistant":
+            continue
+        if message.view_references:
+            return message
+    return None
+
+
+def active_view_references(messages: Sequence[Message]) -> list[dict]:
+    """The View References the Side Panel currently shows (the Panel-Set rule)."""
+    message = latest_view_bearing_message(messages)
+    if message is None:
+        return []
+    return [
+        reference for reference in (message.view_references or []) if isinstance(reference, dict)
+    ]
+
+
+async def find_active_view_reference(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    component_id: str,
+    match: Callable[[dict], bool] | None = None,
+) -> tuple[Message, dict] | None:
+    """The active Panel Set's reference for one component, with its message.
+
+    ``None`` means the newest view-bearing assistant message does not show that
+    component (for example the user has since asked to see their tasks), so the
+    Pane is closed and a stale seed message must not be treated as on screen.
+    ``match`` filters on the reference's params (used to identify one suggestion).
+    """
+    conversation = await get_active(db, user_id)
+    if conversation is None:
+        return None
+    message = latest_view_bearing_message(await list_messages(db, conversation.id))
+    if message is None:
+        return None
+    for reference in reversed(message.view_references or []):
+        if not isinstance(reference, dict):
+            continue
+        if reference.get("component_id") != component_id:
+            continue
+        if match is None or match(reference.get("params") or {}):
+            return message, reference
+    return None
 
 
 async def append_message(

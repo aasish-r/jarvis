@@ -42,6 +42,19 @@ VALID_PAYLOADS = {
     "tasks.backlog": {"tasks": []},
     "tasks.today": {"date": "2026-10-27", "tasks": [{"id": "t1", "title": "A task"}]},
     "tasks.whiteboard": {},
+    "suggestions.review": {
+        "suggestion": {
+            "id": "s1",
+            "type": "task",
+            "body_text": "Spend 1 hour on up-skilling",
+            "parsed_data": {"title": "Up-skill", "repeat": {"freq": "daily"}},
+            "goal_id": None,
+            "goal_name": None,
+            "input_source_id": None,
+            "confidence": None,
+            "created_at": "2026-10-27T09:00:00",
+        }
+    },
 }
 
 
