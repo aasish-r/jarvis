@@ -325,18 +325,32 @@ async def test_trends_bucket_months_and_split_by_head(db, sample_user, monkeypat
         head_id=groceries.id,
     )
     await _expense(db, user_id, occurred_on=date(2026, 10, 10), amount_minor=30_000)
+    await _expense(
+        db,
+        user_id,
+        occurred_on=date(2026, 10, 15),
+        amount_minor=25_000,
+        head_id=fuel.id,
+        one_off=True,
+    )
 
     result = await service.trends(db, user_id, months=3)
 
     assert [row.month for row in result.total] == ["2026-08", "2026-09", "2026-10"]
-    assert [row.total_minor for row in result.total] == [50_000, 100_000, 130_000]
-    assert [row.one_off_minor for row in result.total] == [0, 100_000, 0]
-    by_head = {row.name: row.total_minor for row in result.by_head}
-    assert by_head["Fuel"] == 60_000
-    assert by_head["Groceries"] == 40_000
-    assert by_head["Not sorted yet"] == 30_000
-    assert result.current_month_total_minor == 130_000
-    assert result.current_month_one_off_minor == 0
+    assert [row.total_minor for row in result.total] == [50_000, 100_000, 155_000]
+    assert [row.one_off_minor for row in result.total] == [0, 100_000, 25_000]
+    # By-Head carries its own one-off split so the All / Regular / One-off filter
+    # can move the list with the series (#328). Descending by total.
+    assert [row.name for row in result.by_head] == ["Fuel", "Groceries", "Not sorted yet"]
+    by_head = {row.name: row for row in result.by_head}
+    assert by_head["Fuel"].total_minor == 85_000
+    assert by_head["Fuel"].one_off_minor == 25_000
+    assert by_head["Groceries"].total_minor == 40_000
+    assert by_head["Groceries"].one_off_minor == 0
+    assert by_head["Not sorted yet"].total_minor == 30_000
+    assert by_head["Not sorted yet"].one_off_minor == 0
+    assert result.current_month_total_minor == 155_000
+    assert result.current_month_one_off_minor == 25_000
 
 
 async def test_list_transactions_filters(db, sample_user):

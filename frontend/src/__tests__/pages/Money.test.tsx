@@ -141,8 +141,18 @@ function trends(overrides: Partial<FinanceTrends> = {}): FinanceTrends {
       { month: "2026-10", total_minor: 4822600, one_off_minor: 529900 },
     ],
     by_head: [
-      { head_id: "h-dining", name: "Dining", total_minor: 421000 },
-      { head_id: null, name: "Not sorted yet", total_minor: 308900 },
+      {
+        head_id: "h-dining",
+        name: "Dining",
+        total_minor: 421000,
+        one_off_minor: 0,
+      },
+      {
+        head_id: null,
+        name: "Not sorted yet",
+        total_minor: 308900,
+        one_off_minor: 100000,
+      },
     ],
     current_month_total_minor: 4822600,
     current_month_one_off_minor: 529900,
@@ -369,9 +379,17 @@ describe("Money workspace", () => {
     ).toBeInTheDocument();
   });
 
-  it("filters trends to one-off spending", async () => {
+  it("filters the chart and the by-Head list together", async () => {
     renderMoney();
     const trendsCard = await screen.findByTestId("finance-trends");
+    const byHead = within(trendsCard).getByTestId("finance-by-head");
+    await within(byHead).findByText("₹7,299 total");
+
+    // All: the current month, both Heads, descending.
+    expect(within(trendsCard).getAllByText("₹48,226").length).toBeGreaterThan(
+      0,
+    );
+    expect(within(byHead).getByText("Dining")).toBeInTheDocument();
 
     fireEvent.click(
       within(trendsCard).getByRole("button", { name: "One-off" }),
@@ -380,7 +398,50 @@ describe("Money workspace", () => {
     expect(
       within(trendsCard).getByRole("img", { name: /one-off/i }),
     ).toBeInTheDocument();
-    expect(within(trendsCard).getByText("Not sorted yet")).toBeInTheDocument();
+    expect(within(trendsCard).getAllByText("₹5,299").length).toBeGreaterThan(0);
+    expect(within(byHead).getByText("₹1,000 total")).toBeInTheDocument();
+    expect(within(byHead).queryByText("Dining")).toBeNull();
+    expect(within(byHead).getByText("Not sorted yet")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(trendsCard).getByRole("button", { name: "Regular" }),
+    );
+
+    expect(within(trendsCard).getAllByText("₹42,927").length).toBeGreaterThan(
+      0,
+    );
+    expect(within(byHead).getByText("₹6,299 total")).toBeInTheDocument();
+    expect(within(byHead).getByText("Dining")).toBeInTheDocument();
+    expect(within(byHead).getByText("Not sorted yet")).toBeInTheDocument();
+  });
+
+  it("shows an honest empty state when there is no spending yet", async () => {
+    vi.mocked(fetchTrends).mockResolvedValue({
+      total: [],
+      by_head: [],
+      current_month_total_minor: 0,
+      current_month_one_off_minor: 0,
+    });
+    renderMoney();
+
+    expect(
+      await screen.findByText("No spending recorded yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an explicit trends error with a retry", async () => {
+    vi.mocked(fetchTrends).mockRejectedValue(new Error("offline"));
+    renderMoney();
+
+    const trendsCard = await screen.findByTestId("finance-trends");
+    expect(
+      await within(trendsCard).findByText("Trends didn't load."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(trendsCard).getByRole("button", { name: "Try again" }),
+    );
+    await waitFor(() => expect(fetchTrends).toHaveBeenCalledTimes(2));
   });
 
   it("renders the finance.overview payload in the Pane form", () => {
@@ -398,5 +459,13 @@ describe("Money workspace", () => {
 
   it("registers the finance.overview View Component", () => {
     expect(getViewComponent("finance.overview")).toBeTruthy();
+  });
+
+  it("registers the finance.trends View Component for the Pane", () => {
+    expect(getViewComponent("finance.trends")).toMatchObject({
+      id: "finance.trends",
+      title: "Spending trends",
+      form: "pane",
+    });
   });
 });

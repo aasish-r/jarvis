@@ -278,10 +278,25 @@ async def test_trends_endpoint_returns_series_and_heads(client, auth):
     # Trends are anchored to the user-local current month, so date the expense
     # today rather than pinning a calendar month that will age out.
     await _log(client, headers, occurred_on=date.today().isoformat())
+    await _log(
+        client,
+        headers,
+        occurred_on=date.today().isoformat(),
+        amount_minor=500_000,
+        my_share_minor=500_000,
+        head="Shopping",
+        one_off=True,
+    )
 
     response = await client.get("/api/finance/trends", headers=headers, params={"months": 3})
     assert response.status_code == 200
     body = response.json()
     assert len(body["total"]) == 3
-    assert body["by_head"][0]["name"] == "Dining"
-    assert body["current_month_total_minor"] == 200_000
+    # Descending by total, with the one-off part of each Head on the wire.
+    assert [row["name"] for row in body["by_head"]] == ["Shopping", "Dining"]
+    heads = {row["name"]: row for row in body["by_head"]}
+    assert heads["Shopping"]["total_minor"] == 500_000
+    assert heads["Shopping"]["one_off_minor"] == 500_000
+    assert heads["Dining"]["one_off_minor"] == 0
+    assert body["current_month_total_minor"] == 700_000
+    assert body["current_month_one_off_minor"] == 500_000

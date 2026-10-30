@@ -27,6 +27,7 @@ from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
     OverviewResponse,
     TransactionListResponse,
+    TrendsResponse,
 )
 
 
@@ -47,24 +48,42 @@ class SummaryInput(BaseModel):
     as_of: date | None = None
 
 
+class SummaryOutput(OverviewResponse):
+    """The Available overview, plus the spending trends rendered beside it.
+
+    Trends is a read of the same ledger, so it rides on this summary instead of
+    a second Capability (ADR-0042/0043 keep the tool surface small) and opens as
+    the `finance.trends` Pane from the same call (#328).
+    """
+
+    trends: TrendsResponse
+
+
 @typed_runner(SummaryInput)
 async def _run_summary(context: CapabilityContext, params: SummaryInput) -> CapabilityResult:
     overview = await _overview_payload(context, params.as_of)
-    payload = overview.model_dump(mode="json")
+    trends = await service.trends(context.db, context.user_id)
+    overview_payload = overview.model_dump(mode="json")
+    trends_payload = trends.model_dump(mode="json")
+    output = SummaryOutput.model_validate({**overview_payload, "trends": trends_payload})
     return CapabilityResult(
-        output=payload,
-        views=[render("finance.overview", params=payload)],
+        output=output.model_dump(mode="json"),
+        views=[
+            render("finance.overview", params=overview_payload),
+            render("finance.trends", params=trends_payload),
+        ],
     )
 
 
 finance_summary_capability = Capability(
     name="finance.summary",
     description=(
-        "Show the itemised amount available before payday and this month's "
-        "spend. Salary and money coming back are not added."
+        "Show the itemised amount available before payday, this month's spend, "
+        "and spending by month and Head over recent months. Salary and money "
+        "coming back are not added."
     ),
     input_schema=SummaryInput,
-    output_schema=OverviewResponse,
+    output_schema=SummaryOutput,
     permission_scope=PermissionScope.read,
     run=_run_summary,
 )

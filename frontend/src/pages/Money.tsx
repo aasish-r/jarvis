@@ -236,9 +236,12 @@ export function Money() {
               busyId={reviewBusyId}
             />
 
-            {trendsQuery.data ? (
-              <SpendingTrendsCard trends={trendsQuery.data} />
-            ) : null}
+            <SpendingTrendsCard
+              trends={trendsQuery.data}
+              loading={trendsQuery.isPending}
+              error={trendsQuery.isError}
+              onRetry={() => void trendsQuery.refetch()}
+            />
 
             {transactionsQuery.isError ? (
               <Banner tone="danger">

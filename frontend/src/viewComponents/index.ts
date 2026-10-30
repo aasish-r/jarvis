@@ -8,6 +8,10 @@ import {
   FinanceOverviewView,
   type FinanceOverviewPayload,
 } from "./FinanceOverviewView";
+import {
+  FinanceTrendsView,
+  type FinanceTrendsPayload,
+} from "./FinanceTrendsView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
 import {
   GuidelineListView,
@@ -53,6 +57,7 @@ export * from "./WorkspaceView";
 export * from "./WeightTrendView";
 export * from "./DeficitView";
 export * from "./FinanceOverviewView";
+export * from "./FinanceTrendsView";
 export * from "./NutritionLogView";
 export * from "./PlanVsActualView";
 export * from "./SessionResolutionView";
@@ -286,6 +291,15 @@ function registerDefaultViewComponents(): void {
     title: "Available",
     form: "pane",
     component: FinanceOverviewView,
+  });
+  // The spending-trends Pane rides on the existing finance reads (summary opens
+  // it beside Available) and shares the Money page's renderer (#328). Matches
+  // the backend `finance.trends` spec.
+  registerViewComponent<FinanceTrendsPayload>({
+    id: "finance.trends",
+    title: "Spending trends",
+    form: "pane",
+    component: FinanceTrendsView,
   });
 }
 
