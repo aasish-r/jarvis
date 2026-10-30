@@ -1,0 +1,254 @@
+"""Money is the owner's ledger: accounts, Heads, Expenses, Bills and plans.
+
+One primitive carries the domain: a **FinanceTransaction** (an Expense in the
+product language) stores the total paid and the owner's **My share**. Only My
+share feeds spending, trends and task Actual cost; the rest of a shared payment
+is a plain note, never a receivable. Amounts are integer minor units (paise) so
+no rounding ever enters the ledger.
+
+Task money is finance-owned too: a **FinanceTaskBudget** is keyed by a detached
+task id with deliberately **no foreign key**, so the tasks domain's 30-day purge
+can never cascade finance history away, and the tasks domain gains no money
+columns (ADR-0054).
+"""
+
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.models import OwnedBase, TimestampMixin
+
+DEFAULT_CURRENCY = "INR"
+DEFAULT_PAYDAY_DAY = 29
+DEFAULT_BUFFER_MINOR = 1_000_000  # ₹10,000
+
+ACCOUNT_KINDS = ("bank", "credit_card")
+TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer")
+TRANSACTION_SOURCES = ("manual", "gmail", "phone", "sms", "import")
+TRANSACTION_STATUSES = ("posted", "needs_review")
+BILL_RECURRENCES = ("none", "monthly")
+
+# The Heads a fresh owner starts with; seeding is lazy on first read, so an
+# owner who never opens Money pays no write (the recurring-occurrence precedent).
+DEFAULT_HEADS = (
+    "Fuel",
+    "Groceries",
+    "Dining",
+    "Rent",
+    "Utilities",
+    "Shopping",
+    "Subscriptions",
+    "Car service",
+)
+
+
+class FinanceAccount(OwnedBase, TimestampMixin):
+    """A bank account (money on hand) or a credit card (outstanding dues).
+
+    For a ``bank`` row ``balance_minor`` is money the owner has. For a
+    ``credit_card`` row it is the amount owed, so both kinds are positive
+    numbers in their own direction and Available subtracts card dues.
+    """
+
+    __tablename__ = "finance_accounts"
+    __table_args__ = (
+        CheckConstraint("kind IN ('bank', 'credit_card')", name="ck_finance_accounts_kind"),
+        Index("ix_finance_accounts_user_kind", "user_id", "kind"),
+    )
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    institution: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    balance_minor: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
+    )
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+
+
+class FinanceHead(OwnedBase, TimestampMixin):
+    """An owner-defined spending Head (the product's word for a category)."""
+
+    __tablename__ = "finance_heads"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_finance_heads_user_name"),
+        Index("ix_finance_heads_user_sort", "user_id", "sort_order"),
+    )
+
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+
+
+class FinanceTransaction(OwnedBase, TimestampMixin):
+    """One recorded payment, refund, income or transfer.
+
+    ``amount_minor`` is the **total paid**; ``my_share_minor`` is the owner's
+    part and defaults to the full amount. Spending reads count only My share.
+    ``task_id`` is a detached string reference (no FK, see ADR-0054) so a task
+    purge never deletes the owner's financial history.
+    """
+
+    __tablename__ = "finance_transactions"
+    __table_args__ = (
+        CheckConstraint(
+            "direction IN ('expense', 'refund', 'income', 'transfer')",
+            name="ck_finance_transactions_direction",
+        ),
+        CheckConstraint(
+            "source IN ('manual', 'gmail', 'phone', 'sms', 'import')",
+            name="ck_finance_transactions_source",
+        ),
+        CheckConstraint(
+            "status IN ('posted', 'needs_review')",
+            name="ck_finance_transactions_status",
+        ),
+        CheckConstraint(
+            "amount_minor >= 0 AND my_share_minor >= 0 AND my_share_minor <= amount_minor",
+            name="ck_finance_transactions_amounts",
+        ),
+        Index("ix_finance_transactions_user_date", "user_id", "occurred_on"),
+        Index("ix_finance_transactions_user_head", "user_id", "head_id"),
+        Index("ix_finance_transactions_user_account", "user_id", "account_id"),
+        Index("ix_finance_transactions_user_task", "user_id", "task_id"),
+        # One external message can become at most one canonical row. Capture
+        # writes set this; manual entries leave it NULL (SQLite ignores NULLs
+        # in a partial unique index, so many manual rows are fine).
+        Index(
+            "uq_finance_transactions_user_source_ref",
+            "user_id",
+            "source",
+            "external_ref",
+            unique=True,
+            sqlite_where=text("external_ref IS NOT NULL"),
+        ),
+    )
+
+    occurred_on: Mapped[date] = mapped_column(Date, nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    my_share_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
+    )
+    direction: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="expense", server_default="expense"
+    )
+    one_off: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    head_id: Mapped[str | None] = mapped_column(ForeignKey("finance_heads.id"), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("finance_accounts.id"), nullable=True)
+    merchant: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="manual", server_default="manual"
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="posted", server_default="posted"
+    )
+    external_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class FinanceTaskBudget(OwnedBase, TimestampMixin):
+    """The optional Planned cost attached to a task.
+
+    Finance owns this row; the task id is a detached string with no foreign key
+    so the tasks domain's purge cannot delete money history (ADR-0054). Actual
+    cost is derived from the Expenses linked by ``FinanceTransaction.task_id``.
+    """
+
+    __tablename__ = "finance_task_budgets"
+    __table_args__ = (
+        # The unique constraint already provides the (user_id, task_id) index.
+        UniqueConstraint("user_id", "task_id", name="uq_finance_task_budgets_user_task"),
+        CheckConstraint("planned_minor >= 0", name="ck_finance_task_budgets_planned"),
+    )
+
+    task_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    planned_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    planned_head_id: Mapped[str | None] = mapped_column(
+        ForeignKey("finance_heads.id"), nullable=True
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
+    )
+
+
+class FinanceBill(OwnedBase, TimestampMixin):
+    """A known upcoming charge (subscription, EMI, insurance, rent).
+
+    ``due_on`` is the next/current due date; ``recurrence`` lets the Available
+    read roll a monthly bill forward without the owner editing it every month.
+    """
+
+    __tablename__ = "finance_bills"
+    __table_args__ = (
+        CheckConstraint("recurrence IN ('none', 'monthly')", name="ck_finance_bills_recurrence"),
+        CheckConstraint("amount_minor >= 0", name="ck_finance_bills_amount"),
+        Index("ix_finance_bills_user_active", "user_id", "is_active"),
+    )
+
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    due_on: Mapped[date] = mapped_column(Date, nullable=False)
+    recurrence: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="none", server_default="none"
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
+    head_id: Mapped[str | None] = mapped_column(ForeignKey("finance_heads.id"), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("finance_accounts.id"), nullable=True)
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
+    )
+
+
+class FinanceSettings(OwnedBase, TimestampMixin):
+    """Per-owner money settings: the payday day and the buffer floor.
+
+    Defaults are the owner's known setup (payday 29, ₹10,000 buffer) but both
+    are edited in the Money workspace; nothing hard-codes them in the reads.
+    """
+
+    __tablename__ = "finance_settings"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_finance_settings_user"),
+        CheckConstraint("payday_day BETWEEN 1 AND 31", name="ck_finance_settings_payday_day"),
+        CheckConstraint("buffer_minor >= 0", name="ck_finance_settings_buffer"),
+    )
+
+    payday_day: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=DEFAULT_PAYDAY_DAY, server_default=str(DEFAULT_PAYDAY_DAY)
+    )
+    buffer_minor: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=DEFAULT_BUFFER_MINOR,
+        server_default=str(DEFAULT_BUFFER_MINOR),
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
+    )

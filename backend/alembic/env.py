@@ -12,6 +12,8 @@ import app.domains.coaching.review_models  # noqa: F401
 import app.domains.comments.models  # noqa: F401
 import app.domains.conversation.models  # noqa: F401
 import app.domains.events.models  # noqa: F401
+import app.domains.finance.capture.models  # noqa: F401
+import app.domains.finance.models  # noqa: F401
 import app.domains.fitness.met_models  # noqa: F401
 import app.domains.fitness.models  # noqa: F401
 import app.domains.fitness.weight_models  # noqa: F401

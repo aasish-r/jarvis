@@ -1,0 +1,300 @@
+{
+  "version": 1,
+  "description": "Shared Android <-> backend capture contract. The Kotlin unit test (FinanceTransactionFilterTest) asserts the on-device filter/amount extraction against `expect.client`; the backend test (test_finance_capture_device.py) asserts the authoritative server parser against `expect.parse` and, for the same cases, runs them through the evidence pipeline. The on-device filter is deliberately more permissive than the server: it decides only 'is this worth uploading', while the server decides kind/merchant/booking. Keep the allowlists in FinanceCaptureConfig.kt and capture/parsers.py in sync.",
+  "cases": [
+    {
+      "name": "gpay_upi_debit",
+      "source": "phone",
+      "sender": "com.google.android.apps.nbu.paisa.user",
+      "title": "Payment successful",
+      "body": "You paid ₹250.00 to Swiggy on 31 Oct 2026 via Google Pay.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 25000
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 25000,
+          "account_last4": null,
+          "merchant": "Swiggy",
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-10-31"
+        }
+      }
+    },
+    {
+      "name": "phonepe_upi_debit",
+      "source": "phone",
+      "sender": "com.phonepe.app",
+      "title": "Payment successful",
+      "body": "₹1,299 paid to BigBasket. Transaction ID 412345678901.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 129900
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 129900,
+          "account_last4": null,
+          "merchant": "BigBasket",
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "hdfc_app_upi_debit_with_account",
+      "source": "phone",
+      "sender": "com.snapwork.hdfc",
+      "title": "Transaction alert",
+      "body": "Rs.1,299.00 debited from A/c XX5678 on 31-10-26 to VPA swiggy@ybl (UPI Ref No 412345678901). Available Balance Rs.45,000.00",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 129900
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 129900,
+          "account_last4": "5678",
+          "merchant": "swiggy@ybl",
+          "reference_id": "412345678901",
+          "trusted": true,
+          "occurred_on": "2026-10-31"
+        }
+      }
+    },
+    {
+      "name": "hdfc_card_spend_notification",
+      "source": "phone",
+      "sender": "com.snapwork.hdfc",
+      "title": "Transaction alert",
+      "body": "Rs 6,000.00 spent on your HDFC Bank Infinia card ending 2210 at CAR SERVICE on 31-10-26.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 600000
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 600000,
+          "account_last4": "2210",
+          "merchant": "CAR SERVICE",
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-10-31"
+        }
+      }
+    },
+    {
+      "name": "card_bill_payment_is_transfer",
+      "source": "phone",
+      "sender": "com.snapwork.hdfc",
+      "title": "Payment successful",
+      "body": "You paid ₹5,000.00 to HDFC Bank Credit Card XX2210.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 500000
+        },
+        "parse": {
+          "kind": "transfer",
+          "direction": "transfer",
+          "amount_minor": 500000,
+          "account_last4": "2210",
+          "merchant": "HDFC",
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "otp_never_uploaded",
+      "source": "phone",
+      "sender": "com.snapwork.hdfc",
+      "title": "OTP",
+      "body": "OTP for your HDFC Bank Credit Card is 123456. Never share it.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": {
+          "kind": "ignored",
+          "direction": null,
+          "amount_minor": null,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "failed_payment_never_uploaded",
+      "source": "phone",
+      "sender": "com.google.android.apps.nbu.paisa.user",
+      "title": "Payment failed",
+      "body": "Payment of ₹250.00 to Swiggy failed. None of your accounts were debited.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": {
+          "kind": "ignored",
+          "direction": null,
+          "amount_minor": null,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "payment_request_never_uploaded",
+      "source": "phone",
+      "sender": "com.phonepe.app",
+      "title": "Payment request",
+      "body": "Rahul has requested ₹500.00. Tap to pay.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": {
+          "kind": "ignored",
+          "direction": null,
+          "amount_minor": null,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "promo_never_uploaded",
+      "source": "phone",
+      "sender": "net.one97.paytm",
+      "title": "Paytm offer",
+      "body": "Win ₹500 cashback on your next recharge. Shop now!",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": {
+          "kind": "ignored",
+          "direction": null,
+          "amount_minor": null,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "incoming_upi_credit_stages",
+      "source": "phone",
+      "sender": "com.google.android.apps.nbu.paisa.user",
+      "title": "Payment received",
+      "body": "You received ₹1,000.00 from Rahul via Google Pay.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 100000
+        },
+        "parse": {
+          "kind": "transfer",
+          "direction": "transfer",
+          "amount_minor": 100000,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "sms_bank_debit",
+      "source": "sms",
+      "sender": "VK-HDFCBK",
+      "title": null,
+      "body": "Rs.2,000.00 debited from A/c XX1234 on 31-10-26 to VPA amazon@apl. UPI Ref No 512345678901. Avl Bal Rs.30,000.00",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 200000
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 200000,
+          "account_last4": "1234",
+          "merchant": "amazon@apl",
+          "reference_id": "512345678901",
+          "trusted": true,
+          "occurred_on": "2026-10-31"
+        }
+      }
+    },
+    {
+      "name": "unallowlisted_phone_app_dropped",
+      "source": "phone",
+      "sender": "com.whatsapp",
+      "title": "Rahul",
+      "body": "You paid ₹250.00 to Swiggy",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": null
+      }
+    },
+    {
+      "name": "unallowlisted_sms_sender_dropped",
+      "source": "sms",
+      "sender": "AD-AMAZON",
+      "title": null,
+      "body": "Rs.2,299.00 debited from A/c XX1111 on 31-10-26.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": null
+      }
+    }
+  ]
+}

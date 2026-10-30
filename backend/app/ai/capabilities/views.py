@@ -163,6 +163,62 @@ _BULK_TASK_ACTIONS: Mapping[str, ViewComponentAction] = {
     "bulk_delete": ViewComponentAction("tasks.bulk_delete", "Delete"),
 }
 
+
+class FinanceWindowPayload(BaseModel):
+    """The payday window a finance Pane states ("until 29 Nov")."""
+
+    model_config = ConfigDict(extra="allow")
+
+    start: str
+    end: str
+
+
+class FinanceOverviewComponentsPayload(BaseModel):
+    """The itemised pieces behind Available; every subtraction is named."""
+
+    model_config = ConfigDict(extra="allow")
+
+    money_on_hand_minor: int
+    card_dues_minor: int
+    bills_due_minor: int
+    planned_task_costs_minor: int
+    buffer_minor: int
+
+
+class FinanceOverviewParams(BaseModel):
+    """`finance.overview`: the Available number and the components behind it."""
+
+    model_config = ConfigDict(extra="allow")
+
+    available_minor: int
+    currency: str
+    window: FinanceWindowPayload
+    components: FinanceOverviewComponentsPayload
+
+
+class FinanceTrendMonthPayload(BaseModel):
+    month: str
+    total_minor: int
+    one_off_minor: int
+
+
+class FinanceTrendHeadPayload(BaseModel):
+    name: str
+    total_minor: int
+    one_off_minor: int = 0
+
+
+class FinanceTrendsParams(BaseModel):
+    """`finance.trends`: monthly totals and the split by Head."""
+
+    model_config = ConfigDict(extra="allow")
+
+    total: list[FinanceTrendMonthPayload]
+    by_head: list[FinanceTrendHeadPayload]
+    current_month_total_minor: int
+    current_month_one_off_minor: int
+
+
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
     ViewComponentSpec(
         id="tasks.list",
@@ -375,6 +431,26 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         form="pane",
         # Read-only: the reason picker lives on the block's own cancel gesture
         # (planner cancel endpoint), not in this Pane (ADR-0035).
+    ),
+    ViewComponentSpec(
+        id="finance.overview",
+        title="Available",
+        description=(
+            "The itemised amount left to spend before payday, with money on hand, "
+            "card dues, bills due, planned task costs and the buffer."
+        ),
+        form="pane",
+        params_schema=FinanceOverviewParams,
+    ),
+    ViewComponentSpec(
+        id="finance.trends",
+        title="Spending trends",
+        description=(
+            "Monthly spending and the split by Head, with one-off spends "
+            "separated from the regular baseline."
+        ),
+        form="pane",
+        params_schema=FinanceTrendsParams,
     ),
 )
 

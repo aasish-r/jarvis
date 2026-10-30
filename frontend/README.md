@@ -34,6 +34,15 @@ affordances its host injects (the Pane injects none, so that surface renders
 read-only). Add note-facing behaviour to the shared renderer/editor, never to a
 host — the two surfaces must not fork again.
 
+## Spending trends render once
+
+Money follows the same rule. The monthly series and by-Head list are the shared
+renderers in `src/components/charts/` (`MonthlySpendingChart`,
+`SpendingByHeadList`, shaped by `spendingTrends.ts`); the Money page card and
+the `finance.trends` Pane (`viewComponents/FinanceTrendsView.tsx`) both consume
+`components/finance/SpendingTrendsCard.tsx`. Add trend behaviour there, never to
+one host — the page and the Conversation must show the same shape.
+
 ## Where to put a new file
 
 - **New route screen** → `frontend/src/pages/<Name>.tsx`, then add a `<Route>`

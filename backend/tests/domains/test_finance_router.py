@@ -1,0 +1,444 @@
+"""Money HTTP surface (#326): owner scoping, effects and the REST shapes.
+
+The router is exercised through the authenticated client fixture, so these tests
+cover the same path the web app will call. The money arithmetic itself is pinned
+at the service seam; here the contract is scoping, effect declarations and the
+wire shapes.
+"""
+
+from datetime import date, timedelta
+
+import pytest
+
+from app.domains.tasks.models import Task
+
+PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
+
+
+async def _auth(client, email: str) -> tuple[dict, str]:
+    response = await client.post(
+        "/api/auth/register",
+        json={"email": email, "password": PASSWORD, "name": "Money"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return {"Authorization": f"Bearer {body['token']}"}, body["user"]["id"]
+
+
+@pytest.fixture
+async def auth(client):
+    headers, user_id = await _auth(client, "money@example.com")
+    return headers, user_id
+
+
+async def _create_account(client, headers, *, kind="bank", balance=5_000_000, name="HDFC"):
+    response = await client.post(
+        "/api/finance/accounts",
+        headers=headers,
+        json={"name": name, "kind": kind, "balance_minor": balance},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _log(client, headers, **overrides):
+    payload = {
+        "amount_minor": 600_000,
+        "my_share_minor": 200_000,
+        "occurred_on": "2026-10-26",
+        "head": "Dining",
+        "merchant": "Toit",
+        "note": "₹4,000 to come back",
+    }
+    payload.update(overrides)
+    return await client.post("/api/finance/transactions", headers=headers, json=payload)
+
+
+async def test_money_flow_through_rest(client, auth):
+    headers, _ = auth
+    bank = await _create_account(client, headers)
+    card = await _create_account(
+        client, headers, kind="credit_card", balance=1_000_000, name="Infinia"
+    )
+    assert {bank["kind"], card["kind"]} == {"bank", "credit_card"}
+
+    heads = (await client.get("/api/finance/heads", headers=headers)).json()
+    assert len(heads) == 8
+    dining = next(head for head in heads if head["name"] == "Dining")
+
+    created = await _log(client, headers)
+    assert created.status_code == 200, created.text
+    transaction = created.json()
+    assert transaction["amount_minor"] == 600_000
+    assert transaction["my_share_minor"] == 200_000
+    assert transaction["head_name"] == "Dining"
+    assert "finance" in created.headers.get("x-data-effects", "")
+
+    listing = await client.get("/api/finance/transactions", headers=headers)
+    assert listing.status_code == 200
+    body = listing.json()
+    assert body["count"] == 1
+    assert body["total_minor"] == 200_000
+
+    filtered = await client.get(
+        "/api/finance/transactions",
+        headers=headers,
+        params={"head_id": dining["id"], "one_off": "false"},
+    )
+    assert filtered.json()["count"] == 1
+    assert filtered.json()["total_minor"] == 200_000
+
+    overview = await client.get(
+        "/api/finance/overview", headers=headers, params={"as_of": "2026-10-30"}
+    )
+    assert overview.status_code == 200
+    payload = overview.json()
+    assert payload["window"] == {"start": "2026-10-30", "end": "2026-11-29"}
+    assert payload["components"]["money_on_hand_minor"] == 5_000_000
+    assert payload["components"]["card_dues_minor"] == 1_000_000
+    assert payload["components"]["buffer_minor"] == 1_000_000
+    assert payload["available_minor"] == 3_000_000
+    assert payload["month"]["total_minor"] == 200_000
+
+    patched = await client.patch(
+        f"/api/finance/transactions/{transaction['id']}",
+        headers=headers,
+        json={"my_share_minor": 150_000, "one_off": True},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["my_share_minor"] == 150_000
+    assert patched.json()["one_off"] is True
+
+    deleted = await client.delete(f"/api/finance/transactions/{transaction['id']}", headers=headers)
+    assert deleted.status_code == 204
+    empty = await client.get("/api/finance/transactions", headers=headers)
+    assert empty.json()["count"] == 0
+
+    restored = await client.post(
+        f"/api/finance/transactions/{transaction['id']}/restore", headers=headers
+    )
+    assert restored.status_code == 200
+    assert restored.json()["my_share_minor"] == 150_000
+
+
+async def test_owner_scoping_across_every_money_read_and_write(client, auth):
+    first_headers, _ = auth
+    transaction = (await _log(client, first_headers)).json()
+    second_headers, _ = await _auth(client, "other@example.com")
+
+    listing = await client.get("/api/finance/transactions", headers=second_headers)
+    assert listing.json()["count"] == 0
+    overview = await client.get(
+        "/api/finance/overview", headers=second_headers, params={"as_of": "2026-10-30"}
+    )
+    assert overview.json()["accounts"] == []
+    patched = await client.patch(
+        f"/api/finance/transactions/{transaction['id']}",
+        headers=second_headers,
+        json={"my_share_minor": 1},
+    )
+    assert patched.status_code == 404
+    deleted = await client.delete(
+        f"/api/finance/transactions/{transaction['id']}", headers=second_headers
+    )
+    assert deleted.status_code == 404
+
+
+async def test_settings_defaults_and_update_move_the_window(client, auth):
+    headers, _ = auth
+
+    settings = (await client.get("/api/finance/settings", headers=headers)).json()
+    assert settings["payday_day"] == 29
+    assert settings["buffer_minor"] == 1_000_000
+
+    updated = await client.put(
+        "/api/finance/settings",
+        headers=headers,
+        json={"payday_day": 5, "buffer_minor": 200_000},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["payday_day"] == 5
+    assert "finance" in updated.headers.get("x-data-effects", "")
+
+    overview = (
+        await client.get("/api/finance/overview", headers=headers, params={"as_of": "2026-10-30"})
+    ).json()
+    assert overview["window"]["end"] == "2026-11-05"
+    assert overview["components"]["buffer_minor"] == 200_000
+
+
+async def test_bills_crud_feeds_available(client, auth):
+    headers, _ = auth
+    # A fixed future date keeps the assertion independent of when CI runs.
+    future = date(2030, 1, 15)
+
+    created = await client.post(
+        "/api/finance/bills",
+        headers=headers,
+        json={
+            "name": "Broadband",
+            "amount_minor": 100_000,
+            "due_on": future.isoformat(),
+            "recurrence": "monthly",
+        },
+    )
+    assert created.status_code == 200, created.text
+    bill = created.json()
+    assert bill["next_due_on"] == future.isoformat()
+    assert "finance" in created.headers.get("x-data-effects", "")
+
+    overview = (
+        await client.get(
+            "/api/finance/overview",
+            headers=headers,
+            params={"as_of": (future - timedelta(days=1)).isoformat()},
+        )
+    ).json()
+    assert overview["components"]["bills_due_minor"] == 100_000
+    assert [row["name"] for row in overview["bills"]] == ["Broadband"]
+
+    patched = await client.patch(
+        f"/api/finance/bills/{bill['id']}",
+        headers=headers,
+        json={"amount_minor": 120_000, "is_active": False},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["amount_minor"] == 120_000
+
+    listing = await client.get("/api/finance/bills", headers=headers)
+    assert listing.json() == []
+    inactive = await client.get(
+        "/api/finance/bills", headers=headers, params={"include_inactive": "true"}
+    )
+    assert len(inactive.json()) == 1
+
+    deleted = await client.delete(f"/api/finance/bills/{bill['id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert (
+        await client.get("/api/finance/bills", headers=headers, params={"include_inactive": "true"})
+    ).json() == []
+
+
+async def test_task_budget_surface(client, db, auth):
+    headers, user_id = auth
+    task = Task(
+        user_id=user_id,
+        title="Car servicing",
+        status="confirmed",
+        scheduled_date=date(2026, 11, 2),
+    )
+    db.add(task)
+    await db.flush()
+
+    empty = await client.get(f"/api/finance/tasks/{task.id}/budget", headers=headers)
+    assert empty.status_code == 200
+    assert empty.json()["planned_minor"] is None
+    assert empty.json()["actual_minor"] == 0
+
+    planned = await client.put(
+        f"/api/finance/tasks/{task.id}/budget",
+        headers=headers,
+        json={"planned_minor": 200_000},
+    )
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["planned_minor"] == 200_000
+    assert planned.json()["variance_minor"] == -200_000
+    assert "finance" in planned.headers.get("x-data-effects", "")
+
+    logged = await _log(client, headers, task_id=task.id, my_share_minor=300_000)
+    assert logged.status_code == 200
+    read = (await client.get(f"/api/finance/tasks/{task.id}/budget", headers=headers)).json()
+    assert read["actual_minor"] == 300_000
+    assert read["variance_minor"] == 100_000
+    assert len(read["linked_expenses"]) == 1
+
+    cleared = await client.put(
+        f"/api/finance/tasks/{task.id}/budget",
+        headers=headers,
+        json={"planned_minor": None},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["planned_minor"] is None
+
+    missing = await client.get("/api/finance/tasks/not-a-task/budget", headers=headers)
+    assert missing.status_code == 404
+
+
+async def test_invalid_amounts_and_missing_auth_are_rejected(client, auth):
+    headers, _ = auth
+
+    bad_share = await _log(client, headers, amount_minor=100_000, my_share_minor=200_000)
+    assert bad_share.status_code == 400
+
+    unauthenticated = await client.get("/api/finance/overview")
+    assert unauthenticated.status_code == 401
+
+
+async def test_trends_endpoint_returns_series_and_heads(client, auth, monkeypatch):
+    # Freeze the user-local clock instead of relying on the day CI runs.
+    from app.domains.finance import service as finance_service
+
+    async def fixed_today(db, user_id):
+        return date(2026, 10, 30)
+
+    monkeypatch.setattr(finance_service, "today", fixed_today)
+    headers, _ = auth
+    await _log(client, headers, occurred_on="2026-10-26")
+    await _log(
+        client,
+        headers,
+        occurred_on=date.today().isoformat(),
+        amount_minor=500_000,
+        my_share_minor=500_000,
+        head="Shopping",
+        one_off=True,
+    )
+
+    response = await client.get("/api/finance/trends", headers=headers, params={"months": 3})
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["total"]) == 3
+    # Descending by total, with the one-off part of each Head on the wire.
+    assert [row["name"] for row in body["by_head"]] == ["Shopping", "Dining"]
+    heads = {row["name"]: row for row in body["by_head"]}
+    assert heads["Shopping"]["total_minor"] == 500_000
+    assert heads["Shopping"]["one_off_minor"] == 500_000
+    assert heads["Dining"]["one_off_minor"] == 0
+    assert body["current_month_total_minor"] == 700_000
+    assert body["current_month_one_off_minor"] == 500_000
+
+
+# --- Review remediation regressions (#326) -----------------------------------
+
+
+async def test_patch_that_does_not_mention_amounts_preserves_my_share(client, auth):
+    headers, _ = auth
+    created = (await _log(client, headers)).json()
+    assert created["my_share_minor"] == 200_000
+
+    patched = await client.patch(
+        f"/api/finance/transactions/{created['id']}",
+        headers=headers,
+        json={"merchant": "Shell"},
+    )
+
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["amount_minor"] == 600_000
+    assert patched.json()["my_share_minor"] == 200_000
+
+
+async def test_head_list_ids_are_usable_and_new_heads_append(client, auth):
+    headers, _ = auth
+    heads = (await client.get("/api/finance/heads", headers=headers)).json()
+    assert len(heads) == 8
+
+    created = await _log(client, headers, head_id=heads[0]["id"], head=None)
+    assert created.status_code == 200, created.text
+    assert created.json()["head_id"] == heads[0]["id"]
+
+    added = await client.post("/api/finance/heads", headers=headers, json={"name": "Taxes"})
+    assert added.status_code == 200
+    assert added.json()["sort_order"] > max(head["sort_order"] for head in heads)
+
+
+async def test_explicit_nulls_on_non_nullable_patch_fields_are_400(client, auth):
+    headers, _ = auth
+    account = (await _create_account(client, headers)).copy()
+    bad_account = await client.patch(
+        f"/api/finance/accounts/{account['id']}", headers=headers, json={"name": None}
+    )
+    assert bad_account.status_code == 400
+
+    bill = (
+        await client.post(
+            "/api/finance/bills",
+            headers=headers,
+            json={"name": "Netflix", "amount_minor": 64900, "due_on": "2030-01-15"},
+        )
+    ).json()
+    bad_bill = await client.patch(
+        f"/api/finance/bills/{bill['id']}", headers=headers, json={"name": None}
+    )
+    assert bad_bill.status_code == 400
+    bad_active = await client.patch(
+        f"/api/finance/bills/{bill['id']}", headers=headers, json={"is_active": None}
+    )
+    assert bad_active.status_code == 400
+
+
+async def test_transaction_totals_span_the_filter_not_the_page(client, auth):
+    headers, _ = auth
+    for amount in (100_000, 200_000, 300_000):
+        created = await _log(client, headers, amount_minor=amount, my_share_minor=amount)
+        assert created.status_code == 200
+
+    listing = (
+        await client.get("/api/finance/transactions", headers=headers, params={"limit": 2})
+    ).json()
+
+    assert listing["count"] == 2  # the page
+    assert listing["total_count"] == 3  # the filter
+    assert listing["total_minor"] == 600_000
+
+
+async def test_transaction_status_and_direction_filters(client, auth):
+    headers, _ = auth
+    review = await _log(
+        client,
+        headers,
+        merchant="Unsorted",
+        head=None,
+        head_id=None,
+        status="needs_review",
+    )
+    assert review.status_code == 200, review.text
+    await _log(client, headers, merchant="Posted")
+    refund = await _log(
+        client, headers, merchant="Refund", amount_minor=100_000, my_share_minor=100_000
+    )
+    assert refund.status_code == 200
+    patched = await client.patch(
+        f"/api/finance/transactions/{refund.json()['id']}",
+        headers=headers,
+        json={"direction": "refund"},
+    )
+    assert patched.status_code == 200
+
+    needs_review = (
+        await client.get(
+            "/api/finance/transactions",
+            headers=headers,
+            params={"status": "needs_review"},
+        )
+    ).json()
+    assert needs_review["total_count"] == 1
+    assert needs_review["transactions"][0]["merchant"] == "Unsorted"
+
+    refunds = (
+        await client.get(
+            "/api/finance/transactions",
+            headers=headers,
+            params={"direction": "refund"},
+        )
+    ).json()
+    assert refunds["total_count"] == 1
+    assert refunds["transactions"][0]["merchant"] == "Refund"
+
+
+async def test_transaction_partial_patch_null_columns_are_400(client, auth):
+    headers, _ = auth
+    created = (await _log(client, headers)).json()
+
+    for patch in ({"amount_minor": None}, {"my_share_minor": None}, {"direction": None}):
+        response = await client.patch(
+            f"/api/finance/transactions/{created['id']}", headers=headers, json=patch
+        )
+        assert response.status_code == 400, patch
+
+    account = await _create_account(client, headers)
+    response = await client.patch(
+        f"/api/finance/accounts/{account['id']}",
+        headers=headers,
+        json={"is_archived": None},
+    )
+    assert response.status_code == 400

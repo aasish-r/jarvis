@@ -43,6 +43,12 @@ const VERBS = [
     ],
     matchPaths: ["/tasks", "/planner", "/goals", "/notes", "/progress"],
   },
+  {
+    label: "Money",
+    defaultPath: "/money",
+    items: [{ label: "Money", path: "/money" }],
+    matchPaths: ["/money"],
+  },
 ];
 
 export function TopNav({
