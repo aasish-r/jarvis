@@ -85,7 +85,9 @@ and resolved tasks never reserve money; a Planned cost outside the window does n
 
 All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes undoable:
 
-- `finance.summary` (read) — the itemised Available read; emits the `finance.overview` View.
+- `finance.summary` (read) — the itemised Available read; emits the `finance.overview` View and, from
+  the same ledger read, the `finance.trends` View (#328). Trends rides on the summary so the tool
+  catalog stays small (ADR-0042/0043).
 - `finance.list_transactions` (read) — filtered Expenses/refunds/transfers plus the net total.
 - `finance.log_expense` (write) — total paid, My share, Head (created inline when new), merchant, date,
   One-off, account and optional task link; re-renders Available; undo soft-deletes the row.
@@ -104,8 +106,9 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET /transactions` — filters: `date_from`, `date_to`, `head_id`, `account_id`, `task_id`, `one_off`,
   `direction`, `q`, `limit`, `offset`; returns rows, count and the net total at My share.
 - `POST|GET|PATCH /transactions/{id}`, `DELETE /transactions/{id}` (soft), `POST .../restore`.
-- `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (including
-  a "Not sorted yet" row) and current-month totals.
+- `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (each
+  Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
+  per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.
 - `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence.
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
@@ -191,12 +194,13 @@ reads only the label `Jarvis/Finance` (the filter/label contract) and nothing el
    alerts, then connect from Money. A missing label surfaces as a quiet `setup_required` state with the
    filter hint; the sync never reads unlabelled mail.
 
-## Frontend (T2)
+## Frontend
 
-The Money workspace (`/money`), `finance.overview`/`finance.trends` web components, the review strip
-and the task Planned/Actual section are the T2/T4 tracer tickets; the backend marks both View
-Components as pending on the web in `backend/tests/test_view_component_ids.py` until then. The effect
-token and query-key family already exist (`frontend/src/lib/effects.ts`, `lib/queryKeys.ts`).
+The Money workspace (`/money`) with `finance.overview`/`finance.trends` web components, the review
+strip and the task Planned/Actual section are live (#327/#328/#329). The spending-trends chart and
+by-Head renderers under `frontend/src/components/charts/` are shared by the page and the Pane; the
+one-off split is data from this read, not a second query. The effect token and query-key family live
+in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
 
 ## Tests
 

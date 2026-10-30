@@ -720,6 +720,7 @@ async def spending_by_head(
             FinanceTransaction.head_id,
             FinanceTransaction.direction,
             FinanceTransaction.my_share_minor,
+            FinanceTransaction.one_off,
         ).where(
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.deleted_at.is_(None),
@@ -729,8 +730,12 @@ async def spending_by_head(
         )
     )
     totals: dict[str | None, int] = {}
-    for head_id, direction, my_share_minor in result.all():
-        totals[head_id] = totals.get(head_id, 0) + _net_spend(direction, my_share_minor)
+    one_offs: dict[str | None, int] = {}
+    for head_id, direction, my_share_minor, one_off in result.all():
+        amount = _net_spend(direction, my_share_minor)
+        totals[head_id] = totals.get(head_id, 0) + amount
+        if one_off:
+            one_offs[head_id] = one_offs.get(head_id, 0) + amount
     head_ids = {head_id for head_id in totals if head_id}
     names: dict[str, str] = {}
     if head_ids:
@@ -745,6 +750,7 @@ async def spending_by_head(
             head_id=head_id,
             name=names.get(head_id, "Unknown Head") if head_id else "Not sorted yet",
             total_minor=total,
+            one_off_minor=one_offs.get(head_id, 0),
         )
         for head_id, total in totals.items()
     ]

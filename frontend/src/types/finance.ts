@@ -177,6 +177,11 @@ export interface FinanceTrendHead {
   head_id: string | null;
   name: string;
   total_minor: number;
+  /**
+   * The One-off part of this Head's current month (#328). Optional so a Pane
+   * payload persisted before the split existed still renders (treated as 0).
+   */
+  one_off_minor?: number;
 }
 
 export interface FinanceTrends {

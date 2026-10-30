@@ -360,6 +360,10 @@ class TrendHead(BaseModel):
     head_id: str | None = None
     name: str
     total_minor: int
+    # The one-off part of this Head's month, so the All / Regular / One-off
+    # filter stays consistent between the monthly series and the by-Head list
+    # (#328). Extra on the wire; older payloads default it to zero.
+    one_off_minor: int = 0
 
 
 class TrendsResponse(BaseModel):

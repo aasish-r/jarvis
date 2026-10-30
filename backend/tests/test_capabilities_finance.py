@@ -72,7 +72,9 @@ def test_the_finance_surface_is_registered_with_the_right_scopes():
         assert registry.get(name).hidden is True, name
 
 
-async def test_summary_returns_the_itemised_available_and_a_valid_view(db, sample_user):
+async def test_summary_returns_the_itemised_available_and_a_valid_view(
+    db, sample_user, monkeypatch
+):
     context = _context(db, sample_user)
     await service.create_account(
         db, sample_user.id, {"name": "HDFC", "kind": "bank", "balance_minor": 5_000_000}
@@ -82,6 +84,16 @@ async def test_summary_returns_the_itemised_available_and_a_valid_view(db, sampl
         sample_user.id,
         {"name": "Infinia", "kind": "credit_card", "balance_minor": 1_000_000},
     )
+    await service.create_transaction(
+        db,
+        sample_user.id,
+        {"amount_minor": 200_000, "occurred_on": DAY, "head": "Dining"},
+    )
+
+    async def fake_today(db_, user_id):
+        return DAY
+
+    monkeypatch.setattr(service, "today", fake_today)
 
     result = await _capability("finance.summary").run(context, SummaryInput())
 
@@ -89,10 +101,19 @@ async def test_summary_returns_the_itemised_available_and_a_valid_view(db, sampl
     assert result.output["available_minor"] == overview.available_minor
     assert result.output["window"]["end"] == "2026-11-29"
     assert result.output["components"]["money_on_hand_minor"] == 5_000_000
-    assert [view.component_id for view in result.views] == ["finance.overview"]
+    # The summary is a read over the same ledger, so it opens both the Available
+    # Pane and the spending-trends Pane (#328).
+    assert [view.component_id for view in result.views] == [
+        "finance.overview",
+        "finance.trends",
+    ]
     # render() validated the payload against the declared schema; the View
     # Reference carries the same payload for the Pane.
     assert result.views[0].params["available_minor"] == overview.available_minor
+    assert len(result.output["trends"]["total"]) == 6
+    assert result.output["trends"]["current_month_total_minor"] == 200_000
+    assert result.views[1].params["current_month_total_minor"] == 200_000
+    assert result.views[1].params["by_head"][0]["name"] == "Dining"
 
 
 async def test_log_expense_stores_my_share_and_undo_removes_it(db, sample_user):
