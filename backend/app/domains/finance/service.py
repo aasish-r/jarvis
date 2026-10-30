@@ -616,14 +616,16 @@ async def update_transaction(
         )
         if head is not None or "head_id" in data or "head" in data:
             transaction.head_id = head.id if head is not None else None
-    if data.get("account_id") is not None:
-        if await get_account(db, user_id, data["account_id"]) is None:
-            raise ValueError(f"Account '{data['account_id']}' was not found.")
-        transaction.account_id = data["account_id"]
-    if data.get("task_id") is not None:
-        if await get_owned_task(db, user_id, data["task_id"]) is None:
-            raise ValueError(f"Task '{data['task_id']}' was not found.")
-        transaction.task_id = data["task_id"]
+    if "account_id" in data:
+        account_id = data["account_id"]
+        if account_id is not None and await get_account(db, user_id, account_id) is None:
+            raise ValueError(f"Account '{account_id}' was not found.")
+        transaction.account_id = account_id
+    if "task_id" in data:
+        task_id = data["task_id"]
+        if task_id is not None and await get_owned_task(db, user_id, task_id) is None:
+            raise ValueError(f"Task '{task_id}' was not found.")
+        transaction.task_id = task_id
     if data.get("occurred_on") is not None:
         transaction.occurred_on = data["occurred_on"]
     if data.get("direction") is not None:
@@ -632,9 +634,9 @@ async def update_transaction(
         transaction.status = data["status"]
     if data.get("one_off") is not None:
         transaction.one_off = bool(data["one_off"])
-    if data.get("merchant") is not None:
+    if "merchant" in data:
         transaction.merchant = _clean_name(data["merchant"]) or None
-    if data.get("note") is not None:
+    if "note" in data:
         transaction.note = _clean_name(data["note"]) or None
     if data.get("external_ref") is not None:
         transaction.external_ref = data["external_ref"]
