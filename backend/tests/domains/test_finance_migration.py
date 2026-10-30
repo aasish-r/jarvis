@@ -134,6 +134,21 @@ def test_finance_migration_creates_and_drops_the_ledger(tmp_path):
     transaction_indexes = {index["name"] for index in inspector.get_indexes("finance_transactions")}
     assert "uq_finance_transactions_user_source_ref" in transaction_indexes
     assert "ix_finance_transactions_user_date" in transaction_indexes
+    # Composite owner-scoped indexes cover the queries; the redundant singles
+    # and the duplicate task-budget index were removed.
+    assert "ix_finance_transactions_head_id" not in transaction_indexes
+    assert "ix_finance_transactions_account_id" not in transaction_indexes
+    assert "ix_finance_task_budgets_user_task" not in {
+        index["name"] for index in inspector.get_indexes("finance_task_budgets")
+    }
+
+    # Non-negative money is enforced at the database boundary too.
+    bill_checks = {check["name"] for check in inspector.get_check_constraints("finance_bills")}
+    assert {"ck_finance_bills_recurrence", "ck_finance_bills_amount"} <= bill_checks
+    budget_checks = {
+        check["name"] for check in inspector.get_check_constraints("finance_task_budgets")
+    }
+    assert "ck_finance_task_budgets_planned" in budget_checks
 
     # Money's task reference is deliberately detached: no FK to tasks, so the
     # tasks retention purge cannot cascade finance history.

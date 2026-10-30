@@ -101,8 +101,14 @@ from app.ai.capabilities import build_default_registry
 # the shortest descriptions that keep amount units, My-share semantics and the
 # clear-the-plan value unambiguous. Measured 2026-10-30: 71,198 -> 75,019 chars
 # / 88 -> 93 visible tools (+3,821). That is still 1.4% below the 76,079
-# pre-hardening surface, so the floor is restated as "at least 1% below" and
-# BUDGET_CHARS moves to 75,450 (431 chars of headroom), still the binding guard.
+# pre-hardening surface, so the floor is restated as "at least 1% below".
+#
+# 2026-10-31 (T1 review remediation): the review fixes added the enum Literals,
+# rupee-unit hints and the formatted-label outputs, then the prose was trimmed
+# again; measured 71,198 -> 75,067 chars / 88 -> 93 visible tools (+3,869, 1.3%
+# below pre-hardening). The binding guard is the 0.99 x 76,079 = 75,318 floor in
+# `test_tool_surface_keeps_its_hardening_win`, not BUDGET_CHARS: this comment's
+# budget is deliberately the looser secondary bound (383 chars of headroom).
 BUDGET_CHARS = 75_450
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
@@ -131,8 +137,9 @@ def test_tool_surface_keeps_its_hardening_win():
     # Progress/health reads (+1.2k), the #313 completed-match sentence (+258),
     # the #320 suggestion-review writes (+3.6k) and the ADR-0053 note-comment
     # tools (+1.6k) and the #326 Money surface (+3.8k), so the promise is
-    # restated as "still at least 1% below the pre-hardening surface". Both
-    # bounds sit just above the measured 75,019.
+    # restated as "still at least 1% below the pre-hardening surface". The
+    # measured surface is 75,067, so this 0.99 floor (75,318) binds tighter
+    # than BUDGET_CHARS (75,450).
     serialized = _serialized_surface()
 
     assert len(serialized) <= PRE_HARDENING_CHARS * 0.99, (

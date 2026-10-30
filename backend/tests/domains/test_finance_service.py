@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from app.core.effects import begin_effects, drain_effects
 from app.domains.finance import service
 from app.domains.finance.models import (
+    FinanceHead,
     FinanceSettings,
     FinanceTaskBudget,
     FinanceTransaction,
@@ -401,7 +402,9 @@ async def test_task_planned_vs_actual_and_clear(db, sample_user):
     read = await service.task_budget_response(db, user_id, task.id)
     assert read.actual_minor == 280_000
     assert read.variance_minor == 80_000
+    assert read.currency == "INR"
     assert len(read.linked_expenses) == 2
+    assert all(expense.currency == "INR" for expense in read.linked_expenses)
 
     cleared = await service.set_task_budget(db, user_id, task=task, planned_minor=None)
     assert cleared.planned_minor is None
@@ -446,3 +449,155 @@ async def test_soft_deleted_expense_stays_in_finance_history(db, sample_user):
     stored = await db.get(FinanceTransaction, transaction.id)
     assert stored is not None
     assert stored.task_id is not None
+
+
+# --- Review remediation regressions (#326) -----------------------------------
+
+
+async def test_update_transaction_preserves_my_share_when_amounts_are_untouched(db, sample_user):
+    user_id = sample_user.id
+    transaction = await _expense(db, user_id, amount_minor=600_000, my_share_minor=200_000)
+
+    updated = await service.update_transaction(db, user_id, transaction, {"merchant": "Shell"})
+
+    assert updated.amount_minor == 600_000
+    assert updated.my_share_minor == 200_000
+    assert await service.month_spend(db, user_id, date(2026, 10, 15)) == (200_000, 0)
+
+    # A head-only correction must preserve the split too.
+    fuel = await service.resolve_head(db, user_id, name="Fuel")
+    updated = await service.update_transaction(db, user_id, updated, {"head_id": fuel.id})
+    assert updated.my_share_minor == 200_000
+
+
+async def test_update_transaction_amount_only_clamps_my_share(db, sample_user):
+    user_id = sample_user.id
+    transaction = await _expense(db, user_id, amount_minor=600_000, my_share_minor=500_000)
+
+    updated = await service.update_transaction(db, user_id, transaction, {"amount_minor": 300_000})
+
+    assert updated.amount_minor == 300_000
+    assert updated.my_share_minor == 300_000
+
+
+async def test_list_totals_span_the_whole_filter_not_just_the_page(db, sample_user):
+    user_id = sample_user.id
+    for amount in (100_000, 200_000, 300_000):
+        await _expense(db, user_id, amount_minor=amount, merchant=f"M{amount}")
+
+    response = await service.transaction_list_response(db, user_id, limit=2)
+
+    assert response.count == 2  # this page
+    assert response.total_count == 3  # the whole filter
+    assert response.total_minor == 600_000
+    assert len(response.transactions) == 2
+
+
+async def test_create_transaction_seeds_the_default_heads_on_first_write(db, sample_user):
+    # A fresh owner with no page read: the Expense write itself must perform the
+    # seed, so the ledger never starts headless even if no read happened first.
+    from app.core.models import User
+
+    fresh = User(email="fresh-money@e.com", password_hash="x", name="Fresh")
+    db.add(fresh)
+    await db.flush()
+    before = await db.scalar(
+        select(func.count()).select_from(FinanceHead).where(FinanceHead.user_id == fresh.id)
+    )
+    assert before == 0
+
+    await _expense(db, fresh.id, amount_minor=240_000)
+    heads = await service.list_heads(db, fresh.id, seed=False)
+
+    assert [head.name for head in heads] == list(service.DEFAULT_HEADS)
+    assert [head.id for head in heads] == [
+        service.default_head_id(fresh.id, name) for name in service.DEFAULT_HEADS
+    ]
+    count = await db.scalar(
+        select(func.count()).select_from(FinanceHead).where(FinanceHead.user_id == fresh.id)
+    )
+    assert count == len(service.DEFAULT_HEADS)
+
+
+async def test_archiving_every_head_does_not_reseed_or_raise(db, sample_user):
+    user_id = sample_user.id
+    heads = await service.list_heads(db, user_id)
+    assert len(heads) == len(service.DEFAULT_HEADS)
+    for head in heads:
+        await service.update_head(db, user_id, head, {"is_archived": True})
+
+    active = await service.ensure_default_heads(db, user_id)
+
+    assert active == []
+    rows = await db.scalar(
+        select(func.count()).select_from(FinanceHead).where(FinanceHead.user_id == user_id)
+    )
+    assert rows == len(service.DEFAULT_HEADS)
+    assert await service.list_heads(db, user_id) == []
+
+
+async def test_negative_bill_and_planned_cost_are_rejected(db, sample_user):
+    user_id = sample_user.id
+    with pytest.raises(ValueError, match="negative"):
+        await service.create_bill(
+            db,
+            user_id,
+            {"name": "Bad", "amount_minor": -1, "due_on": date(2026, 11, 1)},
+        )
+
+    task = await _task(db, user_id, title="Car servicing", scheduled=date(2026, 11, 2))
+    with pytest.raises(ValueError, match="negative"):
+        await service.set_task_budget(db, user_id, task=task, planned_minor=-500)
+
+
+async def test_account_and_bill_updates_reject_explicit_nulls(db, sample_user):
+    user_id = sample_user.id
+    account = await _account(db, user_id)
+    with pytest.raises(ValueError, match="cannot be blank"):
+        await service.update_account(db, user_id, account, {"name": None})
+    with pytest.raises(ValueError, match="cannot be blank"):
+        await service.update_account(db, user_id, account, {"balance_minor": None})
+    with pytest.raises(ValueError, match="needs a name"):
+        await service.update_account(db, user_id, account, {"name": "   "})
+
+    bill = await service.create_bill(
+        db,
+        user_id,
+        {"name": "Netflix", "amount_minor": 64900, "due_on": date(2026, 11, 3)},
+    )
+    with pytest.raises(ValueError, match="cannot be blank"):
+        await service.update_bill(db, user_id, bill, {"name": None})
+    with pytest.raises(ValueError, match="cannot be blank"):
+        await service.update_bill(db, user_id, bill, {"is_active": None})
+    assert bill.name == "Netflix"
+
+
+async def test_duplicate_external_ref_cannot_leave_a_partial_head(db, sample_user):
+    user_id = sample_user.id
+    first = await _expense(db, user_id, source="gmail", external_ref="m-1")
+    heads_before = {head.name for head in await service.list_heads(db, user_id, seed=False)}
+
+    with pytest.raises(ValueError, match="already recorded"):
+        await service.create_transaction(
+            db,
+            user_id,
+            {
+                "occurred_on": date(2026, 10, 5),
+                "amount_minor": 100_000,
+                "source": "gmail",
+                "external_ref": "m-1",
+                "head": "Should Not Exist",
+            },
+        )
+
+    heads_after = {head.name for head in await service.list_heads(db, user_id, seed=False)}
+    assert "Should Not Exist" not in heads_after
+    assert heads_after == heads_before
+    assert first.external_ref == "m-1"
+
+
+def test_open_task_statuses_are_one_canonical_tuple():
+    from app.core.cross_domain_reads import OPEN_TASK_STATUSES
+
+    assert OPEN_TASK_STATUSES == ("pending_review", "confirmed", "scheduled", "in_progress")
+    assert set(OPEN_TASK_STATUSES).isdisjoint({"done", "skipped"})
