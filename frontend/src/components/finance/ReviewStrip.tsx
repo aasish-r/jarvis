@@ -35,7 +35,8 @@ function sourceLabel(source: string): string {
 /**
  * The review strip: staged capture candidates (Gmail now, phone later) and
  * captured or unsorted expenses get one row each. Accepting a candidate is one
- * action with an optional Head override; the row's evidence stays visible.
+ * action with an optional Head override; an already-sorted row keeps its Head
+ * selected so Keep is enabled immediately. The row's evidence stays visible.
  * It is absent when nothing needs the owner.
  */
 export function ReviewStrip({
@@ -141,6 +142,14 @@ export function ReviewStrip({
                         ? "Suggested Head"
                         : "Choose a Head"}
                     </option>
+                    {candidate.suggested_head_id &&
+                    !heads.some(
+                      (head) => head.id === candidate.suggested_head_id,
+                    ) ? (
+                      <option value={candidate.suggested_head_id}>
+                        {candidate.suggested_head_name ?? "Suggested Head"}
+                      </option>
+                    ) : null}
                     {heads.map((head) => (
                       <option key={head.id} value={head.id}>
                         {head.name}
@@ -173,7 +182,11 @@ export function ReviewStrip({
       {rows.length > 0 ? (
         <ul className="mt-3 space-y-3">
           {rows.map((transaction) => {
-            const choice = selected[transaction.id] ?? "";
+            // An already-sorted row keeps its Head selected, so Keep is the
+            // one-action accept the review ticket describes. The placeholder is
+            // only for rows that truly have no Head.
+            const choice =
+              selected[transaction.id] ?? transaction.head_id ?? "";
             const merchant = transaction.merchant ?? "Unknown payee";
             return (
               <li
@@ -214,6 +227,12 @@ export function ReviewStrip({
                   }
                 >
                   <option value="">Choose a Head</option>
+                  {transaction.head_id &&
+                  !heads.some((head) => head.id === transaction.head_id) ? (
+                    <option value={transaction.head_id}>
+                      {transaction.head_name ?? "Current Head"}
+                    </option>
+                  ) : null}
                   {heads.map((head) => (
                     <option key={head.id} value={head.id}>
                       {head.name}

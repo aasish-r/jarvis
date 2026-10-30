@@ -68,7 +68,18 @@ const UNSORTED: FinanceTransaction = {
   updated_at: "2026-10-30T09:00:00Z",
 };
 
+const SORTED: FinanceTransaction = {
+  ...UNSORTED,
+  id: "t-sorted",
+  merchant: "CAR SERVICE",
+  amount_minor: 300000,
+  my_share_minor: 300000,
+  head_id: "h-car",
+  head_name: "Car service",
+};
+
 function renderStrip(overrides: {
+  onAssign?: (transaction: FinanceTransaction, headId: string) => void;
   candidates?: FinanceReviewCandidate[];
   transactions?: FinanceTransaction[];
   onAcceptCandidate?: (
@@ -82,7 +93,7 @@ function renderStrip(overrides: {
       transactions={overrides.transactions ?? []}
       candidates={overrides.candidates ?? []}
       heads={HEADS}
-      onAssign={vi.fn()}
+      onAssign={overrides.onAssign ?? vi.fn()}
       onAcceptCandidate={overrides.onAcceptCandidate ?? vi.fn()}
       onIgnoreCandidate={overrides.onIgnoreCandidate ?? vi.fn()}
     />,
@@ -112,6 +123,8 @@ describe("ReviewStrip capture candidates", () => {
     const onAcceptCandidate = vi.fn();
     renderStrip({ candidates: [CANDIDATE], onAcceptCandidate });
 
+    // The suggested Head is already selected, so Accept is the one action.
+    expect(screen.getByLabelText("Head for CAR SERVICE")).toHaveValue("h-car");
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
 
     expect(onAcceptCandidate).toHaveBeenCalledWith(CANDIDATE, "h-car");
@@ -127,6 +140,23 @@ describe("ReviewStrip capture candidates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
 
     expect(onAcceptCandidate).toHaveBeenCalledWith(CANDIDATE, "h-fuel");
+  });
+
+  it("preselects a row's existing Head and keeps Keep enabled", () => {
+    const onAssign = vi.fn();
+    renderStrip({ transactions: [SORTED], onAssign });
+
+    const select = screen.getByLabelText("Head for CAR SERVICE");
+    expect(select).toHaveValue("h-car");
+    // No placeholder-only state: the row already has a Head.
+    expect(
+      screen.getByRole("option", { name: "Car service" }),
+    ).toBeInTheDocument();
+
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(keep).toBeEnabled();
+    fireEvent.click(keep);
+    expect(onAssign).toHaveBeenCalledWith(SORTED, "h-car");
   });
 
   it("ignores a candidate", () => {
