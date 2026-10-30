@@ -437,6 +437,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           taskId={localTask.id}
           taskStatus={localTask.status}
           hasDate={Boolean(localTask.scheduled_date || localTask.due_date)}
+          taskDate={localTask.scheduled_date ?? localTask.due_date ?? null}
         />
 
         {saveError && (

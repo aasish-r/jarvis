@@ -43,10 +43,10 @@ import {
   startTask,
   updateTask,
 } from "../api/tasks";
-import { getTaskBudget } from "../api/finance";
+import { fetchOverview, getTaskBudget } from "../api/finance";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
-import { ConfirmProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 
 function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
@@ -118,9 +118,11 @@ function renderModal(task: TaskResponse) {
   });
   const utils = render(
     <QueryClientProvider client={client}>
-      <ConfirmProvider>
-        <TaskDetailModal task={task} onClose={onClose} onUpdate={onUpdate} />
-      </ConfirmProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <TaskDetailModal task={task} onClose={onClose} onUpdate={onUpdate} />
+        </ConfirmProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
   return { ...utils, onClose, onUpdate };
@@ -131,6 +133,24 @@ function renderModal(task: TaskResponse) {
 // not care about money stay quiet.
 beforeEach(() => {
   vi.mocked(getTaskBudget).mockReset().mockResolvedValue(makeBudget());
+  vi.mocked(fetchOverview)
+    .mockReset()
+    .mockResolvedValue({
+      available_minor: 12_956_100,
+      currency: "INR",
+      window: { start: "2026-10-30", end: "2026-11-29" },
+      components: {
+        money_on_hand_minor: 18_450_000,
+        card_dues_minor: 1_840_000,
+        bills_due_minor: 2_453_900,
+        planned_task_costs_minor: 200_000,
+        buffer_minor: 1_000_000,
+      },
+      accounts: [],
+      bills: [],
+      planned_tasks: [],
+      month: { month: "2026-10", total_minor: 0, one_off_minor: 0 },
+    });
 });
 
 describe("TaskDetailModal click-to-edit", () => {

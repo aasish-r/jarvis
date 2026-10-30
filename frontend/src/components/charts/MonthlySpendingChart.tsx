@@ -31,7 +31,9 @@ interface Props {
 
 /**
  * The monthly spending series, with the One-off part stacked on the regular
- * baseline when All is active and filtered away for Regular / One-off. One
+ * baseline when All is active and filtered away for Regular / One-off. The
+ * value label is always shown, including a net-negative (refund-heavy) month,
+ * which renders below the zero line rather than being clamped to zero. One
  * renderer for the Money page and the Assistant Pane (#328).
  */
 export function MonthlySpendingChart({
@@ -43,19 +45,23 @@ export function MonthlySpendingChart({
   if (months.length === 0) return null;
 
   const values = months.map((month) => monthSpend(month, mode));
+  const minValue = Math.min(0, ...values);
   const maxValue = Math.max(1, ...values);
-  // Snap the domain outward so the tallest bar and its label fit above the
-  // top gridline instead of clipping at the plot edge.
-  const { ticks, hi } = tickValuesAround(0, maxValue, 3);
+  // Snap the domain outward so the tallest bar and its label fit inside the
+  // plot; a negative domain leaves room below the zero line for refund months.
+  const { ticks, lo, hi } = tickValuesAround(minValue, maxValue, 4);
 
   const plotBottom = H - PB;
   const plotH = plotBottom - PT;
   const plotW = W - PL - PR;
-  const yFor = (value: number) => plotBottom - (value / hi) * plotH;
+  const valueRange = hi - lo || 1;
+  const yFor = (value: number) =>
+    plotBottom - ((value - lo) / valueRange) * plotH;
+  const heightFor = (value: number) => (Math.abs(value) / valueRange) * plotH;
+  const zeroY = yFor(0);
 
   const slot = plotW / months.length;
   const barWidth = Math.min(42, slot * 0.52);
-  const baseline = yFor(0);
 
   const yTicks: AxisTick[] = ticks.map((tick) => ({
     key: `tick-${tick}`,
@@ -90,68 +96,111 @@ export function MonthlySpendingChart({
         {months.map((month, index) => {
           const center = PL + slot * (index + 0.5);
           const x = center - barWidth / 2;
+          const value = monthSpend(month, mode);
+          const negative = value < 0;
           const regular = month.total_minor - month.one_off_minor;
           const oneOff = month.one_off_minor;
-          const regularHeight = Math.max(0, (regular / hi) * plotH);
-          const oneOffHeight = Math.max(0, (oneOff / hi) * plotH);
-          const value = monthSpend(month, mode);
           const title = `${formatMonthLabel(month.month)}: ${formatInr(value)}`;
           const isCurrent = index === months.length - 1;
-          const top =
-            mode === "oneoff"
-              ? baseline - oneOffHeight
-              : mode === "regular"
-                ? baseline - regularHeight
-                : baseline - regularHeight - oneOffHeight;
+          const labelY = negative
+            ? zeroY + heightFor(value) + 12
+            : zeroY - heightFor(value) - 6;
 
-          return (
-            <g key={month.month}>
-              {mode === "all" ? (
-                <>
+          if (mode === "all") {
+            if (month.total_minor < 0) {
+              // Refunds outweighed spending: one honest net-refund bar below
+              // the baseline, not a silently clamped zero.
+              const height = heightFor(month.total_minor);
+              return (
+                <g key={month.month}>
                   <rect
-                    data-testid={`${testId}-regular`}
+                    data-testid={`${testId}-negative`}
                     x={x}
-                    y={baseline - regularHeight}
+                    y={zeroY}
                     width={barWidth}
-                    height={regularHeight}
+                    height={height}
                     rx={2}
-                    className="fill-text-secondary"
+                    className="fill-text-dim"
                   >
                     <title>{title}</title>
                   </rect>
-                  <rect
-                    data-testid={`${testId}-one-off`}
-                    x={x}
-                    y={baseline - regularHeight - oneOffHeight}
-                    width={barWidth}
-                    height={oneOffHeight}
-                    rx={2}
-                    className="fill-accent-gold"
+                  <text
+                    x={center}
+                    y={labelY}
+                    textAnchor="middle"
+                    className="fill-text-dim text-tiny"
                   >
-                    <title>{title}</title>
-                  </rect>
-                </>
-              ) : (
+                    {formatInr(value)}
+                  </text>
+                </g>
+              );
+            }
+            const regularHeight = regular > 0 ? heightFor(regular) : 0;
+            const oneOffHeight = oneOff > 0 ? heightFor(oneOff) : 0;
+            return (
+              <g key={month.month}>
                 <rect
-                  data-testid={`${testId}-${mode}`}
+                  data-testid={`${testId}-regular`}
                   x={x}
-                  y={top}
+                  y={zeroY - regularHeight}
                   width={barWidth}
-                  height={mode === "regular" ? regularHeight : oneOffHeight}
+                  height={regularHeight}
                   rx={2}
-                  className={
-                    mode === "regular"
-                      ? "fill-text-secondary"
-                      : "fill-accent-gold"
-                  }
+                  className="fill-text-secondary"
                 >
                   <title>{title}</title>
                 </rect>
-              )}
-              {value > 0 ? (
+                <rect
+                  data-testid={`${testId}-one-off`}
+                  x={x}
+                  y={zeroY - regularHeight - oneOffHeight}
+                  width={barWidth}
+                  height={oneOffHeight}
+                  rx={2}
+                  className="fill-accent-gold"
+                >
+                  <title>{title}</title>
+                </rect>
                 <text
                   x={center}
-                  y={top - 6}
+                  y={zeroY - regularHeight - oneOffHeight - 6}
+                  textAnchor="middle"
+                  className={
+                    isCurrent
+                      ? "fill-text-primary text-tiny"
+                      : "fill-text-dim text-tiny"
+                  }
+                >
+                  {formatInr(value)}
+                </text>
+              </g>
+            );
+          }
+
+          const height = heightFor(value);
+          return (
+            <g key={month.month}>
+              <rect
+                data-testid={`${testId}-${mode}`}
+                x={x}
+                y={negative ? zeroY : zeroY - height}
+                width={barWidth}
+                height={height}
+                rx={2}
+                className={
+                  negative
+                    ? "fill-text-dim"
+                    : mode === "regular"
+                      ? "fill-text-secondary"
+                      : "fill-accent-gold"
+                }
+              >
+                <title>{title}</title>
+              </rect>
+              {value !== 0 ? (
+                <text
+                  x={center}
+                  y={labelY}
                   textAnchor="middle"
                   className={
                     isCurrent
@@ -174,7 +223,7 @@ export function MonthlySpendingChart({
       </svg>
 
       {mode === "all" ? (
-        <div className="mt-1 flex items-center gap-4">
+        <div className="mt-1 flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-sm bg-text-secondary" />
             <Text variant="dim">Regular</Text>
@@ -182,6 +231,10 @@ export function MonthlySpendingChart({
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-sm bg-accent-gold" />
             <Text variant="dim">One-off</Text>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-2 w-2 rounded-sm bg-text-dim" />
+            <Text variant="dim">Net refund</Text>
           </span>
         </div>
       ) : null}

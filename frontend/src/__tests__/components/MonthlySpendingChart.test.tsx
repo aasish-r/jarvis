@@ -59,6 +59,24 @@ describe("MonthlySpendingChart", () => {
     expect(screen.queryByTestId("finance-month-chart-regular")).toBeNull();
   });
 
+  it("renders a refund-heavy month below the baseline with its label", () => {
+    render(
+      <MonthlySpendingChart
+        months={[
+          { month: "2026-09", total_minor: 5_930_000, one_off_minor: 0 },
+          { month: "2026-10", total_minor: -120_000, one_off_minor: -20_000 },
+        ]}
+        mode="all"
+      />,
+    );
+
+    expect(screen.getByText("−₹1,200")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("finance-month-chart-negative"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Net refund")).toBeInTheDocument();
+  });
+
   it("renders nothing when the range is empty", () => {
     const { container } = render(
       <MonthlySpendingChart months={[]} mode="all" />,

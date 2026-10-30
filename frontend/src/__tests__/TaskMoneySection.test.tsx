@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../api/finance");
 
 import {
+  fetchOverview,
   getTaskBudget,
   listTransactions,
   putTaskBudget,
   updateTransaction,
 } from "../api/finance";
 import { TaskMoneySection } from "../components/TaskMoneySection";
+import { ToastProvider } from "../ui";
 import type {
   FinanceLinkedExpense,
   FinanceTaskBudget,
@@ -27,6 +29,7 @@ function makeBudget(
     actual_minor: 0,
     variance_minor: null,
     planned_head_id: null,
+    currency: "INR",
     linked_expenses: [],
     ...overrides,
   };
@@ -84,11 +87,31 @@ function makeTransactionList(
   };
 }
 
+function overviewFixture() {
+  return {
+    available_minor: 12956100,
+    currency: "INR",
+    window: { start: "2026-10-30", end: "2026-11-29" },
+    components: {
+      money_on_hand_minor: 18450000,
+      card_dues_minor: 1840000,
+      bills_due_minor: 2453900,
+      planned_task_costs_minor: 200000,
+      buffer_minor: 1000000,
+    },
+    accounts: [],
+    bills: [],
+    planned_tasks: [],
+    month: { month: "2026-10", total_minor: 0, one_off_minor: 0 },
+  };
+}
+
 function renderSection(
   props: Partial<{
     taskId: string;
     taskStatus: string;
     hasDate: boolean;
+    taskDate: string | null;
   }> = {},
 ) {
   const client = new QueryClient({
@@ -96,11 +119,14 @@ function renderSection(
   });
   return render(
     <QueryClientProvider client={client}>
-      <TaskMoneySection
-        taskId={props.taskId ?? "task-1"}
-        taskStatus={props.taskStatus ?? "scheduled"}
-        hasDate={props.hasDate ?? true}
-      />
+      <ToastProvider>
+        <TaskMoneySection
+          taskId={props.taskId ?? "task-1"}
+          taskStatus={props.taskStatus ?? "scheduled"}
+          hasDate={props.hasDate ?? true}
+          taskDate={props.taskDate ?? null}
+        />
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -112,6 +138,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(makeTransactionList([]));
   vi.mocked(updateTransaction).mockReset().mockResolvedValue(makeTransaction());
+  vi.mocked(fetchOverview).mockReset().mockResolvedValue(overviewFixture());
 });
 
 describe("TaskMoneySection empty and loading", () => {
@@ -164,12 +191,32 @@ describe("TaskMoneySection planned, actual and variance", () => {
     expect(screen.getByText("₹1,000 over")).toBeInTheDocument();
     expect(screen.getByText("From 1 linked expense")).toBeInTheDocument();
     expect(
-      screen.getByText("Counted in Available until done"),
+      screen.getByText(/INR · Counted in Available until done/),
     ).toBeInTheDocument();
     const linked = screen.getByTestId("linked-expense-exp-1");
     expect(linked).toHaveTextContent("Car service invoice");
     expect(linked).toHaveTextContent("26 Oct");
     expect(linked).toHaveTextContent("₹3,000");
+  });
+
+  it("says a plan is not counted yet when its date is past the payday window", async () => {
+    vi.mocked(getTaskBudget).mockResolvedValue(
+      makeBudget({ planned_minor: 200000, variance_minor: -200000 }),
+    );
+    renderSection({ taskDate: "2026-12-10" });
+
+    expect(
+      await screen.findByText(/Not counted yet — after the next payday/),
+    ).toBeInTheDocument();
+  });
+
+  it("names the currency the budget uses", async () => {
+    vi.mocked(getTaskBudget).mockResolvedValue(
+      makeBudget({ planned_minor: 200000, variance_minor: -200000 }),
+    );
+    renderSection();
+
+    expect(await screen.findByText(/INR/)).toBeInTheDocument();
   });
 
   it("says under when the actual is below the plan and on plan when equal", async () => {
@@ -301,6 +348,7 @@ describe("TaskMoneySection linked expenses", () => {
     await waitFor(() =>
       expect(updateTransaction).toHaveBeenCalledWith("exp-1", {
         task_id: null,
+        my_share_minor: 300000,
       }),
     );
   });
@@ -321,8 +369,34 @@ describe("TaskMoneySection linked expenses", () => {
     await waitFor(() =>
       expect(updateTransaction).toHaveBeenCalledWith("exp-2", {
         task_id: "task-1",
+        my_share_minor: 120000,
       }),
     );
+  });
+
+  it("keeps My share on unlink and offers an undo that restores the link", async () => {
+    vi.mocked(getTaskBudget).mockResolvedValue(
+      makeBudget({
+        planned_minor: 200000,
+        linked_expenses: [makeExpense()],
+      }),
+    );
+    renderSection();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Unlink Car service invoice",
+      }),
+    );
+
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    fireEvent.click(undo);
+
+    await waitFor(() => expect(updateTransaction).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(updateTransaction).mock.calls[1][1]).toEqual({
+      task_id: "task-1",
+      my_share_minor: 300000,
+    });
   });
 
   it("explains when a write fails and keeps the rest of the section usable", async () => {

@@ -94,6 +94,8 @@ export const queryKeys = {
     // connect/disconnect all declare the finance effect, so one token reconciles
     // the review strip and the connection card with the ledger.
     review: (): QueryKey => ["finance", "review"] as const,
+    reviewTransactions: (): QueryKey =>
+      ["finance", "transactions", "review"] as const,
     mailConnection: (): QueryKey => ["finance", "mail-connection"] as const,
   },
 

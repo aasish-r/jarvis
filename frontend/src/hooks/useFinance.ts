@@ -66,6 +66,21 @@ export function useFinanceTransactions(filters: FinanceTransactionFilters) {
   });
 }
 
+/**
+ * The review strip's dedicated read: review-flagged rows, not the page's
+ * filtered expenses page. Keyed separately so a page filter never narrows the
+ * strip; the page also filters direction/status client-side, so a backend that
+ * has not yet shipped the `status` filter cannot make a transfer look like a
+ * review item.
+ */
+export function useFinanceReviewTransactions() {
+  return useQuery({
+    queryKey: queryKeys.finance.reviewTransactions(),
+    queryFn: () => listTransactions({ status: "needs_review", limit: 100 }),
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
 export function useFinanceTrends(months = 6) {
   return useQuery({
     queryKey: queryKeys.finance.trends(months),

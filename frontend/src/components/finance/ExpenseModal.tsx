@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, Field, Input, Modal, Select, Text, Toggle } from "../../ui";
+import { todayLocalIso } from "../../lib/dates";
 import { minorToRupeeInput, parseRupeeInput } from "../../lib/money";
 import type {
   FinanceAccount,
@@ -49,9 +50,7 @@ function ExpenseModalInner({
   const [newHead, setNewHead] = useState("");
   const [merchant, setMerchant] = useState(initial?.merchant ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
-  const [date, setDate] = useState(
-    initial?.occurred_on ?? new Date().toISOString().slice(0, 10),
-  );
+  const [date, setDate] = useState(initial?.occurred_on ?? todayLocalIso());
   const [accountId, setAccountId] = useState(initial?.account_id ?? "");
   const [oneOff, setOneOff] = useState(initial?.one_off ?? false);
   const [saving, setSaving] = useState(false);
@@ -84,6 +83,10 @@ function ExpenseModalInner({
 
     const payload: FinanceTransactionCreate = {
       amount_minor: paidMinor,
+      // Blank means the whole amount (the field hint says so). Sending it
+      // explicitly matters on edit: a partial patch that omitted My share
+      // would keep the old split and silently mis-state a changed total.
+      my_share_minor: shareMinor ?? paidMinor,
       occurred_on: date,
       one_off: oneOff,
       merchant: merchant.trim() || null,
@@ -92,7 +95,6 @@ function ExpenseModalInner({
       head_id: headId && headId !== NEW_HEAD ? headId : null,
       head: headId === NEW_HEAD ? newHead.trim() : null,
     };
-    if (shareMinor !== null) payload.my_share_minor = shareMinor;
 
     setSaving(true);
     setError(null);

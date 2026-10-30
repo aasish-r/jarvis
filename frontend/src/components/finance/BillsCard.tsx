@@ -11,6 +11,7 @@ import {
   Select,
   Text,
 } from "../../ui";
+import { todayLocalIso } from "../../lib/dates";
 import {
   formatInr,
   formatShortDate,
@@ -50,7 +51,7 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
     setDraft({
       name: "",
       amount: "",
-      dueOn: new Date().toISOString().slice(0, 10),
+      dueOn: todayLocalIso(),
       recurrence: "monthly",
     });
   }

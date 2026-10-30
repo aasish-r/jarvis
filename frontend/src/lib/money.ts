@@ -44,11 +44,6 @@ export function formatInr(minor: number): string {
   return paise ? `${base}.${String(paise).padStart(2, "0")}` : base;
 }
 
-/** `+ ₹1,84,500` / `− ₹18,400` for an Available component row. */
-export function formatSignedInr(minor: number, sign: "+" | "−"): string {
-  return `${sign} ${formatInr(Math.abs(minor))}`;
-}
-
 /**
  * Parse a rupee input ("2400", "2,400", "₹2400.50") to paise, or null when it
  * is not a valid non-negative amount with at most two decimals.
@@ -84,8 +79,4 @@ export function formatMonthLabel(month: string): string {
 /** "until 29 Nov" — the window the Available number is computed for. */
 export function windowLabel(window: FinanceWindow): string {
   return `until ${formatShortDate(window.end)}`;
-}
-
-export function isNegative(minor: number): boolean {
-  return minor < 0;
 }

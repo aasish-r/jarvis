@@ -6,6 +6,7 @@ import { CaptureCard } from "../components/finance/CaptureCard";
 import { ExpenseModal } from "../components/finance/ExpenseModal";
 import { ExpensesCard } from "../components/finance/ExpensesCard";
 import { FinanceSettingsCard } from "../components/finance/FinanceSettingsCard";
+import { ReadErrorCard } from "../components/finance/ReadErrorCard";
 import { ReviewStrip } from "../components/finance/ReviewStrip";
 import { SpendingTrendsCard } from "../components/finance/SpendingTrendsCard";
 import {
@@ -24,6 +25,7 @@ import {
   useFinanceBills,
   useFinanceHeads,
   useFinanceOverview,
+  useFinanceReviewTransactions,
   useFinanceSettings,
   useFinanceTransactions,
   useFinanceTrends,
@@ -40,6 +42,7 @@ import type {
   FinanceReviewCandidate,
   FinanceTransaction,
   FinanceTransactionCreate,
+  FinanceTransactionFilters,
   FinanceTransactionUpdate,
 } from "../types/finance";
 import { needsReview } from "../types/finance";
@@ -69,7 +72,7 @@ function transactionUpdateFrom(
  */
 export function Money() {
   const toast = useToast();
-  const [filters, setFilters] = useState<Record<string, unknown>>({
+  const [filters, setFilters] = useState<FinanceTransactionFilters>({
     limit: 50,
   });
   const [modal, setModal] = useState<{
@@ -88,6 +91,7 @@ export function Money() {
   const accountsQuery = useFinanceAccounts();
   const billsQuery = useFinanceBills();
   const settingsQuery = useFinanceSettings();
+  const reviewTransactionsQuery = useFinanceReviewTransactions();
   const reviewCandidatesQuery = useFinanceReviewCandidates();
   const mailConnectionQuery = useFinanceMailConnection();
 
@@ -111,9 +115,12 @@ export function Money() {
     () => transactionsQuery.data?.transactions ?? [],
     [transactionsQuery.data],
   );
+  // The strip reads its own unfiltered review query; the page's expense filters
+  // must never empty it, and the count is never sliced.
   const reviewTransactions = useMemo(
-    () => transactions.filter(needsReview).slice(0, 6),
-    [transactions],
+    () =>
+      (reviewTransactionsQuery.data?.transactions ?? []).filter(needsReview),
+    [reviewTransactionsQuery.data],
   );
 
   function notifyError(message: string) {
@@ -172,7 +179,13 @@ export function Money() {
     try {
       await updateExpense.mutateAsync({
         id: transaction.id,
-        body: { head_id: headId, status: "posted" },
+        body: {
+          head_id: headId,
+          status: "posted",
+          // Defensive: a partial patch on an older backend must not reset a
+          // split expense's My share.
+          my_share_minor: transaction.my_share_minor,
+        },
       });
       toast({
         message: "Sorted.",
@@ -183,6 +196,7 @@ export function Money() {
             body: {
               head_id: transaction.head_id,
               status: transaction.status,
+              my_share_minor: transaction.my_share_minor,
             },
           }),
       });
@@ -252,7 +266,7 @@ export function Money() {
     }
   }
 
-  function handleFiltersChange(next: Record<string, unknown>) {
+  function handleFiltersChange(next: Partial<FinanceTransactionFilters>) {
     setFilters((current) => ({ ...current, ...next }));
   }
 
@@ -302,6 +316,15 @@ export function Money() {
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-5">
             <AvailableCard overview={overviewQuery.data} />
+
+            {reviewTransactionsQuery.isError ? (
+              <ReadErrorCard
+                testId="finance-review-error"
+                label="Review"
+                message="Review didn't load."
+                onRetry={() => void reviewTransactionsQuery.refetch()}
+              />
+            ) : null}
 
             <ReviewStrip
               transactions={reviewTransactions}
@@ -371,100 +394,131 @@ export function Money() {
               onRetry={() => void mailConnectionQuery.refetch()}
             />
 
-            <AccountsCard
-              accounts={accountsQuery.data ?? []}
-              onCreate={async (body) => {
-                const account = await createAccount.mutateAsync(body);
-                toast({
-                  message: "Account added.",
-                  actionLabel: "Undo",
-                  onAction: () =>
-                    void updateAccount.mutateAsync({
-                      id: account.id,
-                      body: { is_archived: true },
-                    }),
-                });
-              }}
-              onUpdate={async (id, body) => {
-                const prior = (accountsQuery.data ?? []).find(
-                  (account) => account.id === id,
-                );
-                await updateAccount.mutateAsync({ id, body });
-                if (prior) {
+            {accountsQuery.isError ? (
+              <ReadErrorCard
+                testId="finance-accounts-error"
+                label="Accounts"
+                message="Accounts didn't load."
+                onRetry={() => void accountsQuery.refetch()}
+              />
+            ) : (
+              <AccountsCard
+                accounts={accountsQuery.data ?? []}
+                onCreate={async (body) => {
+                  const account = await createAccount.mutateAsync(body);
                   toast({
-                    message: "Account updated.",
-                    actionLabel: "Undo",
+                    // An account cannot be deleted; the reversible action is
+                    // archiving it, so the toast says what the action does.
+                    message: "Account added.",
+                    actionLabel: "Archive",
                     onAction: () =>
                       void updateAccount.mutateAsync({
-                        id,
-                        body: {
-                          name: prior.name,
-                          kind: prior.kind,
-                          balance_minor: prior.balance_minor,
-                          last4: prior.last4,
-                        },
+                        id: account.id,
+                        body: { is_archived: true },
                       }),
                   });
-                }
-              }}
-            />
+                }}
+                onUpdate={async (id, body) => {
+                  const prior = (accountsQuery.data ?? []).find(
+                    (account) => account.id === id,
+                  );
+                  await updateAccount.mutateAsync({ id, body });
+                  if (prior) {
+                    toast({
+                      message: "Account updated.",
+                      actionLabel: "Undo",
+                      onAction: () =>
+                        void updateAccount.mutateAsync({
+                          id,
+                          body: {
+                            name: prior.name,
+                            kind: prior.kind,
+                            balance_minor: prior.balance_minor,
+                            last4: prior.last4,
+                          },
+                        }),
+                    });
+                  }
+                }}
+              />
+            )}
 
-            <BillsCard
-              bills={billsQuery.data ?? []}
-              onCreate={async (body) => {
-                const bill = await createBill.mutateAsync(body);
-                toast({
-                  message: "Bill added.",
-                  actionLabel: "Undo",
-                  onAction: () => void deleteBill.mutateAsync(bill.id),
-                });
-              }}
-              onUpdate={async (id, body) => {
-                const prior = (billsQuery.data ?? []).find(
-                  (bill) => bill.id === id,
-                );
-                await updateBill.mutateAsync({ id, body });
-                if (prior) {
+            {billsQuery.isError ? (
+              <ReadErrorCard
+                testId="finance-bills-error"
+                label="Bills"
+                message="Bills didn't load."
+                onRetry={() => void billsQuery.refetch()}
+              />
+            ) : (
+              <BillsCard
+                bills={billsQuery.data ?? []}
+                onCreate={async (body) => {
+                  const bill = await createBill.mutateAsync(body);
                   toast({
-                    message: "Bill updated.",
+                    message: "Bill added.",
                     actionLabel: "Undo",
-                    onAction: () =>
-                      void updateBill.mutateAsync({
-                        id,
-                        body: {
+                    onAction: () => void deleteBill.mutateAsync(bill.id),
+                  });
+                }}
+                onUpdate={async (id, body) => {
+                  const prior = (billsQuery.data ?? []).find(
+                    (bill) => bill.id === id,
+                  );
+                  await updateBill.mutateAsync({ id, body });
+                  if (prior) {
+                    toast({
+                      message: "Bill updated.",
+                      actionLabel: "Undo",
+                      onAction: () =>
+                        void updateBill.mutateAsync({
+                          id,
+                          body: {
+                            name: prior.name,
+                            amount_minor: prior.amount_minor,
+                            due_on: prior.due_on,
+                            recurrence: prior.recurrence,
+                            is_active: prior.is_active,
+                            head_id: prior.head_id,
+                            account_id: prior.account_id,
+                          },
+                        }),
+                    });
+                  }
+                }}
+                onDelete={async (id) => {
+                  const prior = (billsQuery.data ?? []).find(
+                    (bill) => bill.id === id,
+                  );
+                  await deleteBill.mutateAsync(id);
+                  if (prior) {
+                    toast({
+                      message: "Bill removed.",
+                      actionLabel: "Undo",
+                      onAction: () =>
+                        void createBill.mutateAsync({
                           name: prior.name,
                           amount_minor: prior.amount_minor,
                           due_on: prior.due_on,
                           recurrence: prior.recurrence,
                           is_active: prior.is_active,
-                        },
-                      }),
-                  });
-                }
-              }}
-              onDelete={async (id) => {
-                const prior = (billsQuery.data ?? []).find(
-                  (bill) => bill.id === id,
-                );
-                await deleteBill.mutateAsync(id);
-                if (prior) {
-                  toast({
-                    message: "Bill removed.",
-                    actionLabel: "Undo",
-                    onAction: () =>
-                      void createBill.mutateAsync({
-                        name: prior.name,
-                        amount_minor: prior.amount_minor,
-                        due_on: prior.due_on,
-                        recurrence: prior.recurrence,
-                        is_active: prior.is_active,
-                      }),
-                  });
-                }
-              }}
-            />
+                          head_id: prior.head_id,
+                          account_id: prior.account_id,
+                        }),
+                    });
+                  }
+                }}
+              />
+            )}
 
-            {settingsQuery.data ? (
+            {settingsQuery.isError ? (
+              <ReadErrorCard
+                testId="finance-settings-error"
+                label="Settings"
+                message="Money settings didn't load."
+                onRetry={() => void settingsQuery.refetch()}
+              />
+            ) : settingsQuery.data ? (
               <FinanceSettingsCard
                 settings={settingsQuery.data}
                 onSave={async (body) => {

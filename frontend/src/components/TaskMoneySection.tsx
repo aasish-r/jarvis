@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  useFinanceOverview,
   useFinanceTaskBudget,
   useFinanceTransactions,
   usePutTaskBudget,
@@ -19,6 +20,7 @@ import {
   LoadingText,
   SectionLabel,
   Text,
+  useToast,
 } from "../ui";
 import type { FinanceLinkedExpense } from "../types/finance";
 
@@ -35,6 +37,8 @@ interface Props {
   taskStatus: string;
   /** Whether the task carries a date; only dated, open plans count in Available. */
   hasDate: boolean;
+  /** The task's scheduled/due date, for the payday-window copy. */
+  taskDate?: string | null;
 }
 
 function payeeName(expense: FinanceLinkedExpense): string {
@@ -56,10 +60,17 @@ function varianceLabel(variance: number): string {
  * computed server-side. This section only renders that read and writes the
  * plan; unlinking a linked expense is the ordinary transaction patch.
  */
-export function TaskMoneySection({ taskId, taskStatus, hasDate }: Props) {
+export function TaskMoneySection({
+  taskId,
+  taskStatus,
+  hasDate,
+  taskDate = null,
+}: Props) {
   const budgetQuery = useFinanceTaskBudget(taskId);
+  const overviewQuery = useFinanceOverview();
   const putBudget = usePutTaskBudget();
   const updateExpense = useUpdateExpense();
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
@@ -119,12 +130,29 @@ export function TaskMoneySection({ taskId, taskStatus, hasDate }: Props) {
   async function unlink(expenseId: string) {
     setActionError(null);
     setUnlinkingId(expenseId);
+    const expense = budget?.linked_expenses.find((row) => row.id === expenseId);
     try {
       // The finance task link is a transaction field; clearing it is the
-      // ordinary expense patch, not a second task-budget endpoint.
+      // ordinary expense patch, not a second task-budget endpoint. My share is
+      // sent defensively so an older backend cannot reset a split.
       await updateExpense.mutateAsync({
         id: expenseId,
-        body: { task_id: null },
+        body: {
+          task_id: null,
+          my_share_minor: expense?.my_share_minor,
+        },
+      });
+      toast({
+        message: "Expense unlinked.",
+        actionLabel: "Undo",
+        onAction: () =>
+          void updateExpense.mutateAsync({
+            id: expenseId,
+            body: {
+              task_id: taskId,
+              my_share_minor: expense?.my_share_minor,
+            },
+          }),
       });
     } catch {
       setActionError("Couldn't unlink that expense. Try again.");
@@ -164,21 +192,30 @@ export function TaskMoneySection({ taskId, taskStatus, hasDate }: Props) {
   const planned = budget.planned_minor;
   const linkedCount = budget.linked_expenses.length;
   const empty = planned === null && linkedCount === 0;
+  const windowEnd = overviewQuery.data?.window.end ?? null;
+  const beyondWindow = Boolean(taskDate && windowEnd && taskDate > windowEnd);
+  const currency = budget.currency ?? "INR";
   const countedCopy =
     planned === null
       ? null
       : !open
         ? "Task is closed"
-        : hasDate
-          ? "Counted in Available until done"
-          : "Counted in Available once dated";
+        : !hasDate
+          ? "Counted in Available once dated"
+          : beyondWindow
+            ? "Not counted yet — after the next payday"
+            : "Counted in Available until done";
 
   const editor = (
     <div className="mt-3 rounded-md border border-border-subtle bg-bg-page p-3">
       <Field
         label="Planned cost"
         htmlFor={`planned-cost-${taskId}`}
-        hint="Set aside in Available until the task is done."
+        hint={
+          beyondWindow
+            ? "This date is outside the payday window; it will count once it falls inside."
+            : "Set aside in Available until the task is done."
+        }
         error={editError}
       >
         <div className="flex items-center gap-2">
@@ -234,7 +271,10 @@ export function TaskMoneySection({ taskId, taskStatus, hasDate }: Props) {
     <Card variant="subtle" padding="sm" data-testid="task-money">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <SectionLabel>Money</SectionLabel>
-        {countedCopy ? <Text variant="dim">{countedCopy}</Text> : null}
+        <Text variant="dim">
+          {currency}
+          {countedCopy ? ` · ${countedCopy}` : ""}
+        </Text>
       </div>
 
       {empty ? (
@@ -410,6 +450,7 @@ interface PickerProps {
 function LinkExpensePicker({ taskId, linkedIds, onClose }: PickerProps) {
   const listQuery = useFinanceTransactions({ limit: 25 });
   const updateExpense = useUpdateExpense();
+  const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -419,12 +460,30 @@ function LinkExpensePicker({ taskId, linkedIds, onClose }: PickerProps) {
   );
 
   async function link(transactionId: string) {
+    const candidate = listQuery.data?.transactions.find(
+      (transaction) => transaction.id === transactionId,
+    );
     setError(null);
     setBusyId(transactionId);
     try {
       await updateExpense.mutateAsync({
         id: transactionId,
-        body: { task_id: taskId },
+        body: {
+          task_id: taskId,
+          my_share_minor: candidate?.my_share_minor,
+        },
+      });
+      toast({
+        message: "Expense linked.",
+        actionLabel: "Undo",
+        onAction: () =>
+          void updateExpense.mutateAsync({
+            id: transactionId,
+            body: {
+              task_id: null,
+              my_share_minor: candidate?.my_share_minor,
+            },
+          }),
       });
       onClose();
     } catch {

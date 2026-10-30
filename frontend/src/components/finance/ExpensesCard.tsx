@@ -40,7 +40,7 @@ export function ExpensesCard({
   const hasFilters = Boolean(
     filters.head_id ||
     filters.one_off !== undefined ||
-    filters.query ||
+    filters.q ||
     filters.date_from ||
     filters.date_to,
   );
@@ -94,9 +94,9 @@ export function ExpensesCard({
         <Input
           aria-label="Search expenses"
           placeholder="Search merchant or note"
-          value={filters.query ?? ""}
+          value={filters.q ?? ""}
           onChange={(event) =>
-            onFiltersChange({ query: event.target.value || undefined })
+            onFiltersChange({ q: event.target.value || undefined })
           }
         />
         <Input
@@ -123,7 +123,7 @@ export function ExpensesCard({
               onFiltersChange({
                 head_id: undefined,
                 one_off: undefined,
-                query: undefined,
+                q: undefined,
                 date_from: undefined,
                 date_to: undefined,
               })
