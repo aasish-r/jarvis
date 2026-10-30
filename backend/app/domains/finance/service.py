@@ -14,10 +14,13 @@ never calls ``date.today()``.
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.cross_domain_reads import (
     find_owned_tasks_by_title,
@@ -115,6 +118,9 @@ async def create_account(db: AsyncSession, user_id: str, data: dict) -> FinanceA
     return account
 
 
+_ACCOUNT_NON_NULLABLE = ("name", "kind", "balance_minor")
+
+
 async def update_account(
     db: AsyncSession, user_id: str, account: FinanceAccount, data: dict
 ) -> FinanceAccount:
@@ -122,8 +128,12 @@ async def update_account(
         if field not in data:
             continue
         value = data[field]
+        if field in _ACCOUNT_NON_NULLABLE and value is None:
+            raise ValueError(f"An account's {field.replace('_', ' ')} cannot be blank.")
         if field == "name":
             value = _clean_name(value)
+            if not value:
+                raise ValueError("An account needs a name.")
         if field == "institution":
             value = _clean_name(value) or None
         setattr(account, field, value)
@@ -138,23 +148,51 @@ async def update_account(
 # --- Heads --------------------------------------------------------------------
 
 
-async def ensure_default_heads(db: AsyncSession, user_id: str) -> list[FinanceHead]:
-    """Seed the starting Heads once, lazily, when the owner has none.
+_DEFAULT_HEAD_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "jarvis:finance:default-head")
 
-    The owner never has to create Fuel/Groceries before logging an expense. The
-    seed is a read-path write like the recurring-occurrence materializer (no
-    effect token: the read that triggered it already returns the fresh list).
+
+def default_head_id(user_id: str, name: str) -> str:
+    """The stable id of a seeded default Head for one owner.
+
+    Deterministic ids matter because a read-path seed may be rolled back with
+    its GET transaction: a later write re-seeds the same rows, and a Head id the
+    owner saw in an earlier response still resolves.
     """
-    existing = await list_heads(db, user_id, seed=False)
-    if existing:
-        return existing
-    heads = [
-        FinanceHead(user_id=user_id, name=name, sort_order=index)
+    return str(uuid.uuid5(_DEFAULT_HEAD_NAMESPACE, f"{user_id}:{name}"))
+
+
+async def ensure_default_heads(db: AsyncSession, user_id: str) -> list[FinanceHead]:
+    """Seed the starting Heads once per owner; never re-seed.
+
+    Seeding is a lazy write on the first Money read *and* the first Expense
+    write. Once any Head row exists — including an archived one — the defaults
+    are never inserted again, so archiving every Head cannot collide with the
+    unique constraint. The insert is an idempotent upsert keyed by
+    ``(user_id, name)``, so two concurrent first uses cannot 500; a read path
+    must not commit, and deterministic ids keep a rolled-back seed harmless.
+    """
+    existing = await db.execute(
+        select(FinanceHead.id).where(FinanceHead.user_id == user_id).limit(1)
+    )
+    if existing.scalar_one_or_none() is not None:
+        return await list_heads(db, user_id, seed=False)
+    rows = [
+        {
+            "id": default_head_id(user_id, name),
+            "user_id": user_id,
+            "name": name,
+            "sort_order": index,
+            "is_archived": False,
+        }
         for index, name in enumerate(DEFAULT_HEADS)
     ]
-    db.add_all(heads)
+    await db.execute(
+        sqlite_insert(FinanceHead)
+        .values(rows)
+        .on_conflict_do_nothing(index_elements=["user_id", "name"])
+    )
     await db.flush()
-    return heads
+    return await list_heads(db, user_id, seed=False)
 
 
 async def list_heads(
@@ -357,7 +395,13 @@ async def create_bill(db: AsyncSession, user_id: str, data: dict) -> FinanceBill
     return bill
 
 
+_BILL_NON_NULLABLE = ("name", "amount_minor", "due_on", "recurrence", "is_active")
+
+
 async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: dict) -> FinanceBill:
+    for field in _BILL_NON_NULLABLE:
+        if field in data and data[field] is None:
+            raise ValueError(f"A Bill's {field.replace('_', ' ')} cannot be blank.")
     if data.get("amount_minor") is not None and int(data["amount_minor"]) < 0:
         raise ValueError("A Bill amount cannot be negative.")
     if "head_id" in data or "account_id" in data:
@@ -376,6 +420,8 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
         value = data[field]
         if field == "name":
             value = _clean_name(value)
+            if not value:
+                raise ValueError("A Bill needs a name.")
         setattr(bill, field, value)
     await db.flush()
     await db.refresh(bill)
@@ -416,6 +462,59 @@ def _validate_transaction_amounts(
     return share
 
 
+def _transaction_conditions(
+    user_id: str,
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    head_id: str | None = None,
+    account_id: str | None = None,
+    one_off: bool | None = None,
+    direction: str | None = None,
+    status: str | None = None,
+    task_id: str | None = None,
+    query: str | None = None,
+) -> list[ColumnElement[bool]]:
+    conditions: list[ColumnElement[bool]] = [
+        FinanceTransaction.user_id == user_id,
+        FinanceTransaction.deleted_at.is_(None),
+    ]
+    if date_from is not None:
+        conditions.append(FinanceTransaction.occurred_on >= date_from)
+    if date_to is not None:
+        conditions.append(FinanceTransaction.occurred_on <= date_to)
+    if head_id is not None:
+        conditions.append(FinanceTransaction.head_id == head_id)
+    if account_id is not None:
+        conditions.append(FinanceTransaction.account_id == account_id)
+    if one_off is not None:
+        conditions.append(FinanceTransaction.one_off.is_(one_off))
+    if direction is not None:
+        conditions.append(FinanceTransaction.direction == direction)
+    if status is not None:
+        conditions.append(FinanceTransaction.status == status)
+    if task_id is not None:
+        conditions.append(FinanceTransaction.task_id == task_id)
+    if query:
+        needle = f"%{query.strip().lower()}%"
+        conditions.append(
+            or_(
+                func.lower(func.coalesce(FinanceTransaction.merchant, "")).like(needle),
+                func.lower(func.coalesce(FinanceTransaction.note, "")).like(needle),
+            )
+        )
+    return conditions
+
+
+def _spend_expression() -> ColumnElement[int]:
+    """Signed spending contribution: Expenses add My share, refunds subtract."""
+    return case(
+        (FinanceTransaction.direction == "expense", FinanceTransaction.my_share_minor),
+        (FinanceTransaction.direction == "refund", -FinanceTransaction.my_share_minor),
+        else_=0,
+    )
+
+
 async def list_transactions(
     db: AsyncSession,
     user_id: str,
@@ -426,39 +525,28 @@ async def list_transactions(
     account_id: str | None = None,
     one_off: bool | None = None,
     direction: str | None = None,
+    status: str | None = None,
     task_id: str | None = None,
     query: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[FinanceTransaction]:
-    statement = select(FinanceTransaction).where(
-        FinanceTransaction.user_id == user_id,
-        FinanceTransaction.deleted_at.is_(None),
+    conditions = _transaction_conditions(
+        user_id,
+        date_from=date_from,
+        date_to=date_to,
+        head_id=head_id,
+        account_id=account_id,
+        one_off=one_off,
+        direction=direction,
+        status=status,
+        task_id=task_id,
+        query=query,
     )
-    if date_from is not None:
-        statement = statement.where(FinanceTransaction.occurred_on >= date_from)
-    if date_to is not None:
-        statement = statement.where(FinanceTransaction.occurred_on <= date_to)
-    if head_id is not None:
-        statement = statement.where(FinanceTransaction.head_id == head_id)
-    if account_id is not None:
-        statement = statement.where(FinanceTransaction.account_id == account_id)
-    if one_off is not None:
-        statement = statement.where(FinanceTransaction.one_off.is_(one_off))
-    if direction is not None:
-        statement = statement.where(FinanceTransaction.direction == direction)
-    if task_id is not None:
-        statement = statement.where(FinanceTransaction.task_id == task_id)
-    if query:
-        needle = f"%{query.strip().lower()}%"
-        statement = statement.where(
-            or_(
-                func.lower(func.coalesce(FinanceTransaction.merchant, "")).like(needle),
-                func.lower(func.coalesce(FinanceTransaction.note, "")).like(needle),
-            )
-        )
     statement = (
-        statement.order_by(
+        select(FinanceTransaction)
+        .where(*conditions)
+        .order_by(
             FinanceTransaction.occurred_on.desc(),
             FinanceTransaction.created_at.desc(),
             FinanceTransaction.id,
@@ -468,6 +556,18 @@ async def list_transactions(
     )
     result = await db.execute(statement)
     return list(result.scalars().all())
+
+
+async def transaction_summary(db: AsyncSession, user_id: str, **filters) -> tuple[int, int]:
+    """``(matching rows, net spend)`` over the **whole filter**, not one page."""
+    filters.pop("limit", None)
+    filters.pop("offset", None)
+    conditions = _transaction_conditions(user_id, **filters)
+    count = await db.scalar(select(func.count()).select_from(FinanceTransaction).where(*conditions))
+    total = await db.scalar(
+        select(func.coalesce(func.sum(_spend_expression()), 0)).where(*conditions)
+    )
+    return int(count or 0), int(total or 0)
 
 
 async def get_transaction(
@@ -524,15 +624,28 @@ async def serialize_transactions(
 async def transaction_list_response(
     db: AsyncSession, user_id: str, **filters
 ) -> TransactionListResponse:
+    """One page of rows plus the count/total across the entire filter."""
     rows = await list_transactions(db, user_id, **filters)
+    total_count, total = await transaction_summary(db, user_id, **filters)
     serialized = await serialize_transactions(db, user_id, rows)
-    total = sum(_net_spend(row.direction, row.my_share_minor) for row in rows)
-    return TransactionListResponse(transactions=serialized, count=len(rows), total_minor=total)
+    return TransactionListResponse(
+        transactions=serialized,
+        count=len(rows),
+        total_count=total_count,
+        total_minor=total,
+    )
 
 
 async def _validate_transaction_links(
     db: AsyncSession, user_id: str, data: dict
 ) -> tuple[FinanceHead | None, str | None, str | None]:
+    """Validate every reference before creating a Head (no partial writes)."""
+    account_id = data.get("account_id")
+    if account_id and await get_account(db, user_id, account_id) is None:
+        raise ValueError(f"Account '{account_id}' was not found.")
+    task_id = data.get("task_id")
+    if task_id and await get_owned_task(db, user_id, task_id) is None:
+        raise ValueError(f"Task '{task_id}' was not found.")
     head = await resolve_head(
         db,
         user_id,
@@ -540,12 +653,6 @@ async def _validate_transaction_links(
         name=data.get("head"),
         create=True,
     )
-    account_id = data.get("account_id")
-    if account_id and await get_account(db, user_id, account_id) is None:
-        raise ValueError(f"Account '{account_id}' was not found.")
-    task_id = data.get("task_id")
-    if task_id and await get_owned_task(db, user_id, task_id) is None:
-        raise ValueError(f"Task '{task_id}' was not found.")
     return head, account_id, task_id
 
 
@@ -577,9 +684,13 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     my_share_minor = _validate_transaction_amounts(
         amount_minor, data.get("my_share_minor"), direction
     )
-    head, account_id, task_id = await _validate_transaction_links(db, user_id, data)
     source = data.get("source") or "manual"
+    # Validate every input before the first write: a duplicate external_ref must
+    # not leave a newly created Head behind, and the ledger must own the
+    # default Heads from the first Expense that ever reaches it.
     await _check_external_ref(db, user_id, source, data.get("external_ref"))
+    await ensure_default_heads(db, user_id)
+    head, account_id, task_id = await _validate_transaction_links(db, user_id, data)
     transaction = FinanceTransaction(
         user_id=user_id,
         occurred_on=day,
@@ -606,7 +717,47 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
 async def update_transaction(
     db: AsyncSession, user_id: str, transaction: FinanceTransaction, data: dict
 ) -> FinanceTransaction:
-    if "head_id" in data or "head" in data:
+    """Correct an Expense, preserving everything the caller did not mention.
+
+    My share is only re-derived when the total or the share is actually in the
+    payload: a head/merchant/date/flag-only correction must never silently reset
+    a split back to the full amount. Every reference and the idempotency key are
+    validated before the row (or a Head) is mutated, so a rejected update leaves
+    no partial write behind.
+    """
+    # --- validate everything first -----------------------------------------
+    if "external_ref" in data:
+        await _check_external_ref(
+            db,
+            user_id,
+            transaction.source,
+            data.get("external_ref"),
+            exclude_id=transaction.id,
+        )
+
+    direction = data.get("direction") or transaction.direction
+    amount_touched = "amount_minor" in data
+    share_touched = "my_share_minor" in data
+    amount_minor = int(data["amount_minor"]) if amount_touched else transaction.amount_minor
+    if share_touched:
+        share_input = data.get("my_share_minor")
+    elif amount_touched:
+        # Lowering the total below My share must not keep an invalid split;
+        # clamp to the new total so the amount invariant holds.
+        share_input = min(transaction.my_share_minor, amount_minor)
+    else:
+        share_input = transaction.my_share_minor
+    share = _validate_transaction_amounts(amount_minor, share_input, direction)
+
+    account_id = data.get("account_id", transaction.account_id)
+    if account_id is not None and await get_account(db, user_id, account_id) is None:
+        raise ValueError(f"Account '{account_id}' was not found.")
+    task_id = data.get("task_id", transaction.task_id)
+    if task_id is not None and await get_owned_task(db, user_id, task_id) is None:
+        raise ValueError(f"Task '{task_id}' was not found.")
+    head_touched = "head_id" in data or "head" in data
+    head: FinanceHead | None = None
+    if head_touched:
         head = await resolve_head(
             db,
             user_id,
@@ -614,22 +765,17 @@ async def update_transaction(
             name=data.get("head"),
             create=True,
         )
-        if head is not None or "head_id" in data or "head" in data:
-            transaction.head_id = head.id if head is not None else None
+
+    # --- mutate the row -----------------------------------------------------
+    if head_touched:
+        transaction.head_id = head.id if head is not None else None
     if "account_id" in data:
-        account_id = data["account_id"]
-        if account_id is not None and await get_account(db, user_id, account_id) is None:
-            raise ValueError(f"Account '{account_id}' was not found.")
         transaction.account_id = account_id
     if "task_id" in data:
-        task_id = data["task_id"]
-        if task_id is not None and await get_owned_task(db, user_id, task_id) is None:
-            raise ValueError(f"Task '{task_id}' was not found.")
         transaction.task_id = task_id
     if data.get("occurred_on") is not None:
         transaction.occurred_on = data["occurred_on"]
-    if data.get("direction") is not None:
-        transaction.direction = data["direction"]
+    transaction.direction = direction
     if data.get("status") is not None:
         transaction.status = data["status"]
     if data.get("one_off") is not None:
@@ -638,29 +784,10 @@ async def update_transaction(
         transaction.merchant = _clean_name(data["merchant"]) or None
     if "note" in data:
         transaction.note = _clean_name(data["note"]) or None
-    if data.get("external_ref") is not None:
-        transaction.external_ref = data["external_ref"]
-    amount_minor = (
-        int(data["amount_minor"])
-        if data.get("amount_minor") is not None
-        else transaction.amount_minor
-    )
-    my_share_minor = data.get("my_share_minor")
-    if my_share_minor is None and "amount_minor" in data:
-        # Lowering the total below My share must not silently keep an invalid
-        # split; clamp to the new total so the invariant holds.
-        my_share_minor = min(transaction.my_share_minor, amount_minor)
-    share = _validate_transaction_amounts(amount_minor, my_share_minor, transaction.direction)
+    if "external_ref" in data:
+        transaction.external_ref = data.get("external_ref")
     transaction.amount_minor = amount_minor
     transaction.my_share_minor = share
-    if data.get("external_ref") is not None:
-        await _check_external_ref(
-            db,
-            user_id,
-            transaction.source,
-            transaction.external_ref,
-            exclude_id=transaction.id,
-        )
     await db.flush()
     await db.refresh(transaction)
     _effect()
@@ -759,8 +886,10 @@ async def spending_by_head(
     return total, rows
 
 
-async def trends(db: AsyncSession, user_id: str, *, months: int = 6) -> TrendsResponse:
-    day = await today(db, user_id)
+async def trends(
+    db: AsyncSession, user_id: str, *, months: int = 6, as_of: date | None = None
+) -> TrendsResponse:
+    day = as_of or await today(db, user_id)
     starts = windows.recent_month_starts(day, months)
     range_start = starts[0]
     range_end = windows.month_end_exclusive(starts[-1])
@@ -961,6 +1090,7 @@ async def task_budget_response(db: AsyncSession, user_id: str, task_id: str) -> 
         actual_minor=actual,
         variance_minor=(actual - planned) if planned is not None else None,
         planned_head_id=budget.planned_head_id if budget is not None else None,
+        currency=budget.currency if budget is not None else DEFAULT_CURRENCY,
         linked_expenses=[
             LinkedExpense(
                 id=row.id,
@@ -968,6 +1098,7 @@ async def task_budget_response(db: AsyncSession, user_id: str, task_id: str) -> 
                 merchant=row.merchant,
                 my_share_minor=row.my_share_minor,
                 direction=row.direction,  # type: ignore[arg-type]
+                currency=row.currency,
             )
             for row in expenses
         ],
@@ -983,6 +1114,8 @@ async def set_task_budget(
     planned_head_id: str | None = None,
 ) -> TaskBudgetResponse:
     """Set, replace or clear the Planned cost of an owned task."""
+    if planned_minor is not None and int(planned_minor) < 0:
+        raise ValueError("A Planned cost cannot be negative.")
     budget = await get_task_budget_row(db, user_id, task.id)
     if planned_minor is None:
         if budget is not None:

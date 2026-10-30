@@ -83,7 +83,9 @@ def serialize_account(account: FinanceAccount) -> AccountResponse:
 
 class HeadCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60)
-    sort_order: int = 0
+    # None lets the service append after the owner's current last Head; a client
+    # that renders the list never has to send 0 and collide with the first.
+    sort_order: int | None = None
 
 
 class HeadUpdate(BaseModel):
@@ -209,8 +211,11 @@ def serialize_transaction(
 class TransactionListResponse(BaseModel):
     transactions: list[TransactionResponse]
     count: int
+    """Rows in this page (``limit``/``offset`` applied)."""
+    total_count: int
+    """Rows matching the filter across every page."""
     total_minor: int
-    """Net spend of the matched rows: Expenses minus refunds; income/transfers 0."""
+    """Net spend across the whole filter: Expenses minus refunds; income/transfers 0."""
 
 
 # --- Bills --------------------------------------------------------------------
@@ -387,6 +392,7 @@ class LinkedExpense(BaseModel):
     merchant: str | None = None
     my_share_minor: int
     direction: TransactionDirection
+    currency: str = DEFAULT_CURRENCY
 
 
 class TaskBudgetResponse(BaseModel):
@@ -395,6 +401,7 @@ class TaskBudgetResponse(BaseModel):
     actual_minor: int = 0
     variance_minor: int | None = None
     planned_head_id: str | None = None
+    currency: str = DEFAULT_CURRENCY
     linked_expenses: list[LinkedExpense] = Field(default_factory=list)
 
 

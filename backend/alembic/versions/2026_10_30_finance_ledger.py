@@ -174,8 +174,6 @@ def upgrade() -> None:
         unique=True,
         sqlite_where=sa.text("external_ref IS NOT NULL"),
     )
-    op.create_index("ix_finance_transactions_head_id", "finance_transactions", ["head_id"])
-    op.create_index("ix_finance_transactions_account_id", "finance_transactions", ["account_id"])
 
     op.create_table(
         "finance_task_budgets",
@@ -202,17 +200,12 @@ def upgrade() -> None:
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
+        sa.CheckConstraint("planned_minor >= 0", name="ck_finance_task_budgets_planned"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"]),
         sa.ForeignKeyConstraint(["planned_head_id"], ["finance_heads.id"]),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("user_id", "task_id", name="uq_finance_task_budgets_user_task"),
     )
-    op.create_index(
-        "ix_finance_task_budgets_user_task",
-        "finance_task_budgets",
-        ["user_id", "task_id"],
-    )
-
     op.create_table(
         "finance_bills",
         sa.Column("id", sa.String(length=36), nullable=False),
@@ -243,6 +236,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint("recurrence IN ('none', 'monthly')", name="ck_finance_bills_recurrence"),
+        sa.CheckConstraint("amount_minor >= 0", name="ck_finance_bills_amount"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"]),
         sa.ForeignKeyConstraint(["head_id"], ["finance_heads.id"]),
         sa.ForeignKeyConstraint(["account_id"], ["finance_accounts.id"]),

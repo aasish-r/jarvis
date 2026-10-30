@@ -13,14 +13,13 @@ def rupees_to_minor(value: float | int | str) -> int:
     """Convert a rupee amount (as a model or API caller states it) to paise.
 
     Money is stored as integer minor units; this is the one conversion point, so
-    a tool call saying "₹2,400.50" never becomes a float in the ledger.
+    a tool call saying "₹2,400.50" (or "2,400.50") never becomes a float in the
+    ledger. Grouping separators, the rupee symbol and surrounding whitespace are
+    tolerated; anything else is a ``decimal.InvalidOperation``.
     """
-    quantized = Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    cleaned = str(value).replace(",", "").replace("₹", "").strip()
+    quantized = Decimal(cleaned).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return int(quantized * 100)
-
-
-def minor_to_rupees(minor: int) -> Decimal:
-    return (Decimal(minor) / 100).quantize(Decimal("0.01"))
 
 
 def _indian_group(digits: str) -> str:

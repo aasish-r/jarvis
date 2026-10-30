@@ -103,9 +103,12 @@ async def update_account_route(
     account = await service.get_account(db, current_user.id, account_id)
     if account is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
-    updated = await service.update_account(
-        db, current_user.id, account, req.model_dump(exclude_unset=True)
-    )
+    try:
+        updated = await service.update_account(
+            db, current_user.id, account, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
     await db.commit()
     return serialize_account(updated)
 
@@ -120,9 +123,9 @@ async def list_heads_route(
     db: AsyncSession = Depends(get_db),
 ):
     heads = await service.list_heads(db, current_user.id, include_archived=include_archived)
-    # The first read lazily seeds the default Heads; commit so the seed is real
-    # rather than re-inserted on every later read.
-    await db.commit()
+    # The lazily seeded default Heads are idempotent (stable ids, upsert), so a
+    # read returns them without opening the write transaction a GET must not own;
+    # the first real write persists them in its own transaction.
     return [serialize_head(head) for head in heads]
 
 
@@ -171,6 +174,7 @@ async def list_transactions_route(
     account_id: str | None = Query(default=None),
     one_off: bool | None = Query(default=None),
     direction: str | None = Query(default=None),
+    status: str | None = Query(default=None),
     task_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
@@ -187,6 +191,7 @@ async def list_transactions_route(
         account_id=account_id,
         one_off=one_off,
         direction=direction,
+        status=status,
         task_id=task_id,
         query=q,
         limit=limit,

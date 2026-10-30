@@ -52,28 +52,49 @@ def next_payday(as_of: date, payday_day: int) -> date:
 
     Today is the window start, so a payday that is today has already landed and
     the window runs to next month's payday instead of collapsing to zero days.
+
+    When this month's clamped payday is already past, the next one is computed
+    from the **configured** day-of-month in the following month, not from the
+    clamped date: a payday set to the 31st must be the 28th in February but the
+    31st again in March, not drift back to the 28th for good.
     """
     candidate = clamp_day(as_of.year, as_of.month, payday_day)
-    if candidate <= as_of:
-        candidate = add_months(candidate, 1)
-    return candidate
+    if candidate > as_of:
+        return candidate
+    following = add_months(month_start(as_of), 1)
+    return clamp_day(following.year, following.month, payday_day)
+
+
+def _monthly_occurrence_on_or_after(anchor: date, today: date) -> date:
+    """The first monthly occurrence at/after ``today``, clamped from the anchor.
+
+    The anchor's **day-of-month** is reapplied in every target month; a monthly
+    Bill anchored on the 31st is the 28th in February and the 31st again in
+    March. Feeding a clamped date back through ``add_months`` would permanently
+    drift the Bill earlier, so the target month is always derived from the
+    anchor instead.
+    """
+    months = (today.year - anchor.year) * 12 + (today.month - anchor.month)
+    target = add_months(month_start(anchor), months)
+    occurrence = clamp_day(target.year, target.month, anchor.day)
+    if occurrence >= today:
+        return occurrence
+    following = add_months(month_start(target), 1)
+    return clamp_day(following.year, following.month, anchor.day)
 
 
 def bill_next_due(due_on: date, recurrence: str, today: date) -> date:
     """The bill's next occurrence on/after ``today``.
 
     A one-off bill keeps its stored date even when overdue (that is the whole
-    point of "including overdue"). A monthly bill rolls forward by whole months
-    until it reaches today; the stored ``due_on`` is only the anchor.
+    point of "including overdue"). A monthly bill rolls forward to its next
+    occurrence with the anchor's day-of-month preserved (no clamp drift).
     """
     if due_on >= today:
         return due_on
     if recurrence != "monthly":
         return due_on
-    occurrence = due_on
-    while occurrence < today:
-        occurrence = add_months(occurrence, 1)
-    return occurrence
+    return _monthly_occurrence_on_or_after(due_on, today)
 
 
 def bill_occurrence_in_window(
@@ -81,11 +102,16 @@ def bill_occurrence_in_window(
 ) -> date | None:
     """The one occurrence of a Bill that contributes to this Available window.
 
-    Exactly one occurrence per active Bill is subtracted, which is the honest
-    v1 answer: the owner has not told us a Bill was paid, and a window of at
-    most one payday period never needs two occurrences of the same monthly
-    charge. A one-off bill only counts when its stored date is not in the
-    future beyond the window; an overdue one-off still counts.
+    **Monthly Bills:** an occurrence that has already passed is treated as paid
+    for this cycle and only the *next* occurrence is considered; if that next
+    occurrence is beyond the window, the Bill contributes nothing. The sheet
+    cannot know whether the owner paid it, so assuming a passed monthly charge
+    is already dealt with is the conservative-for-double-counting answer, while
+    the next occurrence still reserves money for the coming cycle.
+
+    **One-off Bills:** a stored date in the past is still owed, so an overdue
+    one-off counts even after its due date; only a date beyond the window is
+    excluded.
     """
     if due_on > window_end:
         return None
