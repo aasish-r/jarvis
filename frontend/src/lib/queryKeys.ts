@@ -90,6 +90,11 @@ export const queryKeys = {
       taskId
         ? (["finance", "task-budget", taskId] as const)
         : (["finance", "task-budget"] as const),
+    // Capture (#330) also lives under the bare `finance` family: accept/ignore/
+    // connect/disconnect all declare the finance effect, so one token reconciles
+    // the review strip and the connection card with the ledger.
+    review: (): QueryKey => ["finance", "review"] as const,
+    mailConnection: (): QueryKey => ["finance", "mail-connection"] as const,
   },
 
   notes: {

@@ -2,15 +2,22 @@ import { useMemo, useState } from "react";
 import { AccountsCard } from "../components/finance/AccountsCard";
 import { AvailableCard } from "../components/finance/AvailableCard";
 import { BillsCard } from "../components/finance/BillsCard";
+import { CaptureCard } from "../components/finance/CaptureCard";
 import { ExpenseModal } from "../components/finance/ExpenseModal";
 import { ExpensesCard } from "../components/finance/ExpensesCard";
 import { FinanceSettingsCard } from "../components/finance/FinanceSettingsCard";
 import { ReviewStrip } from "../components/finance/ReviewStrip";
 import { SpendingTrendsCard } from "../components/finance/SpendingTrendsCard";
 import {
+  useAcceptReviewCandidate,
   useCreateAccount,
   useCreateBill,
   useCreateExpense,
+  useDisconnectMail,
+  useFinanceMailConnection,
+  useFinanceReviewCandidates,
+  useIgnoreReviewCandidate,
+  useStartMailConnect,
   useDeleteBill,
   useDeleteExpense,
   useFinanceAccounts,
@@ -27,8 +34,10 @@ import {
   useUpdateFinanceSettings,
 } from "../hooks/useFinance";
 import { Banner, Button, Heading, LoadingText, Text, useToast } from "../ui";
+import { readGmailCallbackNotice } from "../lib/capture";
 import { formatInr } from "../lib/money";
 import type {
+  FinanceReviewCandidate,
   FinanceTransaction,
   FinanceTransactionCreate,
   FinanceTransactionUpdate,
@@ -68,6 +77,9 @@ export function Money() {
     initial: FinanceTransaction | null;
   }>({ open: false, initial: null });
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
+  const [captureBusyId, setCaptureBusyId] = useState<string | null>(null);
+  const [gmailBusy, setGmailBusy] = useState(false);
+  const [gmailNotice] = useState(readGmailCallbackNotice);
 
   const overviewQuery = useFinanceOverview();
   const headsQuery = useFinanceHeads();
@@ -76,6 +88,8 @@ export function Money() {
   const accountsQuery = useFinanceAccounts();
   const billsQuery = useFinanceBills();
   const settingsQuery = useFinanceSettings();
+  const reviewCandidatesQuery = useFinanceReviewCandidates();
+  const mailConnectionQuery = useFinanceMailConnection();
 
   const createExpense = useCreateExpense();
   const updateExpense = useUpdateExpense();
@@ -87,6 +101,10 @@ export function Money() {
   const updateBill = useUpdateBill();
   const deleteBill = useDeleteBill();
   const updateSettings = useUpdateFinanceSettings();
+  const acceptReviewCandidate = useAcceptReviewCandidate();
+  const ignoreReviewCandidate = useIgnoreReviewCandidate();
+  const startMailConnect = useStartMailConnect();
+  const disconnectMail = useDisconnectMail();
 
   const heads = headsQuery.data ?? [];
   const transactions = useMemo(
@@ -176,6 +194,64 @@ export function Money() {
     }
   }
 
+  async function handleAcceptCandidate(
+    candidate: FinanceReviewCandidate,
+    headId: string | null,
+  ) {
+    setCaptureBusyId(candidate.id);
+    try {
+      // One action with the suggested Head unless the owner overrode it.
+      await acceptReviewCandidate.mutateAsync({
+        id: candidate.id,
+        body: headId ? { head_id: headId } : {},
+      });
+      toast({ message: "Captured expense sorted." });
+    } catch (err) {
+      console.error("Capture accept failed", err);
+      notifyError("That capture didn't sort.");
+    } finally {
+      setCaptureBusyId(null);
+    }
+  }
+
+  async function handleIgnoreCandidate(candidate: FinanceReviewCandidate) {
+    setCaptureBusyId(candidate.id);
+    try {
+      await ignoreReviewCandidate.mutateAsync(candidate.id);
+      toast({ message: "Capture ignored." });
+    } catch (err) {
+      console.error("Capture ignore failed", err);
+      notifyError("That capture wasn't ignored.");
+    } finally {
+      setCaptureBusyId(null);
+    }
+  }
+
+  async function handleConnectGmail() {
+    setGmailBusy(true);
+    try {
+      const { auth_url } = await startMailConnect.mutateAsync();
+      window.location.href = auth_url;
+    } catch (err) {
+      console.error("Gmail connect failed", err);
+      notifyError("Couldn't start Gmail sign-in.");
+      setGmailBusy(false);
+    }
+  }
+
+  async function handleDisconnectGmail() {
+    setGmailBusy(true);
+    try {
+      await disconnectMail.mutateAsync();
+      toast({ message: "Gmail disconnected." });
+    } catch (err) {
+      console.error("Gmail disconnect failed", err);
+      notifyError("Gmail didn't disconnect.");
+    } finally {
+      setGmailBusy(false);
+    }
+  }
+
   function handleFiltersChange(next: Record<string, unknown>) {
     setFilters((current) => ({ ...current, ...next }));
   }
@@ -229,11 +305,19 @@ export function Money() {
 
             <ReviewStrip
               transactions={reviewTransactions}
+              candidates={reviewCandidatesQuery.data ?? []}
               heads={heads}
               onAssign={(transaction, headId) =>
                 void handleAssignHead(transaction, headId)
               }
+              onAcceptCandidate={(candidate, headId) =>
+                void handleAcceptCandidate(candidate, headId)
+              }
+              onIgnoreCandidate={(candidate) =>
+                void handleIgnoreCandidate(candidate)
+              }
               busyId={reviewBusyId}
+              candidateBusyId={captureBusyId}
             />
 
             <SpendingTrendsCard
@@ -275,6 +359,18 @@ export function Money() {
           </div>
 
           <div className="space-y-5">
+            <CaptureCard
+              connection={mailConnectionQuery.data}
+              candidates={reviewCandidatesQuery.data ?? []}
+              loading={mailConnectionQuery.isPending}
+              error={mailConnectionQuery.isError}
+              busy={gmailBusy}
+              notice={gmailNotice}
+              onConnect={() => void handleConnectGmail()}
+              onDisconnect={() => void handleDisconnectGmail()}
+              onRetry={() => void mailConnectionQuery.refetch()}
+            />
+
             <AccountsCard
               accounts={accountsQuery.data ?? []}
               onCreate={async (body) => {
