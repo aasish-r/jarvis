@@ -21,9 +21,13 @@ vi.mock("../hooks/useGoals", () => ({
   useGoals: vi.fn(),
 }));
 
+vi.mock("../api/finance");
+
 import { createTask, parseTask } from "../api/tasks";
+import { putTaskBudget } from "../api/finance";
 import { useGoals } from "../hooks/useGoals";
 import { QuickAddModal } from "../components/QuickAddModal";
+import type { FinanceTaskBudget } from "../types/finance";
 
 function makeGoal(overrides: Partial<GoalResponse> = {}): GoalResponse {
   return {
@@ -1155,5 +1159,126 @@ describe("QuickAddModal parse failure", () => {
     });
 
     expect(screen.queryByTestId("parse-error")).not.toBeInTheDocument();
+  });
+});
+
+describe("QuickAddModal planned cost", () => {
+  const emptyBudget: FinanceTaskBudget = {
+    task_id: "task-42",
+    planned_minor: null,
+    actual_minor: 0,
+    variance_minor: null,
+    planned_head_id: null,
+    linked_expenses: [],
+  };
+
+  beforeEach(() => {
+    vi.mocked(parseTask)
+      .mockReset()
+      .mockResolvedValue(makeParsed({ title: "Electrician" }));
+    vi.mocked(createTask)
+      .mockReset()
+      .mockResolvedValue(makeTask({ id: "task-42", title: "Electrician" }));
+    vi.mocked(putTaskBudget)
+      .mockReset()
+      .mockResolvedValue({
+        ...emptyBudget,
+        planned_minor: 50000,
+        variance_minor: -50000,
+      });
+    vi.mocked(useGoals)
+      .mockReset()
+      .mockReturnValue({
+        data: [],
+        isLoading: false,
+      } as unknown as ReturnType<typeof useGoals>);
+  });
+
+  async function parseDraft() {
+    renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Electrician" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByText("Electrician");
+  }
+
+  it("offers an optional planned-cost field on the draft", async () => {
+    await parseDraft();
+
+    expect(
+      screen.getByLabelText(/planned cost in rupees/i),
+    ).toBeInTheDocument();
+  });
+
+  it("sets the created task's planned cost in minor units", async () => {
+    const { onCreated } = renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Electrician" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByText("Electrician");
+
+    fireEvent.change(screen.getByLabelText(/planned cost in rupees/i), {
+      target: { value: "500" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() =>
+      expect(putTaskBudget).toHaveBeenCalledWith("task-42", {
+        planned_minor: 50000,
+      }),
+    );
+    expect(onCreated).toHaveBeenCalled();
+  });
+
+  it("does not call the budget endpoint when no planned cost is entered", async () => {
+    const { onCreated } = renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Electrician" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByText("Electrician");
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalled());
+    expect(putTaskBudget).not.toHaveBeenCalled();
+    expect(onCreated).toHaveBeenCalled();
+  });
+
+  it("refuses a malformed planned cost before creating the task", async () => {
+    await parseDraft();
+
+    fireEvent.change(screen.getByLabelText(/planned cost in rupees/i), {
+      target: { value: "abc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    expect(
+      screen.getByText("Planned cost should be an amount like 2,400."),
+    ).toBeInTheDocument();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it("keeps the create and points at the task when the planned cost write fails", async () => {
+    vi.mocked(putTaskBudget).mockRejectedValue(new Error("offline"));
+    const { onCreated } = renderModal();
+    fireEvent.change(screen.getByPlaceholderText(/Type naturally/i), {
+      target: { value: "Electrician" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Parse" }));
+    await screen.findByText("Electrician");
+    fireEvent.change(screen.getByLabelText(/planned cost in rupees/i), {
+      target: { value: "500" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    expect(
+      await screen.findByTestId("planned-cost-save-failed"),
+    ).toHaveTextContent("The planned cost didn't save");
+    expect(createTask).toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onCreated).toHaveBeenCalled();
   });
 });

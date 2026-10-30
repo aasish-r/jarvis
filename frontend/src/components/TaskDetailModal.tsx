@@ -17,6 +17,7 @@ import { CommentThread } from "./CommentThread";
 import { CyclePill, GoalSelectPill, SelectPill } from "./pills";
 import { RepeatEditor } from "./RepeatEditor";
 import { StatusMenu } from "./StatusMenu";
+import { TaskMoneySection } from "./TaskMoneySection";
 
 interface Props {
   task: TaskResponse;
@@ -429,6 +430,14 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             <Text variant="body">{localTask.deferred_count}×</Text>
           </div>
         </div>
+
+        {/* Money is finance-owned: planned cost, actual at My share, variance
+            and linked expenses all come from the finance task-budget read. */}
+        <TaskMoneySection
+          taskId={localTask.id}
+          taskStatus={localTask.status}
+          hasDate={Boolean(localTask.scheduled_date || localTask.due_date)}
+        />
 
         {saveError && (
           <Text

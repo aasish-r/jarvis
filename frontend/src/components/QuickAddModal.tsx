@@ -7,8 +7,10 @@ import {
   similarTasksFromError,
 } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
+import { usePutTaskBudget } from "../hooks/useFinance";
 import { todayLocalIso } from "../lib/dates";
 import { lifeAreaLabel } from "../lib/lifeArea";
+import { parseRupeeInput } from "../lib/money";
 import {
   cadenceLabel,
   changeToQuota,
@@ -26,7 +28,7 @@ import type {
   TaskQuotaCreatedResponse,
   TaskSeriesCreatedResponse,
 } from "../types/tasks";
-import { Button, Modal } from "../ui";
+import { Button, Field, Input, Modal } from "../ui";
 import { RepeatEditor } from "./RepeatEditor";
 import {
   CyclePill,
@@ -263,8 +265,19 @@ export function QuickAddModal({
     match: SimilarTaskSummary;
     note: string;
   } | null>(null);
+  // The Finance-owned Planned cost typed on the draft (#329). Empty means no
+  // plan; a value is applied to the created task after the create, because the
+  // task id only exists then. Tasks store no money columns.
+  const [plannedCost, setPlannedCost] = useState("");
+  // The task was created but its Planned cost write failed; the draft hides and
+  // this quiet panel points at the task's Money section instead of losing it.
+  const [budgetSaveFailed, setBudgetSaveFailed] = useState(false);
+  // A repeat create returns no task row, so an entered Planned cost has nothing
+  // to attach to; the receipt says so rather than dropping it silently.
+  const [plannedCostDropped, setPlannedCostDropped] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const { data: goalList = [] } = useGoals();
+  const putBudget = usePutTaskBudget();
   const activeGoals = useMemo(
     () =>
       goalList.filter(
@@ -399,6 +412,12 @@ export function QuickAddModal({
 
   async function handleConfirm() {
     if (!preview || creating) return;
+    const plannedMinor =
+      plannedCost.trim() === "" ? null : parseRupeeInput(plannedCost);
+    if (plannedCost.trim() !== "" && plannedMinor === null) {
+      setCreateError("Planned cost should be an amount like 2,400.");
+      return;
+    }
     setCreating(true);
     setCreateError(null);
     setOpenTaskError(null);
@@ -433,13 +452,28 @@ export function QuickAddModal({
       if (isQuotaCreatedResponse(created)) {
         // A quota names no day: there is no first task to report, only the
         // period's target and what is still open in it.
+        if (plannedMinor !== null) setPlannedCostDropped(true);
         setQuotaCreated(created);
         return;
       }
       if (isSeriesCreatedResponse(created)) {
         // No row exists yet; report the schedule, then close like a create.
+        if (plannedMinor !== null) setPlannedCostDropped(true);
         setSeriesCreated(created);
         return;
+      }
+      if (plannedMinor !== null) {
+        // One task-creation gesture: the task exists now, so its finance-owned
+        // Planned cost is set against its id through the finance endpoint.
+        try {
+          await putBudget.mutateAsync({
+            taskId: created.id,
+            plannedMinor,
+          });
+        } catch {
+          setBudgetSaveFailed(true);
+          return;
+        }
       }
       if (context) return;
       onCreated();
@@ -516,7 +550,8 @@ export function QuickAddModal({
         : "Add to Backlog";
 
   // The draft hides while a create's own receipt/context panel is showing.
-  const draftVisible = !seriesCreated && !quotaCreated && !completedContext;
+  const draftVisible =
+    !seriesCreated && !quotaCreated && !completedContext && !budgetSaveFailed;
 
   return (
     <Modal
@@ -527,18 +562,37 @@ export function QuickAddModal({
       initialFocusRef={inputRef}
     >
       <div className="space-y-4">
-        {completedContext && !seriesCreated && !quotaCreated && (
+        {budgetSaveFailed && (
           <div
             className="space-y-2 rounded-lg border border-border-subtle bg-bg-page p-4"
-            data-testid="task-created-context"
+            data-testid="planned-cost-save-failed"
           >
             <p className="text-sm font-medium text-text-primary">
               {isHabit ? "Habit added" : "Task added"}
             </p>
-            <CompletedMatchLine {...completedContext} />
+            <p className="text-xs text-text-muted">
+              The planned cost didn't save. Add it from the task's Money
+              section.
+            </p>
             <Button onClick={onCreated}>Done</Button>
           </div>
         )}
+
+        {completedContext &&
+          !seriesCreated &&
+          !quotaCreated &&
+          !budgetSaveFailed && (
+            <div
+              className="space-y-2 rounded-lg border border-border-subtle bg-bg-page p-4"
+              data-testid="task-created-context"
+            >
+              <p className="text-sm font-medium text-text-primary">
+                {isHabit ? "Habit added" : "Task added"}
+              </p>
+              <CompletedMatchLine {...completedContext} />
+              <Button onClick={onCreated}>Done</Button>
+            </div>
+          )}
 
         {seriesCreated && (
           <div
@@ -558,6 +612,14 @@ export function QuickAddModal({
             <p className="text-label text-text-dim">
               ↻ {seriesCreated.repeat_label}
             </p>
+            {plannedCostDropped && (
+              <p
+                className="text-xs text-text-muted"
+                data-testid="planned-cost-needs-task"
+              >
+                Planned cost needs a task row — set it on the first occurrence.
+              </p>
+            )}
             {completedContext && <CompletedMatchLine {...completedContext} />}
             <Button onClick={onCreated}>Done</Button>
           </div>
@@ -584,6 +646,14 @@ export function QuickAddModal({
                 quotaCreated.repeat_label,
               )}
             </p>
+            {plannedCostDropped && (
+              <p
+                className="text-xs text-text-muted"
+                data-testid="planned-cost-needs-task"
+              >
+                Planned cost needs a task row — set it on a dated task.
+              </p>
+            )}
             {completedContext && <CompletedMatchLine {...completedContext} />}
             <Button onClick={onCreated}>Done</Button>
           </div>
@@ -745,6 +815,37 @@ export function QuickAddModal({
 
             {!isHabit && repeatControl}
 
+            {!isHabit && (
+              <div className="border-t border-border-subtle pt-3">
+                <Field
+                  label="Planned cost (optional)"
+                  htmlFor="quick-add-planned-cost"
+                  hint="Set aside in Available until the task is done."
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="text-sm text-text-muted"
+                    >
+                      ₹
+                    </span>
+                    <Input
+                      id="quick-add-planned-cost"
+                      aria-label="Planned cost in rupees"
+                      inputMode="decimal"
+                      placeholder="0"
+                      className="w-40"
+                      value={plannedCost}
+                      onChange={(event) => {
+                        setPlannedCost(event.target.value);
+                        if (createError) setCreateError(null);
+                      }}
+                    />
+                  </div>
+                </Field>
+              </div>
+            )}
+
             {similarTasks && (
               <div
                 role="status"
@@ -812,6 +913,7 @@ export function QuickAddModal({
                   setScheduleTime("");
                   setSimilarTasks(null);
                   setOpenTaskError(null);
+                  setPlannedCost("");
                 }}
               >
                 Re-edit
