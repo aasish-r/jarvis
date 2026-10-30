@@ -23,7 +23,10 @@ vi.mock("../api/comments", () => ({
   listComments: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("../api/finance");
+
 import { getTaskEvents, updateTask, updateTaskSeries } from "../api/tasks";
+import { getTaskBudget } from "../api/finance";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { ConfirmProvider } from "../ui";
@@ -95,6 +98,14 @@ beforeEach(() => {
   vi.mocked(getTaskEvents).mockReset().mockResolvedValue([]);
   vi.mocked(updateTask).mockReset();
   vi.mocked(updateTaskSeries).mockReset();
+  vi.mocked(getTaskBudget).mockReset().mockResolvedValue({
+    task_id: "task-1",
+    planned_minor: null,
+    actual_minor: 0,
+    variance_minor: null,
+    planned_head_id: null,
+    linked_expenses: [],
+  });
   vi.mocked(useGoals).mockReturnValue({
     data: [],
     isLoading: false,

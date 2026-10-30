@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoalResponse } from "../types/goals";
+import type { FinanceTaskBudget } from "../types/finance";
 import type { TaskEvent, TaskResponse } from "../types/tasks";
 
 vi.mock("../api/tasks", () => ({
@@ -24,6 +31,8 @@ vi.mock("../api/comments", () => ({
   listComments: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("../api/finance");
+
 import {
   completeTask,
   deferTask,
@@ -34,6 +43,7 @@ import {
   startTask,
   updateTask,
 } from "../api/tasks";
+import { getTaskBudget } from "../api/finance";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 import { ConfirmProvider } from "../ui";
@@ -86,6 +96,20 @@ function makeGoal(overrides: Partial<GoalResponse> = {}): GoalResponse {
   };
 }
 
+function makeBudget(
+  overrides: Partial<FinanceTaskBudget> = {},
+): FinanceTaskBudget {
+  return {
+    task_id: "task-1",
+    planned_minor: null,
+    actual_minor: 0,
+    variance_minor: null,
+    planned_head_id: null,
+    linked_expenses: [],
+    ...overrides,
+  };
+}
+
 function renderModal(task: TaskResponse) {
   const onClose = vi.fn();
   const onUpdate = vi.fn();
@@ -101,6 +125,13 @@ function renderModal(task: TaskResponse) {
   );
   return { ...utils, onClose, onUpdate };
 }
+
+// The Money section reads the finance-owned task budget on every open; the
+// default here is "no plan, nothing linked" so the task-detail tests that do
+// not care about money stay quiet.
+beforeEach(() => {
+  vi.mocked(getTaskBudget).mockReset().mockResolvedValue(makeBudget());
+});
 
 describe("TaskDetailModal click-to-edit", () => {
   beforeEach(() => {
@@ -284,5 +315,47 @@ describe("TaskDetailModal has no resolution workflow", () => {
     );
 
     expect(screen.queryByRole("button", { name: /resolve/i })).toBeNull();
+  });
+});
+
+describe("TaskDetailModal money section", () => {
+  it("renders planned versus actual, the variance and the linked expenses from the finance read", async () => {
+    vi.mocked(getTaskBudget).mockResolvedValue(
+      makeBudget({
+        planned_minor: 200000,
+        actual_minor: 300000,
+        variance_minor: 100000,
+        linked_expenses: [
+          {
+            id: "exp-1",
+            occurred_on: "2026-10-26",
+            merchant: "Car service invoice",
+            my_share_minor: 300000,
+            direction: "expense",
+          },
+        ],
+      }),
+    );
+
+    renderModal(
+      makeTask({ title: "Car servicing", scheduled_date: "2026-11-02" }),
+    );
+
+    expect(await screen.findByText("₹2,000")).toBeInTheDocument();
+    expect(screen.getByText("₹1,000 over")).toBeInTheDocument();
+    const linked = screen.getByTestId("linked-expense-exp-1");
+    expect(within(linked).getByText("Car service invoice")).toBeInTheDocument();
+    expect(within(linked).getByText("₹3,000")).toBeInTheDocument();
+    expect(getTaskBudget).toHaveBeenCalledWith("task-1");
+  });
+
+  it("shows only the add affordance when the task has no plan and nothing linked", async () => {
+    renderModal(makeTask({ title: "Renew bike insurance" }));
+
+    expect(await screen.findByTestId("set-planned-cost")).toHaveTextContent(
+      "Set planned cost",
+    );
+    expect(screen.queryByTestId("task-money-variance")).not.toBeInTheDocument();
+    expect(screen.getByText("No money on this task yet.")).toBeInTheDocument();
   });
 });
