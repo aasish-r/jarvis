@@ -1,12 +1,16 @@
 /** Money (#327): React Query reads and writes over `/api/finance`. */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  acceptReviewCandidate,
   createAccount,
   createBill,
   createHead,
   createTransaction,
   deleteBill,
   deleteTransaction,
+  disconnectMail,
+  fetchMailConnectUrl,
+  fetchMailConnection,
   fetchOverview,
   fetchSettings,
   fetchTrends,
@@ -14,7 +18,9 @@ import {
   listAccounts,
   listBills,
   listHeads,
+  listReviewCandidates,
   listTransactions,
+  ignoreReviewCandidate,
   putTaskBudget,
   restoreTransaction,
   updateAccount,
@@ -29,6 +35,7 @@ import type {
   FinanceBillCreate,
   FinanceBillUpdate,
   FinanceHeadCreate,
+  FinanceReviewAcceptBody,
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -191,5 +198,51 @@ export function usePutTaskBudget() {
       taskId: string;
       plannedMinor: number | null;
     }) => putTaskBudget(taskId, { planned_minor: plannedMinor }),
+  });
+}
+
+// --- Capture: review queue + Gmail connection (#330) --------------------------
+// The capture reads live under the finance key family, so the backend's
+// `finance` effect (declared by accept/ignore/connect/disconnect) reconciles
+// them with the ledger without hand-written invalidation.
+
+export function useFinanceReviewCandidates() {
+  return useQuery({
+    queryKey: queryKeys.finance.review(),
+    queryFn: listReviewCandidates,
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+export function useFinanceMailConnection() {
+  return useQuery({
+    queryKey: queryKeys.finance.mailConnection(),
+    queryFn: fetchMailConnection,
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+export function useAcceptReviewCandidate() {
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: FinanceReviewAcceptBody }) =>
+      acceptReviewCandidate(id, body),
+  });
+}
+
+export function useIgnoreReviewCandidate() {
+  return useMutation({
+    mutationFn: (id: string) => ignoreReviewCandidate(id),
+  });
+}
+
+export function useStartMailConnect() {
+  return useMutation({
+    mutationFn: fetchMailConnectUrl,
+  });
+}
+
+export function useDisconnectMail() {
+  return useMutation({
+    mutationFn: disconnectMail,
   });
 }

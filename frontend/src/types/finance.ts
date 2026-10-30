@@ -250,6 +250,62 @@ export interface FinanceTaskBudget {
   linked_expenses: FinanceLinkedExpense[];
 }
 
+// --- Capture: staged review candidates + the Gmail connection (#330) ---------
+// Evidence-first capture (Gmail now, phone later) stages a candidate with its
+// evidence header. The raw body never crosses this wire.
+
+export type FinanceCaptureSource = "gmail" | "phone" | "sms";
+export type FinanceReviewCandidateStatus = "staged" | "chosen" | "ignored";
+export type FinanceMailConnectionStatus =
+  | "disconnected"
+  | "active"
+  | "reauth_required"
+  | "revoked";
+
+export interface FinanceReviewCandidate {
+  id: string;
+  source: string;
+  status: string;
+  kind: string;
+  amount_minor: number | null;
+  direction: string | null;
+  merchant: string | null;
+  occurred_on: string | null;
+  account_last4: string | null;
+  reference_id: string | null;
+  parser_version: string | null;
+  suggested_head_id: string | null;
+  suggested_head_name: string | null;
+  sender: string | null;
+  subject: string | null;
+  received_at: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface FinanceReviewAcceptBody {
+  head_id?: string | null;
+  head?: string | null;
+}
+
+export interface FinanceAcceptCandidateResponse {
+  candidate: FinanceReviewCandidate;
+  transaction: FinanceTransaction | null;
+}
+
+export interface FinanceMailConnection {
+  status: FinanceMailConnectionStatus | string;
+  email: string | null;
+  label: string;
+  last_synced_at: string | null;
+  last_error: string | null;
+  setup_hint: string | null;
+}
+
+export interface FinanceMailConnect {
+  auth_url: string;
+}
+
 /** The review strip treats both an explicit needs-review row and an unsorted
  *  (no Head) row as needing the owner's attention. */
 export function needsReview(transaction: FinanceTransaction): boolean {

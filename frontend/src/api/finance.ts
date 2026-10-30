@@ -1,5 +1,6 @@
 /** Money (#327): the client half of the T1 `/api/finance` surface. */
 import type {
+  FinanceAcceptCandidateResponse,
   FinanceAccount,
   FinanceAccountCreate,
   FinanceAccountUpdate,
@@ -8,7 +9,11 @@ import type {
   FinanceBillUpdate,
   FinanceHead,
   FinanceHeadCreate,
+  FinanceMailConnect,
+  FinanceMailConnection,
   FinanceOverview,
+  FinanceReviewAcceptBody,
+  FinanceReviewCandidate,
   FinanceSettings,
   FinanceSettingsUpdate,
   FinanceTaskBudget,
@@ -200,4 +205,48 @@ export async function putTaskBudget(
     body,
   );
   return res.data;
+}
+
+// --- Capture: review queue + Gmail connection (#330) --------------------------
+
+export async function listReviewCandidates(): Promise<
+  FinanceReviewCandidate[]
+> {
+  const res = await api.get<FinanceReviewCandidate[]>("/finance/review");
+  return res.data;
+}
+
+export async function acceptReviewCandidate(
+  id: string,
+  body: FinanceReviewAcceptBody = {},
+): Promise<FinanceAcceptCandidateResponse> {
+  const res = await api.post<FinanceAcceptCandidateResponse>(
+    `/finance/review/${id}/accept`,
+    withDefined(body),
+  );
+  return res.data;
+}
+
+export async function ignoreReviewCandidate(
+  id: string,
+): Promise<FinanceReviewCandidate> {
+  const res = await api.post<FinanceReviewCandidate>(
+    `/finance/review/${id}/ignore`,
+  );
+  return res.data;
+}
+
+export async function fetchMailConnection(): Promise<FinanceMailConnection> {
+  const res = await api.get<FinanceMailConnection>("/finance/mail/connection");
+  return res.data;
+}
+
+/** The consent URL for the separate finance Gmail grant; navigate full-page. */
+export async function fetchMailConnectUrl(): Promise<FinanceMailConnect> {
+  const res = await api.get<FinanceMailConnect>("/finance/mail/connect");
+  return res.data;
+}
+
+export async function disconnectMail(): Promise<void> {
+  await api.delete("/finance/mail/connection");
 }

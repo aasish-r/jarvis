@@ -11,14 +11,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../api/finance");
 
 import {
+  acceptReviewCandidate,
   createTransaction,
   deleteTransaction,
+  disconnectMail,
+  fetchMailConnectUrl,
+  fetchMailConnection,
   fetchOverview,
   fetchSettings,
   fetchTrends,
+  ignoreReviewCandidate,
   listAccounts,
   listBills,
   listHeads,
+  listReviewCandidates,
   listTransactions,
   updateSettings,
   updateTransaction,
@@ -31,6 +37,8 @@ import type {
   FinanceHead,
   FinanceOverview,
   FinanceSettings,
+  FinanceMailConnection,
+  FinanceReviewCandidate,
   FinanceTransaction,
   FinanceTransactionList,
   FinanceTrends,
@@ -183,6 +191,44 @@ const BILL: FinanceBill = {
   updated_at: "2026-10-01T00:00:00Z",
 };
 
+const CAPTURE_CANDIDATE: FinanceReviewCandidate = {
+  id: "cap-1",
+  source: "gmail",
+  status: "staged",
+  kind: "expense",
+  amount_minor: 600_000,
+  direction: "expense",
+  merchant: "CAR SERVICE",
+  occurred_on: "2026-10-26",
+  account_last4: "2210",
+  reference_id: null,
+  parser_version: "hdfc-card-v1",
+  suggested_head_id: "h-car",
+  suggested_head_name: "Car service",
+  sender: "alerts@hdfcbank.com",
+  subject: "HDFC Bank: Rs 6,000.00 spent on your Infinia card",
+  received_at: "2026-10-26T19:42:00Z",
+  note: null,
+  created_at: "2026-10-26T19:42:00Z",
+};
+
+const CONNECT_URL = "https://accounts.google.com/o/oauth2/auth?stub=1";
+
+function mailConnection(
+  overrides: Partial<FinanceMailConnection> = {},
+): FinanceMailConnection {
+  return {
+    status: "disconnected",
+    email: null,
+    label: "Jarvis/Finance",
+    last_synced_at: null,
+    last_error: null,
+    setup_hint:
+      "Connect Gmail to capture transaction alerts. Jarvis reads only the 'Jarvis/Finance' label with read-only access.",
+    ...overrides,
+  };
+}
+
 const LIST: FinanceTransactionList = {
   transactions: [
     transaction(),
@@ -220,6 +266,8 @@ function mockReads() {
   vi.mocked(listAccounts).mockResolvedValue([account()]);
   vi.mocked(listBills).mockResolvedValue([BILL]);
   vi.mocked(fetchSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(listReviewCandidates).mockResolvedValue([]);
+  vi.mocked(fetchMailConnection).mockResolvedValue(mailConnection());
 }
 
 beforeEach(() => {
@@ -238,6 +286,16 @@ beforeEach(() => {
   );
   vi.mocked(deleteTransaction).mockResolvedValue(undefined);
   vi.mocked(updateSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(acceptReviewCandidate).mockResolvedValue({
+    candidate: { ...CAPTURE_CANDIDATE, status: "chosen" },
+    transaction: null,
+  });
+  vi.mocked(ignoreReviewCandidate).mockResolvedValue({
+    ...CAPTURE_CANDIDATE,
+    status: "ignored",
+  });
+  vi.mocked(fetchMailConnectUrl).mockResolvedValue({ auth_url: CONNECT_URL });
+  vi.mocked(disconnectMail).mockResolvedValue(undefined);
 });
 
 describe("Money workspace", () => {
@@ -442,6 +500,123 @@ describe("Money workspace", () => {
       within(trendsCard).getByRole("button", { name: "Try again" }),
     );
     await waitFor(() => expect(fetchTrends).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows a staged capture with evidence and accepts its suggested Head", async () => {
+    vi.mocked(listReviewCandidates).mockResolvedValue([CAPTURE_CANDIDATE]);
+    renderMoney();
+
+    const row = await screen.findByTestId("finance-review-candidate-cap-1");
+    expect(within(row).getByText("Gmail")).toBeInTheDocument();
+    expect(within(row).getByText("Suggested: Car service")).toBeInTheDocument();
+    expect(within(row).getByText(/alerts@hdfcbank\.com/)).toBeInTheDocument();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
+    await waitFor(() =>
+      expect(acceptReviewCandidate).toHaveBeenCalledWith("cap-1", {
+        head_id: "h-car",
+      }),
+    );
+  });
+
+  it("accepts a capture with a Head override from the strip", async () => {
+    vi.mocked(listReviewCandidates).mockResolvedValue([CAPTURE_CANDIDATE]);
+    renderMoney();
+
+    const row = await screen.findByTestId("finance-review-candidate-cap-1");
+    fireEvent.change(within(row).getByLabelText("Head for CAR SERVICE"), {
+      target: { value: "h-fuel" },
+    });
+    fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
+
+    await waitFor(() =>
+      expect(acceptReviewCandidate).toHaveBeenCalledWith("cap-1", {
+        head_id: "h-fuel",
+      }),
+    );
+  });
+
+  it("ignores a staged capture", async () => {
+    vi.mocked(listReviewCandidates).mockResolvedValue([CAPTURE_CANDIDATE]);
+    renderMoney();
+
+    const row = await screen.findByTestId("finance-review-candidate-cap-1");
+    fireEvent.click(within(row).getByRole("button", { name: "Ignore" }));
+
+    await waitFor(() =>
+      expect(ignoreReviewCandidate).toHaveBeenCalledWith("cap-1"),
+    );
+  });
+
+  it("starts the finance Gmail consent flow from the capture card", async () => {
+    const originalLocation = window.location;
+    // jsdom: replace location with a writable stub for the full-page redirect.
+    Object.defineProperty(window, "location", {
+      writable: true,
+      value: { href: "" } as Location,
+    });
+    try {
+      renderMoney();
+      const card = await screen.findByTestId("finance-capture");
+      fireEvent.click(
+        await within(card).findByRole("button", { name: "Connect Gmail" }),
+      );
+
+      await waitFor(() => {
+        expect(fetchMailConnectUrl).toHaveBeenCalled();
+        expect(window.location.href).toBe(CONNECT_URL);
+      });
+    } finally {
+      Object.defineProperty(window, "location", {
+        writable: true,
+        value: originalLocation,
+      });
+    }
+  });
+
+  it("shows a connected Gmail account and disconnects it", async () => {
+    vi.mocked(fetchMailConnection).mockResolvedValue(
+      mailConnection({
+        status: "active",
+        email: "aasish@example.com",
+        last_synced_at: "2026-10-31T05:00:00Z",
+      }),
+    );
+    renderMoney();
+
+    const card = await screen.findByTestId("finance-capture");
+    expect(
+      await within(card).findByText("aasish@example.com"),
+    ).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(disconnectMail).toHaveBeenCalled());
+  });
+
+  it("asks for a Gmail reconnect when the grant needs reauth", async () => {
+    vi.mocked(fetchMailConnection).mockResolvedValue(
+      mailConnection({ status: "reauth_required" }),
+    );
+    renderMoney();
+
+    const card = await screen.findByTestId("finance-capture");
+    expect(
+      await within(card).findByText(/needs to be reconnected/),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: "Reconnect Gmail" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an explicit capture error with a retry", async () => {
+    vi.mocked(fetchMailConnection).mockRejectedValue(new Error("offline"));
+    renderMoney();
+
+    const card = await screen.findByTestId("finance-capture");
+    expect(
+      await within(card).findByText("Gmail connection didn't load."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fetchMailConnection).toHaveBeenCalledTimes(2));
   });
 
   it("renders the finance.overview payload in the Pane form", () => {
