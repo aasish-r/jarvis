@@ -239,3 +239,17 @@ async def test_status_surface_reports_disconnected_active_and_reauth(db, sample_
     reauth = await service.get_status(db, sample_user.id)
     assert reauth.status == "reauth_required"
     assert reauth.last_error == "invalid_grant"
+
+
+def test_finance_redirect_uri_never_falls_back_to_the_calendar_callback():
+    from app.config import Settings
+
+    settings = Settings(google_oauth_redirect_uri="https://jarvis.local/wrong-callback")
+    with pytest.raises(ValueError, match="GOOGLE_FINANCE_OAUTH_REDIRECT_URI"):
+        _ = settings.finance_google_redirect_uri
+
+    explicit = Settings(
+        google_oauth_redirect_uri="https://jarvis.local/auth/google/callback",
+        google_finance_oauth_redirect_uri="https://jarvis.local/auth/google/finance/callback",
+    )
+    assert explicit.finance_google_redirect_uri.endswith("/auth/google/finance/callback")

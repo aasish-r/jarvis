@@ -205,6 +205,7 @@ class FinanceTrendMonthPayload(BaseModel):
 class FinanceTrendHeadPayload(BaseModel):
     name: str
     total_minor: int
+    one_off_minor: int = 0
 
 
 class FinanceTrendsParams(BaseModel):

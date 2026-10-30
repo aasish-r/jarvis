@@ -49,8 +49,6 @@ CAPTURE_LABEL = "Jarvis/Finance"
 OAUTH_STATE_TTL = timedelta(minutes=5)
 _OAUTH_STATE_PURPOSE = "finance_gmail_oauth_state"
 
-SYNC_CAP_PER_PASS = mail_client.DEFAULT_MAX_MESSAGES
-
 
 def _utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
@@ -157,7 +155,7 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceMailConne
         user_id=user_id,
         email=email or "",
         refresh_token_encrypted=encrypt_secret(refresh_token),
-        scopes=" ".join(mail_client.GMAIL_SCOPES),
+        scopes=" ".join(getattr(creds, "scopes", None) or mail_client.GMAIL_SCOPES),
         label=CAPTURE_LABEL,
         status="active",
         connected_at=now,
@@ -247,8 +245,16 @@ async def sync_user(
     if conn.status != "active":
         return SyncReport(status=conn.status, error=conn.last_sync_error)
 
+    try:
+        token = decrypt_secret(conn.refresh_token_encrypted)
+    except Exception as exc:  # noqa: BLE001 — a rotated JWT secret must re-auth, not crash
+        logger.exception("finance gmail token decrypt failed user=%s", user_id)
+        await _flip_to_reauth_required(
+            db, user_id, "Stored Gmail token cannot be decrypted; reconnect Gmail."
+        )
+        await db.commit()
+        return SyncReport(status="reauth_required", error=_truncate_error(str(exc)))
     cursor = await _get_or_create_cursor(db, user_id)
-    token = decrypt_secret(conn.refresh_token_encrypted)
     label = conn.label
     watermark = cursor.watermark
     conn_id = conn.id
@@ -287,7 +293,10 @@ async def sync_user(
     )
     for email in result.emails:
         try:
-            outcome = await pipeline.ingest_email(db, user_id, email)
+            # A savepoint per message: an IntegrityError in one message rolls back
+            # only its own write, leaving the session usable for the rest of the pass.
+            async with db.begin_nested():
+                outcome = await pipeline.ingest_email(db, user_id, email)
         except Exception:  # noqa: BLE001 — one bad message never strands the pass
             logger.exception(
                 "finance capture ingest failed user=%s message=%s",
@@ -522,9 +531,15 @@ async def accept_review(
     *,
     head_id: str | None = None,
     head_name: str | None = None,
+    direction: str | None = None,
 ) -> AcceptCandidateResponse:
     candidate, transaction = await pipeline.accept_candidate(
-        db, user_id, candidate_id, head_id=head_id, head_name=head_name
+        db,
+        user_id,
+        candidate_id,
+        head_id=head_id,
+        head_name=head_name,
+        direction=direction,
     )
     source = await db.get(FinanceSourceRecord, candidate.source_record_id)
     names = await _head_names(db, user_id, [candidate])

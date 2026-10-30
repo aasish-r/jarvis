@@ -90,7 +90,12 @@ class Settings(BaseSettings):
         marker = "/auth/google/callback"
         if base.endswith(marker):
             return base[: -len(marker)] + "/auth/google/finance/callback"
-        return base
+        # Never silently fall back to the Calendar callback: that would grant
+        # the finance flow's code to the wrong handler. Require an explicit URI.
+        raise ValueError(
+            "Set GOOGLE_FINANCE_OAUTH_REDIRECT_URI (or a Calendar redirect URI ending "
+            "in /auth/google/callback) before connecting Gmail."
+        )
 
     @property
     def extraction_model(self) -> str:

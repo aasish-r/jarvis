@@ -292,6 +292,7 @@ def _message_ids_from_history(
                 .execute()
             )
             for record in response.get("history", []) or []:
+                previous_watermark = watermark
                 for added in record.get("messagesAdded", []) or []:
                     message = added.get("message", {})
                     message_id = message.get("id")
@@ -301,9 +302,12 @@ def _message_ids_from_history(
                         and message_id not in ids
                     ):
                         ids.append(message_id)
-                watermark = str(record.get("id", watermark))
                 if len(ids) >= max_messages:
-                    return ids, watermark, True
+                    # Do not advance past ids this pass did not fetch: stop at the
+                    # previous record's watermark so the next pass re-reads the
+                    # boundary record (ingest is idempotent by source identity).
+                    return ids[:max_messages], previous_watermark, True
+                watermark = str(record.get("id", watermark))
             page_token = response.get("nextPageToken")
             if not page_token:
                 return ids, current_history_id or watermark, False
@@ -389,6 +393,10 @@ def fetch_new_emails(
         if hit_cap and not ids:
             full_resync = True
     if full_resync:
+        # v1 limitation: a first/reseed listing with more than one capped page
+        # cannot be paged with a Gmail history cursor, so the oldest page is
+        # re-read until the queue fits one cap; the owner's alert volume is
+        # small. Recorded in the finance README as a follow-up.
         ids = _list_label_message_ids(service, label_id, max_messages)
         watermark = current_history
 

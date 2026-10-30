@@ -153,7 +153,12 @@ _PAYMENT_SUCCESS_RE = re.compile(
 # Card" — a transfer between the owner's accounts, never spending.
 _CREDIT_CARD_PAYMENT_RE = re.compile(
     r"\b(?:paid|payment)\b[^\n]{0,60}\b(?:credit\s+card|card\s+bill)\b"
-    r"|\b(?:credit\s+card|card\s+bill)\b[^\n]{0,60}\b(?:paid|payment|bill)\b",
+    r"|\b(?:credit\s+card|card\s+bill)\b[^\n]{0,60}\b(?:paid|payment|bill)\b"
+    # Debit-side alert: "debited from A/c ... towards your Axis Bank Credit Card".
+    r"|\b(?:debited|withdrawn|transferred)\b[^\n]{0,100}"
+    r"\b(?:towards|to|for)\b[^\n]{0,50}\b(?:credit\s+card|card\s+(?:bill|dues|payment))\b"
+    r"|\b(?:credit\s+card|card\s+(?:bill|dues))\b[^\n]{0,80}\b(?:payment|bill)\b"
+    r"[^\n]{0,80}\b(?:debited|paid|processed)\b",
     re.IGNORECASE,
 )
 
@@ -197,15 +202,42 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
 # --- Field extraction ---------------------------------------------------------
 
 
+_BALANCE_CLAUSE_RE = re.compile(
+    r"(?:avl\.?\s*(?:bal|limit)|available\s+(?:balance|limit)|bal(?:ance)?|limit|lmt)\b",
+    re.IGNORECASE,
+)
+_CLAUSE_SPLIT_RE = re.compile(r"(?:[;\n]+|(?<=\w)\.\s+)")
+_TRANSACTION_HINT_RE = re.compile(
+    r"\b(?:spent|debited|paid|sent|transferred|purchase|withdrawn|credited|received|refund)\b",
+    re.IGNORECASE,
+)
+
+
 def _parse_amount(text: str) -> int | None:
-    match = _AMOUNT_RE.search(text)
-    if match is None:
-        return None
-    try:
-        amount = rupees_to_minor(match.group(1).replace(",", ""))
-    except (ValueError, ArithmeticError):
-        return None
-    return amount if amount > 0 else None
+    """The transaction amount, never the account's balance or card limit.
+
+    Alerts often lead with "Avl Bal ₹50,000" or "Avl limit ₹4,42,600". Taking the
+    first amount would auto-post the balance as spending. Amounts are therefore
+    read clause by clause: balance/limit clauses are skipped, a clause carrying a
+    transaction verb wins, and any other non-balance amount is a fallback.
+    """
+    fallback: int | None = None
+    for clause in _CLAUSE_SPLIT_RE.split(text):
+        if _BALANCE_CLAUSE_RE.search(clause):
+            continue
+        for match in _AMOUNT_RE.finditer(clause):
+            try:
+                amount = rupees_to_minor(match.group(1).replace(",", ""))
+            except (ValueError, ArithmeticError):
+                continue
+            if amount <= 0:
+                continue
+            if _TRANSACTION_HINT_RE.search(clause):
+                return amount
+            if fallback is None:
+                fallback = amount
+            break
+    return fallback
 
 
 def _parse_last4(text: str) -> str | None:
@@ -389,12 +421,33 @@ _PARSERS: tuple[EmailParser, ...] = (
     ),
 )
 
-REGISTRY_VERSION = "2026-10-31"
+
+_EMAIL_ADDRESS_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9])")
+_BARE_SENDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$")
+
+
+def _sender_domain(sender: str) -> str | None:
+    """The sender's registered domain, or None for an opaque display string."""
+    match = _EMAIL_ADDRESS_RE.search(sender)
+    if match is not None:
+        return match.group(1).lower().rstrip(".")
+    stripped = sender.strip().lower().strip("<> ")
+    return stripped if _BARE_SENDER_RE.fullmatch(stripped) else None
 
 
 def _sender_matches(parser: EmailParser, sender: str) -> bool:
-    lowered = sender.lower()
-    return any(domain in lowered for domain in parser.sender_domains)
+    """Exact registered sender domain (or one of its subdomains) only.
+
+    Substring matching let a lookalike domain such as ``hdfcbank.com.attacker.io``
+    inherit a trusted bank template. The domain must equal an allowlisted domain
+    or end with it as a DNS label boundary; the bank owns those subdomains.
+    """
+    domain = _sender_domain(sender)
+    if domain is None:
+        return False
+    return any(
+        domain == allowed or domain.endswith(f".{allowed}") for allowed in parser.sender_domains
+    )
 
 
 def parse_email(email: FetchedEmail) -> ParsedCandidate | None:
