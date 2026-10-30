@@ -304,9 +304,13 @@ stated in the description rather than trimmed away.
 Measured 2026-10-30 on `feat/finance-money`: **71,198 chars / 88 visible tools** before the change;
 **75,019 chars / 93 tools** after, a **+3,821-char delta**. That is 1.4% below the 76,079
 pre-hardening surface, so the floor is restated as **at least 1% below** (its old 5.9% restated with
-the measured delta) and `BUDGET_CHARS` moves to **75,450** (431 chars of headroom), still the binding
-guard. The alternative — a separate finance service over MCP — was rejected in ADR-0054: a foreign
-finance catalog ships 56–84 tools on `tools/list` and bypasses the trust spine.
+the measured delta) and `BUDGET_CHARS` moves to **75,450** (431 chars of headroom) — but the hardening
+floor (0.99 × 76,079 = 75,318) is now the guard that actually binds, so the char budget only tolerates
+431 further chars. This addendum also **retires the 30% reduction promise** in the Decision: from here
+the recorded promise is "at least 1% below the pre-hardening surface", and any further visible tool
+surface must either trim equivalent prose or carry its own measured, recorded restatement. The
+alternative — a separate finance service over MCP — was rejected in ADR-0054: a foreign finance
+catalog ships 56–84 tools on `tools/list` and bypasses the trust spine.
 
 The empty-query manifest grew by the same five lines: `tests/test_tool_discovery.py`'s manifest token
 ceiling moves **2,300 → 2,420** (measured 2,370, up 136) and its pinned tool counts move **87 → 92**

@@ -153,7 +153,7 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 
 | Seam | Where | ADR |
 | --- | --- | --- |
-| Effect tokens | `core/effects.py` — `EffectResource` (25 tokens) + `write_effect`; wire format `resource:identity` | 0007 |
+| Effect tokens | `core/effects.py` — `EffectResource` (26 tokens) + `write_effect`; wire format `resource:identity` | 0007 |
 | User-local clock | `core/time.py` — `today` / `now` / `day_bounds` / `week_bounds`; an optional `CapabilityContext.today` carries the turn's user-local date | 0008 |
 | Generated undo snapshots | `ai/serialization.py` — `jsonable`, `snapshot`, `restorable_fields`, `restore_input_model` | 0009 |
 | LLM access | `ai/llm.py` — `LLMClient` protocol (`complete` / `complete_tool_call` / `stream` / `stream_chat`), `LiteLLMClient`, `get_llm_client()` | 0010 |
