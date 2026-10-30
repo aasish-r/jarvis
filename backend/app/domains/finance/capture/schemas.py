@@ -1,0 +1,60 @@
+"""Wire models for the capture surface (mail connection + review queue).
+
+Amounts stay paise on the wire like the rest of finance. The review row carries
+the evidence header (sender/subject/received_at) but never the raw body: the
+body is encrypted evidence for the pipeline, not a UI payload.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from pydantic import BaseModel, Field
+
+from app.domains.finance.schemas import TransactionResponse
+
+
+class MailConnectionStatus(BaseModel):
+    status: str  # disconnected | active | reauth_required | revoked
+    email: str | None = None
+    label: str
+    last_synced_at: datetime | None = None
+    last_error: str | None = None
+    setup_hint: str | None = None
+
+
+class MailConnectResponse(BaseModel):
+    auth_url: str
+
+
+class ReviewCandidateResponse(BaseModel):
+    id: str
+    source: str
+    status: str
+    kind: str
+    amount_minor: int | None = None
+    direction: str | None = None
+    merchant: str | None = None
+    occurred_on: date | None = None
+    account_last4: str | None = None
+    reference_id: str | None = None
+    parser_version: str | None = None
+    suggested_head_id: str | None = None
+    suggested_head_name: str | None = None
+    sender: str | None = None
+    subject: str | None = None
+    received_at: datetime | None = None
+    note: str | None = None
+    created_at: datetime
+
+
+class AcceptCandidateRequest(BaseModel):
+    head_id: str | None = Field(default=None, description="Override the suggested Head.")
+    head: str | None = Field(
+        default=None, description="Override with a Head name instead of an id."
+    )
+
+
+class AcceptCandidateResponse(BaseModel):
+    candidate: ReviewCandidateResponse
+    transaction: TransactionResponse | None = None

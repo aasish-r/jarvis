@@ -23,6 +23,13 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   refunds, soft delete/restore), Bills, settings, spending/trends and the itemised Available read. All
   task access goes through `core/cross_domain_reads.py`; finance never imports a tasks service.
 - `router.py` — the owner-scoped HTTP surface at `/api/finance`.
+- `capture/` — the evidence-first Gmail capture pipeline (ADR-0055): `models.py` (mail connection,
+  import cursor, immutable source record, review candidate), `crypto.py` (Fernet/HKDF for the refresh
+  token and raw bodies), `mail_client.py` (the only Gmail boundary; OAuth + history-cursor read),
+  `parsers.py` (versioned allowlisted sender/template registry, classification, deterministic Head
+  suggestion), `pipeline.py` (store → parse → match → auto-post/stage; review accept/ignore),
+  `service.py` (connection lifecycle, capped sync pass, review read surface) and `router.py`
+  (`/api/finance/mail`, `/api/finance/review`, `/auth/google/finance/callback`).
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -102,6 +109,11 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence.
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
+- `GET|POST /mail/connection`, `DELETE /mail/connection`, `GET /mail/connect` — the separate Gmail
+  grant (status/reauth/disconnect + consent URL); `GET /auth/google/finance/callback` receives Google's
+  redirect and returns to `/money?gmail=...`.
+- `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
+  capture review queue; accept optionally overrides the suggested Head.
 
 Every write emits the typed `finance` effect (`EffectResource.finance`); the client maps it to the
 whole `["finance"]` query-key family.
@@ -122,6 +134,62 @@ whole `["finance"]` query-key family.
 - `trends` anchors on the user-local current month; months with no spending still appear (zero), so the
   series cannot silently shift. A refunded One-off subtracts from both totals.
 - The tasks purge must never be pointed at finance rows: the detached `task_id` is the contract.
+- Capture source records and candidates are never counted in Available or spending; only the canonical
+  transaction they materialise is. A capture expense carries `external_ref = Gmail message id`, so a
+  replay/duplicate sync merges rather than double-booking.
+- Review rows keep raw bodies off the wire: the evidence header (sender, subject, received time) is all
+  a reviewer sees, and the encrypted body stays server-side.
+- A capture sync commits before its network read and caps messages per pass, so it never holds the
+  SQLite writer across I/O and never blocks a request.
+- `invalid_grant`/401 flips the connection to `reauth_required`; other failures keep it `active`, keep
+  the last watermark and record `last_sync_error` so the next pass self-heals.
+
+## Gmail capture (ADR-0055)
+
+Automated capture is a separate, evidence-first pipeline; manual and Assistant capture remain the
+canonical write path. The Gmail connection is a *second* Google grant on the same OAuth client that
+Calendar uses — only `gmail.readonly`, its own callback, its own Fernet-encrypted refresh token. It
+reads only the label `Jarvis/Finance` (the filter/label contract) and nothing else.
+
+- **Evidence first.** Every matching message becomes an immutable `finance_source_record`: message id,
+  sender, subject, received time, parser version and the raw body Fernet-encrypted. Bodies are never
+  logged and never enter a prompt; raw evidence is never read by a report.
+- **Deterministic parsing.** `capture/parsers.py` is a versioned allowlisted sender+subject registry
+  (HDFC/ICICI/SBI/Axis/Kotak formats) with typed extraction of amount, direction, account/card last4,
+  merchant, reference and date. No model is involved; a message cannot invent an amount.
+- **Classify before counting.** OTP, failed/declined, payment-request and promo messages are evidence
+  only. Transfers and card-bill payments never count as spending; refunds subtract; income is not
+  spending. EMI conversions and unrecognisable alerts are `unknown` and staged for a human.
+- **Match, don't duplicate.** A reference id is the strongest key; then account/card + amount + local
+  day + merchant (strong); then the same amount/day with an uncertain merchant (medium → staged).
+  Strong matches merge evidence into the existing canonical transaction; the unique
+  `(user_id, source, external_ref)` on Expenses plus the source-record identity make a re-sync or
+  replay idempotent.
+- **Trusted parses post; everything else stages.** Auto-book requires an allowlisted template, an
+  amount, a direction, a card/account hint and a non-medium dedupe result. Staged candidates appear in
+  `GET /api/finance/review` and are accepted (optionally with a Head override) or ignored; acceptance
+  materialises through the finance service, so it is an ordinary audited, undoable Expense write.
+- **Sync.** One scheduler pass every 15 minutes (`finance_gmail_sync`), capped at 20 messages per
+  connection. It commits the in-flight read, fetches from Gmail's history cursor (falling back to a
+  capped label listing when history has expired), then writes and commits once; a missed pass
+  self-heals from the unchanged watermark. Transient failures keep the connection `active` and the old
+  watermark; `invalid_grant`/401 flips it to `reauth_required`.
+- **Disconnect** deletes the refresh token, cursor, candidates and raw source records; canonical
+  transactions the owner already reviewed stay.
+
+### Manual Google Cloud Console setup (owner, one-time)
+
+1. Enable the Gmail API on the existing project: `gcloud services enable gmail.googleapis.com`.
+2. In the OAuth consent screen add the scope `https://www.googleapis.com/auth/gmail.readonly`. The app
+   already runs unverified in production for the owner's personal use (<100 users), so the Calendar
+   grant is untouched; Google asks for a fresh consent for the finance connection only.
+3. Add the redirect URI `<origin>/auth/google/finance/callback` to the existing web OAuth client
+   (dev `http://localhost:8000/auth/google/finance/callback`, prod
+   `https://jarvis-assist.help/auth/google/finance/callback`). It is derived from
+   `GOOGLE_OAUTH_REDIRECT_URI` by default, or set `GOOGLE_FINANCE_OAUTH_REDIRECT_URI` explicitly.
+4. In Gmail create the label `Jarvis/Finance` and a filter that applies it to bank/card transaction
+   alerts, then connect from Money. A missing label surfaces as a quiet `setup_required` state with the
+   filter hint; the sync never reads unlabelled mail.
 
 ## Frontend (T2)
 
@@ -141,3 +209,16 @@ token and query-key family already exist (`frontend/src/lib/effects.ts`, `lib/qu
   settings/bills/task-budget surfaces and the `as_of` override.
 - `backend/tests/domains/test_finance_migration.py` — up/down on a scratch DB, partial unique index and
   the no-FK task reference.
+- `backend/tests/domains/test_finance_capture_parsers.py` — pinned sender/template fixtures, adversarial
+  messages (OTP/failed/request/promo/EMI/missing amount/injection), deterministic Head suggestions.
+- `backend/tests/domains/test_finance_capture_pipeline.py` — auto-post/stage, evidence encryption,
+  idempotent replay, strong/medium dedupe, reference-id matching, review accept/ignore and the rule
+  that transfers/income/refunds never count as spending.
+- `backend/tests/domains/test_finance_capture_oauth.py` — crypto round-trip, OAuth state, separate
+  connect/reconnect, reauth and label-missing lifecycles, disconnect purge vs kept ledger.
+- `backend/tests/domains/test_finance_capture_sync.py` — watermark advance/idempotency, failure keeps
+  the cursor, disconnected no-op and the scheduler job's failure isolation.
+- `backend/tests/domains/test_finance_capture_router.py` — review accept/ignore, owner scoping, the mail
+  connection surface and the callback redirects.
+- `backend/tests/domains/test_finance_capture_migration.py` — capture tables, evidence cascade and
+  rollback on a scratch DB.
