@@ -1,0 +1,252 @@
+/** Money (#327): wire types mirroring the T1 `/api/finance` schemas. */
+
+export type FinanceAccountKind = "bank" | "credit_card";
+export type FinanceTransactionDirection =
+  | "expense"
+  | "refund"
+  | "income"
+  | "transfer";
+export type FinanceTransactionSource =
+  | "manual"
+  | "gmail"
+  | "phone"
+  | "sms"
+  | "import";
+export type FinanceTransactionStatus = "posted" | "needs_review";
+export type FinanceBillRecurrence = "none" | "monthly";
+
+export interface FinanceAccount {
+  id: string;
+  name: string;
+  kind: FinanceAccountKind;
+  institution: string | null;
+  last4: string | null;
+  balance_minor: number;
+  currency: string;
+  is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceAccountCreate {
+  name: string;
+  kind: FinanceAccountKind;
+  institution?: string | null;
+  last4?: string | null;
+  balance_minor: number;
+  currency?: string;
+}
+
+export type FinanceAccountUpdate = Partial<
+  Omit<FinanceAccountCreate, "balance_minor">
+> & {
+  balance_minor?: number;
+  is_archived?: boolean;
+};
+
+export interface FinanceHead {
+  id: string;
+  name: string;
+  sort_order: number;
+  is_archived: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceHeadCreate {
+  name: string;
+  sort_order?: number;
+}
+
+export interface FinanceTransaction {
+  id: string;
+  occurred_on: string;
+  amount_minor: number;
+  my_share_minor: number;
+  currency: string;
+  direction: FinanceTransactionDirection;
+  one_off: boolean;
+  head_id: string | null;
+  head_name: string | null;
+  account_id: string | null;
+  account_name: string | null;
+  merchant: string | null;
+  note: string | null;
+  task_id: string | null;
+  source: FinanceTransactionSource;
+  status: FinanceTransactionStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceTransactionCreate {
+  occurred_on?: string;
+  amount_minor: number;
+  my_share_minor?: number | null;
+  currency?: string;
+  direction?: FinanceTransactionDirection;
+  one_off?: boolean;
+  head_id?: string | null;
+  head?: string | null;
+  account_id?: string | null;
+  merchant?: string | null;
+  note?: string | null;
+  task_id?: string | null;
+  source?: FinanceTransactionSource;
+  status?: FinanceTransactionStatus;
+  external_ref?: string | null;
+}
+
+export type FinanceTransactionUpdate = Partial<
+  Omit<FinanceTransactionCreate, "created_at">
+>;
+
+export interface FinanceTransactionList {
+  transactions: FinanceTransaction[];
+  count: number;
+  total_minor: number;
+}
+
+export interface FinanceTransactionFilters {
+  date_from?: string;
+  date_to?: string;
+  head_id?: string;
+  account_id?: string;
+  task_id?: string;
+  one_off?: boolean;
+  direction?: FinanceTransactionDirection;
+  query?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface FinanceWindow {
+  start: string;
+  end: string;
+}
+
+export interface FinanceOverviewComponents {
+  money_on_hand_minor: number;
+  card_dues_minor: number;
+  bills_due_minor: number;
+  planned_task_costs_minor: number;
+  buffer_minor: number;
+}
+
+export interface FinanceMonthSpend {
+  month: string;
+  total_minor: number;
+  one_off_minor: number;
+}
+
+export interface FinancePlannedTask {
+  task_id: string;
+  title: string;
+  planned_minor: number;
+  due_on: string | null;
+  head_id: string | null;
+}
+
+export interface FinanceBillDue {
+  id: string;
+  name: string;
+  amount_minor: number;
+  due_on: string;
+  recurrence: FinanceBillRecurrence;
+  is_active: boolean;
+}
+
+export interface FinanceOverview {
+  available_minor: number;
+  currency: string;
+  window: FinanceWindow;
+  components: FinanceOverviewComponents;
+  accounts: FinanceAccount[];
+  bills: FinanceBillDue[];
+  planned_tasks: FinancePlannedTask[];
+  month: FinanceMonthSpend;
+}
+
+export interface FinanceTrendMonth {
+  month: string;
+  total_minor: number;
+  one_off_minor: number;
+}
+
+export interface FinanceTrendHead {
+  head_id: string | null;
+  name: string;
+  total_minor: number;
+}
+
+export interface FinanceTrends {
+  total: FinanceTrendMonth[];
+  by_head: FinanceTrendHead[];
+  current_month_total_minor: number;
+  current_month_one_off_minor: number;
+}
+
+export interface FinanceSettings {
+  payday_day: number;
+  buffer_minor: number;
+  currency: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface FinanceSettingsUpdate {
+  payday_day?: number;
+  buffer_minor?: number;
+  currency?: string;
+}
+
+export interface FinanceBill {
+  id: string;
+  name: string;
+  amount_minor: number;
+  due_on: string;
+  next_due_on: string;
+  recurrence: FinanceBillRecurrence;
+  is_active: boolean;
+  head_id: string | null;
+  account_id: string | null;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceBillCreate {
+  name: string;
+  amount_minor: number;
+  due_on: string;
+  recurrence?: FinanceBillRecurrence;
+  is_active?: boolean;
+  head_id?: string | null;
+  account_id?: string | null;
+  currency?: string;
+}
+
+export type FinanceBillUpdate = Partial<FinanceBillCreate>;
+
+export interface FinanceLinkedExpense {
+  id: string;
+  occurred_on: string;
+  merchant: string | null;
+  my_share_minor: number;
+  direction: FinanceTransactionDirection;
+}
+
+export interface FinanceTaskBudget {
+  task_id: string;
+  planned_minor: number | null;
+  actual_minor: number;
+  variance_minor: number | null;
+  planned_head_id: string | null;
+  linked_expenses: FinanceLinkedExpense[];
+}
+
+/** The review strip treats both an explicit needs-review row and an unsorted
+ *  (no Head) row as needing the owner's attention. */
+export function needsReview(transaction: FinanceTransaction): boolean {
+  return transaction.status === "needs_review" || transaction.head_id === null;
+}
