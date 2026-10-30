@@ -4,6 +4,10 @@ import {
   type DayCalendarPanePayload,
 } from "./DayCalendarPane";
 import { DeficitView, type DeficitPayload } from "./DeficitView";
+import {
+  FinanceOverviewView,
+  type FinanceOverviewPayload,
+} from "./FinanceOverviewView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
 import {
   GuidelineListView,
@@ -48,6 +52,7 @@ export * from "./ViewActionsContext";
 export * from "./WorkspaceView";
 export * from "./WeightTrendView";
 export * from "./DeficitView";
+export * from "./FinanceOverviewView";
 export * from "./NutritionLogView";
 export * from "./PlanVsActualView";
 export * from "./SessionResolutionView";
@@ -272,6 +277,15 @@ function registerDefaultViewComponents(): void {
     title: "Plan vs actual",
     form: "pane",
     component: PlanVsActualView,
+  });
+  // Money's itemised Available number, read-only and action-free: the Pane
+  // explains the ledger, writes stay in the Money workspace and the Assistant's
+  // own Capabilities. Matches the backend `finance.overview` spec (#327).
+  registerViewComponent<FinanceOverviewPayload>({
+    id: "finance.overview",
+    title: "Available",
+    form: "pane",
+    component: FinanceOverviewView,
   });
 }
 

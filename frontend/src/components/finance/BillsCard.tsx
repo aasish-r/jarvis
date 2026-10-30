@@ -1,0 +1,253 @@
+import { useState } from "react";
+import {
+  Button,
+  Card,
+  Chip,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  SectionLabel,
+  Select,
+  Text,
+} from "../../ui";
+import {
+  formatInr,
+  formatShortDate,
+  minorToRupeeInput,
+  parseRupeeInput,
+} from "../../lib/money";
+import type {
+  FinanceBill,
+  FinanceBillCreate,
+  FinanceBillRecurrence,
+  FinanceBillUpdate,
+} from "../../types/finance";
+
+interface Props {
+  bills: FinanceBill[];
+  onCreate(body: FinanceBillCreate): Promise<void>;
+  onUpdate(id: string, body: FinanceBillUpdate): Promise<void>;
+  onDelete(id: string): Promise<void>;
+}
+
+interface Draft {
+  id?: string;
+  name: string;
+  amount: string;
+  dueOn: string;
+  recurrence: FinanceBillRecurrence;
+}
+
+/** Declared upcoming charges; they reduce Available before they arrive. */
+export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function openCreate() {
+    setError(null);
+    setDraft({
+      name: "",
+      amount: "",
+      dueOn: new Date().toISOString().slice(0, 10),
+      recurrence: "monthly",
+    });
+  }
+
+  function openEdit(bill: FinanceBill) {
+    setError(null);
+    setDraft({
+      id: bill.id,
+      name: bill.name,
+      amount: minorToRupeeInput(bill.amount_minor),
+      dueOn: bill.due_on,
+      recurrence: bill.recurrence,
+    });
+  }
+
+  async function handleSave() {
+    if (!draft) return;
+    const amountMinor = parseRupeeInput(draft.amount);
+    if (!draft.name.trim()) {
+      setError("Give the Bill a name.");
+      return;
+    }
+    if (amountMinor === null || amountMinor <= 0) {
+      setError("Enter a valid amount in rupees.");
+      return;
+    }
+    if (!draft.dueOn) {
+      setError("Pick the next due date.");
+      return;
+    }
+    const body: FinanceBillCreate = {
+      name: draft.name.trim(),
+      amount_minor: amountMinor,
+      due_on: draft.dueOn,
+      recurrence: draft.recurrence,
+    };
+    setSaving(true);
+    setError(null);
+    try {
+      if (draft.id) await onUpdate(draft.id, body);
+      else await onCreate(body);
+      setDraft(null);
+    } catch (err) {
+      console.error("Bill save failed", err);
+      setError("That Bill didn't save. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card data-testid="finance-bills" padding="md">
+      <div className="flex items-baseline justify-between gap-3">
+        <SectionLabel>Bills</SectionLabel>
+        <Button variant="text" size="sm" onClick={openCreate}>
+          Add bill
+        </Button>
+      </div>
+      {bills.length === 0 ? (
+        <EmptyState className="mt-3">
+          Add subscriptions, EMIs or insurance so they are set aside.
+        </EmptyState>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {bills.map((bill) => (
+            <li
+              key={bill.id}
+              className="flex items-center justify-between gap-2"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Text variant="body-strong" className="truncate">
+                    {bill.name}
+                  </Text>
+                  {bill.recurrence === "monthly" ? (
+                    <Chip variant="outline" micro>
+                      Monthly
+                    </Chip>
+                  ) : null}
+                  {!bill.is_active ? (
+                    <Chip variant="neutral" micro>
+                      Paused
+                    </Chip>
+                  ) : null}
+                </div>
+                <Text variant="dim">
+                  Next {formatShortDate(bill.next_due_on)} ·{" "}
+                  {formatInr(bill.amount_minor)}
+                </Text>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="text"
+                  size="sm"
+                  onClick={() => openEdit(bill)}
+                  aria-label={`Edit ${bill.name}`}
+                >
+                  Edit
+                </Button>
+                <Button
+                  variant="text"
+                  size="sm"
+                  onClick={() =>
+                    void onUpdate(bill.id, { is_active: !bill.is_active })
+                  }
+                  aria-label={`${bill.is_active ? "Pause" : "Resume"} ${bill.name}`}
+                >
+                  {bill.is_active ? "Pause" : "Resume"}
+                </Button>
+                <Button
+                  variant="danger-text"
+                  size="sm"
+                  onClick={() => void onDelete(bill.id)}
+                  aria-label={`Delete ${bill.name}`}
+                >
+                  Delete
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {draft ? (
+        <Modal
+          open
+          onClose={() => setDraft(null)}
+          title={draft.id ? "Edit Bill" : "Add a Bill"}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+              <Button loading={saving} onClick={() => void handleSave()}>
+                {draft.id ? "Save changes" : "Add Bill"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            {error ? (
+              <Text variant="muted" role="alert" className="text-accent-red">
+                {error}
+              </Text>
+            ) : null}
+            <Field label="Name" htmlFor="finance-bill-name">
+              <Input
+                id="finance-bill-name"
+                placeholder="Netflix, rent, insurance…"
+                value={draft.name}
+                onChange={(event) =>
+                  setDraft({ ...draft, name: event.target.value })
+                }
+              />
+            </Field>
+            <Field
+              label="Amount"
+              hint="In rupees."
+              htmlFor="finance-bill-amount"
+            >
+              <Input
+                id="finance-bill-amount"
+                inputMode="decimal"
+                value={draft.amount}
+                onChange={(event) =>
+                  setDraft({ ...draft, amount: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="Next due" htmlFor="finance-bill-due">
+              <Input
+                id="finance-bill-due"
+                type="date"
+                value={draft.dueOn}
+                onChange={(event) =>
+                  setDraft({ ...draft, dueOn: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="Recurrence" htmlFor="finance-bill-recurrence">
+              <Select
+                id="finance-bill-recurrence"
+                value={draft.recurrence}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    recurrence: event.target.value as FinanceBillRecurrence,
+                  })
+                }
+              >
+                <option value="none">One-off</option>
+                <option value="monthly">Every month</option>
+              </Select>
+            </Field>
+          </div>
+        </Modal>
+      ) : null}
+    </Card>
+  );
+}

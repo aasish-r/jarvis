@@ -35,7 +35,6 @@ WEB_INDEX = REPO_ROOT / "frontend/src/viewComponents/index.ts"
 # the test below fails if a pending id gains a web registration.
 PENDING_WEB_COMPONENTS = {
     "sleep.summary": "the sleep summary Pane is not implemented on the web yet",
-    "finance.overview": "Money workspace view lands with #327 (T2)",
     "finance.trends": "Spending trends view lands with #328 (T3)",
 }
 

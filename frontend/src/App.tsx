@@ -53,6 +53,9 @@ const Planner = lazy(() =>
   import("./pages/Planner").then((module) => ({ default: module.Planner })),
 );
 const Tasks = lazy(() => import("./pages/Tasks"));
+const Money = lazy(() =>
+  import("./pages/Money").then((module) => ({ default: module.Money })),
+);
 const Settings = lazy(() => import("./pages/Settings"));
 const Fitness = lazy(() =>
   import("./pages/Fitness").then((module) => ({ default: module.Fitness })),
@@ -196,6 +199,7 @@ function App() {
                   <Route path="/guidelines" element={<Guidelines />} />
                   <Route path="/progress" element={<Progress />} />
                   <Route path="/tasks" element={<Tasks />} />
+                  <Route path="/money" element={<Money />} />
                   <Route path="/planner" element={<Planner />} />
                   <Route
                     element={
