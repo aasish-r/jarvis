@@ -58,6 +58,7 @@ EXPECTED_MANIFEST_DOMAINS = {
     "suggestions",
     "progress",
     "health",
+    "finance",
 }
 
 
@@ -209,7 +210,7 @@ def test_the_manifest_lists_all_product_domains_and_every_visible_tool():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     }
     assert non_core <= listed
-    assert len(listed) == 87
+    assert len(listed) == 92
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -242,11 +243,11 @@ def test_the_manifest_fits_its_token_budget():
     tokens = _tokens(payload)
 
     # The manifest is one line per visible tool, so its size is the catalog's
-    # size in miniature. The two note-comment tools (ADR-0053) added two lines
-    # and ~34 tokens to the 85-tool, ~2,200-token manifest; the ceiling moved
-    # with them (recorded in the ADR-0042 addendum) rather than trimming real
-    # tool descriptions to dodge the guard.
-    assert 800 <= tokens <= 2300, f"manifest cost {tokens} tokens"
+    # size in miniature. The Money surface (#326) adds five lines to the
+    # 88-tool, ~2,270-token manifest (+~100 tokens); the ceiling moved with
+    # them (recorded in the ADR-0042 addendum) rather than trimming real tool
+    # descriptions to dodge the guard.
+    assert 800 <= tokens <= 2420, f"manifest cost {tokens} tokens"
 
 
 def test_the_manifest_marks_a_tool_loaded_after_search():
@@ -290,7 +291,7 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         for capability in registry.all()
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
-    assert len(visible) == 70
+    assert len(visible) == 75
 
     for capability in visible:
         discovery = ToolDiscovery(registry)

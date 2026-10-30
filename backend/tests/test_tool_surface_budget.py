@@ -93,7 +93,17 @@ from app.ai.capabilities import build_default_registry
 # binding guard. No description was trimmed to dodge the number: resolving a
 # note by id or title/list is the user gesture, and the two tools cost what one
 # visible read and one visible write cost.
-BUDGET_CHARS = 71_550
+# 2026-10-30 (ADR-0042 addendum #9): #326 gives Money its Assistant surface —
+# finance.summary, finance.list_transactions, finance.log_expense,
+# finance.update_expense and finance.set_task_cost (the two hidden undo adapters
+# cost the model nothing). These are the five real user gestures over a new
+# top-level domain, so they are not optional prose; the schemas were trimmed to
+# the shortest descriptions that keep amount units, My-share semantics and the
+# clear-the-plan value unambiguous. Measured 2026-10-30: 71,198 -> 75,019 chars
+# / 88 -> 93 visible tools (+3,821). That is still 1.4% below the 76,079
+# pre-hardening surface, so the floor is restated as "at least 1% below" and
+# BUDGET_CHARS moves to 75,450 (431 chars of headroom), still the binding guard.
+BUDGET_CHARS = 75_450
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
 PRE_HARDENING_CHARS = 76_079
@@ -120,11 +130,12 @@ def test_tool_surface_keeps_its_hardening_win():
     # (+1.7k), the #301 Journal/reflection reads (+2.7k), the #302 bell/
     # Progress/health reads (+1.2k), the #313 completed-match sentence (+258),
     # the #320 suggestion-review writes (+3.6k) and the ADR-0053 note-comment
-    # tools (+1.6k), so the promise is restated as "still at least 5.9% below
-    # the pre-hardening surface". Both bounds sit just above the measured 71,198.
+    # tools (+1.6k) and the #326 Money surface (+3.8k), so the promise is
+    # restated as "still at least 1% below the pre-hardening surface". Both
+    # bounds sit just above the measured 75,019.
     serialized = _serialized_surface()
 
-    assert len(serialized) <= PRE_HARDENING_CHARS * 0.941, (
+    assert len(serialized) <= PRE_HARDENING_CHARS * 0.99, (
         f"the visible tool surface is {len(serialized)} chars, which is not the "
         "documented reduction below the pre-hardening surface"
     )

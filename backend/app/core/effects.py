@@ -32,6 +32,7 @@ class EffectResource(enum.StrEnum):
     coaching = "coaching"
     day_plan = "dayPlan"
     events = "events"
+    finance = "finance"
     fitness = "fitness"
     gcal = "gcal"
     goals = "goals"

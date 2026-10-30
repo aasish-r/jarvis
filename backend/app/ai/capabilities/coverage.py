@@ -213,6 +213,7 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         reads=("notes.comments",),
     ),
     "fitness": Covered(primary_write="fitness.log_workout"),
+    "finance": Covered(primary_write="finance.log_expense"),
     "goals": Covered(primary_write="goals.create"),
     "guidelines": Covered(primary_write="guidelines.create"),
     "learnings": Covered(primary_write="learnings.create"),
