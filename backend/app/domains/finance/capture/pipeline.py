@@ -1,11 +1,15 @@
 """The evidence-first capture pipeline: store → parse → classify → match → book/stage.
 
-One raw email becomes exactly one immutable source record. The parser produces a
-typed candidate; the matcher decides whether it is a duplicate of an existing
+One raw capture becomes exactly one immutable source record. The parser produces
+a typed candidate; the matcher decides whether it is a duplicate of an existing
 Expense (strong/medium), and only a trusted, complete, non-duplicate parse is
 auto-booked. Everything else is staged as ``needs_review`` for the Money review
 strip; review decisions materialise through the canonical finance service, so
 they emit the ``finance`` effect and stay ordinary ledger writes (ADR-0055).
+
+The same core serves Gmail emails and filtered Android phone captures (bank/UPI
+app notifications and opt-in bank SMS): the only difference is the parser that
+selected the template and the evidence header stored on the source record.
 
 Nothing in this module calls a model, and no raw body is ever logged or read by
 a report.
@@ -35,6 +39,7 @@ from app.domains.finance.capture.parsers import (
     DIRECTIONS,
     ParsedCandidate,
     normalize_merchant,
+    parse_device_capture,
     parse_email,
     suggest_head_name,
 )
@@ -43,6 +48,9 @@ from app.domains.finance.models import FinanceAccount, FinanceHead, FinanceTrans
 logger = logging.getLogger(__name__)
 
 GMAIL_SOURCE = "gmail"
+PHONE_SOURCE = "phone"
+SMS_SOURCE = "sms"
+DEVICE_SOURCES = (PHONE_SOURCE, SMS_SOURCE)
 
 AUTO_POSTED = "auto_posted"
 CHOSEN = "approved"
@@ -57,13 +65,32 @@ def _utcnow() -> datetime:
 
 @dataclass(frozen=True)
 class IngestOutcome:
-    """What one email became. The sync report aggregates these."""
+    """What one capture became. The sync/ingest reports aggregate these."""
 
     source_record_id: str
     status: str  # ignored | parse_failed | staged | auto_posted | merged
     candidate_id: str | None = None
     transaction_id: str | None = None
     note: str | None = None
+    duplicate: bool = False
+
+
+@dataclass(frozen=True)
+class RawCapture:
+    """One filtered Android capture before it becomes a source record.
+
+    ``external_message_id`` is derived on the phone from the notification/SMS
+    content (stable across retries) and is the idempotency key. ``sender`` is the
+    app package name for notifications and the bank sender id for SMS; the raw
+    body is the notification title+text or the SMS body, truncated on device.
+    """
+
+    source: str  # phone | sms
+    external_message_id: str
+    sender: str
+    subject: str | None
+    body: str
+    received_at: datetime  # naive UTC, the schema's timestamp convention
 
 
 @dataclass(frozen=True)
@@ -79,12 +106,12 @@ class MatchResult:
 
 
 async def _find_source_record(
-    db: AsyncSession, user_id: str, external_message_id: str
+    db: AsyncSession, user_id: str, source: str, external_message_id: str
 ) -> FinanceSourceRecord | None:
     result = await db.execute(
         select(FinanceSourceRecord).where(
             FinanceSourceRecord.user_id == user_id,
-            FinanceSourceRecord.source == GMAIL_SOURCE,
+            FinanceSourceRecord.source == source,
             FinanceSourceRecord.external_message_id == external_message_id,
         )
     )
@@ -260,7 +287,7 @@ async def _create_from_candidate(
         "head_id": head_id,
         "account_id": candidate.account_id,
         "merchant": candidate.merchant,
-        "source": GMAIL_SOURCE,
+        "source": source.source,
         "status": status,
         "external_ref": source.external_message_id,
     }
@@ -268,28 +295,41 @@ async def _create_from_candidate(
 
 
 async def _transaction_by_external_ref(
-    db: AsyncSession, user_id: str, external_ref: str
+    db: AsyncSession, user_id: str, source: str, external_ref: str
 ) -> FinanceTransaction | None:
     result = await db.execute(
         select(FinanceTransaction).where(
             FinanceTransaction.user_id == user_id,
-            FinanceTransaction.source == GMAIL_SOURCE,
+            FinanceTransaction.source == source,
             FinanceTransaction.external_ref == external_ref,
         )
     )
     return result.scalar_one_or_none()
 
 
-# --- The one ingest entry point ----------------------------------------------
+# --- The ingest core ----------------------------------------------------------
 
 
-async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> IngestOutcome:
-    """Store the evidence, parse it, and either book or stage one email.
+async def _ingest_parsed(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    source_name: str,
+    external_message_id: str,
+    sender: str | None,
+    subject: str | None,
+    body: str,
+    received_at: datetime,
+    parsed: ParsedCandidate | None,
+) -> IngestOutcome:
+    """Store one immutable source record and book/stage its parsed candidate.
 
-    Idempotent by the source record's identity: a re-sync of the same message
-    returns the existing candidate/transaction outcome without writing anything.
+    Shared by Gmail and Android capture so the classification, dedupe, trust and
+    review rules cannot drift between sources. The caller has already resolved
+    the allowlisted parser; ``None`` means evidence-only (still stored for audit
+    and later re-parsing).
     """
-    existing = await _find_source_record(db, user_id, email.message_id)
+    existing = await _find_source_record(db, user_id, source_name, external_message_id)
     if existing is not None:
         candidate = await _candidate_for_source(db, user_id, existing.id)
         return IngestOutcome(
@@ -298,17 +338,17 @@ async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> I
             candidate_id=candidate.id if candidate is not None else None,
             transaction_id=candidate.transaction_id if candidate is not None else None,
             note=existing.parse_note,
+            duplicate=True,
         )
 
-    parsed = parse_email(email)
     source = FinanceSourceRecord(
         user_id=user_id,
-        source=GMAIL_SOURCE,
-        external_message_id=email.message_id,
-        sender=email.sender or None,
-        subject=email.subject or None,
-        received_at=email.received_at,
-        raw_body_encrypted=encrypt_body(email.body_text),
+        source=source_name,
+        external_message_id=external_message_id,
+        sender=sender or None,
+        subject=subject or None,
+        received_at=received_at,
+        raw_body_encrypted=encrypt_body(body),
         parser_version=parsed.parser_version if parsed is not None else None,
         parse_note=parsed.note if parsed is not None else None,
         parsed_at=_utcnow() if parsed is not None else None,
@@ -334,13 +374,13 @@ async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> I
     tz = await user_tz(db, user_id)
     occurred_on = parsed.occurred_on
     if occurred_on is None:
-        occurred_on = email.received_at.replace(tzinfo=UTC).astimezone(tz).date()
+        occurred_on = received_at.replace(tzinfo=UTC).astimezone(tz).date()
 
     account = await _resolve_account(db, user_id, parsed)
     suggested_head = await _suggested_head(db, user_id, parsed)
     candidate = FinanceCaptureCandidate(
         user_id=user_id,
-        source=GMAIL_SOURCE,
+        source=source_name,
         source_record_id=source.id,
         status=STAGED,
         kind=parsed.kind if parsed.kind in CANDIDATE_KINDS else "unknown",
@@ -422,7 +462,9 @@ async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> I
         )
     except ValueError:
         # The idempotency key fired (a concurrent/replayed pass booked it first).
-        transaction = await _transaction_by_external_ref(db, user_id, source.external_message_id)
+        transaction = await _transaction_by_external_ref(
+            db, user_id, source.source, source.external_message_id
+        )
         if transaction is None:
             raise
         candidate.status = MERGED
@@ -445,6 +487,52 @@ async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> I
         status=AUTO_POSTED,
         candidate_id=candidate.id,
         transaction_id=transaction.id,
+    )
+
+
+async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> IngestOutcome:
+    """Store the evidence, parse it, and either book or stage one email.
+
+    Idempotent by the source record's identity: a re-sync of the same message
+    returns the existing candidate/transaction outcome without writing anything.
+    """
+    parsed = parse_email(email)
+    return await _ingest_parsed(
+        db,
+        user_id,
+        source_name=GMAIL_SOURCE,
+        external_message_id=email.message_id,
+        sender=email.sender,
+        subject=email.subject,
+        body=email.body_text,
+        received_at=email.received_at,
+        parsed=parsed,
+    )
+
+
+async def ingest_device_capture(
+    db: AsyncSession, user_id: str, capture: RawCapture
+) -> IngestOutcome:
+    """Store and process one filtered Android notification or bank SMS.
+
+    The phone only uploads allowlisted packages/senders and transaction-looking
+    text; the server re-parses deterministically, so a client bug or a tampered
+    upload cannot invent a booking. Idempotent on ``(user, source, external id)``,
+    which the phone derives from the message content so a retry cannot duplicate.
+    """
+    if capture.source not in DEVICE_SOURCES:
+        raise ValueError(f"Unknown capture source: {capture.source}")
+    parsed = parse_device_capture(capture.source, capture.sender, capture.subject, capture.body)
+    return await _ingest_parsed(
+        db,
+        user_id,
+        source_name=capture.source,
+        external_message_id=capture.external_message_id,
+        sender=capture.sender,
+        subject=capture.subject,
+        body=capture.body,
+        received_at=capture.received_at,
+        parsed=parsed,
     )
 
 
@@ -497,7 +585,9 @@ async def accept_candidate(
             direction=candidate.direction or "expense",
         )
     except ValueError:
-        transaction = await _transaction_by_external_ref(db, user_id, source.external_message_id)
+        transaction = await _transaction_by_external_ref(
+            db, user_id, source.source, source.external_message_id
+        )
         if transaction is None:
             raise
     candidate.status = CHOSEN

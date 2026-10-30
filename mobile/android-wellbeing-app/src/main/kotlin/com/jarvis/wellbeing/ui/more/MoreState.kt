@@ -1,6 +1,10 @@
 package com.jarvis.wellbeing.ui.more
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -9,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.jarvis.wellbeing.HealthConnectApi
 import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
@@ -21,6 +27,10 @@ import com.jarvis.wellbeing.SleepEvidenceStore
 import com.jarvis.wellbeing.WellbeingSync
 import com.jarvis.wellbeing.data.coaching.CoachingApiClient
 import com.jarvis.wellbeing.data.coaching.CoachingPreferences
+import com.jarvis.wellbeing.finance.FinanceCaptureConfig
+import com.jarvis.wellbeing.finance.FinanceCaptureStatus
+import com.jarvis.wellbeing.finance.FinanceCaptureStore
+import com.jarvis.wellbeing.finance.FinanceCaptureSync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -91,6 +101,29 @@ class MoreState internal constructor(
     var sleepMessage by mutableStateOf("")
         private set
 
+    // --- Money capture (#331) -----------------------------------------------
+
+    var financeNotificationAccess by mutableStateOf(false)
+        private set
+    var financeSmsBuildEnabled by mutableStateOf(FinanceCaptureConfig.SMS_CAPTURE_ENABLED)
+        private set
+    var financeSmsOptIn by mutableStateOf(false)
+        private set
+    var financeSmsPermission by mutableStateOf(false)
+        private set
+    var financeAllowlist by mutableStateOf(FinanceCaptureStatus.allowlistSummary())
+        private set
+    var financeLastUpload by mutableStateOf("")
+        private set
+    var financePending by mutableStateOf("")
+        private set
+    var financeMessage by mutableStateOf("")
+        private set
+    var canEnableSmsCapture by mutableStateOf(false)
+        private set
+    var canUploadCapture by mutableStateOf(false)
+        private set
+
     val notifications = mutableStateMapOf<MoreSettings.Notification, Boolean>()
 
     // --- Coaching (#191) ----------------------------------------------------
@@ -128,6 +161,7 @@ class MoreState internal constructor(
         }
         refreshHealthConnect()
         refreshSleepEvidence()
+        refreshFinanceCapture()
     }
 
     fun showServerUrlField() {
@@ -168,6 +202,8 @@ class MoreState internal constructor(
 
     fun unpair() {
         PairingApi.unpair(context)
+        // Captured notification/SMS text must not outlive the pairing.
+        FinanceCaptureStore.forContext(context).clear()
         message = ""
         coachingPreferences = null
         coachingMessage = ""
@@ -338,6 +374,84 @@ class MoreState internal constructor(
                 }
                 refreshSleepEvidence()
             }
+        }
+    }
+
+    // --- Money capture (#331) -----------------------------------------------
+
+    /** Re-read notification access, SMS opt-in and the last upload, quietly. */
+    fun refreshFinanceCapture() {
+        val store = FinanceCaptureStore.forContext(context)
+        financeNotificationAccess = NotificationManagerCompat
+            .getEnabledListenerPackages(context)
+            .contains(context.packageName)
+        financeSmsBuildEnabled = FinanceCaptureConfig.SMS_CAPTURE_ENABLED
+        financeSmsOptIn = store.smsOptIn()
+        financeSmsPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_SMS,
+        ) == PackageManager.PERMISSION_GRANTED
+        financeLastUpload = FinanceCaptureStatus.lastUploadLabel(
+            lastUploadAtMs = store.lastUploadAtMs(),
+            uploaded = store.lastUploadCount(),
+            error = store.lastError(),
+            nowMs = System.currentTimeMillis(),
+        )
+        financePending = FinanceCaptureStatus.pendingLabel(store.pendingCount())
+        canEnableSmsCapture = FinanceCaptureConfig.SMS_CAPTURE_ENABLED &&
+            !(financeSmsOptIn && financeSmsPermission)
+        canUploadCapture = FinanceCaptureStatus.canUpload(paired, store.pendingCount())
+    }
+
+    /** Deep-links to the system notification-access screen; the OS owns the grant. */
+    fun openNotificationAccessSettings() {
+        financeMessage = "Opening notification access…"
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    /** SMS opt-in: requires the runtime READ_SMS grant before capture starts. */
+    fun setSmsOptIn(enabled: Boolean) {
+        FinanceCaptureStore.forContext(context).setSmsOptIn(enabled)
+        financeMessage = if (enabled) {
+            "Bank SMS capture on. Only allowlisted bank senders are read."
+        } else {
+            "Bank SMS capture off. Queued SMS captures deleted."
+        }
+        refreshFinanceCapture()
+    }
+
+    fun onSmsPermissionResult(granted: Boolean) {
+        if (granted) {
+            FinanceCaptureStore.forContext(context).setSmsOptIn(true)
+            financeMessage = "Bank SMS capture on."
+        } else {
+            financeMessage = "SMS access not granted; SMS capture stays off."
+        }
+        refreshFinanceCapture()
+    }
+
+    /** Manual retry for queued captures (quiet when nothing is waiting). */
+    fun uploadCaptureNow() {
+        if (!paired) {
+            financeMessage = FinanceCaptureStatus.STATUS_NOT_PAIRED
+            return
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { FinanceCaptureSync.uploadPending(context) }.getOrNull()
+            }
+            financeMessage = when {
+                result == null -> FinanceCaptureStatus.STATUS_NOT_PAIRED
+                result.error != null -> result.error
+                result.uploaded == 0 -> "Nothing waiting to upload."
+                else -> "Uploaded ${result.uploaded} capture(s) for review."
+            }
+            refreshFinanceCapture()
         }
     }
 

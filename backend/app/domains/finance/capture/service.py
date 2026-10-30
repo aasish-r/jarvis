@@ -35,6 +35,8 @@ from app.domains.finance.capture.models import (
 )
 from app.domains.finance.capture.schemas import (
     AcceptCandidateResponse,
+    DeviceCaptureBatch,
+    DeviceIngestReport,
     MailConnectionStatus,
     ReviewCandidateResponse,
 )
@@ -352,6 +354,108 @@ async def sync_all_connections() -> dict[str, int]:
         if report.status == "failed":
             summary["failed"] += 1
     return summary
+
+
+# --- Android device ingest ----------------------------------------------------
+
+DEVICE_BATCH_MAX_ITEMS = 25  # mirrors DeviceCaptureBatch.items max_length
+
+
+def _device_received_at(posted_at_ms: int) -> datetime:
+    """Device epoch milliseconds → naive UTC, the schema's timestamp convention."""
+    return datetime.fromtimestamp(posted_at_ms / 1000, tz=UTC).replace(tzinfo=None)
+
+
+async def ingest_device_batch(
+    db: AsyncSession, user_id: str, batch: DeviceCaptureBatch
+) -> DeviceIngestReport:
+    """Store and process one filtered upload from a paired device.
+
+    The device is already authenticated and owner-scoped by the route. This
+    function owns the per-batch cap, the per-item idempotency (the pipeline's
+    source-record identity), and the import cursor for the ``phone``/``sms``
+    source. A single bad item never strands the batch; raw evidence and the
+    parser output are identical to the Gmail path, so re-parsing after a parser
+    upgrade sees the same rows.
+    """
+    if len(batch.items) > DEVICE_BATCH_MAX_ITEMS:
+        raise ValueError(f"A capture batch holds at most {DEVICE_BATCH_MAX_ITEMS} items.")
+
+    now = _utcnow()
+    cursor = await _get_or_create_cursor(db, user_id, batch.source)
+    report = DeviceIngestReport(
+        accepted=0,
+        duplicates=0,
+        staged=0,
+        posted=0,
+        merged=0,
+        ignored=0,
+        parse_failed=0,
+        failed=0,
+    )
+    newest: datetime | None = None
+    for item in batch.items:
+        received_at = _device_received_at(item.posted_at_ms)
+        capture = pipeline.RawCapture(
+            source=batch.source,
+            external_message_id=item.external_id,
+            sender=item.sender,
+            subject=item.title,
+            body=item.body,
+            received_at=received_at,
+        )
+        try:
+            outcome = await pipeline.ingest_device_capture(db, user_id, capture)
+        except Exception:  # noqa: BLE001 — one bad item never strands the batch
+            logger.exception(
+                "finance device capture failed user=%s source=%s item=%s",
+                user_id,
+                batch.source,
+                item.external_id,
+            )
+            report.failed += 1
+            continue
+        if newest is None or received_at > newest:
+            newest = received_at
+        if outcome.duplicate:
+            report.duplicates += 1
+            continue
+        report.accepted += 1
+        if outcome.status == pipeline.AUTO_POSTED:
+            report.posted += 1
+        elif outcome.status == pipeline.MERGED:
+            report.merged += 1
+        elif outcome.status == pipeline.STAGED:
+            report.staged += 1
+        elif outcome.status == "ignored":
+            report.ignored += 1
+        else:
+            report.parse_failed += 1
+
+    cursor.last_attempt_at = now
+    if newest is not None:
+        cursor.watermark = str(int(newest.replace(tzinfo=UTC).timestamp() * 1000))
+        cursor.last_synced_at = now
+    cursor.last_error = (
+        _truncate_error(f"{report.failed} of {len(batch.items)} captures failed")
+        if report.failed
+        else None
+    )
+    await db.flush()
+    logger.info(
+        "finance device capture user=%s source=%s accepted=%d staged=%d posted=%d "
+        "merged=%d ignored=%d duplicates=%d failed=%d",
+        user_id,
+        batch.source,
+        report.accepted,
+        report.staged,
+        report.posted,
+        report.merged,
+        report.ignored,
+        report.duplicates,
+        report.failed,
+    )
+    return report
 
 
 # --- Review queue -------------------------------------------------------------
