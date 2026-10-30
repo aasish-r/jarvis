@@ -94,6 +94,10 @@ class AcceptCandidateRequest(BaseModel):
     head: str | None = Field(
         default=None, description="Override with a Head name instead of an id."
     )
+    direction: Literal["expense", "refund", "income", "transfer"] | None = Field(
+        default=None,
+        description="Override the direction for a staged unknown candidate.",
+    )
 
 
 class AcceptCandidateResponse(BaseModel):

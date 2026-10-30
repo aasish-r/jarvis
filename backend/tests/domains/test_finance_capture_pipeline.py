@@ -261,3 +261,60 @@ async def test_transfer_income_and_refund_never_count_as_spending(db, sample_use
     total, one_off = await finance_service.month_spend(db, user_id, date(2026, 10, 29))
     assert total == -120_000  # only the refund contributes; never income/transfer
     assert one_off == 0
+
+
+# --- Review remediation: accept-time dedupe and direction override -----------
+
+
+async def test_accept_rechecks_and_merges_a_now_strong_duplicate(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    account = await _account(db, user_id, "2210")
+
+    await _ingest(db, user_id, fixtures.HDFC_CARD_SPEND)
+    staged, _ = await _ingest(db, user_id, fixtures.HDFC_CARD_SAME_AMOUNT_OTHER_MERCHANT)
+    assert staged.status == "staged"
+
+    # Another capture now books the same UBER payment before the human accepts.
+    existing = await finance_service.create_transaction(
+        db,
+        user_id,
+        {
+            "occurred_on": SPEND_DAY,
+            "amount_minor": 600_000,
+            "my_share_minor": 600_000,
+            "account_id": account.id,
+            "merchant": "UBER",
+        },
+    )
+    assert await _count(db, user_id, FinanceTransaction) == 2
+
+    candidate, transaction = await pipeline.accept_candidate(db, user_id, staged.candidate_id)
+
+    assert candidate.status == "merged"
+    assert transaction is not None and transaction.id == existing.id
+    assert await _count(db, user_id, FinanceTransaction) == 2
+
+
+async def test_accept_unknown_candidate_with_an_explicit_direction(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    await _account(db, user_id, "2210")
+    unknown_email = replace(
+        fixtures.HDFC_CARD_SPEND,
+        message_id="gmail-hdfc-unknown-1",
+        body_text=("Rs 1,200.00 credited to your HDFC Bank credit card ending 2210 on 26-10-26."),
+    )
+
+    staged, _ = await _ingest(db, user_id, unknown_email)
+    assert staged.status == "staged"
+    candidate = await pipeline.get_candidate(db, user_id, staged.candidate_id)
+    assert candidate is not None and candidate.kind == "unknown"
+
+    _, transaction = await pipeline.accept_candidate(
+        db, user_id, staged.candidate_id, direction="income"
+    )
+
+    assert transaction is not None
+    assert transaction.direction == "income"
+    assert transaction.my_share_minor == 120_000

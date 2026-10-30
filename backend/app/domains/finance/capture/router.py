@@ -53,12 +53,10 @@ def _bad_request(exc: ValueError) -> HTTPException:
 
 
 def _candidate_error(exc: ValueError) -> HTTPException:
-    """A missing/foreign candidate is a 404; a wrong-state one is a 400."""
-    code = (
-        status.HTTP_404_NOT_FOUND
-        if "not found" in str(exc).lower()
-        else status.HTTP_400_BAD_REQUEST
-    )
+    """A missing/foreign candidate is a 404; everything else (Head, state) is 400."""
+    message = str(exc).lower()
+    not_found = ("candidate not found" in message) or ("evidence is missing" in message)
+    code = status.HTTP_404_NOT_FOUND if not_found else status.HTTP_400_BAD_REQUEST
     return HTTPException(status_code=code, detail=str(exc))
 
 
@@ -114,6 +112,7 @@ async def review_accept_route(
             candidate_id,
             head_id=payload.head_id if payload is not None else None,
             head_name=payload.head if payload is not None else None,
+            direction=payload.direction if payload is not None else None,
         )
     except ValueError as exc:
         raise _candidate_error(exc) from exc

@@ -539,6 +539,9 @@ async def ingest_device_capture(
 # --- Human decisions ----------------------------------------------------------
 
 
+_ACCEPT_DIRECTIONS = ("expense", "refund", "income", "transfer")
+
+
 async def accept_candidate(
     db: AsyncSession,
     user_id: str,
@@ -546,11 +549,15 @@ async def accept_candidate(
     *,
     head_id: str | None = None,
     head_name: str | None = None,
+    direction: str | None = None,
 ) -> tuple[FinanceCaptureCandidate, FinanceTransaction | None]:
-    """Accept a staged candidate, optionally overriding its Head.
+    """Accept a staged candidate, optionally overriding its Head or direction.
 
-    Materialises through the finance service, so the write is a normal Expense
-    (effect, audit and undo surface included) and the evidence stays linked.
+    Re-checks the dedupe matcher first: if a strongly matching transaction exists
+    now (e.g. an earlier capture auto-posted it), the candidate merges into that
+    row instead of booking a duplicate. The resulting write materialises through
+    the one finance service, so it is a normal audited Expense; the review accept
+    itself is a REST decision, not a trust-spine UndoSpec write.
     """
     candidate = await get_candidate(db, user_id, candidate_id)
     if candidate is None:
@@ -572,9 +579,27 @@ async def accept_candidate(
             raise ValueError("Head not found.")
         resolved_head_id = head.id
 
+    if direction is not None and direction not in _ACCEPT_DIRECTIONS:
+        raise ValueError(f"Unsupported direction: {direction}")
+
     source = await db.get(FinanceSourceRecord, candidate.source_record_id)
     if source is None or source.user_id != user_id:
         raise ValueError("Capture evidence is missing.")
+
+    # A "possible duplicate" staged earlier may now have a strong match. Merge
+    # rather than book a second expense for the same real payment.
+    match = await _find_match(db, user_id, candidate, exclude_candidate_id=candidate.id)
+    if match.kind == "strong" and match.transaction_id:
+        existing = await finance_service.get_transaction(db, user_id, match.transaction_id)
+        if existing is not None:
+            candidate.status = MERGED
+            candidate.transaction_id = existing.id
+            candidate.note = "Accepted as the existing expense (strong match)."
+            candidate.reviewed_at = _utcnow()
+            write_effect(EffectResource.finance)
+            await db.flush()
+            return candidate, existing
+
     try:
         transaction = await _create_from_candidate(
             db,
@@ -582,7 +607,7 @@ async def accept_candidate(
             candidate,
             source,
             head_id=resolved_head_id,
-            direction=candidate.direction or "expense",
+            direction=direction or candidate.direction or "expense",
         )
     except ValueError:
         transaction = await _transaction_by_external_ref(

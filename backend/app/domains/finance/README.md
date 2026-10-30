@@ -201,7 +201,11 @@ reads only the label `Jarvis/Finance` (the filter/label contract) and nothing el
   logged and never enter a prompt; raw evidence is never read by a report.
 - **Deterministic parsing.** `capture/parsers.py` is a versioned allowlisted sender+subject registry
   (HDFC/ICICI/SBI/Axis/Kotak formats) with typed extraction of amount, direction, account/card last4,
-  merchant, reference and date. No model is involved; a message cannot invent an amount.
+  merchant, reference and date. No model is involved; a message cannot invent an amount. Sender
+  matching is an **exact registered domain** (or a subdomain the bank owns), never a substring, so
+  lookalike domains such as `hdfcbank.com.attacker.io` inherit nothing. The amount is anchored to a
+  transaction clause: balance/limit clauses ("Avl Bal", "Avl limit") are skipped, so a balance-first
+  alert can never auto-post the balance as spending.
 - **Classify before counting.** OTP, failed/declined, payment-request and promo messages are evidence
   only. Transfers and card-bill payments never count as spending; refunds subtract; income is not
   spending. EMI conversions and unrecognisable alerts are `unknown` and staged for a human.
@@ -209,16 +213,25 @@ reads only the label `Jarvis/Finance` (the filter/label contract) and nothing el
   day + merchant (strong); then the same amount/day with an uncertain merchant (medium → staged).
   Strong matches merge evidence into the existing canonical transaction; the unique
   `(user_id, source, external_ref)` on Expenses plus the source-record identity make a re-sync or
-  replay idempotent.
+  replay idempotent. A candidate staged as a *possible* duplicate is re-matched when accepted: if a
+  strong match exists by then it merges into that row instead of booking a second expense.
 - **Trusted parses post; everything else stages.** Auto-book requires an allowlisted template, an
   amount, a direction, a card/account hint and a non-medium dedupe result. Staged candidates appear in
-  `GET /api/finance/review` and are accepted (optionally with a Head override) or ignored; acceptance
-  materialises through the finance service, so it is an ordinary audited, undoable Expense write.
+  `GET /api/finance/review` and are accepted (optionally overriding the Head, or setting the
+  direction for a staged `unknown`) or ignored; acceptance materialises through the finance service, so
+  it is an ordinary audited Expense write. The REST accept itself is not a trust-spine `UndoSpec`
+  action: to correct it, edit or delete the expense from the ledger (which the workspace offers with its
+  normal undo).
 - **Sync.** One scheduler pass every 15 minutes (`finance_gmail_sync`), capped at 20 messages per
   connection. It commits the in-flight read, fetches from Gmail's history cursor (falling back to a
   capped label listing when history has expired), then writes and commits once; a missed pass
-  self-heals from the unchanged watermark. Transient failures keep the connection `active` and the old
-  watermark; `invalid_grant`/401 flips it to `reauth_required`.
+  self-heals from the unchanged watermark. A capped history page never advances the watermark past an
+  unfetched message (the boundary record is re-read next pass; ingest is idempotent). Each message
+  runs in its own savepoint, so one poisoned write cannot strand the rest of the pass. Transient
+  failures keep the connection `active` and the old watermark; `invalid_grant`/401 and an
+  undecryptable stored token flip it to `reauth_required`. **v1 limitation:** a first/reseed label
+  listing whose alert volume exceeds one capped page is re-read page-one until it fits; recorded here
+  as a follow-up rather than silently skipping messages.
 - **Disconnect** deletes the refresh token, cursor, candidates and raw source records; canonical
   transactions the owner already reviewed stay.
 
@@ -230,11 +243,20 @@ reads only the label `Jarvis/Finance` (the filter/label contract) and nothing el
    grant is untouched; Google asks for a fresh consent for the finance connection only.
 3. Add the redirect URI `<origin>/auth/google/finance/callback` to the existing web OAuth client
    (dev `http://localhost:8000/auth/google/finance/callback`, prod
-   `https://jarvis-assist.help/auth/google/finance/callback`). It is derived from
-   `GOOGLE_OAUTH_REDIRECT_URI` by default, or set `GOOGLE_FINANCE_OAUTH_REDIRECT_URI` explicitly.
+   `https://jarvis-assist.help/auth/google/finance/callback`). Set
+   `GOOGLE_FINANCE_OAUTH_REDIRECT_URI` explicitly, or a Calendar URI ending in
+   `/auth/google/callback` derives it; anything else now raises instead of silently sending the
+   finance code to the Calendar callback.
 4. In Gmail create the label `Jarvis/Finance` and a filter that applies it to bank/card transaction
    alerts, then connect from Money. A missing label surfaces as a quiet `setup_required` state with the
    filter hint; the sync never reads unlabelled mail.
+
+### Evidence lifecycle (follow-up, not yet implemented)
+
+Raw bodies are encrypted evidence and are only deleted by disconnect/reconnect. The intended
+lifecycle — a reparse-from-source tool that re-runs improved parsers against retained bodies, plus a
+retention purge for evidence-only (never-booked) bodies — is **not implemented yet** and is tracked as
+a follow-up; the pipeline retains evidence rather than silently claiming a TTL it does not enforce.
 
 ## Android phone capture (ADR-0055, #331)
 

@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.core import scheduler
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import mail_client, service
+from app.domains.finance.capture import mail_client, pipeline, service
 from app.domains.finance.capture.crypto import encrypt_secret
 from app.domains.finance.capture.models import (
     FinanceImportCursor,
@@ -133,3 +133,102 @@ async def test_scheduler_job_runs_the_pass_and_swallows_failures(monkeypatch):
 
     monkeypatch.setattr(service, "sync_all_connections", failing)
     await scheduler._finance_gmail_sync_job()  # must not raise
+
+
+# --- Review remediation: token decrypt, savepoint and cap watermark ----------
+
+
+async def test_undecryptable_stored_token_flips_to_reauth(db, sample_user):
+    user_id = sample_user.id
+    connection = await _setup(db, user_id)
+    connection.refresh_token_encrypted = b"not-a-fernet-token"
+    await db.flush()
+
+    calls: list[tuple] = []
+
+    def fetcher(*args):  # noqa: ARG001
+        calls.append(args)
+        raise AssertionError("the fetcher must not run without a usable token")
+
+    report = await service.sync_user(db, user_id, fetcher=fetcher)
+
+    assert report.status == "reauth_required"
+    assert calls == []
+    refreshed = await db.get(FinanceMailConnection, connection.id)
+    assert refreshed is not None and refreshed.status == "reauth_required"
+
+
+async def test_one_failed_message_does_not_strand_the_pass(db, sample_user, monkeypatch):
+    user_id = sample_user.id
+    await _setup(db, user_id)
+    await finance_service.create_account(
+        db,
+        user_id,
+        {"name": "ICICI", "kind": "credit_card", "last4": "1234", "balance_minor": 0},
+    )
+    original = pipeline.ingest_email
+
+    async def flaky_ingest(db_session, owner_id, email):
+        if email.message_id == fixtures.HDFC_CARD_SPEND.message_id:
+            from sqlalchemy.exc import IntegrityError
+
+            db_session.add(
+                FinanceTransaction(
+                    user_id=owner_id,
+                    occurred_on=fixtures.RECEIVED.date(),
+                    amount_minor=1,
+                    my_share_minor=1,
+                )
+            )
+            raise IntegrityError("INSERT", {}, Exception("simulated constraint"))
+        return await original(db_session, owner_id, email)
+
+    monkeypatch.setattr(pipeline, "ingest_email", flaky_ingest)
+
+    def fetcher(token, label, watermark):  # noqa: ARG001
+        return mail_client.FetchResult(
+            emails=[fixtures.HDFC_CARD_SPEND, fixtures.ICICI_CARD_SPEND],
+            watermark="history-200",
+        )
+
+    report = await service.sync_user(db, user_id, fetcher=fetcher)
+
+    assert report.status == "synced"
+    assert report.messages == 2
+    assert report.failed == 1
+    assert report.posted == 1  # the second message still booked and committed
+    cursor = await _cursor(db, user_id)
+    assert cursor.watermark == "history-200"
+
+
+def test_capped_history_pass_does_not_advance_past_unfetched_messages():
+    from types import SimpleNamespace
+
+    records = [
+        {
+            "id": "2",
+            "messagesAdded": [
+                {"message": {"id": "m1", "labelIds": ["L"]}},
+                {"message": {"id": "m2", "labelIds": ["L"]}},
+            ],
+        }
+    ]
+
+    class _Exec:
+        def execute(self):
+            return {"history": records, "nextPageToken": None}
+
+    class _History:
+        def list(self, **kwargs):  # noqa: ARG002
+            return _Exec()
+
+    fake = SimpleNamespace(users=lambda: SimpleNamespace(history=lambda: _History()))
+
+    ids, watermark, hit_cap = mail_client._message_ids_from_history(
+        fake, "start", "current", "L", 1
+    )
+
+    assert hit_cap is True
+    assert ids == ["m1"]
+    # The boundary record is re-read next pass rather than skipping m2 forever.
+    assert watermark == "start"

@@ -174,3 +174,10 @@ async def test_oauth_callback_redirects_to_money_with_a_status(client, auth, mon
     monkeypatch.setattr(service, "verify_oauth_state", _invalid)
     invalid = await client.get("/auth/google/finance/callback?code=abc&state=bad")
     assert invalid.headers["location"].endswith("/money?gmail=error&reason=invalid_state")
+
+
+def test_head_not_found_on_accept_is_a_400_but_a_missing_candidate_is_404():
+    from app.domains.finance.capture.router import _candidate_error
+
+    assert _candidate_error(ValueError("Head not found.")).status_code == 400
+    assert _candidate_error(ValueError("Capture candidate not found.")).status_code == 404
