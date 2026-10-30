@@ -159,6 +159,43 @@ async def test_update_expense_is_undoable(db, sample_user):
     assert stored.one_off is False
 
 
+async def test_update_expense_can_clear_optional_fields(db, sample_user):
+    context = _context(db, sample_user)
+    task = Task(
+        user_id=sample_user.id,
+        title="Fuel run",
+        status="confirmed",
+        scheduled_date=date(2026, 11, 2),
+    )
+    db.add(task)
+    await db.flush()
+    created = await _capability("finance.log_expense").run(
+        context,
+        LogExpenseInput(
+            amount=2400,
+            head="Fuel",
+            merchant="HP Petrol",
+            note="cash",
+            task_id=task.id,
+        ),
+    )
+
+    await _capability("finance.update_expense").run(
+        context,
+        UpdateExpenseInput(
+            expense_id=created.output["expense_id"],
+            task_id=None,
+            note=None,
+            merchant=None,
+        ),
+    )
+
+    stored = await db.get(FinanceTransaction, created.output["expense_id"])
+    assert stored.task_id is None
+    assert stored.note is None
+    assert stored.merchant is None
+
+
 async def test_set_task_cost_reads_actual_and_undo_restores_the_previous_plan(db, sample_user):
     context = _context(db, sample_user)
     task = Task(
