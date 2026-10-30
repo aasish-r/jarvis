@@ -243,10 +243,11 @@ def test_the_manifest_fits_its_token_budget():
     tokens = _tokens(payload)
 
     # The manifest is one line per visible tool, so its size is the catalog's
-    # size in miniature. The Money surface (#326) adds five lines to the
-    # 88-tool, ~2,270-token manifest (+~100 tokens); the ceiling moved with
-    # them (recorded in the ADR-0042 addendum) rather than trimming real tool
-    # descriptions to dodge the guard.
+    # size in miniature. The Money surface (#326) added five listed tools
+    # (87 -> 92 listed, 88 -> 93 visible) and ~136 tokens to the then
+    # ~2,234-token manifest; measured with it (after the review fixes): 2,373
+    # tokens. The ceiling moved with them (recorded in the ADR-0042 addendum)
+    # rather than trimming real tool descriptions to dodge the guard.
     assert 800 <= tokens <= 2420, f"manifest cost {tokens} tokens"
 
 

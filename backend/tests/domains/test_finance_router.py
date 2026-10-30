@@ -169,7 +169,8 @@ async def test_settings_defaults_and_update_move_the_window(client, auth):
 
 async def test_bills_crud_feeds_available(client, auth):
     headers, _ = auth
-    future = date.today() + timedelta(days=20)
+    # A fixed future date keeps the assertion independent of when CI runs.
+    future = date(2030, 1, 15)
 
     created = await client.post(
         "/api/finance/bills",
@@ -273,11 +274,16 @@ async def test_invalid_amounts_and_missing_auth_are_rejected(client, auth):
     assert unauthenticated.status_code == 401
 
 
-async def test_trends_endpoint_returns_series_and_heads(client, auth):
+async def test_trends_endpoint_returns_series_and_heads(client, auth, monkeypatch):
+    # Freeze the user-local clock instead of relying on the day CI runs.
+    from app.domains.finance import service as finance_service
+
+    async def fixed_today(db, user_id):
+        return date(2026, 10, 30)
+
+    monkeypatch.setattr(finance_service, "today", fixed_today)
     headers, _ = auth
-    # Trends are anchored to the user-local current month, so date the expense
-    # today rather than pinning a calendar month that will age out.
-    await _log(client, headers, occurred_on=date.today().isoformat())
+    await _log(client, headers, occurred_on="2026-10-26")
     await _log(
         client,
         headers,
@@ -300,3 +306,120 @@ async def test_trends_endpoint_returns_series_and_heads(client, auth):
     assert heads["Dining"]["one_off_minor"] == 0
     assert body["current_month_total_minor"] == 700_000
     assert body["current_month_one_off_minor"] == 500_000
+
+
+# --- Review remediation regressions (#326) -----------------------------------
+
+
+async def test_patch_that_does_not_mention_amounts_preserves_my_share(client, auth):
+    headers, _ = auth
+    created = (await _log(client, headers)).json()
+    assert created["my_share_minor"] == 200_000
+
+    patched = await client.patch(
+        f"/api/finance/transactions/{created['id']}",
+        headers=headers,
+        json={"merchant": "Shell"},
+    )
+
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["amount_minor"] == 600_000
+    assert patched.json()["my_share_minor"] == 200_000
+
+
+async def test_head_list_ids_are_usable_and_new_heads_append(client, auth):
+    headers, _ = auth
+    heads = (await client.get("/api/finance/heads", headers=headers)).json()
+    assert len(heads) == 8
+
+    created = await _log(client, headers, head_id=heads[0]["id"], head=None)
+    assert created.status_code == 200, created.text
+    assert created.json()["head_id"] == heads[0]["id"]
+
+    added = await client.post("/api/finance/heads", headers=headers, json={"name": "Taxes"})
+    assert added.status_code == 200
+    assert added.json()["sort_order"] > max(head["sort_order"] for head in heads)
+
+
+async def test_explicit_nulls_on_non_nullable_patch_fields_are_400(client, auth):
+    headers, _ = auth
+    account = (await _create_account(client, headers)).copy()
+    bad_account = await client.patch(
+        f"/api/finance/accounts/{account['id']}", headers=headers, json={"name": None}
+    )
+    assert bad_account.status_code == 400
+
+    bill = (
+        await client.post(
+            "/api/finance/bills",
+            headers=headers,
+            json={"name": "Netflix", "amount_minor": 64900, "due_on": "2030-01-15"},
+        )
+    ).json()
+    bad_bill = await client.patch(
+        f"/api/finance/bills/{bill['id']}", headers=headers, json={"name": None}
+    )
+    assert bad_bill.status_code == 400
+    bad_active = await client.patch(
+        f"/api/finance/bills/{bill['id']}", headers=headers, json={"is_active": None}
+    )
+    assert bad_active.status_code == 400
+
+
+async def test_transaction_totals_span_the_filter_not_the_page(client, auth):
+    headers, _ = auth
+    for amount in (100_000, 200_000, 300_000):
+        created = await _log(client, headers, amount_minor=amount, my_share_minor=amount)
+        assert created.status_code == 200
+
+    listing = (
+        await client.get("/api/finance/transactions", headers=headers, params={"limit": 2})
+    ).json()
+
+    assert listing["count"] == 2  # the page
+    assert listing["total_count"] == 3  # the filter
+    assert listing["total_minor"] == 600_000
+
+
+async def test_transaction_status_and_direction_filters(client, auth):
+    headers, _ = auth
+    review = await _log(
+        client,
+        headers,
+        merchant="Unsorted",
+        head=None,
+        head_id=None,
+        status="needs_review",
+    )
+    assert review.status_code == 200, review.text
+    await _log(client, headers, merchant="Posted")
+    refund = await _log(
+        client, headers, merchant="Refund", amount_minor=100_000, my_share_minor=100_000
+    )
+    assert refund.status_code == 200
+    patched = await client.patch(
+        f"/api/finance/transactions/{refund.json()['id']}",
+        headers=headers,
+        json={"direction": "refund"},
+    )
+    assert patched.status_code == 200
+
+    needs_review = (
+        await client.get(
+            "/api/finance/transactions",
+            headers=headers,
+            params={"status": "needs_review"},
+        )
+    ).json()
+    assert needs_review["total_count"] == 1
+    assert needs_review["transactions"][0]["merchant"] == "Unsorted"
+
+    refunds = (
+        await client.get(
+            "/api/finance/transactions",
+            headers=headers,
+            params={"direction": "refund"},
+        )
+    ).json()
+    assert refunds["total_count"] == 1
+    assert refunds["transactions"][0]["merchant"] == "Refund"

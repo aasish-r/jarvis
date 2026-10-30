@@ -8,6 +8,7 @@ UndoSpec reverses it. No UI is involved; that is T2's job.
 from datetime import date
 
 import pytest
+from pydantic import ValidationError
 
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext, PermissionScope
@@ -20,6 +21,7 @@ from app.ai.capabilities.finance import (
 )
 from app.domains.finance import service
 from app.domains.finance.models import FinanceTransaction
+from app.domains.finance.money import format_inr
 from app.domains.tasks.models import Task
 
 DAY = date(2026, 10, 30)
@@ -304,3 +306,167 @@ async def test_log_expense_rejects_my_share_above_the_total(db, sample_user):
         await _capability("finance.log_expense").run(
             context, LogExpenseInput(amount=100, my_share=200)
         )
+
+
+# --- Review remediation regressions (#326) -----------------------------------
+
+
+async def test_head_only_update_preserves_my_share_and_undo_restores_the_head(db, sample_user):
+    context = _context(db, sample_user)
+    created = await _capability("finance.log_expense").run(
+        context, LogExpenseInput(amount=6000, my_share=2000, head="Dining")
+    )
+
+    updated = await _capability("finance.update_expense").run(
+        context,
+        UpdateExpenseInput(expense_id=created.output["expense_id"], head="Fuel"),
+    )
+    transaction = await db.get(FinanceTransaction, created.output["expense_id"])
+    assert transaction.amount_minor == 600_000
+    assert transaction.my_share_minor == 200_000
+    fuel = await service.get_head(db, sample_user.id, transaction.head_id)
+    assert fuel is not None and fuel.name == "Fuel"
+
+    await _apply_undo(context, updated)
+
+    stored = await db.get(FinanceTransaction, created.output["expense_id"])
+    assert stored.my_share_minor == 200_000
+    restored_head = await service.get_head(db, sample_user.id, stored.head_id)
+    assert restored_head is not None and restored_head.name == "Dining"
+
+
+async def test_amount_only_update_and_undo_restore_the_split(db, sample_user):
+    context = _context(db, sample_user)
+    created = await _capability("finance.log_expense").run(
+        context, LogExpenseInput(amount=6000, my_share=2000, head="Dining")
+    )
+
+    updated = await _capability("finance.update_expense").run(
+        context,
+        UpdateExpenseInput(expense_id=created.output["expense_id"], amount=1000),
+    )
+    transaction = await db.get(FinanceTransaction, created.output["expense_id"])
+    assert transaction.amount_minor == 100_000
+    assert transaction.my_share_minor == 100_000  # clamped to the new total
+
+    await _apply_undo(context, updated)
+
+    stored = await db.get(FinanceTransaction, created.output["expense_id"])
+    assert stored.amount_minor == 600_000
+    assert stored.my_share_minor == 200_000
+
+
+def test_free_string_enums_are_typed_and_fail_validation():
+    with pytest.raises(ValidationError):
+        ListTransactionsInput(direction="nope")
+    with pytest.raises(ValidationError):
+        UpdateExpenseInput(expense_id="e1", status="washed")
+
+
+async def test_list_unknown_head_raises_a_clear_value_error(db, sample_user):
+    context = _context(db, sample_user)
+
+    with pytest.raises(ValueError, match="not found"):
+        await _capability("finance.list_transactions").run(
+            context, ListTransactionsInput(head="No Such Head")
+        )
+
+
+async def test_summary_labels_and_rupee_input_contract(db, sample_user):
+    context = _context(db, sample_user)
+    await service.create_account(
+        db, sample_user.id, {"name": "HDFC", "kind": "bank", "balance_minor": 5_000_000}
+    )
+
+    result = await _capability("finance.summary").run(context, SummaryInput())
+
+    assert result.output["available_label"] == format_inr(result.output["available_minor"])
+    assert result.output["month_spend_label"] == format_inr(result.output["month"]["total_minor"])
+    assert "→" in result.output["window_label"]
+    assert result.output["trends"]["total"]  # T3's trends read still rides along
+
+    for model, field in (
+        (LogExpenseInput, "amount"),
+        (LogExpenseInput, "my_share"),
+        (UpdateExpenseInput, "amount"),
+        (UpdateExpenseInput, "my_share"),
+        (SetTaskCostInput, "planned_amount"),
+    ):
+        description = model.model_fields[field].description or ""
+        assert "rupees" in description.lower(), (model.__name__, field)
+
+
+async def test_list_transactions_returns_a_filter_wide_total_label(db, sample_user):
+    context = _context(db, sample_user)
+    for amount in (100, 250):
+        await _capability("finance.log_expense").run(context, LogExpenseInput(amount=amount))
+
+    result = await _capability("finance.list_transactions").run(context, ListTransactionsInput())
+
+    assert result.output["total_minor"] == 35_000
+    assert result.output["count"] == 2
+    assert result.output["total_count"] == 2
+    assert result.output["total_label"] == format_inr(35_000)
+
+
+async def test_set_task_cost_undo_restores_the_planned_head(db, sample_user):
+    context = _context(db, sample_user)
+    task = Task(
+        user_id=sample_user.id,
+        title="Car servicing",
+        status="confirmed",
+        scheduled_date=date(2026, 11, 2),
+    )
+    db.add(task)
+    await db.flush()
+    maintenance = await service.create_head(db, sample_user.id, "Maintenance")
+    repairs = await service.create_head(db, sample_user.id, "Repairs")
+
+    await _capability("finance.set_task_cost").run(
+        context,
+        SetTaskCostInput(task_id=task.id, planned_amount=2000, head="Maintenance"),
+    )
+    second = await _capability("finance.set_task_cost").run(
+        context,
+        SetTaskCostInput(task_id=task.id, planned_amount=3000, head="Repairs"),
+    )
+    second_budget = await service.get_task_budget_row(db, sample_user.id, task.id)
+    assert second_budget is not None
+    assert second_budget.planned_head_id == repairs.id
+
+    await _apply_undo(context, second)
+
+    restored = await service.get_task_budget_row(db, sample_user.id, task.id)
+    assert restored is not None
+    assert restored.planned_minor == 200_000
+    assert restored.planned_head_id == maintenance.id
+
+
+async def test_first_log_expense_seeds_the_default_heads(db, sample_user):
+    from app.core.models import User
+
+    fresh = User(email="cap-fresh@e.com", password_hash="x", name="Fresh")
+    db.add(fresh)
+    await db.flush()
+    context = CapabilityContext(db=db, user_id=fresh.id, today=DAY)
+
+    await _capability("finance.log_expense").run(context, LogExpenseInput(amount=2400))
+
+    heads = await service.list_heads(db, fresh.id, seed=False)
+    assert [head.name for head in heads] == list(service.DEFAULT_HEADS)
+
+
+async def test_summary_as_of_freezes_both_available_and_trends(db, sample_user):
+    context = _context(db, sample_user)
+    await _capability("finance.log_expense").run(
+        context,
+        LogExpenseInput(amount=1000, occurred_on=date(2027, 1, 10)),
+    )
+
+    result = await _capability("finance.summary").run(
+        context, SummaryInput(as_of=date(2027, 1, 15))
+    )
+
+    assert result.output["window"]["end"] == "2027-01-29"
+    assert result.output["month"]["month"] == "2027-01"
+    assert result.output["trends"]["current_month_total_minor"] == 100_000
