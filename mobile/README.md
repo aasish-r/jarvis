@@ -13,5 +13,48 @@ conversation, Today, and settings.
 Start with that app's [`README.md`](./android-wellbeing-app/README.md) for the
 source layout and the build/test commands.
 
+## Money capture (Android)
+
+The phone can capture **payment notifications from an allowlist of bank/UPI
+apps** and upload only the filtered text to Money's review queue (#331,
+ADR-0055). Capture is an evidence source, not a ledger writer: the backend
+re-parses each upload with the same deterministic rules as Gmail, auto-books only
+trusted complete matches and stages everything else for review in the Money
+workspace. The whole notification stream never leaves the phone.
+
+Setup (owner, on the phone):
+
+1. Pair the device (Settings → More → Connection) and open **More → Money
+   capture**.
+2. Tap **Allow notification access** and enable **Jarvis Assist** under
+   *Settings → Notifications → Device & app notifications* (the exact path
+   varies by OEM). The card shows the allowlist and the last upload.
+3. Optional, personal builds only: toggle **Bank SMS (personal build only)** and
+   allow the SMS runtime permission. Only allowlisted bank sender IDs are read;
+   OTPs, payment requests, failures and promos are filtered on the device.
+4. Captured items show up in `GET /api/finance/review` (and the Money review
+   strip). Accepting or ignoring them is the human gate.
+
+What is **not** covered:
+
+- **No backfill / no notification history.** Notifications posted before access
+  was granted are never seen, and removing the grant stops capture until it is
+  restored.
+- **Best-effort, gap-prone.** A force-stopped app runs nothing until it is
+  opened again; aggressive OEM battery savers can kill the listener. The card
+  says so rather than pretending capture is complete.
+- **SMS is not available in a Play build.** Google Play's SMS & Call Log policy
+  requires default-handler status or the discretionary "SMS-based money
+  management" exception, with a Permissions Declaration Form and the permission
+  as a promoted core feature. Jarvis currently ships over Firebase App
+  Distribution, so the personal build may include it. A Play build must remove
+  `READ_SMS`/`RECEIVE_SMS` and the `FinanceSmsReceiver` from
+  `mobile/android-wellbeing-app/src/main/AndroidManifest.xml` and build with
+  `-Pjarvis.smsCapture=false` (which makes `FinanceCaptureConfig.SMS_CAPTURE_ENABLED`
+  false and compiles the read path out).
+- **No amount/merchant trust from the client.** The phone only filters; the
+  server's parsers decide the facts, so a client bug or tampered upload cannot
+  invent a booking.
+
 Historical context (legacy, not the current app): [`android-automate-setup.md`](./android-automate-setup.md)
 and [`flow-description.md`](./flow-description.md).

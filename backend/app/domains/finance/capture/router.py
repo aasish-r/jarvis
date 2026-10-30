@@ -1,15 +1,20 @@
-"""HTTP surface for Gmail capture: the separate grant, review queue and callback.
+"""HTTP surface for capture: the Gmail grant, review queue, callback and device ingest.
 
 The connection routes live under ``/api/finance/mail`` and are JWT/owner-scoped
 like the rest of finance. The OAuth callback is mounted without the ``/api``
 prefix because that is the URI registered with Google, and it redirects to the
 Money workspace with a quiet status marker — never to an attacker-supplied
 ``next`` (open-redirect defense, the same rule as the Calendar callback).
+
+Android capture uses the same device-token auth as every other paired-device
+surface (``get_device_from_token``): the token's device row supplies the owner,
+so a phone can upload only its owner's evidence and never chooses a user id.
 """
 
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import RedirectResponse
@@ -23,10 +28,14 @@ from app.domains.finance.capture import mail_client, service
 from app.domains.finance.capture.schemas import (
     AcceptCandidateRequest,
     AcceptCandidateResponse,
+    DeviceCaptureBatch,
+    DeviceIngestReport,
     MailConnectionStatus,
     MailConnectResponse,
     ReviewCandidateResponse,
 )
+from app.domains.wellbeing.auth import get_device_from_token
+from app.domains.wellbeing.models import WellbeingDevice
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +136,32 @@ async def review_ignore_route(
         raise _candidate_error(exc) from exc
     await db.commit()
     return result
+
+
+@router.post(
+    "/device/ingest",
+    response_model=DeviceIngestReport,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def device_ingest_route(
+    payload: DeviceCaptureBatch,
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Accept a filtered batch from a paired Android device.
+
+    The device token resolves the owner (a phone cannot name a user); the batch
+    is capped and idempotent per item, and every accepted item becomes immutable
+    evidence that runs through the same parser/matcher as Gmail. Ambiguous items
+    are staged for the Money review strip rather than booked.
+    """
+    try:
+        report = await service.ingest_device_batch(db, device.user_id, payload)
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    device.last_seen_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.commit()
+    return report
 
 
 @oauth_callback_router.get("/auth/google/finance/callback")

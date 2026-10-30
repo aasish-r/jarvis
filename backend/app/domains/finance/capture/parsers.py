@@ -122,15 +122,40 @@ _PROMO_RE = re.compile(
     re.IGNORECASE,
 )
 _TRANSFER_RE = re.compile(
-    r"\b(?:credit\s+card\s+payment|payment\s+(?:of\s+.+?\s+)?(?:has\s+been\s+)?received|"
-    r"autopay|auto[-\s]?debit\s+mandate|bill\s+payment|self\s+transfer|own\s+account|"
-    r"wallet\s+(?:load|reload))\b",
+    r"\b(?:credit\s+card\s+(?:payment|bill|dues)|payment\s+(?:of\s+.+?\s+)?(?:has\s+been\s+)?"
+    r"received|autopay|auto[-\s]?debit\s+mandate|bill\s+payment|card\s+bill|self\s+transfer|"
+    r"own\s+account|wallet\s+(?:load|reload))\b",
     re.IGNORECASE,
 )
 _REFUND_RE = re.compile(r"\b(?:refund|reversal|reversed|chargeback)\b", re.IGNORECASE)
 _INCOME_RE = re.compile(r"\b(?:salary|interest\s+credited|dividend|pension)\b", re.IGNORECASE)
-_DEBIT_RE = re.compile(r"\b(?:spent|debited|paid\s+to|purchase|withdrawn)\b", re.IGNORECASE)
+# ``paid``/``sent``/``transferred`` are here for the Android templates: UPI app
+# notifications say "You paid ₹250 to Swiggy" or "Money sent to …", not
+# "debited". The non-material classifiers (OTP, failed, request) run first, so a
+# bare "sent" in an OTP or request message never reaches this hint.
+_DEBIT_RE = re.compile(
+    r"\b(?:spent|debited|paid(?:\s+to)?|sent|transferred|purchase|withdrawn)\b",
+    re.IGNORECASE,
+)
 _CREDIT_RE = re.compile(r"\b(?:credited|credit\s+of|received)\b", re.IGNORECASE)
+# Phone notifications may be terse ("Payment successful · ₹250 to Swiggy") and
+# omit a debit verb entirely; a payment word plus a success word is the mobile
+# template's equivalent of the email "spent/debited" hint. An amount is still
+# required before either can classify as an expense.
+_PAYMENT_SUCCESS_RE = re.compile(
+    r"\b(?:paid|payment|transaction)\b[^\n]{0,80}"
+    r"\b(?:success(?:ful|fully)?|completed|processed)\b"
+    r"|\b(?:success(?:ful|fully)?|completed)\b[^\n]{0,80}"
+    r"\b(?:paid|payment|transaction)\b",
+    re.IGNORECASE,
+)
+# A card-bill payment notification reads "You paid ₹5,000 to HDFC Bank Credit
+# Card" — a transfer between the owner's accounts, never spending.
+_CREDIT_CARD_PAYMENT_RE = re.compile(
+    r"\b(?:paid|payment)\b[^\n]{0,60}\b(?:credit\s+card|card\s+bill)\b"
+    r"|\b(?:credit\s+card|card\s+bill)\b[^\n]{0,60}\b(?:paid|payment|bill)\b",
+    re.IGNORECASE,
+)
 
 
 def classify(subject: str, body: str) -> tuple[str, str | None]:
@@ -152,6 +177,8 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
         return "unknown", "EMI conversion needs review"
     if _PROMO_RE.search(text) and not (_DEBIT_RE.search(text) or _REFUND_RE.search(text)):
         return "ignored", "promotional message"
+    if _CREDIT_CARD_PAYMENT_RE.search(text):
+        return "transfer", "transfer or card-bill payment"
     if _TRANSFER_RE.search(text):
         return "transfer", "transfer or card-bill payment"
     if _REFUND_RE.search(text):
@@ -159,6 +186,8 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
     if _INCOME_RE.search(text):
         return "income", None
     if _DEBIT_RE.search(text):
+        return "expense", None
+    if _PAYMENT_SUCCESS_RE.search(text) and _AMOUNT_RE.search(text):
         return "expense", None
     if _CREDIT_RE.search(text):
         return "unknown", "credit with no matched classification"
@@ -228,14 +257,23 @@ def _clean_merchant(value: str | None) -> str | None:
     return cleaned[:200]
 
 
+_ACCOUNT_VALUE_RE = re.compile(r"^(?:a/c|a\\c|account|acct|card|your)\b", re.IGNORECASE)
+_LAST4_ONLY_RE = re.compile(r"^(?:xx|xx\s*|\*+)?\d{4}$", re.IGNORECASE)
+
+
+def _is_account_like(value: str) -> bool:
+    """A "from A/c XX1234" match is the owner's account, never a merchant."""
+    return bool(_ACCOUNT_VALUE_RE.match(value) or _LAST4_ONLY_RE.match(value.strip()))
+
+
 def _parse_merchant(text: str) -> str | None:
-    for pattern in (_MERCHANT_AT_RE, _MERCHANT_FROM_RE):
+    for pattern in (_MERCHANT_AT_RE, _MERCHANT_FROM_RE, _MERCHANT_TO_RE):
         match = pattern.search(text)
-        if match is not None:
-            return _clean_merchant(match.group(1))
-    match = _MERCHANT_TO_RE.search(text)
-    if match is not None:
-        return _clean_merchant(match.group(1))
+        if match is None:
+            continue
+        merchant = _clean_merchant(match.group(1))
+        if merchant is not None and not _is_account_like(merchant):
+            return merchant
     return None
 
 
@@ -250,18 +288,47 @@ def _account_kind(text: str) -> str | None:
 # --- Parser registry ----------------------------------------------------------
 
 
-def _parse_with(parser: EmailParser, email: FetchedEmail) -> ParsedCandidate:
-    text = f"{email.subject}\n{email.body_text}"
-    kind, note = classify(email.subject, email.body_text)
+def _parse_fields(
+    parser_id: str,
+    parser_version: str,
+    parser_trusted: bool,
+    subject: str,
+    body: str,
+) -> ParsedCandidate:
+    """Shared deterministic extraction for every capture source.
+
+    Email uses sender+subject selection and Android uses package/sender
+    selection, but the fields and the trust rule are identical so an alert reads
+    the same whether it arrived by mail or from a bank app notification.
+    """
+    text = f"{subject}\n{body}"
+    kind, note = classify(subject, body)
+    if kind == "ignored":
+        # Non-material (OTP/promo/request/failed): the evidence header alone is
+        # kept and no financial field is extracted, so nothing downstream can
+        # mistake an OTP amount for spending.
+        return ParsedCandidate(
+            parser_id=parser_id,
+            parser_version=parser_version,
+            kind="ignored",
+            amount_minor=None,
+            merchant=None,
+            occurred_on=None,
+            account_last4=None,
+            account_kind=None,
+            reference_id=None,
+            trusted=False,
+            note=note,
+        )
     amount = _parse_amount(text)
     if kind in BOOKABLE_KINDS and amount is None:
         kind, note = "unknown", "amount not found in the alert"
     last4 = _parse_last4(text)
     merchant = _parse_merchant(text)
-    trusted = False if kind == "ignored" else parser.trusted and kind in BOOKABLE_KINDS
+    trusted = False if kind == "ignored" else parser_trusted and kind in BOOKABLE_KINDS
     return ParsedCandidate(
-        parser_id=parser.id,
-        parser_version=parser.version,
+        parser_id=parser_id,
+        parser_version=parser_version,
         kind=kind,
         amount_minor=amount,
         merchant=merchant,
@@ -272,6 +339,10 @@ def _parse_with(parser: EmailParser, email: FetchedEmail) -> ParsedCandidate:
         trusted=trusted,
         note=note,
     )
+
+
+def _parse_with(parser: EmailParser, email: FetchedEmail) -> ParsedCandidate:
+    return _parse_fields(parser.id, parser.version, parser.trusted, email.subject, email.body_text)
 
 
 _PARSERS: tuple[EmailParser, ...] = (
@@ -339,6 +410,106 @@ def parse_email(email: FetchedEmail) -> ParsedCandidate | None:
             continue
         return _parse_with(parser, email)
     return None
+
+
+# --- Android capture (notification listener + opt-in SMS) ---------------------
+
+
+@dataclass(frozen=True)
+class DeviceParser:
+    """One allowlisted bank/UPI app package or bank SMS sender template.
+
+    ``senders`` are Android package names for notifications or normalized bank
+    sender IDs for SMS; the on-device filter mirrors this list (the client is a
+    filter, the server is the authority). ``trusted`` has the same meaning as
+    for email: a complete parse may auto-post, but only after the amount,
+    direction, account/card identity and dedupe gates pass.
+    """
+
+    id: str
+    version: str
+    senders: tuple[str, ...]
+    trusted: bool
+
+
+# Keep in sync with FinanceCaptureConfig in the Android client. Only packages
+# whose notifications are transaction alerts belong here; a shopping or wallet
+# app that mixes promos with payments is deliberately absent.
+_DEVICE_PHONE_PARSERS: tuple[DeviceParser, ...] = (
+    DeviceParser(
+        id="gpay_upi_v1",
+        version="1",
+        senders=("com.google.android.apps.nbu.paisa.user",),
+        trusted=True,
+    ),
+    DeviceParser(id="phonepe_upi_v1", version="1", senders=("com.phonepe.app",), trusted=True),
+    DeviceParser(id="paytm_upi_v1", version="1", senders=("net.one97.paytm",), trusted=True),
+    DeviceParser(id="bhim_upi_v1", version="1", senders=("in.org.npci.upiapp",), trusted=True),
+    DeviceParser(id="hdfc_app_v1", version="1", senders=("com.snapwork.hdfc",), trusted=True),
+    DeviceParser(
+        id="icici_app_v1", version="1", senders=("com.csam.icici.bank.imobile",), trusted=True
+    ),
+    DeviceParser(id="sbi_yono_v1", version="1", senders=("com.sbi.lotusintouch",), trusted=True),
+    DeviceParser(id="axis_app_v1", version="1", senders=("com.axis.mobile",), trusted=True),
+    DeviceParser(
+        id="kotak_app_v1", version="1", senders=("com.kotak.mahindra.bank",), trusted=True
+    ),
+)
+
+_SMS_SENDER_PREFIX_RE = re.compile(r"^(?:VK|VM|AX|AD|JD|BW|TM|BK|BT)-", re.IGNORECASE)
+# DLT transactional sender IDs; the operator prefix ("VK-", "AD-") is stripped
+# before matching. Unknown sender IDs are dropped on the phone and rejected here.
+_BANK_SMS_SENDERS: tuple[str, ...] = (
+    "HDFCBK",
+    "HDFCBN",
+    "ICICIB",
+    "ICICIBN",
+    "SBIINB",
+    "SBICRD",
+    "SBISMS",
+    "AXISBK",
+    "KOTAKB",
+)
+
+_DEVICE_SMS_PARSER = DeviceParser(
+    id="bank_sms_v1", version="1", senders=_BANK_SMS_SENDERS, trusted=True
+)
+
+
+def normalize_sms_sender(sender: str) -> str:
+    """Strip the DLT operator prefix and spaces from a bank SMS sender id."""
+    return _SMS_SENDER_PREFIX_RE.sub("", sender.strip()).replace(" ", "").upper()
+
+
+def device_parser_for(source: str, sender: str) -> DeviceParser | None:
+    """Resolve the allowlisted device parser for a phone package or SMS sender."""
+    if source == "phone":
+        for parser in _DEVICE_PHONE_PARSERS:
+            if sender in parser.senders:
+                return parser
+        return None
+    if source == "sms":
+        normalized = normalize_sms_sender(sender)
+        if normalized in _DEVICE_SMS_PARSER.senders:
+            return _DEVICE_SMS_PARSER
+        return None
+    return None
+
+
+def parse_device_capture(
+    source: str, sender: str, title: str | None, body: str
+) -> ParsedCandidate | None:
+    """Parse one filtered Android capture, or ``None`` when not allowlisted.
+
+    The notification ``title`` is joined with the text so terse GPay/PhonePe
+    templates ("Payment successful" · "₹250 paid to Swiggy") classify the same
+    way a bank email does. An unallowlisted package/sender yields no candidate;
+    the pipeline still stores no evidence for it (the phone never uploads it).
+    """
+    parser = device_parser_for(source, sender)
+    if parser is None or not body.strip():
+        return None
+    return _parse_fields(parser.id, parser.version, parser.trusted, title or "", body)
 
 
 # --- Suggested Head (deterministic; no model on the ingestion path) ------------
