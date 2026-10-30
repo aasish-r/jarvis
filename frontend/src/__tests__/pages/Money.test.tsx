@@ -386,6 +386,45 @@ describe("Money workspace", () => {
     );
   });
 
+  it("keeps an already-sorted review row's Head selected so Keep is one action", async () => {
+    vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
+      filters.status === "needs_review"
+        ? {
+            transactions: [
+              transaction({
+                id: "t-sorted",
+                merchant: "Toit",
+                amount_minor: 300000,
+                my_share_minor: 300000,
+                head_id: "h-dining",
+                head_name: "Dining",
+                status: "needs_review",
+              }),
+            ],
+            count: 1,
+            total_minor: 300000,
+          }
+        : LIST,
+    );
+    renderMoney();
+
+    const strip = await screen.findByTestId("finance-review");
+    const select = within(strip).getByLabelText("Head for Toit");
+    expect(select).toHaveValue("h-dining");
+    const keep = within(strip).getByRole("button", { name: "Keep" });
+    expect(keep).toBeEnabled();
+
+    fireEvent.click(keep);
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-sorted", {
+        head_id: "h-dining",
+        status: "posted",
+        my_share_minor: 300000,
+      }),
+    );
+  });
+
   it("creates a shared expense with My share from the modal", async () => {
     renderMoney();
     await screen.findByTestId("finance-available-value");
