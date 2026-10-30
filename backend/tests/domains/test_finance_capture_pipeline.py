@@ -318,3 +318,40 @@ async def test_accept_unknown_candidate_with_an_explicit_direction(db, sample_us
     assert transaction is not None
     assert transaction.direction == "income"
     assert transaction.my_share_minor == 120_000
+
+
+async def test_accept_direction_is_applied_before_matching(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    account = await _account(db, user_id, "2210")
+    await finance_service.create_transaction(
+        db,
+        user_id,
+        {
+            "occurred_on": SPEND_DAY,
+            "amount_minor": 120_000,
+            "my_share_minor": 120_000,
+            "account_id": account.id,
+            "merchant": "TOIT",
+        },
+    )
+    unknown_email = replace(
+        fixtures.HDFC_CARD_SPEND,
+        message_id="gmail-hdfc-unknown-direction-1",
+        body_text=(
+            "Rs 1,200.00 credited to your HDFC Bank credit card ending 2210 at TOIT on 26-10-26."
+        ),
+    )
+    staged, _ = await _ingest(db, user_id, unknown_email)
+    assert staged.status == "staged"
+
+    _, transaction = await pipeline.accept_candidate(
+        db, user_id, staged.candidate_id, direction="income"
+    )
+
+    # If matching ran with the candidate's (unknown→expense) direction it would
+    # have merged into the same-amount/day TOIT expense and this income side
+    # would never be booked.
+    assert transaction is not None
+    assert transaction.direction == "income"
+    assert await _count(db, user_id, FinanceTransaction) == 2

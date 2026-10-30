@@ -201,7 +201,7 @@ async def test_one_failed_message_does_not_strand_the_pass(db, sample_user, monk
     assert cursor.watermark == "history-200"
 
 
-def test_capped_history_pass_does_not_advance_past_unfetched_messages():
+def test_capped_history_pass_advances_at_the_record_boundary():
     from types import SimpleNamespace
 
     records = [
@@ -229,6 +229,73 @@ def test_capped_history_pass_does_not_advance_past_unfetched_messages():
     )
 
     assert hit_cap is True
-    assert ids == ["m1"]
-    # The boundary record is re-read next pass rather than skipping m2 forever.
-    assert watermark == "start"
+    # Return the whole boundary record and advance to its id, so the next pass
+    # starts past it instead of re-reading the same ids forever (livelock guard).
+    assert ids == ["m1", "m2"]
+    assert watermark == "2"
+
+
+def test_oversized_history_record_converges_in_two_passes(monkeypatch):
+    ids = [f"m{i}" for i in range(25)]
+    state = {"calls": 0}
+
+    class _Exec:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def execute(self):
+            return self.payload
+
+    class _History:
+        def list(self, **kwargs):  # noqa: ARG002
+            state["calls"] += 1
+            if state["calls"] == 1:
+                return _Exec(
+                    {
+                        "history": [
+                            {
+                                "id": "5",
+                                "messagesAdded": [
+                                    {"message": {"id": mid, "labelIds": ["L"]}} for mid in ids
+                                ],
+                            }
+                        ],
+                        "nextPageToken": None,
+                    }
+                )
+            return _Exec({"history": [], "nextPageToken": None})
+
+    class _Service:
+        def users(self):
+            return self
+
+        def getProfile(self, **kwargs):  # noqa: ARG002, N802 — mirrors the Google client API
+            return _Exec({"emailAddress": "a@b.example", "historyId": "6"})
+
+        def history(self):
+            return _History()
+
+    monkeypatch.setattr(mail_client, "credentials_from_refresh_token", lambda token: object())
+    monkeypatch.setattr(mail_client, "_build_service", lambda creds: _Service())
+    monkeypatch.setattr(mail_client, "_resolve_label_id", lambda service, label: "L")
+    monkeypatch.setattr(
+        mail_client,
+        "_fetch_message",
+        lambda service, message_id, label_id: fixtures._email(
+            message_id,
+            "HDFC Bank <alerts@hdfcbank.net>",
+            "Transaction alert on your HDFC Bank Credit Card",
+            fixtures.HDFC_CARD_SPEND.body_text,
+        ),
+    )
+
+    first = mail_client.fetch_new_emails("token", "Jarvis/Finance", "1", max_messages=20)
+    assert len(first.emails) == 25  # the oversized record is fetched whole
+    assert first.watermark == "5"
+    assert {email.message_id for email in first.emails} == set(ids)
+
+    second = mail_client.fetch_new_emails(
+        "token", "Jarvis/Finance", first.watermark, max_messages=20
+    )
+    assert second.emails == []
+    assert second.watermark == "6"  # advanced past the record; no livelock

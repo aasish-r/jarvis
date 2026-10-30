@@ -203,10 +203,9 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
 
 
 _BALANCE_CLAUSE_RE = re.compile(
-    r"(?:avl\.?\s*(?:bal|limit)|available\s+(?:balance|limit)|bal(?:ance)?|limit|lmt)\b",
+    r"\b(?:avl\.?\s*(?:bal|limit)|available\s+(?:balance|limit)|bal(?:ance)?|limit|lmt)\b",
     re.IGNORECASE,
 )
-_CLAUSE_SPLIT_RE = re.compile(r"(?:[;\n]+|(?<=\w)\.\s+)")
 _TRANSACTION_HINT_RE = re.compile(
     r"\b(?:spent|debited|paid|sent|transferred|purchase|withdrawn|credited|received|refund)\b",
     re.IGNORECASE,
@@ -216,27 +215,30 @@ _TRANSACTION_HINT_RE = re.compile(
 def _parse_amount(text: str) -> int | None:
     """The transaction amount, never the account's balance or card limit.
 
-    Alerts often lead with "Avl Bal ₹50,000" or "Avl limit ₹4,42,600". Taking the
-    first amount would auto-post the balance as spending. Amounts are therefore
-    read clause by clause: balance/limit clauses are skipped, a clause carrying a
-    transaction verb wins, and any other non-balance amount is a fallback.
+    Alerts often lead with "Avl Bal Rs 50,000.00 Spent Rs 2,400.00 ...". Reading
+    the first amount would auto-post the balance as spending. Every amount gets a
+    small context window: one that sits in a balance/limit phrase is skipped, and
+    the first amount near a transaction verb wins. The window approach is
+    independent of sentence punctuation, so "Rs. 2,400", "INR 2,400" and
+    "₹2,400" all parse without an abbreviation-aware splitter.
     """
     fallback: int | None = None
-    for clause in _CLAUSE_SPLIT_RE.split(text):
-        if _BALANCE_CLAUSE_RE.search(clause):
+    for match in _AMOUNT_RE.finditer(text):
+        before = text[max(0, match.start() - 12) : match.start()]
+        after = text[match.end() : match.end() + 18]
+        context = f"{before} {after}"
+        if _BALANCE_CLAUSE_RE.search(context):
             continue
-        for match in _AMOUNT_RE.finditer(clause):
-            try:
-                amount = rupees_to_minor(match.group(1).replace(",", ""))
-            except (ValueError, ArithmeticError):
-                continue
-            if amount <= 0:
-                continue
-            if _TRANSACTION_HINT_RE.search(clause):
-                return amount
-            if fallback is None:
-                fallback = amount
-            break
+        try:
+            amount = rupees_to_minor(match.group(1).replace(",", ""))
+        except (ValueError, ArithmeticError):
+            continue
+        if amount <= 0:
+            continue
+        if _TRANSACTION_HINT_RE.search(context):
+            return amount
+        if fallback is None:
+            fallback = amount
     return fallback
 
 

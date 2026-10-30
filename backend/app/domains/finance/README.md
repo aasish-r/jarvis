@@ -158,9 +158,12 @@ whole `["finance"]` query-key family.
 - Once **any** Head row exists — including an archived one — the defaults are never re-inserted.
   Archiving every Head returns an empty active list; it does not re-seed or violate the unique
   constraint.
-- `GET /heads` never commits: it returns the flushed seed (if any) and the first write persists it.
-  `GET /settings` returns defaults for an owner who has never saved settings rather than creating a
-  row (the #297 concurrency lesson). `PUT /settings` creates/updates the row.
+- The lazy default-Head seed is written by the read that triggers it: `GET /heads` does not call
+  `commit` itself, but the request-scoped session commit persists the flushed seed. That is safe
+  because seeding is deterministic (uuid5 ids) and an idempotent upsert keyed by `(user_id, name)`, so
+  concurrent first reads converge on one set; once any Head row exists (even archived) the defaults are
+  never inserted again. `GET /settings` returns defaults for an owner who has never saved settings
+  rather than creating a row (the #297 concurrency lesson). `PUT /settings` creates/updates the row.
 - `update_expense` only re-derives My share when the total or the share is in the payload; a
   merchant/Head/date/flag-only correction preserves a split. A lowered total clamps My share to it,
   and undo restores both. The row is refreshed after flush because `updated_at` is a server-side

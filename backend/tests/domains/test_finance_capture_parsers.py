@@ -180,3 +180,45 @@ def test_debit_side_card_bill_payment_classifies_as_transfer():
         "Payment of INR 18,400.00 has been received towards your Axis Bank Credit Card.",
     )
     assert card_side[0] == "transfer"
+
+
+def test_balance_not_spent_is_the_permanent_regex_shape():
+    """Regression for the escaped-backspace bug: the boundary must be a real \\b."""
+    assert "\x08" not in parsers._BALANCE_CLAUSE_RE.pattern
+
+
+def test_balance_first_body_books_the_spend_not_the_balance():
+    body = (
+        "Avl Bal Rs 50,000.00 Spent Rs 2,400.00 on your HDFC Bank Infinia card "
+        "ending 2210 at HP PETROL on 26-10-26."
+    )
+    parsed = parsers.parse_email(replace(fixtures.HDFC_CARD_SPEND, body_text=body))
+    assert parsed is not None
+    assert parsed.kind == "expense"
+    assert parsed.amount_minor == 240_000
+    assert parsed.trusted is True
+
+
+def test_rs_abbreviation_with_a_space_is_not_split_away():
+    parsed = parsers.parse_email(
+        replace(
+            fixtures.HDFC_CARD_SPEND,
+            body_text=(
+                "Rs. 2,400.00 spent on your HDFC Bank Infinia card ending 2210 "
+                "at HP PETROL on 26-10-26."
+            ),
+        )
+    )
+    assert parsed is not None and parsed.amount_minor == 240_000
+    assert parsed.kind == "expense"
+
+
+def test_other_rupee_notations_parse():
+    for amount_text in ("INR 2,400.00", "₹2,400.00", "Rs 2,400.00"):
+        body = (
+            f"{amount_text} spent on your HDFC Bank Infinia card ending 2210 at "
+            "HP PETROL on 26-10-26."
+        )
+        parsed = parsers.parse_email(replace(fixtures.HDFC_CARD_SPEND, body_text=body))
+        assert parsed is not None, amount_text
+        assert parsed.amount_minor == 240_000, amount_text

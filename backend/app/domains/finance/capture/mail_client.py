@@ -292,7 +292,6 @@ def _message_ids_from_history(
                 .execute()
             )
             for record in response.get("history", []) or []:
-                previous_watermark = watermark
                 for added in record.get("messagesAdded", []) or []:
                     message = added.get("message", {})
                     message_id = message.get("id")
@@ -302,12 +301,15 @@ def _message_ids_from_history(
                         and message_id not in ids
                     ):
                         ids.append(message_id)
+                record_watermark = str(record.get("id", watermark))
                 if len(ids) >= max_messages:
-                    # Do not advance past ids this pass did not fetch: stop at the
-                    # previous record's watermark so the next pass re-reads the
-                    # boundary record (ingest is idempotent by source identity).
-                    return ids[:max_messages], previous_watermark, True
-                watermark = str(record.get("id", watermark))
+                    # Advance at the record boundary and return the whole record:
+                    # trimming to the cap while keeping the old watermark would
+                    # re-read the same first ids forever (a capped-pass livelock).
+                    # The caller fetches every returned id, so each message is
+                    # ingested exactly once across passes.
+                    return ids, record_watermark, True
+                watermark = record_watermark
             page_token = response.get("nextPageToken")
             if not page_token:
                 return ids, current_history_id or watermark, False
@@ -401,7 +403,9 @@ def fetch_new_emails(
         watermark = current_history
 
     emails: list[FetchedEmail] = []
-    for message_id in ids[:max_messages]:
+    # ``ids`` may exceed one cap when a single history record is larger than it;
+    # that record is fetched whole so the watermark can advance past it.
+    for message_id in ids:
         email = _fetch_message(service, message_id, label_id)
         if email is not None:
             emails.append(email)

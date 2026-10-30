@@ -470,3 +470,15 @@ async def test_summary_as_of_freezes_both_available_and_trends(db, sample_user):
     assert result.output["window"]["end"] == "2027-01-29"
     assert result.output["month"]["month"] == "2027-01"
     assert result.output["trends"]["current_month_total_minor"] == 100_000
+
+
+async def test_update_expense_rejects_explicit_null_amounts(db, sample_user):
+    context = _context(db, sample_user)
+    created = await _capability("finance.log_expense").run(context, LogExpenseInput(amount=2400))
+
+    for field in ("amount", "my_share"):
+        with pytest.raises(ValueError, match="cannot be blank"):
+            await _capability("finance.update_expense").run(
+                context,
+                UpdateExpenseInput(expense_id=created.output["expense_id"], **{field: None}),
+            )

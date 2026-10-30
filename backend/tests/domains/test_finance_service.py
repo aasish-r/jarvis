@@ -601,3 +601,54 @@ def test_open_task_statuses_are_one_canonical_tuple():
 
     assert OPEN_TASK_STATUSES == ("pending_review", "confirmed", "scheduled", "in_progress")
     assert set(OPEN_TASK_STATUSES).isdisjoint({"done", "skipped"})
+
+
+async def test_a_purged_task_does_not_break_an_unrelated_expense_patch(db, sample_user):
+    user_id = sample_user.id
+    task = await _task(db, user_id, title="Car servicing", scheduled=date(2026, 11, 2))
+    transaction = await _expense(db, user_id, task_id=task.id)
+
+    # The tasks domain purges rows after 30 days; the detached task_id stays.
+    await db.delete(task)
+    await db.flush()
+
+    updated = await service.update_transaction(db, user_id, transaction, {"merchant": "Shell"})
+
+    assert updated.merchant == "Shell"
+    assert updated.task_id == task.id  # historical link preserved, not validated
+
+
+async def test_explicit_null_on_non_nullable_transaction_fields_is_rejected(db, sample_user):
+    user_id = sample_user.id
+    transaction = await _expense(db, user_id, amount_minor=600_000, my_share_minor=200_000)
+
+    for patch in ({"amount_minor": None}, {"my_share_minor": None}, {"direction": None}):
+        with pytest.raises(ValueError, match="cannot be blank"):
+            await service.update_transaction(db, user_id, transaction, patch)
+
+
+async def test_archived_explicit_null_and_concurrent_seed_are_safe(db, sample_user):
+    user_id = sample_user.id
+    await _account(db, user_id, balance=100)
+    account = (await service.list_accounts(db, user_id))[0]
+    with pytest.raises(ValueError, match="cannot be blank"):
+        await service.update_account(db, user_id, account, {"is_archived": None})
+
+    # Simulate the other writer of a concurrent first seed: one deterministic row
+    # already exists, so ensure must return it rather than inserting duplicates.
+    seed = FinanceHead(
+        id=service.default_head_id(user_id, service.DEFAULT_HEADS[0]),
+        user_id=user_id,
+        name=service.DEFAULT_HEADS[0],
+        sort_order=0,
+    )
+    db.add(seed)
+    await db.flush()
+
+    heads = await service.ensure_default_heads(db, user_id)
+
+    assert [head.id for head in heads] == [seed.id]
+    count = await db.scalar(
+        select(func.count()).select_from(FinanceHead).where(FinanceHead.user_id == user_id)
+    )
+    assert count == 1
