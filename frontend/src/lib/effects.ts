@@ -50,6 +50,9 @@ export const EFFECT_RESOURCES = {
     queryKeys.goalProgress(),
   ],
   fitness: () => [queryKeys.fitness.all()],
+  // Money (#325): every finance write dirties the ledger, so one resource
+  // reconciles the overview, trend series, accounts and any task-budget read.
+  finance: () => [queryKeys.finance.all()],
   suggestions: () => [
     queryKeys.suggestions.list(),
     queryKeys.suggestions.count(),

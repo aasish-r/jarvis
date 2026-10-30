@@ -69,6 +69,29 @@ export const queryKeys = {
 
   goals: (): QueryKey => ["goals"] as const,
 
+  // Money (#325). Every key lives under the bare `["finance"]` family, so the
+  // single `finance` effect token reconciles the whole ledger surface.
+  finance: {
+    all: (): QueryKey => ["finance"] as const,
+    overview: (): QueryKey => ["finance", "overview"] as const,
+    accounts: (): QueryKey => ["finance", "accounts"] as const,
+    heads: (): QueryKey => ["finance", "heads"] as const,
+    bills: (): QueryKey => ["finance", "bills"] as const,
+    settings: (): QueryKey => ["finance", "settings"] as const,
+    transactions: (filters?: Record<string, unknown>): QueryKey =>
+      filters
+        ? (["finance", "transactions", filters] as const)
+        : (["finance", "transactions"] as const),
+    trends: (months?: number): QueryKey =>
+      months === undefined
+        ? (["finance", "trends"] as const)
+        : (["finance", "trends", months] as const),
+    taskBudget: (taskId?: string): QueryKey =>
+      taskId
+        ? (["finance", "task-budget", taskId] as const)
+        : (["finance", "task-budget"] as const),
+  },
+
   notes: {
     list: (filters?: NoteFilters): QueryKey =>
       filters ? (["notes", filters] as const) : (["notes"] as const),
