@@ -119,56 +119,59 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
           {bills.map((bill) => (
             <li
               key={bill.id}
-              className="flex items-center justify-between gap-2"
+              data-testid={`finance-bill-${bill.id}`}
+              className="flex flex-col gap-1"
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Text variant="body-strong" className="truncate">
-                    {bill.name}
-                  </Text>
-                  {bill.recurrence === "monthly" ? (
-                    <Chip variant="outline" micro>
-                      Monthly
-                    </Chip>
-                  ) : null}
-                  {!bill.is_active ? (
-                    <Chip variant="neutral" micro>
-                      Paused
-                    </Chip>
-                  ) : null}
-                </div>
+              {/* The name owns the first line so the action cluster can never
+                  squeeze it; the date + amount sit under it. */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Text variant="body-strong" className="break-words">
+                  {bill.name}
+                </Text>
+                {bill.recurrence === "monthly" ? (
+                  <Chip variant="outline" micro>
+                    Monthly
+                  </Chip>
+                ) : null}
+                {!bill.is_active ? (
+                  <Chip variant="neutral" micro>
+                    Paused
+                  </Chip>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Text variant="dim">
                   Next {formatShortDate(bill.next_due_on)} ·{" "}
                   {formatInr(bill.amount_minor)}
                 </Text>
-              </div>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="text"
-                  size="sm"
-                  onClick={() => openEdit(bill)}
-                  aria-label={`Edit ${bill.name}`}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="text"
-                  size="sm"
-                  onClick={() =>
-                    void onUpdate(bill.id, { is_active: !bill.is_active })
-                  }
-                  aria-label={`${bill.is_active ? "Pause" : "Resume"} ${bill.name}`}
-                >
-                  {bill.is_active ? "Pause" : "Resume"}
-                </Button>
-                <Button
-                  variant="danger-text"
-                  size="sm"
-                  onClick={() => void onDelete(bill.id)}
-                  aria-label={`Delete ${bill.name}`}
-                >
-                  Delete
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="text"
+                    size="sm"
+                    onClick={() => openEdit(bill)}
+                    aria-label={`Edit ${bill.name}`}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="text"
+                    size="sm"
+                    onClick={() =>
+                      void onUpdate(bill.id, { is_active: !bill.is_active })
+                    }
+                    aria-label={`${bill.is_active ? "Pause" : "Resume"} ${bill.name}`}
+                  >
+                    {bill.is_active ? "Pause" : "Resume"}
+                  </Button>
+                  <Button
+                    variant="danger-text"
+                    size="sm"
+                    onClick={() => void onDelete(bill.id)}
+                    aria-label={`Delete ${bill.name}`}
+                  >
+                    Delete
+                  </Button>
+                </div>
               </div>
             </li>
           ))}
