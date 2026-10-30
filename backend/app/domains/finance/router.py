@@ -1,0 +1,427 @@
+"""HTTP surface for Money, mounted at ``/api/finance``.
+
+Every read and write is owner-scoped through ``get_current_user``; writes
+declare the ``finance`` effect in the service and commit here. The Assistant
+uses the same service functions through Capabilities, so REST and the
+Conversation can never answer a money question differently.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.dependencies import get_current_user
+from app.core.db import get_db
+from app.core.models import User
+from app.core.time import today as clock_today
+from app.domains.finance import service, windows
+from app.domains.finance.schemas import (
+    AccountCreate,
+    AccountResponse,
+    AccountUpdate,
+    BillCreate,
+    BillResponse,
+    BillUpdate,
+    HeadCreate,
+    HeadResponse,
+    HeadUpdate,
+    OverviewResponse,
+    SettingsResponse,
+    SettingsUpdate,
+    TaskBudgetPut,
+    TaskBudgetResponse,
+    TransactionCreate,
+    TransactionListResponse,
+    TransactionResponse,
+    TransactionUpdate,
+    TrendsResponse,
+    serialize_account,
+    serialize_bill,
+    serialize_head,
+    serialize_settings,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/finance", tags=["finance"])
+
+
+def _bad_request(exc: ValueError) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+# --- Available ----------------------------------------------------------------
+
+
+@router.get("/overview", response_model=OverviewResponse)
+async def overview_route(
+    as_of: date | None = Query(
+        default=None,
+        description="Test/preview override for the user-local 'today'. Omit in normal use.",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.get_overview(db, current_user.id, as_of=as_of)
+
+
+# --- Accounts -----------------------------------------------------------------
+
+
+@router.get("/accounts", response_model=list[AccountResponse])
+async def list_accounts_route(
+    include_archived: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    accounts = await service.list_accounts(db, current_user.id, include_archived=include_archived)
+    return [serialize_account(account) for account in accounts]
+
+
+@router.post("/accounts", response_model=AccountResponse)
+async def create_account_route(
+    req: AccountCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    account = await service.create_account(db, current_user.id, req.model_dump())
+    await db.commit()
+    return serialize_account(account)
+
+
+@router.patch("/accounts/{account_id}", response_model=AccountResponse)
+async def update_account_route(
+    account_id: str,
+    req: AccountUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    account = await service.get_account(db, current_user.id, account_id)
+    if account is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    try:
+        updated = await service.update_account(
+            db, current_user.id, account, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return serialize_account(updated)
+
+
+# --- Heads --------------------------------------------------------------------
+
+
+@router.get("/heads", response_model=list[HeadResponse])
+async def list_heads_route(
+    include_archived: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    heads = await service.list_heads(db, current_user.id, include_archived=include_archived)
+    # The lazily seeded default Heads are idempotent (stable ids, upsert), so a
+    # read returns them without opening the write transaction a GET must not own;
+    # the first real write persists them in its own transaction.
+    return [serialize_head(head) for head in heads]
+
+
+@router.post("/heads", response_model=HeadResponse)
+async def create_head_route(
+    req: HeadCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        head = await service.create_head(db, current_user.id, req.name, sort_order=req.sort_order)
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return serialize_head(head)
+
+
+@router.patch("/heads/{head_id}", response_model=HeadResponse)
+async def update_head_route(
+    head_id: str,
+    req: HeadUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    head = await service.get_head(db, current_user.id, head_id)
+    if head is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Head not found")
+    try:
+        updated = await service.update_head(
+            db, current_user.id, head, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return serialize_head(updated)
+
+
+# --- Transactions -------------------------------------------------------------
+
+
+@router.get("/transactions", response_model=TransactionListResponse)
+async def list_transactions_route(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    head_id: str | None = Query(default=None),
+    account_id: str | None = Query(default=None),
+    one_off: bool | None = Query(default=None),
+    direction: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    task_id: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.transaction_list_response(
+        db,
+        current_user.id,
+        date_from=date_from,
+        date_to=date_to,
+        head_id=head_id,
+        account_id=account_id,
+        one_off=one_off,
+        direction=direction,
+        status=status,
+        task_id=task_id,
+        query=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/transactions", response_model=TransactionResponse)
+async def create_transaction_route(
+    req: TransactionCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        transaction = await service.create_transaction(
+            db, current_user.id, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return (await service.serialize_transactions(db, current_user.id, [transaction]))[0]
+
+
+@router.get("/transactions/{transaction_id}", response_model=TransactionResponse)
+async def get_transaction_route(
+    transaction_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    return (await service.serialize_transactions(db, current_user.id, [transaction]))[0]
+
+
+@router.patch("/transactions/{transaction_id}", response_model=TransactionResponse)
+async def update_transaction_route(
+    transaction_id: str,
+    req: TransactionUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    try:
+        updated = await service.update_transaction(
+            db, current_user.id, transaction, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return (await service.serialize_transactions(db, current_user.id, [updated]))[0]
+
+
+@router.delete("/transactions/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_transaction_route(
+    transaction_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    await service.soft_delete_transaction(db, transaction)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/transactions/{transaction_id}/restore", response_model=TransactionResponse)
+async def restore_transaction_route(
+    transaction_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(
+        db, current_user.id, transaction_id, include_deleted=True
+    )
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    restored = await service.restore_transaction(db, transaction)
+    await db.commit()
+    return (await service.serialize_transactions(db, current_user.id, [restored]))[0]
+
+
+# --- Trends -------------------------------------------------------------------
+
+
+@router.get("/trends", response_model=TrendsResponse)
+async def trends_route(
+    months: int = Query(default=6, ge=1, le=24),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.trends(db, current_user.id, months=months)
+
+
+# --- Settings -----------------------------------------------------------------
+
+
+@router.get("/settings", response_model=SettingsResponse)
+async def get_settings_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    settings = await service.get_settings(db, current_user.id)
+    return serialize_settings(settings)
+
+
+@router.put("/settings", response_model=SettingsResponse)
+async def update_settings_route(
+    req: SettingsUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    settings = await service.update_settings(
+        db, current_user.id, req.model_dump(exclude_unset=True, exclude_none=True)
+    )
+    await db.commit()
+    return serialize_settings(settings)
+
+
+# --- Bills --------------------------------------------------------------------
+
+
+@router.get("/bills", response_model=list[BillResponse])
+async def list_bills_route(
+    include_inactive: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.list_bill_responses(db, current_user.id, include_inactive=include_inactive)
+
+
+@router.post("/bills", response_model=BillResponse)
+async def create_bill_route(
+    req: BillCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        bill = await service.create_bill(db, current_user.id, req.model_dump())
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    day = await clock_today(db, current_user.id)
+    return serialize_bill(
+        bill,
+        today=day,
+        next_due_on=windows.bill_next_due(bill.due_on, bill.recurrence, day),
+    )
+
+
+@router.patch("/bills/{bill_id}", response_model=BillResponse)
+async def update_bill_route(
+    bill_id: str,
+    req: BillUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    bill = await service.get_bill(db, current_user.id, bill_id)
+    if bill is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
+    try:
+        updated = await service.update_bill(
+            db, current_user.id, bill, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    day = await clock_today(db, current_user.id)
+    return serialize_bill(
+        updated,
+        today=day,
+        next_due_on=windows.bill_next_due(updated.due_on, updated.recurrence, day),
+    )
+
+
+@router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_bill_route(
+    bill_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    bill = await service.get_bill(db, current_user.id, bill_id)
+    if bill is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
+    await service.delete_bill(db, bill)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Task budgets -------------------------------------------------------------
+
+
+@router.get("/tasks/{task_id}/budget", response_model=TaskBudgetResponse)
+async def get_task_budget_route(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        await service.resolve_task(db, current_user.id, task_id=task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return await service.task_budget_response(db, current_user.id, task_id)
+
+
+@router.put("/tasks/{task_id}/budget", response_model=TaskBudgetResponse)
+async def put_task_budget_route(
+    task_id: str,
+    req: TaskBudgetPut,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        task = await service.resolve_task(db, current_user.id, task_id=task_id)
+        if (
+            req.planned_head_id
+            and await service.get_head(db, current_user.id, req.planned_head_id) is None
+        ):
+            raise ValueError(f"Head '{req.planned_head_id}' was not found.")
+        result = await service.set_task_budget(
+            db,
+            current_user.id,
+            task=task,
+            planned_minor=req.planned_minor,
+            planned_head_id=req.planned_head_id,
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return result

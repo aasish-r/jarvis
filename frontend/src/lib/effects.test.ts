@@ -45,6 +45,9 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   notes: [["notes"], ["noteLists"], ["noteTags"]],
   progress: [["progress", "transformation-calendar"], ["goal-progress"]],
   fitness: [["fitness"]],
+  // Money's single effect token invalidates the whole ledger family: overview,
+  // accounts, bills, settings, transactions, trends and task budgets.
+  finance: [["finance"]],
   suggestions: [["suggestions"], ["suggestionsCount"], ["planningSuggestions"]],
   journal: [
     ["journal-reflections"],

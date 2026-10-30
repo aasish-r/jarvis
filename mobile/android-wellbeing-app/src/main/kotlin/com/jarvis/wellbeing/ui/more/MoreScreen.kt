@@ -1,5 +1,6 @@
 package com.jarvis.wellbeing.ui.more
 
+import android.Manifest
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,6 +49,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jarvis.wellbeing.HealthConnectApi
 import com.jarvis.wellbeing.HealthConnectStatus
+import com.jarvis.wellbeing.finance.FinanceCaptureStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
 import com.jarvis.wellbeing.SleepEvidenceStatus
@@ -80,6 +82,9 @@ fun MoreScreen(
     val permissionRequestLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { state.onPermissionsResult() }
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted -> state.onSmsPermissionResult(granted) }
     val requestPermissions: () -> Unit = {
         // Android 14+ exposes Health Connect permissions to the platform
         // runtime-permission API; older devices use the Health Connect contract.
@@ -94,6 +99,7 @@ fun MoreScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 state.refreshHealthConnect()
+                state.refreshFinanceCapture()
                 state.refreshCoaching()
             }
         }
@@ -149,6 +155,22 @@ fun MoreScreen(
                     context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                 }
             },
+        )
+
+        SectionLabel("Money capture")
+        MoneyCaptureCard(
+            state = state,
+            onOpenNotificationAccess = state::openNotificationAccessSettings,
+            onToggleSms = { enabled ->
+                if (!enabled) {
+                    state.setSmsOptIn(false)
+                } else if (state.financeSmsPermission) {
+                    state.setSmsOptIn(true)
+                } else {
+                    smsPermissionLauncher.launch(Manifest.permission.READ_SMS)
+                }
+            },
+            onRequestSmsPermission = { smsPermissionLauncher.launch(Manifest.permission.READ_SMS) },
         )
 
         SectionLabel("Notifications")
@@ -396,6 +418,97 @@ private fun SleepEvidenceCard(
                 modifier = Modifier.testTag("sleep_message"),
             )
         }
+    }
+}
+
+// --- Money capture (#331) ----------------------------------------------------
+
+@Composable
+private fun MoneyCaptureCard(
+    state: MoreState,
+    onOpenNotificationAccess: () -> Unit,
+    onToggleSms: (Boolean) -> Unit,
+    onRequestSmsPermission: () -> Unit,
+) {
+    val tokens = LocalJarvisTokens.current
+    MoreCard(testTag = "card_money_capture") {
+        StatusRow(
+            label = "Notification access",
+            value = FinanceCaptureStatus.notificationAccessLabel(state.financeNotificationAccess),
+            ok = state.financeNotificationAccess,
+        )
+        SetRow("Reads alerts from", state.financeAllowlist, last = false)
+        if (state.financeSmsBuildEnabled) {
+            ToggleRow(
+                label = "Bank SMS (personal build only)",
+                checked = state.financeSmsOptIn,
+                onCheckedChange = onToggleSms,
+                last = false,
+                testTag = "toggle_finance_sms",
+            )
+            SetRow(
+                "SMS access",
+                FinanceCaptureStatus.smsOptInLabel(
+                    buildEnabled = true,
+                    optedIn = state.financeSmsOptIn,
+                    permissionGranted = state.financeSmsPermission,
+                ),
+                last = false,
+            )
+        }
+        SetRow("Last upload", state.financeLastUpload, last = false)
+        SetRow("Waiting", state.financePending, last = true)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = FinanceCaptureStatus.summaryCopy(),
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textDim,
+        )
+        if (!state.financeNotificationAccess) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                label = "Allow notification access",
+                enabled = true,
+                onClick = onOpenNotificationAccess,
+                testTag = "action_notification_access",
+            )
+        }
+        if (state.financeSmsBuildEnabled && state.financeSmsOptIn && !state.financeSmsPermission) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                label = "Allow SMS access",
+                enabled = true,
+                onClick = onRequestSmsPermission,
+                testTag = "action_sms_permission",
+            )
+        }
+        if (state.canUploadCapture) {
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                label = "Upload now",
+                enabled = true,
+                onClick = state::uploadCaptureNow,
+                testTag = "action_finance_upload",
+            )
+        }
+        state.financeMessage.takeIf { it.isNotEmpty() }?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textMuted,
+                modifier = Modifier.testTag("money_capture_message"),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "Capture is best-effort: notifications posted before access was granted are " +
+                "not seen, and a force-stopped app or aggressive battery saver can stop it until " +
+                "Jarvis is opened again.",
+            style = MaterialTheme.typography.bodySmall,
+            color = tokens.textDim,
+            modifier = Modifier.testTag("money_capture_note"),
+        )
     }
 }
 

@@ -235,3 +235,79 @@ the shell's ordinary Workspace rules take over. Shell:
 `frontend/src/components/AppShell.tsx` (#223).
 _Avoid_: Fullscreen, distraction-free mode, hide chat.
 
+**Money**:
+The owner's money surface inside Jarvis: a normal Workspace page and Assistant
+namespace over bank and credit-card accounts, expenses, heads, bills and one
+Available number. It is a domain in the product, not a separate app, mode, tab
+tree or second ledger. Domain: `backend/app/domains/finance/`.
+_Avoid_: Finance app, budget, wallet, money mode, net worth.
+
+**Money on hand**:
+The sum of the owner's tracked bank-account balances — the positive starting
+figure of Available. Credit-card outstanding is tracked separately as card dues;
+cash, savings and investments are not part of it, and a manual cash spend is
+recorded without moving it.
+_Avoid_: Balance (every account row has one, and a card's is its dues), net
+worth, total cash.
+
+**Expense**:
+One real-world payment recorded in Money: the total paid, the owner's My share,
+the date, the account, the Head, an optional One-off flag and a plain note. Only
+My share counts in spending, trends and a task's Actual cost. Any non-spending
+ledger row is a Transfer, a refund or income, never an Expense.
+_Avoid_: Transaction (the ledger row that also covers transfers, refunds and
+income), purchase, spend, bill.
+
+**My share**:
+The part of an Expense that is actually the owner's when other people will pay
+some of it back; it defaults to the total paid and is the only amount spending,
+Heads, trends and a task's Actual cost count. The remainder is a plain note —
+there is no receivable, person, group or settlement ledger. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Split, receivable, owed, debt, settlement, reimbursement.
+
+**Head**:
+The owner's expense category — Fuel, Groceries, Dining, Rent, Car service — owned
+per user, seeded with defaults and editable; spending and trends group by Head,
+and the Assistant suggests one and learns from corrections. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Category, tag (a Note's free-form label), label, budget, account.
+
+**One-off**:
+A boolean property of an Expense marking an irregular spend (a car service, a
+flight) so spending trends can show regular and one-off spending separately. It
+is a property of the expense, not a budget, a second expense or a status.
+_Avoid_: Exceptional, non-recurring, extra, miscellaneous.
+
+**Transfer**:
+Money moving between the owner's own places — a credit-card bill payment or a
+bank-to-bank move — recorded in Money but never counted as spending or income.
+Cash is not a tracked place. Domain: `backend/app/domains/finance/`.
+_Avoid_: Payment, expense, income, wallet load.
+
+**Bill**:
+A known upcoming outgoing the owner declares (a subscription, EMI or insurance)
+so Available can set it aside before it is charged. A Bill is not an Expense
+until it posts, and rent can instead ride a recurring task's Planned cost.
+Domain: `backend/app/domains/finance/`.
+_Avoid_: Commitment (that is a goal-linked recurring task), recurring task,
+budget, expense.
+
+**Available**:
+The single money answer: Money on hand minus credit-card dues, Bills due, dated
+planned task costs and the owner's buffer, for the window from today to the next
+payday. It is always shown itemised, may be negative, and never adds expected
+salary or money coming back. It is computed from account balances and declared
+obligations, not from the ledger history, so an Expense moves spending, trends
+and Actual cost but not Available until the account balance is updated. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Balance, safe to spend, left to spend, commitment, disposable income.
+
+**Planned cost / Actual cost**:
+A task's money pair: Planned cost is the finance-owned amount set on the task
+(dated open plans are set aside in Available), and Actual cost is derived from
+the Expenses linked to that task, summed at My share — never stored as a second
+number. The task shows the two with their variance; the tasks domain carries no
+money columns. Domain: `backend/app/domains/finance/`.
+_Avoid_: Estimate, budget, commitment, task expense.
+

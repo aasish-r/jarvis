@@ -42,6 +42,24 @@ VALID_PAYLOADS = {
     "tasks.backlog": {"tasks": []},
     "tasks.today": {"date": "2026-10-27", "tasks": [{"id": "t1", "title": "A task"}]},
     "tasks.whiteboard": {},
+    "finance.overview": {
+        "available_minor": 12956100,
+        "currency": "INR",
+        "window": {"start": "2026-10-30", "end": "2026-11-29"},
+        "components": {
+            "money_on_hand_minor": 18450000,
+            "card_dues_minor": 1840000,
+            "bills_due_minor": 2453900,
+            "planned_task_costs_minor": 200000,
+            "buffer_minor": 1000000,
+        },
+    },
+    "finance.trends": {
+        "total": [{"month": "2026-10", "total_minor": 4822600, "one_off_minor": 529900}],
+        "by_head": [{"head_id": None, "name": "Not sorted yet", "total_minor": 308900}],
+        "current_month_total_minor": 4822600,
+        "current_month_one_off_minor": 529900,
+    },
     "suggestions.review": {
         "suggestion": {
             "id": "s1",
