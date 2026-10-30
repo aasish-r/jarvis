@@ -287,3 +287,28 @@ lines: `tests/test_tool_discovery.py`'s manifest token ceiling moves **2,200 →
 2,300** (measured ~2,234 tokens, up ~34) and its pinned tool counts move
 **85 → 87** listed / **68 → 70** non-core. Core + meta-tool tokens are unchanged
 (≈5,234 against the 6,000 limit) because neither new tool is core.
+
+## Addendum #9 (2026-10-30): the Money surface (#326)
+
+A personal assistant that coaches decisions without seeing the owner's money is missing a large part
+of the context it is meant to reason from, so
+[ADR-0054](0054-finance-is-a-jarvis-domain.md) adds Money as a native domain with five visible tools:
+`finance.summary` and `finance.list_transactions` (reads), plus `finance.log_expense`,
+`finance.update_expense` and `finance.set_task_cost` (writes). The two hidden undo adapters —
+`finance.delete_expense` and `finance.restore_expense` — are not on the model's tool surface and cost
+the budget nothing. Each visible tool is the user gesture: ask what is available and why, find an
+expense, log or correct one, and set or clear a task's planned cost. The payday window, the My-share
+split and the clear-the-plan value are the semantics each schema must keep unambiguous, so they are
+stated in the description rather than trimmed away.
+
+Measured 2026-10-30 on `feat/finance-money`: **71,198 chars / 88 visible tools** before the change;
+**75,019 chars / 93 tools** after, a **+3,821-char delta**. That is 1.4% below the 76,079
+pre-hardening surface, so the floor is restated as **at least 1% below** (its old 5.9% restated with
+the measured delta) and `BUDGET_CHARS` moves to **75,450** (431 chars of headroom), still the binding
+guard. The alternative — a separate finance service over MCP — was rejected in ADR-0054: a foreign
+finance catalog ships 56–84 tools on `tools/list` and bypasses the trust spine.
+
+The empty-query manifest grew by the same five lines: `tests/test_tool_discovery.py`'s manifest token
+ceiling moves **2,300 → 2,420** (measured 2,370, up 136) and its pinned tool counts move **87 → 92**
+listed / **70 → 75** non-core. Core + meta-tool tokens are unchanged (≈5,234 against the 6,000 limit)
+because none of the Money tools is core.

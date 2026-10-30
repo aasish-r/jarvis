@@ -16,6 +16,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [conversation](./conversation/README.md) | The Conversation: the persistent thread of user and assistant turns, plus Capability execution, confirmation, approval, and undo. |
 | [daily_reflections](./daily_reflections/README.md) | The once-a-day AI reflection: a short narrative and one reflection question per local calendar date. |
 | [events](./events/README.md) | Generic, user-recorded dated `GenericEvent`s with a free-form JSON payload. |
+| [finance](./finance/README.md) | The owner's money ledger: bank and credit-card accounts, Heads, the Expense primitive (total paid + My share), One-off flags, Bills, one itemised Available read over a payday window, and finance-owned planned/actual task costs. |
 | [fitness](./fitness/README.md) | Workout/activity logging, body-weight tracking, calorie and MET estimation, and the fitness dashboard, charts, and milestones. |
 | [foods](./foods/README.md) | The food catalogue, meal ingredients, and per-user unit conversions used to resolve and price meals. |
 | [gcal](./gcal/README.md) | Google Calendar integration: OAuth connection lifecycle, calendar selection, and read-through event fetches that feed the day plan. |
