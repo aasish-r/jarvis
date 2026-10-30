@@ -1,0 +1,129 @@
+# Money capture is evidence-first and human-reviewed
+
+## Context
+
+Money's core ledger ships with manual and Assistant capture first: a typed write from the Conversation
+or the Money page creates an Expense directly, and undo covers it. Automated capture is later tracer
+work under [ADR-0054](0054-finance-is-a-jarvis-domain.md) — Gmail transaction-alert emails and
+Android phone messages (UPI/bank app notifications and bank SMS). It is net-new: the repo has no
+Gmail read integration and the Android app has no notification-listener service or SMS permission.
+
+The data is messy in a specific, known way. One real payment routinely arrives two or three times — a
+bank SMS, a card email, a UPI app notification, later a statement line — while the same channels also
+carry OTPs, promos, payment requests, failed or declined attempts, reversals, EMI conversions, transfers
+between the owner's own accounts, and credit-card bill payments. Treating every parsed message as
+spending would inflate the totals; treating none as reliable would miss most of the month.
+
+The channel is also attacker-controlled: anyone can email the owner, so transaction email text is an
+indirect prompt-injection channel. Gmail's read scope is restricted (Calendar's is only sensitive). The
+existing Google OAuth app is published unverified, in production, for a personal-use (fewer than 100
+users) audience; Google issues seven-day refresh tokens to "Testing"-status apps, so production status
+matters. On Android, SMS read on Google Play requires the app to be the default SMS handler or to win
+the discretionary "SMS-based money management" exception; Jarvis currently ships over Firebase App
+Distribution, and notification access is a user-granted special access with no backfill.
+
+Raw bank alerts are the most sensitive data Jarvis would store: balances, account and card digits,
+salary and merchants.
+
+## Decision
+
+**Capture is one evidence-first pipeline owned by finance, with a human gate for anything that is not
+certain.**
+
+**Scope.** Manual and Assistant capture write canonical Expenses directly and are undoable; the pipeline
+below is for automated sources and arrives with the capture tickets.
+
+**Evidence first.** Every raw capture is an immutable source record: source, external message/package
+id, sender or package, received_at, encrypted raw body and parser version. It is never mutated; parsers
+are re-run from it when they improve. Candidates and canonical rows point back to it, so "why does
+Jarvis think this?" always has an answer.
+
+**Deterministic parsing first.** A versioned parser registry — sender domain plus subject template for
+email, package plus notification-text template for Android — extracts amount, direction, account/card
+last4, merchant, reference and time into a candidate with a confidence. The LLM may only enrich
+(canonical merchant, suggested Head); it never supplies an amount, and the ingestion path has no write
+tools.
+
+**Match, don't duplicate.** Candidates are matched into one canonical transaction: a reference id is the
+strongest key, then account/card last4 plus amount within a tight time window, then amount plus local day
+plus fuzzy merchant. Only a strong match merges automatically; medium matches are staged; evidence rows
+never count in reports. Idempotency is the source record, so a re-sync cannot double-book.
+
+**Classify before counting.** A canonical row is an expense, refund, income or transfer. Transfers
+(credit-card bill payments, own-account moves) are never spending; refunds reduce spending rather than
+becoming income; failed or declined payments, OTPs, payment requests, promos and EMI conversions never
+auto-book. Credit-card purchases count as expenses when charged; the card bill payment is a transfer.
+
+**Human review is the gate.** Auto-book only a trusted sender/package template where amount, direction
+and account/card identity are present and dedupe is strong. Everything else — LLM-derived rows, missing
+identity, an ambiguous merchant, a medium match, a statement import — is staged for review and appears
+in the Money review strip. Review decisions materialise through the finance domain's own service, and
+Assistant-originated writes stay undoable and audited.
+
+**Gmail.** Reuse the owner's existing Google OAuth client with a **separate finance connection** that
+requests only `gmail.readonly`; Calendar's connection and consent stay untouched, and the scope addition
+costs one re-consent. The owner's Gmail filters apply a finance label, and Jarvis reads only that label,
+incrementally from a history watermark on the scheduler, with no send, modify, labels or settings
+scopes. Polling is the v1 transport; `users.watch` plus Pub/Sub is rejected as extra GCP setup and
+renewal work for one mailbox. The refresh token is encrypted at rest through the existing Fernet/HKDF
+seam, `invalid_grant` and password-change revocation drive the existing reauth-banner lifecycle, and
+disconnect deletes the credential. The same parser and matcher core runs over IMAP with an app password
+as the fallback transport if the restricted-scope policy becomes hostile.
+
+**Android.** A `NotificationListenerService` filters on-device to an allowlist of bank/UPI packages and
+uploads only the filtered texts, package and timestamp over the existing device-token auth; the whole
+notification stream never leaves the phone. It is best-effort: no backfill before the grant, and gaps
+after force-stop or OEM battery kills. SMS read is opt-in and only in the personal Firebase App
+Distribution build, filtered on-device by bank sender id; a Play build omits SMS, because Play's SMS
+policy would require default-handler status or the "SMS-based money management" exception and make
+expense capture the app's promoted core feature. That is a distribution decision for the Android ticket,
+not a reason to widen v1.
+
+**Prompt-injection containment.** Email and notification text is data, never instructions: deterministic
+rules produce the facts, the LLM enriches only, the ingestion path holds no write tools, enrichment
+input is delimited and truncated, raw bodies never enter the Conversation unless the owner asks for the
+evidence, and the existing audit/telemetry seams record the run without storing raw content.
+
+**Privacy and retention.** Raw source bodies are encrypted at rest through the Fernet seam, never
+logged, retained only as long as needed to explain a transaction, and purged on disconnect and by the
+existing retention seam. Only canonical transactions and their derived fields feed reports; the
+Conversation reads canonical rows, not raw mail.
+
+## Rejected alternatives
+
+- **Reading the whole inbox or forwarding all mail.** It increases blast radius and parsing noise for no
+  product need; the label is the contract between the mailbox and the ingestion job.
+- **Reusing the Calendar connection's scopes.** Calendar's grant would widen to mail, and one token would
+  entangle re-consent and reauth for two unrelated features.
+- **Gmail push via `users.watch` and Pub/Sub.** It adds GCP resources and a seven-day watch renewal for a
+  single mailbox that polling already covers.
+- **LLM-first extraction.** An LLM can invent an amount or merchant from attacker-controlled text and is
+  itself an injection surface; the amount must come from deterministic rules.
+- **Auto-booking every candidate.** Duplicates, transfers, refunds, failures and card-bill payments would
+  inflate spending; review is the deliberate cost of trust.
+- **Storing mailboxes or SMS corpora wholesale, or backfilling on connect.** Maximum sensitive data for
+  no product need.
+- **SMS in a Play-distributed build now.** Play's policy would force default-handler status or a
+  promoted money-management use case; the notification listener already covers the non-email UPI path,
+  and SMS can follow only when the distribution decision is made.
+
+## Consequences
+
+- The core ledger ticket stays small: manual and Assistant capture, ledger, Available, task budgets. The
+  capture tables, cursors and mail connections arrive with the Gmail and Android tickets and their own
+  migrations.
+- Capture runs as watermark-driven scheduler work with per-pass caps and per-user commits; it never makes
+  a network call inside a write transaction (SQLite has one writer), and a missed pass self-heals.
+- The review strip is a real product surface, not a debugging screen: it shows the suggested Head and the
+  source evidence, accepts with one tap, and nothing is silently guessed.
+- Dedupe quality is product-visible. The strong/medium/weak matcher policy is pinned by tests over a
+  fixture corpus, and parser versions keep stored fields traceable.
+- Policy risk is named rather than hidden: the personal-use restricted-scope exemption, OAuth
+  consent-screen status and Play's SMS policy can change. The IMAP/app-password fallback and the
+  feature-flagged no-SMS Play build keep capture portable.
+- Operations reuses the existing secret path for the OAuth client and refresh token; connect and
+  disconnect live in the finance connection UI; there is no new service, queue or database.
+
+## Status
+
+Accepted 2026-10-30.
