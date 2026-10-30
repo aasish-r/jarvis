@@ -96,6 +96,45 @@ describe("FinanceTrendsView", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders a refunded one-off month honestly", () => {
+    render(
+      <FinanceTrendsView
+        payload={{
+          total: [
+            {
+              month: "2026-09",
+              total_minor: 5_930_000,
+              one_off_minor: 1_850_000,
+            },
+            {
+              month: "2026-10",
+              total_minor: 4_822_600,
+              one_off_minor: -50_000,
+            },
+          ],
+          by_head: [
+            {
+              head_id: null,
+              name: "Not sorted yet",
+              total_minor: 4_822_600,
+              one_off_minor: -50_000,
+            },
+          ],
+          current_month_total_minor: 4_822_600,
+          current_month_one_off_minor: -50_000,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "One-off" }));
+
+    const byHead = screen.getByTestId("finance-by-head");
+    expect(within(byHead).getByText("−₹500 total")).toBeInTheDocument();
+    expect(within(byHead).getByText("−₹500")).toBeInTheDocument();
+    // The hero shows the net refund, not a clamped zero.
+    expect(screen.getAllByText("−₹500").length).toBeGreaterThan(0);
+  });
+
   it("is registered with the backend spec's title and pane form", () => {
     const registration = getViewComponent("finance.trends");
     expect(registration).toMatchObject({

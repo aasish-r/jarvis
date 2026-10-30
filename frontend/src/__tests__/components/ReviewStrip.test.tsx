@@ -63,7 +63,7 @@ const UNSORTED: FinanceTransaction = {
   note: null,
   task_id: null,
   source: "phone",
-  status: "posted",
+  status: "needs_review",
   created_at: "2026-10-30T09:00:00Z",
   updated_at: "2026-10-30T09:00:00Z",
 };

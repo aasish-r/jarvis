@@ -148,17 +148,19 @@ function trends(overrides: Partial<FinanceTrends> = {}): FinanceTrends {
       { month: "2026-09", total_minor: 5930000, one_off_minor: 1850000 },
       { month: "2026-10", total_minor: 4822600, one_off_minor: 529900 },
     ],
+    // Sums to current_month_total_minor (₹48,226), the documented
+    // relationship between the two halves of one response.
     by_head: [
       {
         head_id: "h-dining",
         name: "Dining",
-        total_minor: 421000,
+        total_minor: 4210000,
         one_off_minor: 0,
       },
       {
         head_id: null,
         name: "Not sorted yet",
-        total_minor: 308900,
+        total_minor: 612600,
         one_off_minor: 100000,
       },
     ],
@@ -229,6 +231,15 @@ function mailConnection(
   };
 }
 
+const REVIEW_TRANSACTION = transaction({
+  id: "t-review",
+  merchant: "Swiggy",
+  amount_minor: 64000,
+  my_share_minor: 64000,
+  status: "needs_review",
+  source: "phone",
+});
+
 const LIST: FinanceTransactionList = {
   transactions: [
     transaction(),
@@ -258,10 +269,38 @@ function renderMoney() {
   );
 }
 
+function sumMinor(rows: FinanceTransaction[]): number {
+  return rows.reduce((sum, row) => sum + row.my_share_minor, 0);
+}
+
+/** Override both transaction reads: the page list and the dedicated review read. */
+function mockMainTransactions(
+  rows: FinanceTransaction[],
+  reviewRows: FinanceTransaction[] = [],
+) {
+  vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
+    filters.status === "needs_review"
+      ? {
+          transactions: reviewRows,
+          count: reviewRows.length,
+          total_minor: sumMinor(reviewRows),
+        }
+      : { transactions: rows, count: rows.length, total_minor: sumMinor(rows) },
+  );
+}
+
 function mockReads() {
   vi.mocked(fetchOverview).mockResolvedValue(overview());
   vi.mocked(listHeads).mockResolvedValue(HEADS);
-  vi.mocked(listTransactions).mockResolvedValue(LIST);
+  vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
+    filters.status === "needs_review"
+      ? {
+          transactions: [REVIEW_TRANSACTION],
+          count: 1,
+          total_minor: 64000,
+        }
+      : LIST,
+  );
   vi.mocked(fetchTrends).mockResolvedValue(trends());
   vi.mocked(listAccounts).mockResolvedValue([account()]);
   vi.mocked(listBills).mockResolvedValue([BILL]);
@@ -339,9 +378,10 @@ describe("Money workspace", () => {
     fireEvent.click(within(strip).getByRole("button", { name: "Keep" }));
 
     await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-unsorted", {
+      expect(updateTransaction).toHaveBeenCalledWith("t-review", {
         head_id: "h-fuel",
         status: "posted",
+        my_share_minor: 64000,
       }),
     );
   });
@@ -441,7 +481,7 @@ describe("Money workspace", () => {
     renderMoney();
     const trendsCard = await screen.findByTestId("finance-trends");
     const byHead = within(trendsCard).getByTestId("finance-by-head");
-    await within(byHead).findByText("₹7,299 total");
+    await within(byHead).findByText("₹48,226 total");
 
     // All: the current month, both Heads, descending.
     expect(within(trendsCard).getAllByText("₹48,226").length).toBeGreaterThan(
@@ -468,7 +508,7 @@ describe("Money workspace", () => {
     expect(within(trendsCard).getAllByText("₹42,927").length).toBeGreaterThan(
       0,
     );
-    expect(within(byHead).getByText("₹6,299 total")).toBeInTheDocument();
+    expect(within(byHead).getByText("₹47,226 total")).toBeInTheDocument();
     expect(within(byHead).getByText("Dining")).toBeInTheDocument();
     expect(within(byHead).getByText("Not sorted yet")).toBeInTheDocument();
   });
@@ -617,6 +657,186 @@ describe("Money workspace", () => {
     ).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(fetchMailConnection).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the page header and the add-expense affordance", async () => {
+    renderMoney();
+    expect(
+      await screen.findByRole("heading", { name: "Money" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add expense" }),
+    ).toBeInTheDocument();
+  });
+
+  it("sends expense search to the backend as q", async () => {
+    renderMoney();
+    await screen.findByTestId("finance-expenses");
+
+    fireEvent.change(screen.getByLabelText("Search expenses"), {
+      target: { value: "Swiggy" },
+    });
+
+    await waitFor(() =>
+      expect(listTransactions).toHaveBeenCalledWith(
+        expect.objectContaining({ q: "Swiggy", limit: 50 }),
+      ),
+    );
+  });
+
+  it("sends the Head filter as head_id", async () => {
+    renderMoney();
+    await screen.findByTestId("finance-expenses");
+
+    fireEvent.change(screen.getByLabelText("Filter by Head"), {
+      target: { value: "h-fuel" },
+    });
+
+    await waitFor(() =>
+      expect(listTransactions).toHaveBeenCalledWith(
+        expect.objectContaining({ head_id: "h-fuel" }),
+      ),
+    );
+  });
+
+  it("keeps My share equal to the new total when a non-split total is edited up", async () => {
+    mockMainTransactions([
+      transaction({
+        id: "t-toit",
+        merchant: "Toit",
+        amount_minor: 200000,
+        my_share_minor: 200000,
+        head_id: "h-dining",
+        head_name: "Dining",
+      }),
+    ]);
+    renderMoney();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Toit" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("You paid"), {
+      target: { value: "6000" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" }),
+    );
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith(
+        "t-toit",
+        expect.objectContaining({
+          amount_minor: 600000,
+          my_share_minor: 600000,
+        }),
+      ),
+    );
+  });
+
+  it("keeps a split expense's My share when only the merchant is edited", async () => {
+    mockMainTransactions([
+      transaction({
+        id: "t-split",
+        merchant: "Toit",
+        amount_minor: 600000,
+        my_share_minor: 200000,
+        head_id: "h-dining",
+        head_name: "Dining",
+      }),
+    ]);
+    renderMoney();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Toit" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Paid to (optional)"), {
+      target: { value: "Toit Indiranagar" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" }),
+    );
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith(
+        "t-split",
+        expect.objectContaining({
+          merchant: "Toit Indiranagar",
+          my_share_minor: 200000,
+        }),
+      ),
+    );
+  });
+
+  it("offers an undo that removes a just-created expense", async () => {
+    renderMoney();
+    await screen.findByTestId("finance-available-value");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add expense" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("You paid"), {
+      target: { value: "6000" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add expense" }),
+    );
+
+    expect(await screen.findByText(/Expense added/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(deleteTransaction).toHaveBeenCalledWith("t-new"),
+    );
+  });
+
+  it("shows quiet inline errors for failed accounts, bills and settings reads", async () => {
+    vi.mocked(listAccounts).mockRejectedValue(new Error("offline"));
+    vi.mocked(listBills).mockRejectedValue(new Error("offline"));
+    vi.mocked(fetchSettings).mockRejectedValue(new Error("offline"));
+    renderMoney();
+
+    expect(
+      await screen.findByText("Accounts didn't load."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Bills didn't load.")).toBeInTheDocument();
+    expect(screen.getByText("Money settings didn't load.")).toBeInTheDocument();
+  });
+
+  it("retries an accounts read from its inline error", async () => {
+    vi.mocked(listAccounts).mockRejectedValue(new Error("offline"));
+    renderMoney();
+
+    const card = await screen.findByTestId("finance-accounts-error");
+    fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows an explicit review read error without hiding the page", async () => {
+    vi.mocked(listTransactions).mockImplementation(async (filters = {}) => {
+      if (filters.status === "needs_review") throw new Error("offline");
+      return LIST;
+    });
+    renderMoney();
+
+    expect(await screen.findByText("Review didn't load.")).toBeInTheDocument();
+    expect(screen.getByTestId("finance-available-value")).toBeInTheDocument();
+  });
+
+  it("renders a partial Available payload without crashing", () => {
+    const partial = {
+      available_minor: 1000,
+      currency: "INR",
+      window: { start: "2026-10-30", end: "2026-11-29" },
+      components: {
+        money_on_hand_minor: 1000,
+        card_dues_minor: 0,
+        bills_due_minor: 0,
+        planned_task_costs_minor: 0,
+        buffer_minor: 0,
+      },
+      accounts: [],
+    } as unknown as FinanceOverviewPayload;
+    render(<FinanceOverviewView payload={partial} />);
+
+    expect(screen.getByTestId("finance-available-value")).toHaveTextContent(
+      "₹10",
+    );
   });
 
   it("renders the finance.overview payload in the Pane form", () => {

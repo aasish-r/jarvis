@@ -26,10 +26,10 @@ vi.mock("../api/comments", () => ({
 vi.mock("../api/finance");
 
 import { getTaskEvents, updateTask, updateTaskSeries } from "../api/tasks";
-import { getTaskBudget } from "../api/finance";
+import { fetchOverview, getTaskBudget } from "../api/finance";
 import { useGoals } from "../hooks/useGoals";
 import { TaskDetailModal } from "../components/TaskDetailModal";
-import { ConfirmProvider } from "../ui";
+import { ConfirmProvider, ToastProvider } from "../ui";
 
 function makeTask(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
@@ -66,9 +66,11 @@ function renderModal(task: TaskResponse, onUpdate = vi.fn()) {
   });
   render(
     <QueryClientProvider client={client}>
-      <ConfirmProvider>
-        <TaskDetailModal task={task} onClose={vi.fn()} onUpdate={onUpdate} />
-      </ConfirmProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <TaskDetailModal task={task} onClose={vi.fn()} onUpdate={onUpdate} />
+        </ConfirmProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
   return { onUpdate };
@@ -98,6 +100,24 @@ beforeEach(() => {
   vi.mocked(getTaskEvents).mockReset().mockResolvedValue([]);
   vi.mocked(updateTask).mockReset();
   vi.mocked(updateTaskSeries).mockReset();
+  vi.mocked(fetchOverview)
+    .mockReset()
+    .mockResolvedValue({
+      available_minor: 0,
+      currency: "INR",
+      window: { start: "2026-10-30", end: "2026-11-29" },
+      components: {
+        money_on_hand_minor: 0,
+        card_dues_minor: 0,
+        bills_due_minor: 0,
+        planned_task_costs_minor: 0,
+        buffer_minor: 0,
+      },
+      accounts: [],
+      bills: [],
+      planned_tasks: [],
+      month: { month: "2026-10", total_minor: 0, one_off_minor: 0 },
+    });
   vi.mocked(getTaskBudget).mockReset().mockResolvedValue({
     task_id: "task-1",
     planned_minor: null,

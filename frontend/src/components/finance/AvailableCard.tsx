@@ -18,10 +18,17 @@ export function AvailableCard({
   testId = "finance-available",
 }: Props) {
   const [showWhy, setShowWhy] = useState(false);
+  // A Pane payload can be an older persisted reference; read the collections
+  // defensively so a partial payload renders the number instead of crashing.
   const components = overview.components;
+  if (!overview.window || !components) return null;
+  const accounts = overview.accounts ?? [];
+  const bills = overview.bills ?? [];
+  const plannedTasks = overview.planned_tasks ?? [];
+  const month = overview.month;
   const negative = overview.available_minor < 0;
-  const bankAccounts = overview.accounts.filter((a) => a.kind === "bank");
-  const cards = overview.accounts.filter((a) => a.kind === "credit_card");
+  const bankAccounts = accounts.filter((a) => a.kind === "bank");
+  const cards = accounts.filter((a) => a.kind === "credit_card");
   const rows = [
     {
       label: "Money in bank",
@@ -41,16 +48,13 @@ export function AvailableCard({
       value: components.bills_due_minor,
       sign: "−" as const,
       detail:
-        overview.bills.map((b) => b.name).join(" · ") ||
-        "Nothing due in the window",
+        bills.map((b) => b.name).join(" · ") || "Nothing due in the window",
     },
     {
       label: "Planned task costs",
       value: components.planned_task_costs_minor,
       sign: "−" as const,
-      detail:
-        overview.planned_tasks.map((t) => t.title).join(" · ") ||
-        "No dated plans",
+      detail: plannedTasks.map((t) => t.title).join(" · ") || "No dated plans",
     },
     {
       label: "Buffer",
@@ -118,21 +122,21 @@ export function AvailableCard({
 
       {showWhy ? (
         <div data-testid="finance-why" className="mt-3 space-y-2">
-          {overview.accounts.map((account) => (
+          {accounts.map((account) => (
             <Text key={account.id} variant="muted" className="block">
               {account.name} ·{" "}
               {account.kind === "bank" ? "money in bank" : "card outstanding"}{" "}
               {formatInr(account.balance_minor)}
             </Text>
           ))}
-          {overview.bills.map((bill) => (
+          {bills.map((bill) => (
             <Text key={bill.id} variant="muted" className="block">
               {bill.name} · due {formatShortDate(bill.due_on)} ·{" "}
               {formatInr(bill.amount_minor)}
               {bill.recurrence === "monthly" ? " (monthly)" : ""}
             </Text>
           ))}
-          {overview.planned_tasks.map((task) => (
+          {plannedTasks.map((task) => (
             <Text key={task.task_id} variant="muted" className="block">
               {task.title} · planned {formatInr(task.planned_minor)}
               {task.due_on ? ` · ${formatShortDate(task.due_on)}` : ""}
@@ -145,14 +149,16 @@ export function AvailableCard({
         </div>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Chip variant="gold">{`${formatInr(overview.month.total_minor)} this month`}</Chip>
-        {overview.month.one_off_minor > 0 ? (
-          <Chip variant="outline">
-            {`${formatInr(overview.month.one_off_minor)} one-off`}
-          </Chip>
-        ) : null}
-      </div>
+      {month ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Chip variant="gold">{`${formatInr(month.total_minor)} this month`}</Chip>
+          {month.one_off_minor > 0 ? (
+            <Chip variant="outline">
+              {`${formatInr(month.one_off_minor)} one-off`}
+            </Chip>
+          ) : null}
+        </div>
+      ) : null}
     </Card>
   );
 }

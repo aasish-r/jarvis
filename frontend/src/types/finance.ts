@@ -97,13 +97,31 @@ export interface FinanceTransactionCreate {
   external_ref?: string | null;
 }
 
-export type FinanceTransactionUpdate = Partial<
-  Omit<FinanceTransactionCreate, "created_at">
->;
+/**
+ * A transaction patch. Deliberately narrower than create: `source` and
+ * `currency` are set at creation, not corrigible, and every field is explicit
+ * so a create-only field cannot leak into the update contract.
+ */
+export interface FinanceTransactionUpdate {
+  occurred_on?: string;
+  amount_minor?: number;
+  my_share_minor?: number | null;
+  direction?: FinanceTransactionDirection;
+  one_off?: boolean;
+  head_id?: string | null;
+  head?: string | null;
+  account_id?: string | null;
+  merchant?: string | null;
+  note?: string | null;
+  task_id?: string | null;
+  status?: FinanceTransactionStatus;
+  external_ref?: string | null;
+}
 
 export interface FinanceTransactionList {
   transactions: FinanceTransaction[];
   count: number;
+  total_count?: number;
   total_minor: number;
 }
 
@@ -115,7 +133,10 @@ export interface FinanceTransactionFilters {
   task_id?: string;
   one_off?: boolean;
   direction?: FinanceTransactionDirection;
-  query?: string;
+  /** Backend filter (`?q=`); the wire name is short on purpose. */
+  q?: string;
+  /** Filter by review state; used by the dedicated review read. */
+  status?: FinanceTransactionStatus;
   limit?: number;
   offset?: number;
 }
@@ -247,6 +268,8 @@ export interface FinanceTaskBudget {
   actual_minor: number;
   variance_minor: number | null;
   planned_head_id: string | null;
+  /** Backend-declared currency; amounts are always formatted with `formatInr`. */
+  currency?: string;
   linked_expenses: FinanceLinkedExpense[];
 }
 
@@ -306,8 +329,15 @@ export interface FinanceMailConnect {
   auth_url: string;
 }
 
-/** The review strip treats both an explicit needs-review row and an unsorted
- *  (no Head) row as needing the owner's attention. */
+/** True for a spending row the review strip may show.
+ *
+ * Only an explicit `needs_review` row counts: a headless transfer or income is
+ * not a review item, and a posted expense with no Head is ordinary (it renders
+ * as "Not sorted" in the expenses list, not as a review task).
+ */
 export function needsReview(transaction: FinanceTransaction): boolean {
-  return transaction.status === "needs_review" || transaction.head_id === null;
+  return (
+    transaction.status === "needs_review" &&
+    (transaction.direction === "expense" || transaction.direction === "refund")
+  );
 }
