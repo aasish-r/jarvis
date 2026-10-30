@@ -156,12 +156,8 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     one_off: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
-    head_id: Mapped[str | None] = mapped_column(
-        ForeignKey("finance_heads.id"), nullable=True, index=True
-    )
-    account_id: Mapped[str | None] = mapped_column(
-        ForeignKey("finance_accounts.id"), nullable=True, index=True
-    )
+    head_id: Mapped[str | None] = mapped_column(ForeignKey("finance_heads.id"), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("finance_accounts.id"), nullable=True)
     merchant: Mapped[str | None] = mapped_column(String(200), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(
@@ -185,8 +181,9 @@ class FinanceTaskBudget(OwnedBase, TimestampMixin):
 
     __tablename__ = "finance_task_budgets"
     __table_args__ = (
+        # The unique constraint already provides the (user_id, task_id) index.
         UniqueConstraint("user_id", "task_id", name="uq_finance_task_budgets_user_task"),
-        Index("ix_finance_task_budgets_user_task", "user_id", "task_id"),
+        CheckConstraint("planned_minor >= 0", name="ck_finance_task_budgets_planned"),
     )
 
     task_id: Mapped[str] = mapped_column(String(36), nullable=False)
@@ -209,6 +206,7 @@ class FinanceBill(OwnedBase, TimestampMixin):
     __tablename__ = "finance_bills"
     __table_args__ = (
         CheckConstraint("recurrence IN ('none', 'monthly')", name="ck_finance_bills_recurrence"),
+        CheckConstraint("amount_minor >= 0", name="ck_finance_bills_amount"),
         Index("ix_finance_bills_user_active", "user_id", "is_active"),
     )
 

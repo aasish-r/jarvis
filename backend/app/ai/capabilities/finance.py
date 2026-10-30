@@ -26,7 +26,9 @@ from app.domains.finance import service
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
     OverviewResponse,
+    TransactionDirection,
     TransactionListResponse,
+    TransactionStatus,
     TrendsResponse,
 )
 
@@ -53,19 +55,34 @@ class SummaryOutput(OverviewResponse):
 
     Trends is a read of the same ledger, so it rides on this summary instead of
     a second Capability (ADR-0042/0043 keep the tool surface small) and opens as
-    the `finance.trends` Pane from the same call (#328).
+    the `finance.trends` Pane from the same call (#328). The formatted labels
+    are what the model quotes back: paise and raw integers never reach prose.
     """
 
     trends: TrendsResponse
+    available_label: str
+    """Indian-grouped Available, e.g. "₹1,29,561" (negative shown honestly)."""
+    window_label: str
+    """The payday window in prose, e.g. "30 Oct → 29 Nov"."""
+    month_spend_label: str
+    """Indian-grouped net spend for the current local month."""
 
 
 @typed_runner(SummaryInput)
 async def _run_summary(context: CapabilityContext, params: SummaryInput) -> CapabilityResult:
     overview = await _overview_payload(context, params.as_of)
-    trends = await service.trends(context.db, context.user_id)
+    trends = await service.trends(context.db, context.user_id, as_of=params.as_of or context.today)
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
-    output = SummaryOutput.model_validate({**overview_payload, "trends": trends_payload})
+    output = SummaryOutput.model_validate(
+        {
+            **overview_payload,
+            "trends": trends_payload,
+            "available_label": _money(overview.available_minor),
+            "window_label": (f"{overview.window.start:%d %b} → {overview.window.end:%d %b}"),
+            "month_spend_label": _money(overview.month.total_minor),
+        }
+    )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[
@@ -79,8 +96,8 @@ finance_summary_capability = Capability(
     name="finance.summary",
     description=(
         "Show the itemised amount available before payday, this month's spend, "
-        "and spending by month and Head over recent months. Salary and money "
-        "coming back are not added."
+        "and recent spending by month and Head. Salary and money coming back "
+        "are not added."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,
@@ -99,20 +116,30 @@ class ListTransactionsInput(BaseModel):
     account_id: str | None = None
     task_id: str | None = None
     one_off: bool | None = None
-    direction: str | None = None
+    direction: TransactionDirection | None = None
     query: str | None = None
     limit: int = Field(default=25, ge=1, le=100)
+
+
+class ListTransactionsOutput(TransactionListResponse):
+    """The page plus the count/total across the whole filter, with a prose label."""
+
+    total_label: str
+    """Indian-grouped net total across the filter, e.g. "₹12,34,567"."""
 
 
 @typed_runner(ListTransactionsInput)
 async def _run_list_transactions(
     context: CapabilityContext, params: ListTransactionsInput
 ) -> CapabilityResult:
-    head_id = (
-        (await service.resolve_head(context.db, context.user_id, name=params.head, create=False)).id
-        if params.head
-        else None
-    )
+    head_id = None
+    if params.head:
+        head = await service.resolve_head(
+            context.db, context.user_id, name=params.head, create=False
+        )
+        if head is None:
+            raise ValueError(f"Head '{params.head}' was not found.")
+        head_id = head.id
     result = await service.transaction_list_response(
         context.db,
         context.user_id,
@@ -126,17 +153,19 @@ async def _run_list_transactions(
         query=params.query,
         limit=params.limit,
     )
-    return CapabilityResult(output=result.model_dump(mode="json"))
+    payload = result.model_dump(mode="json")
+    payload["total_label"] = _money(result.total_minor)
+    return CapabilityResult(output=payload)
 
 
 finance_list_transactions_capability = Capability(
     name="finance.list_transactions",
     description=(
         "List or search expenses by date, Head, account, one-off flag or text; "
-        "returns rows and the net total at My share."
+        "returns rows and the net total."
     ),
     input_schema=ListTransactionsInput,
-    output_schema=TransactionListResponse,
+    output_schema=ListTransactionsOutput,
     permission_scope=PermissionScope.read,
     run=_run_list_transactions,
 )
@@ -218,8 +247,8 @@ finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
         "Record an expense: total paid plus My share when paying for others, "
-        "Head, merchant, date, one-off flag and optional task link. Shows the "
-        "updated Available. Applies immediately; undoable."
+        "Head, merchant, date, one-off and optional task link. Shows the updated "
+        "Available. Applies immediately; undoable."
     ),
     input_schema=LogExpenseInput,
     output_schema=LogExpenseOutput,
@@ -233,8 +262,8 @@ finance_log_expense_capability = Capability(
 
 class UpdateExpenseInput(BaseModel):
     expense_id: str
-    amount: float | None = Field(default=None, gt=0)
-    my_share: float | None = Field(default=None, ge=0)
+    amount: float | None = Field(default=None, gt=0, description="New total, in rupees.")
+    my_share: float | None = Field(default=None, ge=0, description="New My share, in rupees.")
     head: str | None = None
     merchant: str | None = None
     note: str | None = None
@@ -242,7 +271,7 @@ class UpdateExpenseInput(BaseModel):
     one_off: bool | None = None
     account_id: str | None = None
     task_id: str | None = None
-    status: str | None = None
+    status: TransactionStatus | None = None
 
 
 def _rupees(minor: int | None) -> float | None:
@@ -331,7 +360,7 @@ finance_update_expense_capability = Capability(
     name="finance.update_expense",
     description=(
         "Correct an expense's total, My share, Head, merchant, note, date, "
-        "one-off flag, account, task link or status. Applies immediately; undoable."
+        "one-off, account, task link or status. Applies immediately; undoable."
     ),
     input_schema=UpdateExpenseInput,
     output_schema=UpdateExpenseOutput,
@@ -371,7 +400,13 @@ async def _run_set_task_cost(
         task_title=params.task_title,
     )
     prior = await service.get_task_budget_row(context.db, context.user_id, task.id)
+    # Snapshot the prior values before the service mutates the same ORM row: a
+    # live reference would make the undo describe the state after this write.
     prior_rupees = None if prior is None else prior.planned_minor / 100
+    prior_head_name = None
+    if prior is not None and prior.planned_head_id:
+        prior_head = await service.get_head(context.db, context.user_id, prior.planned_head_id)
+        prior_head_name = prior_head.name if prior_head is not None else None
     head = (
         await service.resolve_head(context.db, context.user_id, name=params.head)
         if params.head
@@ -412,6 +447,7 @@ async def _run_set_task_cost(
             params={
                 "task_id": task.id,
                 "planned_amount": prior_rupees,
+                "head": prior_head_name,
             },
         ),
     )
@@ -420,8 +456,8 @@ async def _run_set_task_cost(
 finance_set_task_cost_capability = Capability(
     name="finance.set_task_cost",
     description=(
-        "Set or clear a task's Planned cost and read its Actual cost from linked "
-        "expenses at My share. Applies immediately; undoable."
+        "Set or clear a task's Planned cost and read Actual from linked expenses "
+        "at My share. Applies immediately; undoable."
     ),
     input_schema=SetTaskCostInput,
     output_schema=SetTaskCostOutput,
