@@ -56,5 +56,25 @@ What is **not** covered:
   server's parsers decide the facts, so a client bug or tampered upload cannot
   invent a booking.
 
+### Demo a phone capture (debug build)
+
+The debug manifest exposes a gated injector that pushes a synthetic allowlisted
+payment through the same filter → queue → upload path a real notification takes
+(`src/debug/AndroidManifest.xml`, `FinanceCaptureDemoReceiver`; it is absent from
+release builds and returns early unless `BuildConfig.DEBUG`):
+
+```bash
+adb shell am broadcast -a com.jarvis.wellbeing.DEBUG_CAPTURE \
+  --es package com.google.android.apps.nbu.paisa.user \
+  --es title "Payment successful" \
+  --es text "You paid ₹250.00 to Swiggy"
+```
+
+Then open Money: the staged row appears in the review strip with the phone
+evidence and a suggested Head. Accept or correct it there, or revoke access in
+*Settings → Notifications → Device & app notifications* and confirm the More card
+shows **Off**. Real devices still need a real bank/UPI notification for a true
+listener test (notification capture cannot be replayed from history).
+
 Historical context (legacy, not the current app): [`android-automate-setup.md`](./android-automate-setup.md)
 and [`flow-description.md`](./flow-description.md).
