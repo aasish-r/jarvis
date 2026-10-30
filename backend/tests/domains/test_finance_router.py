@@ -423,3 +423,22 @@ async def test_transaction_status_and_direction_filters(client, auth):
     ).json()
     assert refunds["total_count"] == 1
     assert refunds["transactions"][0]["merchant"] == "Refund"
+
+
+async def test_transaction_partial_patch_null_columns_are_400(client, auth):
+    headers, _ = auth
+    created = (await _log(client, headers)).json()
+
+    for patch in ({"amount_minor": None}, {"my_share_minor": None}, {"direction": None}):
+        response = await client.patch(
+            f"/api/finance/transactions/{created['id']}", headers=headers, json=patch
+        )
+        assert response.status_code == 400, patch
+
+    account = await _create_account(client, headers)
+    response = await client.patch(
+        f"/api/finance/accounts/{account['id']}",
+        headers=headers,
+        json={"is_archived": None},
+    )
+    assert response.status_code == 400

@@ -206,8 +206,12 @@ async def _find_match(
     candidate: FinanceCaptureCandidate,
     *,
     exclude_candidate_id: str,
+    direction: str | None = None,
 ) -> MatchResult:
     """Strong = same real payment; medium = possible duplicate (must be reviewed).
+
+    ``direction`` lets an explicit accept override choose which side of a
+    same-amount pair (e.g. an unknown candidate accepted as income) is matched.
 
     A reference id is the strongest evidence. Without one, the same
     account/card + amount + local day + merchant is strong; the same triple with
@@ -241,7 +245,7 @@ async def _find_match(
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
-        FinanceTransaction.direction == (candidate.direction or "expense"),
+        FinanceTransaction.direction == (direction or candidate.direction or "expense"),
         FinanceTransaction.amount_minor == candidate.amount_minor,
         FinanceTransaction.occurred_on == candidate.occurred_on,
     )
@@ -588,7 +592,14 @@ async def accept_candidate(
 
     # A "possible duplicate" staged earlier may now have a strong match. Merge
     # rather than book a second expense for the same real payment.
-    match = await _find_match(db, user_id, candidate, exclude_candidate_id=candidate.id)
+    resolved_direction = direction or candidate.direction or "expense"
+    match = await _find_match(
+        db,
+        user_id,
+        candidate,
+        exclude_candidate_id=candidate.id,
+        direction=resolved_direction,
+    )
     if match.kind == "strong" and match.transaction_id:
         existing = await finance_service.get_transaction(db, user_id, match.transaction_id)
         if existing is not None:
@@ -607,7 +618,7 @@ async def accept_candidate(
             candidate,
             source,
             head_id=resolved_head_id,
-            direction=direction or candidate.direction or "expense",
+            direction=resolved_direction,
         )
     except ValueError:
         transaction = await _transaction_by_external_ref(

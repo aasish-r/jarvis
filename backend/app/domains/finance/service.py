@@ -65,6 +65,14 @@ from app.domains.finance.schemas import (
 logger = logging.getLogger(__name__)
 
 _SPENDING_DIRECTIONS = ("expense", "refund")
+_TRANSACTION_NON_NULLABLE = (
+    "amount_minor",
+    "my_share_minor",
+    "direction",
+    "one_off",
+    "occurred_on",
+    "status",
+)
 
 
 def _utcnow() -> datetime:
@@ -118,7 +126,7 @@ async def create_account(db: AsyncSession, user_id: str, data: dict) -> FinanceA
     return account
 
 
-_ACCOUNT_NON_NULLABLE = ("name", "kind", "balance_minor")
+_ACCOUNT_NON_NULLABLE = ("name", "kind", "balance_minor", "is_archived")
 
 
 async def update_account(
@@ -726,6 +734,9 @@ async def update_transaction(
     no partial write behind.
     """
     # --- validate everything first -----------------------------------------
+    for field in _TRANSACTION_NON_NULLABLE:
+        if field in data and data[field] is None:
+            raise ValueError(f"A transaction's {field.replace('_', ' ')} cannot be blank.")
     if "external_ref" in data:
         await _check_external_ref(
             db,
@@ -752,9 +763,14 @@ async def update_transaction(
     account_id = data.get("account_id", transaction.account_id)
     if account_id is not None and await get_account(db, user_id, account_id) is None:
         raise ValueError(f"Account '{account_id}' was not found.")
-    task_id = data.get("task_id", transaction.task_id)
-    if task_id is not None and await get_owned_task(db, user_id, task_id) is None:
-        raise ValueError(f"Task '{task_id}' was not found.")
+    if "task_id" in data:
+        task_id = data["task_id"]
+        if task_id is not None and await get_owned_task(db, user_id, task_id) is None:
+            raise ValueError(f"Task '{task_id}' was not found.")
+    else:
+        # A stored task link is historical: the tasks domain purges tasks after
+        # 30 days by design, so an unrelated correction must not resurrect it.
+        task_id = transaction.task_id
     head_touched = "head_id" in data or "head" in data
     head: FinanceHead | None = None
     if head_touched:
