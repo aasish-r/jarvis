@@ -42,8 +42,10 @@ India bank-SMS parser rule profiles.
 the **Expense** — and reuses the repo's existing seams rather than adding infrastructure.
 
 - An Expense stores the **total paid** and the owner's **My share**. Only My share feeds spending,
-  trends and Available. There is no receivable, person, group or settle-up model; the amount coming
-  back is a plain note. The owner explicitly rejected Splitwise-style functionality.
+  trends and a task's Actual cost — Available is a balance-and-obligations read, so logging an Expense
+  does not move it until the account balance is updated. There is no receivable, person, group or
+  settle-up model; the amount coming back is a plain note. The owner explicitly rejected
+  Splitwise-style functionality.
 - Accounts are **bank or credit_card only**. Cash is not tracked; Money on hand is the sum of bank
   balances and a credit card's balance is its outstanding. Manual cash expenses are recorded but do not
   move Available.
@@ -96,8 +98,8 @@ the **Expense** — and reuses the repo's existing seams rather than adding infr
 - **In-turn finance reads.** Capabilities run in-process against the same snapshot, so "what's available?"
   and "can I afford this?" are ordinary reads and View Components; the tool-surface budget, discovery and
   trust/audit rules apply, and finance tools are discoverable rather than core.
-- **Consistency is free.** A task's planned cost, its linked Expense and Available move in one SQLite
-  transaction with one undo — no outbox or reconciliation between stores.
+- **Consistency is free.** A task's planned cost, its linked Expense and the task's Actual cost move in
+  one SQLite transaction with one undo — no outbox or reconciliation between stores.
 - **The monolith grows.** Finance adds a domain README, a coverage decision, an effect token, View
   Components, a frontend page and a nav entry; the "powerful but simple" rule applies — no second noun for
   a concept that already has one.
