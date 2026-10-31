@@ -7,9 +7,9 @@ auto-booked. Everything else is staged as ``needs_review`` for the Money review
 strip; review decisions materialise through the canonical finance service, so
 they emit the ``finance`` effect and stay ordinary ledger writes (ADR-0055).
 
-The same core serves Gmail emails and filtered Android phone captures (bank/UPI
-app notifications and opt-in bank SMS): the only difference is the parser that
-selected the template and the evidence header stored on the source record.
+The core serves filtered Android phone captures (bank/UPI app notifications and
+opt-in bank SMS). v1 is phone-only: the parser selects the template and the
+evidence header is stored on the source record.
 
 Nothing in this module calls a model, and no raw body is ever logged or read by
 a report.
@@ -28,7 +28,6 @@ from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture.crypto import encrypt_body
-from app.domains.finance.capture.mail_client import FetchedEmail
 from app.domains.finance.capture.models import (
     CANDIDATE_KINDS,
     FinanceCaptureCandidate,
@@ -40,14 +39,12 @@ from app.domains.finance.capture.parsers import (
     ParsedCandidate,
     normalize_merchant,
     parse_device_capture,
-    parse_email,
     suggest_head_name,
 )
 from app.domains.finance.models import FinanceAccount, FinanceHead, FinanceTransaction
 
 logger = logging.getLogger(__name__)
 
-GMAIL_SOURCE = "gmail"
 PHONE_SOURCE = "phone"
 SMS_SOURCE = "sms"
 DEVICE_SOURCES = (PHONE_SOURCE, SMS_SOURCE)
@@ -328,10 +325,8 @@ async def _ingest_parsed(
 ) -> IngestOutcome:
     """Store one immutable source record and book/stage its parsed candidate.
 
-    Shared by Gmail and Android capture so the classification, dedupe, trust and
-    review rules cannot drift between sources. The caller has already resolved
-    the allowlisted parser; ``None`` means evidence-only (still stored for audit
-    and later re-parsing).
+    The caller has already resolved the allowlisted parser; ``None`` means
+    evidence-only (still stored for audit and later re-parsing).
     """
     existing = await _find_source_record(db, user_id, source_name, external_message_id)
     if existing is not None:
@@ -491,26 +486,6 @@ async def _ingest_parsed(
         status=AUTO_POSTED,
         candidate_id=candidate.id,
         transaction_id=transaction.id,
-    )
-
-
-async def ingest_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> IngestOutcome:
-    """Store the evidence, parse it, and either book or stage one email.
-
-    Idempotent by the source record's identity: a re-sync of the same message
-    returns the existing candidate/transaction outcome without writing anything.
-    """
-    parsed = parse_email(email)
-    return await _ingest_parsed(
-        db,
-        user_id,
-        source_name=GMAIL_SOURCE,
-        external_message_id=email.message_id,
-        sender=email.sender,
-        subject=email.subject,
-        body=email.body_text,
-        received_at=email.received_at,
-        parsed=parsed,
     )
 
 

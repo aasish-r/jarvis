@@ -105,8 +105,9 @@ the **Expense** — and reuses the repo's existing seams rather than adding infr
   a concept that already has one.
 - **v1 limits are explicit.** No bank auto-sync, no offline/local-first ledger, no envelope budgets, no
   card-reward guidance, no wealth/net worth, and no PDF/statement or Account Aggregator import. Capture is
-  manual and Assistant-first; evidence-first Gmail and Android capture arrive in later tickets under
-  [ADR-0055](0055-money-capture-is-evidence-first-and-human-reviewed.md).
+  manual and Assistant-first; evidence-first Android capture arrives with #331 under
+  [ADR-0055](0055-money-capture-is-evidence-first-and-human-reviewed.md), and Gmail is deferred
+  (ADR-0055 addendum #1).
 - **Extraction stays open.** Move finance to its own service only when a trigger fires: multi-user or
   household use; measured performance contention; offline/local-first becomes a requirement; finance must
   stand alone outside Jarvis; isolation or compliance demands it; or real bank auto-sync is needed. Then

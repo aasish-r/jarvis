@@ -8,9 +8,6 @@ import {
   createTransaction,
   deleteBill,
   deleteTransaction,
-  disconnectMail,
-  fetchMailConnectUrl,
-  fetchMailConnection,
   fetchOverview,
   fetchSettings,
   fetchTrends,
@@ -216,23 +213,15 @@ export function usePutTaskBudget() {
   });
 }
 
-// --- Capture: review queue + Gmail connection (#330) --------------------------
-// The capture reads live under the finance key family, so the backend's
-// `finance` effect (declared by accept/ignore/connect/disconnect) reconciles
-// them with the ledger without hand-written invalidation.
+// --- Capture: review queue (phone-only in v1, #333) ---------------------------
+// The capture read lives under the finance key family, so the backend's
+// `finance` effect (declared by accept/ignore) reconciles it with the ledger
+// without hand-written invalidation.
 
 export function useFinanceReviewCandidates() {
   return useQuery({
     queryKey: queryKeys.finance.review(),
     queryFn: listReviewCandidates,
-    staleTime: QUERY_STALE_MS,
-  });
-}
-
-export function useFinanceMailConnection() {
-  return useQuery({
-    queryKey: queryKeys.finance.mailConnection(),
-    queryFn: fetchMailConnection,
     staleTime: QUERY_STALE_MS,
   });
 }
@@ -247,17 +236,5 @@ export function useAcceptReviewCandidate() {
 export function useIgnoreReviewCandidate() {
   return useMutation({
     mutationFn: (id: string) => ignoreReviewCandidate(id),
-  });
-}
-
-export function useStartMailConnect() {
-  return useMutation({
-    mutationFn: fetchMailConnectUrl,
-  });
-}
-
-export function useDisconnectMail() {
-  return useMutation({
-    mutationFn: disconnectMail,
   });
 }

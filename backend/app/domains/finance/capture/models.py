@@ -1,4 +1,4 @@
-"""Capture-side persistence: mail connection, cursor, evidence and candidates.
+"""Capture-side persistence: ingest cursor, evidence and review candidates.
 
 These tables are deliberately finance-owned and separate from the ledger
 (ADR-0055). A source record is the immutable evidence of one raw capture: the
@@ -28,7 +28,6 @@ from sqlalchemy import (
     LargeBinary,
     String,
     UniqueConstraint,
-    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,53 +35,18 @@ from app.core.models import OwnedBase, TimestampMixin
 
 CAPTURE_SOURCES = ("gmail", "phone", "sms")
 
-CONNECTION_STATUSES = ("active", "reauth_required", "revoked")
-
 CANDIDATE_STATUSES = ("staged", "auto_posted", "approved", "ignored", "merged")
 
 CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "unknown")
 
 
-class FinanceMailConnection(OwnedBase, TimestampMixin):
-    """The owner's separate Gmail grant for capture.
-
-    One row per owner (a re-connect replaces it). Only the refresh token is
-    persisted, Fernet-encrypted through the capture crypto seam; access tokens
-    are never stored. ``status`` mirrors the Calendar connection lifecycle so
-    the owner sees the same ``reauth_required`` banner semantics. The label is
-    the contract between the mailbox filter and the sync (ADR-0055).
-    """
-
-    __tablename__ = "finance_mail_connections"
-    __table_args__ = (
-        UniqueConstraint("user_id", name="uq_finance_mail_connections_user_id"),
-        CheckConstraint(
-            "status IN ('active', 'reauth_required', 'revoked')",
-            name="ck_finance_mail_connections_status",
-        ),
-    )
-
-    email: Mapped[str] = mapped_column(String(320), nullable=False)
-    refresh_token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    scopes: Mapped[str] = mapped_column(String(500), nullable=False)
-    label: Mapped[str] = mapped_column(String(120), nullable=False, server_default="Jarvis/Finance")
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="active", server_default="active"
-    )
-    connected_at: Mapped[datetime] = mapped_column(
-        DateTime, nullable=False, server_default=func.now()
-    )
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_sync_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
-
-
 class FinanceImportCursor(OwnedBase, TimestampMixin):
     """The per-source watermark for an incremental capture sync.
 
-    ``watermark`` is opaque to the domain (a Gmail history id today); storing it
-    separately from the connection keeps the sync source-agnostic for the later
-    Android ticket. ``last_error`` keeps the last failure visible without
-    discarding the last successful watermark, so a missed pass self-heals.
+    ``watermark`` is opaque to the domain (the phone batch id today); storing it
+    separately from the parser keeps the ingest cursor source-agnostic. ``last_error``
+    keeps the last failure visible without discarding the last successful
+    watermark, so a missed pass self-heals.
     """
 
     __tablename__ = "finance_import_cursors"

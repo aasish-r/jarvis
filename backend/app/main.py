@@ -18,7 +18,6 @@ from app.domains.comments.router import router as comments_router
 from app.domains.conversation.router import router as conversation_router
 from app.domains.daily_reflections.router import router as daily_reflections_router
 from app.domains.events.router import router as events_router
-from app.domains.finance.capture.router import oauth_callback_router as finance_capture_oauth_router
 from app.domains.finance.capture.router import router as finance_capture_router
 from app.domains.finance.router import router as finance_router
 from app.domains.fitness.router import router as fitness_router
@@ -91,7 +90,6 @@ app.include_router(events_router)
 app.include_router(inputs_router)
 app.include_router(finance_router)
 app.include_router(finance_capture_router)
-app.include_router(finance_capture_oauth_router)
 app.include_router(audit_router)
 app.include_router(suggestions_router)
 app.include_router(settings_router)

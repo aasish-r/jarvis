@@ -273,17 +273,13 @@ export interface FinanceTaskBudget {
   linked_expenses: FinanceLinkedExpense[];
 }
 
-// --- Capture: staged review candidates + the Gmail connection (#330) ---------
-// Evidence-first capture (Gmail now, phone later) stages a candidate with its
-// evidence header. The raw body never crosses this wire.
+// --- Capture: staged review candidates (#330, phone-only in v1) --------------
+// Evidence-first phone capture stages a candidate with its evidence header.
+// The raw body never crosses this wire. `gmail` stays in the source vocabulary
+// because the DB check keeps the historical value; v1 captures phone/SMS only.
 
 export type FinanceCaptureSource = "gmail" | "phone" | "sms";
 export type FinanceReviewCandidateStatus = "staged" | "chosen" | "ignored";
-export type FinanceMailConnectionStatus =
-  | "disconnected"
-  | "active"
-  | "reauth_required"
-  | "revoked";
 
 export interface FinanceReviewCandidate {
   id: string;
@@ -314,19 +310,6 @@ export interface FinanceReviewAcceptBody {
 export interface FinanceAcceptCandidateResponse {
   candidate: FinanceReviewCandidate;
   transaction: FinanceTransaction | null;
-}
-
-export interface FinanceMailConnection {
-  status: FinanceMailConnectionStatus | string;
-  email: string | null;
-  label: string;
-  last_synced_at: string | null;
-  last_error: string | null;
-  setup_hint: string | null;
-}
-
-export interface FinanceMailConnect {
-  auth_url: string;
 }
 
 /** True for a spending row the review strip may show.

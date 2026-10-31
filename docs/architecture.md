@@ -29,7 +29,7 @@ Jarvis is a personal life-management product whose primary surface is a **Conver
         SQLite (60+ tables, Alembic) · GCS backups · LLM via LiteLLM
 ```
 
-Async work (notifications, scheduled extractions, Gmail capture sync) runs on the in-process scheduler.
+Async work (notifications, scheduled extractions) runs on the in-process scheduler.
 
 ## The Conversation (primary interface)
 
