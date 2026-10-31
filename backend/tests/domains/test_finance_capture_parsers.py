@@ -115,3 +115,55 @@ def test_unrecognisable_credit_stages_as_unknown():
     assert parsed.kind == "unknown"
     assert parsed.amount_minor == 120_000
     assert parsed.trusted is False
+
+
+# --- DLT sender ids (#344) ---------------------------------------------------
+#
+# Real Indian SMS sender ids are `<two-letter operator>-<six-char header>-<type>`
+# (e.g. ``AD-HDFCBK-S``). The operator code changes by circle and the trailing
+# type letter differs per header (T transactional, S service, P promotional,
+# G government), so both the phone filter and this server-side allowlist must
+# reduce the id to its six-char header before matching.
+
+
+def test_dlt_sender_ids_normalise_to_the_six_char_header():
+    cases = {
+        "AD-HDFCBK-S": "HDFCBK",
+        "VM-HDFCBK-T": "HDFCBK",
+        "JX-HDFCBK-S": "HDFCBK",
+        "HDFCBK": "HDFCBK",
+        "hdfcbk-s": "HDFCBK",
+        "BP-ICICIT-S": "ICICIT",
+        "VA-DOPBNK-G": "DOPBNK",
+        " Airtel-S ": "AIRTEL",
+        "+918639271701": "+918639271701",
+        "57575022": "57575022",
+    }
+    for sender, expected in cases.items():
+        assert parsers.normalize_sms_sender(sender) == expected, sender
+
+
+def test_real_dlt_bank_senders_resolve_an_allowlisted_parser():
+    for sender in (
+        "AD-HDFCBK-S",
+        "VM-HDFCBK-T",
+        "AD-HDFCBN-S",
+        "JX-ICICIT-S",
+        "AX-ICICIT-S",
+        "VP-KOTAKB-S",
+        "VK-UTKSPR-S",
+        "VA-DOPBNK-G",
+        "AD-IPBMSG-S",
+    ):
+        assert parsers.device_parser_for("sms", sender) is not None, sender
+
+
+def test_non_bank_and_lookalike_senders_are_rejected():
+    for sender in (
+        "AD-AMAZON",
+        "AD-HDFCBKT-T",
+        "AD-AIRTEL-S",
+        "+918639271701",
+        "57575022",
+    ):
+        assert parsers.device_parser_for("sms", sender) is None, sender

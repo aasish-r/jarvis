@@ -245,7 +245,7 @@
     {
       "name": "sms_bank_debit",
       "source": "sms",
-      "sender": "VK-HDFCBK",
+      "sender": "VK-HDFCBK-S",
       "title": null,
       "body": "Rs.2,000.00 debited from A/c XX1234 on 31-10-26 to VPA amazon@apl. UPI Ref No 512345678901. Avl Bal Rs.30,000.00",
       "posted_at_ms": 1793404800000,
@@ -269,7 +269,7 @@
     {
       "name": "sms_backfill_stage_only",
       "source": "sms",
-      "sender": "VK-HDFCBK",
+      "sender": "VK-HDFCBK-S",
       "title": null,
       "body": "Rs.2,000.00 debited from A/c XX1234 on 31-10-26 to VPA amazon@apl. UPI Ref No 512345678901. Avl Bal Rs.30,000.00",
       "posted_at_ms": 1793404800000,
@@ -292,6 +292,102 @@
         "ingest": {
           "status": "staged",
           "note": "Imported from your message history — review before booking."
+        }
+      }
+    },
+    {
+      "name": "sms_dlt_hdfc_card_debit",
+      "source": "sms",
+      "sender": "AD-HDFCBK-T",
+      "title": null,
+      "body": "Spent Rs.1,006.68 On HDFC Bank Card 9649 At SAMPLE STORE On 2026-10-31:11:34:55.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 9649",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 100668
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 100668,
+          "account_last4": null,
+          "merchant": "SAMPLE STORE",
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "sms_dlt_icici_account_debit",
+      "source": "sms",
+      "sender": "JX-ICICIT-S",
+      "title": null,
+      "body": "ICICI Bank Acc XX1234 debited Rs. 2,500.00 on 31-Oct-2026 Info SAMPLE STORE.Avl Bal Rs. 10,000.00.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 250000
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 250000,
+          "account_last4": "1234",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-10-31"
+        }
+      }
+    },
+    {
+      "name": "sms_dlt_utkarsh_card_debit",
+      "source": "sms",
+      "sender": "VK-UTKSPR-S",
+      "title": null,
+      "body": "Dear Customer, your SuperCard 0618 debited for INR 1,300.00 on 30 Oct 2026 for UPI - 630333799817 - Utkarsh SFBL",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 130000
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 130000,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-10-30"
+        }
+      }
+    },
+    {
+      "name": "sms_dlt_post_office_debit",
+      "source": "sms",
+      "sender": "VA-DOPBNK-G",
+      "title": null,
+      "body": "Account No. XXXXXX1234 DEBIT with amount Rs. 2,700.00 on 31-08-2026. Balance: Rs.696.00. [IN428378]",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 270000
+        },
+        "parse": {
+          "kind": "unknown",
+          "direction": null,
+          "amount_minor": 270000,
+          "account_last4": "1234",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": "2026-08-31"
         }
       }
     },

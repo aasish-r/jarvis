@@ -42,14 +42,24 @@ object FinanceTransactionFilter {
         RegexOption.IGNORE_CASE,
     )
     private val TRANSACTION_HINT_REGEX = Regex(
-        """\b(?:spent|debited|paid|paid\s+to|sent|transferred|withdrawn|credited|received|payment|purchase)\b""",
+        """\b(?:spent|debited|paid|paid\s+to|sent|transferred|withdrawn|credited|received|payment|purchase|(?:debit|credit)\s+with\s+amount)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val SMS_OPERATOR_PREFIX_REGEX = Regex("""^(?:VK|VM|AX|AD|JD|BW|TM|BK|BT)-""", RegexOption.IGNORE_CASE)
 
-    /** Strip the DLT operator prefix so `VK-HDFCBK` matches the bank allowlist. */
-    fun normalizeSmsSender(sender: String): String =
-        SMS_OPERATOR_PREFIX_REGEX.replace(sender.trim().replace(" ", ""), "").uppercase()
+    /**
+     * A DLT sender id is `<two-letter operator>-<six-char header>-<type>`
+     * (`AD-HDFCBK-S`), where the operator code changes by circle and the type
+     * letter is T/S/P/G. Only the six-char header is stable, so normalise to it;
+     * anything that is not a DLT id (a phone number, a short code) is returned
+     * untouched and fails the allowlist.
+     */
+    private val DLT_SENDER_REGEX = Regex("""^(?:[A-Z]{2}-)?([A-Z0-9]{6})(?:-[A-Z])?$""")
+
+    /** Reduce an SMS sender id to its six-char DLT header for the bank allowlist. */
+    fun normalizeSmsSender(sender: String): String {
+        val compact = sender.trim().replace(" ", "").uppercase()
+        return DLT_SENDER_REGEX.matchEntire(compact)?.groupValues?.get(1) ?: compact
+    }
 
     /** Whether this app package / SMS sender is on the allowlist for [source]. */
     fun isAllowedSender(source: String, sender: String): Boolean = when (source) {

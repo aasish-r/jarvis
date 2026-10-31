@@ -153,6 +153,20 @@ class FinanceCaptureStoreTest {
     }
 
     @Test
+    fun `a cutoff from the pre filter-version import is ignored`() {
+        // v0.3.4 stored the resume cursor under the unversioned key. The DLT
+        // sender fix (#344) versions the key so the next import re-scans the
+        // rows the stricter filter wrongly skipped instead of resuming past them.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("finance_capture_test", Context.MODE_PRIVATE)
+        prefs.edit().putLong("finance_sms_backfill_cutoff_ms", 1_793_000_000_000L).apply()
+        assertNull(store.backfillCutoffMs())
+
+        store.setBackfillCutoffMs(1_792_000_000_000L)
+        assertEquals(1_792_000_000_000L, store.backfillCutoffMs())
+    }
+
+    @Test
     fun `upload status is recorded quietly`() {
         assertNull(store.lastUploadAtMs())
         store.recordUpload(atMs = 123L, uploaded = 2, error = null)
