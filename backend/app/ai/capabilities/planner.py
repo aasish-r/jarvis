@@ -44,6 +44,7 @@ from app.domains.planner.service import (
     create_slot,
     delete_slot,
     finish_focus_session,
+    get_running_focus,
     get_session_feedback,
     get_slot,
     list_slots_for_day,
@@ -399,9 +400,10 @@ async def _run_update_slot(context: CapabilityContext, params: UpdateSlotInput) 
 update_slot_capability = Capability(
     name="planner.update_slot",
     description=(
-        "Update a slot's title, time, type, life area, effort, notes, goal, or "
-        "tasks; scope selects this/following/all of a repeat. For a task search for "
-        "'update task'. Applies immediately; undoable."
+        "Update a slot — attach, add, or remove tasks on a running focus session "
+        "— plus its title, time, type, life area, effort, notes, goal. Scope: "
+        "this/following/all. For a task search 'update task'. Applies immediately; "
+        "undoable."
     ),
     input_schema=UpdateSlotInput,
     output_schema=SlotMutationOutput,
@@ -710,7 +712,7 @@ uncomplete_slot_capability = Capability(
 
 
 class StartFocusInput(BaseModel):
-    pass
+    task_ids: list[str] = Field(default_factory=list, description="Tasks to attach.")
 
 
 class StartFocusOutput(BaseModel):
@@ -719,22 +721,44 @@ class StartFocusOutput(BaseModel):
     block_id: str
     started_at: str
     already_running: bool
+    task_ids: list[str] = Field(default_factory=list)
 
 
 @typed_runner(StartFocusInput)
 async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) -> CapabilityResult:
-    block, created = await start_focus_session(context.db, context.user_id)
+    # A new session is undone by deleting it; adding tasks to a session that is
+    # already running is undone by restoring that session's previous task set.
+    running_before = await get_running_focus(context.db, context.user_id)
+    undo: UndoSpec | None = None
+    if running_before is not None and params.task_ids:
+        await context.db.refresh(running_before, ["tasks"])
+        undo = UndoSpec(capability="planner.restore_slot", params=_slot_snapshot(running_before))
+    block, created = await start_focus_session(
+        context.db, context.user_id, task_ids=params.task_ids
+    )
     tz = await user_tz(context.db, context.user_id)
     output = StartFocusOutput(
         block_id=block.id,
         started_at=_local_wall_clock(block.starts_at, tz) or "",
         already_running=not created,
+        task_ids=[task.id for task in block.tasks],
     )
-    undo = (
-        UndoSpec(capability="planner.undo_focus_start", params={"block_id": block.id})
-        if created
-        else None
-    )
+    if not created and params.task_ids and undo is None:
+        # A concurrent writer started the session between our pre-read and the
+        # call. The best restore available is that session's set without the ids
+        # this call asked to add (the ones that were not already linked).
+        requested = set(params.task_ids)
+        undo = UndoSpec(
+            capability="planner.restore_slot",
+            params={
+                "block_id": block.id,
+                "status": "in_progress",
+                "ends_at": None,
+                "task_ids": [task.id for task in block.tasks if task.id not in requested],
+            },
+        )
+    if created:
+        undo = UndoSpec(capability="planner.undo_focus_start", params={"block_id": block.id})
     return CapabilityResult(
         output=output.model_dump(mode="json"),
         views=[day_calendar_view(_local_day(block, tz))],
@@ -745,9 +769,9 @@ async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) 
 start_focus_capability = Capability(
     name="planner.start_focus",
     description=(
-        "Start an open-ended focus session now. For a named length or time window "
-        "search for 'focus session'; for a task search for 'start task'. Applies "
-        "immediately; undoable."
+        "Start an open-ended focus session now, or add tasks to the running "
+        "one. For a named length/window search 'focus session'; for a task "
+        "search 'start task'. Applies immediately; undoable."
     ),
     input_schema=StartFocusInput,
     output_schema=StartFocusOutput,
@@ -877,10 +901,10 @@ async def _run_create_focus_session(
 create_focus_session_capability = Capability(
     name="planner.create_focus_session",
     description=(
-        "Create a focus session with a known length: duration_minutes and "
-        "start/end when named. One that already ended is recorded as done; a later "
-        "one is scheduled as planned. Use planner__start_focus only for open-ended "
-        "focus starting now. Applies immediately; undoable."
+        "Create a focus session of a known length: duration_minutes and start/end; "
+        "never invent one. An ended one is recorded done; a later one "
+        "planned. For open-ended focus now use planner__start_focus. Applies "
+        "immediately; undoable."
     ),
     input_schema=CreateFocusSessionInput,
     output_schema=SlotMutationOutput,

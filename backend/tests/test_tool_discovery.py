@@ -698,3 +698,28 @@ def test_the_meta_tool_answers_to_both_name_forms():
     assert tool_discovery.is_search_tool_call(SEARCH_TOOL_NAME)
     assert tool_discovery.is_search_tool_call("assistant.search_tools")
     assert not tool_discovery.is_search_tool_call("tasks__create")
+
+
+def test_attach_tasks_to_a_running_focus_session_surfaces_the_slot_update():
+    """Production 2026-10-31: the model told the user it could not attach tasks.
+
+    The user said "session"; the only tool that can edit an existing slot's task
+    list was named and described in "slot" vocabulary, so the natural query
+    (``start focus session with tasks attached``) did not return it (it ranked
+    39th of 40, and the default limit is 6) and the model created a second block
+    instead. The description now carries the user's words, so the edit tool is
+    one of the loaded matches for the sentence a user actually says.
+    """
+    registry = build_default_registry()
+
+    for query in (
+        "attach these tasks to the running focus session",
+        "add these tasks to my running focus session",
+        "move these tasks to the running focus session",
+    ):
+        discovery = ToolDiscovery(registry)
+        payload = discovery.search({"query": query})
+
+        assert payload["status"] == "loaded", query
+        assert "planner__update_slot" in [match["tool"] for match in payload["matches"]], query
+        assert "planner__update_slot" in _tool_names(discovery.tool_definitions()), query

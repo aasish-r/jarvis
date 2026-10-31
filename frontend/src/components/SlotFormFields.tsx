@@ -44,6 +44,30 @@ export function SlotFormFields({
     setRepeatOpen(true);
   };
 
+  // A running focus session has one editable thing: the work attached to it.
+  // Its clock belongs to Finish, so no time/type/repeat/goal fields are shown;
+  // the server keeps the session's title and life area as its own.
+  if (form.isRunningSession) {
+    return (
+      <div className="mb-1">
+        <p className="mb-2 text-tiny text-text-muted">
+          Link the tasks you&apos;re working on. The timer keeps running.
+        </p>
+        {showTaskPicker && (
+          <TaskLinkPicker
+            tasks={form.pickerTasks}
+            selectedIds={form.selectedTaskIds}
+            onChange={form.setSelectedTaskIds}
+            otherLinkedIds={otherLinkedIds}
+          />
+        )}
+        {form.error && (
+          <p className="mt-2 text-tiny text-accent-red">{form.error}</p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <>
       <label className="mb-2 block text-tiny font-medium text-text-muted">

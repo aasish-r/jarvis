@@ -294,3 +294,30 @@ async def test_undo_of_a_session_resolution_declares_day_and_momentum_effects(db
     assert restored.status == "planned"
     assert any(token.startswith("dayPlan:") for token in effects)
     assert any(token.startswith("momentum:") for token in effects)
+
+
+async def test_update_slot_attaches_tasks_to_a_running_session(db, sample_user):
+    """A running focus session takes task links through the ordinary update (#335)."""
+    from app.domains.planner.service import start_focus_session
+    from app.domains.tasks.models import Task
+
+    trip = Task(user_id=sample_user.id, title="Trip planning", status="confirmed")
+    review = Task(user_id=sample_user.id, title="MR review", status="confirmed", life_area="work")
+    db.add_all([trip, review])
+    await db.flush()
+    block, _ = await start_focus_session(db, sample_user.id)
+
+    result = (
+        await _registry()
+        .get("planner.update_slot")
+        .run(
+            _context(db, sample_user),
+            UpdateSlotInput(block_id=block.id, task_ids=[trip.id, review.id]),
+        )
+    )
+
+    assert result.output["status"] == "in_progress"
+    assert result.output["ends_at"] is None
+    assert set(result.output["task_ids"]) == {trip.id, review.id}
+    assert result.output["title"] == "Focus session"
+    assert result.undo.capability == "planner.restore_slot"

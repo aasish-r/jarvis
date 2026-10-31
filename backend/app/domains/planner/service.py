@@ -817,14 +817,74 @@ async def list_due_tasks(db: AsyncSession, user_id: str) -> list[Task]:
     return await plannable_tasks(db, user_id, await today(db, user_id))
 
 
-async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock, bool]:
-    """Start one focus session, or return the user's existing active session."""
-    active = await db.scalar(
+async def get_running_focus(db: AsyncSession, user_id: str) -> TimeBlock | None:
+    """The user's one running focus session, if any (partial unique index)."""
+    return await db.scalar(
         select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.status == "in_progress")
     )
+
+
+async def _link_tasks_to_session(
+    db: AsyncSession,
+    user_id: str,
+    block: TimeBlock,
+    task_ids: list[str],
+    *,
+    add: bool,
+) -> list[Task]:
+    """Apply a session's task links.
+
+    ``add`` unions the requested ids with the links already attached (the
+    "also add X to the session I'm running" gesture); otherwise the ids are the
+    whole set. Duplicates are dropped; the junction stores no order, so callers
+    must not rely on the requested order. The seam ignores unknown/foreign ids
+    the same way ``create_slot`` does, and it mirrors each task's scheduled day
+    (D-14).
+    """
+    tz = await user_tz(db, user_id)
+    wanted = list(task_ids)
+    if add:
+        await db.refresh(block, ["tasks"])
+        wanted = [task.id for task in block.tasks] + wanted
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for task_id in wanted:
+        if task_id not in seen:
+            seen.add(task_id)
+            ordered.append(task_id)
+    return await _replace_occurrence_tasks(db, user_id, block, ordered, tz)
+
+
+async def _resume_running_session(
+    db: AsyncSession,
+    user_id: str,
+    active: TimeBlock,
+    task_ids: list[str] | None,
+) -> TimeBlock:
+    """Keep the one running session; add the requested tasks to it."""
+    if task_ids:
+        await _link_tasks_to_session(db, user_id, active, task_ids, add=True)
+        # The junction was written through Core statements, so reload the
+        # relationship (and the rest) before a caller serialises the block.
+        await db.refresh(active)
+    await _emit_day_effects(db, user_id, active, tasks=bool(task_ids))
+    return active
+
+
+async def start_focus_session(
+    db: AsyncSession, user_id: str, *, task_ids: list[str] | None = None
+) -> tuple[TimeBlock, bool]:
+    """Start one focus session, or return the user's existing active session.
+
+    ``task_ids`` attaches the work to the session in the same write: a new
+    session starts with them, and when one is already running they are added to
+    it (never a second block — there is only ever one ``in_progress`` slot). The
+    session keeps its own title and life area; those are its identity, not
+    something derived from whichever tasks are linked.
+    """
+    active = await get_running_focus(db, user_id)
     if active is not None:
-        await _emit_day_effects(db, user_id, active)
-        return active, False
+        return await _resume_running_session(db, user_id, active, task_ids), False
 
     now = datetime.now(UTC)
     block = TimeBlock(
@@ -843,16 +903,17 @@ async def start_focus_session(db: AsyncSession, user_id: str) -> tuple[TimeBlock
             db.add(block)
             await db.flush()
     except IntegrityError:
-        active = await db.scalar(
-            select(TimeBlock).where(TimeBlock.user_id == user_id, TimeBlock.status == "in_progress")
-        )
+        # Another writer won the one-running-session index between our read and
+        # our insert; keep their session and add the tasks to it.
+        active = await get_running_focus(db, user_id)
         if active is not None:
-            await _emit_day_effects(db, user_id, active)
-            return active, False
+            return await _resume_running_session(db, user_id, active, task_ids), False
         raise
+    if task_ids:
+        await _link_tasks_to_session(db, user_id, block, task_ids, add=False)
     await db.refresh(block)
     logger.info("Focus session started id=%s user=%s", block.id, user_id)
-    await _emit_day_effects(db, user_id, block)
+    await _emit_day_effects(db, user_id, block, tasks=bool(task_ids))
     return block, True
 
 
@@ -1059,6 +1120,13 @@ async def _replace_occurrence_tasks(
 async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: dict) -> TimeBlock:
     """Update a slot's fields and/or task links (D-15)."""
     tz = await user_tz(db, user_id)
+    # A running session's end belongs to Finish alone; a legacy client that
+    # tries to close it through the generic slot update is told so instead of
+    # leaving an in_progress row with a stamped end.
+    ends_at_in_data = data.get("ends_at", _UNSET)
+    if block.status == "in_progress" and ends_at_in_data not in (_UNSET, None):
+        raise ValueError("Finish the focus session before changing its end time.")
+    running_session = block.status == "in_progress"
     # Detach task links up front: they belong to the occurrence, so every path
     # below (including a scoped series edit) must apply them rather than let the
     # series operation silently discard them.
@@ -1123,9 +1191,21 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             goal_id = await _resolve_goal_id(db, user_id, explicit_goal_id=None, tasks=tasks)
             block.goal_id = goal_id
 
-        block.life_area = await _resolve_slot_life_area(
-            db, user_id, explicit_life_area=requested_life_area, tasks=tasks, goal_id=block.goal_id
-        )
+        if running_session:
+            # A running session's life area is its declared identity, not
+            # something re-derived from whichever tasks are linked: the
+            # incident's set spans work and personal, which the task derivation
+            # would reject. An explicit area still wins.
+            if requested_life_area is not None:
+                block.life_area = requested_life_area
+        else:
+            block.life_area = await _resolve_slot_life_area(
+                db,
+                user_id,
+                explicit_life_area=requested_life_area,
+                tasks=tasks,
+                goal_id=block.goal_id,
+            )
     elif starts_at_changed:
         # starts_at day changed but task list unchanged — mirror new date to existing tasks.
         for task in block.tasks:
@@ -1153,15 +1233,23 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
         if requested_life_area is not None:
             block.life_area = requested_life_area
 
-    # Re-derive title if goal_id or task_ids changed (unless title was explicitly set)
-    if (requested_goal_id is not _UNSET or task_ids is not None) and not title_explicitly_set:
+    # Re-derive title if goal_id or task_ids changed (unless title was explicitly
+    # set, or this is a running session — its title is the session's own). The
+    # title is derived from the task list this write applied, never the stale
+    # relationship: otherwise the rename lags one update behind.
+    if (
+        (requested_goal_id is not _UNSET or task_ids is not None)
+        and not title_explicitly_set
+        and not running_session
+    ):
+        linked_tasks = tasks if task_ids is not None else block.tasks
         block.title = await _derive_slot_title(
             db,
             user_id,
             title=None,
             block_type=block.block_type,
             effort_category=block.effort_category,
-            tasks=block.tasks,
+            tasks=linked_tasks,
             goal_id=block.goal_id,
         )
 
