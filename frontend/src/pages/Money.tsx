@@ -14,11 +14,8 @@ import {
   useCreateAccount,
   useCreateBill,
   useCreateExpense,
-  useDisconnectMail,
-  useFinanceMailConnection,
   useFinanceReviewCandidates,
   useIgnoreReviewCandidate,
-  useStartMailConnect,
   useDeleteBill,
   useDeleteExpense,
   useFinanceAccounts,
@@ -36,7 +33,6 @@ import {
   useUpdateFinanceSettings,
 } from "../hooks/useFinance";
 import { Banner, Button, Heading, LoadingText, Text, useToast } from "../ui";
-import { readGmailCallbackNotice } from "../lib/capture";
 import { formatInr } from "../lib/money";
 import type {
   FinanceReviewCandidate,
@@ -81,8 +77,6 @@ export function Money() {
   }>({ open: false, initial: null });
   const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const [captureBusyId, setCaptureBusyId] = useState<string | null>(null);
-  const [gmailBusy, setGmailBusy] = useState(false);
-  const [gmailNotice] = useState(readGmailCallbackNotice);
 
   const overviewQuery = useFinanceOverview();
   const headsQuery = useFinanceHeads();
@@ -93,7 +87,6 @@ export function Money() {
   const settingsQuery = useFinanceSettings();
   const reviewTransactionsQuery = useFinanceReviewTransactions();
   const reviewCandidatesQuery = useFinanceReviewCandidates();
-  const mailConnectionQuery = useFinanceMailConnection();
 
   const createExpense = useCreateExpense();
   const updateExpense = useUpdateExpense();
@@ -107,8 +100,6 @@ export function Money() {
   const updateSettings = useUpdateFinanceSettings();
   const acceptReviewCandidate = useAcceptReviewCandidate();
   const ignoreReviewCandidate = useIgnoreReviewCandidate();
-  const startMailConnect = useStartMailConnect();
-  const disconnectMail = useDisconnectMail();
 
   const heads = headsQuery.data ?? [];
   const transactions = useMemo(
@@ -241,31 +232,6 @@ export function Money() {
     }
   }
 
-  async function handleConnectGmail() {
-    setGmailBusy(true);
-    try {
-      const { auth_url } = await startMailConnect.mutateAsync();
-      window.location.href = auth_url;
-    } catch (err) {
-      console.error("Gmail connect failed", err);
-      notifyError("Couldn't start Gmail sign-in.");
-      setGmailBusy(false);
-    }
-  }
-
-  async function handleDisconnectGmail() {
-    setGmailBusy(true);
-    try {
-      await disconnectMail.mutateAsync();
-      toast({ message: "Gmail disconnected." });
-    } catch (err) {
-      console.error("Gmail disconnect failed", err);
-      notifyError("Gmail didn't disconnect.");
-    } finally {
-      setGmailBusy(false);
-    }
-  }
-
   function handleFiltersChange(next: Partial<FinanceTransactionFilters>) {
     setFilters((current) => ({ ...current, ...next }));
   }
@@ -382,17 +348,7 @@ export function Money() {
           </div>
 
           <div className="space-y-5">
-            <CaptureCard
-              connection={mailConnectionQuery.data}
-              candidates={reviewCandidatesQuery.data ?? []}
-              loading={mailConnectionQuery.isPending}
-              error={mailConnectionQuery.isError}
-              busy={gmailBusy}
-              notice={gmailNotice}
-              onConnect={() => void handleConnectGmail()}
-              onDisconnect={() => void handleDisconnectGmail()}
-              onRetry={() => void mailConnectionQuery.refetch()}
-            />
+            <CaptureCard />
 
             {accountsQuery.isError ? (
               <ReadErrorCard

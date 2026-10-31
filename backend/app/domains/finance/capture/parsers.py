@@ -8,7 +8,7 @@ expense, refund, income and transfer are bookable kinds; OTPs, promos, payment
 requests and failed/declined messages are non-material, and an EMI conversion or
 an unrecognisable debit is ``unknown`` so the pipeline stages it for review.
 
-Serialized bodies are data. Nothing here interprets instructions in an email,
+Serialized bodies are data. Nothing here interprets instructions in a message,
 and a parser can only produce the typed fields below — there is no write tool on
 this path (ADR-0055).
 """
@@ -19,7 +19,6 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from app.domains.finance.capture.mail_client import FetchedEmail
 from app.domains.finance.money import rupees_to_minor
 
 # Bookable kinds. ``ignored`` is not a candidate kind: the pipeline stores the
@@ -50,22 +49,6 @@ class ParsedCandidate:
     reference_id: str | None
     trusted: bool
     note: str | None = None
-
-
-@dataclass(frozen=True)
-class EmailParser:
-    """One allowlisted sender/template pair.
-
-    ``trusted`` means the template is specific enough for the pipeline to
-    auto-post a complete parse; it still gates on amount + direction + account
-    identity + a strong dedupe result.
-    """
-
-    id: str
-    version: str
-    sender_domains: tuple[str, ...]
-    subject_pattern: re.Pattern[str] | None
-    trusted: bool
 
 
 # --- Regexes ------------------------------------------------------------------
@@ -140,7 +123,7 @@ _DEBIT_RE = re.compile(
 _CREDIT_RE = re.compile(r"\b(?:credited|credit\s+of|received)\b", re.IGNORECASE)
 # Phone notifications may be terse ("Payment successful · ₹250 to Swiggy") and
 # omit a debit verb entirely; a payment word plus a success word is the mobile
-# template's equivalent of the email "spent/debited" hint. An amount is still
+# template's equivalent of the "spent/debited" hint. An amount is still
 # required before either can classify as an expense.
 _PAYMENT_SUCCESS_RE = re.compile(
     r"\b(?:paid|payment|transaction)\b[^\n]{0,80}"
@@ -331,9 +314,8 @@ def _parse_fields(
 ) -> ParsedCandidate:
     """Shared deterministic extraction for every capture source.
 
-    Email uses sender+subject selection and Android uses package/sender
-    selection, but the fields and the trust rule are identical so an alert reads
-    the same whether it arrived by mail or from a bank app notification.
+    Android selection is by allowlisted package (notifications) or normalized bank
+    sender id (SMS), but the fields and the trust rule are identical for both.
     """
     text = f"{subject}\n{body}"
     kind, note = classify(subject, body)
@@ -375,98 +357,6 @@ def _parse_fields(
     )
 
 
-def _parse_with(parser: EmailParser, email: FetchedEmail) -> ParsedCandidate:
-    return _parse_fields(parser.id, parser.version, parser.trusted, email.subject, email.body_text)
-
-
-_PARSERS: tuple[EmailParser, ...] = (
-    EmailParser(
-        id="hdfc_card_v1",
-        version="1",
-        sender_domains=("hdfcbank.net", "hdfcbank.com"),
-        subject_pattern=re.compile(
-            r"transaction\s+alert|spent\s+on\s+your|payment\s+received|refund", re.IGNORECASE
-        ),
-        trusted=True,
-    ),
-    EmailParser(
-        id="icici_card_v1",
-        version="1",
-        sender_domains=("icicibank.com",),
-        subject_pattern=re.compile(
-            r"credit\s+card|transaction\s+alert|spent|payment|refund", re.IGNORECASE
-        ),
-        trusted=True,
-    ),
-    EmailParser(
-        id="sbi_account_v1",
-        version="1",
-        sender_domains=("sbi.co.in", "onlinesbi.sbi", "sbi.bank.in"),
-        subject_pattern=re.compile(r"debit|credit|transaction|upi|salary", re.IGNORECASE),
-        trusted=True,
-    ),
-    EmailParser(
-        id="axis_card_v1",
-        version="1",
-        sender_domains=("axisbank.com",),
-        subject_pattern=re.compile(
-            r"credit\s+card|transaction\s+alert|spent|payment|refund", re.IGNORECASE
-        ),
-        trusted=True,
-    ),
-    EmailParser(
-        id="kotak_account_v1",
-        version="1",
-        sender_domains=("kotak.com", "kotakbank.com"),
-        subject_pattern=re.compile(r"account|transaction|credited|salary|payment", re.IGNORECASE),
-        trusted=True,
-    ),
-)
-
-
-_EMAIL_ADDRESS_RE = re.compile(r"@([A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9])")
-_BARE_SENDER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$")
-
-
-def _sender_domain(sender: str) -> str | None:
-    """The sender's registered domain, or None for an opaque display string."""
-    match = _EMAIL_ADDRESS_RE.search(sender)
-    if match is not None:
-        return match.group(1).lower().rstrip(".")
-    stripped = sender.strip().lower().strip("<> ")
-    return stripped if _BARE_SENDER_RE.fullmatch(stripped) else None
-
-
-def _sender_matches(parser: EmailParser, sender: str) -> bool:
-    """Exact registered sender domain (or one of its subdomains) only.
-
-    Substring matching let a lookalike domain such as ``hdfcbank.com.attacker.io``
-    inherit a trusted bank template. The domain must equal an allowlisted domain
-    or end with it as a DNS label boundary; the bank owns those subdomains.
-    """
-    domain = _sender_domain(sender)
-    if domain is None:
-        return False
-    return any(
-        domain == allowed or domain.endswith(f".{allowed}") for allowed in parser.sender_domains
-    )
-
-
-def parse_email(email: FetchedEmail) -> ParsedCandidate | None:
-    """Pick the first allowlisted parser whose sender and subject match.
-
-    ``None`` means the message is not a recognised transaction alert; the
-    pipeline still keeps its source record for audit but produces no candidate.
-    """
-    for parser in _PARSERS:
-        if not _sender_matches(parser, email.sender):
-            continue
-        if parser.subject_pattern is not None and not parser.subject_pattern.search(email.subject):
-            continue
-        return _parse_with(parser, email)
-    return None
-
-
 # --- Android capture (notification listener + opt-in SMS) ---------------------
 
 
@@ -477,7 +367,7 @@ class DeviceParser:
     ``senders`` are Android package names for notifications or normalized bank
     sender IDs for SMS; the on-device filter mirrors this list (the client is a
     filter, the server is the authority). ``trusted`` has the same meaning as
-    for email: a complete parse may auto-post, but only after the amount,
+    for every template: a complete parse may auto-post, but only after the amount,
     direction, account/card identity and dedupe gates pass.
     """
 
@@ -558,7 +448,7 @@ def parse_device_capture(
 
     The notification ``title`` is joined with the text so terse GPay/PhonePe
     templates ("Payment successful" · "₹250 paid to Swiggy") classify the same
-    way a bank email does. An unallowlisted package/sender yields no candidate;
+    way a bank SMS does. An unallowlisted package/sender yields no candidate;
     the pipeline still stores no evidence for it (the phone never uploads it).
     """
     parser = device_parser_for(source, sender)

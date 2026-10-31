@@ -96,7 +96,6 @@ export const queryKeys = {
     review: (): QueryKey => ["finance", "review"] as const,
     reviewTransactions: (): QueryKey =>
       ["finance", "transactions", "review"] as const,
-    mailConnection: (): QueryKey => ["finance", "mail-connection"] as const,
   },
 
   notes: {

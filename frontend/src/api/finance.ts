@@ -9,8 +9,6 @@ import type {
   FinanceBillUpdate,
   FinanceHead,
   FinanceHeadCreate,
-  FinanceMailConnect,
-  FinanceMailConnection,
   FinanceOverview,
   FinanceReviewAcceptBody,
   FinanceReviewCandidate,
@@ -207,7 +205,7 @@ export async function putTaskBudget(
   return res.data;
 }
 
-// --- Capture: review queue + Gmail connection (#330) --------------------------
+// --- Capture: review queue (phone-only in v1, #333) ---------------------------
 
 export async function listReviewCandidates(): Promise<
   FinanceReviewCandidate[]
@@ -234,19 +232,4 @@ export async function ignoreReviewCandidate(
     `/finance/review/${id}/ignore`,
   );
   return res.data;
-}
-
-export async function fetchMailConnection(): Promise<FinanceMailConnection> {
-  const res = await api.get<FinanceMailConnection>("/finance/mail/connection");
-  return res.data;
-}
-
-/** The consent URL for the separate finance Gmail grant; navigate full-page. */
-export async function fetchMailConnectUrl(): Promise<FinanceMailConnect> {
-  const res = await api.get<FinanceMailConnect>("/finance/mail/connect");
-  return res.data;
-}
-
-export async function disconnectMail(): Promise<void> {
-  await api.delete("/finance/mail/connection");
 }
