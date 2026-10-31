@@ -23,15 +23,12 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   refunds, soft delete/restore), Bills, settings, spending/trends and the itemised Available read. All
   task access goes through `core/cross_domain_reads.py`; finance never imports a tasks service.
 - `router.py` — the owner-scoped HTTP surface at `/api/finance`.
-- `capture/` — the evidence-first capture pipeline (ADR-0055): `models.py` (mail connection,
-  import cursor, immutable source record, review candidate), `crypto.py` (Fernet/HKDF for the refresh
-  token and raw bodies), `mail_client.py` (the only Gmail boundary; OAuth + history-cursor read),
-  `parsers.py` (versioned allowlisted sender/template registry for email **and** Android
-  notification/SMS templates, classification, deterministic Head suggestion), `pipeline.py`
-  (store → parse → match → auto-post/stage; review accept/ignore; shared by Gmail and device captures),
-  `service.py` (connection lifecycle, capped sync pass, device batch ingest, review read surface) and
-  `router.py` (`/api/finance/mail`, `/api/finance/device/ingest`, `/api/finance/review`,
-  `/auth/google/finance/callback`).
+- `capture/` — the evidence-first phone capture pipeline (ADR-0055, v1 phone-only): `models.py`
+  (import cursor, immutable source record, review candidate), `crypto.py` (Fernet/HKDF for raw
+  bodies), `parsers.py` (versioned allowlisted Android notification/SMS registry, classification,
+  deterministic Head suggestion), `pipeline.py` (store → parse → match → auto-post/stage; review
+  accept/ignore), `service.py` (device batch ingest, review read surface) and `router.py`
+  (`/api/finance/device/ingest`, `/api/finance/review`). No email/Gmail code path exists in v1.
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -134,9 +131,6 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence.
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
-- `GET|POST /mail/connection`, `DELETE /mail/connection`, `GET /mail/connect` — the separate Gmail
-  grant (status/reauth/disconnect + consent URL); `GET /auth/google/finance/callback` receives Google's
-  redirect and returns to `/money?gmail=...`.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
 - `POST /device/ingest` — **device-token auth, not JWT**: a paired Android device uploads one filtered
@@ -183,83 +177,66 @@ whole `["finance"]` query-key family.
   series cannot silently shift. A refunded One-off subtracts from both totals.
 - The tasks purge must never be pointed at finance rows: the detached `task_id` is the contract.
 - Capture source records and candidates are never counted in Available or spending; only the canonical
-  transaction they materialise is. A capture expense carries `external_ref = Gmail message id`, so a
-  replay/duplicate sync merges rather than double-booking.
+  transaction they materialise is. A capture expense carries `external_ref` equal to the phone-derived
+  message id, so a retried upload merges rather than double-booking.
 - Review rows keep raw bodies off the wire: the evidence header (sender, subject, received time) is all
   a reviewer sees, and the encrypted body stays server-side.
-- A capture sync commits before its network read and caps messages per pass, so it never holds the
-  SQLite writer across I/O and never blocks a request.
-- `invalid_grant`/401 flips the connection to `reauth_required`; other failures keep it `active`, keep
-  the last watermark and record `last_sync_error` so the next pass self-heals.
+- Device ingest is capped at 25 items per batch and commits once per batch; the phone derives the
+  external id from message content so a retry is idempotent and never double-books.
 
-## Gmail capture (ADR-0055)
+## Phone capture (ADR-0055, v1 phone-only)
 
-Automated capture is a separate, evidence-first pipeline; manual and Assistant capture remain the
-canonical write path. The Gmail connection is a *second* Google grant on the same OAuth client that
-Calendar uses — only `gmail.readonly`, its own callback, its own Fernet-encrypted refresh token. It
-reads only the label `Jarvis/Finance` (the filter/label contract) and nothing else.
+Automated capture is an evidence-first pipeline fed by the paired Android device;
+manual and Assistant capture remain the canonical write path. **v1 does not read
+email**: Gmail/email reading is deferred, not designed away. The phone's
+notification listener (allowlisted bank/UPI apps, personal build) and opt-in SMS
+forward filtered bank alerts; the server re-parses deterministically and never
+books from untrusted text.
 
-- **Evidence first.** Every matching message becomes an immutable `finance_source_record`: message id,
-  sender, subject, received time, parser version and the raw body Fernet-encrypted. Bodies are never
-  logged and never enter a prompt; raw evidence is never read by a report.
-- **Deterministic parsing.** `capture/parsers.py` is a versioned allowlisted sender+subject registry
-  (HDFC/ICICI/SBI/Axis/Kotak formats) with typed extraction of amount, direction, account/card last4,
-  merchant, reference and date. No model is involved; a message cannot invent an amount. Sender
-  matching is an **exact registered domain** (or a subdomain the bank owns), never a substring, so
-  lookalike domains such as `hdfcbank.com.attacker.io` inherit nothing. The amount is anchored to a
-  transaction clause: balance/limit clauses ("Avl Bal", "Avl limit") are skipped, so a balance-first
-  alert can never auto-post the balance as spending.
-- **Classify before counting.** OTP, failed/declined, payment-request and promo messages are evidence
-  only. Transfers and card-bill payments never count as spending; refunds subtract; income is not
-  spending. EMI conversions and unrecognisable alerts are `unknown` and staged for a human.
-- **Match, don't duplicate.** A reference id is the strongest key; then account/card + amount + local
-  day + merchant (strong); then the same amount/day with an uncertain merchant (medium → staged).
-  Strong matches merge evidence into the existing canonical transaction; the unique
-  `(user_id, source, external_ref)` on Expenses plus the source-record identity make a re-sync or
-  replay idempotent. A candidate staged as a *possible* duplicate is re-matched when accepted: if a
-  strong match exists by then it merges into that row instead of booking a second expense.
-- **Trusted parses post; everything else stages.** Auto-book requires an allowlisted template, an
-  amount, a direction, a card/account hint and a non-medium dedupe result. Staged candidates appear in
-  `GET /api/finance/review` and are accepted (optionally overriding the Head, or setting the
-  direction for a staged `unknown`) or ignored; acceptance materialises through the finance service, so
-  it is an ordinary audited Expense write. The REST accept itself is not a trust-spine `UndoSpec`
-  action: to correct it, edit or delete the expense from the ledger (which the workspace offers with its
-  normal undo).
-- **Sync.** One scheduler pass every 15 minutes (`finance_gmail_sync`), capped at 20 messages per
-  connection. It commits the in-flight read, fetches from Gmail's history cursor (falling back to a
-  capped label listing when history has expired), then writes and commits once; a missed pass
-  self-heals from the unchanged watermark. A capped history page never advances the watermark past an
-  unfetched message (the boundary record is re-read next pass; ingest is idempotent). Each message
-  runs in its own savepoint, so one poisoned write cannot strand the rest of the pass. Transient
-  failures keep the connection `active` and the old watermark; `invalid_grant`/401 and an
-  undecryptable stored token flip it to `reauth_required`. **v1 limitation:** a first/reseed label
-  listing whose alert volume exceeds one capped page is re-read page-one until it fits; recorded here
-  as a follow-up rather than silently skipping messages.
-- **Disconnect** deletes the refresh token, cursor, candidates and raw source records; canonical
-  transactions the owner already reviewed stay.
-
-### Manual Google Cloud Console setup (owner, one-time)
-
-1. Enable the Gmail API on the existing project: `gcloud services enable gmail.googleapis.com`.
-2. In the OAuth consent screen add the scope `https://www.googleapis.com/auth/gmail.readonly`. The app
-   already runs unverified in production for the owner's personal use (<100 users), so the Calendar
-   grant is untouched; Google asks for a fresh consent for the finance connection only.
-3. Add the redirect URI `<origin>/auth/google/finance/callback` to the existing web OAuth client
-   (dev `http://localhost:8000/auth/google/finance/callback`, prod
-   `https://jarvis-assist.help/auth/google/finance/callback`). Set
-   `GOOGLE_FINANCE_OAUTH_REDIRECT_URI` explicitly, or a Calendar URI ending in
-   `/auth/google/callback` derives it; anything else now raises instead of silently sending the
-   finance code to the Calendar callback.
-4. In Gmail create the label `Jarvis/Finance` and a filter that applies it to bank/card transaction
-   alerts, then connect from Money. A missing label surfaces as a quiet `setup_required` state with the
-   filter hint; the sync never reads unlabelled mail.
+- **Evidence first.** Every eligible message becomes an immutable
+  `finance_source_record`: source (`phone`/`sms`), message id, sender, subject,
+  received time, parser version and the raw body Fernet-encrypted. Bodies are
+  never logged and never enter a prompt; raw evidence is never read by a report.
+- **Deterministic parsing.** `capture/parsers.py` is a versioned allowlisted
+  Android package / bank-SMS-sender registry with typed extraction of amount,
+  direction, account/card last4, merchant, reference and date. No model is
+  involved; a message cannot invent an amount. The amount is anchored to a
+  transaction context: balance/limit phrases ("Avl Bal", "Avl limit") are
+  skipped, so a balance-first alert can never auto-post the balance as spending.
+- **Classify before counting.** OTP, failed/declined, payment-request and promo
+  messages are evidence only (and the phone drops most before upload). Transfers
+  and card-bill payments never count as spending; refunds subtract; income is not
+  spending. EMI conversions and unrecognisable alerts are `unknown` and staged
+  for a human.
+- **Match, don't duplicate.** A reference id is the strongest key; then
+  account/card + amount + local day + merchant (strong); then the same amount/day
+  with an uncertain merchant (medium → staged). Strong matches merge evidence into
+  the existing canonical transaction; the unique `(user_id, source, external_ref)`
+  on Expenses plus the source-record identity make a retried upload idempotent. A
+  candidate staged as a *possible* duplicate is re-matched when accepted: if a
+  strong match exists by then it merges into that row instead of booking a second
+  expense.
+- **Trusted parses post; everything else stages.** Auto-book requires an
+  allowlisted template, an amount, a direction, a card/account hint and a
+  non-medium dedupe result. Staged candidates appear in `GET /api/finance/review`
+  and are accepted (optionally overriding the Head, or setting the direction for
+  a staged `unknown`) or ignored; acceptance materialises through the finance
+  service, so it is an ordinary audited Expense write. The REST accept itself is
+  not a trust-spine `UndoSpec` action: to correct it, edit or delete the expense
+  from the ledger (which the workspace offers with its normal undo).
+- **Upload path.** `POST /api/finance/device/ingest` takes a paired-device batch
+  (source `phone`/`sms`, ≤25 items, ≤2000 chars each), deduplicates per external
+  id and reports accepted/duplicates/staged/posted/merged/ignored/parse_failed/
+  failed. The import cursor tracks the last successful batch per source.
 
 ### Evidence lifecycle (follow-up, not yet implemented)
 
-Raw bodies are encrypted evidence and are only deleted by disconnect/reconnect. The intended
-lifecycle — a reparse-from-source tool that re-runs improved parsers against retained bodies, plus a
-retention purge for evidence-only (never-booked) bodies — is **not implemented yet** and is tracked as
-a follow-up; the pipeline retains evidence rather than silently claiming a TTL it does not enforce.
+Raw bodies are encrypted evidence and are retained until the capture state is
+deleted. The intended lifecycle — a reparse-from-source tool that re-runs
+improved parsers against retained bodies, plus a retention purge/tombstone policy
+for evidence-only (never-booked) bodies — is **not implemented yet** and is
+tracked as a follow-up; the pipeline retains evidence rather than silently
+claiming a TTL it does not enforce.
 
 ## Android phone capture (ADR-0055, #331)
 
@@ -272,7 +249,7 @@ parsed amount the server would trust.
 - **Filter on the phone, parse on the server.** `FinanceTransactionFilter` drops non-allowlisted
   packages, OTP/failed/payment-request text, and text with no amount or payment verb. The backend
   re-parses through `parsers.parse_device_capture` (package/sender template → the same typed fields as
-  email), so a client bug can cause a miss but never a wrong booking.
+  alert), so a client bug can cause a miss but never a wrong booking.
 - **Same evidence pipeline.** Each accepted item is one immutable `finance_source_record` (source
   `phone` or `sms`, encrypted raw body, parser version) and runs through the shared
   `pipeline._ingest_parsed`: classification, account/card resolution, dedupe and the
@@ -316,16 +293,13 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
 - `backend/tests/domains/test_finance_capture_device.py` — device-token ingest auth/owner scope/caps,
   the shared Kotlin↔backend contract fixture, idempotent retries, encrypted evidence, staging and the
   never-book-as-spending classifications.
-- `backend/tests/domains/test_finance_capture_parsers.py` — pinned sender/template fixtures, adversarial
-  messages (OTP/failed/request/promo/EMI/missing amount/injection), deterministic Head suggestions.
+- `backend/tests/domains/test_finance_capture_parsers.py` — pinned Android notification/SMS parser
+  templates, adversarial messages (OTP/failed/request/promo/missing amount), amount anchoring and
+  deterministic Head suggestions.
 - `backend/tests/domains/test_finance_capture_pipeline.py` — auto-post/stage, evidence encryption,
   idempotent replay, strong/medium dedupe, reference-id matching, review accept/ignore and the rule
   that transfers/income/refunds never count as spending.
-- `backend/tests/domains/test_finance_capture_oauth.py` — crypto round-trip, OAuth state, separate
-  connect/reconnect, reauth and label-missing lifecycles, disconnect purge vs kept ledger.
-- `backend/tests/domains/test_finance_capture_sync.py` — watermark advance/idempotency, failure keeps
-  the cursor, disconnected no-op and the scheduler job's failure isolation.
-- `backend/tests/domains/test_finance_capture_router.py` — review accept/ignore, owner scoping, the mail
-  connection surface and the callback redirects.
+- `backend/tests/domains/test_finance_capture_router.py` — review accept/ignore, owner scoping and the
+  device-token ingest surface.
 - `backend/tests/domains/test_finance_capture_migration.py` — capture tables, evidence cascade and
   rollback on a scratch DB.

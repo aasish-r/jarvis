@@ -1,4 +1,4 @@
-"""Wire models for the capture surface (mail connection + review queue).
+"""Wire models for the phone capture surface (device ingest + review queue).
 
 Amounts stay paise on the wire like the rest of finance. The review row carries
 the evidence header (sender/subject/received_at) but never the raw body: the
@@ -13,19 +13,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.domains.finance.schemas import TransactionResponse
-
-
-class MailConnectionStatus(BaseModel):
-    status: str  # disconnected | active | reauth_required | revoked
-    email: str | None = None
-    label: str
-    last_synced_at: datetime | None = None
-    last_error: str | None = None
-    setup_hint: str | None = None
-
-
-class MailConnectResponse(BaseModel):
-    auth_url: str
 
 
 class ReviewCandidateResponse(BaseModel):
