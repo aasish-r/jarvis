@@ -82,9 +82,14 @@ _REFERENCE_RE = re.compile(
     r"(?:UPI\s*Ref(?:erence)?\s*(?:No\.?)?|Ref(?:erence)?\s*No\.?|RRN|UTR)\s*[:\-]?\s*([A-Za-z0-9]{6,})",
     re.IGNORECASE,
 )
-_MERCHANT_AT_RE = re.compile(r"\bat\s+(.+?)\s+on\s+\d{1,2}[-/. ]", re.IGNORECASE)
+# A date that closes an "at <merchant> on …" / "from <payer> on …" clause.
+# Indian bank SMS use both day-first ("31-10-26") and ISO ("2026-10-31:11:34:55")
+# dates; only matching day-first silently turned the "To Block" boilerplate in a
+# card alert into a merchant name.
+_MERCHANT_DATE_LOOKAHEAD = r"(?:\d{1,2}[-/. ]\d{1,2}|\d{4}[-/.]\d{1,2})"
+_MERCHANT_AT_RE = re.compile(rf"\bat\s+(.+?)\s+on\s+{_MERCHANT_DATE_LOOKAHEAD}", re.IGNORECASE)
 _MERCHANT_TO_RE = re.compile(r"\bto\s+(?:VPA\s+)?([A-Za-z0-9._@\-]{2,})", re.IGNORECASE)
-_MERCHANT_FROM_RE = re.compile(r"\bfrom\s+(.+?)\s+on\s+\d{1,2}[-/. ]", re.IGNORECASE)
+_MERCHANT_FROM_RE = re.compile(rf"\bfrom\s+(.+?)\s+on\s+{_MERCHANT_DATE_LOOKAHEAD}", re.IGNORECASE)
 _CARD_HINT_RE = re.compile(r"credit\s+card|card\s+(?:ending|no)|card\s+xx", re.IGNORECASE)
 _ACCOUNT_HINT_RE = re.compile(r"\ba/c\b|account", re.IGNORECASE)
 
@@ -401,19 +406,25 @@ _DEVICE_PHONE_PARSERS: tuple[DeviceParser, ...] = (
     ),
 )
 
-_SMS_SENDER_PREFIX_RE = re.compile(r"^(?:VK|VM|AX|AD|JD|BW|TM|BK|BT)-", re.IGNORECASE)
-# DLT transactional sender IDs; the operator prefix ("VK-", "AD-") is stripped
-# before matching. Unknown sender IDs are dropped on the phone and rejected here.
+_DLT_SENDER_RE = re.compile(r"^(?:[A-Z]{2}-)?([A-Z0-9]{6})(?:-[A-Z])?$")
+# DLT sender headers (the stable six-char part of "AD-HDFCBK-S"). The operator
+# prefix and the trailing type suffix are stripped before matching. Kept in sync
+# with FinanceCaptureConfig in the Android client; unknown sender IDs are dropped
+# on the phone and rejected here.
 _BANK_SMS_SENDERS: tuple[str, ...] = (
     "HDFCBK",
     "HDFCBN",
     "ICICIB",
     "ICICIBN",
+    "ICICIT",
     "SBIINB",
     "SBICRD",
     "SBISMS",
     "AXISBK",
     "KOTAKB",
+    "UTKSPR",
+    "DOPBNK",
+    "IPBMSG",
 )
 
 _DEVICE_SMS_PARSER = DeviceParser(
@@ -422,8 +433,17 @@ _DEVICE_SMS_PARSER = DeviceParser(
 
 
 def normalize_sms_sender(sender: str) -> str:
-    """Strip the DLT operator prefix and spaces from a bank SMS sender id."""
-    return _SMS_SENDER_PREFIX_RE.sub("", sender.strip()).replace(" ", "").upper()
+    """Reduce an SMS sender id to its six-char DLT header.
+
+    Real sender ids are ``<operator>-<header>-<type>`` (e.g. ``AD-HDFCBK-S``).
+    The operator code changes by circle and the type letter is T/S/P/G, so
+    enumerating prefixes (the old behaviour) left every real bank message
+    unmatched — only the header is stable. Non-DLT ids (phone numbers, short
+    codes) are returned unchanged and then fail the allowlist.
+    """
+    compact = sender.strip().replace(" ", "").upper()
+    match = _DLT_SENDER_RE.match(compact)
+    return match.group(1) if match is not None else compact
 
 
 def device_parser_for(source: str, sender: str) -> DeviceParser | None:

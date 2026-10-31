@@ -149,3 +149,34 @@ Reviving Gmail later is a new ticket against this same design, not a rewrite: re
 connection + sync path, add the restricted scope and redirect URIs in the Google Cloud console, and feed
 the unchanged pipeline. The evidence-first and review-gate decisions stand for every capture source; only
 the Gmail transport is deferred.
+
+## Addendum #2 (2026-10-31): bank SMS are matched by their DLT header; the import cursor is versioned
+
+The first two releases of the one-time SMS import (v0.3.2, v0.3.4) reported *no bank transaction
+messages found* on a phone holding thousands of them. The bug was in the allowlist gate, not the
+parsers: both the on-device filter and `parsers.normalize_sms_sender` stripped only a hand-written list
+of DLT operator prefixes (`VK-`, `AD-`, `JD-`, …). Real Indian sender ids are
+`<two-letter operator>-<six-char header>-<type>` — `AD-HDFCBK-S`, `JX-ICICIT-S`, `VA-DOPBNK-G` — so the
+operator code outside the list and the trailing `/T`/`/S`/`/P`/`/G` type suffix both survived, leaving
+e.g. `HDFCBK-S`, which is in no allowlist. Every real bank SMS was dropped before parsing. The shared
+Kotlin↔backend contract fixture had modelled the shortened `VK-HDFCBK` form, so both suites passed
+while the product matched nothing.
+
+The decision above is unchanged; the sender gate is corrected:
+
+- **Normalise to the six-char header, not the prefix.** Both sides reduce
+  `[operator-]header[-type]` to the header before the allowlist; a non-DLT id (phone number, short
+  code) is returned untouched and stays unallowlisted. The allowlist is keyed by headers and now
+  includes the headers actually seen in production inboxes (`ICICIT`, `UTKSPR`, `DOPBNK`, `IPBMSG`)
+  beside the existing HDFC/ICICI/SBI/Axis/Kotak ones.
+- **The shared contract fixture carries real DLT sender ids** (including the `/G` government-suffix
+  shape and unknown operator codes), so phone/server drift fails a suite instead of shipping.
+- **Merchant extraction accepts ISO-dated card alerts** (`… At MERCHANT On 2026-10-31:…`), so the
+  provider text "To Block" boilerplate can no longer be picked up as the merchant.
+- **The one-time import cursor is versioned.** Its preference keys carry a filter version
+  (`…_v2`); bumping the suffix after a sender/allowlist fix makes the next import re-scan the window
+  instead of resuming past rows the stricter rules wrongly skipped. Re-scans are safe: the device queue
+  dedupes by external id and server ingest is idempotent.
+
+Phone-only capture, evidence-first parsing and the review-only (never auto-book) rule for imported
+history are unchanged.

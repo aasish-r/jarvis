@@ -83,6 +83,48 @@ class FinanceTransactionFilterTest {
     }
 
     @Test
+    fun `real dlt sender ids normalise past any operator prefix and type suffix`() {
+        // Every real bank SMS carries `<operator>-<header>-<T|S|P|G>`; the
+        // operator code changes by circle, so only the six-char header is stable.
+        assertEquals("HDFCBK", FinanceTransactionFilter.normalizeSmsSender("AD-HDFCBK-S"))
+        assertEquals("HDFCBK", FinanceTransactionFilter.normalizeSmsSender("VM-HDFCBK-T"))
+        assertEquals("HDFCBK", FinanceTransactionFilter.normalizeSmsSender("JX-HDFCBK-S"))
+        assertEquals("HDFCBK", FinanceTransactionFilter.normalizeSmsSender("hdfcbk-s"))
+        assertEquals("ICICIT", FinanceTransactionFilter.normalizeSmsSender("BP-ICICIT-S"))
+        assertEquals("ICICIT", FinanceTransactionFilter.normalizeSmsSender("AX-ICICIT-S"))
+        assertEquals("UTKSPR", FinanceTransactionFilter.normalizeSmsSender("VK-UTKSPR-S"))
+        assertEquals("DOPBNK", FinanceTransactionFilter.normalizeSmsSender("VA-DOPBNK-G"))
+        assertEquals("AIRTEL", FinanceTransactionFilter.normalizeSmsSender(" Airtel-S "))
+    }
+
+    @Test
+    fun `real dlt bank senders are allowlisted`() {
+        val senders = listOf(
+            "AD-HDFCBK-S",
+            "VM-HDFCBK-T",
+            "AD-HDFCBN-S",
+            "JX-ICICIT-S",
+            "AX-ICICIT-S",
+            "VP-KOTAKB-S",
+            "VK-UTKSPR-S",
+            "VA-DOPBNK-G",
+            "AD-IPBMSG-S",
+        )
+        for (sender in senders) {
+            assertTrue(sender, FinanceTransactionFilter.isAllowedSender("sms", sender))
+        }
+    }
+
+    @Test
+    fun `sender normalisation never admits a non bank lookalike`() {
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-AMAZON"))
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-HDFCBKT-T"))
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-AIRTEL-S"))
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "+918639271701"))
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "57575022"))
+    }
+
+    @Test
     fun `otp failed and request text is never uploaded even from an allowed app`() {
         val sender = "com.snapwork.hdfc"
         assertNull(
