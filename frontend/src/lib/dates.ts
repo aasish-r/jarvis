@@ -56,12 +56,26 @@ export function dowLabel(mask: string): string {
   return active.join(", ") || "no days";
 }
 
-function longDayLabel(iso: string): string {
+function dayLabel(iso: string, weekday: "long" | "short"): string {
   return new Date(iso + "T12:00:00").toLocaleDateString("en-US", {
-    weekday: "long",
+    weekday,
     month: "short",
     day: "numeric",
   });
+}
+
+function longDayLabel(iso: string): string {
+  return dayLabel(iso, "long");
+}
+
+/**
+ * The compact day label an occurrence names when it must tell its copies apart,
+ * for example `Tue, Oct 27`. The short form of `formatDayHeading`'s label; the
+ * server composes the same shape for a recurring reminder title (`_day_label`
+ * in the tasks service), so the two runtimes share one label contract.
+ */
+export function formatShortDay(iso: string): string {
+  return dayLabel(iso, "short");
 }
 
 export function formatDayHeading(selected: string, today: string): string {

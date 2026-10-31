@@ -155,3 +155,97 @@ async def test_pending_review_task_gets_no_reminder(db, sample_user):
     )
 
     assert await _notifications(db) == []
+
+
+# --- Repeating occurrences name their day (#338) ----------------------------
+
+# Fixed future days keep the expected copy a literal, so these tests pin the
+# label contract instead of recomputing it with the code under test.
+MONDAY = date(2027, 3, 1)
+WEDNESDAY = date(2027, 3, 3)
+
+
+@pytest.mark.asyncio
+async def test_recurring_occurrence_reminder_names_its_day(db, sample_user):
+    from app.domains.tasks.service import create_task_with_repeat, schedule_task
+
+    occurrence, _series = await create_task_with_repeat(
+        db,
+        sample_user.id,
+        {"title": "Work out", "status": "confirmed"},
+        {"freq": "daily"},
+    )
+    assert occurrence is not None
+
+    await schedule_task(db, occurrence, MONDAY, time(7, 0))
+
+    rows = await _notifications(db)
+    assert [(row.kind, row.status) for row in rows] == [("task_reminder", "pending")]
+    assert rows[0].payload["title"] == "Work out · Mon, Mar 1"
+    assert rows[0].payload["body"] == "Your scheduled task starts now."
+    # The day is notification copy: the row's own title is untouched.
+    assert occurrence.title == "Work out"
+
+    # Re-syncing after a move composes the current day, never a stale one.
+    await schedule_task(db, occurrence, WEDNESDAY, time(7, 0))
+
+    rows = await _notifications(db)
+    assert len(rows) == 1
+    assert rows[0].payload["title"] == "Work out · Wed, Mar 3"
+
+
+@pytest.mark.asyncio
+async def test_stopped_series_occurrence_still_names_its_day(db, sample_user):
+    """A stopped row is still one of several copies, so its day stays named."""
+    from app.domains.tasks.service import (
+        create_task_with_repeat,
+        schedule_task,
+        update_task_repeat,
+    )
+
+    occurrence, series = await create_task_with_repeat(
+        db,
+        sample_user.id,
+        {"title": "Work out", "status": "confirmed"},
+        {"freq": "daily"},
+    )
+    assert occurrence is not None
+    await update_task_repeat(db, sample_user.id, occurrence, None)
+    assert series.ended_at is not None
+
+    await schedule_task(db, occurrence, MONDAY, time(7, 0))
+
+    rows = await _notifications(db)
+    assert rows[0].payload["title"] == "Work out · Mon, Mar 1"
+
+
+@pytest.mark.asyncio
+async def test_due_nudge_for_a_series_row_names_the_due_day(db, sample_user):
+    """The morning nudge names the day it is about, which is the due date."""
+    from app.domains.tasks.service import create_task_with_repeat, update_task
+
+    occurrence, _series = await create_task_with_repeat(
+        db,
+        sample_user.id,
+        {"title": "File invoice", "status": "confirmed"},
+        {"freq": "daily"},
+    )
+    assert occurrence is not None
+
+    await update_task(db, occurrence, {"due_date": WEDNESDAY})
+
+    rows = await _notifications(db)
+    assert [row.kind for row in rows] == ["task_due"]
+    assert rows[0].payload["title"] == "File invoice · Wed, Mar 3"
+
+
+@pytest.mark.asyncio
+async def test_one_off_reminder_title_stays_the_task_title(db, sample_user):
+    from app.domains.tasks.service import schedule_task
+
+    task = await _confirmed_task(db, sample_user.id)
+    await schedule_task(db, task, MONDAY, time(9, 0))
+
+    rows = await _notifications(db)
+    assert rows[0].payload["title"] == "Write brief"
+    assert rows[0].payload["body"] == "Your scheduled task starts now."
