@@ -383,6 +383,10 @@ class BoardCard(BaseModel):
     #: for a one-off/stopped row. The board renders it; the rule itself stays an
     #: internal anchor the card never exposes.
     repeat_label: str | None = None
+    #: The read-only series identity the row was materialized from, or None for
+    #: a one-off card. The board derives the occurrence's day token from it, so a
+    #: row whose repeat was removed still names its day.
+    series_id: str | None = None
 
 
 class CoachOrderEntry(BaseModel):

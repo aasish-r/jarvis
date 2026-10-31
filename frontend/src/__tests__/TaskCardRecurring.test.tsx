@@ -69,6 +69,72 @@ describe("TaskCard recurring surfaces", () => {
     expect(screen.queryByText(/↻/)).not.toBeInTheDocument();
   });
 
+  it("names the occurrence's own day beside the cadence", () => {
+    renderCard(
+      makeTask({
+        title: "Work out",
+        repeat_label: "Daily",
+        series_id: "series-1",
+        scheduled_date: "2026-10-27",
+      }),
+    );
+
+    expect(screen.getByText("↻ Daily")).toBeInTheDocument();
+    expect(screen.getByText("Tue, Oct 27")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Occurrence on Tue, Oct 27"),
+    ).toBeInTheDocument();
+  });
+
+  it("follows the occurrence when its day moves", () => {
+    const { rerender } = renderCard(
+      makeTask({
+        title: "Work out",
+        repeat_label: "Daily",
+        series_id: "series-1",
+        scheduled_date: "2026-10-27",
+      }),
+    );
+    expect(screen.getByText("Tue, Oct 27")).toBeInTheDocument();
+
+    rerender(
+      <DndContext>
+        <TaskCard
+          task={makeTask({
+            title: "Work out",
+            repeat_label: "Daily",
+            series_id: "series-1",
+            scheduled_date: "2026-10-28",
+          })}
+          onUpdate={vi.fn()}
+          onOpenDetail={vi.fn()}
+        />
+      </DndContext>,
+    );
+
+    expect(screen.getByText("Wed, Oct 28")).toBeInTheDocument();
+    expect(screen.queryByText("Tue, Oct 27")).not.toBeInTheDocument();
+  });
+
+  it("names no day on a one-off task, even a scheduled one", () => {
+    renderCard(makeTask({ title: "Buy milk", scheduled_date: "2026-10-27" }));
+
+    expect(screen.queryByText("Tue, Oct 27")).not.toBeInTheDocument();
+  });
+
+  it("still names the day once the repeat is removed", () => {
+    renderCard(
+      makeTask({
+        title: "Old habit",
+        repeat_label: null,
+        series_id: "series-1",
+        scheduled_date: "2026-10-27",
+      }),
+    );
+
+    expect(screen.getByText("Tue, Oct 27")).toBeInTheDocument();
+  });
+
   it("renders a Missed occurrence muted, labelled, and without a completion checkbox", () => {
     const { container } = renderCard(
       makeTask({

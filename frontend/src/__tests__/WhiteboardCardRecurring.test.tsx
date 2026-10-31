@@ -36,4 +36,62 @@ describe("WhiteboardCard recurring surface", () => {
 
     expect(screen.queryByText(/↻/)).not.toBeInTheDocument();
   });
+
+  it("names the occurrence's own day so two cards cannot be confused", () => {
+    render(
+      <>
+        <WhiteboardCard
+          card={card({
+            task_id: "carried",
+            title: "Work out",
+            repeat_label: "Daily",
+            series_id: "series-1",
+            scheduled_date: "2026-10-27",
+            carried_days: 1,
+          })}
+        />
+        <WhiteboardCard
+          card={card({
+            task_id: "today",
+            title: "Work out",
+            repeat_label: "Daily",
+            series_id: "series-1",
+            scheduled_date: "2026-10-28",
+          })}
+        />
+      </>,
+    );
+
+    expect(screen.getByText("Tue, Oct 27")).toBeInTheDocument();
+    expect(screen.getByText("Wed, Oct 28")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Occurrence on Tue, Oct 27"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("carried 1 day")).toBeInTheDocument();
+  });
+
+  it("still names the day once the repeat is removed", () => {
+    render(
+      <WhiteboardCard
+        card={card({
+          title: "Old habit",
+          repeat_label: null,
+          series_id: "series-1",
+          scheduled_date: "2026-10-27",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Tue, Oct 27")).toBeInTheDocument();
+  });
+
+  it("names no day on a one-off card even when it is scheduled", () => {
+    render(
+      <WhiteboardCard
+        card={card({ title: "Pick up parcel", scheduled_date: "2026-10-27" })}
+      />,
+    );
+
+    expect(screen.queryByText("Tue, Oct 27")).not.toBeInTheDocument();
+  });
 });

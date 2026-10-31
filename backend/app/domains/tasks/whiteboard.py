@@ -169,6 +169,9 @@ def _card(task: Task, zone: BoardZone, day: date, tz: ZoneInfo) -> BoardCard:
         # A recurring occurrence says so, quietly. The property reads the eagerly
         # loaded anchor and never triggers IO.
         repeat_label=task.repeat_label,
+        # The series identity survives a stop, so the card can still name the
+        # occurrence's own day after the repeat is removed.
+        series_id=task.series_id,
     )
 
 
