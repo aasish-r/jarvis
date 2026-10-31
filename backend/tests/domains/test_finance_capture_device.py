@@ -61,6 +61,7 @@ def _item(
     title: str | None = "Payment successful",
     body: str = "You paid ₹250.00 to Swiggy via Google Pay.",
     posted_at_ms: int = 1_793_404_800_000,
+    stage_only: bool = False,
 ) -> dict:
     return {
         "external_id": external_id,
@@ -68,6 +69,7 @@ def _item(
         "title": title,
         "body": body,
         "posted_at_ms": posted_at_ms,
+        "stage_only": stage_only,
     }
 
 
@@ -101,6 +103,20 @@ def test_contract_cases_parse_identically():
         occurred_on = parsed.occurred_on.isoformat() if parsed.occurred_on else None
         assert occurred_on == expected["occurred_on"], case["name"]
         assert pipeline.DIRECTIONS.get(parsed.kind) == expected["direction"], case["name"]
+
+    # The one-time history-import contract: stage_only is per-item, defaults to
+    # false for every live case, and the flagged case declares its staging result.
+    stage_only_cases = [case for case in contract["cases"] if case.get("stage_only")]
+    assert [case["name"] for case in stage_only_cases] == ["sms_backfill_stage_only"]
+    backfill = stage_only_cases[0]
+    assert backfill["source"] == "sms"
+    assert backfill["expect"]["ingest"] == {
+        "status": "staged",
+        "note": pipeline.IMPORT_REVIEW_NOTE,
+    }
+    for case in contract["cases"]:
+        if case is not backfill:
+            assert case.get("stage_only", False) is False, case["name"]
 
 
 # --- Auth ---------------------------------------------------------------------
@@ -312,6 +328,94 @@ async def test_complete_bank_sms_autobooks_once(client, db, auth):
     ).scalar_one()
     assert cursor.watermark == str(item["posted_at_ms"])
     assert cursor.last_synced_at is not None
+
+
+async def test_stage_only_import_stages_trusted_item_for_review(client, db, auth):
+    headers, user_id = auth
+    await finance_service.list_heads(db, user_id)
+    await finance_service.create_account(
+        db, user_id, {"name": "HDFC Savings", "kind": "bank", "last4": "1234"}
+    )
+    device_headers = await _pair_device(db, user_id)
+    contract = fixtures.load_device_contract()
+    sms_case = next(case for case in contract["cases"] if case["name"] == "sms_bank_debit")
+    item = _item(
+        external_id="backfill-sms-1",
+        sender=sms_case["sender"],
+        title=sms_case["title"],
+        body=sms_case["body"],
+        stage_only=True,
+    )
+
+    response = await client.post(
+        INGEST_URL, json=_batch(source="sms", items=[item]), headers=device_headers
+    )
+    assert response.status_code == 202, response.text
+    report = response.json()
+    assert report["staged"] == 1, report
+    assert report["posted"] == 0, report
+
+    transaction_count = await db.scalar(
+        select(func.count())
+        .select_from(FinanceTransaction)
+        .where(FinanceTransaction.user_id == user_id)
+    )
+    assert transaction_count == 0
+    candidate = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(FinanceCaptureCandidate.user_id == user_id)
+        )
+    ).scalar_one()
+    assert candidate.status == "staged"
+    assert candidate.note == pipeline.IMPORT_REVIEW_NOTE
+
+    review = await client.get("/api/finance/review", headers=headers)
+    assert review.status_code == 200, review.text
+    rows = review.json()
+    assert [row["id"] for row in rows] == [candidate.id]
+    assert rows[0]["note"] == pipeline.IMPORT_REVIEW_NOTE
+
+
+async def test_stage_only_strong_duplicate_still_merges(client, db, auth):
+    _headers, user_id = auth
+    await finance_service.list_heads(db, user_id)
+    await finance_service.create_account(
+        db, user_id, {"name": "HDFC Savings", "kind": "bank", "last4": "1234"}
+    )
+    device_headers = await _pair_device(db, user_id)
+    contract = fixtures.load_device_contract()
+    sms_case = next(case for case in contract["cases"] if case["name"] == "sms_bank_debit")
+    live_item = _item(
+        external_id="live-sms-1",
+        sender=sms_case["sender"],
+        title=sms_case["title"],
+        body=sms_case["body"],
+    )
+    await client.post(
+        INGEST_URL, json=_batch(source="sms", items=[live_item]), headers=device_headers
+    )
+    backfill_item = _item(
+        external_id="backfill-strong-dup-1",
+        sender=sms_case["sender"],
+        title=sms_case["title"],
+        body=sms_case["body"],
+        stage_only=True,
+    )
+
+    response = await client.post(
+        INGEST_URL, json=_batch(source="sms", items=[backfill_item]), headers=device_headers
+    )
+
+    assert response.status_code == 202, response.text
+    report = response.json()
+    assert report["merged"] == 1, report
+    assert report["staged"] == 0, report
+    transaction_count = await db.scalar(
+        select(func.count())
+        .select_from(FinanceTransaction)
+        .where(FinanceTransaction.user_id == user_id)
+    )
+    assert transaction_count == 1
 
 
 @pytest.mark.parametrize(
