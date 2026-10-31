@@ -10,6 +10,8 @@ data class QueuedFinanceCapture(
     val title: String?,
     val body: String,
     val postedAtMs: Long,
+    /** Backfilled history is `true`: the server stages it for review (#339). */
+    val stageOnly: Boolean = false,
 )
 
 /**
@@ -48,6 +50,7 @@ object FinanceCapturePayload {
             title = candidate.title,
             body = candidate.body,
             postedAtMs = candidate.postedAtMs,
+            stageOnly = candidate.stageOnly,
         )
 
     fun batchJson(source: String, items: List<QueuedFinanceCapture>): String {
@@ -64,6 +67,7 @@ object FinanceCapturePayload {
                 }
                 append(",\"body\":\"").append(escape(item.body)).append("\",")
                 append("\"posted_at_ms\":").append(item.postedAtMs)
+                append(",\"stage_only\":").append(item.stageOnly)
                 append('}')
             }
         }

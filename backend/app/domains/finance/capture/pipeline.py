@@ -49,6 +49,8 @@ PHONE_SOURCE = "phone"
 SMS_SOURCE = "sms"
 DEVICE_SOURCES = (PHONE_SOURCE, SMS_SOURCE)
 
+IMPORT_REVIEW_NOTE = "Imported from your message history — review before booking."
+
 AUTO_POSTED = "auto_posted"
 CHOSEN = "approved"
 MERGED = "merged"
@@ -322,11 +324,14 @@ async def _ingest_parsed(
     body: str,
     received_at: datetime,
     parsed: ParsedCandidate | None,
+    force_review: bool = False,
 ) -> IngestOutcome:
     """Store one immutable source record and book/stage its parsed candidate.
 
     The caller has already resolved the allowlisted parser; ``None`` means
-    evidence-only (still stored for audit and later re-parsing).
+    evidence-only (still stored for audit and later re-parsing). ``force_review``
+    is the one-time history-import path: a strong match still merges, but a
+    trusted + complete item stages for review instead of auto-posting.
     """
     existing = await _find_source_record(db, user_id, source_name, external_message_id)
     if existing is not None:
@@ -428,13 +433,15 @@ async def _ingest_parsed(
     trusted_and_complete = (
         parsed.trusted and parsed.amount_minor is not None and parsed.account_last4 is not None
     )
-    if not trusted_and_complete or match.kind == "medium":
+    if not trusted_and_complete or match.kind == "medium" or force_review:
         if match.kind == "medium":
             candidate.note = (
                 "Possible duplicate — review before booking."
                 if not candidate.note
                 else f"{candidate.note} Possible duplicate."
             )
+        elif force_review and trusted_and_complete and candidate.note is None:
+            candidate.note = IMPORT_REVIEW_NOTE
         elif candidate.note is None:
             candidate.note = (
                 "Missing account/card identity or amount."
@@ -490,7 +497,11 @@ async def _ingest_parsed(
 
 
 async def ingest_device_capture(
-    db: AsyncSession, user_id: str, capture: RawCapture
+    db: AsyncSession,
+    user_id: str,
+    capture: RawCapture,
+    *,
+    force_review: bool = False,
 ) -> IngestOutcome:
     """Store and process one filtered Android notification or bank SMS.
 
@@ -498,6 +509,9 @@ async def ingest_device_capture(
     text; the server re-parses deterministically, so a client bug or a tampered
     upload cannot invent a booking. Idempotent on ``(user, source, external id)``,
     which the phone derives from the message content so a retry cannot duplicate.
+
+    ``force_review`` is set only by the one-time SMS-inbox backfill: imported
+    history items never auto-book, so they queue in the Money review strip.
     """
     if capture.source not in DEVICE_SOURCES:
         raise ValueError(f"Unknown capture source: {capture.source}")
@@ -512,6 +526,7 @@ async def ingest_device_capture(
         body=capture.body,
         received_at=capture.received_at,
         parsed=parsed,
+        force_review=force_review,
     )
 
 

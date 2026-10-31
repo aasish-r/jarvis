@@ -47,7 +47,7 @@ class FinanceCapturePayloadTest {
         assertEquals(2, items.length())
         val first = items.getJSONObject(0)
         assertEquals(
-            setOf("external_id", "sender", "title", "body", "posted_at_ms"),
+            setOf("external_id", "sender", "title", "body", "posted_at_ms", "stage_only"),
             first.keys().asSequence().toSet(),
         )
         assertTrue(first.getString("external_id").startsWith("n:"))
@@ -56,6 +56,67 @@ class FinanceCapturePayloadTest {
         assertEquals("You paid ₹250.00 to Swiggy.", first.getString("body"))
         assertEquals(1_793_404_800_000L, first.getLong("posted_at_ms"))
         assertTrue(items.getJSONObject(1).isNull("title"))
+    }
+
+    @Test
+    fun `live captures serialize stage_only false`() {
+        val json = FinanceCapturePayload.batchJson(
+            "phone",
+            listOf(FinanceCapturePayload.queued(candidate())),
+        )
+        val item = JSONObject(json).getJSONArray("items").getJSONObject(0)
+        assertEquals(false, item.getBoolean("stage_only"))
+    }
+
+    @Test
+    fun `backfilled history serializes stage_only true per item`() {
+        val backfill = candidate(source = "sms", sender = "VK-HDFCBK").copy(stageOnly = true)
+        val json = FinanceCapturePayload.batchJson(
+            "sms",
+            listOf(
+                FinanceCapturePayload.queued(backfill),
+                FinanceCapturePayload.queued(candidate()),
+            ),
+        )
+        val items = JSONObject(json).getJSONArray("items")
+        assertEquals(true, items.getJSONObject(0).getBoolean("stage_only"))
+        assertEquals(false, items.getJSONObject(1).getBoolean("stage_only"))
+    }
+
+    @Test
+    fun `the shared contract fixture's stage_only semantics are wired through`() {
+        val text = requireNotNull(
+            javaClass.classLoader.getResource("finance_device_capture_contract.json"),
+        ).readText(Charsets.UTF_8)
+        val cases = JSONObject(text).getJSONArray("cases")
+        var backfillCases = 0
+        for (index in 0 until cases.length()) {
+            val case = cases.getJSONObject(index)
+            val expected = case.getJSONObject("expect").getJSONObject("client")
+            if (!expected.getBoolean("eligible")) continue
+            val stageOnly = case.optBoolean("stage_only", false)
+            val draft = FinanceTransactionFilter.classify(
+                source = case.getString("source"),
+                sender = case.getString("sender"),
+                title = if (case.isNull("title")) null else case.getString("title"),
+                body = case.getString("body"),
+                postedAtMs = case.getLong("posted_at_ms"),
+            ) ?: continue
+            val payload = JSONObject(
+                FinanceCapturePayload.batchJson(
+                    case.getString("source"),
+                    listOf(FinanceCapturePayload.queued(draft.copy(stageOnly = stageOnly))),
+                ),
+            )
+            assertEquals(
+                case.getString("name"),
+                stageOnly,
+                payload.getJSONArray("items").getJSONObject(0).getBoolean("stage_only"),
+            )
+            if (stageOnly) backfillCases += 1
+        }
+        // The backend peer added the history-import case; the fixture is shared.
+        assertEquals(1, backfillCases)
     }
 
     @Test

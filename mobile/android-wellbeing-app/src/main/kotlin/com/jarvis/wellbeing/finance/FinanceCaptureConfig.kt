@@ -56,9 +56,17 @@ object FinanceCaptureConfig {
 
     const val INGEST_PATH = "/api/finance/device/ingest"
 
+    // One-time past-SMS import (#339): bounded so review stays manageable and an
+    // inbox import cannot pin the device or flood the review strip.
+    const val BACKFILL_WINDOW_DAYS = 365
+    const val BACKFILL_MAX_SCAN = 1_500
+    const val BACKFILL_MAX_IMPORT = 200
+    const val BACKFILL_FLUSH_EVERY = 40
+
     const val PREF_SMS_OPT_IN = "finance_sms_opt_in"
     const val PREF_QUEUE = "finance_capture_queue"
     const val PREF_LAST_UPLOAD_MS = "finance_capture_last_upload_ms"
     const val PREF_LAST_UPLOAD_COUNT = "finance_capture_last_upload_count"
     const val PREF_LAST_ERROR = "finance_capture_last_error"
+    const val PREF_BACKFILL_LAST_AT = "finance_sms_backfill_last_at"
 }
