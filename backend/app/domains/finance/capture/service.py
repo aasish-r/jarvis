@@ -1,53 +1,36 @@
-"""Capture service: the separate Gmail connection, the sync pass and review queue.
+"""Capture service: phone ingest and the human review queue.
 
-The connection is a *separate* Google grant from Calendar (ADR-0055): same
-OAuth client, only ``gmail.readonly``, its own encrypted refresh token and its
-own callback. This module owns the lifecycle (connect/status/reauth/disconnect),
-the watermark-driven scheduler pass, and the human decisions over staged
-candidates. Network reads happen outside the SQLite write transaction: the pass
-commits the in-flight read, fetches, then writes and commits once.
-
-Nothing here exposes raw message bodies. Review rows carry the evidence header
-(sender, subject, received time) only.
+v1 capture is phone-only: the paired Android device uploads filtered bank/UPI app
+notifications and opt-in bank SMS, which run through the shared evidence-first
+pipeline. This module owns the device batch seam and the human decisions over
+staged candidates. Nothing here exposes raw message bodies; review rows carry the
+evidence header (sender, subject, received time) only.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-import jwt
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
-from app.core.effects import EffectResource, write_effect
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import mail_client, pipeline
-from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
+from app.domains.finance.capture import pipeline
 from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
     FinanceImportCursor,
-    FinanceMailConnection,
     FinanceSourceRecord,
 )
 from app.domains.finance.capture.schemas import (
     AcceptCandidateResponse,
     DeviceCaptureBatch,
     DeviceIngestReport,
-    MailConnectionStatus,
     ReviewCandidateResponse,
 )
 from app.domains.finance.models import FinanceHead
 
 logger = logging.getLogger(__name__)
-
-GMAIL_SOURCE = "gmail"
-CAPTURE_LABEL = "Jarvis/Finance"
-OAUTH_STATE_TTL = timedelta(minutes=5)
-_OAUTH_STATE_PURPOSE = "finance_gmail_oauth_state"
 
 
 def _utcnow() -> datetime:
@@ -58,44 +41,8 @@ def _truncate_error(reason: str | None) -> str:
     return (reason or "")[:240]
 
 
-# --- OAuth state (CSRF) -------------------------------------------------------
-
-
-def make_oauth_state(user_id: str) -> str:
-    """Signed short-lived state for the finance Gmail grant (Calendar untouched)."""
-    payload = {
-        "sub": user_id,
-        "purpose": _OAUTH_STATE_PURPOSE,
-        "exp": datetime.now(UTC) + OAUTH_STATE_TTL,
-    }
-    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
-
-
-def verify_oauth_state(state: str) -> str:
-    try:
-        payload = jwt.decode(state, settings.jwt_secret, algorithms=["HS256"])
-    except jwt.PyJWTError as exc:
-        raise ValueError(f"invalid oauth state: {exc}") from exc
-    if payload.get("purpose") != _OAUTH_STATE_PURPOSE:
-        raise ValueError("oauth state purpose mismatch")
-    sub = payload.get("sub")
-    if not isinstance(sub, str) or not sub:
-        raise ValueError("oauth state missing sub")
-    return sub
-
-
-# --- Connection lifecycle -----------------------------------------------------
-
-
-async def get_connection(db: AsyncSession, user_id: str) -> FinanceMailConnection | None:
-    result = await db.execute(
-        select(FinanceMailConnection).where(FinanceMailConnection.user_id == user_id)
-    )
-    return result.scalar_one_or_none()
-
-
 async def _get_or_create_cursor(
-    db: AsyncSession, user_id: str, source: str = GMAIL_SOURCE
+    db: AsyncSession, user_id: str, source: str = "phone"
 ) -> FinanceImportCursor:
     result = await db.execute(
         select(FinanceImportCursor).where(
@@ -109,260 +56,6 @@ async def _get_or_create_cursor(
         db.add(cursor)
         await db.flush()
     return cursor
-
-
-async def get_status(db: AsyncSession, user_id: str) -> MailConnectionStatus:
-    conn = await get_connection(db, user_id)
-    if conn is None:
-        return MailConnectionStatus(
-            status="disconnected",
-            label=CAPTURE_LABEL,
-            setup_hint=(
-                "Connect Gmail to capture transaction alerts. Jarvis reads only the "
-                f"'{CAPTURE_LABEL}' label with read-only access."
-            ),
-        )
-    hint = None
-    if conn.status == "active" and conn.last_synced_at is None:
-        hint = (
-            "Create a Gmail filter that applies the label "
-            f"'{conn.label}' to your bank and card transaction alerts, then the next "
-            "sync will pick them up."
-        )
-    return MailConnectionStatus(
-        status=conn.status,
-        email=conn.email,
-        label=conn.label,
-        last_synced_at=conn.last_synced_at,
-        last_error=conn.last_sync_error,
-        setup_hint=hint,
-    )
-
-
-async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceMailConnection:
-    """Exchange the OAuth code for an encrypted finance-only Gmail connection."""
-    creds = mail_client.exchange_code(code)
-    refresh_token = creds.refresh_token
-    if not refresh_token:
-        raise ValueError("Google did not return a refresh_token")
-    email = mail_client.fetch_account_email(creds)
-    now = _utcnow()
-
-    # A reconnect replaces the previous grant and its raw evidence; canonical
-    # transactions the owner already reviewed stay (ADR-0055 disconnect rule).
-    await _delete_capture_state(db, user_id)
-    connection = FinanceMailConnection(
-        user_id=user_id,
-        email=email or "",
-        refresh_token_encrypted=encrypt_secret(refresh_token),
-        scopes=" ".join(getattr(creds, "scopes", None) or mail_client.GMAIL_SCOPES),
-        label=CAPTURE_LABEL,
-        status="active",
-        connected_at=now,
-    )
-    db.add(connection)
-    await db.flush()
-    write_effect(EffectResource.finance)
-    logger.info("finance gmail connected user=%s", user_id)
-    return connection
-
-
-async def disconnect(db: AsyncSession, user_id: str) -> None:
-    """Delete the credential, cursors and raw evidence; keep canonical ledger rows."""
-    await _delete_capture_state(db, user_id)
-    write_effect(EffectResource.finance)
-    logger.info("finance gmail disconnected user=%s", user_id)
-
-
-async def _delete_capture_state(db: AsyncSession, user_id: str) -> None:
-    await db.execute(
-        delete(FinanceCaptureCandidate).where(FinanceCaptureCandidate.user_id == user_id)
-    )
-    await db.execute(delete(FinanceSourceRecord).where(FinanceSourceRecord.user_id == user_id))
-    await db.execute(
-        delete(FinanceImportCursor).where(
-            FinanceImportCursor.user_id == user_id,
-            FinanceImportCursor.source == GMAIL_SOURCE,
-        )
-    )
-    await db.execute(delete(FinanceMailConnection).where(FinanceMailConnection.user_id == user_id))
-
-
-async def _flip_to_reauth_required(db: AsyncSession, user_id: str, reason: str) -> None:
-    conn = await get_connection(db, user_id)
-    if conn is None:
-        return
-    conn.status = "reauth_required"
-    conn.last_sync_error = _truncate_error(reason)
-    await db.flush()
-    logger.warning("finance gmail reauth_required user=%s", user_id)
-
-
-async def _record_sync_error(db: AsyncSession, user_id: str, reason: str) -> None:
-    conn = await get_connection(db, user_id)
-    cursor = await _get_or_create_cursor(db, user_id)
-    truncated = _truncate_error(reason)
-    cursor.last_error = truncated
-    cursor.last_attempt_at = _utcnow()
-    if conn is not None:
-        conn.last_sync_error = truncated
-    await db.flush()
-
-
-# --- The sync pass ------------------------------------------------------------
-
-
-@dataclass
-class SyncReport:
-    status: str
-    messages: int = 0
-    staged: int = 0
-    posted: int = 0
-    merged: int = 0
-    ignored: int = 0
-    parse_failed: int = 0
-    failed: int = 0
-    error: str | None = None
-    full_resync: bool = False
-
-
-async def sync_user(
-    db: AsyncSession,
-    user_id: str,
-    *,
-    fetcher=mail_client.fetch_new_emails,
-) -> SyncReport:
-    """One capped, watermark-driven Gmail pass for one owner.
-
-    The network read happens after the in-flight transaction is committed and
-    before any capture write, so the SQLite writer is never held across network
-    I/O. A crashed pass leaves the cursor untouched; the source-record identity
-    makes the replay idempotent.
-    """
-    conn = await get_connection(db, user_id)
-    if conn is None:
-        return SyncReport(status="disconnected")
-    if conn.status != "active":
-        return SyncReport(status=conn.status, error=conn.last_sync_error)
-
-    try:
-        token = decrypt_secret(conn.refresh_token_encrypted)
-    except Exception as exc:  # noqa: BLE001 — a rotated JWT secret must re-auth, not crash
-        logger.exception("finance gmail token decrypt failed user=%s", user_id)
-        await _flip_to_reauth_required(
-            db, user_id, "Stored Gmail token cannot be decrypted; reconnect Gmail."
-        )
-        await db.commit()
-        return SyncReport(status="reauth_required", error=_truncate_error(str(exc)))
-    cursor = await _get_or_create_cursor(db, user_id)
-    label = conn.label
-    watermark = cursor.watermark
-    conn_id = conn.id
-
-    cursor.last_attempt_at = _utcnow()
-    await db.flush()
-    await db.commit()
-
-    try:
-        result = await asyncio.to_thread(fetcher, token, label, watermark)
-    except mail_client.GmailReauthRequired as exc:
-        await _flip_to_reauth_required(db, user_id, str(exc))
-        await db.commit()
-        return SyncReport(status="reauth_required", error=_truncate_error(str(exc)))
-    except mail_client.GmailLabelMissingError as exc:
-        await _record_sync_error(db, user_id, str(exc))
-        await db.commit()
-        return SyncReport(status="setup_required", error=_truncate_error(str(exc)))
-    except mail_client.GmailCaptureError as exc:
-        await _record_sync_error(db, user_id, str(exc))
-        await db.commit()
-        return SyncReport(status="failed", error=_truncate_error(str(exc)))
-    except Exception as exc:  # noqa: BLE001 — a pass must never crash the scheduler
-        logger.exception("finance gmail sync failed user=%s", user_id)
-        await _record_sync_error(db, user_id, f"{type(exc).__name__}: {exc}")
-        await db.commit()
-        return SyncReport(status="failed", error=_truncate_error(str(exc)))
-
-    conn = await db.get(FinanceMailConnection, conn_id)
-    if conn is None:
-        return SyncReport(status="disconnected")
-    cursor = await _get_or_create_cursor(db, user_id)
-
-    report = SyncReport(
-        status="synced", messages=len(result.emails), full_resync=result.full_resync
-    )
-    for email in result.emails:
-        try:
-            # A savepoint per message: an IntegrityError in one message rolls back
-            # only its own write, leaving the session usable for the rest of the pass.
-            async with db.begin_nested():
-                outcome = await pipeline.ingest_email(db, user_id, email)
-        except Exception:  # noqa: BLE001 — one bad message never strands the pass
-            logger.exception(
-                "finance capture ingest failed user=%s message=%s",
-                user_id,
-                email.message_id,
-            )
-            report.failed += 1
-            continue
-        if outcome.status == pipeline.AUTO_POSTED:
-            report.posted += 1
-        elif outcome.status == pipeline.MERGED:
-            report.merged += 1
-        elif outcome.status == pipeline.STAGED:
-            report.staged += 1
-        elif outcome.status == "ignored":
-            report.ignored += 1
-        else:
-            report.parse_failed += 1
-
-    now = _utcnow()
-    if result.watermark:
-        cursor.watermark = result.watermark
-    cursor.last_synced_at = now
-    cursor.last_error = None
-    conn.last_synced_at = now
-    conn.last_sync_error = None
-    await db.flush()
-    await db.commit()
-    logger.info(
-        "finance gmail sync user=%s messages=%d posted=%d staged=%d merged=%d ignored=%d",
-        user_id,
-        report.messages,
-        report.posted,
-        report.staged,
-        report.merged,
-        report.ignored,
-    )
-    return report
-
-
-async def sync_all_connections() -> dict[str, int]:
-    """Scheduler target: run one capped pass for every active connection."""
-    from app.core.db import async_session
-
-    async with async_session() as db:
-        result = await db.execute(
-            select(FinanceMailConnection.user_id).where(FinanceMailConnection.status == "active")
-        )
-        user_ids = list(result.scalars().all())
-
-    summary = {"users": 0, "messages": 0, "posted": 0, "staged": 0, "failed": 0}
-    for user_id in user_ids:
-        async with async_session() as db:
-            try:
-                report = await sync_user(db, user_id)
-            except Exception:  # noqa: BLE001
-                logger.exception("finance capture pass failed user=%s", user_id)
-                summary["failed"] += 1
-                continue
-        summary["users"] += 1
-        summary["messages"] += report.messages
-        summary["posted"] += report.posted
-        summary["staged"] += report.staged
-        if report.status == "failed":
-            summary["failed"] += 1
-    return summary
 
 
 # --- Android device ingest ----------------------------------------------------
@@ -384,8 +77,8 @@ async def ingest_device_batch(
     function owns the per-batch cap, the per-item idempotency (the pipeline's
     source-record identity), and the import cursor for the ``phone``/``sms``
     source. A single bad item never strands the batch; raw evidence and the
-    parser output are identical to the Gmail path, so re-parsing after a parser
-    upgrade sees the same rows.
+    parser output are the same as every other capture path, so re-parsing after a
+    parser upgrade sees the same rows.
     """
     if len(batch.items) > DEVICE_BATCH_MAX_ITEMS:
         raise ValueError(f"A capture batch holds at most {DEVICE_BATCH_MAX_ITEMS} items.")
