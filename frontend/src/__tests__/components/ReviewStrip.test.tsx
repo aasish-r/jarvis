@@ -28,7 +28,7 @@ const HEADS: FinanceHead[] = [
 
 const CANDIDATE: FinanceReviewCandidate = {
   id: "c1",
-  source: "gmail",
+  source: "phone",
   status: "staged",
   kind: "expense",
   amount_minor: 600_000,
@@ -107,7 +107,7 @@ describe("ReviewStrip capture candidates", () => {
     const row = screen.getByTestId("finance-review-candidate-c1");
     expect(within(row).getByText("CAR SERVICE")).toBeInTheDocument();
     expect(within(row).getByText("₹6,000")).toBeInTheDocument();
-    expect(within(row).getByText("Gmail")).toBeInTheDocument();
+    expect(within(row).getByText("Phone")).toBeInTheDocument();
     expect(within(row).getByText("Suggested: Car service")).toBeInTheDocument();
     expect(within(row).getByText(/alerts@hdfcbank\.com/)).toBeInTheDocument();
     expect(
@@ -157,6 +157,12 @@ describe("ReviewStrip capture candidates", () => {
     expect(keep).toBeEnabled();
     fireEvent.click(keep);
     expect(onAssign).toHaveBeenCalledWith(SORTED, "h-car");
+  });
+
+  it("labels an SMS capture with an SMS source chip", () => {
+    renderStrip({ candidates: [{ ...CANDIDATE, id: "c2", source: "sms" }] });
+
+    expect(screen.getByText("SMS")).toBeInTheDocument();
   });
 
   it("ignores a candidate", () => {
