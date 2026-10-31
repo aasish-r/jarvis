@@ -98,7 +98,7 @@ A planned time block on the Planner (`time_blocks`; a repeating slot is a `slot_
 _Avoid_: Event, calendar entry (a Google Calendar event is a separate read), block type, task block.
 
 **Focus session**:
-A `focus` time block the user worked through rather than only planned. It can be started and ended live (`planner.start_focus` / `planner.finish_focus`), or logged after the fact with a length and an end time — "a 1 hour focus session ending now" — through `planner.create_focus_session`; a window that has not ended yet is a planned focus block. Logged sessions are recorded `done` with their real start and end.
+A `focus` time block the user worked through rather than only planned. It can be started and ended live (`planner.start_focus` / `planner.finish_focus`), or logged after the fact with a length and an end time — "a 1 hour focus session ending now" — through `planner.create_focus_session`; a window that has not ended yet is a planned focus block. Logged sessions are recorded `done` with their real start and end. Tasks named when it starts attach to it, and tasks can be linked to a session that is already running (`planner.update_slot` or the Planner's content-only session editor); the session keeps its own title and life area while the timer runs, and only Finish writes its end.
 _Avoid_: Pomodoro, timer, countdown (it is not a timer), focus block (that is the planned kind).
 
 **Memory**:

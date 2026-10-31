@@ -350,6 +350,66 @@ describe("GridBlock planner-block edit gating", () => {
     expect(drag.disabled).toBe(true);
   });
 
+  it("opens the content-only editor for a running focus session", () => {
+    renderBlock(
+      makeBlock("in_progress", {
+        block_type: "focus",
+        title: "Focus session",
+        ends_at: null,
+        tasks: [],
+      }),
+    );
+
+    expect(screen.getByRole("gridcell").className).toMatch(/cursor-pointer/);
+
+    fireEvent.click(screen.getByRole("gridcell"));
+
+    expect(
+      screen.getByRole("dialog", { name: "Focus session" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Search tasks")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Slot title")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Start time")).not.toBeInTheDocument();
+    // The session still owns no drag/resize and no cancel control.
+    expect(drag.disabled).toBe(true);
+    expect(
+      screen.queryByRole("button", { name: "Cancel slot" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("links a task to the running session without writing its clock", () => {
+    const onUpdate = vi.fn();
+    const candidate = {
+      id: "task-1",
+      title: "Trip planning",
+      priority: 2,
+      effort_category: null,
+      goal_id: null,
+      due_date: null,
+      estimated_minutes: 30,
+      completed_at: null,
+    };
+
+    renderBlock(
+      makeBlock("in_progress", {
+        block_type: "focus",
+        title: "Focus session",
+        ends_at: null,
+        tasks: [],
+      }),
+      { tasks: [candidate], onUpdate },
+    );
+
+    fireEvent.click(screen.getByRole("gridcell"));
+    fireEvent.click(screen.getByRole("button", { name: /Trip planning/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(onUpdate).toHaveBeenCalledWith("b1", { task_ids: ["task-1"] });
+    const call = onUpdate.mock.calls[0][1] as Record<string, unknown>;
+    expect(call).not.toHaveProperty("starts_at");
+    expect(call).not.toHaveProperty("ends_at");
+  });
+
   it("closes the editor from its close control without re-opening it", () => {
     renderBlock(makeBlock("planned", { block_type: "focus" }));
 

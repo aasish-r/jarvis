@@ -5,7 +5,6 @@ import {
   blockEnd,
   canComplete,
   canDrag,
-  canEdit,
   canReopen,
   canTransition,
   hasOutcome,
@@ -43,7 +42,6 @@ interface MatrixRow {
   canComplete: boolean;
   canReopen: boolean;
   canDrag: boolean;
-  canEdit: boolean;
 }
 
 const MATRIX: MatrixRow[] = [
@@ -52,28 +50,26 @@ const MATRIX: MatrixRow[] = [
     canComplete: true,
     canReopen: false,
     canDrag: true,
-    canEdit: true,
   },
   {
     status: "in_progress",
+    // The running block opens a content-only editor (task links only); Finish
+    // still owns its clock, so it remains undraggable and unticked.
     canComplete: false,
     canReopen: false,
     canDrag: false,
-    canEdit: false,
   },
   {
     status: "done",
     canComplete: false,
     canReopen: true,
     canDrag: false,
-    canEdit: true,
   },
   {
     status: "cancelled",
     canComplete: false,
     canReopen: false,
     canDrag: false,
-    canEdit: true,
   },
 ];
 
@@ -84,7 +80,6 @@ describe("slot status matrix", () => {
     expect(canComplete(block)).toBe(row.canComplete);
     expect(canReopen(block)).toBe(row.canReopen);
     expect(canDrag(block)).toBe(row.canDrag);
-    expect(canEdit(block)).toBe(row.canEdit);
   });
 
   it("lists every status exactly once", () => {
@@ -138,13 +133,6 @@ describe("the drag rule", () => {
     expect(canDrag(makeBlock("done"))).toBe(false);
     expect(canDrag(makeBlock("cancelled"))).toBe(false);
     expect(canDrag(makeBlock("in_progress"))).toBe(false);
-  });
-
-  it("keeps a cancelled block openable even though it cannot move", () => {
-    const cancelled = makeBlock("cancelled");
-
-    expect(canDrag(cancelled)).toBe(false);
-    expect(canEdit(cancelled)).toBe(true);
   });
 });
 
