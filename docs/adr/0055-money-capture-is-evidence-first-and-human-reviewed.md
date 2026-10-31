@@ -179,4 +179,39 @@ The decision above is unchanged; the sender gate is corrected:
   dedupes by external id and server ingest is idempotent.
 
 Phone-only capture, evidence-first parsing and the review-only (never auto-book) rule for imported
-history are unchanged.
+history are unchanged. _(Superseded by Addendum #3, which makes imported history use the
+live-capture confidence gate.)_
+
+## Addendum #3 (2026-10-31): imported history uses the live-capture confidence gate
+
+Addendum #2's importer was deliberately review-only: every imported item was marked
+`stage_only` and the pipeline forced it to stage. The owner overrode that after using it: **if
+the parse is confident, book the history** — the same trust rule live capture already uses —
+instead of making a year of spending wait in a review queue. Reusing the existing gate (no new
+confidence service) is the decision:
+
+- An imported item auto-books under exactly the live-capture rule: allowlisted deterministic
+  parser, `trusted`, amount present, account/card identity present, and no medium/strong-
+  duplicate ambiguity (a strong match merges instead of booking twice).
+- Lower-confidence imports still stage with the "Imported from your message history" note:
+  truncated alerts ("Sent Rs.97000.00" with no account/merchant), missing account/card
+  identity, possible duplicates and `unknown` classifications. Nothing becomes a model guess.
+- `stage_only` on the wire no longer weakens the gate: it is accepted as an import marker and
+  shows up as the "Imported from your message history" note when an item stages; it is not
+  persisted on booked rows (a booked import looks like any other `source=sms` transaction).
+  The Android copy says clear spends book and uncertain ones wait in review.
+
+Two classifier gaps had to be closed before auto-booking history was safe, both found by
+adversarial review of the real inbox: card **statement/bill summaries** (ICICI "Statement is
+sent … Total of Rs X … is due", HDFC "Total due amt", Utkarsh "TAD/MAD") are `ignored` as
+non-material, and **outgoing transfers** (IMPS/NEFT/RTGS, "to a/c 1234", account-to-account
+credit phrasing) classify as `transfer` so they never count as spending. Promotional senders
+(DLT `-P`) are dropped on both sides, and a promo message that also says "spent" is `unknown`
+(staged) instead of auto-booked. The same commit extracts the visible card/account last digits
+from the forms real alerts use (`Card 9649`, `SuperCard 0618`, `XX947`) so the completeness
+gate is not needlessly tripped.
+
+Measured on the owner's 12-month inbox (4,807 rows, 2,192 transaction-like messages by a replica
+of the on-device filter): 1,677 (77%) book automatically under this gate (1,559 expense,
+113 transfer, 5 refund), 490 stage for review (366 expense, 5 transfer, 119 unknown) and 25 are
+evidence-only — versus 2,192 staged rows under the old review-only rule.

@@ -53,8 +53,10 @@ object FinanceCaptureConfig {
         "AXISBK",
         "KOTAKB",
         "UTKSPR",
+        "UTKBNK",
         "DOPBNK",
         "IPBMSG",
+        "UCOBNK",
     )
 
     /** Best-effort retention: the queue holds filtered texts only, never history. */
@@ -65,8 +67,8 @@ object FinanceCaptureConfig {
 
     const val INGEST_PATH = "/api/finance/device/ingest"
 
-    // One-time past-SMS import (#339): bounded so review stays manageable and an
-    // inbox import cannot pin the device or flood the review strip.
+    // One-time past-SMS import (#339): bounded so an inbox walk cannot pin the
+    // device or import a whole year of history in a single run.
     const val BACKFILL_WINDOW_DAYS = 365
     const val BACKFILL_MAX_SCAN = 1_500
     const val BACKFILL_MAX_IMPORT = 200

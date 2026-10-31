@@ -13,9 +13,9 @@ data class FinanceCaptureCandidate(
     val body: String,
     val postedAtMs: Long,
     /**
-     * One-time history import (#339) marks its items review-only: the server
-     * stages them instead of auto-booking even when the parse is trusted and
-     * complete. Live capture leaves this false.
+     * One-time history import (#339) provenance. Imported items use the same
+     * trusted-complete auto-book gate as live capture and only stage for review
+     * when confidence is lower. Live capture leaves this false.
      */
     val stageOnly: Boolean = false,
 )
@@ -53,12 +53,18 @@ object FinanceTransactionFilter {
      * anything that is not a DLT id (a phone number, a short code) is returned
      * untouched and fails the allowlist.
      */
-    private val DLT_SENDER_REGEX = Regex("""^(?:[A-Z]{2}-)?([A-Z0-9]{6})(?:-[A-Z])?$""")
+    private val DLT_SENDER_REGEX = Regex("""^(?:[A-Z]{2}-)?([A-Z0-9]{6})(?:-([A-Z]))?$""")
 
-    /** Reduce an SMS sender id to its six-char DLT header for the bank allowlist. */
+    /**
+     * Reduce an SMS sender id to its six-char DLT header for the bank allowlist.
+     * Promotional (-P) and non-DLT ids are returned unchanged, so they never
+     * match: a promotional sender is not a transaction alert.
+     */
     fun normalizeSmsSender(sender: String): String {
         val compact = sender.trim().replace(" ", "").uppercase()
-        return DLT_SENDER_REGEX.matchEntire(compact)?.groupValues?.get(1) ?: compact
+        val match = DLT_SENDER_REGEX.matchEntire(compact) ?: return compact
+        if (match.groupValues[2] == "P") return compact
+        return match.groupValues[1]
     }
 
     /** Whether this app package / SMS sender is on the allowlist for [source]. */

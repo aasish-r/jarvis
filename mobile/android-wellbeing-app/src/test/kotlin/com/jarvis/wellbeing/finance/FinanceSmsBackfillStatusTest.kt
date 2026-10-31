@@ -76,13 +76,13 @@ class FinanceSmsBackfillStatusTest {
             FinanceSmsBackfillStatus.summaryLabel(SmsBackfillSummary(scanned = 40, matched = 0)),
         )
         assertEquals(
-            "Imported 3 bank messages for review · run again to continue older",
+            "Imported 3 bank messages · run again to continue older",
             FinanceSmsBackfillStatus.summaryLabel(
                 SmsBackfillSummary(scanned = 40, matched = 3, imported = 3, uploaded = 3),
             ),
         )
         assertEquals(
-            "Imported 1 bank message for review · 2 already imported · " +
+            "Imported 1 bank message · 2 already imported · " +
                 "run again to continue older",
             FinanceSmsBackfillStatus.summaryLabel(
                 SmsBackfillSummary(
@@ -101,7 +101,7 @@ class FinanceSmsBackfillStatusTest {
             ),
         )
         assertEquals(
-            "Imported 2 bank messages for review · that's all your bank SMS from the last year",
+            "Imported 2 bank messages · that's all your bank SMS from the last year",
             FinanceSmsBackfillStatus.summaryLabel(
                 SmsBackfillSummary(
                     scanned = 40,

@@ -108,7 +108,7 @@ async def ingest_device_batch(
         )
         try:
             outcome = await pipeline.ingest_device_capture(
-                db, user_id, capture, force_review=item.stage_only
+                db, user_id, capture, imported_history=item.stage_only
             )
         except Exception:  # noqa: BLE001 — one bad item never strands the batch
             logger.exception(

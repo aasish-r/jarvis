@@ -58,7 +58,16 @@ _LAST4_ENDING_RE = re.compile(
     r"(?:ending(?:\s+with)?|card\s+ending|card\s+no\.?\s+ending)\s+(\d{4})",
     re.IGNORECASE,
 )
-_LAST4_MASK_RE = re.compile(r"(?:XX|xx|\*{2,}|••••)\s*[- ]?(\d{4})")
+# Real bank alerts also write the visible last digits without a mask
+# ("HDFC Bank Card 9649", "your SuperCard 0618", "Prepaid Card 3267").
+_LAST4_CARD_RE = re.compile(
+    r"\b(?:card|supercard|debit\s+card|credit\s+card|prepaid\s+card)\s+"
+    r"(?:no\.?\s+|ending\s+(?:with\s+)?)?(\d{4})\b",
+    re.IGNORECASE,
+)
+# Indian account masks are 3 or 4 digits, in either mask order ("XX947",
+# "XXXXXX1234", "**1279").
+_LAST4_MASK_RE = re.compile(r"(?:XX|xx|\*{2,}|••••)\s*[- ]?(\d{3,4})\b")
 _DATE_DMY_RE = re.compile(r"\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b")
 _DATE_DMONTH_RE = re.compile(
     r"\b(\d{1,2})[\s-]+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s,-]+(\d{4})\b",
@@ -105,8 +114,43 @@ _REQUEST_RE = re.compile(
     re.IGNORECASE,
 )
 _EMI_RE = re.compile(r"\b(?:emi|equated\s+monthly|converted\s+to\s+emi)\b", re.IGNORECASE)
+# A statement or bill summary quotes the amount *owed* for the cycle, not a
+# transaction that happened. ICICI's "Statement is sent … Total of Rs X or
+# minimum of Rs Y is due" wording otherwise trips the bare-"sent" debit hint and
+# books the whole card balance as spending (the amount can be lakhs).
+_STATEMENT_RE = re.compile(
+    r"\b(?:"
+    r"statement\s+(?:is\s+)?(?:sent|generated|ready|available|enclosed)"
+    r"|(?:total|min(?:imum)?)\s+(?:amount\s+)?due"
+    r"|total\s+of\s+(?:rs\.?|inr|₹)[\s0-9,.]+\s+or\s+minimum"
+    r"|\bTAD\b\s*:|\bMAD\b\s*:"
+    r"|bill\b[^\n]{0,40}?\bis\s+ready"
+    r")",
+    re.IGNORECASE,
+)
 _PROMO_RE = re.compile(
     r"\b(?:offer|cashback|discount|exclusive|reward\s+points?|sale|shop\s+now)\b",
+    re.IGNORECASE,
+)
+# Outgoing transfers between the owner's own accounts are not spending, even
+# though they say "sent"/"debited". Rails (IMPS/NEFT/RTGS) and the
+# "… debited from A/c … to A/c …" / "… to a/c 1234" phrasing identify them.
+_ACCOUNT_TRANSFER_RE = re.compile(
+    r"\b(?:IMPS|NEFT|RTGS)\b"
+    r"|\bto\s+(?:a/c|acct|account)\b"
+    r"|\b(?:a/c|acct|account)\b[^\n]{0,40}\bcredited\b"
+    r"|\bsent\s+(?:inr|rs\.?|₹)?[^\n]{0,30}\bfrom\s+[A-Za-z ]{0,24}\ba/c\b[^\n]{0,40}\bto\b"
+    # Cash is deliberately untracked in v1, so an ATM withdrawal is a transfer.
+    r"|\bATM\b|\bcash\s+withdraw(?:al|n)?\b"
+    # "… debited INR 10,824.00 … by Trf" says transfer in the provider's own words.
+    r"|\bby\s+trf\b",
+    re.IGNORECASE,
+)
+# A debit that funds an overseas/forex remittance is not recognisable as spending
+# from the alert alone (self-transfer, education fees and gifts look identical):
+# stage it instead of auto-booking either way.
+_REMITTANCE_RE = re.compile(
+    r"\b(?:overseas|forex|remittance|remit|infonrs)\b",
     re.IGNORECASE,
 )
 _TRANSFER_RE = re.compile(
@@ -166,10 +210,16 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
         return "ignored", "failed or declined transaction"
     if _REQUEST_RE.search(text):
         return "ignored", "payment request, not a payment"
+    if _STATEMENT_RE.search(text):
+        return "ignored", "statement or bill summary, not a transaction"
     if _EMI_RE.search(text):
         return "unknown", "EMI conversion needs review"
     if _PROMO_RE.search(text) and not (_DEBIT_RE.search(text) or _REFUND_RE.search(text)):
         return "ignored", "promotional message"
+    if _PROMO_RE.search(text):
+        # A promotional message that also carries a debit word ("spent … Get
+        # 5% cashback") is not safe to auto-book: stage it for a human.
+        return "unknown", "promotion with transaction wording needs review"
     if _CREDIT_CARD_PAYMENT_RE.search(text):
         return "transfer", "transfer or card-bill payment"
     if _TRANSFER_RE.search(text):
@@ -178,6 +228,10 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
         return "refund", None
     if _INCOME_RE.search(text):
         return "income", None
+    if _REMITTANCE_RE.search(text):
+        return "unknown", "overseas/remittance debit needs review"
+    if _ACCOUNT_TRANSFER_RE.search(text):
+        return "transfer", "transfer between the owner's accounts"
     if _DEBIT_RE.search(text):
         return "expense", None
     if _PAYMENT_SUCCESS_RE.search(text) and _AMOUNT_RE.search(text):
@@ -231,7 +285,7 @@ def _parse_amount(text: str) -> int | None:
 
 
 def _parse_last4(text: str) -> str | None:
-    for pattern in (_LAST4_ENDING_RE, _LAST4_MASK_RE):
+    for pattern in (_LAST4_ENDING_RE, _LAST4_CARD_RE, _LAST4_MASK_RE):
         match = pattern.search(text)
         if match is not None:
             return match.group(1)
@@ -283,9 +337,18 @@ _ACCOUNT_VALUE_RE = re.compile(r"^(?:a/c|a\\c|account|acct|card|your)\b", re.IGN
 _LAST4_ONLY_RE = re.compile(r"^(?:xx|xx\s*|\*+)?\d{4}$", re.IGNORECASE)
 
 
+_ACCOUNT_IN_VALUE_RE = re.compile(
+    r"\b(?:a/c|acct|account)\b|\b(?:xx|\*{2,}|••••)\s*[- ]?\d{3,4}\b", re.IGNORECASE
+)
+
+
 def _is_account_like(value: str) -> bool:
     """A "from A/c XX1234" match is the owner's account, never a merchant."""
-    return bool(_ACCOUNT_VALUE_RE.match(value) or _LAST4_ONLY_RE.match(value.strip()))
+    return bool(
+        _ACCOUNT_VALUE_RE.match(value)
+        or _LAST4_ONLY_RE.match(value.strip())
+        or _ACCOUNT_IN_VALUE_RE.search(value)
+    )
 
 
 def _parse_merchant(text: str) -> str | None:
@@ -406,7 +469,7 @@ _DEVICE_PHONE_PARSERS: tuple[DeviceParser, ...] = (
     ),
 )
 
-_DLT_SENDER_RE = re.compile(r"^(?:[A-Z]{2}-)?([A-Z0-9]{6})(?:-[A-Z])?$")
+_DLT_SENDER_RE = re.compile(r"^(?:[A-Z]{2}-)?([A-Z0-9]{6})(?:-([A-Z]))?$")
 # DLT sender headers (the stable six-char part of "AD-HDFCBK-S"). The operator
 # prefix and the trailing type suffix are stripped before matching. Kept in sync
 # with FinanceCaptureConfig in the Android client; unknown sender IDs are dropped
@@ -423,8 +486,10 @@ _BANK_SMS_SENDERS: tuple[str, ...] = (
     "AXISBK",
     "KOTAKB",
     "UTKSPR",
+    "UTKBNK",
     "DOPBNK",
     "IPBMSG",
+    "UCOBNK",
 )
 
 _DEVICE_SMS_PARSER = DeviceParser(
@@ -438,12 +503,16 @@ def normalize_sms_sender(sender: str) -> str:
     Real sender ids are ``<operator>-<header>-<type>`` (e.g. ``AD-HDFCBK-S``).
     The operator code changes by circle and the type letter is T/S/P/G, so
     enumerating prefixes (the old behaviour) left every real bank message
-    unmatched — only the header is stable. Non-DLT ids (phone numbers, short
-    codes) are returned unchanged and then fail the allowlist.
+    unmatched — only the header is stable. Promotional (-P) and non-DLT ids
+    (phone numbers, short codes) are returned unchanged and fail the allowlist.
     """
     compact = sender.strip().replace(" ", "").upper()
     match = _DLT_SENDER_RE.match(compact)
-    return match.group(1) if match is not None else compact
+    if match is None or match.group(2) == "P":
+        # A promotional sender ("-P") is never a transaction alert; returning the
+        # full id (not the header) keeps it out of the allowlist.
+        return compact
+    return match.group(1)
 
 
 def device_parser_for(source: str, sender: str) -> DeviceParser | None:
