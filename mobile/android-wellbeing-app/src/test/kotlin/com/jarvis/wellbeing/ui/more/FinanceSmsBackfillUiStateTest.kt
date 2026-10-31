@@ -164,7 +164,10 @@ class FinanceSmsBackfillUiStateTest {
         state.importPastSms()
 
         assertFalse(state.financeBackfillRunning)
-        assertEquals("Import failed. Nothing was booked.", state.financeBackfillSummary)
+        assertEquals(
+            "Import failed. Retry to continue where it stopped.",
+            state.financeBackfillSummary,
+        )
     }
 
     @Test

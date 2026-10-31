@@ -115,8 +115,9 @@ class FinanceCapturePayloadTest {
             )
             if (stageOnly) backfillCases += 1
         }
-        // The backend peer added the history-import case; the fixture is shared.
-        assertEquals(1, backfillCases)
+        // The fixture's history-import cases (high and low confidence) are shared
+        // with the backend; every eligible non-import case stays stage_only false.
+        assertEquals(2, backfillCases)
     }
 
     @Test

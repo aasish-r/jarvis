@@ -104,18 +104,21 @@ def test_contract_cases_parse_identically():
         assert occurred_on == expected["occurred_on"], case["name"]
         assert pipeline.DIRECTIONS.get(parsed.kind) == expected["direction"], case["name"]
 
-    # The one-time history-import contract: stage_only is per-item, defaults to
-    # false for every live case, and the flagged case declares its staging result.
-    stage_only_cases = [case for case in contract["cases"] if case.get("stage_only")]
-    assert [case["name"] for case in stage_only_cases] == ["sms_backfill_stage_only"]
-    backfill = stage_only_cases[0]
-    assert backfill["source"] == "sms"
-    assert backfill["expect"]["ingest"] == {
-        "status": "staged",
-        "note": pipeline.IMPORT_REVIEW_NOTE,
-    }
+    # The one-time history-import contract: stage_only is per-item and defaults
+    # to false for every live case. Imported history uses the same confidence
+    # gate as live capture — high confidence books, low confidence stages with a
+    # provenance note.
+    import_cases = [case for case in contract["cases"] if case.get("stage_only")]
+    assert [case["name"] for case in import_cases] == [
+        "sms_history_import_books",
+        "sms_history_import_low_confidence",
+    ]
+    for case in import_cases:
+        assert case["source"] == "sms", case["name"]
+        assert case["expect"]["ingest"]["status"] in {"auto_posted", "staged"}, case["name"]
+    assert import_cases[1]["expect"]["ingest"]["note"].startswith(pipeline.IMPORT_REVIEW_NOTE)
     for case in contract["cases"]:
-        if case is not backfill:
+        if case not in import_cases:
             assert case.get("stage_only", False) is False, case["name"]
 
 
@@ -330,7 +333,7 @@ async def test_complete_bank_sms_autobooks_once(client, db, auth):
     assert cursor.last_synced_at is not None
 
 
-async def test_stage_only_import_stages_trusted_item_for_review(client, db, auth):
+async def test_high_confidence_history_import_books(client, db, auth):
     headers, user_id = auth
     await finance_service.list_heads(db, user_id)
     await finance_service.create_account(
@@ -338,9 +341,45 @@ async def test_stage_only_import_stages_trusted_item_for_review(client, db, auth
     )
     device_headers = await _pair_device(db, user_id)
     contract = fixtures.load_device_contract()
-    sms_case = next(case for case in contract["cases"] if case["name"] == "sms_bank_debit")
+    sms_case = next(
+        case for case in contract["cases"] if case["name"] == "sms_history_import_books"
+    )
     item = _item(
-        external_id="backfill-sms-1",
+        external_id="import-sms-1",
+        sender=sms_case["sender"],
+        title=sms_case["title"],
+        body=sms_case["body"],
+        stage_only=True,
+    )
+
+    response = await client.post(
+        INGEST_URL, json=_batch(source="sms", items=[item]), headers=device_headers
+    )
+    assert response.status_code == 202, response.text
+    report = response.json()
+    assert report["posted"] == 1, report
+    assert report["staged"] == 0, report
+
+    transaction = (
+        await db.execute(select(FinanceTransaction).where(FinanceTransaction.user_id == user_id))
+    ).scalar_one()
+    assert transaction.source == "sms"
+    assert transaction.direction == "expense"
+    assert transaction.amount_minor == 200_000
+    review = await client.get("/api/finance/review", headers=headers)
+    assert review.json() == []
+
+
+async def test_low_confidence_history_import_stages_with_provenance(client, db, auth):
+    headers, user_id = auth
+    await finance_service.list_heads(db, user_id)
+    device_headers = await _pair_device(db, user_id)
+    contract = fixtures.load_device_contract()
+    sms_case = next(
+        case for case in contract["cases"] if case["name"] == "sms_history_import_low_confidence"
+    )
+    item = _item(
+        external_id="import-sms-low-1",
         sender=sms_case["sender"],
         title=sms_case["title"],
         body=sms_case["body"],
@@ -354,26 +393,28 @@ async def test_stage_only_import_stages_trusted_item_for_review(client, db, auth
     report = response.json()
     assert report["staged"] == 1, report
     assert report["posted"] == 0, report
-
     transaction_count = await db.scalar(
         select(func.count())
         .select_from(FinanceTransaction)
         .where(FinanceTransaction.user_id == user_id)
     )
     assert transaction_count == 0
+
+    expected_note = sms_case["expect"]["ingest"]["note"]
     candidate = (
         await db.execute(
             select(FinanceCaptureCandidate).where(FinanceCaptureCandidate.user_id == user_id)
         )
     ).scalar_one()
     assert candidate.status == "staged"
-    assert candidate.note == pipeline.IMPORT_REVIEW_NOTE
+    assert candidate.note == expected_note
+    assert candidate.note.startswith(pipeline.IMPORT_REVIEW_NOTE)
 
     review = await client.get("/api/finance/review", headers=headers)
     assert review.status_code == 200, review.text
     rows = review.json()
     assert [row["id"] for row in rows] == [candidate.id]
-    assert rows[0]["note"] == pipeline.IMPORT_REVIEW_NOTE
+    assert rows[0]["note"] == expected_note
 
 
 async def test_stage_only_strong_duplicate_still_merges(client, db, auth):
@@ -425,7 +466,14 @@ async def test_stage_only_strong_duplicate_still_merges(client, db, auth):
         ("failed_payment_never_uploaded", "ignored", None),
         ("payment_request_never_uploaded", "ignored", None),
         ("promo_never_uploaded", "ignored", None),
+        ("sms_statement_summary_ignored", "ignored", None),
         ("card_bill_payment_is_transfer", "posted", "transfer"),
+        ("sms_imps_transfer", "posted", "transfer"),
+        ("sms_atm_withdrawal_transfer", "posted", "transfer"),
+        ("sms_utkarsh_by_trf_transfer", "posted", "transfer"),
+        ("sms_reversal_is_refund", "posted", "refund"),
+        ("sms_fd_interest_is_income", "posted", "income"),
+        ("sms_overseas_remittance_debit_stages", "staged", None),
     ],
 )
 async def test_non_spend_captures_never_book_as_spending(
@@ -444,7 +492,11 @@ async def test_non_spend_captures_never_book_as_spending(
         title=case["title"],
         body=case["body"],
     )
-    response = await client.post(INGEST_URL, json=_batch(items=[item]), headers=device_headers)
+    response = await client.post(
+        INGEST_URL,
+        json=_batch(source=case["source"], items=[item]),
+        headers=device_headers,
+    )
     assert response.status_code == 202, response.text
     report = response.json()
     assert report[expected_report_key] == 1, (name, report)

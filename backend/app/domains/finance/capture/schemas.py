@@ -56,8 +56,10 @@ class DeviceCaptureItem(BaseModel):
     stage_only: bool = Field(
         default=False,
         description=(
-            "One-time history import: stage a trusted+complete item for review "
-            "instead of auto-booking it. Live capture omits this."
+            "Marks a one-time SMS history import. It does not weaken the "
+            "trusted-complete auto-book gate (imported items use the same rule as "
+            "live capture) and surfaces only as the review note when an item "
+            "stages. Live capture omits this."
         ),
     )
 

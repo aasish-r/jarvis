@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * The one-time past-SMS import (#339): bounded scan, on-device filtering, chunked
- * upload and review-only staging. No network and no Android runtime: the inbox,
+ * upload and provenance marking. No network and no Android runtime: the inbox,
  * queue and HTTP client are fakes.
  */
 class FinanceSmsBackfillTest {

@@ -500,7 +500,8 @@ class MoreState internal constructor(
     }
 
     /**
-     * One-time past-SMS import (#339): scan on-device, stage review-only.
+     * One-time past-SMS import (#339): scan on-device; import marks provenance and
+     * the server books clear spends / stages uncertain ones like live capture.
      *
      * Blocking inbox reads + uploads run on IO; Compose state is updated from the
      * main scope. Preconditions are the same SMS opt-in/permission/paired gates
@@ -535,7 +536,7 @@ class MoreState internal constructor(
                     }
                 },
                 onFailure = {
-                    financeBackfillSummary = "Import failed. Nothing was booked."
+                    financeBackfillSummary = "Import failed. Retry to continue where it stopped."
                 },
             )
             refreshFinanceCapture()

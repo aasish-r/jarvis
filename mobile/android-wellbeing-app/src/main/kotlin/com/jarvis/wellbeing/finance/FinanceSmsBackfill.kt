@@ -57,8 +57,10 @@ fun interface FinanceSmsBackfillRunner {
  * Reads the existing inbox **on this phone** newest-first inside a bounded window
  * and message count, keeps only rows that pass the same live
  * [FinanceTransactionFilter] (allowlisted sender, amount, payment verb; OTPs,
- * failures and payment requests dropped), and uploads each as `stage_only` so
- * the server stages it in the Money review strip instead of auto-booking.
+ * failures and payment requests dropped), and uploads each marked `stage_only`
+ * as provenance: the server auto-books an imported item exactly when a live
+ * capture would (trusted+complete parse, non-duplicate) and stages only the
+ * lower-confidence ones in the Money review strip.
  *
  * The loop is chunked: enqueue a small batch, flush it through the existing
  * uploader, repeat — so the 200-item queue never drops a capture. A re-run

@@ -80,10 +80,14 @@ events and **cannot be recovered**.
   allowlisted bank sender id, a rupee amount, and a payment verb; OTPs, payment
   requests, failed/declined messages and non-bank senders are dropped before
   anything leaves the phone. Bodies are truncated to 1,000 characters.
-- **Review-only.** Every imported item uploads with `"stage_only": true`, so the
-  backend stages it in the Money review strip even when the parse is trusted and
-  complete — strong duplicates still merge, but **nothing imported from history
-  is auto-booked**. Reviewing them is the normal accept/ignore flow.
+- **Same confidence gate as live capture.** Every imported item uploads with
+  `"stage_only": true` as an import marker (it does not weaken the gate); the
+  backend books it when the parse is trusted and complete (amount + account/card
+  identity) and it is not a likely duplicate, exactly as it would for a live SMS.
+  Only lower-confidence imports (truncated alerts, no account identity, possible
+  duplicates, unrecognised wording) wait in the Money review strip, where they
+  keep an "Imported from your message history" note. Strong duplicates merge into
+  the existing expense.
 - **Chunked, so nothing is dropped.** The scan enqueues a small batch, flushes
   it through the existing uploader (20-item upload batches, flush every 40
   imported items) and repeats; the bounded 200-item queue never overflows.
