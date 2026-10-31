@@ -1,4 +1,4 @@
-import { todayLocalIso } from "./dates";
+import { formatShortDay, todayLocalIso } from "./dates";
 import { taskStatusLabel } from "./taskStatus";
 
 /**
@@ -18,6 +18,8 @@ export interface TaskPresentationInput {
   comment_count?: number | null;
   /** The human cadence for a recurring occurrence, e.g. `Daily`; null otherwise. */
   repeat_label?: string | null;
+  /** The read-only series identity; null for a one-off task. */
+  series_id?: string | null;
   /** True only for a system-skipped (Missed) occurrence. */
   missed?: boolean | null;
 }
@@ -42,6 +44,30 @@ export function repeatBadgeLabel(task: {
   repeat_label?: string | null;
 }): string | null {
   return task.repeat_label ? `↻ ${task.repeat_label}` : null;
+}
+
+/** A row's day token: the quiet visible copy and its accessible name. */
+export interface OccurrenceDayToken {
+  label: string;
+  ariaLabel: string;
+}
+
+/**
+ * The occurrence's own day token (`Tue, Oct 27`), or null for a one-off task.
+ *
+ * Keyed on the read-only series identity rather than the cadence label: a row
+ * whose repeat was removed still comes from a series, its copies still need
+ * telling apart, and the server's reminder title is composed from the same
+ * provenance. Derived from the stored scheduled date, so deferring the
+ * occurrence moves the shown day and the authored title is never rewritten.
+ */
+export function occurrenceDayToken(task: {
+  series_id?: string | null;
+  scheduled_date?: string | null;
+}): OccurrenceDayToken | null {
+  if (!task.series_id || !task.scheduled_date) return null;
+  const label = formatShortDay(task.scheduled_date);
+  return { label, ariaLabel: `Occurrence on ${label}` };
 }
 
 export type TaskBorderWeight = "thin" | "thick";

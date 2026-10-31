@@ -183,6 +183,8 @@ async def test_card_matches_the_web_contract(client, db, sample_user):
         "added_by": "assistant",
         # T6 (#242): a one-off card never carries a repeat label.
         "repeat_label": None,
+        # The series identity behind the quiet day token; None for a one-off.
+        "series_id": None,
     }
     assert body["date"] == DAY.isoformat()
     assert body["order_mode"] in {"coach", "mine"}

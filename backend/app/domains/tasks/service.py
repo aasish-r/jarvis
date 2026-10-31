@@ -44,6 +44,23 @@ _TASK_REMINDER_BODIES = {
     "task_reminder": "Your scheduled task starts now.",
     "task_due": "This task is due today.",
 }
+#: Month/weekday abbreviations for the day label a recurring occurrence names in
+#: its reminder title. Fixed English, independent of the process locale.
+_WEEKDAY_LABELS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTH_LABELS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
 
 
 class DuplicateQuotaLogError(ValueError):
@@ -1145,6 +1162,32 @@ async def _task_reminder_targets(db: AsyncSession, task: Task) -> dict[str, date
     return {}
 
 
+def _day_label(day: date) -> str:
+    """The compact day label an occurrence names in its reminder, e.g. ``Tue, Oct 27``.
+
+    Mirrors ``formatShortDay`` (frontend/src/lib/dates.ts): both runtimes compose
+    one label contract, so a card and its reminder cannot name different days.
+    """
+    return f"{_WEEKDAY_LABELS[day.weekday()]}, {_MONTH_LABELS[day.month - 1]} {day.day}"
+
+
+def _reminder_title(task: Task, kind: str) -> str:
+    """A repeating occurrence's reminder names the day it is about; a one-off keeps the title.
+
+    An undismissed reminder from an earlier day otherwise reads exactly like
+    today's. The day is the date the reminder is about — the scheduled day for a
+    start reminder, the due day for the morning nudge — derived at sync time, so
+    deferring or rescheduling re-composes it through the ordinary reminder sync.
+    The row's title is never rewritten.
+    """
+    if task.series_id is None:
+        return task.title
+    day = task.scheduled_date if kind == "task_reminder" else task.due_date
+    if day is None:
+        return task.title
+    return f"{task.title} · {_day_label(day)}"
+
+
 async def sync_task_notifications(
     db: AsyncSession, task: Task, *, now: datetime | None = None
 ) -> None:
@@ -1161,7 +1204,7 @@ async def sync_task_notifications(
                 db,
                 task.user_id,
                 kind=kind,
-                title=task.title,
+                title=_reminder_title(task, kind),
                 body=_TASK_REMINDER_BODIES[kind],
                 deep_link=f"/tasks?task_id={task.id}",
                 send_at=send_at,

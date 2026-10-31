@@ -1,8 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { Text } from "../ui";
 import { completeTask } from "../api/tasks";
 import { useTaskSelection } from "../contexts/TaskSelectionContext";
 import {
+  occurrenceDayToken,
   taskBadges,
   taskBorder,
   type TaskBadgeId,
@@ -23,6 +25,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
   const lifeArea = task.life_area ?? "personal";
   const badges = taskBadges(task);
   const badgeFor = (id: TaskBadgeId) => badges.find((badge) => badge.id === id);
+  const dayToken = occurrenceDayToken(task);
 
   const { isSelected, toggle } = useTaskSelection();
   const selected = isSelected(task.id);
@@ -136,6 +139,11 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
             >
               {badgeFor("repeat")?.label}
             </span>
+          )}
+          {dayToken && (
+            <Text variant="label" aria-label={dayToken.ariaLabel}>
+              {dayToken.label}
+            </Text>
           )}
           {badgeFor("missed") && (
             <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-dim">
