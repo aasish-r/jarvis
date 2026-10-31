@@ -139,6 +139,20 @@ class FinanceCaptureStoreTest {
     }
 
     @Test
+    fun `backfill cutoff persists, resumes and clears with consent changes`() {
+        assertNull(store.backfillCutoffMs())
+        store.setBackfillCutoffMs(1_793_000_000_000L)
+        assertEquals(1_793_000_000_000L, store.backfillCutoffMs())
+
+        store.setSmsOptIn(false)
+        assertNull(store.backfillCutoffMs())
+
+        store.setBackfillCutoffMs(1_793_000_000_000L)
+        store.clear()
+        assertNull(store.backfillCutoffMs())
+    }
+
+    @Test
     fun `upload status is recorded quietly`() {
         assertNull(store.lastUploadAtMs())
         store.recordUpload(atMs = 123L, uploaded = 2, error = null)

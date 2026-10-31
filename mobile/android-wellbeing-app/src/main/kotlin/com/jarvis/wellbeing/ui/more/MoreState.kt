@@ -33,6 +33,7 @@ import com.jarvis.wellbeing.finance.FinanceCaptureStatus
 import com.jarvis.wellbeing.finance.FinanceCaptureStore
 import com.jarvis.wellbeing.finance.FinanceCaptureSync
 import com.jarvis.wellbeing.finance.FinanceSmsBackfillRunner
+import com.jarvis.wellbeing.finance.FinanceSmsBackfill
 import com.jarvis.wellbeing.finance.FinanceSmsBackfillStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -142,6 +143,8 @@ class MoreState internal constructor(
     var financeBackfillLast by mutableStateOf<String?>(null)
         private set
     var canImportPastSms by mutableStateOf(false)
+        private set
+    var financeBackfillCanContinue by mutableStateOf(false)
         private set
 
     val notifications = mutableStateMapOf<MoreSettings.Notification, Boolean>()
@@ -439,6 +442,9 @@ class MoreState internal constructor(
             lastImportAtMs = store.lastBackfillAtMs(),
             nowMs = System.currentTimeMillis(),
         )
+        val cutoff = store.backfillCutoffMs()
+        val windowStart = System.currentTimeMillis() - FinanceSmsBackfill.WINDOW_MS
+        financeBackfillCanContinue = cutoff != null && cutoff > windowStart
     }
 
     /** Deep-links to the system notification-access screen; the OS owns the grant. */
