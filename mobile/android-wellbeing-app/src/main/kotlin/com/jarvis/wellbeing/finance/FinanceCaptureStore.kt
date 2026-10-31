@@ -25,6 +25,12 @@ interface FinanceBackfillQueue : FinanceCaptureQueue {
     fun enqueueBackfill(candidate: FinanceCaptureCandidate): Boolean
 
     fun pendingCount(): Int
+
+    /** Exclusive upper bound (epoch ms) of history already handled; null = none yet. */
+    fun backfillCutoffMs(): Long?
+
+    /** Persist how far back the import has processed so the next run continues older. */
+    fun setBackfillCutoffMs(ms: Long?)
 }
 
 /**
@@ -104,6 +110,7 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) :
             .remove(FinanceCaptureConfig.PREF_LAST_UPLOAD_COUNT)
             .remove(FinanceCaptureConfig.PREF_LAST_ERROR)
             .remove(FinanceCaptureConfig.PREF_BACKFILL_LAST_AT)
+            .remove(FinanceCaptureConfig.PREF_BACKFILL_CUTOFF_MS)
             .apply()
     }
 
@@ -137,11 +144,24 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) :
         prefs.edit().putLong(FinanceCaptureConfig.PREF_BACKFILL_LAST_AT, atMs).apply()
     }
 
+    override fun backfillCutoffMs(): Long? =
+        prefs.getLong(FinanceCaptureConfig.PREF_BACKFILL_CUTOFF_MS, 0L).takeIf { it > 0L }
+
+    override fun setBackfillCutoffMs(ms: Long?) {
+        prefs.edit().apply {
+            if (ms == null) remove(FinanceCaptureConfig.PREF_BACKFILL_CUTOFF_MS)
+            else putLong(FinanceCaptureConfig.PREF_BACKFILL_CUTOFF_MS, ms)
+        }.apply()
+    }
+
     fun smsOptIn(): Boolean = prefs.getBoolean(FinanceCaptureConfig.PREF_SMS_OPT_IN, false)
 
     fun setSmsOptIn(enabled: Boolean) {
         prefs.edit().putBoolean(FinanceCaptureConfig.PREF_SMS_OPT_IN, enabled).apply()
-        if (!enabled) clearSource("sms")
+        if (!enabled) {
+            clearSource("sms")
+            setBackfillCutoffMs(null)
+        }
     }
 
     private fun existingKey(item: QueuedFinanceCapture): String =

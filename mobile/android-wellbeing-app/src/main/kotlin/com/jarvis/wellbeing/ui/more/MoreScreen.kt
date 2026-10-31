@@ -443,7 +443,11 @@ private fun MoneyCaptureCard(
             containerColor = tokens.bgCard,
             title = {
                 Text(
-                    text = "Import past bank SMS?",
+                    text = if (state.financeBackfillCanContinue) {
+                        "Continue importing older bank SMS?"
+                    } else {
+                        "Import past bank SMS?"
+                    },
                     style = MaterialTheme.typography.headlineSmall,
                     color = tokens.textPrimary,
                 )
@@ -575,9 +579,22 @@ private fun MoneyCaptureCard(
                     modifier = Modifier.testTag("finance_backfill_last"),
                 )
             }
+            if (state.financeBackfillCanContinue) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = FinanceSmsBackfillStatus.CONTINUE_HINT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textDim,
+                    modifier = Modifier.testTag("finance_backfill_continue_hint"),
+                )
+            }
             Spacer(Modifier.height(8.dp))
             GhostButton(
-                label = "Import past bank SMS",
+                label = if (state.financeBackfillCanContinue) {
+                    "Continue past bank SMS"
+                } else {
+                    "Import past bank SMS"
+                },
                 enabled = state.canImportPastSms,
                 onClick = { showBackfillConfirm = true },
                 testTag = "action_finance_backfill",
