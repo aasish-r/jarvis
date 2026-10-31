@@ -53,6 +53,13 @@ class DeviceCaptureItem(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     body: str = Field(min_length=1, max_length=2000)
     posted_at_ms: int = Field(ge=0, description="Device epoch milliseconds (UTC).")
+    stage_only: bool = Field(
+        default=False,
+        description=(
+            "One-time history import: stage a trusted+complete item for review "
+            "instead of auto-booking it. Live capture omits this."
+        ),
+    )
 
 
 class DeviceCaptureBatch(BaseModel):

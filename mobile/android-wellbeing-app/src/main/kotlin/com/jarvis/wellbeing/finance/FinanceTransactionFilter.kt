@@ -12,6 +12,12 @@ data class FinanceCaptureCandidate(
     val title: String?,
     val body: String,
     val postedAtMs: Long,
+    /**
+     * One-time history import (#339) marks its items review-only: the server
+     * stages them instead of auto-booking even when the parse is trusted and
+     * complete. Live capture leaves this false.
+     */
+    val stageOnly: Boolean = false,
 )
 
 /**
