@@ -58,6 +58,12 @@ export interface BoardCard {
    * occurrence; null for a one-off card. The rule itself is never exposed.
    */
   repeat_label?: string | null;
+  /**
+   * The read-only series identity of the row this card was materialized from;
+   * null for a one-off card. The day token derives from it, so a row whose
+   * repeat was removed still names its day.
+   */
+  series_id?: string | null;
 }
 
 /**

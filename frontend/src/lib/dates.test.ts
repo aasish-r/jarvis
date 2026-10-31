@@ -3,6 +3,7 @@ import {
   dowLabel,
   formatDayHeading,
   formatLocalDate,
+  formatShortDay,
   formatRelative,
   getMonday,
   isValidIsoDate,
@@ -115,6 +116,16 @@ describe("formatDayHeading", () => {
 
   it("falls back to the plain date for older days", () => {
     expect(formatDayHeading("2026-09-01", "2026-09-20")).toBe("Tuesday, Sep 1");
+  });
+});
+
+describe("formatShortDay", () => {
+  it("formats a compact weekday and month day", () => {
+    expect(formatShortDay("2026-10-27")).toBe("Tue, Oct 27");
+  });
+
+  it("keeps the calendar day across the year boundary", () => {
+    expect(formatShortDay("2027-01-01")).toBe("Fri, Jan 1");
   });
 });
 
