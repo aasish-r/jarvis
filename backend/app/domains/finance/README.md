@@ -228,6 +228,12 @@ books from untrusted text.
   (source `phone`/`sms`, ≤25 items, ≤2000 chars each), deduplicates per external
   id and reports accepted/duplicates/staged/posted/merged/ignored/parse_failed/
   failed. The import cursor tracks the last successful batch per source.
+- **One-time SMS history import (backfill).** The phone may import existing bank
+  SMS once. Those items carry `stage_only: true`, so a trusted+complete import is
+  always **staged for review** with an "Imported from your message history" note
+  instead of auto-booking; a strong match still merges (never a duplicate).
+  Re-imports are idempotent per external id. Live capture omits the flag and is
+  unchanged.
 
 ### Evidence lifecycle (follow-up, not yet implemented)
 

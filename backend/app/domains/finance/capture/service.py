@@ -107,7 +107,9 @@ async def ingest_device_batch(
             received_at=received_at,
         )
         try:
-            outcome = await pipeline.ingest_device_capture(db, user_id, capture)
+            outcome = await pipeline.ingest_device_capture(
+                db, user_id, capture, force_review=item.stage_only
+            )
         except Exception:  # noqa: BLE001 — one bad item never strands the batch
             logger.exception(
                 "finance device capture failed user=%s source=%s item=%s",
