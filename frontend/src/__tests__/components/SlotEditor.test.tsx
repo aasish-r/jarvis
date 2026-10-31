@@ -33,7 +33,10 @@ function makeBlock(overrides: Partial<TimeBlockOut> = {}): TimeBlockOut {
   };
 }
 
-function renderEditor(block: TimeBlockOut = makeBlock()) {
+function renderEditor(
+  block: TimeBlockOut = makeBlock(),
+  tasks: TimeBlockOut["tasks"] = [],
+) {
   const onUpdate = vi.fn();
   const onClose = vi.fn();
   const queryClient = new QueryClient({
@@ -45,7 +48,7 @@ function renderEditor(block: TimeBlockOut = makeBlock()) {
         block={block}
         anchorRect={{ top: 10, left: 10, width: 260 }}
         goals={[]}
-        tasks={[]}
+        tasks={tasks}
         onUpdate={onUpdate}
         onClose={onClose}
       />
@@ -309,5 +312,77 @@ describe("SlotEditor", () => {
         "Linked tasks include both work and personal. This block is marked Personal.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("SlotEditor on a running session", () => {
+  const running = () =>
+    makeBlock({
+      title: "Focus session",
+      status: "in_progress",
+      ends_at: null,
+    });
+  const candidate = {
+    id: "task-1",
+    title: "Trip planning",
+    priority: 2,
+    effort_category: null,
+    goal_id: null,
+    due_date: null,
+    estimated_minutes: 30,
+    completed_at: null,
+  };
+
+  it("renders the content-only editor", () => {
+    renderEditor(running(), [candidate]);
+
+    expect(
+      screen.getByRole("dialog", { name: "Focus session" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Started 09:00 · running")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Link the tasks you're working on. The timer keeps running.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Search tasks")).toBeInTheDocument();
+    // The clock, slot type, repeat and cancel controls stay out of reach.
+    expect(screen.queryByLabelText("Slot title")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Start time")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("End time")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Slot type")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cancel slot" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("saves only the task set", async () => {
+    const { onUpdate, onClose } = renderEditor(running(), [candidate]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Trip planning/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(onUpdate).toHaveBeenCalledWith("slot-1", {
+      task_ids: ["task-1"],
+    });
+    // The submit handler awaits the write before closing.
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("shows the session's existing tasks and can unlink them", () => {
+    const linked = candidate;
+    const block = running();
+    block.tasks = [linked];
+    const { onUpdate } = renderEditor(block, [linked]);
+
+    expect(
+      screen.getByRole("button", { name: "Unlink Trip planning" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unlink Trip planning" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(onUpdate).toHaveBeenCalledWith("slot-1", { task_ids: [] });
   });
 });

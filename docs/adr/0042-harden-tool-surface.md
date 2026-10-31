@@ -316,3 +316,29 @@ The empty-query manifest grew by the same five lines: `tests/test_tool_discovery
 ceiling moves **2,300 → 2,420** (measured 2,370, up 136) and its pinned tool counts move **87 → 92**
 listed / **70 → 75** non-core. Core + meta-tool tokens are unchanged (≈5,234 against the 6,000 limit)
 because none of the Money tools is core.
+
+## Addendum #10 (2026-10-31): focus-session task links (#335)
+
+A user asked the Assistant to start a focus session with three named tasks; the core
+`planner.start_focus` had no input, so the session started empty, and the model then invented a
+45-minute window on a second `create_focus_session` call to attach the tasks instead. The fix is not
+a new tool: the core gesture gains its missing parameter. `planner.start_focus` accepts optional
+`task_ids` — the session starts with the work attached, and if one is already running the tasks are
+added to it (never a second block). `StartFocusOutput` gains the linked task ids so the model can
+report them; output schemas are not part of the counted tool surface. The three planner descriptions
+were also reworded so the user's own words reach the lexical tool search: `start_focus` says a
+running session takes the tasks, `planner.update_slot` names a running focus session (the incident's
+search for *start focus session with tasks attached* ranked it 39th of 40, outside the six-result
+limit), and `planner.create_focus_session` says never to invent a length or window. The session's
+title and life area remain its own, so no other tool's input changed.
+
+Measured 2026-10-31 on `fix/focus-session-task-linking`: **75,196 chars / 93 visible tools** before
+the change; **75,302 chars / 93 tools** after, a **+106-char delta** (no tool added or removed; the
+schema and prose were trimmed to the shortest form that keeps the guidance). That is still 1.02%
+below the 76,079 pre-hardening surface, so the floor stays **at least 1% below** (75,318) and
+`BUDGET_CHARS` stays at **75,450**; the measurement keeps **16 chars** of floor headroom and
+**148 chars** of budget headroom. The alternative — making `planner.update_slot` core so the model
+can name it — was rejected: it would be a 19th core tool (ADR-0049) for an edit gesture the core
+start action can express in one call. The empty-query manifest is one line per tool and unchanged in
+count; the three reworded planner one-liners fit the existing token ceiling, and core + meta-tool
+tokens are unchanged because no core membership moved.

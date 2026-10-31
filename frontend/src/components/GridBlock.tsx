@@ -8,7 +8,6 @@ import {
   blockEnd,
   canComplete as canCompleteSlot,
   canDrag,
-  canEdit,
   isResolved as isResolvedSlot,
   isRunning as isRunningSlot,
   isUnanswered,
@@ -220,11 +219,12 @@ export function GridBlock({
     Boolean(onComplete);
   const isResolved = plannerBlock ? isResolvedSlot(plannerBlock) : false;
   // `type === "task"` means "planner block" here (GCal is `"gcal"`), so every
-  // planner block — focus or meeting — stays draggable and click-to-editable,
-  // as before this feature. `canDrag` itself is planned-only.
+  // planner block — focus or meeting — is click-to-editable: a running session
+  // opens the content-only editor (task links only; Finish owns the clock).
+  // Drag/resize stays planned-only.
   const isFocusBlock = plannerBlock?.block_type === "focus";
   const canDragBlock = plannerBlock != null && canDrag(plannerBlock);
-  const canEditBlock = plannerBlock != null && canEdit(plannerBlock);
+  const canEditBlock = plannerBlock != null;
   // The X is the cancel anchor for the day-loop block kind (a focus block); it
   // never deletes directly, it opens the reason popover. The planner's cancel
   // route accepts a planned block only, so a done block has no X (and a running
@@ -385,11 +385,13 @@ export function GridBlock({
                 : isUnansweredBlock
                   ? "border-dashed border-border-default bg-transparent"
                   : `border-accent-gold-pale bg-bg-card ${
-                      !canDragBlock
-                        ? "cursor-default"
-                        : isDragging
-                          ? "cursor-grabbing"
-                          : "cursor-grab"
+                      isRunning
+                        ? "cursor-pointer"
+                        : !canDragBlock
+                          ? "cursor-default"
+                          : isDragging
+                            ? "cursor-grabbing"
+                            : "cursor-grab"
                     }`
             }`
           : "bg-bg-page border border-border-default cursor-default"
