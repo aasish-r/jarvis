@@ -56,6 +56,41 @@ What is **not** covered:
   server's parsers decide the facts, so a client bug or tampered upload cannot
   invent a booking.
 
+### One-time import of past bank SMS (#339)
+
+Live capture starts at zero because both capture paths are live-only: the
+notification listener has no history and the SMS receiver only sees new
+messages. **More → Money capture → Past bank messages → Import past bank SMS**
+does a single, owner-confirmed import of the SMS inbox that already exists on
+the phone. Notifications are OS-level events and **cannot be recovered**.
+
+- **On-device scan, bounded.** The import reads only the SMS inbox
+  (`content://sms/inbox`) newest-first for the **last 365 days**, scanning at most
+  **1,500 messages** and importing at most **200 matched bank messages** per run.
+  Each row is filtered by the same on-device rules as live SMS capture: an
+  allowlisted bank sender id, a rupee amount, and a payment verb; OTPs, payment
+  requests, failed/declined messages and non-bank senders are dropped before
+  anything leaves the phone. Bodies are truncated to 1,000 characters.
+- **Review-only.** Every imported item uploads with `"stage_only": true`, so the
+  backend stages it in the Money review strip even when the parse is trusted and
+  complete — strong duplicates still merge, but **nothing imported from history
+  is auto-booked**. Reviewing them is the normal accept/ignore flow.
+- **Chunked, so nothing is dropped.** The scan enqueues a small batch, flushes
+  it through the existing uploader (20-item upload batches, flush every 40
+  imported items) and repeats; the bounded 200-item queue never overflows.
+- **Idempotent.** Backfilled items keep the same content-derived `external_id`,
+  and the queue dedupes the import by that id rather than by content (identical
+  "Rs.500 debited" SMS on different dates are different payments). Re-running the
+  import therefore adds nothing new server-side and books no duplicates.
+- **Consent gates unchanged.** The action is disabled until the device is paired,
+  **Bank SMS capture** is opted in and the `READ_SMS` permission is granted; it
+  never affects notification capture. The header shows the last import time and
+  a quiet result summary (scanned / imported / already imported / retry).
+- **Personal build only.** Like live SMS capture, this is unavailable in a Play
+  build (Play's SMS & Call Log policy): a Play build omits `READ_SMS` and builds
+  with `-Pjarvis.smsCapture=false`, and the section reports it is not in the
+  build rather than offering a dead action.
+
 ### Demo a phone capture (debug build)
 
 The debug manifest exposes a gated injector that pushes a synthetic allowlisted

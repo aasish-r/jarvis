@@ -14,6 +14,20 @@ interface FinanceCaptureQueue {
 }
 
 /**
+ * Extra queue surface for the one-time SMS inbox import (#339).
+ *
+ * Backfill dedupes on the stable external id rather than content: two identical
+ * "Rs.500 debited" SMS from different dates are different payments, while a
+ * re-run of the same historical message keeps the same id and is skipped here
+ * (and is idempotent on the server either way).
+ */
+interface FinanceBackfillQueue : FinanceCaptureQueue {
+    fun enqueueBackfill(candidate: FinanceCaptureCandidate): Boolean
+
+    fun pendingCount(): Int
+}
+
+/**
  * The filtered-capture queue and its tiny upload-status record (#331).
  *
  * Only allowlisted, filtered transaction texts ever enter this store; the full
@@ -21,7 +35,9 @@ interface FinanceCaptureQueue {
  * de-duplicated by content so repeated notification updates post once. Turning
  * SMS capture off drops any queued SMS evidence, matching the consent model.
  */
-class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCaptureQueue {
+class FinanceCaptureStore(private val prefs: SharedPreferences) :
+    FinanceCaptureQueue,
+    FinanceBackfillQueue {
     override fun pending(source: String?): List<QueuedFinanceCapture> {
         val raw = prefs.getString(FinanceCaptureConfig.PREF_QUEUE, null) ?: return emptyList()
         val items = try {
@@ -53,6 +69,23 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCapture
         return true
     }
 
+    /**
+     * Queue one historical capture, deduped by its external id only. Live
+     * capture keeps the content dedupe above; history import must not collapse
+     * identical amount-only messages sent on different dates.
+     */
+    override fun enqueueBackfill(candidate: FinanceCaptureCandidate): Boolean {
+        val queued = FinanceCapturePayload.queued(candidate)
+        val items = pending().toMutableList()
+        if (items.any { it.externalId == queued.externalId }) return false
+        items.add(queued)
+        while (items.size > FinanceCaptureConfig.MAX_QUEUE_ITEMS) {
+            items.removeAt(0)
+        }
+        save(items)
+        return true
+    }
+
     override fun remove(externalIds: Set<String>) {
         if (externalIds.isEmpty()) return
         save(pending().filterNot { it.externalId in externalIds })
@@ -70,6 +103,7 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCapture
             .remove(FinanceCaptureConfig.PREF_LAST_UPLOAD_MS)
             .remove(FinanceCaptureConfig.PREF_LAST_UPLOAD_COUNT)
             .remove(FinanceCaptureConfig.PREF_LAST_ERROR)
+            .remove(FinanceCaptureConfig.PREF_BACKFILL_LAST_AT)
             .apply()
     }
 
@@ -85,7 +119,7 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCapture
         }
     }
 
-    fun pendingCount(): Int = pending().size
+    override fun pendingCount(): Int = pending().size
 
     fun lastUploadAtMs(): Long? =
         prefs.getLong(FinanceCaptureConfig.PREF_LAST_UPLOAD_MS, 0L).takeIf { it > 0L }
@@ -94,6 +128,14 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCapture
 
     fun lastError(): String? =
         prefs.getString(FinanceCaptureConfig.PREF_LAST_ERROR, null)?.takeIf { it.isNotEmpty() }
+
+    /** When the owner last ran the one-time inbox import, or null if never. */
+    fun lastBackfillAtMs(): Long? =
+        prefs.getLong(FinanceCaptureConfig.PREF_BACKFILL_LAST_AT, 0L).takeIf { it > 0L }
+
+    fun markBackfill(atMs: Long) {
+        prefs.edit().putLong(FinanceCaptureConfig.PREF_BACKFILL_LAST_AT, atMs).apply()
+    }
 
     fun smsOptIn(): Boolean = prefs.getBoolean(FinanceCaptureConfig.PREF_SMS_OPT_IN, false)
 
@@ -116,6 +158,7 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCapture
                     put("title", item.title ?: JSONObject.NULL)
                     put("body", item.body)
                     put("posted_at_ms", item.postedAtMs)
+                    put("stage_only", item.stageOnly)
                 },
             )
         }
@@ -135,6 +178,7 @@ class FinanceCaptureStore(private val prefs: SharedPreferences) : FinanceCapture
                     title = if (row.isNull("title")) null else row.getString("title"),
                     body = row.getString("body"),
                     postedAtMs = row.getLong("posted_at_ms"),
+                    stageOnly = row.optBoolean("stage_only", false),
                 ),
             )
         }

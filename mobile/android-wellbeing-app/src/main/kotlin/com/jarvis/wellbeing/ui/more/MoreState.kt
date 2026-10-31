@@ -27,10 +27,13 @@ import com.jarvis.wellbeing.SleepEvidenceStore
 import com.jarvis.wellbeing.WellbeingSync
 import com.jarvis.wellbeing.data.coaching.CoachingApiClient
 import com.jarvis.wellbeing.data.coaching.CoachingPreferences
+import com.jarvis.wellbeing.finance.DefaultFinanceSmsBackfillRunner
 import com.jarvis.wellbeing.finance.FinanceCaptureConfig
 import com.jarvis.wellbeing.finance.FinanceCaptureStatus
 import com.jarvis.wellbeing.finance.FinanceCaptureStore
 import com.jarvis.wellbeing.finance.FinanceCaptureSync
+import com.jarvis.wellbeing.finance.FinanceSmsBackfillRunner
+import com.jarvis.wellbeing.finance.FinanceSmsBackfillStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,6 +48,8 @@ import java.time.ZoneId
 class MoreState internal constructor(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val backfillRunner: FinanceSmsBackfillRunner = DefaultFinanceSmsBackfillRunner,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val prefs = PairingApi.prefs(context)
 
@@ -122,6 +127,21 @@ class MoreState internal constructor(
     var canEnableSmsCapture by mutableStateOf(false)
         private set
     var canUploadCapture by mutableStateOf(false)
+        private set
+
+    // --- Past bank messages one-time import (#339) ---------------------------
+
+    var financeBackfillRunning by mutableStateOf(false)
+        private set
+    var financeBackfillProgress by mutableStateOf("")
+        private set
+    var financeBackfillSummary by mutableStateOf("")
+        private set
+    var financeBackfillHint by mutableStateOf<String?>(null)
+        private set
+    var financeBackfillLast by mutableStateOf<String?>(null)
+        private set
+    var canImportPastSms by mutableStateOf(false)
         private set
 
     val notifications = mutableStateMapOf<MoreSettings.Notification, Boolean>()
@@ -401,6 +421,24 @@ class MoreState internal constructor(
         canEnableSmsCapture = FinanceCaptureConfig.SMS_CAPTURE_ENABLED &&
             !(financeSmsOptIn && financeSmsPermission)
         canUploadCapture = FinanceCaptureStatus.canUpload(paired, store.pendingCount())
+
+        financeBackfillHint = FinanceSmsBackfillStatus.disabledHint(
+            buildEnabled = financeSmsBuildEnabled,
+            paired = paired,
+            optedIn = financeSmsOptIn,
+            permissionGranted = financeSmsPermission,
+        )
+        canImportPastSms = FinanceSmsBackfillStatus.canImport(
+            buildEnabled = financeSmsBuildEnabled,
+            paired = paired,
+            optedIn = financeSmsOptIn,
+            permissionGranted = financeSmsPermission,
+            running = financeBackfillRunning,
+        )
+        financeBackfillLast = FinanceSmsBackfillStatus.lastImportLabel(
+            lastImportAtMs = store.lastBackfillAtMs(),
+            nowMs = System.currentTimeMillis(),
+        )
     }
 
     /** Deep-links to the system notification-access screen; the OS owns the grant. */
@@ -451,6 +489,49 @@ class MoreState internal constructor(
                 result.uploaded == 0 -> "Nothing waiting to upload."
                 else -> "Uploaded ${result.uploaded} capture(s) for review."
             }
+            refreshFinanceCapture()
+        }
+    }
+
+    /**
+     * One-time past-SMS import (#339): scan on-device, stage review-only.
+     *
+     * Blocking inbox reads + uploads run on IO; Compose state is updated from the
+     * main scope. Preconditions are the same SMS opt-in/permission/paired gates
+     * as live capture, so a run can never bypass consent.
+     */
+    fun importPastSms() {
+        if (financeBackfillRunning) return
+        val hint = financeBackfillHint
+        if (hint != null) {
+            financeMessage = hint
+            return
+        }
+        financeBackfillRunning = true
+        financeBackfillProgress = "Reading messages…"
+        financeBackfillSummary = ""
+        scope.launch {
+            val result = withContext(ioDispatcher) {
+                runCatching {
+                    backfillRunner.run(context) { progress ->
+                        val label = FinanceSmsBackfillStatus.progressLabel(progress)
+                        scope.launch { financeBackfillProgress = label }
+                    }
+                }
+            }
+            financeBackfillRunning = false
+            result.fold(
+                onSuccess = { summary ->
+                    financeBackfillSummary = FinanceSmsBackfillStatus.summaryLabel(summary)
+                    if (summary.imported > 0 && !summary.cancelled && summary.error == null) {
+                        FinanceCaptureStore.forContext(context)
+                            .markBackfill(System.currentTimeMillis())
+                    }
+                },
+                onFailure = {
+                    financeBackfillSummary = "Import failed. Nothing was booked."
+                },
+            )
             refreshFinanceCapture()
         }
     }

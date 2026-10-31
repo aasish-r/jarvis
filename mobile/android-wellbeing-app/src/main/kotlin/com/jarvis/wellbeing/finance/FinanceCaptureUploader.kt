@@ -31,7 +31,8 @@ object FinanceCaptureUploader {
     const val ERROR_REVOKED = "Device token revoked. Re-pair in Settings."
     const val ERROR_NETWORK = "Upload failed. Jarvis will retry."
 
-    data class Result(val uploaded: Int, val error: String?)
+    /** `duplicates` is the server-reported count of already-imported items. */
+    data class Result(val uploaded: Int, val error: String?, val duplicates: Int = 0)
 
     fun flush(
         queue: FinanceCaptureQueue,
@@ -42,6 +43,7 @@ object FinanceCaptureUploader {
     ): Result {
         if (token.isBlank()) return Result(0, ERROR_NOT_PAIRED)
         var uploaded = 0
+        var duplicates = 0
         for (source in listOf("phone", "sms")) {
             var error: String? = null
             while (true) {
@@ -59,10 +61,11 @@ object FinanceCaptureUploader {
                     response.code in 200..299 -> {
                         queue.remove(batch.map { it.externalId }.toSet())
                         uploaded += batch.size
+                        duplicates += duplicatesIn(response.body)
                     }
                     response.code == 401 || response.code == 403 -> {
                         queue.recordUpload(nowMs, uploaded, ERROR_REVOKED)
-                        return Result(uploaded, ERROR_REVOKED)
+                        return Result(uploaded, ERROR_REVOKED, duplicates)
                     }
                     else -> {
                         error = "$ERROR_NETWORK (HTTP ${response.code})"
@@ -72,10 +75,17 @@ object FinanceCaptureUploader {
             }
             if (error != null) {
                 queue.recordUpload(nowMs, uploaded, error)
-                return Result(uploaded, error)
+                return Result(uploaded, error, duplicates)
             }
         }
         queue.recordUpload(nowMs, uploaded, null)
-        return Result(uploaded, null)
+        return Result(uploaded, null, duplicates)
+    }
+
+    /** The ingest report is `{duplicates: N, ...}`; a missing/unparsable body is 0. */
+    private fun duplicatesIn(body: String): Int = try {
+        org.json.JSONObject(body).optInt("duplicates", 0)
+    } catch (_: Exception) {
+        0
     }
 }
