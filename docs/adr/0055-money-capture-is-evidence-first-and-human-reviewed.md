@@ -180,3 +180,34 @@ The decision above is unchanged; the sender gate is corrected:
 
 Phone-only capture, evidence-first parsing and the review-only (never auto-book) rule for imported
 history are unchanged.
+
+## Addendum #3 (2026-10-31): imported history uses the live-capture confidence gate
+
+Addendum #2's importer was deliberately review-only: every imported item was marked
+`stage_only` and the pipeline forced it to stage. The owner overrode that after using it: **if
+the parse is confident, book the history** — the same trust rule live capture already uses —
+instead of making a year of spending wait in a review queue. Reusing the existing gate (no new
+confidence service) is the decision:
+
+- An imported item auto-books under exactly the live-capture rule: allowlisted deterministic
+  parser, `trusted`, amount present, account/card identity present, and no medium/strong-
+  duplicate ambiguity (a strong match merges instead of booking twice).
+- Lower-confidence imports still stage with the "Imported from your message history" note:
+  truncated alerts ("Sent Rs.97000.00" with no account/merchant), missing account/card
+  identity, possible duplicates and `unknown` classifications. Nothing becomes a model guess.
+- `stage_only` on the wire is now **provenance only**; it no longer weakens the gate. The
+  Android copy says clear spends book and uncertain ones wait in review.
+
+Two classifier gaps had to be closed before auto-booking history was safe, both found by
+adversarial review of the real inbox: card **statement/bill summaries** (ICICI "Statement is
+sent … Total of Rs X … is due", HDFC "Total due amt", Utkarsh "TAD/MAD") are `ignored` as
+non-material, and **outgoing transfers** (IMPS/NEFT/RTGS, "to a/c 1234", account-to-account
+credit phrasing) classify as `transfer` so they never count as spending. Promotional senders
+(DLT `-P`) are dropped on both sides, and a promo message that also says "spent" is `unknown`
+(staged) instead of auto-booked. The same commit extracts the visible card/account last digits
+from the forms real alerts use (`Card 9649`, `SuperCard 0618`, `XX947`) so the completeness
+gate is not needlessly tripped.
+
+Measured on the owner's 12-month inbox (4,807 rows): 2,189 transaction-like messages, of which
+1,678 (77%) book automatically under this gate (1,562 expense, 115 transfer, 1 refund), 489 stage
+for review and 25 are evidence-only — versus 2,189 staged rows under the old rule.

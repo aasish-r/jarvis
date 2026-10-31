@@ -229,11 +229,14 @@ books from untrusted text.
   id and reports accepted/duplicates/staged/posted/merged/ignored/parse_failed/
   failed. The import cursor tracks the last successful batch per source.
 - **One-time SMS history import (backfill).** The phone may import existing bank
-  SMS once. Those items carry `stage_only: true`, so a trusted+complete import is
-  always **staged for review** with an "Imported from your message history" note
-  instead of auto-booking; a strong match still merges (never a duplicate).
-  Re-imports are idempotent per external id. Live capture omits the flag and is
-  unchanged.
+  SMS once. Those items carry `stage_only: true` as **provenance, not a weaker
+  gate**: an imported item auto-books exactly when a live capture would (trusted
+  parser + amount + account/card identity + non-medium dedupe), so a clear
+  historical spend lands in the ledger directly; only lower-confidence items
+  stage, with an "Imported from your message history" note. A strong match still
+  merges (never a duplicate) and re-imports are idempotent per external id. On
+  the real inbox this books the large majority and leaves only the ambiguous
+  rows (truncated "Sent Rs…" alerts, missing account identity) for review.
 
 ### Evidence lifecycle (follow-up, not yet implemented)
 

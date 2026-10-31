@@ -10,7 +10,7 @@ data class QueuedFinanceCapture(
     val title: String?,
     val body: String,
     val postedAtMs: Long,
-    /** Backfilled history is `true`: the server stages it for review (#339). */
+    /** Backfilled history is `true`: provenance for the one-time import (#339). */
     val stageOnly: Boolean = false,
 )
 

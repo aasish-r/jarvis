@@ -93,6 +93,9 @@ class FinanceTransactionFilterTest {
         assertEquals("ICICIT", FinanceTransactionFilter.normalizeSmsSender("BP-ICICIT-S"))
         assertEquals("ICICIT", FinanceTransactionFilter.normalizeSmsSender("AX-ICICIT-S"))
         assertEquals("UTKSPR", FinanceTransactionFilter.normalizeSmsSender("VK-UTKSPR-S"))
+        assertEquals("UTKBNK", FinanceTransactionFilter.normalizeSmsSender("JM-UTKBNK-S"))
+        // Promotional senders are never transaction alerts.
+        assertEquals("AD-HDFCBK-P", FinanceTransactionFilter.normalizeSmsSender("AD-HDFCBK-P"))
         assertEquals("DOPBNK", FinanceTransactionFilter.normalizeSmsSender("VA-DOPBNK-G"))
         assertEquals("AIRTEL", FinanceTransactionFilter.normalizeSmsSender(" Airtel-S "))
     }
@@ -107,8 +110,10 @@ class FinanceTransactionFilterTest {
             "AX-ICICIT-S",
             "VP-KOTAKB-S",
             "VK-UTKSPR-S",
+            "JM-UTKBNK-S",
             "VA-DOPBNK-G",
             "AD-IPBMSG-S",
+            "VM-UCOBNK-S",
         )
         for (sender in senders) {
             assertTrue(sender, FinanceTransactionFilter.isAllowedSender("sms", sender))
@@ -120,6 +125,8 @@ class FinanceTransactionFilterTest {
         assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-AMAZON"))
         assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-HDFCBKT-T"))
         assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-AIRTEL-S"))
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "AD-HDFCBK-P"))
+        assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "VM-HDFCBK-P"))
         assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "+918639271701"))
         assertFalse(FinanceTransactionFilter.isAllowedSender("sms", "57575022"))
     }

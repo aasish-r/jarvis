@@ -135,6 +135,8 @@ def test_dlt_sender_ids_normalise_to_the_six_char_header():
         "hdfcbk-s": "HDFCBK",
         "BP-ICICIT-S": "ICICIT",
         "VA-DOPBNK-G": "DOPBNK",
+        "JM-UTKBNK-S": "UTKBNK",
+        "AD-HDFCBK-P": "AD-HDFCBK-P",
         " Airtel-S ": "AIRTEL",
         "+918639271701": "+918639271701",
         "57575022": "57575022",
@@ -152,8 +154,10 @@ def test_real_dlt_bank_senders_resolve_an_allowlisted_parser():
         "AX-ICICIT-S",
         "VP-KOTAKB-S",
         "VK-UTKSPR-S",
+        "JM-UTKBNK-S",
         "VA-DOPBNK-G",
         "AD-IPBMSG-S",
+        "VM-UCOBNK-S",
     ):
         assert parsers.device_parser_for("sms", sender) is not None, sender
 
@@ -163,7 +167,116 @@ def test_non_bank_and_lookalike_senders_are_rejected():
         "AD-AMAZON",
         "AD-HDFCBKT-T",
         "AD-AIRTEL-S",
+        "AD-HDFCBK-P",
+        "VM-HDFCBK-P",
         "+918639271701",
         "57575022",
     ):
         assert parsers.device_parser_for("sms", sender) is None, sender
+
+
+def test_android_and_backend_capture_allowlists_stay_in_sync():
+    """The phone filters on the same allowlists; drifting one side fails here."""
+    import re
+    from pathlib import Path
+
+    client = (
+        Path(__file__).resolve().parents[3]
+        / "mobile"
+        / "android-wellbeing-app"
+        / "src"
+        / "main"
+        / "kotlin"
+        / "com"
+        / "jarvis"
+        / "wellbeing"
+        / "finance"
+        / "FinanceCaptureConfig.kt"
+    ).read_text(encoding="utf-8")
+
+    sms_block = re.search(r"BANK_SMS_SENDERS: Set<String> = setOf\((.*?)\)", client, re.S)
+    assert sms_block is not None
+    client_sms = tuple(re.findall(r'"([A-Z0-9]+)"', sms_block.group(1)))
+    assert sorted(client_sms) == sorted(parsers._BANK_SMS_SENDERS)
+
+    app_block = re.search(r"ALLOWED_APPS: List<AllowedApp> = listOf\((.*?)\)\n", client, re.S)
+    assert app_block is not None
+    client_apps = tuple(re.findall(r'AllowedApp\("([a-z0-9._]+)"', app_block.group(1)))
+    expected_apps = (
+        "com.axis.mobile",
+        "com.csam.icici.bank.imobile",
+        "com.google.android.apps.nbu.paisa.user",
+        "com.kotak.mahindra.bank",
+        "com.phonepe.app",
+        "com.sbi.lotusintouch",
+        "com.snapwork.hdfc",
+        "in.org.npci.upiapp",
+        "net.one97.paytm",
+    )
+    assert sorted(client_apps) == sorted(expected_apps)
+
+
+# --- Classifier guards before live auto-post (#346) --------------------------
+#
+# Live SMS can auto-post a trusted+complete parse, so the classifier must never
+# turn a statement total or an account transfer into spending.
+
+
+def test_statement_and_bill_summary_forms_are_ignored():
+    bodies = (
+        "ICICI Bank Credit Card XX8003 Statement is sent to a@b.com. Total of Rs "
+        "1,48,036.14 or minimum of Rs 7,410.00 is due by 30-OCT-26.",
+        "HDFC Bank Credit Card XX9649 Statement: Total due amt: Rs.9,838.00 "
+        "Min due amt: Rs.500.00 Due by:02-10-2025.",
+        "Your Oct-2026 statement for SuperCard is ready with TAD: INR 5,746.81, "
+        "MAD: INR 287.34. Pay by 15 Oct.",
+        "Hi, Hope you love using your Federal One Credit Card! Your June-2026 bill "
+        "of Rs.0.00 is ready. Please pay by 07 Jul, 2026.",
+    )
+    for body in bodies:
+        parsed = parsers.parse_device_capture("sms", "AD-HDFCBK-S", None, body)
+        assert parsed is not None, body
+        assert parsed.kind == "ignored", body
+        assert parsed.amount_minor is None, body
+        assert parsed.trusted is False, body
+
+
+def test_account_transfers_classify_as_transfer_not_expense():
+    bodies = (
+        "IMPS INR 1,00,000.00 sent from HDFC Bank A/c XX9556 to A/c 4522 on 12-05-2026.",
+        "ICICI Bank Acct XX947 debited with Rs 12,000.00 on 17-Jul-26 & Acct XX556 "
+        "credited.IMPS:619810356200.",
+        "A/C X3046 Debit:Rs. 57,000.00 for NEFT to Hdfc on 29-JUL-26 Ref IPOSH00360431421.",
+        "ICICI Bank Account XX947 credited:Rs. 21,270.00 on 29-Aug-26. Info NEFT-SBIN126241261355.",
+    )
+    for body in bodies:
+        parsed = parsers.parse_device_capture("sms", "AD-HDFCBK-S", None, body)
+        assert parsed is not None, body
+        assert parsed.kind == "transfer", body
+        assert parsed.trusted is True, body
+
+
+def test_promotional_wording_with_a_debit_verb_is_staged_not_booked():
+    parsed = parsers.parse_device_capture(
+        "sms",
+        "AD-HDFCBK-S",
+        None,
+        "You have spent Rs 45,000.00 on your HDFC Bank Card ending 2210. "
+        "Get 5% cashback. Offer valid till 31-12-2026.",
+    )
+    assert parsed is not None
+    assert parsed.kind == "unknown"
+    assert parsed.trusted is False
+
+
+def test_last_digits_are_read_from_real_card_and_account_forms():
+    cases = {
+        "Spent Rs.1,006.68 On HDFC Bank Card 9649 At SAMPLE STORE On 2026-10-31:11:34:55.": "9649",
+        "Dear Customer, your SuperCard 0618 debited for INR 1,300.00 on 30 Oct 2026.": "0618",
+        "ICICI Bank Acc XX947 debited Rs. 2,500.00 on 31-Oct-2026.": "947",
+        "Debited from A/c XX1234 on 31-10-26 to VPA amazon@apl.": "1234",
+    }
+    for body, last4 in cases.items():
+        parsed = parsers.parse_device_capture("sms", "AD-HDFCBK-S", None, body)
+        assert parsed is not None, body
+        assert parsed.account_last4 == last4, body

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Shared Android <-> backend capture contract. The Kotlin unit test (FinanceTransactionFilterTest) asserts the on-device filter/amount extraction against `expect.client`; the backend test (test_finance_capture_device.py) asserts the authoritative server parser against `expect.parse` and, for the same cases, runs them through the evidence pipeline. The on-device filter is deliberately more permissive than the server: it decides only 'is this worth uploading', while the server decides kind/merchant/booking. Per-case `stage_only` (default false) is the one-time history-import flag: the backend stages a trusted+complete item for review instead of auto-posting it (strong duplicates still merge). Keep the allowlists in FinanceCaptureConfig.kt and capture/parsers.py in sync.",
+  "description": "Shared Android <-> backend capture contract. The Kotlin unit test (FinanceTransactionFilterTest) asserts the on-device filter/amount extraction against `expect.client`; the backend test (test_finance_capture_device.py) asserts the authoritative server parser against `expect.parse` and, for the same cases, runs them through the evidence pipeline. The on-device filter is deliberately more permissive than the server: it decides only 'is this worth uploading', while the server decides kind/merchant/booking. Per-case `stage_only` (default false) marks the one-time history import: imported items use the same trusted-complete auto-book gate as live capture (strong duplicates still merge), and only lower-confidence imports stage for review with an 'Imported from your message history' note. Keep the allowlists in FinanceCaptureConfig.kt and capture/parsers.py in sync.",
   "cases": [
     {
       "name": "gpay_upi_debit",
@@ -267,7 +267,7 @@
       }
     },
     {
-      "name": "sms_backfill_stage_only",
+      "name": "sms_history_import_books",
       "source": "sms",
       "sender": "VK-HDFCBK-S",
       "title": null,
@@ -290,9 +290,124 @@
           "occurred_on": "2026-10-31"
         },
         "ingest": {
-          "status": "staged",
-          "note": "Imported from your message history — review before booking."
+          "status": "auto_posted"
         }
+      }
+    },
+    {
+      "name": "sms_history_import_low_confidence",
+      "source": "sms",
+      "sender": "VK-HDFCBK-S",
+      "title": null,
+      "body": "Sent Rs.2,000.00",
+      "posted_at_ms": 1793404800000,
+      "stage_only": true,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 200000
+        },
+        "parse": {
+          "kind": "expense",
+          "direction": "expense",
+          "amount_minor": 200000,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": null
+        },
+        "ingest": {
+          "status": "staged",
+          "note": "Imported from your message history. Missing account/card identity or amount."
+        }
+      }
+    },
+    {
+      "name": "sms_statement_summary_ignored",
+      "source": "sms",
+      "sender": "AX-ICICIT-S",
+      "title": null,
+      "body": "ICICI Bank Credit Card XX8003 Statement is sent to aa**************97@gmail.com. Total of Rs 1,48,036.14 or minimum of Rs 7,410.00 is due by 30-OCT-26.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 14803614
+        },
+        "parse": {
+          "kind": "ignored",
+          "direction": null,
+          "amount_minor": null,
+          "account_last4": null,
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": null
+        }
+      }
+    },
+    {
+      "name": "sms_imps_transfer",
+      "source": "sms",
+      "sender": "JD-HDFCBK-S",
+      "title": null,
+      "body": "IMPS INR 1,00,000.00 sent from HDFC Bank A/c XX9556 to A/c 4522 on 12-05-2026.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 10000000
+        },
+        "parse": {
+          "kind": "transfer",
+          "direction": "transfer",
+          "amount_minor": 10000000,
+          "account_last4": "9556",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-05-12"
+        }
+      }
+    },
+    {
+      "name": "sms_utkarsh_bank_transfer",
+      "source": "sms",
+      "sender": "JM-UTKBNK-S",
+      "title": null,
+      "body": "Your Account XX4315 is debited INR 10824.00 on 12-05-2026 by Trf to A/c 9876.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 1082400
+        },
+        "parse": {
+          "kind": "transfer",
+          "direction": "transfer",
+          "amount_minor": 1082400,
+          "account_last4": "4315",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-05-12"
+        }
+      }
+    },
+    {
+      "name": "sms_promotional_sender_dropped",
+      "source": "sms",
+      "sender": "AD-HDFCBK-P",
+      "title": null,
+      "body": "You have spent Rs 45,000.00 on your HDFC Bank Card ending 2210. Get 5% cashback. Offer valid till 31-12-2026.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": false,
+          "amount_minor": null
+        },
+        "parse": null
       }
     },
     {
@@ -311,7 +426,7 @@
           "kind": "expense",
           "direction": "expense",
           "amount_minor": 100668,
-          "account_last4": null,
+          "account_last4": "9649",
           "merchant": "SAMPLE STORE",
           "reference_id": null,
           "trusted": true,
@@ -359,7 +474,7 @@
           "kind": "expense",
           "direction": "expense",
           "amount_minor": 130000,
-          "account_last4": null,
+          "account_last4": "0618",
           "merchant": null,
           "reference_id": null,
           "trusted": true,

@@ -7,15 +7,16 @@ package com.jarvis.wellbeing.finance
 object FinanceSmsBackfillStatus {
     const val EXPLAINER =
         "Import existing bank SMS once. Only allowlisted senders leave the phone; " +
-            "imported spends wait in the review strip."
+            "clear spends book automatically, the uncertain ones wait in the review strip."
 
     const val CONTINUE_HINT =
         "Run it again to continue with older messages — the last import remembers where it stopped."
 
     const val CONFIRMATION =
         "Jarvis reads your SMS inbox on this phone and uploads only allowlisted bank " +
-            "messages from the last year. This is a one-time import: imported spends are " +
-            "staged for review and never booked automatically."
+            "messages from the last year. This is a one-time import: clear spends are " +
+            "booked with the same confidence rules as live capture, and only the ones " +
+            "Jarvis is unsure about wait for review."
 
     const val NOT_RECOVERABLE =
         "Notifications posted before capture started can't be recovered — this imports " +
@@ -79,9 +80,9 @@ object FinanceSmsBackfillStatus {
             else -> buildString {
                 append(
                     if (summary.imported == 1) {
-                        "Imported 1 bank message for review"
+                        "Imported 1 bank message"
                     } else {
-                        "Imported ${summary.imported} bank messages for review"
+                        "Imported ${summary.imported} bank messages"
                     },
                 )
                 if (summary.duplicates > 0) {
