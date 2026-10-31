@@ -17,6 +17,7 @@ import {
   timePart,
 } from "../lib/plannerSlots";
 import { recurrenceEquals, validateRecurrence } from "../lib/recurrence";
+import { isRunning } from "../lib/slotStatus";
 import type { LifeArea } from "../types/api";
 import type {
   RecurrenceInput,
@@ -207,6 +208,12 @@ export interface SlotForm {
    * a brand-new repeat is created content-free and gets its content afterwards.
    */
   canLinkTasks: boolean;
+  /**
+   * An `in_progress` focus session: the editor is content-only, so Save writes
+   * just the task set. The session's clock belongs to Finish, and the server
+   * keeps its title/life area rather than deriving them from the tasks.
+   */
+  isRunningSession: boolean;
   /** The date the slot belongs to (`YYYY-MM-DD`), used to seed a repeat rule. */
   slotDate: string;
   error: string | null;
@@ -363,9 +370,19 @@ export function useSlotForm({
   const effectiveGoalId = isGoalReadOnly ? autoDerivedGoalId : selectedGoalId;
 
   const canLinkTasks = isCreate ? recurrence === null : true;
+  const isRunningSession = !isCreate && block != null && isRunning(block);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (isRunningSession && block) {
+      try {
+        await onUpdate?.(block.id, { task_ids: selectedTaskIds });
+        onClose();
+      } catch {
+        setError("Couldn't link tasks. Try again.");
+      }
+      return;
+    }
     const normalizedTitle = normalizeSlotTitle(title);
     if (!normalizedTitle) {
       setError("Name this slot before saving.");
@@ -488,6 +505,7 @@ export function useSlotForm({
     selectedGoalId,
     recurrence,
     canLinkTasks,
+    isRunningSession,
     slotDate,
     error,
     tasksById,

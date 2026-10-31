@@ -571,7 +571,9 @@ export function Planner() {
                 onResizeBlock={(id, newEndsAt) =>
                   updateSlot({ id, data: { ends_at: newEndsAt } })
                 }
-                onUpdateBlock={(id, data) => updateSlot({ id, data })}
+                onUpdateBlock={async (id, data) => {
+                  await updateSlotAsync({ id, data });
+                }}
                 onCompleteBlock={handleCompleteBlock}
                 finishedBlockId={finishedBlockId}
                 onFinishedEditorClosed={clearFinishedBlock}

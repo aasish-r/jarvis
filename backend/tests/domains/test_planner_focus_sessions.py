@@ -313,3 +313,122 @@ async def test_slot_update_rejects_a_null_end_time(client, auth_and_user):
     )
 
     assert updated.status_code == 400, updated.text
+
+
+# --- Links tasks on a running session (#335) -------------------------------
+
+
+async def _make_task(db, user_id, title: str, life_area: str = "personal"):
+    from app.domains.tasks.models import Task
+
+    task = Task(user_id=user_id, title=title, status="confirmed", life_area=life_area)
+    db.add(task)
+    await db.flush()
+    return task
+
+
+async def test_start_focus_with_tasks_attaches_them_without_inventing_a_window(db, sample_user):
+    from app.core.effects import begin_effects, drain_effects
+    from app.core.time import today as today_helper
+    from app.domains.planner.service import get_slot, start_focus_session
+
+    personal = await _make_task(db, sample_user.id, "Trip planning")
+    work = await _make_task(db, sample_user.id, "MR review", life_area="work")
+    begin_effects()
+
+    block, created = await start_focus_session(db, sample_user.id, task_ids=[personal.id, work.id])
+    effects = drain_effects()
+
+    assert created is True
+    assert block.status == "in_progress"
+    assert block.ends_at is None
+    # The session keeps its own declared identity: title and life area are not
+    # re-derived from the tasks (the incident's set spans work and personal).
+    assert block.title == "Focus session"
+    assert block.life_area == "personal"
+    stored = await get_slot(db, sample_user.id, block.id)
+    assert {task.id for task in stored.tasks} == {personal.id, work.id}
+    day = await today_helper(db, sample_user.id)
+    for task in (personal, work):
+        assert task.scheduled_date == day
+        assert task.status == "scheduled"
+    # Attaching tasks must declare the tasks cache stale as well as the day.
+    assert f"dayPlan:{day.isoformat()}" in effects
+    assert "tasks" in effects
+
+
+async def test_start_focus_again_with_tasks_adds_them_to_the_running_session(db, sample_user):
+    from app.domains.planner.models import TimeBlock
+    from app.domains.planner.service import start_focus_session
+
+    first = await _make_task(db, sample_user.id, "Trip planning")
+    second = await _make_task(db, sample_user.id, "Jarvis money improvements")
+    running, created = await start_focus_session(db, sample_user.id, task_ids=[first.id])
+    assert created is True
+
+    same, created_again = await start_focus_session(
+        db, sample_user.id, task_ids=[first.id, second.id]
+    )
+
+    assert created_again is False
+    assert same.id == running.id
+    in_progress = list(
+        await db.scalars(
+            select(TimeBlock).where(
+                TimeBlock.user_id == sample_user.id, TimeBlock.status == "in_progress"
+            )
+        )
+    )
+    assert [block.id for block in in_progress] == [running.id]
+    await db.refresh(same, ["tasks"])
+    assert {task.id for task in same.tasks} == {first.id, second.id}
+    assert same.title == "Focus session"
+    assert same.ends_at is None
+
+
+async def test_update_running_session_task_links_keep_title_and_life_area(db, sample_user):
+    from app.domains.planner.service import get_slot, start_focus_session, update_slot
+
+    personal = await _make_task(db, sample_user.id, "Trip planning")
+    work = await _make_task(db, sample_user.id, "MR review", life_area="work")
+    block, _ = await start_focus_session(db, sample_user.id)
+
+    updated = await update_slot(db, sample_user.id, block, {"task_ids": [personal.id, work.id]})
+
+    assert updated.status == "in_progress"
+    assert updated.ends_at is None
+    assert updated.title == "Focus session"
+    assert updated.life_area == "personal"
+    stored = await get_slot(db, sample_user.id, block.id)
+    assert {task.id for task in stored.tasks} == {personal.id, work.id}
+
+
+async def test_update_running_session_links_the_incident_mixed_set(db, sample_user):
+    """The exact 2026-10-31 set: two personal tasks and one work task (#335)."""
+    from app.domains.planner.service import get_slot, start_focus_session, update_slot
+
+    trip = await _make_task(db, sample_user.id, "Trip planning")
+    money = await _make_task(db, sample_user.id, "Jarvis money improvements")
+    review = await _make_task(db, sample_user.id, "MR review comments address", life_area="work")
+    block, _ = await start_focus_session(db, sample_user.id)
+
+    updated = await update_slot(
+        db, sample_user.id, block, {"task_ids": [trip.id, money.id, review.id]}
+    )
+
+    assert updated.status == "in_progress"
+    assert updated.ends_at is None
+    assert updated.title == "Focus session"
+    assert updated.life_area == "personal"
+    stored = await get_slot(db, sample_user.id, block.id)
+    assert {task.id for task in stored.tasks} == {trip.id, money.id, review.id}
+
+
+async def test_update_running_session_rejects_an_end_time(db, sample_user):
+    """Finish alone stamps the end; the generic slot update refuses to close it."""
+    from app.domains.planner.service import start_focus_session, update_slot
+
+    block, _ = await start_focus_session(db, sample_user.id)
+
+    with pytest.raises(ValueError, match="Finish the focus session"):
+        await update_slot(db, sample_user.id, block, {"ends_at": datetime.now(UTC)})

@@ -109,6 +109,19 @@ from app.ai.capabilities import build_default_registry
 # below pre-hardening). The binding guard is the 0.99 x 76,079 = 75,318 floor in
 # `test_tool_surface_keeps_its_hardening_win`, not BUDGET_CHARS: this comment's
 # budget is deliberately the looser secondary bound (383 chars of headroom).
+#
+# 2026-10-31 (ADR-0042 addendum #10): #335 lets a focus session carry its tasks
+# from the start — `planner.start_focus` gains an optional `task_ids` (the one
+# core gesture the incident needed) and its description says a running session
+# takes the tasks instead of a second block; `planner.update_slot` and
+# `planner.create_focus_session` are reworded so the user's words ("attach",
+# "running focus session") reach the model's tool search and the model never
+# invents a session length. The schema and prose were trimmed to the shortest
+# form that keeps that guidance. Measured 2026-10-31 on
+# `fix/focus-session-task-linking`: 75,196 -> 75,302 chars / 93 visible tools
+# (+106; no tool added). That is still 1.02% below the 76,079 pre-hardening
+# surface, so the floor stays "at least 1% below" (75,318) and BUDGET_CHARS
+# stays at 75,450; the measured surface has 16 chars of floor headroom.
 BUDGET_CHARS = 75_450
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
@@ -135,11 +148,11 @@ def test_tool_surface_keeps_its_hardening_win():
     # (+2.2k), the assistant-memory surface (+3.2k), the learnings surface
     # (+1.7k), the #301 Journal/reflection reads (+2.7k), the #302 bell/
     # Progress/health reads (+1.2k), the #313 completed-match sentence (+258),
-    # the #320 suggestion-review writes (+3.6k) and the ADR-0053 note-comment
-    # tools (+1.6k) and the #326 Money surface (+3.8k), so the promise is
-    # restated as "still at least 1% below the pre-hardening surface". The
-    # measured surface is 75,067, so this 0.99 floor (75,318) binds tighter
-    # than BUDGET_CHARS (75,450).
+    # the #320 suggestion-review writes (+3.6k), the ADR-0053 note-comment
+    # tools (+1.6k), the #326 Money surface (+3.8k) and #335's focus-session
+    # task links (+106), so the promise stays "still at least 1% below the
+    # pre-hardening surface". The measured surface is 75,302, so this 0.99
+    # floor (75,318) is the binding guard, 16 chars above the measurement.
     serialized = _serialized_surface()
 
     assert len(serialized) <= PRE_HARDENING_CHARS * 0.99, (

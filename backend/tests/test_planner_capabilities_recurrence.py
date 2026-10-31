@@ -428,3 +428,65 @@ async def test_day_calendar_action_and_rest_routes(client, db, sample_user):
     assert body["window_days"] == 7
     assert len(body["days"]) == 7
     assert body["days_shown_up"] >= 1
+
+
+# --- focus session task links (#335) ---------------------------------------
+
+
+async def _make_task(db, user_id, title: str, life_area: str = "personal"):
+    from app.domains.tasks.models import Task
+
+    task = Task(user_id=user_id, title=title, status="confirmed", life_area=life_area)
+    db.add(task)
+    await db.flush()
+    return task
+
+
+async def test_start_focus_with_tasks_attaches_and_echoes_them(db, sample_user):
+    trip = await _make_task(db, sample_user.id, "Trip planning")
+    review = await _make_task(db, sample_user.id, "MR review", life_area="work")
+
+    result = await _run(
+        db,
+        sample_user,
+        "planner.start_focus",
+        StartFocusInput(task_ids=[trip.id, review.id]),
+    )
+
+    assert result.output["already_running"] is False
+    assert set(result.output["task_ids"]) == {trip.id, review.id}
+    assert result.undo.capability == "planner.undo_focus_start"
+    block = await get_slot(db, sample_user.id, result.output["block_id"])
+    assert block.status == "in_progress"
+    assert block.ends_at is None
+    assert block.title == "Focus session"
+    assert {task.id for task in block.tasks} == {trip.id, review.id}
+
+
+async def test_start_focus_again_with_tasks_adds_to_the_running_session_and_undo_restores(
+    db, sample_user
+):
+    first = await _make_task(db, sample_user.id, "Trip planning")
+    second = await _make_task(db, sample_user.id, "Jarvis money improvements")
+    started = await _run(
+        db, sample_user, "planner.start_focus", StartFocusInput(task_ids=[first.id])
+    )
+
+    again = await _run(
+        db, sample_user, "planner.start_focus", StartFocusInput(task_ids=[second.id])
+    )
+
+    assert again.output["already_running"] is True
+    assert again.output["block_id"] == started.output["block_id"]
+    assert set(again.output["task_ids"]) == {first.id, second.id}
+    assert again.undo.capability == "planner.restore_slot"
+    assert set(again.undo.params["task_ids"]) == {first.id}
+
+    restore = _registry().get("planner.restore_slot")
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(again.undo.params)
+    )
+    block = await get_slot(db, sample_user.id, started.output["block_id"])
+    assert block.status == "in_progress"
+    assert block.ends_at is None
+    assert {task.id for task in block.tasks} == {first.id}

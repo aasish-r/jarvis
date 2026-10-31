@@ -114,6 +114,43 @@ describe("focus sessions", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("links tasks to the running session without ending it", () => {
+    const onUpdate = vi.fn();
+    const candidate = {
+      id: "task-1",
+      title: "Trip planning",
+      priority: 2,
+      effort_category: null,
+      goal_id: null,
+      due_date: null,
+      estimated_minutes: 30,
+      completed_at: null,
+    };
+
+    render(
+      (
+        <GridBlock
+          block={runningBlock()}
+          type="task"
+          tasks={[candidate]}
+          onUpdate={onUpdate}
+          now={new Date("2026-09-05T09:01:00Z")}
+        />
+      ) as unknown as React.ReactElement,
+    );
+
+    fireEvent.click(screen.getByRole("gridcell"));
+    expect(
+      screen.getByRole("dialog", { name: "Focus session" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Trip planning/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    // One content write; the timer keeps running and Finish stays the only
+    // thing that can write the session's end.
+    expect(onUpdate).toHaveBeenCalledWith("focus-1", { task_ids: ["task-1"] });
+    expect(screen.getByText("01:00")).toBeInTheDocument();
+  });
   it("updates elapsed time locally without a request callback", () => {
     const { rerender } = render(
       (

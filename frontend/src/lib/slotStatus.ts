@@ -27,6 +27,11 @@ import type { SlotStatus, TimeBlockOut } from "../types/planner";
  * - **Cancel is the block's own gesture too.** The block's X (and the Pane and
  *   slot-editor popovers) writes one planner cancel with an optional reason;
  *   this table only decides whether the block may be opened.
+ * - **Editing is not status-gated.** Every block may open its editor; a running
+ *   session's is content-only because Finish owns its clock, but its task links
+ *   are content the user can change while the timer runs (#335). The remaining
+ *   status-driven rights are drag (planned only), tick (planned only), reopen
+ *   (done only) and cancel (planned focus blocks only).
  *
  * The transitions are the legal manual edges the backend supports; they are
  * deliberately a table rather than a chain, because `done` reaches back to
@@ -111,15 +116,6 @@ export function canReopen(block: Pick<TimeBlockOut, "status">): boolean {
  */
 export function canDrag(block: Pick<TimeBlockOut, "status">): boolean {
   return block.status === "planned";
-}
-
-/**
- * Whether the slot editor or detail popover may be opened. Every status except
- * the running timer can be inspected; in particular a cancelled slot can still
- * be opened, and its own cancel control stays available.
- */
-export function canEdit(block: Pick<TimeBlockOut, "status">): boolean {
-  return !isRunning(block);
 }
 
 /**

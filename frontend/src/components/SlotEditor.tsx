@@ -8,6 +8,7 @@ import type {
 } from "../types/planner";
 import { Button, IconButton } from "../ui";
 import { localDate, timePart, timeRangeOf } from "../lib/plannerSlots";
+import { isRunning } from "../lib/slotStatus";
 import { CancelBlockPopover } from "./CancelBlockPopover";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { SlotFormFields } from "./SlotFormFields";
@@ -138,21 +139,27 @@ export function SlotEditor({
     setCancelAnchor({ x: rect.left, y: rect.bottom + 4 });
   }
 
+  const running = isRunning(block);
+
   return (
     <div
       ref={ref}
       className="fixed min-w-[240px] overflow-y-auto overscroll-contain rounded-lg border border-border-default bg-bg-card p-3 shadow-floating"
       style={positionStyle}
       role="dialog"
-      aria-label="Edit slot"
+      aria-label={running ? "Focus session" : "Edit slot"}
     >
       <form onSubmit={form.handleSubmit}>
         <div className="mb-3 flex items-center justify-between">
           <div>
             <p className="text-label font-medium text-text-primary">
-              Edit slot
+              {running ? block.title : "Edit slot"}
             </p>
-            <p className="text-tiny text-text-dim">{timeRangeOf(block)}</p>
+            <p className="text-tiny text-text-dim">
+              {running
+                ? `Started ${timePart(block.starts_at)} · running`
+                : timeRangeOf(block)}
+            </p>
           </div>
           <IconButton label="Close slot editor" onClick={onClose}>
             ×
