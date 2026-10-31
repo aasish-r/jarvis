@@ -127,3 +127,25 @@ Conversation reads canonical rows, not raw mail.
 ## Status
 
 Accepted 2026-10-30.
+
+## Addendum #1 (2026-10-31): v1 ships phone capture only; Gmail is deferred
+
+The owner simplified Money v1 after the finance release: **email reading is out of scope** — most
+expenses arrive as phone messages, the rest can be added manually, and email can improve later. The v1
+product therefore captures **Android notifications** (and optional bank SMS in the personal build) and
+reads nothing from Gmail.
+
+The decision above is unchanged minus the mail transport: immutable encrypted source records, versioned
+deterministic parser templates, matcher/dedupe, trusted-complete auto-book, the human review gate and the
+device-token ingest route all stay, and phone capture (#331) already exercises that pipeline end to end.
+
+Removed in #333: the separate `gmail.readonly` connection and its OAuth routes/config, the mail client
+and scheduled sync job, the Gmail/email parser templates, the `/mail/*` REST surface, the
+`finance_mail_connections` table (a tombstone migration drops it), and the Money page's Connect-Gmail
+card. The transaction `source` column keeps its `gmail` enum value so a future implementation needs no
+ledger migration.
+
+Reviving Gmail later is a new ticket against this same design, not a rewrite: restore the mail
+connection + sync path, add the restricted scope and redirect URIs in the Google Cloud console, and feed
+the unchanged pipeline. The evidence-first and review-gate decisions stand for every capture source; only
+the Gmail transport is deferred.
