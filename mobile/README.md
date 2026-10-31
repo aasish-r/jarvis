@@ -61,8 +61,10 @@ What is **not** covered:
 Live capture starts at zero because both capture paths are live-only: the
 notification listener has no history and the SMS receiver only sees new
 messages. **More → Money capture → Past bank messages → Import past bank SMS**
-does a single, owner-confirmed import of the SMS inbox that already exists on
-the phone. Notifications are OS-level events and **cannot be recovered**.
+is an owner-confirmed, resumable import of the SMS inbox that already exists on
+the phone: each run walks a newer-to-older page, and **Continue past bank SMS**
+walks further back until the start of the window. Notifications are OS-level
+events and **cannot be recovered**.
 
 - **On-device scan, bounded.** The import reads only the SMS inbox
   (`content://sms/inbox`) newest-first for the **last 365 days**, scanning at most
@@ -78,10 +80,16 @@ the phone. Notifications are OS-level events and **cannot be recovered**.
 - **Chunked, so nothing is dropped.** The scan enqueues a small batch, flushes
   it through the existing uploader (20-item upload batches, flush every 40
   imported items) and repeats; the bounded 200-item queue never overflows.
+- **Resumable.** The import stores the oldest message it has processed as an
+  exclusive cutoff in device preferences, so **Continue past bank SMS** reads the
+  next older stretch instead of rescanning the newest 200. The cutoff is cleared
+  when Bank SMS capture is turned off or the device is unpaired; when the whole
+  365-day window has been walked the summary says there is nothing older.
 - **Idempotent.** Backfilled items keep the same content-derived `external_id`,
   and the queue dedupes the import by that id rather than by content (identical
-  "Rs.500 debited" SMS on different dates are different payments). Re-running the
-  import therefore adds nothing new server-side and books no duplicates.
+  "Rs.500 debited" SMS on different dates are different payments). Re-reading a
+  page (e.g. after clearing app data) cannot book twice: the server reports the
+  duplicates, which the summary surfaces.
 - **Consent gates unchanged.** The action is disabled until the device is paired,
   **Bank SMS capture** is opted in and the `READ_SMS` permission is granted; it
   never affects notification capture. The header shows the last import time and

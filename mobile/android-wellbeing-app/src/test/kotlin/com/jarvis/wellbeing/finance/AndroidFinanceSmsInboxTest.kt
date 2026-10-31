@@ -82,7 +82,7 @@ class AndroidFinanceSmsInboxTest {
         ShadowContentResolver.registerProviderInternal("sms", provider)
         val since = now - 365L * 86_400_000L
 
-        val rows = AndroidFinanceSmsInbox(context).read(since, 10)
+        val rows = AndroidFinanceSmsInbox(context).read(since, Long.MAX_VALUE, 10)
 
         assertEquals(2, rows.size)
         assertEquals("VK-ICICIB", rows[0].address)
@@ -109,9 +109,31 @@ class AndroidFinanceSmsInboxTest {
         }
         ShadowContentResolver.registerProviderInternal("sms", provider)
 
-        val rows = AndroidFinanceSmsInbox(context).read(now - 365L * 86_400_000L, 3)
+        val rows = AndroidFinanceSmsInbox(context).read(
+            now - 365L * 86_400_000L,
+            Long.MAX_VALUE,
+            3,
+        )
 
         assertEquals(3, rows.size)
-        assertEquals(0, AndroidFinanceSmsInbox(context).read(now, 0).size)
+        assertEquals(0, AndroidFinanceSmsInbox(context).read(now, Long.MAX_VALUE, 0).size)
+    }
+
+    @Test
+    fun `a resume cutoff becomes an exclusive upper bound`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val provider = FakeSmsProvider().apply {
+            rows = listOf(
+                arrayOf(2L, "VK-HDFCBK", "Rs.200.00 debited from A/c XX1234.", now - 20 * 86_400_000L),
+            )
+        }
+        ShadowContentResolver.registerProviderInternal("sms", provider)
+        val since = now - 365L * 86_400_000L
+        val until = now - 10 * 86_400_000L
+
+        AndroidFinanceSmsInbox(context).read(since, until, 10)
+
+        assertEquals("${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} < ?", provider.lastSelection)
+        assertEquals(listOf(since.toString(), until.toString()), provider.lastSelectionArgs?.toList())
     }
 }

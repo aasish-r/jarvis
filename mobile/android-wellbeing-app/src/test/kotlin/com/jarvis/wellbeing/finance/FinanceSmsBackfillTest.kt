@@ -18,18 +18,28 @@ class FinanceSmsBackfillTest {
 
     private class FakeInbox(private val messages: List<SmsInboxMessage>) : FinanceSmsInbox {
         var requestedSinceMs: Long? = null
+        var requestedUntilMs: Long? = null
         var requestedLimit: Int? = null
 
-        override fun read(sinceMs: Long, limit: Int): List<SmsInboxMessage> {
+        override fun read(sinceMs: Long, untilMs: Long, limit: Int): List<SmsInboxMessage> {
             requestedSinceMs = sinceMs
+            requestedUntilMs = untilMs
             requestedLimit = limit
             return messages
+                .filter { it.dateMs >= sinceMs && it.dateMs < untilMs }
+                .sortedByDescending { it.dateMs }
+                .take(limit)
         }
     }
 
-    private class FakeQueue(initial: List<QueuedFinanceCapture> = emptyList()) : FinanceBackfillQueue {
+    private class FakeQueue(
+        initial: List<QueuedFinanceCapture> = emptyList(),
+        initialCutoffMs: Long? = null,
+    ) : FinanceBackfillQueue {
         val items = initial.toMutableList()
         val uploads = mutableListOf<Int>()
+        var cutoffMs: Long? = initialCutoffMs
+            private set
 
         override fun pending(source: String?): List<QueuedFinanceCapture> =
             if (source == null) items.toList() else items.filter { it.source == source }
@@ -50,6 +60,12 @@ class FinanceSmsBackfillTest {
 
         override fun recordUpload(atMs: Long, uploaded: Int, error: String?) {
             uploads.add(uploaded)
+        }
+
+        override fun backfillCutoffMs(): Long? = cutoffMs
+
+        override fun setBackfillCutoffMs(ms: Long?) {
+            cutoffMs = ms
         }
     }
 
@@ -110,6 +126,7 @@ class FinanceSmsBackfillTest {
 
         assertEquals(FinanceSmsBackfill.WINDOW_DAYS, 365)
         assertEquals(now - FinanceSmsBackfill.WINDOW_MS, inbox.requestedSinceMs)
+        assertEquals(Long.MAX_VALUE, inbox.requestedUntilMs)
         assertEquals(FinanceSmsBackfill.MAX_SCAN, inbox.requestedLimit)
         assertEquals(FinanceSmsBackfill.MAX_IMPORT, summary.imported)
         assertTrue(summary.matched >= FinanceSmsBackfill.MAX_IMPORT)
@@ -171,22 +188,22 @@ class FinanceSmsBackfillTest {
     }
 
     @Test
-    fun `re-running the import adds nothing new on the server`() {
+    fun `a completed first run resumes below its cutoff and imports nothing older`() {
         val queue = FakeQueue()
         val inbox = FakeInbox((1..3).map { msg(it.toLong()) })
 
         val (first, _) = run(inbox, queue)
         assertEquals(3, first.imported)
-        assertEquals(0, first.duplicates)
+        assertTrue(first.historyComplete)
         assertEquals(0, queue.pendingCount())
 
-        val secondHttp = FakeHttp().apply { reportServerDuplicates = true }
-        val (second, _) = run(inbox, queue, secondHttp)
-        // The phone re-scans (there is no local memory of the import) but the
-        // server reports every item as a known source record, so nothing new books.
-        assertEquals(3, second.imported)
-        assertEquals(3, second.duplicates)
-        assertEquals(0, queue.pendingCount())
+        val (second, _) = run(inbox, queue)
+        // The cutoff advanced past the whole window, so the next run does not
+        // re-scan the same messages and reports a finished history.
+        assertEquals(0, second.scanned)
+        assertEquals(0, second.imported)
+        assertEquals(0, second.duplicates)
+        assertTrue(second.historyComplete)
     }
 
     @Test
@@ -287,5 +304,71 @@ class FinanceSmsBackfillTest {
         assertFalse(summary.cancelled)
         assertTrue(http.calls.isEmpty())
         assertEquals(0, summary.imported)
+    }
+
+    @Test
+    fun `the cutoff advances so a second run continues with older messages`() {
+        val inbox = FakeInbox((1..250).map { msg(it.toLong()) })
+        val queue = FakeQueue()
+
+        val (first, _) = run(inbox, queue = queue)
+
+        assertEquals(FinanceSmsBackfill.MAX_IMPORT, first.imported)
+        assertFalse(first.historyComplete)
+        assertNotNull(queue.cutoffMs)
+        assertEquals(now - 200 * 86_400_000L, queue.cutoffMs)
+
+        val (second, _) = run(inbox, queue = queue)
+
+        assertEquals(now - 200 * 86_400_000L, inbox.requestedUntilMs)
+        assertEquals(50, second.imported)
+        assertTrue(second.historyComplete)
+        assertEquals(now - 250 * 86_400_000L, queue.cutoffMs)
+        assertEquals(0, queue.pendingCount()) // everything uploaded and removed from the queue
+    }
+
+    @Test
+    fun `a fresh queue over the same range reports server-side duplicates`() {
+        val inbox = FakeInbox((1..3).map { msg(it.toLong()) })
+        val first = run(inbox, queue = FakeQueue())
+        assertEquals(3, first.first.imported)
+
+        // A wiped local state re-reads the range; the server reports duplicates,
+        // which the summary surfaces instead of silently double-booking.
+        val http = FakeHttp()
+        http.reportServerDuplicates = true
+        val again = run(inbox, queue = FakeQueue(), http = http)
+
+        assertEquals(3, again.first.imported)
+        assertEquals(3, again.first.duplicates)
+    }
+
+    @Test
+    fun `a completed window short-circuits before reading the inbox`() {
+        val inbox = FakeInbox((1..3).map { msg(it.toLong()) })
+        val queue = FakeQueue(initialCutoffMs = now - FinanceSmsBackfill.WINDOW_MS)
+
+        val (summary, _) = run(inbox, queue = queue)
+
+        assertNull(inbox.requestedSinceMs)
+        assertTrue(summary.historyComplete)
+        assertEquals(0, summary.scanned)
+    }
+
+    @Test
+    fun `a filtered row still advances the cutoff so a run makes progress`() {
+        val promo = SmsInboxMessage(
+            id = 1,
+            address = "VK-HDFCBK",
+            body = "Get 10% cashback on your next purchase!",
+            dateMs = now - 2 * 86_400_000L,
+        )
+        val txn = msg(2, dateMs = now - 86_400_000L)
+        val queue = FakeQueue()
+        val (first, _) = run(FakeInbox(listOf(txn, promo)), queue = queue)
+
+        assertEquals(1, first.imported)
+        assertEquals(promo.dateMs, first.processedOldestMs)
+        assertEquals(promo.dateMs, queue.cutoffMs)
     }
 }

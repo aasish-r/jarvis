@@ -69,4 +69,5 @@ object FinanceCaptureConfig {
     const val PREF_LAST_UPLOAD_COUNT = "finance_capture_last_upload_count"
     const val PREF_LAST_ERROR = "finance_capture_last_error"
     const val PREF_BACKFILL_LAST_AT = "finance_sms_backfill_last_at"
+    const val PREF_BACKFILL_CUTOFF_MS = "finance_sms_backfill_cutoff_ms"
 }

@@ -9,6 +9,9 @@ object FinanceSmsBackfillStatus {
         "Import existing bank SMS once. Only allowlisted senders leave the phone; " +
             "imported spends wait in the review strip."
 
+    const val CONTINUE_HINT =
+        "Run it again to continue with older messages — the last import remembers where it stopped."
+
     const val CONFIRMATION =
         "Jarvis reads your SMS inbox on this phone and uploads only allowlisted bank " +
             "messages from the last year. This is a one-time import: imported spends are " +
@@ -54,11 +57,25 @@ object FinanceSmsBackfillStatus {
     fun summaryLabel(summary: SmsBackfillSummary): String {
         summary.error?.let { return it }
         if (summary.cancelled) return "Import stopped."
+        val complete = summary.historyComplete
         return when {
+            summary.scanned == 0 && complete ->
+                "Nothing older to import — you're through the last year."
             summary.scanned == 0 -> "No messages in the last year to scan."
-            summary.matched == 0 -> "No bank transaction messages found in the last year."
+            summary.matched == 0 && complete ->
+                "No more bank transaction messages in the last year."
+            summary.matched == 0 ->
+                "No bank messages in that older stretch — run again to continue."
+            summary.imported == 0 && summary.alreadyQueued > 0 && complete ->
+                "Already imported — that's the end of your last year."
             summary.imported == 0 && summary.alreadyQueued > 0 ->
-                "Already imported — nothing new to add."
+                "Already imported — run again to continue older."
+            summary.imported == 0 ->
+                if (complete) {
+                    "Nothing new to import — that's the end of your last year."
+                } else {
+                    "Nothing new to import — run again to continue older."
+                }
             else -> buildString {
                 append(
                     if (summary.imported == 1) {
@@ -73,6 +90,13 @@ object FinanceSmsBackfillStatus {
                 if (summary.failures > 0) {
                     append(" · some uploads will retry")
                 }
+                append(
+                    if (complete) {
+                        " · that's all your bank SMS from the last year"
+                    } else {
+                        " · run again to continue older"
+                    },
+                )
             }
         }
     }
