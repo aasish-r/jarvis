@@ -139,7 +139,18 @@ _ACCOUNT_TRANSFER_RE = re.compile(
     r"\b(?:IMPS|NEFT|RTGS)\b"
     r"|\bto\s+(?:a/c|acct|account)\b"
     r"|\b(?:a/c|acct|account)\b[^\n]{0,40}\bcredited\b"
-    r"|\bsent\s+(?:inr|rs\.?|₹)?[^\n]{0,30}\bfrom\s+[A-Za-z ]{0,24}\ba/c\b[^\n]{0,40}\bto\b",
+    r"|\bsent\s+(?:inr|rs\.?|₹)?[^\n]{0,30}\bfrom\s+[A-Za-z ]{0,24}\ba/c\b[^\n]{0,40}\bto\b"
+    # Cash is deliberately untracked in v1, so an ATM withdrawal is a transfer.
+    r"|\bATM\b|\bcash\s+withdraw(?:al|n)?\b"
+    # "… debited INR 10,824.00 … by Trf" says transfer in the provider's own words.
+    r"|\bby\s+trf\b",
+    re.IGNORECASE,
+)
+# A debit that funds an overseas/forex remittance is not recognisable as spending
+# from the alert alone (self-transfer, education fees and gifts look identical):
+# stage it instead of auto-booking either way.
+_REMITTANCE_RE = re.compile(
+    r"\b(?:overseas|forex|remittance|remit|infonrs)\b",
     re.IGNORECASE,
 )
 _TRANSFER_RE = re.compile(
@@ -213,12 +224,14 @@ def classify(subject: str, body: str) -> tuple[str, str | None]:
         return "transfer", "transfer or card-bill payment"
     if _TRANSFER_RE.search(text):
         return "transfer", "transfer or card-bill payment"
-    if _ACCOUNT_TRANSFER_RE.search(text):
-        return "transfer", "transfer between the owner's accounts"
     if _REFUND_RE.search(text):
         return "refund", None
     if _INCOME_RE.search(text):
         return "income", None
+    if _REMITTANCE_RE.search(text):
+        return "unknown", "overseas/remittance debit needs review"
+    if _ACCOUNT_TRANSFER_RE.search(text):
+        return "transfer", "transfer between the owner's accounts"
     if _DEBIT_RE.search(text):
         return "expense", None
     if _PAYMENT_SUCCESS_RE.search(text) and _AMOUNT_RE.search(text):

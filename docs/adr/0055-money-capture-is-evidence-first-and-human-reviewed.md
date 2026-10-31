@@ -179,7 +179,8 @@ The decision above is unchanged; the sender gate is corrected:
   dedupes by external id and server ingest is idempotent.
 
 Phone-only capture, evidence-first parsing and the review-only (never auto-book) rule for imported
-history are unchanged.
+history are unchanged. _(Superseded by Addendum #3, which makes imported history use the
+live-capture confidence gate.)_
 
 ## Addendum #3 (2026-10-31): imported history uses the live-capture confidence gate
 
@@ -195,8 +196,10 @@ confidence service) is the decision:
 - Lower-confidence imports still stage with the "Imported from your message history" note:
   truncated alerts ("Sent Rs.97000.00" with no account/merchant), missing account/card
   identity, possible duplicates and `unknown` classifications. Nothing becomes a model guess.
-- `stage_only` on the wire is now **provenance only**; it no longer weakens the gate. The
-  Android copy says clear spends book and uncertain ones wait in review.
+- `stage_only` on the wire no longer weakens the gate: it is accepted as an import marker and
+  shows up as the "Imported from your message history" note when an item stages; it is not
+  persisted on booked rows (a booked import looks like any other `source=sms` transaction).
+  The Android copy says clear spends book and uncertain ones wait in review.
 
 Two classifier gaps had to be closed before auto-booking history was safe, both found by
 adversarial review of the real inbox: card **statement/bill summaries** (ICICI "Statement is
@@ -208,6 +211,7 @@ credit phrasing) classify as `transfer` so they never count as spending. Promoti
 from the forms real alerts use (`Card 9649`, `SuperCard 0618`, `XX947`) so the completeness
 gate is not needlessly tripped.
 
-Measured on the owner's 12-month inbox (4,807 rows): 2,189 transaction-like messages, of which
-1,678 (77%) book automatically under this gate (1,562 expense, 115 transfer, 1 refund), 489 stage
-for review and 25 are evidence-only — versus 2,189 staged rows under the old rule.
+Measured on the owner's 12-month inbox (4,807 rows, 2,192 transaction-like messages by a replica
+of the on-device filter): 1,677 (77%) book automatically under this gate (1,559 expense,
+113 transfer, 5 refund), 490 stage for review (366 expense, 5 transfer, 119 unknown) and 25 are
+evidence-only — versus 2,192 staged rows under the old review-only rule.

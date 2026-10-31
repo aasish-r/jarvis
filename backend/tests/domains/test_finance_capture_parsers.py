@@ -280,3 +280,50 @@ def test_last_digits_are_read_from_real_card_and_account_forms():
         parsed = parsers.parse_device_capture("sms", "AD-HDFCBK-S", None, body)
         assert parsed is not None, body
         assert parsed.account_last4 == last4, body
+
+
+def test_cash_withdrawals_and_explicit_transfers_are_not_expenses():
+    bodies = (
+        "ICICI Bank Acct XX947 debited for Rs 5,000.00 on 12-05-2026 at SBI ATM. Cash withdrawal.",
+        "Your Account XX4315 is debited INR 10824.00 on 12-05-2026 by Trf.",
+    )
+    for body in bodies:
+        parsed = parsers.parse_device_capture("sms", "AX-ICICIT-S", None, body)
+        assert parsed is not None, body
+        assert parsed.kind == "transfer", body
+        assert parsed.trusted is True, body
+
+
+def test_reversals_and_interest_win_over_the_account_transfer_phrasing():
+    reversal = parsers.parse_device_capture(
+        "sms",
+        "AX-ICICIT-S",
+        None,
+        "Dear Customer, your ICICI Bank Account XXX947 has been credited with "
+        "Rs 75000.00 on 12-05-2026 as reversal of transaction.",
+    )
+    assert reversal is not None
+    assert reversal.kind == "refund"
+    assert reversal.trusted is True
+
+    interest = parsers.parse_device_capture(
+        "sms",
+        "AX-ICICIT-S",
+        None,
+        "FD interest credited Rs 2,000.00 to your account XX947 on 12-05-2026.",
+    )
+    assert interest is not None
+    assert interest.kind == "income"
+    assert interest.trusted is True
+
+
+def test_overseas_remittance_debit_stages_instead_of_booking():
+    parsed = parsers.parse_device_capture(
+        "sms",
+        "AX-ICICIT-S",
+        None,
+        "ICICI Bank Acc XX947 debited Rs. 1,06,874.75 on 31-Oct-26 InfoNRS*USD1108.8.Avl Bal Rs. 1,963.97.",
+    )
+    assert parsed is not None
+    assert parsed.kind == "unknown"
+    assert parsed.trusted is False

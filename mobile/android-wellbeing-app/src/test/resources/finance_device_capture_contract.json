@@ -372,6 +372,126 @@
       }
     },
     {
+      "name": "sms_atm_withdrawal_transfer",
+      "source": "sms",
+      "sender": "AX-ICICIT-S",
+      "title": null,
+      "body": "ICICI Bank Acct XX947 debited for Rs 5,000.00 on 12-05-2026 at SBI ATM. Cash withdrawal.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 500000
+        },
+        "parse": {
+          "kind": "transfer",
+          "direction": "transfer",
+          "amount_minor": 500000,
+          "account_last4": "947",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-05-12"
+        }
+      }
+    },
+    {
+      "name": "sms_utkarsh_by_trf_transfer",
+      "source": "sms",
+      "sender": "JM-UTKBNK-S",
+      "title": null,
+      "body": "Your Account XX4315 is debited INR 10824.00 on 12-05-2026 by Trf.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 1082400
+        },
+        "parse": {
+          "kind": "transfer",
+          "direction": "transfer",
+          "amount_minor": 1082400,
+          "account_last4": "4315",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-05-12"
+        }
+      }
+    },
+    {
+      "name": "sms_reversal_is_refund",
+      "source": "sms",
+      "sender": "AX-ICICIT-S",
+      "title": null,
+      "body": "Dear Customer, your ICICI Bank Account XXX947 has been credited with Rs 75000.00 on 12-05-2026 as reversal of transaction.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 7500000
+        },
+        "parse": {
+          "kind": "refund",
+          "direction": "refund",
+          "amount_minor": 7500000,
+          "account_last4": "947",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-05-12"
+        }
+      }
+    },
+    {
+      "name": "sms_fd_interest_is_income",
+      "source": "sms",
+      "sender": "AX-ICICIT-S",
+      "title": null,
+      "body": "FD interest credited Rs 2,000.00 to your account XX947 on 12-05-2026.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 200000
+        },
+        "parse": {
+          "kind": "income",
+          "direction": "income",
+          "amount_minor": 200000,
+          "account_last4": "947",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": true,
+          "occurred_on": "2026-05-12"
+        }
+      }
+    },
+    {
+      "name": "sms_overseas_remittance_debit_stages",
+      "source": "sms",
+      "sender": "AX-ICICIT-S",
+      "title": null,
+      "body": "ICICI Bank Acc XX947 debited Rs. 1,06,874.75 on 31-Oct-26 InfoNRS*USD1108.8.Avl Bal Rs. 1,963.97.",
+      "posted_at_ms": 1793404800000,
+      "expect": {
+        "client": {
+          "eligible": true,
+          "amount_minor": 10687475
+        },
+        "parse": {
+          "kind": "unknown",
+          "direction": null,
+          "amount_minor": 10687475,
+          "account_last4": "947",
+          "merchant": null,
+          "reference_id": null,
+          "trusted": false,
+          "occurred_on": null
+        }
+      }
+    },
+    {
       "name": "sms_utkarsh_bank_transfer",
       "source": "sms",
       "sender": "JM-UTKBNK-S",

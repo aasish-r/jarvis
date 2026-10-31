@@ -469,6 +469,11 @@ async def test_stage_only_strong_duplicate_still_merges(client, db, auth):
         ("sms_statement_summary_ignored", "ignored", None),
         ("card_bill_payment_is_transfer", "posted", "transfer"),
         ("sms_imps_transfer", "posted", "transfer"),
+        ("sms_atm_withdrawal_transfer", "posted", "transfer"),
+        ("sms_utkarsh_by_trf_transfer", "posted", "transfer"),
+        ("sms_reversal_is_refund", "posted", "refund"),
+        ("sms_fd_interest_is_income", "posted", "income"),
+        ("sms_overseas_remittance_debit_stages", "staged", None),
     ],
 )
 async def test_non_spend_captures_never_book_as_spending(
