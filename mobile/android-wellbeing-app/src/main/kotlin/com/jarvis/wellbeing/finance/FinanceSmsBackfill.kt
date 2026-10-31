@@ -17,8 +17,8 @@ data class SmsInboxMessage(
  * tests inject a fake list so scan/cap/window logic stays JVM-testable.
  */
 fun interface FinanceSmsInbox {
-    /** Newest-first rows with date >= [sinceMs], at most [limit] rows. */
-    fun read(sinceMs: Long, limit: Int): List<SmsInboxMessage>
+    /** Newest-first rows with sinceMs <= date < untilMs, at most [limit] rows. */
+    fun read(sinceMs: Long, untilMs: Long, limit: Int): List<SmsInboxMessage>
 }
 
 /** Progress for the More screen while the one-time import runs. */
@@ -40,6 +40,10 @@ data class SmsBackfillSummary(
     val failures: Int = 0,
     val cancelled: Boolean = false,
     val error: String? = null,
+    /** Oldest inbox row this run handled; null when it read nothing. */
+    val processedOldestMs: Long? = null,
+    /** True when the run reached the start of the window: nothing older to continue. */
+    val historyComplete: Boolean = false,
 )
 
 /** Injectable seam so the More screen's state machine is testable without an inbox. */
@@ -82,6 +86,14 @@ object FinanceSmsBackfill {
             return SmsBackfillSummary(error = FinanceCaptureUploader.ERROR_NOT_PAIRED)
         }
 
+        val windowStart = nowMs - WINDOW_MS
+        val cutoff = queue.backfillCutoffMs()
+        val until = cutoff ?: Long.MAX_VALUE
+        if (until <= windowStart) {
+            // The previous runs already covered the whole window.
+            return SmsBackfillSummary(historyComplete = true)
+        }
+
         var scanned = 0
         var matched = 0
         var imported = 0
@@ -92,7 +104,10 @@ object FinanceSmsBackfill {
         var cancelled = false
         var error: String? = null
 
-        fun report(): SmsBackfillSummary = SmsBackfillSummary(
+        fun report(
+            processedOldestMs: Long? = null,
+            historyComplete: Boolean = false,
+        ): SmsBackfillSummary = SmsBackfillSummary(
             scanned = scanned,
             matched = matched,
             imported = imported,
@@ -102,6 +117,8 @@ object FinanceSmsBackfill {
             failures = failures,
             cancelled = cancelled,
             error = error,
+            processedOldestMs = processedOldestMs,
+            historyComplete = historyComplete,
         )
 
         fun emitProgress() {
@@ -133,13 +150,14 @@ object FinanceSmsBackfill {
         // the imported count reflects only this run.
         if (!flushChunk()) return report()
 
-        val rows = inbox.read(nowMs - WINDOW_MS, MAX_SCAN)
+        val rows = inbox.read(windowStart, until, MAX_SCAN)
+        var oldestProcessed: Long? = null
+        var stoppedByImportCap = false
         for (row in rows) {
             if (isCancelled()) {
                 cancelled = true
                 break
             }
-            if (scanned >= MAX_SCAN) break
             scanned += 1
 
             val candidate = FinanceTransactionFilter.classify(
@@ -150,18 +168,26 @@ object FinanceSmsBackfill {
                 postedAtMs = row.dateMs,
             )
             if (candidate == null) {
+                // Fully handled (filtered out): safe to resume below it next run.
+                oldestProcessed = row.dateMs
                 if (scanned % 20 == 0) emitProgress()
                 continue
             }
             matched += 1
-            if (imported >= MAX_IMPORT) break
+            if (imported >= MAX_IMPORT) {
+                // Leave this row for the next run; do not advance past it.
+                stoppedByImportCap = true
+                break
+            }
 
             val queued = candidate.copy(stageOnly = true)
             if (!queue.enqueueBackfill(queued)) {
+                oldestProcessed = row.dateMs
                 alreadyQueued += 1
                 continue
             }
             imported += 1
+            oldestProcessed = row.dateMs
             if (imported % FLUSH_EVERY == 0 && !flushChunk()) return report()
             if (scanned % 20 == 0) emitProgress()
         }
@@ -169,14 +195,21 @@ object FinanceSmsBackfill {
         if (imported > 0 && imported % FLUSH_EVERY != 0 && error == null) {
             flushChunk()
         }
+        // Resume older history on the next run unless the run was interrupted or
+        // failed (in which case the same range is retried; the server is idempotent).
+        if (!cancelled && error == null && oldestProcessed != null) {
+            queue.setBackfillCutoffMs(oldestProcessed)
+        }
+        val exhausted = rows.size < MAX_SCAN
+        val historyComplete = !cancelled && error == null && !stoppedByImportCap && exhausted
         emitProgress()
-        return report()
+        return report(processedOldestMs = oldestProcessed, historyComplete = historyComplete)
     }
 }
 
 /** The production inbox: the device's SMS database, newest first, bounded. */
 class AndroidFinanceSmsInbox(private val context: Context) : FinanceSmsInbox {
-    override fun read(sinceMs: Long, limit: Int): List<SmsInboxMessage> {
+    override fun read(sinceMs: Long, untilMs: Long, limit: Int): List<SmsInboxMessage> {
         if (limit <= 0) return emptyList()
         val projection = arrayOf(
             Telephony.Sms._ID,
@@ -184,11 +217,20 @@ class AndroidFinanceSmsInbox(private val context: Context) : FinanceSmsInbox {
             Telephony.Sms.BODY,
             Telephony.Sms.DATE,
         )
+        val bounded = untilMs != Long.MAX_VALUE
         val cursor = context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
             projection,
-            "${Telephony.Sms.DATE} >= ?",
-            arrayOf(sinceMs.toString()),
+            if (bounded) {
+                "${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} < ?"
+            } else {
+                "${Telephony.Sms.DATE} >= ?"
+            },
+            if (bounded) {
+                arrayOf(sinceMs.toString(), untilMs.toString())
+            } else {
+                arrayOf(sinceMs.toString())
+            },
             "${Telephony.Sms.DATE} DESC",
         ) ?: return emptyList()
 

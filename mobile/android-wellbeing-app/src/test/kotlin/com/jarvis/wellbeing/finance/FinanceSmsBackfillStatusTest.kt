@@ -72,17 +72,18 @@ class FinanceSmsBackfillStatusTest {
             FinanceSmsBackfillStatus.summaryLabel(SmsBackfillSummary(scanned = 0)),
         )
         assertEquals(
-            "No bank transaction messages found in the last year.",
+            "No bank messages in that older stretch — run again to continue.",
             FinanceSmsBackfillStatus.summaryLabel(SmsBackfillSummary(scanned = 40, matched = 0)),
         )
         assertEquals(
-            "Imported 3 bank messages for review",
+            "Imported 3 bank messages for review · run again to continue older",
             FinanceSmsBackfillStatus.summaryLabel(
                 SmsBackfillSummary(scanned = 40, matched = 3, imported = 3, uploaded = 3),
             ),
         )
         assertEquals(
-            "Imported 1 bank message for review · 2 already imported",
+            "Imported 1 bank message for review · 2 already imported · " +
+                "run again to continue older",
             FinanceSmsBackfillStatus.summaryLabel(
                 SmsBackfillSummary(
                     scanned = 40,
@@ -94,9 +95,27 @@ class FinanceSmsBackfillStatusTest {
             ),
         )
         assertEquals(
-            "Already imported — nothing new to add.",
+            "Already imported — run again to continue older.",
             FinanceSmsBackfillStatus.summaryLabel(
                 SmsBackfillSummary(scanned = 40, matched = 3, imported = 0, alreadyQueued = 3),
+            ),
+        )
+        assertEquals(
+            "Imported 2 bank messages for review · that's all your bank SMS from the last year",
+            FinanceSmsBackfillStatus.summaryLabel(
+                SmsBackfillSummary(
+                    scanned = 40,
+                    matched = 2,
+                    imported = 2,
+                    uploaded = 2,
+                    historyComplete = true,
+                ),
+            ),
+        )
+        assertEquals(
+            "Nothing older to import — you're through the last year.",
+            FinanceSmsBackfillStatus.summaryLabel(
+                SmsBackfillSummary(scanned = 0, historyComplete = true),
             ),
         )
         assertEquals(

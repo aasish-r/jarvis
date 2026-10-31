@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.jarvis.wellbeing.PairingApi
 import com.jarvis.wellbeing.finance.FinanceCaptureStore
+import com.jarvis.wellbeing.finance.FinanceSmsBackfill
 import com.jarvis.wellbeing.finance.FinanceSmsBackfillRunner
 import com.jarvis.wellbeing.finance.FinanceSmsBackfillStatus
 import com.jarvis.wellbeing.finance.SmsBackfillProgress
@@ -134,6 +135,26 @@ class FinanceSmsBackfillUiStateTest {
     }
 
     @Test
+    fun `the continue affordance follows the persisted cutoff`() {
+        grantSmsPermission()
+        store.setSmsOptIn(true)
+        val state = pairedState(runner)
+
+        assertFalse(state.financeBackfillCanContinue)
+
+        store.setBackfillCutoffMs(System.currentTimeMillis() - 5 * 86_400_000L)
+        state.syncFromPrefs()
+        assertTrue(state.financeBackfillCanContinue)
+
+        // A finished window clears the affordance.
+        store.setBackfillCutoffMs(
+            System.currentTimeMillis() - FinanceSmsBackfill.WINDOW_MS - 1,
+        )
+        state.syncFromPrefs()
+        assertFalse(state.financeBackfillCanContinue)
+    }
+
+    @Test
     fun `a failed import is a quiet summary, not a crash`() {
         grantSmsPermission()
         store.setSmsOptIn(true)
@@ -166,7 +187,7 @@ class FinanceSmsBackfillUiStateTest {
         state.importPastSms()
 
         assertEquals(
-            "No bank transaction messages found in the last year.",
+            "No bank messages in that older stretch — run again to continue.",
             state.financeBackfillSummary,
         )
         assertNull(state.financeBackfillLast)
