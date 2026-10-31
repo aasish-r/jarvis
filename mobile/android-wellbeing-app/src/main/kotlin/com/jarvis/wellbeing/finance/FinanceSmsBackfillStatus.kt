@@ -1,0 +1,91 @@
+package com.jarvis.wellbeing.finance
+
+/**
+ * Quiet copy and gating for the one-time SMS import in More → Money capture
+ * (#339). Android-free so the UI state rules are unit-testable.
+ */
+object FinanceSmsBackfillStatus {
+    const val EXPLAINER =
+        "Import existing bank SMS once. Only allowlisted senders leave the phone; " +
+            "imported spends wait in the review strip."
+
+    const val CONFIRMATION =
+        "Jarvis reads your SMS inbox on this phone and uploads only allowlisted bank " +
+            "messages from the last year. This is a one-time import: imported spends are " +
+            "staged for review and never booked automatically."
+
+    const val NOT_RECOVERABLE =
+        "Notifications posted before capture started can't be recovered — this imports " +
+            "bank SMS only."
+
+    const val DISABLED_NOT_IN_BUILD = "Past bank messages can't be imported in this build."
+    const val DISABLED_NOT_PAIRED = "Pair the device first."
+    const val DISABLED_SMS_OFF = "Turn on Bank SMS capture first."
+    const val DISABLED_NO_PERMISSION = "Allow SMS access first."
+
+    /** Null means import is available; otherwise the one-line reason it is not. */
+    fun disabledHint(
+        buildEnabled: Boolean,
+        paired: Boolean,
+        optedIn: Boolean,
+        permissionGranted: Boolean,
+    ): String? = when {
+        !buildEnabled -> DISABLED_NOT_IN_BUILD
+        !paired -> DISABLED_NOT_PAIRED
+        !optedIn -> DISABLED_SMS_OFF
+        !permissionGranted -> DISABLED_NO_PERMISSION
+        else -> null
+    }
+
+    fun canImport(
+        buildEnabled: Boolean,
+        paired: Boolean,
+        optedIn: Boolean,
+        permissionGranted: Boolean,
+        running: Boolean,
+    ): Boolean = !running && disabledHint(buildEnabled, paired, optedIn, permissionGranted) == null
+
+    fun progressLabel(progress: SmsBackfillProgress): String = when {
+        progress.scanned == 0 -> "Reading messages…"
+        progress.imported == 0 -> "Scanned ${progress.scanned} message(s)…"
+        else -> "Scanned ${progress.scanned} · ${progress.imported} bank message(s) found"
+    }
+
+    fun summaryLabel(summary: SmsBackfillSummary): String {
+        summary.error?.let { return it }
+        if (summary.cancelled) return "Import stopped."
+        return when {
+            summary.scanned == 0 -> "No messages in the last year to scan."
+            summary.matched == 0 -> "No bank transaction messages found in the last year."
+            summary.imported == 0 && summary.alreadyQueued > 0 ->
+                "Already imported — nothing new to add."
+            else -> buildString {
+                append(
+                    if (summary.imported == 1) {
+                        "Imported 1 bank message for review"
+                    } else {
+                        "Imported ${summary.imported} bank messages for review"
+                    },
+                )
+                if (summary.duplicates > 0) {
+                    append(" · ${summary.duplicates} already imported")
+                }
+                if (summary.failures > 0) {
+                    append(" · some uploads will retry")
+                }
+            }
+        }
+    }
+
+    fun lastImportLabel(lastImportAtMs: Long?, nowMs: Long): String? {
+        if (lastImportAtMs == null) return null
+        val minutes = ((nowMs - lastImportAtMs) / 60_000L).coerceAtLeast(0)
+        val whenText = when {
+            minutes < 1 -> "just now"
+            minutes < 60 -> "$minutes min ago"
+            minutes < 1_440 -> "${minutes / 60} h ago"
+            else -> "${minutes / 1_440} d ago"
+        }
+        return "Last import: $whenText"
+    }
+}

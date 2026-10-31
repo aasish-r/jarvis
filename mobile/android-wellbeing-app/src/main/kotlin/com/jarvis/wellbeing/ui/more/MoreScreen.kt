@@ -25,8 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
@@ -50,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.jarvis.wellbeing.HealthConnectApi
 import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.finance.FinanceCaptureStatus
+import com.jarvis.wellbeing.finance.FinanceSmsBackfillStatus
 import com.jarvis.wellbeing.MoreSettings
 import com.jarvis.wellbeing.Pairing
 import com.jarvis.wellbeing.SleepEvidenceStatus
@@ -431,6 +436,51 @@ private fun MoneyCaptureCard(
     onRequestSmsPermission: () -> Unit,
 ) {
     val tokens = LocalJarvisTokens.current
+    var showBackfillConfirm by remember { mutableStateOf(false) }
+    if (showBackfillConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBackfillConfirm = false },
+            containerColor = tokens.bgCard,
+            title = {
+                Text(
+                    text = "Import past bank SMS?",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = tokens.textPrimary,
+                )
+            },
+            text = {
+                Text(
+                    text = FinanceSmsBackfillStatus.CONFIRMATION,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBackfillConfirm = false
+                        state.importPastSms()
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.textPrimary,
+                        contentColor = tokens.bgPage,
+                    ),
+                ) {
+                    Text("Import", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showBackfillConfirm = false },
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = tokens.textMuted),
+                ) {
+                    Text("Cancel", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+        )
+    }
     MoreCard(testTag = "card_money_capture") {
         StatusRow(
             label = "Notification access",
@@ -489,6 +539,73 @@ private fun MoneyCaptureCard(
                 enabled = true,
                 onClick = state::uploadCaptureNow,
                 testTag = "action_finance_upload",
+            )
+        }
+        if (state.financeSmsBuildEnabled) {
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(thickness = 1.dp, color = tokens.borderSubtle)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Past bank messages",
+                style = MaterialTheme.typography.labelLarge,
+                color = tokens.textPrimary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = FinanceSmsBackfillStatus.EXPLAINER,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textDim,
+                modifier = Modifier.testTag("finance_backfill_explainer"),
+            )
+            state.financeBackfillHint?.let { hint ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted,
+                    modifier = Modifier.testTag("finance_backfill_hint"),
+                )
+            }
+            if (state.financeBackfillLast != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = state.financeBackfillLast.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textDim,
+                    modifier = Modifier.testTag("finance_backfill_last"),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            GhostButton(
+                label = "Import past bank SMS",
+                enabled = state.canImportPastSms,
+                onClick = { showBackfillConfirm = true },
+                testTag = "action_finance_backfill",
+            )
+            if (state.financeBackfillRunning) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = state.financeBackfillProgress,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textMuted,
+                    modifier = Modifier.testTag("finance_backfill_progress"),
+                )
+            }
+            state.financeBackfillSummary.takeIf { it.isNotEmpty() }?.let { summary ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                    modifier = Modifier.testTag("finance_backfill_summary"),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = FinanceSmsBackfillStatus.NOT_RECOVERABLE,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textDim,
+                modifier = Modifier.testTag("finance_backfill_note"),
             )
         }
         state.financeMessage.takeIf { it.isNotEmpty() }?.let { message ->
