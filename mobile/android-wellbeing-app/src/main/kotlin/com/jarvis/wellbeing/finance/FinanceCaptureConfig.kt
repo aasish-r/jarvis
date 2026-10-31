@@ -35,17 +35,26 @@ object FinanceCaptureConfig {
 
     val ALLOWED_PACKAGES: Set<String> = ALLOWED_APPS.map { it.packageName }.toSet()
 
-    /** DLT transactional sender ids; the operator prefix (VK-/AD-/…) is stripped. */
+    /**
+     * DLT sender headers (the stable six-char part of `AD-HDFCBK-S`); the
+     * operator prefix and type suffix are stripped before matching. Keep in sync
+     * with `_BANK_SMS_SENDERS` in `capture/parsers.py`: the phone filters, the
+     * server is the authority.
+     */
     val BANK_SMS_SENDERS: Set<String> = setOf(
         "HDFCBK",
         "HDFCBN",
         "ICICIB",
         "ICICIBN",
+        "ICICIT",
         "SBIINB",
         "SBICRD",
         "SBISMS",
         "AXISBK",
         "KOTAKB",
+        "UTKSPR",
+        "DOPBNK",
+        "IPBMSG",
     )
 
     /** Best-effort retention: the queue holds filtered texts only, never history. */
@@ -68,6 +77,11 @@ object FinanceCaptureConfig {
     const val PREF_LAST_UPLOAD_MS = "finance_capture_last_upload_ms"
     const val PREF_LAST_UPLOAD_COUNT = "finance_capture_last_upload_count"
     const val PREF_LAST_ERROR = "finance_capture_last_error"
-    const val PREF_BACKFILL_LAST_AT = "finance_sms_backfill_last_at"
-    const val PREF_BACKFILL_CUTOFF_MS = "finance_sms_backfill_cutoff_ms"
+    // The suffix versions the one-time import cursor against the sender-parsing
+    // rules. Bump it whenever the allowlist or DLT normalisation changes so a
+    // run that skipped rows under the older rules re-scans them (re-scans are
+    // safe: the queue dedupes and server ingest is idempotent). v2 followed the
+    // DLT sender-id fix that made the first import match nothing (#344).
+    const val PREF_BACKFILL_LAST_AT = "finance_sms_backfill_last_at_v2"
+    const val PREF_BACKFILL_CUTOFF_MS = "finance_sms_backfill_cutoff_ms_v2"
 }

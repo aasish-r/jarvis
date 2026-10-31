@@ -31,15 +31,22 @@ Setup (owner, on the phone):
    varies by OEM). The card shows the allowlist and the last upload.
 3. Optional, personal builds only: toggle **Bank SMS (personal build only)** and
    allow the SMS runtime permission. Only allowlisted bank sender IDs are read;
-   OTPs, payment requests, failures and promos are filtered on the device.
+   OTPs, payment requests, failures and promos are filtered on the device. Sender
+   ids are matched by their stable six-char DLT header: the
+   `<operator>-<header>-<type>` form (`AD-HDFCBK-S`, `JX-ICICIT-S`,
+   `VA-DOPBNK-G`) is reduced to the header before the allowlist, so operator
+   codes and T/S/P/G suffixes never decide whether an SMS is read. The allowlist
+   lives in `FinanceCaptureConfig.BANK_SMS_SENDERS` and is mirrored by
+   `parsers._BANK_SMS_SENDERS` on the server.
 4. Captured items show up in `GET /api/finance/review` (and the Money review
    strip). Accepting or ignoring them is the human gate.
 
 What is **not** covered:
 
-- **No backfill / no notification history.** Notifications posted before access
-  was granted are never seen, and removing the grant stops capture until it is
-  restored.
+- **No notification backfill.** Notifications posted before access was granted
+  are never seen, and removing the grant stops capture until it is restored. The
+  one-time SMS import below is the only history path; bank SMS already in the
+  inbox can be imported, notifications cannot.
 - **Best-effort, gap-prone.** A force-stopped app runs nothing until it is
   opened again; aggressive OEM battery savers can kill the listener. The card
   says so rather than pretending capture is complete.
@@ -84,7 +91,11 @@ events and **cannot be recovered**.
   exclusive cutoff in device preferences, so **Continue past bank SMS** reads the
   next older stretch instead of rescanning the newest 200. The cutoff is cleared
   when Bank SMS capture is turned off or the device is unpaired; when the whole
-  365-day window has been walked the summary says there is nothing older.
+  365-day window has been walked the summary says there is nothing older. The
+  preference keys are namespaced with a filter version (`_v2`): bump that suffix
+  whenever `BANK_SMS_SENDERS` or the sender normalisation changes, so rows a
+  stricter run wrongly skipped are scanned again. Re-scans are safe — the queue
+  dedupes by external id and server ingest is idempotent.
 - **Idempotent.** Backfilled items keep the same content-derived `external_id`,
   and the queue dedupes the import by that id rather than by content (identical
   "Rs.500 debited" SMS on different dates are different payments). Re-reading a

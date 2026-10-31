@@ -249,13 +249,19 @@ claiming a TTL it does not enforce.
 The Android client's `NotificationListenerService` filters on-device to an allowlist of bank/UPI app
 packages and uploads only the notification title/text, package and post time over the existing device
 token; an opt-in `READ_SMS` receiver does the same for bank sender IDs in the personal Firebase App
-Distribution build. The phone never uploads the notification stream, never backfills, and never sends a
-parsed amount the server would trust.
+Distribution build. The phone never uploads the notification stream and never sends a parsed amount the
+server would trust; a bounded one-time SMS import is the only history path.
 
 - **Filter on the phone, parse on the server.** `FinanceTransactionFilter` drops non-allowlisted
   packages, OTP/failed/payment-request text, and text with no amount or payment verb. The backend
   re-parses through `parsers.parse_device_capture` (package/sender template → the same typed fields as
   alert), so a client bug can cause a miss but never a wrong booking.
+- **Bank SMS are matched by their DLT header.** A real sender id is
+  `<two-letter operator>-<six-char header>-<type>` (`AD-HDFCBK-S`, `JX-ICICIT-S`, `VA-DOPBNK-G`).
+  Operator codes change by circle and the type letter is T/S/P/G, so both sides reduce the id to the
+  six-char header before the allowlist (`parsers._BANK_SMS_SENDERS`, mirrored by
+  `FinanceCaptureConfig.BANK_SMS_SENDERS`). Enumerating operator prefixes instead silently dropped
+  every real bank SMS (#344). A non-DLT id (phone number, short code) is never allowlisted.
 - **Same evidence pipeline.** Each accepted item is one immutable `finance_source_record` (source
   `phone` or `sms`, encrypted raw body, parser version) and runs through the shared
   `pipeline._ingest_parsed`: classification, account/card resolution, dedupe and the
