@@ -162,13 +162,15 @@ async def test_suggestions_list_is_owner_scoped(db, sample_user):
 # --- progress.summary -------------------------------------------------------
 
 
-async def _goal_with_week_evidence(db, user_id: str) -> tuple[Goal, date]:
-    today = await user_today(db, user_id)
+async def _goal_with_week_evidence(
+    db, user_id: str, *, today: date | None = None
+) -> tuple[Goal, date]:
+    today = today or await user_today(db, user_id)
     monday = today - timedelta(days=today.weekday())
     goal = Goal(user_id=user_id, name="Run a 10k", category="body", status="active")
     db.add(goal)
     await db.flush()
-    # Notes on every elapsed day of the current week, so it is not a quiet week.
+    # Notes on every elapsed day of the week, so it is not a quiet week.
     elapsed = (today - monday).days
     for offset in range(min(3, elapsed + 1)):
         db.add(
@@ -199,7 +201,9 @@ async def _goal_with_week_evidence(db, user_id: str) -> tuple[Goal, date]:
             scheduled_date=monday,
             series_id=series.id,
             goal_id=goal.id,
-            completed_at=datetime.now(UTC).replace(tzinfo=None),
+            # Inside the fixture's week, not the real clock's: the calendar
+            # attributes the win to the completion day.
+            completed_at=datetime(monday.year, monday.month, monday.day, 9, 0),
         )
     )
     await db.flush()
@@ -207,9 +211,14 @@ async def _goal_with_week_evidence(db, user_id: str) -> tuple[Goal, date]:
 
 
 async def test_progress_summary_reads_the_current_week(db, sample_user):
-    goal, monday = await _goal_with_week_evidence(db, sample_user.id)
+    # Pin the user-local clock to a Thursday of a fully elapsed week. The
+    # calendar only counts proof days up to "today", so a real Monday/Tuesday
+    # run would see <= 2 proof days and report a quiet week regardless of the
+    # fixture. The read still takes the default (no `week_start`) path.
+    pinned_today = date(2026, 10, 29)
+    goal, monday = await _goal_with_week_evidence(db, sample_user.id, today=pinned_today)
 
-    result = await _run(db, sample_user, "progress.summary", {})
+    result = await _run(db, sample_user, "progress.summary", {}, today=pinned_today)
 
     assert result.output["week_start"] == monday.isoformat()
     assert result.output["week_end"] == (monday + timedelta(days=6)).isoformat()
