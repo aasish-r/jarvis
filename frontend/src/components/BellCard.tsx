@@ -132,7 +132,7 @@ export function SuggestionDetails({ suggestion }: DetailsProps) {
   if (type === "meal") return <MealDetails suggestion={suggestion} />;
   if (type === "learning") return <LearningDetails parsedData={parsed_data} />;
   if (type === "learning_evidence")
-    return <LearningEvidenceDetails parsedData={parsed_data} />;
+    return <LearningEvidenceDetails suggestion={suggestion} />;
   if (type === "weight") return <WeightDetails parsedData={parsed_data} />;
   if (type === "workout") return <WorkoutDetails parsedData={parsed_data} />;
   if (type === "fitness_milestone")
@@ -232,12 +232,15 @@ function LearningDetails({
   );
 }
 
-function LearningEvidenceDetails({
-  parsedData,
-}: {
-  parsedData: Record<string, unknown>;
-}) {
+/**
+ * The evidence card names the lesson it references. The staged row stores only
+ * `parsed_data.learning_id`, so the read attaches the learning's current title
+ * (`suggestion.learning_title`); the id is a last-resort fallback only.
+ */
+function LearningEvidenceDetails({ suggestion }: { suggestion: Suggestion }) {
+  const parsedData = suggestion.parsed_data;
   const learningValue =
+    suggestion.learning_title ??
     (parsedData.learning_title as string | null | undefined) ??
     (parsedData.learning_name as string | null | undefined) ??
     (parsedData.learning_id as string | null | undefined);

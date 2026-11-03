@@ -117,6 +117,7 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     # is open. Suggestions may read the tasks domain; the edge is one-way.
     fresh = await _without_resolved_check_backs(db, user_id, fresh)
     ordered = coaching_suggestions.sort_bell_order(fresh)
+    await _attach_learning_titles(db, user_id, ordered)
     logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(ordered))
     return ordered
 
@@ -155,6 +156,38 @@ async def _without_resolved_check_backs(
     ]
 
 
+async def _attach_learning_titles(
+    db: AsyncSession, user_id: str, suggestions: list[Suggestion]
+) -> None:
+    """Attach the title of the learning a ``learning_evidence`` row references.
+
+    The stored ``parsed_data`` carries only ``learning_id`` (the prompt hands the
+    model ids, not titles), so the review surface would otherwise render a uuid.
+    The lesson's *current* title is read on the way out, so a rename or archive
+    shows up on the next read instead of being frozen into the row.
+    """
+    evidence = [suggestion for suggestion in suggestions if suggestion.type == "learning_evidence"]
+    if not evidence:
+        return
+    learning_ids: set[str] = set()
+    for suggestion in evidence:
+        learning_id = (suggestion.parsed_data or {}).get("learning_id")
+        if isinstance(learning_id, str) and learning_id:
+            learning_ids.add(learning_id)
+    if not learning_ids:
+        return
+    rows = await db.execute(
+        select(Learning.id, Learning.title).where(
+            Learning.user_id == user_id, Learning.id.in_(learning_ids)
+        )
+    )
+    titles = dict(rows.all())
+    for suggestion in evidence:
+        learning_id = (suggestion.parsed_data or {}).get("learning_id")
+        if isinstance(learning_id, str) and learning_id in titles:
+            suggestion.learning_title = titles[learning_id]
+
+
 async def list_pending_planning(
     db: AsyncSession, user_id: str, journal_date: date
 ) -> list[Suggestion]:
@@ -189,11 +222,12 @@ async def get_suggestion(db: AsyncSession, user_id: str, suggestion_id: str) -> 
 async def get_suggestion_with_goal(
     db: AsyncSession, user_id: str, suggestion_id: str
 ) -> Suggestion | None:
-    """Load one owned suggestion with the same ``goal_name`` the bell list carries.
+    """Load one owned suggestion with the same reference names the bell list carries.
 
     The review Pane renders a self-contained snapshot (there is no per-id
     suggestion read), so the one suggestion a seed route or write Capability
-    loads carries its goal name the way ``list_pending`` attaches it.
+    loads carries its goal name and learning title the way ``list_pending``
+    attaches them.
     """
     result = await db.execute(
         select(Suggestion, Goal.name.label("goal_name"))
@@ -205,6 +239,7 @@ async def get_suggestion_with_goal(
         return None
     suggestion, goal_name = row
     suggestion.goal_name = goal_name
+    await _attach_learning_titles(db, user_id, [suggestion])
     return suggestion
 
 
