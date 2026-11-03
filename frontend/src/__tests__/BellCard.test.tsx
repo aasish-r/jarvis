@@ -106,6 +106,44 @@ describe("BellCard", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the learning an evidence suggestion references", () => {
+    render(
+      <SuggestionDetails
+        suggestion={makeSuggestion({
+          type: "learning_evidence",
+          learning_title: "Prioritise through overwhelm",
+          parsed_data: {
+            learning_id: "44eb2439-44f9-4789-b874-15aed8c9a54f",
+            polarity: "followed",
+            summary: "Prioritised instead of staying scattered.",
+          },
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Prioritise through overwhelm"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/44eb2439/)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the learning id when the server attached no title", () => {
+    render(
+      <SuggestionDetails
+        suggestion={makeSuggestion({
+          type: "learning_evidence",
+          parsed_data: {
+            learning_id: "learn-1",
+            polarity: "noticed",
+            summary: "Saw the pattern.",
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByText("learn-1")).toBeInTheDocument();
+  });
+
   it("keeps the meal review link available in modal details", () => {
     render(
       <MemoryRouter>

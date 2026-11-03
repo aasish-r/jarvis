@@ -284,10 +284,12 @@ async def test_trends_endpoint_returns_series_and_heads(client, auth, monkeypatc
     monkeypatch.setattr(finance_service, "today", fixed_today)
     headers, _ = auth
     await _log(client, headers, occurred_on="2026-10-26")
+    # The one-off must land on the frozen clock's day too; a real `date.today()`
+    # drops it out of the window as soon as CI runs in the next month.
     await _log(
         client,
         headers,
-        occurred_on=date.today().isoformat(),
+        occurred_on="2026-10-30",
         amount_minor=500_000,
         my_share_minor=500_000,
         head="Shopping",
