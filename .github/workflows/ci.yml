@@ -78,6 +78,11 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
+          # Run CI on the repo's pinned interpreter (.python-version = 3.12).
+          # The ubuntu-26.04 runner ships /usr/bin/python3 as 3.14, and uv picks
+          # it because the lockfile allows >=3.12; Pydantic's forward-reference
+          # handling fails there, so set UV_PYTHON explicitly.
+          python-version: "3.12"
 
       - name: Install
         run: uv sync --extra dev --frozen

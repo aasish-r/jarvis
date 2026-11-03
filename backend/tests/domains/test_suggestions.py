@@ -502,6 +502,32 @@ async def test_list_pending_includes_linked_goal_name(client, auth_and_user, db)
     assert response.json()[0]["goal_name"] == "Build Jarvis"
 
 
+async def test_list_pending_includes_linked_learning_title(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    learning_res = await client.post(
+        "/api/learnings",
+        headers=headers,
+        json={"title": "Morning focus", "lesson": "Start with the hard thing."},
+    )
+    suggestion = Suggestion(
+        user_id=user_id,
+        type="learning_evidence",
+        body_text="Followed the lesson",
+        parsed_data={
+            "learning_id": learning_res.json()["id"],
+            "polarity": "followed",
+            "summary": "Did the hard thing first.",
+        },
+    )
+    db.add(suggestion)
+    await db.flush()
+
+    response = await client.get("/api/suggestions", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json()[0]["learning_title"] == "Morning focus"
+
+
 async def test_count(client, seed_suggestions):
     headers, _, _, _, _ = seed_suggestions
     res = await client.get("/api/suggestions/count", headers=headers)

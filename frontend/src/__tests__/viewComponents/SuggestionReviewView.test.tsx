@@ -381,6 +381,27 @@ describe("suggestions.review View Component", () => {
     );
   });
 
+  it("shows the referenced learning's name instead of its id", () => {
+    const suggestion = suggestionOfType(
+      "learning_evidence",
+      {
+        learning_id: "44eb2439-44f9-4789-b874-15aed8c9a54f",
+        polarity: "followed",
+        summary: "Prioritised instead of staying scattered.",
+        quote: "Did good focus today on work.",
+      },
+      { learning_title: "Prioritise through overwhelm" },
+    );
+    showSuggestion(suggestion);
+
+    renderView(suggestion);
+
+    expect(
+      screen.getByText("Prioritise through overwhelm"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/44eb2439/)).not.toBeInTheDocument();
+  });
+
   it("says the suggestion is no longer pending when it left the bell", () => {
     hooks.suggestions = [];
     hooks.loading = false;
