@@ -94,12 +94,19 @@ class TaskCreation:
     context: a same-intent task the user completed inside the lookback window.
     The create still happened (a new task is the default); the caller shows the
     note so an intentional repeat is visible instead of silently duplicated.
+
+    ``already_recorded`` is the one exception to that default: an **extracted**
+    *completion* (a Journal/fitness item carrying ``status=done``) that matches a
+    task the user completed earlier the same user-local day writes nothing,
+    because it is not a repeat — it is the win the board already records. The
+    ``completed_match`` then names the row that already holds it.
     """
 
     detail: dict | None = None
     duplicates: tuple[SimilarTaskSummary, ...] = ()
     completed_match: SimilarTaskSummary | None = None
     completed_match_note: str | None = None
+    already_recorded: bool = False
 
     @property
     def created(self) -> bool:
@@ -203,6 +210,24 @@ def _split_matches(
     return open_matches, completed
 
 
+async def _completed_today(
+    db: AsyncSession, user_id: str, completed: tuple[SimilarTaskSummary, ...]
+) -> SimilarTaskSummary | None:
+    """The match the user completed earlier the same user-local day, if any.
+
+    Same local day is the line between "the same win" and "a genuine repeat": a
+    task crossed off minutes (or hours) ago already records this completion, so a
+    second completed row would double-count it on the board and in goal effort.
+    A match completed on an earlier day is a repeat the extraction may record.
+    """
+    for match in completed:
+        if match.completed_at is None:
+            continue
+        if await _days_since_completion(db, user_id, match.completed_at) == 0:
+            return match
+    return None
+
+
 async def create_task_request(
     db: AsyncSession,
     user_id: str,
@@ -219,6 +244,14 @@ async def create_task_request(
     context only: the create proceeds and the result carries the match plus the
     one context note. The judge client is the cheap tier unless the caller
     injected its own (the Assistant capability's ADR-0010 seam).
+
+    One completed match is not context: an **extracted completion** (an item with
+    ``status=done``) matching a task completed earlier the same local day. That
+    is the win the board already records, so nothing is written and
+    ``already_recorded`` reports the row that holds it (the 2026-11-04 duplicate:
+    a journal re-extract re-created a crossed-off task as a second done card). A
+    create the user asked for keeps the create-with-context default: repeating a
+    task is the user's call, not the extractor's.
     """
     title = (payload.get("title") or "").strip()
     completed: tuple[SimilarTaskSummary, ...] = ()
@@ -233,6 +266,10 @@ async def create_task_request(
         open_matches, completed = _split_matches(similar)
         if open_matches:
             return TaskCreation(duplicates=open_matches)
+        if source is TaskCreationSource.extraction and payload.get("status") == "done":
+            recorded = await _completed_today(db, user_id, completed)
+            if recorded is not None:
+                return TaskCreation(completed_match=recorded, already_recorded=True)
     detail = await apply_task_action(
         db, user_id, action="create", payload=payload, record_audit=False
     )

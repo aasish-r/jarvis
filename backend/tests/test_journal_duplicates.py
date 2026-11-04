@@ -17,7 +17,7 @@ The semantic judge itself and policy parity are pinned where they now live:
 ``tests/test_task_similarity.py`` and ``tests/test_one_task_creation_path.py``.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -45,11 +45,16 @@ async def _save_entry(client, auth_headers, entry_date: str, text: str) -> None:
     assert res.status_code == 200, res.text
 
 
-def _task_item(body_text: str, *, confidence: float = 0.69) -> ExtractedItem:
+def _task_item(
+    body_text: str, *, confidence: float = 0.69, status: str | None = None
+) -> ExtractedItem:
+    parsed_data: dict = {"title": body_text, "priority": 3}
+    if status is not None:
+        parsed_data["status"] = status
     return ExtractedItem(
         type="task",
         body_text=body_text,
-        parsed_data={"title": body_text, "priority": 3},
+        parsed_data=parsed_data,
         confidence=confidence,
     )
 
@@ -243,3 +248,119 @@ async def test_own_materialized_task_still_skips_without_staging(client, auth_he
     assert (await db.scalars(select(Suggestion))).all() == []
     tasks = (await db.scalars(select(Task))).all()
     assert [(task.id, task.title) for task in tasks] == [(own_task_id, "Finalise maid")]
+
+
+# ---- A completion the board already records is not recorded twice ----------
+#
+# The incident this pins (production, 2026-11-04): the user crossed "Order fish
+# food dispenser" off the board at 15:59 local, then wrote the journal entry that
+# mentions ordering it and ran "Extract insights". The extraction item carries
+# ``status: done``; the semantic judge returned the task the user had completed a
+# minute earlier as a match, and the completed-match rule (ADR-0039) created a
+# *second* done task for the same win. The board then showed the same task twice.
+# A completion the user already recorded is not an intentional repeat: nothing may
+# be written, on either the delta path or the manual rebuild.
+
+
+async def _completed_task(client, auth_headers, db, title: str) -> SimilarTaskSummary:
+    """Create and complete one task, returning the match the judge would return."""
+    from app.domains.tasks.models import Task
+
+    created = await client.post("/api/tasks", headers=auth_headers, json={"title": title})
+    assert created.status_code == 200, created.text
+    task_id = created.json()["id"]
+    completed = await client.post(f"/api/tasks/{task_id}/complete", headers=auth_headers)
+    assert completed.status_code == 200, completed.text
+    row = await db.get(Task, task_id)
+    await db.refresh(row)
+    return SimilarTaskSummary(
+        id=row.id,
+        reference_number=row.reference_number,
+        title=row.title,
+        status="done",
+        completed_at=row.completed_at,
+    )
+
+
+async def _done_match(match: SimilarTaskSummary):
+    return patch(
+        "app.domains.tasks.creation.find_similar_tasks",
+        AsyncMock(return_value=[match]),
+    )
+
+
+async def test_delta_extraction_does_not_record_a_completion_twice(client, auth_headers, db):
+    """A done item matching a task completed today writes nothing (no bell row)."""
+    from app.core.models import User
+    from app.domains.journal.service import get_entry, trigger_extraction
+    from app.domains.suggestions.models import Suggestion
+    from app.domains.tasks.models import Task
+
+    match = await _completed_task(client, auth_headers, db, "Order fish food dispenser")
+    await _save_entry(
+        client, auth_headers, "2026-08-06", "Ordering a fish food dispenser took just minutes."
+    )
+    user_id = await db.scalar(select(User.id).where(User.email == "dupes@example.com"))
+    entry = await get_entry(db, user_id, date(2026, 8, 6))
+    assert entry is not None
+
+    with (
+        _extraction(_task_item("Order fish food dispenser", confidence=0.95, status="done")),
+        await _done_match(match),
+    ):
+        count = await trigger_extraction(db, user_id, entry)
+        await db.commit()
+
+    assert count == 0
+    tasks = (await db.scalars(select(Task))).all()
+    assert [(task.id, task.status) for task in tasks] == [(match.id, "done")]
+    assert (await db.scalars(select(Suggestion))).all() == []
+
+
+async def test_manual_rebuild_does_not_record_a_completion_twice(client, auth_headers, db):
+    """The reported flow: a rebuild of an edited entry creates no duplicate done task."""
+    from app.domains.tasks.models import Task
+
+    match = await _completed_task(client, auth_headers, db, "Order fish food dispenser")
+    item = _task_item("Order fish food dispenser", confidence=0.95, status="done")
+    await _save_entry(
+        client, auth_headers, "2026-08-07", "Ordering a fish food dispenser took just minutes."
+    )
+
+    with _extraction(item), await _done_match(match):
+        first = await client.post("/api/journal/2026-08-07/extract", headers=auth_headers)
+        second = await client.post("/api/journal/2026-08-07/extract", headers=auth_headers)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    tasks = (await db.scalars(select(Task))).all()
+    # The completion the user recorded is the only row; a retried rebuild is a no-op.
+    assert [(task.id, task.title, task.status) for task in tasks] == [
+        (match.id, "Order fish food dispenser", "done")
+    ]
+
+
+async def test_a_completion_from_an_earlier_day_is_still_created(client, auth_headers, db):
+    """A genuine repeat stays a create: the guard is same-local-day only."""
+    from app.domains.tasks.models import Task
+
+    match = await _completed_task(client, auth_headers, db, "Order fish food dispenser")
+    row = await db.get(Task, match.id)
+    await db.refresh(row)
+    row.completed_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=1)
+    await db.flush()
+    yesterday_match = match.model_copy(update={"completed_at": row.completed_at})
+
+    await _save_entry(
+        client, auth_headers, "2026-08-08", "Ordered another fish food dispenser today."
+    )
+    with (
+        _extraction(_task_item("Order fish food dispenser", confidence=0.95, status="done")),
+        await _done_match(yesterday_match),
+    ):
+        res = await client.post("/api/journal/2026-08-08/extract", headers=auth_headers)
+
+    assert res.status_code == 200, res.text
+    tasks = (await db.scalars(select(Task))).all()
+    assert sorted(task.status for task in tasks) == ["done", "done"]
+    assert len({task.id for task in tasks}) == 2
