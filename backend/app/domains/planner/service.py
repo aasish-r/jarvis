@@ -33,6 +33,7 @@ from app.domains.planner.schemas import (
 )
 from app.domains.tasks.models import Task
 from app.domains.tasks.service import plannable_tasks, schedule_task
+from app.domains.tasks.whiteboard import CLOSED_STATUSES
 
 logger = logging.getLogger(__name__)
 
@@ -1081,15 +1082,35 @@ async def create_slot(db: AsyncSession, user_id: str, data: dict) -> TimeBlock:
             await db.execute(
                 time_block_tasks.insert().values(time_block_id=block.id, task_id=task.id)
             )
-            # Date mirror: task belongs to the slot's day (D-14).
-            await schedule_task(
-                db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
-            )
+        await _mirror_task_days(db, tasks, block.starts_at, tz)
 
     await db.refresh(block)
     logger.info("Slot created id=%s user=%s task_count=%d", block.id, user_id, len(task_ids))
     await _emit_day_effects(db, user_id, block, tasks=bool(task_ids))
     return block
+
+
+async def _mirror_task_days(
+    db: AsyncSession, tasks: list[Task], starts_at: datetime, tz: ZoneInfo
+) -> None:
+    """Move each *open* attached task onto the slot's local day (D-14).
+
+    Linking is always allowed, but the implicit date mirror must never reopen a
+    task the user already resolved: ``schedule_task`` moves a ``done``/``skipped``
+    row back to ``scheduled`` and clears its ``completed_at``. Attaching a focus
+    session to completed work therefore un-crossed it — editing the session in
+    production on 2026-11-04 reopened "Order fish food dispenser" after the user
+    had crossed it off, leaving an open copy beside the crossed-off one. A
+    soft-deleted row is skipped for the same reason: the user removed it, and a
+    slot edit must not schedule it back onto the board.
+    """
+    if not tasks:
+        return
+    day = to_local(starts_at, tz).date()
+    for task in tasks:
+        if task.deleted_at is not None or task.status in CLOSED_STATUSES:
+            continue
+        await schedule_task(db, task, scheduled_date=day, scheduled_time=None)
 
 
 async def _replace_occurrence_tasks(
@@ -1103,17 +1124,15 @@ async def _replace_occurrence_tasks(
 
     Task links are the occurrence's content, not the series' metadata, so this
     is applied to the edited occurrence on every update path — the plain slot
-    update and the recurrence-scope path both call it. Each attached task is
-    mirrored to the slot's local day (D-14).
+    update and the recurrence-scope path both call it. Each *open* attached task
+    is mirrored to the slot's local day (D-14).
     """
     await db.execute(time_block_tasks.delete().where(time_block_tasks.c.time_block_id == block.id))
     result = await db.execute(select(Task).where(Task.id.in_(task_ids), Task.user_id == user_id))
     tasks = list(result.scalars().all())
     for task in tasks:
         await db.execute(time_block_tasks.insert().values(time_block_id=block.id, task_id=task.id))
-        await schedule_task(
-            db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
-        )
+    await _mirror_task_days(db, tasks, block.starts_at, tz)
     return tasks
 
 
@@ -1208,10 +1227,7 @@ async def update_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: di
             )
     elif starts_at_changed:
         # starts_at day changed but task list unchanged — mirror new date to existing tasks.
-        for task in block.tasks:
-            await schedule_task(
-                db, task, scheduled_date=to_local(block.starts_at, tz).date(), scheduled_time=None
-            )
+        await _mirror_task_days(db, block.tasks, block.starts_at, tz)
         if requested_goal_id is not _UNSET:
             goal_id = await _resolve_goal_id(
                 db, user_id, explicit_goal_id=requested_goal_id, tasks=block.tasks

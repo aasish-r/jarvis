@@ -432,3 +432,74 @@ async def test_update_running_session_rejects_an_end_time(db, sample_user):
 
     with pytest.raises(ValueError, match="Finish the focus session"):
         await update_slot(db, sample_user.id, block, {"ends_at": datetime.now(UTC)})
+
+
+# --- Resolved work is never un-crossed by a slot write ----------------------
+#
+# Production 2026-11-04: editing a focus session re-mirrored the slot's day onto
+# its linked tasks, and the implicit `schedule_task` moved a `done` task back to
+# `scheduled` — recreating the crossed-off task as an open card beside the
+# crossed-off copy. The date mirror (D-14) only ever moves work that is still
+# open; resolved and deleted rows are linked but never re-dated.
+
+
+async def _make_done_task(db, user_id, title: str):
+    from app.domains.tasks.models import Task
+
+    task = Task(
+        user_id=user_id,
+        title=title,
+        status="done",
+        completed_at=datetime.now(UTC).replace(tzinfo=None),
+        scheduled_date=(datetime.now(UTC) - timedelta(days=1)).date(),
+    )
+    db.add(task)
+    await db.flush()
+    return task
+
+
+async def test_start_focus_with_a_completed_task_keeps_it_done(db, sample_user):
+    from app.domains.planner.service import start_focus_session
+
+    task = await _make_done_task(db, sample_user.id, "Order fish food dispenser")
+    completed_at = task.completed_at
+    scheduled_date = task.scheduled_date
+
+    block, created = await start_focus_session(db, sample_user.id, task_ids=[task.id])
+
+    assert created is True
+    assert block.tasks, "the task is still linked to the session"
+    assert task.status == "done"
+    assert task.completed_at == completed_at
+    assert task.scheduled_date == scheduled_date
+
+
+async def test_linking_a_completed_task_to_a_running_session_keeps_it_done(db, sample_user):
+    from app.domains.planner.service import start_focus_session, update_slot
+
+    task = await _make_done_task(db, sample_user.id, "Order fish food dispenser")
+    block, _ = await start_focus_session(db, sample_user.id, task_ids=[])
+
+    await update_slot(db, sample_user.id, block, {"task_ids": [task.id]})
+
+    assert task.status == "done"
+    assert task.completed_at is not None
+
+
+async def test_moving_a_session_does_not_reopen_its_completed_tasks(db, sample_user):
+    """The 2026-11-04 reopen: a slot PATCH re-mirrored the day onto a done task."""
+    from app.domains.planner.service import start_focus_session, update_slot
+
+    open_task = await _make_task(db, sample_user.id, "Trip planning")
+    done_task = await _make_done_task(db, sample_user.id, "Order fish food dispenser")
+    block, _ = await start_focus_session(db, sample_user.id, task_ids=[open_task.id, done_task.id])
+    assert open_task.status == "scheduled"
+
+    await update_slot(
+        db, sample_user.id, block, {"starts_at": datetime.now(UTC) + timedelta(days=2)}
+    )
+
+    assert done_task.status == "done"
+    assert done_task.completed_at is not None
+    # ...while the open task still follows the session's new day.
+    assert open_task.status == "scheduled"
