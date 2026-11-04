@@ -187,3 +187,44 @@ tasks now pays one measurable call on the configured cheap tier (simple, else ex
 it, instead of silently becoming a full completion on the primary model when `LLM_SIMPLE_MODEL` is
 unset. A same-intent task completed *just outside* the 30-day window is not a candidate at all (the
 unchanged candidate query), so it is neither a gate nor context — the same edge this ADR already had.
+
+**Amended 2026-11-04 (production duplicate: an extracted completion is not a repeat).**
+
+The #313 amendment above treats *every* completed match as context: the create proceeds and the
+response offers "Repeat it or create a new task?". That default is right for a create the user asks
+for, but it was applied to **extraction** too, and extraction items are not intentions — an item with
+`parsed_data.status = "done"` is a record of something the user already did. In production on
+2026-11-04 the user crossed "Order fish food dispenser" off the board at 15:59, then wrote the journal
+entry mentioning that he had ordered it and ran "Extract insights" at 16:01. The judge returned the
+task completed ninety seconds earlier as a completed match, and the create-with-context rule wrote a
+**second done task** for the same win. The board then showed the same crossed-off task twice, and the
+win counted twice in goal effort. The manual rebuild made it a loop: it clears the entry's derived
+rows before re-extracting, so each rebuild could mint another done copy.
+
+The refinement stays on the one creation seam (ADR-0051):
+
+1. **An extracted completion matching a task completed earlier the same user-local day writes
+   nothing.** `create_task_request` returns `already_recorded` with the matched row instead of
+   creating (`creation.py::_completed_today`); the materializer creates no row and stages no bell row.
+   Same local day is the line between "the same win" and "a genuine repeat": a task crossed off
+   minutes or hours ago already records this completion, while a completion from an earlier day may
+   legitimately be done again today.
+2. **Nothing else changes.** A match completed on an earlier day is still context + create. A create
+   the user asks for (REST, device quick-add, `tasks.create`, an approved suggestion) keeps the #313
+   create-with-context behaviour — repeating a task is the user's call, never the extractor's. Open
+   matches still gate, on every entry point.
+
+Rejected alternatives:
+
+- **Gate every completed match on extraction (any age).** Loses a genuine repeat from an edited entry
+  ("renewed the insurance again this year") and contradicts the #313 decision the user asked for.
+- **Fix it in the Journal rebuild** (preserve the entry's derived rows through the clear). Does not fix
+  the reported duplicate: the task the user had completed was their own, not derived from the entry,
+  and the extraction would still write a second done row for it. The rebuild's id churn is a separate,
+  documented behaviour.
+- **Let the extraction complete the matched open task instead of creating.** A larger change to what
+  extraction is allowed to write silently; the bell remains the review surface for open work.
+
+Consequences: a journal entry can never put the same crossed-off task on the board twice, on either
+the delta path or the manual rebuild; a genuine repeat still records; the duplicate question and its
+candidate query are unchanged.
