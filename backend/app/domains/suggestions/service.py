@@ -601,7 +601,10 @@ async def _materialize_task(
     ``approved`` is the user's explicit yes (approving the staged row); an
     extracted item that auto-materializes has not been approved, so it still
     asks the shared duplicate question. A match returns the duplicates instead
-    of writing; the staging seam turns that into a pending bell row.
+    of writing; the staging seam turns that into a pending bell row. An extracted
+    *completion* the board already records writes nothing at all (the creation
+    service reports ``already_recorded``): there is no bell row to review, because
+    the user already crossed the task off.
     """
     from app.domains.tasks.service import get_task
 
@@ -648,6 +651,18 @@ async def _materialize_task(
     )
     if created.duplicates:
         return MaterializeResult(ok=False, duplicates=created.duplicates)
+    if created.already_recorded:
+        # The extracted completion matches a task the user crossed off earlier
+        # the same day: that row is the record, and a second done task would make
+        # the board show the same win twice. Nothing to create, nothing to review.
+        recorded_id = created.completed_match.id if created.completed_match else "?"
+        logger.info(
+            "Extracted completion already recorded id=%s user=%s title=%.80s",
+            recorded_id,
+            user_id,
+            data["title"],
+        )
+        return MaterializeResult()
     detail = created.detail or {}
     task_id = detail.get("task_id")
     if task_id is None:

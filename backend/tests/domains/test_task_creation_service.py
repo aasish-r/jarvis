@@ -196,3 +196,115 @@ async def test_a_one_off_create_derives_its_delete_undo(db, sample_user, monkeyp
 
 def test_nothing_created_has_no_undo():
     assert TaskCreation().undo() is None
+
+
+# --- A completion the board already records is not recorded twice ----------
+#
+# "Completed today" is not the intentional repeat ADR-0039 amended for: it is
+# the same win the user already crossed off. An extracted completion (an item
+# carrying ``status: done``) therefore writes nothing when the judge returns a
+# task completed earlier the same user-local day. A user-typed create keeps the
+# shipped create-with-context behaviour, and a completion from an earlier day
+# stays a genuine repeat.
+
+import datetime as _dt  # noqa: E402
+
+
+def _completed_match(*, days_ago: int = 0) -> SimilarTaskSummary:
+    return SimilarTaskSummary(
+        id="completed-task",
+        reference_number=1116,
+        title="Order fish food dispenser",
+        status="done",
+        completed_at=_dt.datetime.now(_dt.UTC).replace(tzinfo=None) - _dt.timedelta(days=days_ago),
+    )
+
+
+async def test_an_extracted_completion_matching_todays_completion_writes_nothing(
+    db, sample_user, monkeypatch
+):
+    async def today_match(*args, **kwargs):
+        return [_completed_match()]
+
+    monkeypatch.setattr(creation, "find_similar_tasks", today_match)
+
+    result = await creation.create_task_request(
+        db,
+        sample_user.id,
+        payload={"title": "Order fish food dispenser", "status": "done"},
+        source=TaskCreationSource.extraction,
+    )
+
+    assert result.created is False
+    assert result.detail is None
+    assert result.duplicates == ()
+    assert result.already_recorded is True
+    assert result.completed_match is not None
+    assert await _task_count(db) == 0
+
+
+async def test_a_user_typed_done_create_keeps_the_completed_match_context(
+    db, sample_user, monkeypatch
+):
+    """ADR-0039's create-with-context is unchanged for a create the user asked for."""
+
+    async def today_match(*args, **kwargs):
+        return [_completed_match()]
+
+    monkeypatch.setattr(creation, "find_similar_tasks", today_match)
+
+    result = await creation.create_task_request(
+        db,
+        sample_user.id,
+        payload={"title": "Order fish food dispenser", "status": "done"},
+        source=TaskCreationSource.user,
+    )
+
+    assert result.created is True
+    assert result.already_recorded is False
+    assert result.completed_match is not None
+    assert await _task_count(db) == 1
+
+
+async def test_an_extracted_completion_matching_an_earlier_day_still_creates(
+    db, sample_user, monkeypatch
+):
+    """A completion from an earlier local day is a genuine repeat, so it creates."""
+
+    async def yesterday_match(*args, **kwargs):
+        return [_completed_match(days_ago=1)]
+
+    monkeypatch.setattr(creation, "find_similar_tasks", yesterday_match)
+
+    result = await creation.create_task_request(
+        db,
+        sample_user.id,
+        payload={"title": "Order fish food dispenser", "status": "done"},
+        source=TaskCreationSource.extraction,
+    )
+
+    assert result.created is True
+    assert result.already_recorded is False
+    assert await _task_count(db) == 1
+
+
+async def test_an_extracted_pending_item_matching_todays_completion_still_creates(
+    db, sample_user, monkeypatch
+):
+    """Only a *completion* is deduped: a new intention is still a new task."""
+
+    async def today_match(*args, **kwargs):
+        return [_completed_match()]
+
+    monkeypatch.setattr(creation, "find_similar_tasks", today_match)
+
+    result = await creation.create_task_request(
+        db,
+        sample_user.id,
+        payload={"title": "Order fish food dispenser"},
+        source=TaskCreationSource.extraction,
+    )
+
+    assert result.created is True
+    assert result.already_recorded is False
+    assert await _task_count(db) == 1
