@@ -1,18 +1,15 @@
-"""Capture HTTP surface: the review queue (#331, phone-only v1).
+"""Capture HTTP surface: the review queue (#331, source-agnostic since #351).
 
 Exercised through the authenticated client fixture, so these pin owner scoping,
 the wire shapes and effects. No Google boundary exists any more.
 """
 
-from datetime import datetime
-
 import pytest
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import pipeline
+from tests.domains.finance_capture_fixtures import ingest, parsed
 
 PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
-RECEIVED = datetime(2026, 10, 26, 14, 0, 0)
 
 
 async def _auth(client, email: str) -> tuple[dict, str]:
@@ -31,20 +28,17 @@ async def auth(client):
     return headers, user_id
 
 
-async def _staged(db, user_id, *, external_id="device-staged-1", body=None):
+async def _staged(
+    db, user_id, *, external_id="gmail-staged-1", amount_minor=90_000, merchant="TOIT"
+):
     await finance_service.list_heads(db, user_id)
-    return await pipeline.ingest_device_capture(
+    outcome, _ = await ingest(
         db,
         user_id,
-        pipeline.RawCapture(
-            source="sms",
-            external_message_id=external_id,
-            sender="HDFCBK",
-            subject=None,
-            body=body or "Rs 900.00 spent on your HDFC Bank card at TOIT on 26-10-26.",
-            received_at=RECEIVED,
-        ),
+        parsed(amount_minor=amount_minor, merchant=merchant, account_last4=None, account_kind=None),
+        external_id=external_id,
     )
+    return outcome
 
 
 async def test_review_accept_and_ignore_flow(client, db, auth):
@@ -58,10 +52,10 @@ async def test_review_accept_and_ignore_flow(client, db, auth):
     row = rows[0]
     assert row["id"] == outcome.candidate_id
     assert row["status"] == "staged"
-    assert row["source"] == "sms"
+    assert row["source"] == "gmail"
     assert row["amount_minor"] == 90_000
     assert row["merchant"] == "TOIT"
-    assert row["sender"] == "HDFCBK"
+    assert row["sender"] == "alerts@bank.example"
     assert "raw" not in row  # evidence body is never on the wire
 
     accepted = await client.post(
@@ -80,10 +74,7 @@ async def test_review_accept_and_ignore_flow(client, db, auth):
     assert transactions.json()["count"] == 1
 
     second = await _staged(
-        db,
-        user_id,
-        external_id="device-staged-2",
-        body="Rs 700.00 spent on your HDFC Bank card at UBER on 27-10-26.",
+        db, user_id, external_id="gmail-staged-2", amount_minor=70_000, merchant="UBER"
     )
     ignored = await client.post(
         f"/api/finance/review/{second.candidate_id}/ignore", headers=headers

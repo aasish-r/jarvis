@@ -1,4 +1,4 @@
-"""Capture-side persistence: ingest cursor, evidence and review candidates.
+"""Capture-side persistence: Gmail connection, cursor, evidence and review candidates.
 
 These tables are deliberately finance-owned and separate from the ledger
 (ADR-0055). A source record is the immutable evidence of one raw capture: the
@@ -27,23 +27,90 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     String,
+    Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import OwnedBase, TimestampMixin
 
+# ``phone``/``sms`` are retired (phone capture removed, #351) but stay valid so
+# existing rows keep satisfying the CHECK constraint; only ``gmail`` is written.
 CAPTURE_SOURCES = ("gmail", "phone", "sms")
+
+CONNECTION_STATUSES = ("active", "reauth_required")
+
+BACKFILL_STATES = ("idle", "running", "done")
+
+# Where a piece of evidence is in the extraction pipeline (#354 consumes
+# ``pending``): ``pending`` -> ``extracted`` | ``ignored`` | ``failed``.
+PARSE_STATES = ("pending", "extracted", "ignored", "failed")
 
 CANDIDATE_STATUSES = ("staged", "auto_posted", "approved", "ignored", "merged")
 
 CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "unknown")
 
 
+class FinanceGmailConnection(OwnedBase, TimestampMixin):
+    """The owner's separate Gmail grant for finance evidence (ADR-0055).
+
+    One row per owner. Only the refresh token is persisted, Fernet-encrypted
+    through the capture crypto seam; access tokens are never stored. ``status``
+    mirrors the Calendar lifecycle (``reauth_required`` on ``invalid_grant``).
+    The sync position lives here too: ``history_id`` is the incremental
+    watermark, and ``backfill_*`` is the six-month first import (a paged
+    ``messages.list`` over the Jarvis-composed query, newest first).
+    Disconnect deletes this row (the credential); evidence stays.
+    """
+
+    __tablename__ = "finance_gmail_connections"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_finance_gmail_connections_user_id"),
+        CheckConstraint(
+            "status IN ('active', 'reauth_required')",
+            name="ck_finance_gmail_connections_status",
+        ),
+        CheckConstraint(
+            "backfill_state IN ('idle', 'running', 'done')",
+            name="ck_finance_gmail_connections_backfill_state",
+        ),
+    )
+
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    refresh_token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    scopes: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="active", server_default="active"
+    )
+    connected_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=func.now()
+    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_sync_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    history_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # When the history watermark was last known complete: the incremental
+    # query window starts here, so a backlog or a reauth gap loses nothing.
+    history_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set after a history expiry: the running backfill re-scans from here
+    # instead of the original (reported) backfill window.
+    rescan_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # JSON {message_id: failed fetch attempts} for messages Gmail would not return.
+    fetch_retries: Mapped[str | None] = mapped_column(Text, nullable=True)
+    backfill_state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="running", server_default="running"
+    )
+    backfill_window_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    backfill_page_token: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    backfill_imported: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
+
 class FinanceImportCursor(OwnedBase, TimestampMixin):
     """The per-source watermark for an incremental capture sync.
 
-    ``watermark`` is opaque to the domain (the phone batch id today); storing it
+    ``watermark`` is opaque to the domain (a per-source sync position); storing it
     separately from the parser keeps the ingest cursor source-agnostic. ``last_error``
     keeps the last failure visible without discarding the last successful
     watermark, so a missed pass self-heals.
@@ -83,6 +150,10 @@ class FinanceSourceRecord(OwnedBase, TimestampMixin):
             "source IN ('gmail', 'phone', 'sms')",
             name="ck_finance_source_records_source",
         ),
+        CheckConstraint(
+            "parse_state IN ('pending', 'extracted', 'ignored', 'failed')",
+            name="ck_finance_source_records_parse_state",
+        ),
     )
 
     source: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -94,6 +165,16 @@ class FinanceSourceRecord(OwnedBase, TimestampMixin):
     parser_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     parse_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     parsed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # DKIM-authenticated signing domain from Gmail's Authentication-Results
+    # (``dkim=pass header.d=...``); null when absent or failed. The extraction
+    # gate trusts this, never the display From.
+    dkim_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    parse_state: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending", server_default="pending"
+    )
+    # JSON list of PDF attachment metadata (Gmail attachment id, filename, size,
+    # mime); the bytes are fetched on demand by a later ticket, never stored.
+    attachments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class FinanceCaptureCandidate(OwnedBase, TimestampMixin):

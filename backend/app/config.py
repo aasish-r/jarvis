@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
     google_oauth_redirect_uri: str = ""
+    # The finance Gmail connection is a *separate* Google grant from Calendar
+    # (ADR-0055): same OAuth client, its own redirect URI and its own encrypted
+    # refresh token. Leave empty to derive the callback from the Calendar URI by
+    # swapping the path to /auth/google/finance/callback (the default deploy
+    # shape); set it explicitly when the registered URI differs.
+    google_finance_oauth_redirect_uri: str = ""
     # Origin of the SPA — used by the OAuth callback to redirect the browser
     # back to the frontend after the round-trip. Empty (default) = host-relative
     # redirect, which is the prod behavior (callback and SPA share an origin
@@ -68,6 +74,28 @@ class Settings(BaseSettings):
     password_change_token_expiry_minutes: int = 30
     # Minimum gap between two temporary passwords for the same account.
     password_reset_cooldown_seconds: int = 60
+
+    @property
+    def finance_google_redirect_uri(self) -> str:
+        """The redirect URI for the separate finance Gmail connection.
+
+        Calendar's consent and connection stay untouched, so Gmail uses its own
+        callback path on the same OAuth client. Deriving it from the Calendar
+        URI keeps dev/prod working without a second env var; an explicit
+        ``GOOGLE_FINANCE_OAUTH_REDIRECT_URI`` wins when set.
+        """
+        if self.google_finance_oauth_redirect_uri:
+            return self.google_finance_oauth_redirect_uri
+        base = self.google_oauth_redirect_uri
+        marker = "/auth/google/callback"
+        if base.endswith(marker):
+            return base[: -len(marker)] + "/auth/google/finance/callback"
+        # Never silently fall back to the Calendar callback: that would hand the
+        # finance flow's code to the wrong handler. Require an explicit URI.
+        raise ValueError(
+            "Set GOOGLE_FINANCE_OAUTH_REDIRECT_URI (or a Calendar redirect URI ending "
+            "in /auth/google/callback) before connecting Gmail."
+        )
 
     @property
     def extraction_model(self) -> str:
