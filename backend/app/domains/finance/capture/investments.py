@@ -37,25 +37,41 @@ from app.domains.finance.models import FinanceAccount, FinanceTransaction
 
 PAIR_DAYS = 3
 MIN_PLATFORM_CHARS = 3
-PAYEE_HINTS = (
-    "iccl",
-    "indian clearing",
-    "nse clearing",
-    "clearing corp",
-    "bse ltd",
-    "zerodha",
-    "groww",
-    "nextbillion",
-    "vested",
-    "indmoney",
-    "cams",
-    "kfin",
-    "kfintech",
-    "mutual fund",
-    "upstox",
-    "kuvera",
-    "coindcx",
-    "coin by zerodha",
+# The one investment-platform allowlist (#355): (display name, payee phrases).
+# A phrase matches whole words of the normalised payee ("NACH-DR NEXTBILLION
+# TECHNOLOGY GROWW" is Groww; "GROWWELL TRADERS" is not). A ``None`` display is a
+# generic investing phrase: the row keeps its payee as written.
+INVESTMENT_PLATFORMS: tuple[tuple[str | None, tuple[str, ...]], ...] = (
+    ("Zerodha", ("zerodha", "coin by zerodha")),
+    ("Groww", ("groww", "nextbillion")),
+    ("Vested", ("vested", "vested finance", "vestedfinance")),
+    ("INDmoney", ("indmoney", "ind money")),
+    ("CoinDCX", ("coindcx", "neblio technologies")),
+    ("Upstox", ("upstox", "rksv")),
+    ("Kuvera", ("kuvera",)),
+    ("Paytm Money", ("paytm money", "paytmmoney")),
+    ("Angel One", ("angel one", "angelone", "angel broking")),
+    ("Dhan", ("dhan securities", "raise securities", "moneylicious")),
+    ("ICCL", ("iccl", "indian clearing", "clearing corp")),
+    ("NSE Clearing", ("nse clearing", "nsccl")),
+    ("BSE StAR MF", ("bse star", "star mf", "bsestarmf", "bse ltd", "bse limited")),
+    ("CAMS", ("cams", "computer age management")),
+    ("KFintech", ("kfintech", "kfin", "karvy")),
+    ("PPF", ("ppf", "public provident fund")),
+    ("NPS", ("nps", "nps trust", "protean", "nsdl cra", "national pension")),
+    (
+        "Fixed deposit",
+        ("fixed deposit", "fd booked", "fd booking", "trf to fd", "transfer to fd", "term deposit"),
+    ),
+    (None, ("mutual fund",)),
+)
+# Names too common to match inside a longer payee ("Dhan Laxmi Stores"): only
+# when they are the whole payee.
+EXACT_PLATFORMS: dict[str, str] = {"dhan": "Dhan", "fd": "Fixed deposit"}
+# "SIP" names an investment only beside a mandate/fund word ("ACH D- SIP HDFC
+# MF"), never on its own (a café called "Sip N Bite").
+_SIP_CONTEXT = frozenset(
+    {"ach", "nach", "mandate", "mf", "fund", "funds", "instalment", "installment", "amc"}
 )
 
 
@@ -63,17 +79,29 @@ def _has_word(haystack: str, needle: str) -> bool:
     return bool(needle) and re.search(rf"\b{re.escape(needle)}\b", haystack) is not None
 
 
-def reads_as_investing(payees: list[str | None], platform: str | None) -> bool:
-    key = normalize_merchant(platform)
+def platform_for(payees: list[str | None]) -> tuple[bool, str | None]:
+    """``(matched, display)`` for a payee on the allowlist (display ``None`` keeps it)."""
     for payee in payees:
         lowered = normalize_merchant(payee)
         if not lowered:
             continue
-        if len(key) >= MIN_PLATFORM_CHARS and _has_word(lowered, key):
+        if lowered in EXACT_PLATFORMS:
+            return True, EXACT_PLATFORMS[lowered]
+        for display, phrases in INVESTMENT_PLATFORMS:
+            if any(_has_word(lowered, phrase) for phrase in phrases):
+                return True, display
+        if _has_word(lowered, "sip") and _SIP_CONTEXT & set(lowered.split()):
+            return True, None
+    return False, None
+
+
+def reads_as_investing(payees: list[str | None], platform: str | None) -> bool:
+    key = normalize_merchant(platform)
+    for payee in payees:
+        lowered = normalize_merchant(payee)
+        if lowered and len(key) >= MIN_PLATFORM_CHARS and _has_word(lowered, key):
             return True
-        if any(_has_word(lowered, hint) for hint in PAYEE_HINTS):
-            return True
-    return False
+    return platform_for(payees)[0]
 
 
 def _window(day: date):

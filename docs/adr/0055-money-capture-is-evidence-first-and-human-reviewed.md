@@ -309,3 +309,15 @@ Monthly CAS emails (#359) are the one place Jarvis opens an attachment.
   its ISIN check digit is valid and units × price = value from adjacent columns. No model supplies
   a holding; a row that cannot prove itself is counted and dropped, and a statement with no
   provable rows never replaces the snapshot.
+
+## Addendum #7 (2026-11-16): rules decide own money before the model's type
+
+Self-transfers, card-bill payments and investment platforms are decided by deterministic rules
+(`capture/own_money.py`, #355) before the model's suggested type is trusted; the model's type
+stands only when no rule fires, and an owner's payee rule with a type wins over every rule. A rule
+answers the model's type doubts exactly as a payee rule does, but never the money proofs (amount,
+sender, account). Two trust decisions: **a payment to the owner's own name is never booked as a
+transfer on the name alone** — it needs the alert to name another own account, or its other leg
+to pair; otherwise it asks. And **equal amounts alone never make a transfer**: pairing joins only
+two legs each already typed `transfer` by their own evidence. Paired legs are one ledger row (the
+debit, with `counter_account_id`); the credit's evidence moves onto it.
