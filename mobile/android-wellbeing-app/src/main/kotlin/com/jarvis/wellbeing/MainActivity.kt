@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val prefs = getSharedPreferences(WellbeingSync.PREFS_NAME, Context.MODE_PRIVATE)
+        LegacyFinanceCapture.purge(prefs)
         WellbeingSync.scheduleAutoSyncIfReady(this, prefs)
 
         applyRoute(intent)

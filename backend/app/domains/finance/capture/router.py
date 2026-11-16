@@ -1,16 +1,11 @@
-"""HTTP surface for capture: the review queue and Android device ingest.
+"""HTTP surface for capture: the review queue.
 
-The review decisions are JWT/owner-scoped like the rest of finance. Android
-capture uses the same device-token auth as every other paired-device surface
-(``get_device_from_token``): the token's device row supplies the owner, so a
-phone can upload only its owner's evidence and never chooses a user id.
-
-v1 capture is phone-only; there is no email/Gmail route here.
+The review decisions are JWT/owner-scoped like the rest of finance. Evidence
+arrives from a server-side source (email, spec #350), never from a client
+upload route.
 """
 
 from __future__ import annotations
-
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,18 +17,10 @@ from app.domains.finance.capture import service
 from app.domains.finance.capture.schemas import (
     AcceptCandidateRequest,
     AcceptCandidateResponse,
-    DeviceCaptureBatch,
-    DeviceIngestReport,
     ReviewCandidateResponse,
 )
-from app.domains.wellbeing.auth import get_device_from_token
-from app.domains.wellbeing.models import WellbeingDevice
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
-
-
-def _bad_request(exc: ValueError) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 def _candidate_error(exc: ValueError) -> HTTPException:
@@ -92,29 +79,3 @@ async def review_ignore_route(
         raise _candidate_error(exc) from exc
     await db.commit()
     return result
-
-
-@router.post(
-    "/device/ingest",
-    response_model=DeviceIngestReport,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def device_ingest_route(
-    payload: DeviceCaptureBatch,
-    device: WellbeingDevice = Depends(get_device_from_token),
-    db: AsyncSession = Depends(get_db),
-):
-    """Accept a filtered batch from a paired Android device.
-
-    The device token resolves the owner (a phone cannot name a user); the batch
-    is capped and idempotent per item, and every accepted item becomes immutable
-    evidence that runs through the same parser/matcher for every phone capture. Ambiguous items
-    are staged for the Money review strip rather than booked.
-    """
-    try:
-        report = await service.ingest_device_batch(db, device.user_id, payload)
-    except ValueError as exc:
-        raise _bad_request(exc) from exc
-    device.last_seen_at = datetime.now(UTC).replace(tzinfo=None)
-    await db.commit()
-    return report
