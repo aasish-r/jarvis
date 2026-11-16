@@ -341,11 +341,12 @@ Deleting a rule never touches past rows. Domain: `backend/app/domains/finance/` 
 _Avoid_: Filter, mail rule, category rule, automation.
 
 **Receipt enrichment**:
-Attaching a verified merchant receipt (Swiggy, Zepto, Agoda, Uber, Amazon) to
-the matching bank or card debit as evidence, improving its title, items and
-Tags unless the owner edited the row. A receipt never books a transaction on its
-own: unmatched receipts wait for their debit. Domain:
-`backend/app/domains/finance/`.
+A merchant receipt (Swiggy, Zepto, Agoda, Uber, Amazon) improving the bank or card debit it paid. It
+counts only when its sender is a DKIM-verified merchant and its order total is proven in the body; it
+matches by exact amount, order date within -1/+2 days and merchant similarity. The debit gets the
+receipt's title and items, a Head, Tags and place when it has none, and the receipt as evidence, unless
+the owner edited the row. A receipt never books a transaction on its own: unmatched receipts wait (7
+days) for their debit. Domain: `backend/app/domains/finance/capture/receipts.py`.
 _Avoid_: Receipt import, order booking, second expense, merge (that is dedupe of
 two alerts of one payment).
 

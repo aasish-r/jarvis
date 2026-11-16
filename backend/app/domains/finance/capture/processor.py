@@ -57,6 +57,7 @@ from app.domains.finance.capture import (
     cas_import,
     investments,
     pipeline,
+    receipts,
     triage,
     verify,
 )
@@ -533,6 +534,12 @@ async def apply_extraction(
         },
         model_used=model[:100],
     )
+    await receipts.after_write(
+        db,
+        user_id,
+        record,
+        transaction_id=transaction_id if status in ("posted", "staged") else None,
+    )
     return EmailOutcome(
         record_id=record.id,
         kind=extraction.kind,
@@ -715,6 +722,8 @@ async def _process_pending(
     gate = asyncio.Semaphore(concurrency)
     seen: set[str] = set()
     await _release_stale(db, user_id)
+    await receipts.backfill(db, user_id)
+    await db.commit()
     model_reads = 0  # only model reads spend the per-pass cap; triage is nearly free
     settled_cap = limit * SETTLED_PER_READ
     while (
