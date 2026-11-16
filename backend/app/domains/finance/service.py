@@ -1317,6 +1317,8 @@ async def update_transaction(
         if data.get("account_id") and transaction.status == "needs_review"
         else None
     )
+    if answered is not None and await get_account(db, user_id, data["account_id"]) is None:
+        raise ValueError(f"Account '{data['account_id']}' was not found.")
     if answered is not None and (answered.review_reasons or [None])[0] == "no_account":
         next_reasons = list(answered.review_reasons[1:])
         answered.review_reasons = next_reasons

@@ -98,6 +98,21 @@ def test_a_card_charge_the_model_called_spending_posts_whatever_its_doubt():
     assert verify.LOW_CONFIDENCE in untyped.reasons
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Thank you for using your HDFC Bank Debit Card ending 1234 for Rs.10,000.00 at HDFC ATM"
+        " KORAMANGALA on 12-11-2026.",
+        "Thank you for using your HDFC Bank Debit Card ending 1234 for Rs.640.00 at SWIGGY on"
+        " 12-11-2026.",
+        "Rs.5,000.00 cash withdrawal using your HDFC Bank Credit Card ending 2210 at ATM on"
+        " 12-11-2026.",
+    ],
+)
+def test_a_debit_card_or_cash_withdrawal_is_not_a_proven_card_charge(body):
+    assert verify.LOW_CONFIDENCE in _assess(body, kind="card_alert", last4="1234").reasons
+
+
 def _bank():
     return N(id="b1", kind="bank", last4="1234", institution="HDFC Bank", name="HDFC Bank")
 
@@ -376,6 +391,20 @@ async def test_answering_which_account_never_posts_past_a_repeat_question(db, sa
     )
     assert row.status == "needs_review" and row.account_id == bank.id
     assert row.review_question.endswith("— a separate payment?")
+
+
+async def test_an_unknown_account_answer_leaves_the_question_untouched(db, sample_user):
+    uid = sample_user.id
+    await _own_hdfc(db, uid, ("9556", "bank"))
+    row_id = await _legacy(db, uid, UPI_SMALL, reasons=["no_account", "possible_duplicate"])
+    row = await finance_service.get_transaction(db, uid, row_id)
+    with pytest.raises(ValueError):
+        await finance_service.update_transaction(
+            db, uid, row, {"account_id": "not-an-account", "status": "posted"}
+        )
+    candidate = await _candidate(db, row_id)
+    assert candidate.review_reasons == ["no_account", "possible_duplicate"]
+    assert candidate.account_id != "not-an-account"
 
 
 def test_a_credits_payer_account_is_never_the_owners():

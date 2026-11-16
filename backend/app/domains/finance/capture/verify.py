@@ -60,6 +60,11 @@ from app.domains.finance.capture.extraction import (
 from app.domains.finance.capture.trust import institution_for_domain, sender_class
 from app.domains.finance.money import format_inr
 
+_NOT_A_CARD_CHARGE_RE = re.compile(
+    r"\bdebit\s*card\b|\batm\b|\bcash\s*(?:withdrawal|withdrawn|advance)\b|\bwithdrawn\b",
+    re.IGNORECASE,
+)
+
 AUTO_BOOK_CONFIDENCE = 0.75
 # An extracted date further than this from the received time is not believed;
 # the row falls back to the received day.
@@ -487,8 +492,13 @@ def assess(
     # transfer, a card bill or an EMI. The model's doubt is set aside only when it
     # called the row spending AND the evidence is a spend by nature: a charge on
     # the card itself, or a toll.
+    # A debit card or a cash withdrawal is money leaving a bank account (cash is not
+    # spending yet), so only a credit card's own charge counts.
     card_charge = (
-        kind == "card_alert" and account_kind == "credit_card" and verb_direction == "debit"
+        kind == "card_alert"
+        and account_kind == "credit_card"
+        and verb_direction == "debit"
+        and not _NOT_A_CARD_CHARGE_RE.search(body)
     )
     proven_spend = extraction.transaction_type == "expense" and (card_charge or toll is not None)
     if extraction.confidence < AUTO_BOOK_CONFIDENCE and not proven_spend:
