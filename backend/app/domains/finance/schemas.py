@@ -375,9 +375,12 @@ class PayeeRuleResponse(BaseModel):
 
 
 class ApplyRuleRequest(BaseModel):
-    """Optional body of "always for this payee": also teach the title."""
+    """Optional body of "always for this payee": which corrected fields to teach.
 
-    include_title: bool = False
+    Omitted means Head, type and tags; the title is only learned when listed.
+    """
+
+    fields: list[Literal["head_id", "direction", "tags", "title"]] | None = None
 
 
 class ApplyRuleResponse(BaseModel):

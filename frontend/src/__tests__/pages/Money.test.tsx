@@ -809,7 +809,9 @@ describe("Transaction drawer", () => {
     );
     fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(applyPayeeRule).toHaveBeenCalledWith("t-fuel"));
+    await waitFor(() =>
+      expect(applyPayeeRule).toHaveBeenCalledWith("t-fuel", ["head_id"]),
+    );
     expect(
       await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i),
     ).toBeInTheDocument();
@@ -866,8 +868,8 @@ describe("Transaction drawer", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("Half-typed");
   });
 
-  it("hides the payee rule once the backend says it isn't there", async () => {
-    vi.mocked(applyPayeeRule).mockResolvedValue(null);
+  it("shows a normal error and keeps the toggle when the rule request 404s", async () => {
+    vi.mocked(applyPayeeRule).mockRejectedValue(new Error("not found"));
     const drawer = await openFuel();
     fireEvent.click(
       within(drawer).getByRole("switch", {
@@ -877,14 +879,36 @@ describe("Transaction drawer", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(/payee rules aren't available yet/i),
+      await screen.findByText(/the rule for Sri Sita Rama Fuels didn't save/i),
     ).toBeInTheDocument();
     const row = await findRow("t-fuel");
     fireEvent.click(within(row).getByRole("button", { name: /Fuel at Sri/ }));
     const reopened = await screen.findByTestId("money-transaction-drawer");
     expect(
-      within(reopened).queryByRole("switch", { name: /Always for/ }),
-    ).not.toBeInTheDocument();
+      within(reopened).getByRole("switch", { name: /Always for/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not restore the row when the rule's undo fails", async () => {
+    vi.mocked(undoPayeeRule).mockRejectedValue(new Error("boom"));
+    const drawer = await openFuel();
+    fireEvent.change(within(drawer).getByLabelText("Head"), {
+      target: { value: "h-dining" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("switch", {
+        name: "Always for Sri Sita Rama Fuels",
+      }),
+    );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i);
+    vi.mocked(updateTransaction).mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText("Undo didn't go through."),
+    ).toBeInTheDocument();
+    expect(updateTransaction).not.toHaveBeenCalled();
   });
 
   it("deletes with undo", async () => {

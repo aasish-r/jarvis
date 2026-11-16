@@ -394,6 +394,8 @@ export interface FinancePayeeRuleCreate {
 }
 
 /** `POST /finance/transactions/{id}/rule` — "always for this payee" (#357). */
+export type FinanceRuleField = "head_id" | "direction" | "tags" | "title";
+
 export interface FinanceApplyRuleResponse {
   rule: FinancePayeeRule;
   applied_count: number;

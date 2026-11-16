@@ -103,20 +103,26 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `PVT LT`, `PTE`; ordinary words like "Company" stay) and a trailing city/country. A string that
   is only noise (a bare or phone-number VPA, a handle, a city, an aggregator stub like "Paytm" or
   "PhonePe QR", fewer than three characters) has no key and is rejected. A racing duplicate is a
-  400, not a 500. Ingest applies rules through `find_payee_rule` (head, type, tags, title) before any
-  AI guess. **Rules are forward-looking**: deleting or editing one never touches past rows.
-- **Always for this payee** (#357): `POST /transactions/{id}/rule` (optional body
-  `{include_title}`, default false) keys the row's counterparty (fallback merchant) through
-  `payee_match_key` (400 if nothing identifying), creates or updates the owner's rule with the row's
-  *current* Head, type and tags, then re-applies it, all time, to the owner's other live rows of the
-  same key that are not `user_edited`, with `owner_edit=False` (they stay unclaimed). A row still
-  `needs_review` is posted only when the rule sets both Head and type. Returns
-  `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row (prior head, type,
-  tags, title, status and My share of each changed row, and the rule's prior values or "created");
-  `POST /rules/undo/{token}` (204) restores them once and deletes a rule the action created. It
-  skips rows the owner has edited since, never resurrects a rule the owner deleted, expires after 24
-  hours, and is a 404 when unknown, used, expired or another owner's. Both writes emit the finance
-  effect.
+  400, not a 500. The key is normalised exactly once, on the way in. The email pipeline (#354) is
+  the ingest consumer: it calls `find_payee_rule` (Head, type, tags, title) before any AI guess.
+  **Rules are forward-looking**: deleting or editing one never touches past rows.
+- **Always for this payee** (#357): `POST /transactions/{id}/rule` with optional body
+  `{fields: ["head_id","direction","tags","title"]}` — the fields the owner actually corrected (the
+  Money screen sends the changed subset; omitted means Head, type and tags, and the title is only
+  learned when listed). It keys the row's counterparty (fallback merchant) through
+  `payee_match_key` (400 if nothing identifying, or nothing to teach), creates or updates the owner's
+  rule from the row's *current* values for those fields (an empty value never wipes what the rule
+  knows), then re-applies the rule, all time, to the owner's other live rows of the same key that
+  are not `user_edited`, without claiming them. A row's type is never moved across the
+  inflow/outflow boundary (refund/income vs expense/investment/transfer; head and tags still apply),
+  My share follows a type that is not expense/refund, and status is never changed: a row that was
+  asking a question keeps asking, now with the fields filled in. Returns
+  `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row holding, per changed
+  row and for the rule, the before and applied values; `POST /rules/undo/{token}` (204) reverts each
+  field only while it still holds the applied value (so later edits or a newer application stay),
+  deletes a rule the action created only if it is unchanged, skips rows the owner has edited since,
+  never resurrects a deleted rule, expires after 24 hours, and is a 404 when unknown, used, expired
+  or another owner's. Both writes emit the finance effect.
 
 ## Available
 

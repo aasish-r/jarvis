@@ -308,7 +308,7 @@ async def apply_rule_route(
             db,
             current_user.id,
             transaction,
-            include_title=bool(req and req.include_title),
+            fields=req.fields if req else None,
         )
     except ValueError as exc:
         raise _bad_request(exc) from exc
