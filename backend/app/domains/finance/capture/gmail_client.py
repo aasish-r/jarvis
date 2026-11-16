@@ -11,6 +11,9 @@ OAuth client, only ``gmail.readonly``) and the two bounded reads the sync uses:
   only the added messages that match the same finance query. An expired history
   (404) is reported so the service can fall back to a capped query re-scan.
 
+Plus one on-demand read for the holdings import (#359): ``fetch_attachment``
+returns a CAS PDF's bytes, which the caller decrypts in memory and never stores.
+
 It is deliberately dumb: it returns normalized emails, never touches the
 database, never logs bodies, and raises typed errors for the service layer to
 translate into the connection lifecycle. Blocking; call via a thread.
@@ -493,6 +496,67 @@ def _fetch_message(service, message_id: str) -> FetchedEmail | None:
     except GmailNotFound:
         return None  # deleted between listing and reading
     return normalize_message(message)
+
+
+# --- Attachment bytes on demand (#359) ----------------------------------------
+
+# A CAS PDF is far below this; anything larger is not a statement worth opening.
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+
+def _find_part(payload: dict, part_id: str) -> dict | None:
+    if str(payload.get("partId") or "") == part_id:
+        return payload
+    for child in payload.get("parts", []) or []:
+        found = _find_part(child, part_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _attachment_data(service, message_id: str, attachment_id: str) -> str:
+    response = _execute(
+        service.users()
+        .messages()
+        .attachments()
+        .get(userId="me", messageId=message_id, id=attachment_id),
+        "attachments.get",
+    )
+    return str(response.get("data") or "")
+
+
+def fetch_attachment(
+    refresh_token: str, message_id: str, attachment_id: str, *, part_id: str = ""
+) -> bytes:
+    """One attachment's bytes, decoded; never stored, never logged.
+
+    Gmail attachment ids are not stable across message reads, so when the stored
+    id is refused (400/404) the message is re-read and the part found again by
+    its ``part_id``. No database access happens here (the caller holds no write
+    transaction). Blocking; call via a thread.
+    """
+    service = _build_service(credentials_from_refresh_token(refresh_token))
+    try:
+        data = _attachment_data(service, message_id, attachment_id)
+    except GmailCaptureError as exc:
+        if not part_id:
+            raise
+        message = _execute(
+            service.users().messages().get(userId="me", id=message_id, format="full"),
+            "messages.get",
+        )
+        part = _find_part(message.get("payload", {}) or {}, part_id)
+        fresh = ((part or {}).get("body") or {}).get("attachmentId")
+        if not fresh:
+            raise GmailNotFound("attachment part is gone") from exc
+        data = _attachment_data(service, message_id, str(fresh))
+    if len(data) > MAX_ATTACHMENT_BYTES * 4 // 3 + 4:
+        raise GmailCaptureError("attachment too large")
+    padded = data + "=" * (-len(data) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise GmailCaptureError("attachment data is not base64") from exc
 
 
 # --- The two bounded reads ----------------------------------------------------

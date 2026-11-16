@@ -43,7 +43,7 @@ from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import pipeline, verify
+from app.domains.finance.capture import cas_import, pipeline, verify
 from app.domains.finance.capture.candidate import ParsedCandidate, normalize_merchant
 from app.domains.finance.capture.crypto import decrypt_body, encrypt_body
 from app.domains.finance.capture.extraction import PROMPT_VERSION, EmailExtraction, extract_email
@@ -770,8 +770,15 @@ async def process_all_pending(*, limit: int = PASS_LIMIT) -> dict[str, int]:
 
 
 async def run_after_sync(db: AsyncSession, user_id: str) -> None:
-    """Extract what a Gmail sync just stored; never raises (the job is the backstop)."""
+    """Extract what a Gmail sync just stored; never raises (the job is the backstop).
+
+    Statements the pass read are then handed to the CAS holdings import (#359).
+    """
     try:
         await process_pending(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance email extraction after sync failed user=%s", user_id)
+    try:
+        await cas_import.process_statements(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("finance cas import after sync failed user=%s", user_id)

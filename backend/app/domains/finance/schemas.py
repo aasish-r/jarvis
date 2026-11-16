@@ -468,7 +468,29 @@ class SettingsUpdate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
 
 
-class SettingsResponse(BaseModel):
+CasStatus = Literal["none", "pending", "needs_password", "wrong_password", "unreadable", "ok"]
+
+
+class CasState(BaseModel):
+    """The CAS import as the settings drawer shows it (#359).
+
+    ``cas_password_set`` is all a read ever says about the password; the value
+    itself is write-only. ``cas_status`` is the newest statement's state and
+    ``cas_statement_date`` its valuation date (or the day it arrived).
+    """
+
+    cas_password_set: bool = False
+    cas_status: CasStatus = "none"
+    cas_statement_date: date | None = None
+
+
+class CasPasswordUpdate(BaseModel):
+    """Set the CAS PDF password; ``null`` or ``""`` clears it."""
+
+    password: str | None = Field(default=None, max_length=128)
+
+
+class SettingsResponse(CasState):
     payday_day: int
     buffer_minor: int
     currency: str
@@ -477,14 +499,47 @@ class SettingsResponse(BaseModel):
     updated_at: datetime | None = None
 
 
-def serialize_settings(settings: FinanceSettings) -> SettingsResponse:
+def serialize_settings(settings: FinanceSettings, cas: CasState | None = None) -> SettingsResponse:
     return SettingsResponse(
         payday_day=settings.payday_day,
         buffer_minor=settings.buffer_minor,
         currency=settings.currency,
         created_at=settings.created_at,
         updated_at=settings.updated_at,
+        **(cas or CasState()).model_dump(),
     )
+
+
+# --- Holdings (#359) -----------------------------------------------------------
+
+HoldingKind = Literal["equity", "etf", "mutual_fund", "bond", "other"]
+CasKind = Literal["nsdl", "cdsl", "cams", "kfintech"]
+
+
+class HoldingResponse(BaseModel):
+    id: str
+    name: str
+    isin: str
+    kind: HoldingKind
+    units: str
+    """Decimal string as the statement states it ("102.702"); never a float."""
+    value_minor: int
+    as_of: date
+    source_kind: CasKind
+
+
+class HoldingSource(BaseModel):
+    kind: CasKind
+    as_of: date
+
+
+class HoldingsResponse(BaseModel):
+    """What the owner holds per the latest CAS of each scope; no live prices."""
+
+    as_of: date | None = None
+    total_value_minor: int = 0
+    sources: list[HoldingSource] = Field(default_factory=list)
+    holdings: list[HoldingResponse] = Field(default_factory=list)
 
 
 # --- Available -----------------------------------------------------------------
@@ -619,6 +674,11 @@ __all__ = [
     "PayeeRuleUpdate",
     "PlannedTaskResponse",
     "ReviewOption",
+    "CasPasswordUpdate",
+    "CasState",
+    "HoldingResponse",
+    "HoldingSource",
+    "HoldingsResponse",
     "SettingsResponse",
     "SettingsUpdate",
     "TaskBudgetPut",

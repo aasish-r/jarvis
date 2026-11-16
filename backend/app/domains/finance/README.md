@@ -10,8 +10,9 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - `models.py` — `FinanceAccount` (bank money on hand, credit-card dues or an investment platform),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
-  upcoming charge), `FinanceSettings` (payday day + buffer) and `FinancePayeeRule` (what the owner
-  taught Jarvis about one payee). Constants for the allowed vocabularies, the spending directions, the
+  upcoming charge), `FinanceSettings` (payday day + buffer + the encrypted CAS password),
+  `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
+  owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
 - `normalize.py` — pure text normalisers: `payee_match_key` (the **one** payee-rule key; the email
   pipeline and "always for this payee" reuse it), `normalize_tags` and `normalize_place`.
@@ -25,6 +26,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
   refunds, soft delete/restore), Bills, settings, spending/trends and the itemised Available read. All
   task access goes through `core/cross_domain_reads.py`; finance never imports a tasks service.
+- `holdings.py` — the holdings snapshot (#359): per-scope replacement (`replace_snapshot`) and the
+  de-duplicated read (`holdings_response`).
 - `router.py` — the owner-scoped HTTP surface at `/api/finance`.
 - `capture/` — the evidence-first, source-agnostic capture core (ADR-0055): `models.py` (import cursor,
   immutable source record, review candidate), `crypto.py` (Fernet/HKDF for raw bodies),
@@ -38,7 +41,10 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from Indian-formatted amounts; "is this amount stated in the body"),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `processor.py` (the bounded pass: read → verify → resolve → book → persist),
-  `anonymize.py` and `tools.py` (the owner's reparse / export-fixtures CLI).
+  `anonymize.py` and `tools.py` (the owner's reparse / export-fixtures CLI). Holdings (#359) add
+  `cas.py` (the CAS DKIM allowlist and scopes), `cas_pdf.py` (in-memory PDF decrypt + text),
+  `cas_parser.py` (deterministic CAS text → holdings) and `cas_import.py` (the bounded import
+  pass and the write-only password).
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -183,7 +189,10 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   the month cash flow (`cash_flow`, the same read as `GET /month`) with `invested_label`,
   `income_label` and `moved_label` (Spent is quoted once, as `month_spend_label`), so "how much did I
   invest" and "how much did I spend" come from the same ledger as the screen. Available never adds
-  expected salary; the cash flow's income is money already received.
+  expected salary; the cash flow's income is money already received. It also carries `holdings`
+  (the same read as `GET /holdings`) and `holdings_label` ("₹7,27,833.75 as of 31 Oct 2026", or
+  null before any CAS was read), so "what do I hold" needs no second tool (#359; +29 chars of
+  tool surface).
 - `finance.list_transactions` (read) — filtered rows (by date, Head, `tag`, type incl. `investment`,
   account, one-off, text over title/merchant/counterparty/note) with `count` (page), `total_count`
   and `total_minor` across the filter, plus a formatted `total_label`. Rows carry `title`, `tags`,
@@ -249,6 +258,14 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
   per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.
 - `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
+  Both also return the CAS state: `cas_password_set`, `cas_status`
+  (`none|pending|needs_password|wrong_password|unreadable|ok`) and `cas_statement_date`.
+- `PUT /cas-password` `{password}` — store the CAS PDF password (Fernet-encrypted, write-only);
+  `null` or `""` clears it. Returns the CAS state only, never the password. Saving one re-queues
+  statements that were `needs_password`/`wrong_password` and starts an import in the background.
+  A dedicated route rather than a `/settings` field because `PUT /settings` ignores nulls.
+- `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
+  isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence.
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
@@ -495,6 +512,51 @@ add it to the test corpus.
   a weaker gate**: an imported item auto-books exactly when a live one would; only lower-confidence
   items stage, with an "Imported from your message history" note.
 
+### Holdings from CAS statements (#359)
+
+A **Holding** is what the owner holds per the last Consolidated Account Statement: instrument,
+ISIN, kind (`equity|etf|mutual_fund|bond|other`), units (a decimal string), the statement's own
+value in paise, and the as-of date. No live prices; holdings never count in Spent, Available or
+Invested (Invested is money put in this month).
+
+- **Which mail.** Gmail evidence the extraction pass read as `statement` (or whose subject names a
+  CAS), with a PDF attachment, whose DKIM domain is on `cas.CAS_DKIM_DOMAINS` (nsdl.co.in,
+  nsdl.com → `nsdl`; cdslstatement.com, cdslindia.com → `cdsl`; camsonline.com, mfcentral.com →
+  `cams`; kfintech.com → `kfintech`; `npscra.nsdl.co.in` excluded). The bank allowlist in
+  `trust.py` is untouched. Each such record gets one `finance_cas_statements` row (unique per
+  record, so the import is idempotent).
+- **The pass** (`cas_import.process_statements`, after every extraction pass in
+  `processor.run_after_sync`, and in the background after a password save): read pending rows,
+  the Gmail credential and the password, **commit**, then per statement fetch the PDF bytes
+  (`gmail_client.fetch_attachment`; a stale attachment id is re-found by `part_id`), decrypt and
+  extract text in memory (`cas_pdf`, pypdf; ≤ 10 MB, ≤ 80 pages; the password is tried as typed
+  and in capitals), parse, write and commit. At most 3 statements per pass, newest first. The PDF
+  bytes and text are never stored or logged.
+- **Outcomes.** `needs_password` (encrypted, none saved), `wrong_password`, `unreadable` (not a
+  PDF, or a CAS from which no holding could be proven — never allowed to wipe the snapshot),
+  `not_cas` (no "Consolidated Account Statement" header), `ok`, `superseded` (an equal-or-newer
+  statement of the same scope already holds), `failed` (Gmail refused three passes). A revoked
+  grant stops the pass and leaves the rest `pending`. Saving a password returns `needs_password`
+  and `wrong_password` rows to `pending`.
+- **Parser** (`cas_parser.parse_cas_text`, pure, no model). Registrar layout (CAMS/KFintech):
+  per-folio blocks — scheme line with `ISIN:`, `Closing Unit Balance`, `NAV on <date>`,
+  `Market Value on <date>`; fully redeemed schemes (0 units) are skipped. Depository layout
+  (NSDL/CDSL): ISIN-anchored table rows in sections (Equities, Mutual Funds, Bonds, Government
+  Securities, Mutual Fund Folios) under `DP ID … Client ID …` / `BO ID` headers; wrapped rows
+  and page breaks are joined. **Every holding proves itself**: valid ISIN check digit and
+  units × price = value within ₹1 or 0.2%, with the price the column right before the value (so
+  units × average cost = total cost never passes for market value). A row that cannot prove itself
+  is counted (`unparsed_count`) and left out. The as-of date is the valuation date ("as on",
+  "Market Value on"), else the period end, bounded to 400 days before / 1 day after the email
+  (else the email's day). No LLM fallback yet.
+- **Replacement is per scope.** NSDL and CDSL each send one consolidated statement per PAN covering
+  demat accounts at both depositories plus folios, so they share the `depository` scope; CAMS and
+  KFintech share `rta`. A newer statement of a scope deletes that scope's rows and inserts its own;
+  an older one is `superseded` and changes nothing.
+- **The read de-duplicates** by (ISIN, folio/demat account) across scopes, keeping the newer
+  statement's row, so a fund listed by both the depository CAS and a CAMS CAS counts once.
+  `as_of` is the latest source date; `sources` lists each.
+
 ### Evidence lifecycle
 
 Raw bodies are encrypted evidence and are retained until the capture state is
@@ -509,7 +571,9 @@ The Money workspace (`/money`) with `finance.overview`/`finance.trends` web comp
 strip and the task Planned/Actual section are live (#327/#328/#329). The spending-trends chart and
 by-Head renderers under `frontend/src/components/charts/` are shared by the page and the Pane; the
 one-off split is data from this read, not a second query. The effect token and query-key family live
-in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
+in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`. Under the Invested tile a "Holdings · ₹X as of <date>" line (#359) opens the holdings list
+(`HoldingsDrawer`, grouped by kind); the settings drawer carries the write-only CAS password and the
+needs/wrong-password prompt (`CasPasswordCard`).
 
 ## Tests
 
@@ -568,3 +632,17 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
 - `backend/tests/domains/test_finance_capture_tools.py` — anonymisation (consistent fakes, money
   survives, verification unchanged), reparse dry-run stats and write mode, fixture export.
 - `backend/tests/domains/test_finance_email_extraction_migration.py` — the #354 migration up/down.
+- `backend/tests/domains/test_finance_cas_parser.py` — the CAS parser over **synthetic** NSDL e-CAS
+  and CAMS statements (`finance_cas_fixtures.py`; invented names/ids/amounts, real-format ISINs,
+  to be replaced by an anonymised real CAS): every holding, kinds, folio/demat refs, as-of dates,
+  the cost-column trap, rows that do not agree or carry a bad ISIN, redeemed schemes; the CAS
+  allowlist; in-test AES-256 encrypted PDFs (PAN in any case, wrong/missing password, garbage,
+  size cap, rows wrapped across page breaks).
+- `backend/tests/domains/test_finance_holdings.py` — CAS email → holdings end to end with the
+  attachment fetch stubbed: write-only password (set/clear), needs/wrong password then retry,
+  newer-replaces / older-ignored per scope, idempotence, cross-scope folio de-duplication,
+  untrusted senders, not-a-CAS and unreadable statements leave the snapshot alone, fetch retries
+  and reauth, owner scoping, the background kick.
+- `backend/tests/domains/test_finance_gmail_attachment.py` — `fetch_attachment` decoding, a stale id
+  re-found by part id, 401 as reauth, the size cap.
+- `backend/tests/domains/test_finance_holdings_migration.py` — the #359 migration up/down.

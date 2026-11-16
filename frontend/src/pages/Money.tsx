@@ -3,6 +3,7 @@ import { CashFlowSummary } from "../components/finance/CashFlowSummary";
 import { TransactionModal } from "../components/finance/TransactionModal";
 import { AvailableLine } from "../components/finance/AvailableLine";
 import { GmailStatusChip } from "../components/finance/GmailStatusChip";
+import { HoldingsDrawer } from "../components/finance/HoldingsDrawer";
 import {
   flattenFeed,
   NO_HEAD,
@@ -22,6 +23,7 @@ import {
   useFinanceAccounts,
   useFinanceFeed,
   useFinanceHeads,
+  useFinanceHoldings,
   useFinanceMonth,
   useFinanceOverview,
   useGmailConnection,
@@ -119,6 +121,7 @@ export function Money() {
   const [tag, setTag] = useState<string | null>(null);
   const [opened, setOpened] = useState<FinanceTransaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [holdingsOpen, setHoldingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -137,6 +140,7 @@ export function Money() {
   const headsQuery = useFinanceHeads();
   const accountsQuery = useFinanceAccounts();
   const gmailQuery = useGmailConnection();
+  const holdingsQuery = useFinanceHoldings();
   const feedQuery = useFinanceFeed(feedFilters);
 
   const createExpense = useCreateExpense();
@@ -380,7 +384,12 @@ export function Money() {
             onRetry={() => void monthQuery.refetch()}
           />
         ) : (
-          <CashFlowSummary month={monthData} onShowWaiting={showWaiting} />
+          <CashFlowSummary
+            month={monthData}
+            onShowWaiting={showWaiting}
+            holdings={holdingsQuery.data}
+            onShowHoldings={() => setHoldingsOpen(true)}
+          />
         )}
 
         {overviewQuery.isError ? (
@@ -451,6 +460,12 @@ export function Money() {
         onClose={() => setOpened(null)}
         onSave={handleSave}
         onDelete={handleDelete}
+      />
+
+      <HoldingsDrawer
+        holdings={holdingsQuery.data ?? null}
+        open={holdingsOpen}
+        onClose={() => setHoldingsOpen(false)}
       />
 
       <MoneySettingsDrawer

@@ -254,12 +254,57 @@ export interface FinanceTrends {
   current_month_one_off_minor: number;
 }
 
-export interface FinanceSettings {
+/** Where the newest CAS statement is in the holdings import (#359). */
+export type FinanceCasStatus =
+  | "none"
+  | "pending"
+  | "needs_password"
+  | "wrong_password"
+  | "unreadable"
+  | "ok";
+
+/** The CAS password is write-only: a read only says whether one is set. */
+export interface FinanceCasState {
+  cas_password_set: boolean;
+  cas_status: FinanceCasStatus;
+  cas_statement_date: string | null;
+}
+
+export interface FinanceSettings extends Partial<FinanceCasState> {
   payday_day: number;
   buffer_minor: number;
   currency: string;
   created_at: string | null;
   updated_at: string | null;
+}
+
+export type FinanceHoldingKind =
+  | "equity"
+  | "etf"
+  | "mutual_fund"
+  | "bond"
+  | "other";
+
+export type FinanceCasKind = "nsdl" | "cdsl" | "cams" | "kfintech";
+
+/** One instrument held, as the last CAS statement values it (never live). */
+export interface FinanceHolding {
+  id: string;
+  name: string;
+  isin: string;
+  kind: FinanceHoldingKind;
+  /** Decimal string as stated ("102.702"). */
+  units: string;
+  value_minor: number;
+  as_of: string;
+  source_kind: FinanceCasKind;
+}
+
+export interface FinanceHoldings {
+  as_of: string | null;
+  total_value_minor: number;
+  sources: { kind: FinanceCasKind; as_of: string }[];
+  holdings: FinanceHolding[];
 }
 
 export interface FinanceSettingsUpdate {
