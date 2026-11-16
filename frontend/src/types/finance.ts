@@ -10,7 +10,10 @@ export type FinanceTransactionDirection =
   | "refund"
   | "income"
   | "transfer"
-  | "investment";
+  | "investment"
+  | "family";
+/** Which way a family row's money went: `out` sent, `in` received. */
+export type FinanceFamilyFlow = "out" | "in";
 export type FinanceTransactionSource =
   | "manual"
   | "gmail"
@@ -69,6 +72,8 @@ export interface FinanceTransaction {
   my_share_minor: number;
   currency: string;
   direction: FinanceTransactionDirection;
+  /** Set on family rows only (absent on older backends). */
+  flow?: FinanceFamilyFlow | null;
   one_off: boolean;
   head_id: string | null;
   head_name: string | null;
@@ -110,6 +115,8 @@ export interface FinanceTransactionCreate {
   my_share_minor?: number | null;
   currency?: string;
   direction?: FinanceTransactionDirection;
+  /** Family only; the backend defaults a new family row to sent. */
+  flow?: FinanceFamilyFlow | null;
   one_off?: boolean;
   head_id?: string | null;
   head?: string | null;
@@ -137,6 +144,8 @@ export interface FinanceTransactionUpdate {
   amount_minor?: number;
   my_share_minor?: number | null;
   direction?: FinanceTransactionDirection;
+  /** Family only; omitted, a row becoming family keeps the side of its type. */
+  flow?: FinanceFamilyFlow | null;
   one_off?: boolean;
   head_id?: string | null;
   head?: string | null;
@@ -419,6 +428,10 @@ export interface FinanceMonth {
   invested_minor: number;
   income_minor: number;
   moved_minor: number;
+  /** Sent to family; never Spent. Absent on older backends. */
+  family_sent_minor?: number;
+  /** Received from family; never Came in. */
+  family_received_minor?: number;
   needs_review_count: number;
   /** Waiting on the owner; not included in any of the totals above. */
   needs_review_minor: number;

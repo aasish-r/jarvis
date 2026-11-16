@@ -3,6 +3,7 @@
 import { formatCount, formatInr } from "../../lib/money";
 import type {
   FinanceAccount,
+  FinanceFamilyFlow,
   FinanceGmailConnection,
   FinanceTransaction,
   FinanceTransactionDirection,
@@ -18,6 +19,7 @@ export const DIRECTIONS: readonly FinanceTransactionDirection[] = [
   "income",
   "transfer",
   "investment",
+  "family",
 ];
 
 export const DIRECTION_LABELS: Record<FinanceTransactionDirection, string> = {
@@ -26,7 +28,22 @@ export const DIRECTION_LABELS: Record<FinanceTransactionDirection, string> = {
   income: "Income",
   transfer: "Transfer",
   investment: "Investment",
+  family: "Family",
 };
+
+/**
+ * The side a row keeps when it becomes Family: income and refunds came in,
+ * everything else went out. A transfer does not say, so it is left to the
+ * server (which reads the row's email); `null` means "let the server decide".
+ */
+export function familyFlowFrom(
+  direction: FinanceTransactionDirection,
+  flow?: FinanceFamilyFlow | null,
+): FinanceFamilyFlow | null {
+  if (direction === "family") return flow ?? null;
+  if (direction === "transfer") return null;
+  return direction === "income" || direction === "refund" ? "in" : "out";
+}
 
 /**
  * True when the name already carries the last four: a run of 3+ digits that
@@ -49,12 +66,13 @@ export function accountLabel(
   return `${name} ••${last4}`;
 }
 
-export type AmountTone = "spend" | "credit" | "invested" | "moved";
+export type AmountTone = "spend" | "credit" | "invested" | "moved" | "family";
 
 /**
  * What the row's amount reads as. Spending shows My share with a minus; money
  * coming back or in shows a plus; investments and own-account moves carry no
- * sign — they are neither spending nor income.
+ * sign — they are neither spending nor income. Family money is signed by the
+ * way it went, in its own tone.
  */
 export function feedAmount(transaction: FinanceTransaction): {
   text: string;
@@ -78,6 +96,11 @@ export function feedAmount(transaction: FinanceTransaction): {
       };
     case "investment":
       return { text: formatInr(transaction.amount_minor), tone: "invested" };
+    case "family":
+      // Signed by its side, but in its own tone: neither spending nor income.
+      return transaction.flow === "in"
+        ? { text: `+${formatInr(transaction.amount_minor)}`, tone: "family" }
+        : { text: formatInr(-transaction.amount_minor), tone: "family" };
     default:
       return { text: formatInr(transaction.amount_minor), tone: "moved" };
   }
@@ -131,6 +154,9 @@ export function transactionUpdateFrom(
     amount_minor: transaction.amount_minor,
     my_share_minor: transaction.my_share_minor,
     direction: transaction.direction,
+    ...(transaction.direction === "family" && transaction.flow
+      ? { flow: transaction.flow }
+      : {}),
     one_off: transaction.one_off,
     head_id: transaction.head_id,
     account_id: transaction.account_id,

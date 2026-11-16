@@ -162,8 +162,8 @@ async def owner_context(db: AsyncSession, user_id: str, *, seed: bool = True) ->
 # --- Review text --------------------------------------------------------------
 
 _ALLOWED_FLOWS = {
-    "debit": set(pipeline.OUTFLOW),
-    "credit": set(pipeline.INFLOW) | {"transfer"},
+    "debit": set(pipeline.OUTFLOW) | {"family"},
+    "credit": set(pipeline.INFLOW) | {"transfer", "family"},
 }
 
 

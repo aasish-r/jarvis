@@ -44,7 +44,7 @@ from app.domains.finance.capture.models import (
     FinanceImportCursor,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.finance.models import FAMILY, FinanceAccount, FinanceTransaction
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +105,9 @@ async def _question(
         )
     return own_money.question_for(
         reason,
-        side="credit" if row.direction in pipeline.INFLOW else "debit",
+        side="credit"
+        if finance_service.side_of_direction(row.direction, row.flow) == "in"
+        else "debit",
         amount_minor=row.amount_minor,
         payee=row.merchant or row.counterparty,
         booking_type=row.direction,
@@ -219,6 +221,7 @@ async def _reassess(
         exclude_candidate_id=candidate.id,
         exclude_transaction_id=row.id,
         direction=direction,
+        flow=row.flow,
     )
     # Never both rows of a pair: only a row whose match stands may be the repeat.
     if match.kind != "none" and await _is_original(db, user_id, match.transaction_id):
@@ -347,6 +350,8 @@ async def requeue_existing(db: AsyncSession, user_id: str) -> int:
             FinanceTransaction.source == processor.GMAIL_SOURCE,
             FinanceTransaction.status == "needs_review",
             FinanceTransaction.user_edited.is_(False),
+            # A family row (a rule the owner set) keeps its own family question.
+            FinanceTransaction.direction != FAMILY,
         )
         .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
     )
