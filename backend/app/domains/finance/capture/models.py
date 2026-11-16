@@ -89,6 +89,14 @@ class FinanceGmailConnection(OwnedBase, TimestampMixin):
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_sync_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
     history_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # When the history watermark was last known complete: the incremental
+    # query window starts here, so a backlog or a reauth gap loses nothing.
+    history_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set after a history expiry: the running backfill re-scans from here
+    # instead of the original (reported) backfill window.
+    rescan_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # JSON {message_id: failed fetch attempts} for messages Gmail would not return.
+    fetch_retries: Mapped[str | None] = mapped_column(Text, nullable=True)
     backfill_state: Mapped[str] = mapped_column(
         String(16), nullable=False, default="running", server_default="running"
     )

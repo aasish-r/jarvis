@@ -34,6 +34,34 @@ SENDER_ALLOWLIST: dict[str, tuple[str, ...]] = {
         "onecard",
         "sbicard.com",
         "americanexpress",
+        # Brand-bare tokens: ``from:`` matches whole tokens, so ``bank.in`` and
+        # sub-brands (alerts.hdfcbank.bank.in) need their own entries.
+        "bank.in",
+        "hdfcbank",
+        "icicibank",
+        "axisbank",
+        "kotak",
+        "sbi",
+        "idfcfirstbank",
+        "yesbank",
+        "indusind",
+        "rblbank",
+        "hsbc",
+        "sc.com",
+        "bankofbaroda",
+        "pnb",
+        "canarabank",
+        "unionbank",
+        "aubank",
+        "federalbank",
+        "utkarsh",
+        "sbicard",
+    ),
+    "payments_wallets": (
+        "paytm",
+        "phonepe",
+        "cred",
+        "mobikwik",
     ),
     "merchants": (
         "swiggy",
@@ -77,6 +105,12 @@ SENDER_ALLOWLIST: dict[str, tuple[str, ...]] = {
         "icicidirect",
         "upstox",
         "coin by zerodha",
+        "cdslstatement",
+        "kuvera",
+        "paytmmoney",
+        "angelone",
+        "dhan",
+        "protean",
     ),
 }
 
@@ -92,6 +126,7 @@ FINANCE_KEYWORDS: tuple[str, ...] = (
     "order confirmed",
     "SIP",
     "consolidated account statement",
+    "statement",
 )
 
 # Gmail rejects very long queries; the composed query is ~1.2k characters.

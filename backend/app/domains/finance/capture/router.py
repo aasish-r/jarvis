@@ -11,10 +11,12 @@ sync, never from a client upload route.
 from __future__ import annotations
 
 import logging
+import secrets
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from app.config import settings
 from app.core.auth.dependencies import get_current_user
@@ -26,19 +28,27 @@ from app.domains.finance.capture.schemas import (
     AcceptCandidateResponse,
     GmailConnectionStatus,
     GmailConnectResponse,
-    GmailSyncStarted,
     ReviewCandidateResponse,
 )
 
 logger = logging.getLogger(__name__)
 
+NONCE_COOKIE = "finance_gmail_oauth_nonce"
+CALLBACK_PATH = "/auth/google/finance/callback"
+
 router = APIRouter(prefix="/api/finance", tags=["finance"])
 oauth_callback_router = APIRouter(tags=["finance"])
 
 
-def _redirect(path: str) -> RedirectResponse:
+def _redirect(
+    path: str, *, clear_nonce: bool = False, background: BackgroundTask | None = None
+) -> RedirectResponse:
     base = settings.frontend_origin.rstrip("/")
-    return RedirectResponse(url=f"{base}{path}", status_code=302)
+    response = RedirectResponse(url=f"{base}{path}", status_code=302)
+    if clear_nonce:
+        response.delete_cookie(NONCE_COOKIE, path=CALLBACK_PATH)
+    response.background = background
+    return response
 
 
 def _candidate_error(exc: ValueError) -> HTTPException:
@@ -111,15 +121,30 @@ async def gmail_connection_status_route(
 
 
 @router.get("/gmail/connect", response_model=GmailConnectResponse)
-async def gmail_connect_route(current_user: User = Depends(get_current_user)):
-    """Return the consent URL; the SPA navigates to it full-page."""
-    state = gmail_service.make_oauth_state(current_user.id)
+async def gmail_connect_route(response: Response, current_user: User = Depends(get_current_user)):
+    """Return the consent URL; the SPA navigates to it full-page.
+
+    The state carries a nonce that is also set as a short-lived HttpOnly cookie
+    scoped to the callback, so only this browser can complete the grant.
+    """
+    nonce = secrets.token_urlsafe(24)
+    state = gmail_service.make_oauth_state(current_user.id, nonce)
     try:
         auth_url = gmail_client.build_authorization_url(state)
+        secure = settings.finance_google_redirect_uri.startswith("https://")
     except ValueError as exc:  # redirect URI not configured
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         ) from exc
+    response.set_cookie(
+        NONCE_COOKIE,
+        nonce,
+        max_age=int(gmail_service.OAUTH_STATE_TTL.total_seconds()),
+        path=CALLBACK_PATH,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+    )
     return GmailConnectResponse(auth_url=auth_url)
 
 
@@ -133,26 +158,9 @@ async def gmail_disconnect_route(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post(
-    "/gmail/sync",
-    response_model=GmailSyncStarted,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def gmail_sync_now_route(
-    background: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Owner-triggered "sync now": one bounded pass, run after the response."""
-    connection = await gmail_service.get_connection(db, current_user.id)
-    if connection is None or connection.status != "active":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Gmail is not connected.")
-    background.add_task(gmail_service.run_user_sync, current_user.id)
-    return GmailSyncStarted()
-
-
-@oauth_callback_router.get("/auth/google/finance/callback")
+@oauth_callback_router.get(CALLBACK_PATH)
 async def finance_gmail_oauth_callback_route(
+    request: Request,
     code: str | None = Query(default=None),
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
@@ -160,15 +168,22 @@ async def finance_gmail_oauth_callback_route(
 ):
     """Google's redirect for the finance connection, back to the Money page."""
     if error or not code or not state:
-        return _redirect("/money?gmail=error")
+        return _redirect("/money?gmail=error", clear_nonce=True)
     try:
-        user_id = gmail_service.verify_oauth_state(state)
+        user_id = gmail_service.verify_oauth_state(
+            state, nonce=request.cookies.get(NONCE_COOKIE) or ""
+        )
     except ValueError:
-        return _redirect("/money?gmail=error")
+        return _redirect("/money?gmail=error", clear_nonce=True)
     try:
         await gmail_service.connect(db, user_id, code)
         await db.commit()
     except Exception:  # noqa: BLE001 - a quiet redirect, never leak the cause
-        logger.exception("finance gmail connect failed user=%s", user_id)
-        return _redirect("/money?gmail=error")
-    return _redirect("/money?gmail=connected")
+        logger.warning("finance gmail connect failed user=%s", user_id)
+        return _redirect("/money?gmail=error", clear_nonce=True)
+    # Start the six-month backfill right away instead of waiting for the next tick.
+    return _redirect(
+        "/money?gmail=connected",
+        clear_nonce=True,
+        background=BackgroundTask(gmail_service.run_user_sync, user_id),
+    )

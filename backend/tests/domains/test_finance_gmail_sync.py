@@ -106,7 +106,13 @@ async def test_backfill_pass_stores_encrypted_pending_evidence_and_books_nothing
     )
     assert decrypt_body(first.raw_body_encrypted) == SECRET_BODY
     assert json.loads(first.attachments_json) == [
-        {"attachment_id": "att-1", "filename": "CAS.pdf", "size": 2048, "mime": "application/pdf"}
+        {
+            "attachment_id": "att-1",
+            "filename": "CAS.pdf",
+            "size": 2048,
+            "mime": "application/pdf",
+            "part_id": "",
+        }
     ]
     assert records["m2"].attachments_json is None
 
@@ -163,7 +169,7 @@ async def test_backfill_resumes_then_hands_over_to_incremental(db, sample_user):
     assert fetcher.calls[2]["page_token"] is None
     refreshed = await db.get(FinanceGmailConnection, conn.id)
     assert refreshed.history_id == "950"
-    assert refreshed.backfill_imported == 3
+    assert refreshed.backfill_imported == 2  # incremental rows are not backfill rows
 
 
 async def test_resync_is_idempotent_by_message_id(db, sample_user):
@@ -188,6 +194,7 @@ async def test_expired_history_falls_back_to_a_bounded_query_rescan(db, sample_u
         sample_user.id,
         backfill_state="done",
         history_id="1",
+        history_synced_at=last_sync,
         last_synced_at=last_sync,
         backfill_imported=5,
     )
@@ -202,14 +209,16 @@ async def test_expired_history_falls_back_to_a_bounded_query_rescan(db, sample_u
     assert first.mode == "incremental"
     refreshed = await db.get(FinanceGmailConnection, conn.id)
     assert refreshed.backfill_state == "running"
-    assert refreshed.backfill_window_start == last_sync.date() - timedelta(days=2)
+    assert refreshed.backfill_window_start == date(2026, 5, 16)  # the reported window stays
+    assert refreshed.rescan_from == last_sync.date() - timedelta(days=1)
     assert refreshed.history_id == "950"
 
     second = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
     assert second.mode == "backfill" and second.stored == 1
-    assert fetcher.calls[1]["query"].startswith("after:2026/10/30 ")
+    assert fetcher.calls[1]["query"].startswith("after:2026/10/31 ")
     refreshed = await db.get(FinanceGmailConnection, conn.id)
     assert refreshed.backfill_state == "done" and refreshed.backfill_imported == 6
+    assert refreshed.rescan_from is None and refreshed.backfill_window_start == date(2026, 5, 16)
 
 
 async def test_invalid_grant_flips_to_reauth_required_and_stops_syncing(db, sample_user):
@@ -370,3 +379,94 @@ async def test_scheduler_job_is_registered_every_ten_minutes_and_swallows_errors
 
     monkeypatch.setattr(gmail_service, "sync_all_connections", boom)
     await scheduler_module._finance_gmail_sync_job()  # must not raise
+
+
+# --- review hardening ----------------------------------------------------------
+
+
+async def test_incremental_window_follows_the_watermark_not_the_last_pass(db, sample_user):
+    # A capped history pass advances last_synced_at but must not move the window.
+    await _connect(
+        db,
+        sample_user.id,
+        backfill_state="done",
+        history_id="800",
+        history_synced_at=datetime(2026, 11, 3, 10, 0),
+    )
+    fetcher = StubFetcher(
+        gmail_client.FetchResult(emails=[_email("m1")], history_id="850", history_drained=False),
+        gmail_client.FetchResult(emails=[_email("m2")], history_id="900", history_drained=True),
+        gmail_client.FetchResult(emails=[], history_id="900", history_drained=True),
+    )
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    conn = await gmail_service.get_connection(db, sample_user.id)
+    assert conn.history_id == "850" and conn.history_synced_at == datetime(2026, 11, 3, 10, 0)
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert fetcher.calls[1]["since"] == date(2026, 11, 2)  # still anchored before the backlog
+    conn = await gmail_service.get_connection(db, sample_user.id)
+    assert conn.history_id == "900" and conn.history_synced_at > datetime(2026, 11, 10)
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert fetcher.calls[2]["since"] > date(2026, 11, 2)  # the window moved only once drained
+    assert sorted(r.external_message_id for r in await _records(db)) == ["m1", "m2"]
+
+
+async def test_a_reauth_gap_does_not_shrink_the_incremental_window(db, sample_user):
+    conn = await _connect(
+        db,
+        sample_user.id,
+        backfill_state="done",
+        history_id="800",
+        history_synced_at=datetime(2026, 11, 11, 6, 0),
+        last_synced_at=datetime(2026, 11, 11, 6, 0),
+    )
+    conn.status = "reauth_required"  # five days of silence, then re-consent
+    await db.flush()
+    conn.status = "active"
+    await db.flush()
+    fetcher = StubFetcher(
+        gmail_client.FetchResult(emails=[], history_id="900", history_drained=True)
+    )
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+
+    assert fetcher.calls[0]["since"] == date(2026, 11, 10)
+
+
+async def test_a_flaky_message_holds_the_cursor_then_is_given_up_on(db, sample_user):
+    conn = await _connect(db, sample_user.id, backfill_page_token="t0", history_id="9")
+    flaky = gmail_client.FetchResult(
+        emails=[_email("ok")], page_token="t1", history_id="9", failed_ids=("bad",)
+    )
+    fetcher = StubFetcher(
+        flaky, flaky, flaky, gmail_client.FetchResult(emails=[], backfill_done=True)
+    )
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    refreshed = await db.get(FinanceGmailConnection, conn.id)
+    assert refreshed.backfill_page_token == "t0"  # held: the failed message is retried
+    assert json.loads(refreshed.fetch_retries) == {"bad": 1}
+    assert [r.external_message_id for r in await _records(db)] == ["ok"]  # the rest was kept
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    refreshed = await db.get(FinanceGmailConnection, conn.id)
+    assert json.loads(refreshed.fetch_retries) == {"bad": 2}
+
+    third = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    refreshed = await db.get(FinanceGmailConnection, conn.id)
+    assert third.failed == 1 and refreshed.fetch_retries is None
+    assert refreshed.backfill_page_token == "t1"  # progress resumes
+    stub = next(r for r in await _records(db) if r.external_message_id == "bad")
+    assert stub.parse_state == "failed" and stub.raw_body_encrypted is None
+
+
+async def test_sync_errors_are_logged_without_exception_text(db, sample_user, caplog):
+    await _connect(db, sample_user.id)
+    fetcher = StubFetcher()
+    fetcher.error = RuntimeError(f"INSERT params ({SECRET_BODY})")
+    with caplog.at_level(logging.DEBUG):
+        report = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert report.status == "failed"
+    assert SECRET_BODY not in caplog.text

@@ -135,7 +135,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
-- `GET /gmail/connection`, `GET /gmail/connect`, `DELETE /gmail/connection`, `POST /gmail/sync` — the
+- `GET /gmail/connection`, `GET /gmail/connect`, `DELETE /gmail/connection` — the
   Gmail connection (below). The OAuth callback is `GET /auth/google/finance/callback` (no `/api`).
 Every write emits the typed `finance` effect (`EffectResource.finance`); the client maps it to the
 whole `["finance"]` query-key family.
@@ -191,7 +191,7 @@ canonical write path, and the server never books from untrusted text.
 - **Separate connection.** A finance Google grant on the existing OAuth client requesting only
   `gmail.readonly`, with its own redirect (`GOOGLE_FINANCE_OAUTH_REDIRECT_URI`, derived from the
   Calendar redirect by swapping the path to `/auth/google/finance/callback` when unset), a signed
-  state JWT, and a Fernet-encrypted refresh token (`finance_gmail_connections`, one row per owner).
+  state JWT (with an `aud` so it is not a bearer token, and a nonce bound to an HttpOnly cookie), and a Fernet-encrypted refresh token (`finance_gmail_connections`, one row per owner).
   Calendar's connection is never touched. `invalid_grant` / a 401 / an undecryptable token flips the
   row to `reauth_required` (the UI banner); a reconnect swaps the credential in place and keeps the
   sync position. **Disconnect deletes the credential row; stored evidence stays** (wipe it separately).
@@ -208,16 +208,20 @@ canonical write path, and the server never books from untrusted text.
   page token is persisted on the connection (`backfill_page_token`, `backfill_imported`,
   `backfill_window_start`) and the history id is seeded on the first pass. When the listing is
   exhausted the state becomes `done` and later passes read `users.history.list` from `history_id`,
-  keeping only added messages that match the same query. A 404 (expired history) re-scans the query
-  from two days before the last good sync through the same bounded backfill machinery.
+  keeping only added messages that match the same query. The query window starts at
+  `history_synced_at` (when the watermark was last known complete; advanced only when a history read
+  drains uncapped), so a backlog or reauth gap loses nothing. A 404 (expired history) re-scans the
+  query from `rescan_from` through the same bounded backfill machinery. Connecting a different
+  mailbox resets the position and restarts the backfill.
 - **Scheduler.** `finance_gmail_sync` runs every 10 minutes (`*/10 * * * *`, `max_instances=1`) over
   every `active` connection; one user per session and commit, a user's failure is logged and
   swallowed, and the Google read runs in a thread **after the read transaction is committed**, so no
-  network call is ever inside a write transaction. `POST /api/finance/gmail/sync` ("sync now") runs
-  one such pass in the background; concurrent passes for one owner are skipped.
+  network call is ever inside a write transaction. A successful connect kicks one pass immediately
+  (no parallel "sync now" control); concurrent passes for one owner are skipped. A message Gmail will
+  not return is retried for 3 passes (cursors held), then recorded as a `failed` evidence stub.
 - **Evidence.** Each message becomes ONE immutable `finance_source_record` (`source = gmail`, the
   Gmail message id as the idempotency key): From, the **DKIM-authenticated signing domain** parsed from
-  Gmail's own `Authentication-Results` (`dkim=pass header.d=` / `header.i=`; null when absent, failed
+  Gmail's own `Authentication-Results` (only the topmost header, only `mx.google.com`, comments/quotes stripped, From-aligned pass preferred; null when absent, failed
   or from a foreign authserv-id), subject, received time, the text body (HTML stripped, whitespace
   collapsed, capped at 32k characters) Fernet-encrypted, and PDF attachment metadata
   (`attachments_json`: attachment id, filename, size, mime; bytes are fetched on demand later for

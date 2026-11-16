@@ -18,6 +18,8 @@ bodies are evidence: they are never logged and never returned from here.
 from __future__ import annotations
 
 import asyncio
+import hmac
+import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -42,8 +44,10 @@ _OAUTH_STATE_PURPOSE = "finance_gmail_oauth_state"
 
 # The first import reaches six months back (owner decision, ADR-0055 Addendum #4).
 BACKFILL_WINDOW = timedelta(days=183)
-# When Gmail's history expired, re-scan from shortly before the last good sync.
-RESCAN_OVERLAP = timedelta(days=2)
+# Safety margin before the last point the history watermark was known complete.
+HISTORY_OVERLAP = timedelta(days=1)
+# A message Gmail keeps failing to return is given up on after this many passes.
+MAX_FETCH_ATTEMPTS = 3
 
 _in_flight: set[str] = set()
 
@@ -59,19 +63,35 @@ def _truncate_error(reason: str | None) -> str:
 # --- OAuth state (CSRF) -------------------------------------------------------
 
 
-def make_oauth_state(user_id: str) -> str:
-    """Signed short-lived state for the finance Gmail grant (Calendar untouched)."""
+def make_oauth_state(user_id: str, nonce: str | None = None) -> str:
+    """Signed short-lived state for the finance Gmail grant (Calendar untouched).
+
+    ``aud`` keeps the state from doubling as a bearer token (``decode_token``
+    rejects any token carrying an audience). ``nonce`` ties the state to the
+    browser that asked for it: the same value rides in an HttpOnly cookie and
+    the callback requires both, so a victim cannot be tricked into connecting
+    an attacker's mailbox.
+    """
     payload = {
         "sub": user_id,
         "purpose": _OAUTH_STATE_PURPOSE,
+        "aud": _OAUTH_STATE_PURPOSE,
         "exp": datetime.now(UTC) + OAUTH_STATE_TTL,
     }
+    if nonce:
+        payload["nonce"] = nonce
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
-def verify_oauth_state(state: str) -> str:
+def verify_oauth_state(state: str, nonce: str | None = None) -> str:
+    """Return the owner id; with ``nonce`` given it must equal the state's."""
     try:
-        payload = jwt.decode(state, settings.jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(
+            state,
+            settings.jwt_secret,
+            algorithms=["HS256"],
+            audience=_OAUTH_STATE_PURPOSE,
+        )
     except jwt.PyJWTError as exc:
         raise ValueError(f"invalid oauth state: {exc}") from exc
     if payload.get("purpose") != _OAUTH_STATE_PURPOSE:
@@ -79,6 +99,10 @@ def verify_oauth_state(state: str) -> str:
     sub = payload.get("sub")
     if not isinstance(sub, str) or not sub:
         raise ValueError("oauth state missing sub")
+    if nonce is not None:
+        claimed = payload.get("nonce")
+        if not nonce or not isinstance(claimed, str) or not hmac.compare_digest(claimed, nonce):
+            raise ValueError("oauth state is not bound to this browser")
     return sub
 
 
@@ -113,14 +137,15 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceGmailConn
     """Exchange the OAuth code for an encrypted finance-only Gmail connection.
 
     A first connect starts the six-month backfill. A reconnect (after
-    ``reauth_required``) swaps the credential in place and keeps the sync
-    position, so history and the backfill resume; stored evidence is untouched.
+    ``reauth_required``) to the same mailbox swaps the credential in place and
+    keeps the sync position; a different mailbox restarts the backfill. Stored
+    evidence is untouched.
     """
-    creds = gmail_client.exchange_code(code)
+    creds = await asyncio.to_thread(gmail_client.exchange_code, code)
     refresh_token = creds.refresh_token
     if not refresh_token:
         raise ValueError("Google did not return a refresh_token")
-    email = gmail_client.fetch_account_email(creds)
+    email = await asyncio.to_thread(gmail_client.fetch_account_email, creds)
     scopes = " ".join(getattr(creds, "scopes", None) or gmail_client.GMAIL_SCOPES)
     now = _utcnow()
 
@@ -139,6 +164,18 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceGmailConn
         )
         db.add(connection)
     else:
+        if email and connection.email and email.lower() != connection.email.lower():
+            # A different mailbox: the old history id, page token and counters
+            # mean nothing there. Start its six-month backfill from scratch.
+            connection.history_id = None
+            connection.history_synced_at = None
+            connection.rescan_from = None
+            connection.fetch_retries = None
+            connection.last_synced_at = None
+            connection.backfill_page_token = None
+            connection.backfill_state = "running"
+            connection.backfill_window_start = now.date() - BACKFILL_WINDOW
+            connection.backfill_imported = 0
         connection.email = email or connection.email
         connection.refresh_token_encrypted = encrypt_secret(refresh_token)
         connection.scopes = scopes
@@ -232,20 +269,25 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
     window_start: date = conn.backfill_window_start or (today - BACKFILL_WINDOW)
     incremental = conn.backfill_state == "done" and bool(conn.history_id)
     mode = "incremental" if incremental else "backfill"
-    since = (
-        max(window_start, conn.last_synced_at.date() - RESCAN_OVERLAP)
-        if incremental and conn.last_synced_at
-        else window_start
-    )
+    if incremental:
+        # The window starts where the history watermark was last known complete.
+        since = (
+            max(window_start, conn.history_synced_at.date() - HISTORY_OVERLAP)
+            if conn.history_synced_at
+            else window_start
+        )
+    else:
+        since = window_start
     plan = {
         "mode": mode,
-        "query": build_query(window_start),
+        "query": build_query(conn.rescan_from or window_start),
         "page_token": None if incremental else conn.backfill_page_token,
         "history_id": conn.history_id,
         "since": since,
     }
     known_ids = await evidence.stored_message_ids(db, user_id)
-    last_synced_at = conn.last_synced_at
+    history_synced_at = conn.history_synced_at
+    pass_started = _utcnow()
     # End the read transaction: the network call must not hold the SQLite writer.
     await db.commit()
 
@@ -258,10 +300,8 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
         await db.commit()
         return SyncReport(status="reauth_required", mode=mode, error=_truncate_error(str(exc)))
     except Exception as exc:  # noqa: BLE001 - a pass must never crash the scheduler
-        if not isinstance(exc, gmail_client.GmailCaptureError):
-            logger.exception("finance gmail sync crashed user=%s", user_id)
-        else:
-            logger.warning("finance gmail sync failed user=%s error=%s", user_id, exc)
+        # Log the type only: provider/driver messages can carry message text.
+        logger.warning("finance gmail sync failed user=%s error=%s", user_id, type(exc).__name__)
         await _record_error(db, conn_id, f"{type(exc).__name__}: {exc}")
         await db.commit()
         return SyncReport(status="failed", mode=mode, error=_truncate_error(str(exc)))
@@ -278,9 +318,12 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
                 stored = await evidence.store_email(db, user_id, email)
         except IntegrityError:
             stored = False
-        except Exception:  # noqa: BLE001
-            logger.exception(
-                "finance gmail evidence write failed user=%s message=%s", user_id, email.message_id
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "finance gmail evidence write failed user=%s message=%s error=%s",
+                user_id,
+                email.message_id,
+                type(exc).__name__,
             )
             report.failed += 1
             continue
@@ -289,23 +332,53 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
         else:
             report.duplicates += 1
 
-    conn.backfill_imported += report.stored
+    # Messages Gmail would not return: retry next pass (cursors held), then give
+    # up on a permanently failing one with a failed evidence stub so it cannot
+    # block progress forever.
+    previous = json.loads(conn.fetch_retries or "{}")
+    retries: dict[str, int] = {}
+    hold = False
+    for message_id in result.failed_ids:
+        attempts = previous.get(message_id, 0) + 1
+        if attempts >= MAX_FETCH_ATTEMPTS:
+            try:
+                async with db.begin_nested():
+                    await evidence.store_failed_stub(db, user_id, message_id)
+            except IntegrityError:
+                pass
+            report.failed += 1
+        else:
+            retries[message_id] = attempts
+            hold = True
+    conn.fetch_retries = json.dumps(retries) if retries else None
+
+    if mode == "backfill":
+        conn.backfill_imported += report.stored
+    if conn.history_id is None and result.history_id:
+        # First seed: history covers everything that arrives from now on.
+        conn.history_id = result.history_id
+        conn.history_synced_at = pass_started
     if result.history_expired:
         # Gmail dropped the history: re-scan the query from just before the last
-        # good sync through the backfill machinery (bounded, idempotent).
-        rescan_from = (last_synced_at.date() if last_synced_at else window_start) - RESCAN_OVERLAP
+        # complete point through the backfill machinery (bounded, idempotent).
+        anchor = (history_synced_at.date() if history_synced_at else window_start) - HISTORY_OVERLAP
         conn.backfill_state = "running"
-        conn.backfill_window_start = max(window_start, rescan_from)
+        conn.rescan_from = max(window_start, anchor)
         conn.backfill_page_token = None
         conn.history_id = result.history_id
+        conn.history_synced_at = pass_started
+    elif hold:
+        pass
     elif mode == "backfill":
         conn.backfill_page_token = result.page_token
-        conn.history_id = conn.history_id or result.history_id
         if result.backfill_done:
             conn.backfill_state = "done"
+            conn.rescan_from = None
             report.backfill_done = True
     else:
         conn.history_id = result.history_id or conn.history_id
+        if result.history_drained:
+            conn.history_synced_at = pass_started
     conn.backfill_window_start = conn.backfill_window_start or window_start
     conn.last_synced_at = _utcnow()
     conn.last_sync_error = None

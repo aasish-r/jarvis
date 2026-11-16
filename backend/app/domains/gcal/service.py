@@ -67,6 +67,7 @@ def make_oauth_state(user_id: str) -> str:
     payload = {
         "sub": user_id,
         "purpose": _OAUTH_STATE_PURPOSE,
+        "aud": _OAUTH_STATE_PURPOSE,  # keeps the state from doubling as a bearer token
         "exp": datetime.now(UTC) + OAUTH_STATE_TTL,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
@@ -80,7 +81,12 @@ def verify_oauth_state(state: str) -> str:
     the right redirect.
     """
     try:
-        payload = jwt.decode(state, settings.jwt_secret, algorithms=["HS256"])
+        payload = jwt.decode(
+            state,
+            settings.jwt_secret,
+            algorithms=["HS256"],
+            audience=_OAUTH_STATE_PURPOSE,
+        )
     except jwt.PyJWTError as e:
         raise ValueError(f"invalid oauth state: {e}") from e
     if payload.get("purpose") != _OAUTH_STATE_PURPOSE:

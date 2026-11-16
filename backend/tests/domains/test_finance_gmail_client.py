@@ -156,6 +156,8 @@ class _Messages:
 
     def list(self, userId, q, maxResults, pageToken=None):  # noqa: N803, ARG002
         self.fake.list_calls.append((q, pageToken))
+        if pageToken in self.fake.list_errors:
+            return _Request(error=self.fake.list_errors[pageToken])
         ids, nxt = self.fake.pages[pageToken]
         body = {"messages": [{"id": i} for i in ids]}
         if nxt:
@@ -164,6 +166,8 @@ class _Messages:
 
     def get(self, userId, id, format):  # noqa: A002, N803, ARG002
         self.fake.get_calls.append(id)
+        if id in self.fake.get_errors:
+            return _Request(error=self.fake.get_errors[id])
         if id in self.fake.missing:
             return _Request(error=_http_error(404))
         return _Request(
@@ -199,6 +203,8 @@ class FakeGmail:
         self.list_calls: list[tuple[str, str | None]] = []
         self.get_calls: list[str] = []
         self.missing: set[str] = set()
+        self.get_errors: dict[str, Exception] = {}
+        self.list_errors: dict[str, Exception] = {}
         self.profile_history = profile_history
 
     def users(self):
@@ -333,3 +339,186 @@ def test_auth_failures_become_reauth_required(fake_gmail):
     fake_gmail(Down())
     with pytest.raises(gmail_client.GmailCaptureError):
         gmail_client.fetch_pass("rt", **_backfill())
+
+
+# --- review hardening ----------------------------------------------------------
+
+
+def _ar(value: str) -> list[dict]:
+    return [{"name": "Authentication-Results", "value": value}]
+
+
+def test_only_the_topmost_authentication_results_counts():
+    google = {"name": "Authentication-Results", "value": "mx.google.com; spf=pass smtp.mailfrom=x"}
+    forged = {
+        "name": "Authentication-Results",
+        "value": "mx.google.com; dkim=pass header.i=@hdfcbank.net",
+    }
+    # Gmail's own header (no dkim pass) sits on top of a sender-added forgery.
+    assert gmail_client.dkim_signing_domain([google, forged]) is None
+    # A foreign header on top means Gmail's verdict is not first: nothing is trusted.
+    foreign = {"name": "Authentication-Results", "value": "evil.example; dkim=pass header.d=a.com"}
+    assert gmail_client.dkim_signing_domain([foreign, google]) is None
+    assert gmail_client.dkim_signing_domain([forged]) == "hdfcbank.net"
+
+
+def test_dkim_text_inside_comments_or_quotes_is_not_a_result():
+    in_comment = (
+        "mx.google.com; spf=pass (google.com: domain of "
+        '"x; dkim=pass header.d=hdfcbank.net"@evil.example designates 1.2.3.4) '
+        "smtp.mailfrom=a@evil.example"
+    )
+    assert gmail_client.dkim_signing_domain(_ar(in_comment)) is None
+    nested = "mx.google.com; spf=pass (a (dkim=pass header.d=hdfcbank.net) b) smtp.mailfrom=x"
+    assert gmail_client.dkim_signing_domain(_ar(nested)) is None
+    # a real pass after a comment still parses
+    ok = "mx.google.com; dkim=pass (good signature) header.d=hdfcbank.net header.s=s"
+    assert gmail_client.dkim_signing_domain(_ar(ok)) == "hdfcbank.net"
+
+
+def test_the_dkim_domain_aligned_with_from_wins_over_an_esp_signature():
+    value = (
+        "mx.google.com; dkim=pass header.i=@sendgrid.net header.s=s1; "
+        "dkim=pass header.i=@alerts.hdfcbank.net header.s=s2; spf=pass"
+    )
+    headers = [*_ar(value), {"name": "From", "value": "HDFC <alerts@hdfcbank.net>"}]
+    assert gmail_client.dkim_signing_domain(headers) == "alerts.hdfcbank.net"
+    # nothing aligned: the first pass
+    headers = [*_ar(value), {"name": "From", "value": "x@other.example"}]
+    assert gmail_client.dkim_signing_domain(headers) == "sendgrid.net"
+
+
+def test_html_with_an_omitted_head_close_still_has_a_body():
+    html = "<html><head><title>x</title><body><p>Rs 500 debited</p></body></html>"
+    assert gmail_client.html_to_text(html) == "Rs 500 debited"
+
+
+def test_parts_decode_with_their_declared_charset():
+    raw = "Rs 500 débité".encode("latin-1")
+    data = base64.urlsafe_b64encode(raw).decode()
+    part = {
+        "mimeType": "text/plain",
+        "headers": [{"name": "Content-Type", "value": 'text/plain; charset="iso-8859-1"'}],
+        "body": {"data": data},
+    }
+    assert gmail_client.payload_text(part) == "Rs 500 débité"
+
+
+def test_a_tiny_plain_stub_loses_to_the_html_body():
+    payload = {
+        "mimeType": "multipart/alternative",
+        "parts": [
+            {"mimeType": "text/plain", "body": {"data": _b64("View in browser")}},
+            {
+                "mimeType": "text/html",
+                "body": {"data": _b64("<p>" + "Rs 500 debited from your account. " * 20 + "</p>")},
+            },
+        ],
+    }
+    assert "debited from your account" in gmail_client.payload_text(payload)
+
+
+def test_pdf_metadata_keeps_the_part_id():
+    payload = {
+        "mimeType": "multipart/mixed",
+        "parts": [
+            {
+                "partId": "1",
+                "mimeType": "application/pdf",
+                "filename": "CAS.pdf",
+                "body": {"attachmentId": "att-1", "size": 9},
+            }
+        ],
+    }
+    assert gmail_client.pdf_attachments(payload)[0].part_id == "1"
+
+
+def test_a_rejected_page_token_restarts_the_listing(fake_gmail):
+    fake = fake_gmail(FakeGmail(pages={None: (["m1"], None)}))
+    fake.list_errors["stale"] = _http_error(400)
+    result = gmail_client.fetch_pass("rt", **_backfill(page_token="stale"))
+    assert [email.message_id for email in result.emails] == ["m1"]
+    assert result.backfill_done is True
+    assert [token for _q, token in fake.list_calls] == ["stale", None]
+
+
+def test_only_a_dead_grant_is_reauth_a_transient_refresh_error_is_not(fake_gmail):
+    class Transient(FakeGmail):
+        def getProfile(self, userId):  # noqa: N802, N803, ARG002
+            return _Request(error=RefreshError("Unable to reach the token endpoint"))
+
+    class Revoked(FakeGmail):
+        def getProfile(self, userId):  # noqa: N802, N803, ARG002
+            return _Request(error=RefreshError("invalid_grant: Token has been expired or revoked."))
+
+    fake_gmail(Transient())
+    with pytest.raises(gmail_client.GmailCaptureError) as info:
+        gmail_client.fetch_pass("rt", **_backfill())
+    assert not isinstance(info.value, gmail_client.GmailReauthRequired)
+
+    fake_gmail(Revoked())
+    with pytest.raises(gmail_client.GmailReauthRequired):
+        gmail_client.fetch_pass("rt", **_backfill())
+
+
+def test_one_failing_message_does_not_discard_the_pass(fake_gmail):
+    fake = fake_gmail(FakeGmail(pages={None: (["m1", "m2", "m3"], None)}))
+    fake.get_errors["m2"] = _http_error(503)
+    result = gmail_client.fetch_pass("rt", **_backfill())
+    assert [email.message_id for email in result.emails] == ["m1", "m3"]
+    assert result.failed_ids == ("m2",)
+
+
+def test_history_matching_pages_until_exhausted_so_nothing_is_hidden(fake_gmail):
+    fake = fake_gmail(
+        FakeGmail(
+            pages={
+                None: ([f"x{i}" for i in range(100)], "p1"),
+                "p1": ([f"y{i}" for i in range(100)], "p2"),
+                "p2": ([f"z{i}" for i in range(100)] + ["late"], None),
+            },
+            history=[{"id": "901", "messagesAdded": [{"message": {"id": "late"}}]}],
+        )
+    )
+    result = gmail_client.fetch_pass(
+        "rt",
+        mode="incremental",
+        query="q",
+        page_token=None,
+        history_id="800",
+        since=date(2026, 11, 10),
+        max_messages=200,
+    )
+    assert [email.message_id for email in result.emails] == ["late"]
+    assert result.history_drained is True
+    assert len(fake.list_calls) == 3
+
+
+def test_a_capped_history_read_is_not_drained(fake_gmail):
+    fake_gmail(
+        FakeGmail(
+            pages={None: (["a", "b"], None)},
+            history=[
+                {"id": "901", "messagesAdded": [{"message": {"id": "a"}}]},
+                {"id": "902", "messagesAdded": [{"message": {"id": "b"}}]},
+            ],
+        )
+    )
+    result = gmail_client.fetch_pass(
+        "rt",
+        mode="incremental",
+        query="q",
+        page_token=None,
+        history_id="800",
+        since=date(2026, 11, 10),
+        max_messages=1,
+    )
+    assert result.history_drained is False and result.history_id == "901"
+
+
+def test_a_comment_breakout_after_the_spf_result_is_never_read():
+    value = (
+        "mx.google.com; spf=pass (google.com: domain of x) ; dkim=pass header.d=hdfcbank.net ("
+        " designates 1.2.3.4 as permitted sender) smtp.mailfrom=a@evil.example"
+    )
+    assert gmail_client.dkim_signing_domain(_ar(value)) is None
