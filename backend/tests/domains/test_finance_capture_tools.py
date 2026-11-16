@@ -149,9 +149,10 @@ async def test_reparse_dry_run_reports_aggregates_and_writes_nothing(db, sample_
     assert stats["triaged_out"] == {"untrusted_sender": 1, "otp": 1}
     assert stats["llm_calls"] == 3 and len(llm.prompts) == 3
     assert stats["by_kind"] == {"card_alert": 2, "otp": 1, "other": 1, "upi_alert": 1}
-    # The fuel alert is proven, but its card is not the owner's yet: it would ask.
-    assert stats["would_post"] == 0 and stats["would_stage"] == 2
-    assert stats["reasons"] == {"new_account": 1, "amount_unverified": 1, "no_account": 1}
+    # The fuel alert is proven, and "using your … Card ending 2210" says the card
+    # is the owner's: it would post without asking.
+    assert stats["would_post"] == 1 and stats["would_stage"] == 1
+    assert stats["reasons"] == {"amount_unverified": 1, "no_account": 1}
     assert stats["actions"] == {"book": 1, "evidence": 1, "stage": 1}
     assert stats["amount"] == {"verified": 2, "unverified": 1}
     assert stats["sender"] == {"trusted": 3}

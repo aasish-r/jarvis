@@ -163,7 +163,6 @@ describe("finance.review View Component", () => {
       review_question: "Is HDFC Bank ••9556 yours?",
       review_options: [
         { label: "Yes, mine", patch: { account_answer: "mine" } },
-        { label: "Not mine", patch: { account_answer: "not_mine" } },
       ],
     });
     renderView(
@@ -178,7 +177,7 @@ describe("finance.review View Component", () => {
     expect(screen.getByText("Is HDFC Bank ••9556 yours?")).toBeInTheDocument();
     expect(screen.getByText("44 payments wait on this.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Yes, mine" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Not mine" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Not mine" })).toBeNull();
   });
 
   it("says a failed answer didn't save and keeps the answers", async () => {

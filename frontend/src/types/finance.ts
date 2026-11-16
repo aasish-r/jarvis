@@ -165,9 +165,10 @@ export interface FinanceTransactionUpdate {
   review_options?: FinanceReviewOption[];
   /**
    * Answers "Is HDFC Bank ••2210 yours?": `mine` confirms the account and
-   * posts its waiting rows; `not_mine` archives it and removes them.
+   * posts its waiting rows. An account that isn't the owner's is archived in
+   * Money settings, which takes its captured rows out of the totals.
    */
-  account_answer?: "mine" | "not_mine";
+  account_answer?: "mine";
   /**
    * Answers "₹X to Y again on 10 Nov — a separate payment?": `same` removes
    * the row as a repeat (restorable).

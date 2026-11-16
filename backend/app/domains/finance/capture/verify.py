@@ -32,6 +32,16 @@ and truncated), so nothing past the cut can prove anything.
   ``type_unclear``.
 * **FASTag tolls** (``fastag.read``): a toll's account is the tag (kind
   ``wallet``, the vehicle's last four digits) and it is a charge by definition.
+  An issuer alert whose subject says FASTag, read as spending at a toll plaza the
+  body names, is a toll too (``fastag.read_cued``), on the issuer's tag when no
+  vehicle is read.
+* **Whose account.** The digits are the owner's own (``account_owned``) when the
+  bank's own alert says so: the owner's account in its own words ("debited from
+  your A/c XX9556", "credited to your account XX1234", ``own_last4``), the card's
+  own charge alert ("your … Credit Card ending 9649", "Card no. XX8003"), or the
+  tag a toll was charged to. Never an add-on / secondary card, never digits that
+  are only the other leg's ("to A/c XX4321"). The account is then confirmed
+  without a question.
 * **Then the gate.** A proven alert with an account and a clear type may book.
   A debit verb proves the direction, not the type, so the model's confidence <
   :data:`AUTO_BOOK_CONFIDENCE` stages the row — unless the model called it spending
@@ -157,6 +167,10 @@ _ACCOUNT_BEFORE_RE = re.compile(
     r"(?:[x*•]{2,}[\s\-]*|(?:a/c|acct|account|card|ending)\W*(?:no\.?)?\W*)$", re.IGNORECASE
 )
 _WS_RE = re.compile(r"\s+")
+# A card someone else holds on the owner's account: its digits prove nothing.
+_ADD_ON_RE = re.compile(
+    r"\badd[\s\-]?on\b|\bsecondary\b|\bsupplementary\b|\badditional\s+card", re.IGNORECASE
+)
 
 KIND_LABELS = {
     "bank_alert": "bank alert",
@@ -195,6 +209,8 @@ class Assessment:
     credit_proven: bool = False
     booking_type: str | None = None
     confidence: float = 0.0
+    # The bank's own alert says these digits are the owner's own account or card.
+    account_owned: bool = False
     extras: dict = field(default_factory=dict)
 
     def as_json(self) -> dict:
@@ -216,6 +232,7 @@ class Assessment:
             "credit_proven": self.credit_proven,
             "booking_type": self.booking_type,
             "confidence": self.confidence,
+            "account_owned": self.account_owned,
             **self.extras,
         }
 
@@ -243,6 +260,43 @@ def own_last4(body: str, *, direction: str | None = None) -> str | None:
     pattern = _OWN_CREDIT_RE if direction == "credit" else _OWN_DEBIT_RE
     found = {match.group("last4") for match in pattern.finditer(body)}
     return found.pop() if len(found) == 1 else None
+
+
+def owns_last4(
+    last4: str | None,
+    body: str,
+    *,
+    direction: str | None,
+    card: bool = False,
+    card_charge: bool = False,
+) -> bool:
+    """Whether the bank's own words make ``last4`` the owner's own account or card.
+
+    The owner's account said as such (``own_last4``: "from your A/c XX9556", on a
+    credit "to your account XX1234"); or, on a card's own alert (``card``) when no
+    other own account is named, "your … Card ending 9649" — and on its charge alert
+    (``card_charge``) the card in its masked context ("Card no. XX8003"). Never an
+    add-on / secondary card.
+    """
+    if not last4 or _ADD_ON_RE.search(body):
+        return False
+    own = own_last4(body, direction=direction)
+    if own == last4:
+        return True
+    if own is not None:
+        return False  # another own account is named: these digits are the other leg
+    if card_charge and last4_in_body(last4, body) == last4:
+        return True
+    # The card said as the owner's on its own alert ("received towards your HDFC
+    # Bank Credit Card ending 2210").
+    return card and bool(
+        re.search(
+            rf"\byour\b[^.\n]{{0,40}}?\bcard\b{_LAST4_TAIL}(?:ending(?:\s+with)?\s*)?"
+            rf"(?:[x*•][\s\-]*)*(?<!\d){last4}(?!\d)",
+            body,
+            re.IGNORECASE,
+        )
+    )
 
 
 def reference_in_body(reference: str | None, body: str) -> str | None:
@@ -346,6 +400,7 @@ def assess(
     body: str,
     dkim_domain: str | None,
     received_at: datetime | None,
+    subject: str | None = None,
 ) -> Assessment:
     """Decide what one extraction may become. Pure; see the module docstring."""
     kind = extraction.kind
@@ -414,21 +469,30 @@ def assess(
     if reference and last4 and reference.endswith(last4):
         reference = None  # an account number posing as a reference
     extras: dict = {}
-    toll = (
-        fastag.read(
+    toll = None
+    # Only a debit, and never against the model's transfer / refund / income
+    # (a FASTag recharge is money moved into the tag, not a toll).
+    if (
+        anchored_kind
+        and klass == "bank"
+        and direction == "debit"
+        and extraction.transaction_type in (None, "expense")
+    ):
+        toll = fastag.read(
             body,
             amount_minor=amount_minor,
             stated_time=extraction.occurred_at_text,
             model_names=[extraction.merchant, extraction.place, extraction.counterparty],
         )
-        # Only a debit, and never against the model's transfer / refund / income
-        # (a FASTag recharge is money moved into the tag, not a toll).
-        if anchored_kind
-        and klass == "bank"
-        and direction == "debit"
-        and extraction.transaction_type in (None, "expense")
-        else None
-    )
+        if toll is None and extraction.transaction_type == "expense" and amount_verified:
+            # The issuer's own FASTag alert, read as spending at a toll plaza.
+            toll = fastag.read_cued(
+                body,
+                subject=subject,
+                merchant=extraction.merchant,
+                stated_time=extraction.occurred_at_text,
+                model_names=[extraction.place, extraction.counterparty],
+            )
     if toll is not None:
         # A FASTag toll: a charge by definition, from the tag's wallet unless the
         # alert names the bank account it was paid from (a bank-linked tag).
@@ -442,6 +506,28 @@ def assess(
             "toll_plaza": toll.plaza,
             "toll_key": key,
         }
+    # A debit card or a cash withdrawal is money leaving a bank account (cash is not
+    # spending yet), so only a credit card's own charge counts.
+    card_charge = (
+        kind == "card_alert"
+        and account_kind == "credit_card"
+        and verb_direction == "debit"
+        and not _NOT_A_CARD_CHARGE_RE.search(body)
+    )
+    if toll is not None and account_kind == "wallet":
+        owned = not _ADD_ON_RE.search(body)  # the tag the issuer charged
+    else:
+        owned = (
+            anchored_kind
+            and account_kind in ("bank", "credit_card")
+            and owns_last4(
+                last4,
+                body,
+                direction=direction,
+                card=kind == "card_alert" and account_kind == "credit_card",
+                card_charge=card_charge,
+            )
+        )
     proven = {
         **base,
         "sender_trusted": trusted,
@@ -457,6 +543,7 @@ def assess(
         "credit_proven": credit_proven,
         "booking_type": booking_type,
         "confidence": extraction.confidence,
+        "account_owned": bool(owned and trusted),
         "extras": extras,
     }
 
@@ -492,19 +579,11 @@ def assess(
     # transfer, a card bill or an EMI. The model's doubt is set aside only when it
     # called the row spending AND the evidence is a spend by nature: a charge on
     # the card itself, or a toll.
-    # A debit card or a cash withdrawal is money leaving a bank account (cash is not
-    # spending yet), so only a credit card's own charge counts.
-    card_charge = (
-        kind == "card_alert"
-        and account_kind == "credit_card"
-        and verb_direction == "debit"
-        and not _NOT_A_CARD_CHARGE_RE.search(body)
-    )
     proven_spend = extraction.transaction_type == "expense" and (card_charge or toll is not None)
     if extraction.confidence < AUTO_BOOK_CONFIDENCE and not proven_spend:
         reasons.append(LOW_CONFIDENCE)
-    if anchored_kind and last4 is None:
-        reasons.append(NO_ACCOUNT)
+    if anchored_kind and last4 is None and not (toll is not None and account_kind == "wallet"):
+        reasons.append(NO_ACCOUNT)  # a tag named only by its issuer is still the tag
     return Assessment(**proven, action=STAGE if reasons else BOOK, reasons=tuple(reasons))
 
 

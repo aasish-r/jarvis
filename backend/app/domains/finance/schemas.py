@@ -206,9 +206,9 @@ class TransactionUpdate(BaseModel):
     review_question: str | None = Field(default=None, max_length=500)
     review_options: list[ReviewOption] | None = Field(default=None, max_length=3)
     # The answer to a per-account question ("Is HDFC Bank ••2210 yours?", #354):
-    # ``mine`` confirms the account and posts its waiting rows; ``not_mine``
-    # archives it and removes them. Never stored on the row.
-    account_answer: Literal["mine", "not_mine"] | None = None
+    # ``mine`` confirms the account and posts its waiting rows. An account that is
+    # not the owner's is archived from settings instead. Never stored on the row.
+    account_answer: Literal["mine"] | None = None
     # The answer to "₹X to Y again on 10 Nov — a separate payment?" (#354):
     # ``same`` removes this row as a repeat (restorable). Never stored on the row.
     duplicate_answer: Literal["same"] | None = None

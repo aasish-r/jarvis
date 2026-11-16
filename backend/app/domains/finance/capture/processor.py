@@ -14,8 +14,9 @@ The processor consumes ``finance_source_records`` with ``source = gmail`` and
    book / stage / evidence / ignore / receipt.
 4. **Resolve** — the account by institution + last-4 (``accounts``), the
    payee rule *before* the model's suggestion, and the model's Head name mapped
-   onto the owner's existing Heads (never created). A row on an account the owner
-   has not confirmed waits for "Is HDFC Bank ••2210 yours?".
+   onto the owner's existing Heads (never created). An account the alert itself
+   proves is the owner's is confirmed by code; a row on any other unconfirmed
+   account waits for "Is HDFC Bank ••2210 yours?".
 5. **Book** — through the shared core (``pipeline.book_parsed``), or by pairing
    an investment confirmation with its bank debit (``investments``).
 6. **Persist** — ``parse_state``, ``kind``, a header ``summary``, the model and
@@ -337,7 +338,8 @@ async def resolve(
     suggestion for one proven email. Shared by booking and the requeue."""
     account: FinanceAccount | None = None
     account_last4 = assessment.account_last4
-    if account_last4 and assessment.account_kind and assessment.institution:
+    identified = bool(account_last4) or assessment.account_kind == "wallet"
+    if identified and assessment.account_kind and assessment.institution:
         account = await accounts.discover_account(
             db,
             user_id,
@@ -346,8 +348,11 @@ async def resolve(
             kind=assessment.account_kind,
             vehicle=assessment.extras.get("toll_vehicle"),
         )
+        if account is not None and account.discovered and assessment.account_owned:
+            # The bank's own alert says it is the owner's: no question to ask.
+            await accounts.confirm_owned(db, user_id, account)
         if account is None:
-            account_last4 = None  # an archived ("not mine") account: ask, never book
+            account_last4 = None  # an archived account: ask, never book
         elif take_balance and assessment.balance_minor is not None and not account.discovered:
             # Only a confirmed account takes a balance, and only as of the time
             # the email itself states (never the received time).
@@ -561,7 +566,11 @@ async def apply_extraction(
     """
     extraction = places.ground_place(extraction, body)  # a place the email never states is dropped
     assessment = verify.assess(
-        extraction, body=body, dkim_domain=record.dkim_domain, received_at=record.received_at
+        extraction,
+        body=body,
+        dkim_domain=record.dkim_domain,
+        received_at=record.received_at,
+        subject=record.subject,
     )
     status = {
         verify.IGNORE: "ignored",

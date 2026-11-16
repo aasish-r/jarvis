@@ -11,7 +11,7 @@ verification does not prove.
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 from sqlalchemy import func, select
@@ -400,9 +400,11 @@ async def test_accounts_are_discovered_once_per_institution_and_last4(db, sample
         ("HDFC Bank", "bank", "4321", "HDFC Bank"),
         ("HDFC Bank Credit Card", "credit_card", "2210", "HDFC Bank"),
     ]
-    assert all(account.discovered for account in accounts)
-    bank = next(account for account in accounts if account.kind == "bank")
-    assert bank.balance_minor == 0  # a still-discovered account takes no balance
+    # "using your HDFC Bank Credit Card ending 2210", "debited from your account
+    # No. XXXX4321": the bank's own words say whose they are, so nobody is asked.
+    assert not any(account.discovered for account in accounts)
+    waiting = await _rows(db, sample_user.id, status="needs_review")
+    assert not any(row.review_question.startswith("Is HDFC Bank ••") for row in waiting)
 
 
 async def test_an_older_balance_line_never_regresses_a_newer_one(db, sample_user):
@@ -740,17 +742,49 @@ async def _register(client, email="owner@example.com"):
     return {"Authorization": f"Bearer {body['token']}"}, body["user"]["id"]
 
 
-async def test_rows_on_a_new_account_wait_for_one_question_and_yes_posts_them(db, client):
-    # Probe: a verified alert on a never-seen card booked at 0.95 confidence.
-    headers, user_id = await _register(client)
+async def _card_ending(db, user_id, last4, *, kind="credit_card", institution="HDFC Bank"):
+    """An account of the owner's whose digits clash with what an alert names."""
+    await finance_service.create_account(
+        db,
+        user_id,
+        {"name": f"{institution} {kind}", "kind": kind, "institution": institution, "last4": last4},
+    )
+    await db.commit()
+
+
+def _addon(email: corpus.Email, n: int) -> corpus.Email:
+    """The same card spend, on an add-on card (someone else holds it)."""
+    return corpus.Email(
+        **{
+            **email.__dict__,
+            "id": f"{email.id}-addon",
+            "subject": f"{email.subject} (add-on {n})",
+            "body": email.body.replace("Credit Card ending", "Add-on Credit Card ending"),
+        }
+    )
+
+
+async def test_a_card_alerts_own_words_confirm_the_card_with_no_question(db, sample_user):
+    # "Thank you for using your HDFC Bank Credit Card ending 2210 for Rs.…": the
+    # issuer's own charge alert to its card holder. Nobody is asked.
+    user_id = sample_user.id
     await _run(db, user_id, corpus.HDFC_CARD_FUEL, corpus.UNKNOWN_HEAD, own=False)
+    rows = await _rows(db, user_id)
+    assert {row.status for row in rows} == {"posted"}
+    (account,) = await finance_service.list_accounts(db, user_id)
+    assert (account.kind, account.last4, account.discovered) == ("credit_card", "2210", False)
+
+
+async def test_rows_on_an_add_on_card_wait_for_one_question_and_yes_posts_them(db, client):
+    # An add-on card's digits could be someone else's: ask once, for the account.
+    headers, user_id = await _register(client)
+    emails = (_addon(corpus.HDFC_CARD_FUEL, 1), _addon(corpus.UNKNOWN_HEAD, 2))
+    await _run(db, user_id, *emails, llm=corpus.RecordedLLM(list(emails)), own=False)
     rows = await _rows(db, user_id)
     assert {row.status for row in rows} == {"needs_review"}
     assert {row.review_question for row in rows} == {ACCOUNT_QUESTION}
-    assert rows[0].review_options == [
-        {"label": "Yes, mine", "patch": {"account_answer": "mine"}},
-        {"label": "Not mine", "patch": {"account_answer": "not_mine"}},
-    ]
+    # "Yes, mine" only: an account that is not the owner's is archived in settings.
+    assert rows[0].review_options == [{"label": "Yes, mine", "patch": {"account_answer": "mine"}}]
     (account,) = await finance_service.list_accounts(db, user_id)
     assert account.discovered
     account_id = account.id
@@ -771,34 +805,81 @@ async def test_rows_on_a_new_account_wait_for_one_question_and_yes_posts_them(db
     assert latest.status == "posted"
 
 
-async def test_not_mine_archives_the_account_and_removes_its_waiting_rows(db, client):
+async def test_archiving_in_settings_takes_its_rows_out_of_totals_and_restoring_undoes_it(
+    db, client
+):
+    # "Not mine" lives on the account, not on each row: archive it in settings.
     headers, user_id = await _register(client, "notmine@example.com")
     await _run(db, user_id, corpus.HDFC_CARD_FUEL, corpus.UNKNOWN_HEAD, own=False)
-    first = (await _rows(db, user_id))[0]
-    answer = {**first.review_options[1]["patch"], "status": "posted"}
+    (account,) = await finance_service.list_accounts(db, user_id)
+    account_id = account.id
+    captured = {row.id for row in await _rows(db, user_id)}
+    assert len(captured) == 2
+    # A row the owner typed in themselves is their own record and stays.
+    manual = await finance_service.create_transaction(
+        db,
+        user_id,
+        {
+            "occurred_on": date(2026, 11, 12),
+            "amount_minor": 50_000,
+            "direction": "expense",
+            "account_id": account.id,
+            "merchant": "Cash fuel",
+        },
+    )
+    await db.commit()
+    day = date(2026, 11, 12)
+    spent_before = (await finance_service.month_spend(db, user_id, day))[0]
+
     response = await client.patch(
-        f"/api/finance/transactions/{first.id}", json=answer, headers=headers
+        f"/api/finance/accounts/{account_id}", json={"is_archived": True}, headers=headers
     )
     assert response.status_code == 200, response.text
     db.expire_all()
-    assert await _rows(db, user_id) == []
-    (account,) = await finance_service.list_accounts(db, user_id, include_archived=True)
-    assert account.is_archived
+    assert {row.id for row in await _rows(db, user_id)} == {manual.id}
+    assert (await finance_service.month_spend(db, user_id, day))[0] == 50_000
     # Never re-discovered: a later alert on that card waits without an account.
     await _run(db, user_id, corpus.HDFC_CARD_BILL_PAID, own=False)
-    (row,) = await _rows(db, user_id)
-    assert row.status == "needs_review" and row.account_id is None
+    later = next(r for r in await _rows(db, user_id) if r.external_ref == "hdfc-card-bill-paid")
+    assert later.status == "needs_review" and later.account_id is None
+
+    # Undo (or Restore in settings) brings exactly those rows back.
+    response = await client.patch(
+        f"/api/finance/accounts/{account_id}", json={"is_archived": False}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    db.expire_all()
+    assert captured <= {row.id for row in await _rows(db, user_id)}
+    assert (await finance_service.month_spend(db, user_id, day))[0] == spent_before
+    restored = await finance_service.get_account(db, user_id, account_id)
+    assert not restored.is_archived and restored.archived_at is None
+
+
+async def test_archiving_leaves_rows_removed_before_it_removed(db, sample_user):
+    user_id = sample_user.id
+    await _run(db, user_id, corpus.HDFC_CARD_FUEL, corpus.UNKNOWN_HEAD, own=False)
+    gone, kept = await _rows(db, user_id)
+    await finance_service.soft_delete_transaction(db, gone)
+    (account,) = await finance_service.list_accounts(db, user_id)
+    await finance_service.update_account(db, user_id, account, {"is_archived": True})
+    await finance_service.update_account(db, user_id, account, {"is_archived": False})
+    assert [row.id for row in await _rows(db, user_id)] == [kept.id]
 
 
 async def test_confirming_the_account_in_settings_posts_its_waiting_rows(db, sample_user):
-    await _run(db, sample_user.id, corpus.HDFC_CARD_FUEL, own=False)
+    addon = _addon(corpus.HDFC_CARD_FUEL, 1)
+    await _run(db, sample_user.id, addon, llm=corpus.RecordedLLM([addon]), own=False)
     (account,) = await finance_service.list_accounts(db, sample_user.id)
+    assert account.discovered
     await finance_service.update_account(db, sample_user.id, account, {"name": "Infinia"})
     (row,) = await _rows(db, sample_user.id)
     assert row.status == "posted" and not account.discovered
 
 
 async def test_the_account_question_is_asked_first_then_the_rows_own(db, sample_user):
+    # "from your account No. XXXX4321" would confirm it, but the owner's HDFC card
+    # also ends in 4321: the digits could be either, so the owner is asked.
+    await _card_ending(db, sample_user.id, "4321")
     await _run(db, sample_user.id, corpus.HDFC_NEFT_LOW_CONFIDENCE, own=False)
     (row,) = await _rows(db, sample_user.id)
     assert row.review_question == "Is HDFC Bank ••4321 yours?"
@@ -809,7 +890,9 @@ async def test_the_account_question_is_asked_first_then_the_rows_own(db, sample_
     await finance_service.update_transaction(
         db, sample_user.id, row, {"account_answer": "mine", "status": "posted"}
     )
-    (account,) = await finance_service.list_accounts(db, sample_user.id)
+    account = next(
+        a for a in await finance_service.list_accounts(db, sample_user.id) if a.kind == "bank"
+    )
     assert not account.discovered
     assert row.status == "needs_review"
     assert row.review_question == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
@@ -858,11 +941,14 @@ async def test_a_debit_is_paired_with_one_confirmation_only(db, sample_user):
 
 
 async def test_pairing_keeps_a_debit_waiting_when_its_question_is_not_the_type(db, sample_user):
-    # The debit is on a not-yet-confirmed account: the confirmation answers the
-    # type, not whose account it is.
+    # The debit is on a not-yet-confirmed account (a card of the owner's ends in
+    # the same digits, so the alert's own words cannot settle it): the
+    # confirmation answers the type, not whose account it is.
+    await _card_ending(db, sample_user.id, "4321")
     await _run(db, sample_user.id, corpus.ZERODHA_DEBIT, own=False)
     await _run(db, sample_user.id, corpus.ZERODHA_SIP, own=False)
-    (row,) = await _rows(db, sample_user.id)
+    rows = [row for row in await _rows(db, sample_user.id) if row.source == "gmail"]
+    (row,) = rows
     assert row.direction == "investment" and row.counterparty == "Zerodha"
     assert row.status == "needs_review"
 
@@ -921,13 +1007,13 @@ async def test_an_account_answer_is_rejected_on_a_row_not_asking_it(db, client):
     headers, user_id = await _register(client, "stray@example.com")
     await _run(db, user_id, corpus.HDFC_CARD_FUEL)  # the owner already has the card
     (row,) = await _rows(db, user_id)
-    for answer in ("not_mine", "mine"):
+    for answer, status in (("not_mine", 422), ("mine", 400)):  # "Not mine" is retired
         response = await client.patch(
             f"/api/finance/transactions/{row.id}",
             json={"account_answer": answer, "status": "posted"},
             headers=headers,
         )
-        assert response.status_code == 400, response.text
+        assert response.status_code == status, response.text
     db.expire_all()
     (account,) = await finance_service.list_accounts(db, user_id)
     assert not account.is_archived

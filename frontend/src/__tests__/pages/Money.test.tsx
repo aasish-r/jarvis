@@ -1536,10 +1536,7 @@ describe("Money: reading progress and account questions (#354)", () => {
     status: "needs_review",
     title: "Spent at Swiggy",
     review_question: "Is HDFC Bank ••2210 yours?",
-    review_options: [
-      { label: "Yes, mine", patch: { account_answer: "mine" } },
-      { label: "Not mine", patch: { account_answer: "not_mine" } },
-    ],
+    review_options: [{ label: "Yes, mine", patch: { account_answer: "mine" } }],
   });
 
   async function openDrawer() {
@@ -1645,6 +1642,22 @@ describe("Money: reading progress and account questions (#354)", () => {
     renderMoney();
 
     const drawer = await openDrawer();
+    fireEvent.click(
+      await within(drawer).findByRole("button", { name: "Archive ICICI" }),
+    );
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith("a-icici", {
+        is_archived: true,
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenLastCalledWith(
+        "a-icici",
+        expect.objectContaining({ is_archived: false }),
+      ),
+    );
+
     fireEvent.click(
       await within(drawer).findByRole("button", {
         name: "Restore HDFC ••2210",
