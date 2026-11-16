@@ -12,17 +12,6 @@
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
-    <!--
-        Money capture (#331, ADR-0055). Notification capture needs only the
-        user-granted notification-listener special access below. SMS capture is
-        a personal Firebase App Distribution build only: a Google Play build
-        MUST remove READ_SMS/RECEIVE_SMS and the FinanceSmsReceiver, because
-        Play's SMS & Call Log policy requires default-handler status or the
-        discretionary "SMS-based money management" exception. See
-        mobile/README.md "Money capture" for the build steps.
-    -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
@@ -76,27 +65,5 @@
             android:name=".WellbeingSyncJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
-        <!-- Money capture: user-granted notification access (special access). -->
-        <service
-            android:name=".finance.FinanceNotificationListener"
-            android:exported="false"
-            android:label="Jarvis money capture"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-        <!--
-            Personal build only (see the SMS permission comment above): the SMS
-            receiver is filtered by bank sender id and gated behind the opt-in.
-        -->
-        <receiver
-            android:name=".finance.FinanceSmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

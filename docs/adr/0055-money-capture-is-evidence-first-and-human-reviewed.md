@@ -215,3 +215,13 @@ Measured on the owner's 12-month inbox (4,807 rows, 2,192 transaction-like messa
 of the on-device filter): 1,677 (77%) book automatically under this gate (1,559 expense,
 113 transfer, 5 refund), 490 stage for review (366 expense, 5 transfer, 119 unknown) and 25 are
 evidence-only — versus 2,192 staged rows under the old review-only rule.
+
+## Addendum #4 (2026-11-16): phone capture removed; Money reads Gmail
+
+Phone and SMS capture are deleted (#351): the Android notification listener, SMS receiver and
+one-time SMS import, the `POST /api/finance/device/ingest` route and the device parser registry.
+Addenda #1–#3 describe code that no longer exists; their decisions on the shared pipeline (evidence
+first, the trusted-and-complete auto-book gate, human review) still stand. Email becomes the only
+automated source (spec #350). The evidence store, candidates, import cursors and review surface are
+kept, and `phone`/`sms` stay valid source values so existing rows remain legal. How an LLM extracts
+fields from email while code verifies them is decided in #354.
