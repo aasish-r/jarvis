@@ -271,6 +271,21 @@ async def _finance_gmail_sync_job() -> None:
         logger.exception("Finance Gmail sync job failed")
 
 
+async def _finance_email_extract_job() -> None:
+    """Bounded email-extraction pass over pending Gmail evidence (#354).
+
+    The backstop for the pass that runs right after each Gmail sync: one owner
+    per session and commit, capped per run, the model never called inside a
+    write transaction. Failures are logged and swallowed (Pitfall 10).
+    """
+    try:
+        from app.domains.finance.capture.processor import process_all_pending
+
+        await process_all_pending()
+    except Exception:
+        logger.exception("Finance email extraction job failed")
+
+
 async def _gcal_busy_sync_job() -> None:
     """Refresh the cached calendar busy rollup for every active connection.
 
@@ -400,6 +415,14 @@ def register_jobs() -> None:
         _finance_gmail_sync_job,
         trigger=CronTrigger.from_crontab("*/10 * * * *"),
         id="finance_gmail_sync",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _finance_email_extract_job,
+        trigger=CronTrigger.from_crontab("*/5 * * * *"),
+        id="finance_email_extract",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
