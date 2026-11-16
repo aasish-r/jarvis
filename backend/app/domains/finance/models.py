@@ -15,6 +15,7 @@ columns (ADR-0054).
 from datetime import date, datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Date,
@@ -35,8 +36,13 @@ DEFAULT_CURRENCY = "INR"
 DEFAULT_PAYDAY_DAY = 29
 DEFAULT_BUFFER_MINOR = 1_000_000  # ₹10,000
 
-ACCOUNT_KINDS = ("bank", "credit_card")
-TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer")
+ACCOUNT_KINDS = ("bank", "credit_card", "investment")
+TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment")
+# Spending, trends, month spend and a task's Actual cost count only these two
+# (refunds subtract); transfers, investments and income never count.
+SPENDING_DIRECTIONS = ("expense", "refund")
+MAX_TAGS = 8
+MAX_TAG_LENGTH = 40
 TRANSACTION_SOURCES = ("manual", "gmail", "phone", "sms", "import")
 TRANSACTION_STATUSES = ("posted", "needs_review")
 BILL_RECURRENCES = ("none", "monthly")
@@ -47,25 +53,38 @@ DEFAULT_HEADS = (
     "Fuel",
     "Groceries",
     "Dining",
-    "Rent",
-    "Utilities",
+    "Travel",
     "Shopping",
+    "Bills",
+    "Rent",
     "Subscriptions",
-    "Car service",
+    "Car",
+    "Health",
+    "Entertainment",
+    "Home",
+    "Gifts",
+    "Education",
+    "Personal care",
 )
 
 
 class FinanceAccount(OwnedBase, TimestampMixin):
-    """A bank account (money on hand) or a credit card (outstanding dues).
+    """A bank account (money on hand), a credit card (outstanding dues) or an
+    investment platform (where Invested money goes).
 
     For a ``bank`` row ``balance_minor`` is money the owner has. For a
     ``credit_card`` row it is the amount owed, so both kinds are positive
-    numbers in their own direction and Available subtracts card dues.
+    numbers in their own direction and Available subtracts card dues. An
+    ``investment`` row is never part of Available. ``discovered`` marks a row
+    Jarvis created from evidence until the owner confirms it (any owner PATCH);
+    ``balance_as_of`` is when the balance was last stated.
     """
 
     __tablename__ = "finance_accounts"
     __table_args__ = (
-        CheckConstraint("kind IN ('bank', 'credit_card')", name="ck_finance_accounts_kind"),
+        CheckConstraint(
+            "kind IN ('bank', 'credit_card', 'investment')", name="ck_finance_accounts_kind"
+        ),
         Index("ix_finance_accounts_user_kind", "user_id", "kind"),
     )
 
@@ -82,6 +101,10 @@ class FinanceAccount(OwnedBase, TimestampMixin):
     is_archived: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    discovered: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    balance_as_of: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class FinanceHead(OwnedBase, TimestampMixin):
@@ -101,10 +124,14 @@ class FinanceHead(OwnedBase, TimestampMixin):
 
 
 class FinanceTransaction(OwnedBase, TimestampMixin):
-    """One recorded payment, refund, income or transfer.
+    """One recorded payment, refund, income, transfer or investment.
 
     ``amount_minor`` is the **total paid**; ``my_share_minor`` is the owner's
     part and defaults to the full amount. Spending reads count only My share.
+    ``title`` is the human line the feed shows; ``tags`` is a short normalised
+    list that cuts across Heads; ``counter_account_id`` is the other own account
+    of a transfer. ``user_edited`` is set by any owner edit and blocks every
+    automated overwrite (receipt enrichment, rule re-apply, re-import).
     ``task_id`` is a detached string reference (no FK, see ADR-0054) so a task
     purge never deletes the owner's financial history.
     """
@@ -112,7 +139,7 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     __tablename__ = "finance_transactions"
     __table_args__ = (
         CheckConstraint(
-            "direction IN ('expense', 'refund', 'income', 'transfer')",
+            "direction IN ('expense', 'refund', 'income', 'transfer', 'investment')",
             name="ck_finance_transactions_direction",
         ),
         CheckConstraint(
@@ -169,6 +196,19 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     external_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
     task_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    counterparty: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    counter_account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("finance_accounts.id", name="fk_finance_transactions_counter_account_id"),
+        nullable=True,
+    )
+    place: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    review_question: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    review_options: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    user_edited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
 
 
 class FinanceTaskBudget(OwnedBase, TimestampMixin):
@@ -252,3 +292,30 @@ class FinanceSettings(OwnedBase, TimestampMixin):
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
     )
+
+
+class FinancePayeeRule(OwnedBase, TimestampMixin):
+    """What the owner taught Jarvis about one payee.
+
+    ``match_key`` is the normalised counterparty/merchant key from
+    ``normalize.payee_match_key`` and is unique per owner; ``label`` is the
+    human name the rule was made from. Every target field is optional: a rule
+    may only set the Head, or only mark a payee as an investment.
+    """
+
+    __tablename__ = "finance_payee_rules"
+    __table_args__ = (
+        UniqueConstraint("user_id", "match_key", name="uq_finance_payee_rules_user_key"),
+        CheckConstraint(
+            "direction IS NULL OR "
+            "direction IN ('expense', 'refund', 'income', 'transfer', 'investment')",
+            name="ck_finance_payee_rules_direction",
+        ),
+    )
+
+    match_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    head_id: Mapped[str | None] = mapped_column(ForeignKey("finance_heads.id"), nullable=True)
+    direction: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)

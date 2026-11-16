@@ -55,7 +55,7 @@ _HEAD_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("Rent", ("rent", "landlord")),
     (
-        "Utilities",
+        "Bills",
         (
             "electricity",
             "tatapower",
@@ -76,7 +76,7 @@ _HEAD_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "Subscriptions",
         ("netflix", "spotify", "prime video", "hotstar", "icloud", "google one", "youtube premium"),
     ),
-    ("Car service", ("car service", "service centre", "servicing", "garage")),
+    ("Car", ("car service", "service centre", "servicing", "garage")),
 )
 
 

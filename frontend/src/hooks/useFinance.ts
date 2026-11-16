@@ -1,23 +1,32 @@
-/** Money (#327): React Query reads and writes over `/api/finance`. */
-import { useMutation, useQuery } from "@tanstack/react-query";
+/** Money (#327, #350): React Query reads and writes over `/api/finance`. */
 import {
-  acceptReviewCandidate,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  applyPayeeRule,
   createAccount,
   createBill,
-  createHead,
+  createRule,
   createTransaction,
   deleteBill,
+  deleteRule,
   deleteTransaction,
+  disconnectGmail,
+  fetchGmailConnection,
+  fetchMonth,
   fetchOverview,
   fetchSettings,
-  fetchTrends,
+  getGmailConnectUrl,
   getTaskBudget,
   listAccounts,
   listBills,
   listHeads,
-  listReviewCandidates,
+  listRules,
+  listTransactionEvidence,
   listTransactions,
-  ignoreReviewCandidate,
   putTaskBudget,
   restoreTransaction,
   updateAccount,
@@ -31,8 +40,8 @@ import type {
   FinanceAccountUpdate,
   FinanceBillCreate,
   FinanceBillUpdate,
-  FinanceHeadCreate,
-  FinanceReviewAcceptBody,
+  FinanceGmailConnection,
+  FinancePayeeRuleCreate,
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -40,6 +49,9 @@ import type {
 } from "../types/finance";
 
 const QUERY_STALE_MS = 30_000;
+
+/** One feed page; the feed asks for the next page while a page comes back full. */
+export const FEED_PAGE_SIZE = 50;
 
 function transactionKey(filters: FinanceTransactionFilters) {
   return queryKeys.finance.transactions({
@@ -64,24 +76,43 @@ export function useFinanceTransactions(filters: FinanceTransactionFilters) {
 }
 
 /**
- * The review strip's dedicated read: review-flagged rows, not the page's
- * filtered expenses page. Keyed separately so a page filter never narrows the
- * strip; the page also filters direction/status client-side, so a backend that
- * has not yet shipped the `status` filter cannot make a transfer look like a
- * review item.
+ * The Money feed: one day-grouped list, paged by offset. Keyed under the
+ * transactions family so the `finance` effect reconciles every loaded page.
  */
-export function useFinanceReviewTransactions() {
-  return useQuery({
-    queryKey: queryKeys.finance.reviewTransactions(),
-    queryFn: () => listTransactions({ status: "needs_review", limit: 100 }),
+export function useFinanceFeed(
+  filters: Omit<FinanceTransactionFilters, "limit" | "offset">,
+) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.finance.feed({ ...filters } as Record<string, unknown>),
+    queryFn: ({ pageParam }) =>
+      listTransactions({
+        ...filters,
+        limit: FEED_PAGE_SIZE,
+        offset: pageParam,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, pages) =>
+      lastPage.transactions.length < FEED_PAGE_SIZE
+        ? undefined
+        : pages.reduce((sum, page) => sum + page.transactions.length, 0),
     staleTime: QUERY_STALE_MS,
   });
 }
 
-export function useFinanceTrends(months = 6) {
+export function useFinanceMonth(month: string) {
   return useQuery({
-    queryKey: queryKeys.finance.trends(months),
-    queryFn: () => fetchTrends(months),
+    queryKey: queryKeys.finance.month(month),
+    queryFn: () => fetchMonth(month),
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+/** Evidence for one row; `data === null` means the read isn't shipped yet. */
+export function useTransactionEvidence(transactionId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.finance.evidence(transactionId ?? undefined),
+    queryFn: () => listTransactionEvidence(transactionId as string),
+    enabled: Boolean(transactionId),
     staleTime: QUERY_STALE_MS,
   });
 }
@@ -116,6 +147,36 @@ export function useFinanceSettings() {
     queryFn: fetchSettings,
     staleTime: 5 * 60_000,
   });
+}
+
+/** Payee rules; `data === null` means the rules surface isn't shipped yet. */
+export function usePayeeRules() {
+  return useQuery({
+    queryKey: queryKeys.finance.rules(),
+    queryFn: listRules,
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+/** The Gmail connection; `data === null` means it isn't shipped yet. */
+export function useGmailConnection() {
+  return useQuery({
+    queryKey: queryKeys.finance.gmail(),
+    queryFn: fetchGmailConnection,
+    staleTime: QUERY_STALE_MS,
+    refetchOnWindowFocus: true,
+    // While the first import runs, keep its count moving.
+    refetchInterval: (query) =>
+      gmailBackfillRunning(query.state.data) ? GMAIL_BACKFILL_POLL_MS : false,
+  });
+}
+
+export const GMAIL_BACKFILL_POLL_MS = 10_000;
+
+function gmailBackfillRunning(
+  connection: FinanceGmailConnection | null | undefined,
+): boolean {
+  return connection?.backfill?.state === "running";
 }
 
 /** T4 consumes this; the client ships it now so the API seam is complete. */
@@ -157,6 +218,52 @@ export function useRestoreExpense() {
   });
 }
 
+export function useApplyPayeeRule() {
+  return useMutation({
+    mutationFn: (transactionId: string) => applyPayeeRule(transactionId),
+  });
+}
+
+// Rule and Gmail writes also invalidate their own reads explicitly, so the
+// settings drawer is right even before the server's `finance` effect lands.
+
+export function useCreateRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FinancePayeeRuleCreate) => createRule(body),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.rules() }),
+  });
+}
+
+export function useDeleteRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteRule(id),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.rules() }),
+  });
+}
+
+/** Start Gmail consent: fetch the auth URL, then leave for Google. */
+export function useConnectGmail() {
+  return useMutation({
+    mutationFn: async () => {
+      const url = await getGmailConnectUrl();
+      window.location.href = url;
+    },
+  });
+}
+
+export function useDisconnectGmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => disconnectGmail(),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.gmail() }),
+  });
+}
+
 export function useCreateAccount() {
   return useMutation({
     mutationFn: (body: FinanceAccountCreate) => createAccount(body),
@@ -189,12 +296,6 @@ export function useDeleteBill() {
   });
 }
 
-export function useCreateHead() {
-  return useMutation({
-    mutationFn: (body: FinanceHeadCreate) => createHead(body),
-  });
-}
-
 export function useUpdateFinanceSettings() {
   return useMutation({
     mutationFn: (body: FinanceSettingsUpdate) => updateSettings(body),
@@ -210,31 +311,5 @@ export function usePutTaskBudget() {
       taskId: string;
       plannedMinor: number | null;
     }) => putTaskBudget(taskId, { planned_minor: plannedMinor }),
-  });
-}
-
-// --- Capture: review queue (phone-only in v1, #333) ---------------------------
-// The capture read lives under the finance key family, so the backend's
-// `finance` effect (declared by accept/ignore) reconciles it with the ledger
-// without hand-written invalidation.
-
-export function useFinanceReviewCandidates() {
-  return useQuery({
-    queryKey: queryKeys.finance.review(),
-    queryFn: listReviewCandidates,
-    staleTime: QUERY_STALE_MS,
-  });
-}
-
-export function useAcceptReviewCandidate() {
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: FinanceReviewAcceptBody }) =>
-      acceptReviewCandidate(id, body),
-  });
-}
-
-export function useIgnoreReviewCandidate() {
-  return useMutation({
-    mutationFn: (id: string) => ignoreReviewCandidate(id),
   });
 }

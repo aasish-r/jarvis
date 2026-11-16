@@ -1,17 +1,19 @@
-/** Money (#327): the client half of the T1 `/api/finance` surface. */
+/** Money (#327, #350): the client half of the `/api/finance` surface. */
 import type {
-  FinanceAcceptCandidateResponse,
   FinanceAccount,
   FinanceAccountCreate,
   FinanceAccountUpdate,
+  FinanceApplyRuleResponse,
   FinanceBill,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceEvidence,
+  FinanceGmailConnection,
   FinanceHead,
-  FinanceHeadCreate,
+  FinanceMonth,
   FinanceOverview,
-  FinanceReviewAcceptBody,
-  FinanceReviewCandidate,
+  FinancePayeeRule,
+  FinancePayeeRuleCreate,
   FinanceSettings,
   FinanceSettingsUpdate,
   FinanceTaskBudget,
@@ -20,7 +22,6 @@ import type {
   FinanceTransactionFilters,
   FinanceTransactionList,
   FinanceTransactionUpdate,
-  FinanceTrends,
 } from "../types/finance";
 import api from "./client";
 
@@ -75,20 +76,18 @@ export async function listHeads(): Promise<FinanceHead[]> {
   return res.data;
 }
 
-export async function createHead(
-  body: FinanceHeadCreate,
-): Promise<FinanceHead> {
-  const res = await api.post<FinanceHead>("/finance/heads", body);
-  return res.data;
-}
-
 // --- Expenses -----------------------------------------------------------------
 
 export async function listTransactions(
   filters: FinanceTransactionFilters = {},
 ): Promise<FinanceTransactionList> {
+  const { direction, ...rest } = filters;
   const res = await api.get<FinanceTransactionList>("/finance/transactions", {
-    params: withDefined(filters),
+    params: withDefined({
+      ...rest,
+      // Several directions travel as one comma list (`expense,refund`).
+      direction: Array.isArray(direction) ? direction.join(",") : direction,
+    }),
   });
   return res.data;
 }
@@ -124,15 +123,6 @@ export async function restoreTransaction(
   const res = await api.post<FinanceTransaction>(
     `/finance/transactions/${id}/restore`,
   );
-  return res.data;
-}
-
-// --- Trends -------------------------------------------------------------------
-
-export async function fetchTrends(months = 6): Promise<FinanceTrends> {
-  const res = await api.get<FinanceTrends>("/finance/trends", {
-    params: { months },
-  });
   return res.data;
 }
 
@@ -205,31 +195,100 @@ export async function putTaskBudget(
   return res.data;
 }
 
-// --- Capture: review queue (phone-only in v1, #333) ---------------------------
+// --- Not-yet-shipped seams ----------------------------------------------------
+// The email revamp (#350) lands endpoint by endpoint. A 404 from one of these
+// means "not on this backend yet", which the page renders as an absent control,
+// never as an error.
 
-export async function listReviewCandidates(): Promise<
-  FinanceReviewCandidate[]
-> {
-  const res = await api.get<FinanceReviewCandidate[]>("/finance/review");
+function isNotFound(error: unknown): boolean {
+  return (error as { response?: { status?: number } }).response?.status === 404;
+}
+
+async function orNullOn404<T>(request: () => Promise<T>): Promise<T | null> {
+  try {
+    return await request();
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
+  }
+}
+
+// --- Month cash flow ----------------------------------------------------------
+
+export async function fetchMonth(month?: string): Promise<FinanceMonth> {
+  const res = await api.get<FinanceMonth>("/finance/month", {
+    params: month ? { month } : undefined,
+  });
   return res.data;
 }
 
-export async function acceptReviewCandidate(
+// --- Evidence -----------------------------------------------------------------
+
+/** The source records behind a transaction; null when the read isn't shipped. */
+export function listTransactionEvidence(
   id: string,
-  body: FinanceReviewAcceptBody = {},
-): Promise<FinanceAcceptCandidateResponse> {
-  const res = await api.post<FinanceAcceptCandidateResponse>(
-    `/finance/review/${id}/accept`,
+): Promise<FinanceEvidence[] | null> {
+  return orNullOn404(async () => {
+    const res = await api.get<FinanceEvidence[]>(
+      `/finance/transactions/${id}/evidence`,
+    );
+    return res.data;
+  });
+}
+
+// --- Payee rules --------------------------------------------------------------
+
+/** The owner's payee rules; null when the rules surface isn't shipped. */
+export function listRules(): Promise<FinancePayeeRule[] | null> {
+  return orNullOn404(async () => {
+    const res = await api.get<FinancePayeeRule[]>("/finance/rules");
+    return res.data;
+  });
+}
+
+export async function createRule(
+  body: FinancePayeeRuleCreate,
+): Promise<FinancePayeeRule> {
+  const res = await api.post<FinancePayeeRule>(
+    "/finance/rules",
     withDefined(body),
   );
   return res.data;
 }
 
-export async function ignoreReviewCandidate(
-  id: string,
-): Promise<FinanceReviewCandidate> {
-  const res = await api.post<FinanceReviewCandidate>(
-    `/finance/review/${id}/ignore`,
-  );
-  return res.data;
+export async function deleteRule(id: string): Promise<void> {
+  await api.delete(`/finance/rules/${id}`);
+}
+
+/** "Always for this payee" (#357); null when the backend hasn't shipped it. */
+export function applyPayeeRule(
+  transactionId: string,
+): Promise<FinanceApplyRuleResponse | null> {
+  return orNullOn404(async () => {
+    const res = await api.post<FinanceApplyRuleResponse>(
+      `/finance/transactions/${transactionId}/rule`,
+    );
+    return res.data;
+  });
+}
+
+// --- Gmail connection (#353) --------------------------------------------------
+
+/** The finance Gmail connection; null when the connection isn't shipped. */
+export function fetchGmailConnection(): Promise<FinanceGmailConnection | null> {
+  return orNullOn404(async () => {
+    const res = await api.get<FinanceGmailConnection>(
+      "/finance/gmail/connection",
+    );
+    return res.data;
+  });
+}
+
+export async function getGmailConnectUrl(): Promise<string> {
+  const res = await api.get<{ auth_url: string }>("/finance/gmail/connect");
+  return res.data.auth_url;
+}
+
+export async function disconnectGmail(): Promise<void> {
+  await api.delete("/finance/gmail/connection");
 }

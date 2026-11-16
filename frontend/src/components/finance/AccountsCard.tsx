@@ -12,17 +12,26 @@ import {
   Text,
 } from "../../ui";
 import { formatInr, minorToRupeeInput, parseRupeeInput } from "../../lib/money";
+import { accountLabel } from "./ledger";
 import type {
   FinanceAccount,
   FinanceAccountCreate,
   FinanceAccountKind,
+  FinanceAccountUpdate,
 } from "../../types/finance";
 
 interface Props {
   accounts: FinanceAccount[];
   onCreate(body: FinanceAccountCreate): Promise<void>;
-  onUpdate(id: string, body: Partial<FinanceAccountCreate>): Promise<void>;
+  /** Any patch confirms a discovered account (the backend clears `discovered`). */
+  onUpdate(id: string, body: FinanceAccountUpdate): Promise<void>;
 }
+
+const KIND_LABEL: Record<FinanceAccountKind, string> = {
+  bank: "Bank",
+  credit_card: "Card",
+  investment: "Investing",
+};
 
 interface Draft {
   id?: string;
@@ -39,7 +48,11 @@ const EMPTY_DRAFT: Draft = {
   last4: "",
 };
 
-/** Bank accounts (money on hand) and credit cards (dues). */
+/**
+ * Bank accounts (money on hand), credit cards (dues) and investment platforms.
+ * Jarvis discovers most of them from bank mail; the owner confirms or renames
+ * a found one once, or archives it.
+ */
 export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -105,40 +118,69 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
       </div>
       {accounts.length === 0 ? (
         <EmptyState className="mt-3">
-          Add a bank account so money on hand is real.
+          Accounts appear here as Jarvis finds them in your bank mail.
         </EmptyState>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-3 divide-y divide-border-subtle">
           {accounts.map((account) => (
-            <li
-              key={account.id}
-              className="flex items-center justify-between gap-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Text variant="body-strong" className="truncate">
-                    {account.name}
-                  </Text>
-                  <Chip variant="outline" micro>
-                    {account.kind === "bank" ? "Bank" : "Card"}
+            // Three lines so a long discovered name ("ICICI Amazon Pay card
+            // ••947") reads in full at drawer width: the name alone, then what
+            // it is, then the balance and what to do with it.
+            <li key={account.id} className="py-2 first:pt-0 last:pb-0">
+              <div>
+                <Text variant="body-strong" className="block break-words">
+                  {account.name}
+                </Text>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Chip variant="outline" micro>
+                  {KIND_LABEL[account.kind] ?? account.kind}
+                </Chip>
+                {account.discovered ? (
+                  <Chip variant="gold" micro>
+                    Found
                   </Chip>
-                </div>
-                {account.last4 ? (
-                  <Text variant="dim">···· {account.last4}</Text>
+                ) : null}
+                {account.last4 && accountLabel(account) !== account.name ? (
+                  <Text variant="dim">••{account.last4}</Text>
                 ) : null}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
                 <Text variant="body" className="tabular-nums">
                   {formatInr(account.balance_minor)}
                 </Text>
-                <Button
-                  variant="text"
-                  size="sm"
-                  onClick={() => openEdit(account)}
-                  aria-label={`Edit ${account.name}`}
-                >
-                  Edit
-                </Button>
+                <div className="flex flex-wrap items-center gap-x-3">
+                  {account.discovered ? (
+                    <Button
+                      variant="text"
+                      size="sm"
+                      onClick={() =>
+                        void onUpdate(account.id, { discovered: false })
+                      }
+                      aria-label={`Confirm ${account.name}`}
+                    >
+                      Confirm
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="text"
+                    size="sm"
+                    onClick={() => openEdit(account)}
+                    aria-label={`Edit ${account.name}`}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="text"
+                    size="sm"
+                    onClick={() =>
+                      void onUpdate(account.id, { is_archived: true })
+                    }
+                    aria-label={`Archive ${account.name}`}
+                  >
+                    Archive
+                  </Button>
+                </div>
               </div>
             </li>
           ))}
@@ -163,7 +205,7 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
         >
           <div className="space-y-3">
             {error ? (
-              <Text variant="muted" role="alert" className="text-accent-red">
+              <Text variant="muted" role="alert" tone="danger">
                 {error}
               </Text>
             ) : null}
@@ -189,10 +231,11 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
               >
                 <option value="bank">Bank (money on hand)</option>
                 <option value="credit_card">Credit card (dues)</option>
+                <option value="investment">Investment platform</option>
               </Select>
             </Field>
             <Field
-              label={draft.kind === "bank" ? "Balance" : "Outstanding"}
+              label={draft.kind === "credit_card" ? "Outstanding" : "Balance"}
               hint="In rupees."
               htmlFor="finance-account-balance"
             >

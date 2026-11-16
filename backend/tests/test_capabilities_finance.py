@@ -482,3 +482,151 @@ async def test_update_expense_rejects_explicit_null_amounts(db, sample_user):
                 context,
                 UpdateExpenseInput(expense_id=created.output["expense_id"], **{field: None}),
             )
+
+
+# --- Richer ledger (#352) -------------------------------------------------------
+
+
+async def test_summary_carries_the_month_cash_flow_with_indian_labels(db, sample_user):
+    context = _context(db, sample_user)
+    for data in (
+        {"amount_minor": 12_345_600, "occurred_on": DAY, "head": "Travel"},
+        {
+            "amount_minor": 2_500_000,
+            "occurred_on": DAY,
+            "direction": "investment",
+            "counterparty": "Zerodha",
+        },
+        {"amount_minor": 15_000_000, "occurred_on": DAY, "direction": "income"},
+        {"amount_minor": 5_000_000, "occurred_on": DAY, "direction": "transfer"},
+    ):
+        await service.create_transaction(db, sample_user.id, data)
+
+    result = await _capability("finance.summary").run(context, SummaryInput(as_of=DAY))
+
+    flow = result.output["cash_flow"]
+    assert flow["month"] == "2026-10"
+    assert flow["spent_minor"] == 12_345_600
+    assert flow["invested_minor"] == 2_500_000
+    assert flow["income_minor"] == 15_000_000
+    assert flow["moved_minor"] == 5_000_000
+    assert flow["invested_by_platform"] == [{"platform": "Zerodha", "amount_minor": 2_500_000}]
+    # Spent is quoted once: month_spend_label is the cash flow's Spent.
+    assert "spent_label" not in result.output
+    assert result.output["month_spend_label"] == "₹1,23,456"
+    assert result.output["invested_label"] == "₹25,000"
+    assert result.output["income_label"] == "₹1,50,000"
+    assert result.output["moved_label"] == "₹50,000"
+    # Spending, trends and the overview's month spend never count the others.
+    assert result.output["month"]["total_minor"] == 12_345_600
+    assert result.output["trends"]["current_month_total_minor"] == 12_345_600
+
+
+async def test_list_transactions_returns_titles_tags_and_filters_by_tag_and_type(db, sample_user):
+    context = _context(db, sample_user)
+    await service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "amount_minor": 80_000,
+            "occurred_on": DAY,
+            "title": "Fuel at Sri Sita Rama Fuels",
+            "tags": ["Car", "Vizag trip"],
+            "place": "Visakhapatnam",
+            "counterparty": "Sri Sita Rama Fuels",
+        },
+    )
+    await service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "amount_minor": 1_000_000,
+            "occurred_on": DAY,
+            "direction": "investment",
+            "counterparty": "Groww",
+        },
+    )
+    run = _capability("finance.list_transactions").run
+
+    tagged = await run(context, ListTransactionsInput(tag="vizag-trip"))
+    assert tagged.output["count"] == 1
+    row = tagged.output["transactions"][0]
+    assert row["title"] == "Fuel at Sri Sita Rama Fuels"
+    assert row["tags"] == ["car", "vizag-trip"]
+    assert row["place"] == "Visakhapatnam"
+    assert row["counterparty"] == "Sri Sita Rama Fuels"
+
+    invested = await run(context, ListTransactionsInput(direction="investment"))
+    assert [row["counterparty"] for row in invested.output["transactions"]] == ["Groww"]
+    assert invested.output["total_label"] == "₹0"
+
+
+async def test_log_expense_accepts_title_tags_and_an_investment(db, sample_user):
+    context = _context(db, sample_user)
+
+    result = await _capability("finance.log_expense").run(
+        context,
+        LogExpenseInput(
+            amount=10_000,
+            direction="investment",
+            merchant="Zerodha",
+            title="SIP · Nifty 50 index fund",
+            tags=["SIP"],
+        ),
+    )
+
+    row = await service.get_transaction(db, sample_user.id, result.output["expense_id"])
+    assert row.direction == "investment"
+    assert row.title == "SIP · Nifty 50 index fund"
+    assert row.tags == ["sip"]
+    assert row.my_share_minor == row.amount_minor == 1_000_000
+    assert "invest" in result.output["summary"].lower()
+    flow = await service.month_cash_flow(db, sample_user.id, as_of=DAY)
+    assert flow.spent_minor == 0
+    assert flow.invested_by_platform[0].platform == "Zerodha"
+
+    await _apply_undo(context, result)
+    assert await service.get_transaction(db, sample_user.id, row.id) is None
+
+
+async def test_update_expense_sets_title_tags_and_type_and_undo_restores(db, sample_user):
+    context = _context(db, sample_user)
+    logged = await _capability("finance.log_expense").run(
+        context, LogExpenseInput(amount=500, my_share=200, title="Coffee", tags=["work"])
+    )
+    expense_id = logged.output["expense_id"]
+
+    result = await _capability("finance.update_expense").run(
+        context,
+        UpdateExpenseInput(
+            expense_id=expense_id,
+            title="Transfer to savings",
+            tags=["Savings Move"],
+            direction="transfer",
+        ),
+    )
+
+    row = await service.get_transaction(db, sample_user.id, expense_id)
+    assert (row.title, row.tags, row.direction, row.my_share_minor) == (
+        "Transfer to savings",
+        ["savings-move"],
+        "transfer",
+        50_000,
+    )
+    assert row.user_edited is True
+
+    await _apply_undo(context, result)
+    await db.refresh(row)
+    assert (row.title, row.tags, row.direction, row.my_share_minor) == (
+        "Coffee",
+        ["work"],
+        "expense",
+        20_000,
+    )
+
+
+def test_places_are_set_by_capture_not_the_assistant():
+    # ADR-0042 addendum #11: `place` was dropped from the write tools to buy
+    # headroom; the email pipeline sets it.
+    assert "place" not in LogExpenseInput.model_fields
+    assert "place" not in UpdateExpenseInput.model_fields
