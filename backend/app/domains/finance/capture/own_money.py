@@ -133,9 +133,12 @@ def is_own_name(payee: str | None, owner_name: str | None) -> bool:
 # --- Cards and accounts -------------------------------------------------------
 
 _CRED_RE = re.compile(r"\bcred\b|\bdreamplug\b")
+# Bill wording on its own is enough; a bare card noun ("cc", "credit card") counts only next
+# to an issuer, so merchants such as "CC Avenue" or "Credit Card Cafe" stay spending.
 _CARD_WORDS_RE = re.compile(
-    r"\bcredit ?card\b|\bcreditcard\b|\bcc\b|\bcard (?:payment|bill|pymt|dues?)\b|\bsupercard\b"
+    r"\b(?:credit ?card|creditcard|cc|card) (?:payment|bill|pymt|dues?)\b|\bsupercard\b"
 )
+_CARD_NOUN_RE = re.compile(r"\bcredit ?card\b|\bcreditcard\b|\bcc\b")
 _CARDS_RE = re.compile(r"\bcards?\b")
 _DEBIT_CARD_RE = re.compile(r"\bdebit card\b")
 _PAYMENT_RECEIVED_RE = re.compile(
@@ -159,7 +162,7 @@ def names_last4(text: str | None, last4: str | None) -> bool:
     if not text or not last4 or not last4.isdigit():
         return False
     pattern = (
-        r"(?:[x*•]{2,}[\s\-]*|\b(?:a/?c|acct|account|card|supercard|cc|ending|no)\b"
+        r"(?:[x*•]{2,}[\s\-]*|\b(?:a/?c|acct|account|card|supercard|cc|ending)\b"
         rf"[\s:.#\-]*(?:no\.?\s*)?(?:[x*•][\s\-]*)*)(?<!\d){last4}(?!\d)"
     )
     return re.search(pattern, text, re.IGNORECASE) is not None
@@ -196,7 +199,7 @@ def _card_bill(normalized: str, body: str, others: list[FinanceAccount]) -> Flow
     via_cred = bool(_CRED_RE.search(normalized))
     issuer = _issuer(normalized)
     worded = bool(_CARD_WORDS_RE.search(normalized)) or bool(
-        issuer and _CARDS_RE.search(normalized)
+        issuer and (_CARDS_RE.search(normalized) or _CARD_NOUN_RE.search(normalized))
     )
     if not (via_cred or worded):
         return None

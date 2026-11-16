@@ -450,6 +450,44 @@ def test_owner_name_matching_is_tolerant_but_not_loose():
     assert not match("S", "S")  # a one-letter owner name matches nobody
 
 
+def _owned_account(id, kind, institution, last4):
+    from app.domains.finance.models import FinanceAccount
+
+    return FinanceAccount(
+        id=id, name=f"{institution} {kind}", kind=kind, institution=institution, last4=last4
+    )
+
+
+def test_a_merchant_that_merely_sounds_like_a_card_is_still_spending():
+    bank = _owned_account("bank", "bank", "HDFC Bank", "9556")
+    card = _owned_account("card", "credit_card", "HDFC Bank", "9649")
+    owned = [bank, card]
+
+    def flow(payee):
+        return own_money.classify(
+            side="debit",
+            account=bank,
+            account_kind="bank",
+            payees=[payee],
+            body=f"Rs.500 debited to {payee}",
+            owner_name=OWNER,
+            owned=owned,
+        )
+
+    for payee in ("CC AVENUE", "Credit Card Cafe", "CC Coffee House"):
+        assert flow(payee) is None, payee
+    for payee in ("HDFC Credit Card", "CC PAYMENT", "Credit Card Bill", "HDFC CC"):
+        bill = flow(payee)
+        assert bill is not None and bill.rule == "card_bill", payee
+
+
+def test_a_shop_number_is_not_an_account_number():
+    assert not own_money.names_last4("Shop No 4521", "4521")
+    assert own_money.names_last4("A/c No. 4521", "4521")
+    assert own_money.names_last4("account XX4521", "4521")
+    assert own_money.names_last4("Card ending 4521", "4521")
+
+
 # --- Investments and redemptions -----------------------------------------------
 
 
