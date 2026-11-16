@@ -110,6 +110,9 @@ class FinanceAccount(OwnedBase, TimestampMixin):
         Boolean, nullable=False, default=False, server_default="0"
     )
     balance_as_of: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # When the owner archived it: the captured rows it took out of the totals carry
+    # this ``deleted_at``, so restoring the account brings exactly those back.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class FinanceHead(OwnedBase, TimestampMixin):

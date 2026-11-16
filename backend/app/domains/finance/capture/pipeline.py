@@ -655,7 +655,7 @@ async def book_parsed(
         reason = REASON_UNTRUSTED
     elif parsed.stage_reason:
         reason = parsed.stage_reason
-    elif parsed.account_last4 is None:
+    elif parsed.account_last4 is None and parsed.account_id is None:
         reason = REASON_NO_ACCOUNT
     if reason is not None:
         if candidate.note is None and reason in (REASON_NO_AMOUNT, REASON_NO_ACCOUNT):

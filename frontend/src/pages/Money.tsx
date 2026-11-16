@@ -237,19 +237,11 @@ export function Money() {
         body: { ...option.patch, status: "posted" },
       });
       if (option.patch.account_answer || option.patch.duplicate_answer) {
-        // An account answer changes every row waiting on it (posted, or
-        // removed with the account), not just this one; a repeat leaves.
+        // An account answer posts every row waiting on it, not just this
+        // one; a repeat leaves.
         await queryClient.invalidateQueries({
           queryKey: queryKeys.finance.all(),
         });
-      }
-      if (option.patch.account_answer === "not_mine") {
-        // The rows and the account are removed together; the other rows' ids
-        // aren't known here, so there is no honest one-tap undo.
-        toast({
-          message: "Account removed. Restore it from Money settings.",
-        });
-        return;
       }
       if (option.patch.duplicate_answer === "same") {
         // The repeat leaves the feed; undo restores it like any delete.

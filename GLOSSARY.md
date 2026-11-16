@@ -380,10 +380,13 @@ _Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
 **Discovered account**:
 A bank account or card Jarvis created from a verified alert's institution and
 last-4 digits, named after the bank ("HDFC Bank", "HDFC Bank Credit Card") with
-the digits stored separately, and marked discovered until the owner confirms or
-renames it. Nothing books on it until then: its rows wait for one question per
-account ("Is HDFC Bank ••2210 yours?"); "Yes, mine" confirms it and posts them,
-"Not mine" archives it. An account the owner archived is never re-discovered.
+the digits stored separately. When the alert itself says the digits are the
+owner's ("debited from your A/c XX9556", "your … Credit Card ending 9649") code
+confirms it at once. Otherwise it stays discovered until the owner confirms or
+renames it, and its rows wait for one question per account ("Is HDFC Bank ••2210
+yours?"); "Yes, mine" confirms it and posts them. An account that is not the
+owner's is archived in Money settings, which takes its captured rows out of the
+totals (undoable); an archived account is never re-discovered.
 Domain: `backend/app/domains/finance/capture/accounts.py`.
 _Avoid_: Auto account, detected card, linked account.
 
