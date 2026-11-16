@@ -783,18 +783,6 @@ describe("Money workspace", () => {
     );
   });
 
-  it("shows a phone-only capture card with no Gmail affordance", async () => {
-    renderMoney();
-
-    const card = await screen.findByTestId("finance-capture");
-    expect(
-      within(card).getByText(/allowlisted bank and UPI notifications/),
-    ).toBeInTheDocument();
-    expect(within(card).queryByText(/Gmail/i)).toBeNull();
-    expect(within(card).queryByRole("button")).toBeNull();
-    expect(screen.queryByText(/Connect Gmail/)).toBeNull();
-  });
-
   it("renders the finance.overview payload in the Pane form", () => {
     render(
       <FinanceOverviewView

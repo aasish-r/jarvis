@@ -1,6 +1,6 @@
-"""Fernet+HKDF encryption for raw capture evidence.
+"""Fernet+HKDF encryption for capture secrets and raw evidence.
 
-Phone capture stores the raw transaction-alert body as immutable evidence. It
+Capture stores the raw transaction-alert body as immutable evidence. It
 goes through this seam, derived from ``settings.jwt_secret`` with a
 capture-specific salt so a Calendar token and a capture body can never decrypt
 each other even though they share the root key.
@@ -41,4 +41,13 @@ def encrypt_body(text: str) -> bytes:
 
 
 def decrypt_body(ciphertext: bytes) -> str:
+    return _capture_fernet().decrypt(ciphertext).decode("utf-8")
+
+
+def encrypt_secret(plaintext: str) -> bytes:
+    """Encrypt the Gmail refresh token for at-rest storage."""
+    return _capture_fernet().encrypt(plaintext.encode("utf-8"))
+
+
+def decrypt_secret(ciphertext: bytes) -> str:
     return _capture_fernet().decrypt(ciphertext).decode("utf-8")

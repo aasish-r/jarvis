@@ -1,49 +1,73 @@
-"""Device-capture contract fixtures for the phone-only capture tests (#331).
+"""Source-agnostic fixtures for the capture pipeline and review tests.
 
-The Kotlin filter/parser test and the backend read the same JSON contract file,
-so an allowlist or extraction drift between phone and server fails a suite.
+The pipeline core takes a parsed candidate plus raw evidence from any source
+adapter. These helpers hand-build both with source ``gmail``, so the evidence →
+candidate → review → accept path is covered without any parser or transport.
 """
 
 from __future__ import annotations
 
-import json
-from datetime import datetime
-from pathlib import Path
+from datetime import date, datetime
 
-from app.domains.finance.capture.pipeline import RawCapture
+from app.core.effects import begin_effects, drain_effects
+from app.domains.finance.capture import pipeline
+from app.domains.finance.capture.candidate import ParsedCandidate
 
-# --- Android device capture contract (#331) ----------------------------------
-#
-# The contract fixture lives in the Android module's test resources because the
-# Kotlin filter/parser test loads it as a classpath resource; this loader is how
-# the backend test reads the exact same file, so client/server drift fails a
-# suite instead of shipping.
-
-DEVICE_CONTRACT_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "mobile"
-    / "android-wellbeing-app"
-    / "src"
-    / "test"
-    / "resources"
-    / "finance_device_capture_contract.json"
-)
-
-DEVICE_CONTRACT_RECEIVED_AT = datetime(2026, 10, 31, 0, 0, 0)
+SOURCE = "gmail"
+SPEND_DAY = date(2026, 10, 26)
+RECEIVED = datetime(2026, 10, 26, 14, 0, 0)
 
 
-def load_device_contract() -> dict:
-    """The shared Android↔backend capture contract cases."""
-    return json.loads(DEVICE_CONTRACT_PATH.read_text(encoding="utf-8"))
-
-
-def device_capture(case: dict, *, external_id: str | None = None) -> RawCapture:
-    """Build the pipeline's RawCapture from one contract case."""
-    return RawCapture(
-        source=case["source"],
-        external_message_id=external_id or f"device-{case['name']}",
-        sender=case["sender"],
-        subject=case["title"],
-        body=case["body"],
-        received_at=DEVICE_CONTRACT_RECEIVED_AT,
+def parsed(
+    *,
+    kind: str = "expense",
+    amount_minor: int | None = 600_000,
+    merchant: str | None = "CAR SERVICE",
+    occurred_on: date | None = SPEND_DAY,
+    account_last4: str | None = "2210",
+    account_kind: str | None = "credit_card",
+    reference_id: str | None = None,
+    trusted: bool = True,
+    note: str | None = None,
+) -> ParsedCandidate:
+    """A hand-built parsed candidate; defaults are trusted and complete."""
+    return ParsedCandidate(
+        parser_id="test",
+        parser_version="test-1",
+        kind=kind,
+        amount_minor=amount_minor,
+        merchant=merchant,
+        occurred_on=occurred_on,
+        account_last4=account_last4,
+        account_kind=account_kind,
+        reference_id=reference_id,
+        trusted=trusted,
+        note=note,
     )
+
+
+async def ingest(
+    db,
+    user_id: str,
+    candidate: ParsedCandidate | None,
+    *,
+    external_id: str = "gmail-1",
+    body: str = "evidence body",
+    received_at: datetime = RECEIVED,
+    imported_history: bool = False,
+):
+    """Run one piece of evidence through the shared core; return (outcome, effects)."""
+    begin_effects()
+    outcome = await pipeline.ingest_parsed(
+        db,
+        user_id,
+        source_name=SOURCE,
+        external_message_id=external_id,
+        sender="alerts@bank.example",
+        subject="Transaction alert",
+        body=body,
+        received_at=received_at,
+        parsed=candidate,
+        imported_history=imported_history,
+    )
+    return outcome, drain_effects()
