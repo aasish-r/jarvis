@@ -1,11 +1,12 @@
-/** Money (#327): wire types mirroring the T1 `/api/finance` schemas. */
+/** Money (#327, #350): wire types mirroring the `/api/finance` schemas. */
 
-export type FinanceAccountKind = "bank" | "credit_card";
+export type FinanceAccountKind = "bank" | "credit_card" | "investment";
 export type FinanceTransactionDirection =
   | "expense"
   | "refund"
   | "income"
-  | "transfer";
+  | "transfer"
+  | "investment";
 export type FinanceTransactionSource =
   | "manual"
   | "gmail"
@@ -24,6 +25,9 @@ export interface FinanceAccount {
   balance_minor: number;
   currency: string;
   is_archived: boolean;
+  /** True while Jarvis created it from evidence and the owner hasn't confirmed it. */
+  discovered: boolean;
+  balance_as_of: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -42,6 +46,7 @@ export type FinanceAccountUpdate = Partial<
 > & {
   balance_minor?: number;
   is_archived?: boolean;
+  discovered?: boolean;
 };
 
 export interface FinanceHead {
@@ -51,11 +56,6 @@ export interface FinanceHead {
   is_archived: boolean;
   created_at: string;
   updated_at: string;
-}
-
-export interface FinanceHeadCreate {
-  name: string;
-  sort_order?: number;
 }
 
 export interface FinanceTransaction {
@@ -75,8 +75,29 @@ export interface FinanceTransaction {
   task_id: string | null;
   source: FinanceTransactionSource;
   status: FinanceTransactionStatus;
+  /** Human title ("Fuel at Sri Sita Rama Fuels"); see `transactionTitle`. */
+  title: string | null;
+  /** Normalised lower-kebab tags; `[]` when none. */
+  tags: string[];
+  /** Payee/payer, or the platform of an investment. */
+  counterparty: string | null;
+  /** The other own account of a transfer. */
+  counter_account_id: string | null;
+  place: string | null;
+  /** The one question an uncertain row asks (set while `needs_review`). */
+  review_question: string | null;
+  /** ≤ 3 one-tap answers; answering PATCHes `patch` + `status: "posted"`. */
+  review_options: FinanceReviewOption[];
+  /** True after any owner edit; automated passes never overwrite it. */
+  user_edited: boolean;
+  evidence_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface FinanceReviewOption {
+  label: string;
+  patch: FinanceTransactionUpdate;
 }
 
 export interface FinanceTransactionCreate {
@@ -95,6 +116,11 @@ export interface FinanceTransactionCreate {
   source?: FinanceTransactionSource;
   status?: FinanceTransactionStatus;
   external_ref?: string | null;
+  title?: string | null;
+  tags?: string[];
+  counterparty?: string | null;
+  counter_account_id?: string | null;
+  place?: string | null;
 }
 
 /**
@@ -116,6 +142,14 @@ export interface FinanceTransactionUpdate {
   task_id?: string | null;
   status?: FinanceTransactionStatus;
   external_ref?: string | null;
+  title?: string | null;
+  tags?: string[];
+  counterparty?: string | null;
+  counter_account_id?: string | null;
+  place?: string | null;
+  /** Restored by the undo of a one-tap review answer. */
+  review_question?: string | null;
+  review_options?: FinanceReviewOption[];
 }
 
 export interface FinanceTransactionList {
@@ -128,15 +162,23 @@ export interface FinanceTransactionList {
 export interface FinanceTransactionFilters {
   date_from?: string;
   date_to?: string;
+  /** A Head id, or `"none"` for rows with no Head. */
   head_id?: string;
   account_id?: string;
   task_id?: string;
   one_off?: boolean;
-  direction?: FinanceTransactionDirection;
+  /** One direction, or several (sent comma-separated, e.g. `expense,refund`). */
+  direction?: FinanceTransactionDirection | FinanceTransactionDirection[];
   /** Backend filter (`?q=`); the wire name is short on purpose. */
   q?: string;
-  /** Filter by review state; used by the dedicated review read. */
+  /** Filter by review state. */
   status?: FinanceTransactionStatus;
+  /** Exact tag match. */
+  tag?: string;
+  /** Alias of `status=needs_review`. */
+  needs_review?: boolean;
+  /** `YYYY-MM`; sugar for the month's date_from/date_to. */
+  month?: string;
   limit?: number;
   offset?: number;
 }
@@ -273,55 +315,102 @@ export interface FinanceTaskBudget {
   linked_expenses: FinanceLinkedExpense[];
 }
 
-// --- Capture: staged review candidates (#330) --------------
-// Evidence-first capture stages a candidate with its evidence header.
-// The raw body never crosses this wire. `gmail` stays in the source vocabulary
-// because the DB check keeps the historical value; phone/SMS capture is
-// removed and capture is moving to email (#350).
+// --- Month cash flow (#350) --------------------------------------------------
 
-export type FinanceCaptureSource = "gmail" | "phone" | "sms";
-export type FinanceReviewCandidateStatus = "staged" | "chosen" | "ignored";
+export interface FinanceMonthHead {
+  head_id: string | null;
+  name: string;
+  spent_minor: number;
+}
 
-export interface FinanceReviewCandidate {
+export interface FinanceMonthPlatform {
+  platform: string;
+  amount_minor: number;
+}
+
+export interface FinanceMonthTag {
+  tag: string;
+  spent_minor: number;
+  first_on: string;
+  last_on: string;
+}
+
+/** `GET /finance/month`: one month's cash flow, split the way the owner reads it. */
+export interface FinanceMonth {
+  month: string;
+  currency: string;
+  /** Expense My share minus refunds. */
+  spent_minor: number;
+  invested_minor: number;
+  income_minor: number;
+  moved_minor: number;
+  needs_review_count: number;
+  /** Waiting on the owner; not included in any of the totals above. */
+  needs_review_minor: number;
+  by_head: FinanceMonthHead[];
+  invested_by_platform: FinanceMonthPlatform[];
+  top_tags: FinanceMonthTag[];
+}
+
+// --- Evidence (#350): the source records behind a transaction, no bodies ------
+
+export interface FinanceEvidence {
   id: string;
   source: string;
-  status: string;
-  kind: string;
-  amount_minor: number | null;
-  direction: string | null;
-  merchant: string | null;
-  occurred_on: string | null;
-  account_last4: string | null;
-  reference_id: string | null;
-  parser_version: string | null;
-  suggested_head_id: string | null;
-  suggested_head_name: string | null;
+  kind:
+    | "bank_alert"
+    | "card_alert"
+    | "merchant_receipt"
+    | "investment"
+    | "statement"
+    | "other";
   sender: string | null;
   subject: string | null;
   received_at: string | null;
-  note: string | null;
+  summary: string | null;
+}
+
+// --- Payee rules (#350) -------------------------------------------------------
+
+export interface FinancePayeeRule {
+  id: string;
+  match_key: string;
+  label: string;
+  head_id: string | null;
+  direction: FinanceTransactionDirection | null;
+  tags: string[] | null;
+  title: string | null;
   created_at: string;
+  updated_at: string;
 }
 
-export interface FinanceReviewAcceptBody {
+export interface FinancePayeeRuleCreate {
+  match_key: string;
+  label: string;
   head_id?: string | null;
-  head?: string | null;
+  direction?: FinanceTransactionDirection | null;
+  tags?: string[] | null;
+  title?: string | null;
 }
 
-export interface FinanceAcceptCandidateResponse {
-  candidate: FinanceReviewCandidate;
-  transaction: FinanceTransaction | null;
+/** `POST /finance/transactions/{id}/rule` — "always for this payee" (#357). */
+export interface FinanceApplyRuleResponse {
+  rule: FinancePayeeRule;
+  applied_count: number;
+  undo_token: string | null;
 }
 
-/** True for a spending row the review strip may show.
- *
- * Only an explicit `needs_review` row counts: a headless transfer or income is
- * not a review item, and a posted expense with no Head is ordinary (it renders
- * as "Not sorted" in the expenses list, not as a review task).
- */
-export function needsReview(transaction: FinanceTransaction): boolean {
-  return (
-    transaction.status === "needs_review" &&
-    (transaction.direction === "expense" || transaction.direction === "refund")
-  );
+// --- Gmail connection (#353) --------------------------------------------------
+
+export type FinanceGmailStatus = "disconnected" | "active" | "reauth_required";
+
+export interface FinanceGmailConnection {
+  status: FinanceGmailStatus;
+  email: string | null;
+  last_synced_at: string | null;
+  backfill: {
+    state: "idle" | "running" | "done";
+    imported: number;
+    window_start: string | null;
+  };
 }

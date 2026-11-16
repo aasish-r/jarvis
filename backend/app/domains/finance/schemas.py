@@ -8,7 +8,7 @@ through ``money.rupees_to_minor``; nothing here rounds.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -18,12 +18,13 @@ from app.domains.finance.models import (
     FinanceAccount,
     FinanceBill,
     FinanceHead,
+    FinancePayeeRule,
     FinanceSettings,
     FinanceTransaction,
 )
 
-AccountKind = Literal["bank", "credit_card"]
-TransactionDirection = Literal["expense", "refund", "income", "transfer"]
+AccountKind = Literal["bank", "credit_card", "investment"]
+TransactionDirection = Literal["expense", "refund", "income", "transfer", "investment"]
 TransactionSource = Literal["manual", "gmail", "phone", "sms", "import"]
 TransactionStatus = Literal["posted", "needs_review"]
 BillRecurrence = Literal["none", "monthly"]
@@ -39,6 +40,7 @@ class AccountCreate(BaseModel):
     last4: str | None = Field(default=None, min_length=4, max_length=4)
     balance_minor: int = Field(default=0, ge=0)
     currency: str = Field(default=DEFAULT_CURRENCY, min_length=3, max_length=3)
+    balance_as_of: datetime | None = None
 
 
 class AccountUpdate(BaseModel):
@@ -48,6 +50,10 @@ class AccountUpdate(BaseModel):
     last4: str | None = Field(default=None, min_length=4, max_length=4)
     balance_minor: int | None = Field(default=None, ge=0)
     is_archived: bool | None = None
+    balance_as_of: datetime | None = None
+    # Any owner PATCH confirms a discovered account; ``discovered: false`` is the
+    # explicit "yes, this is mine" when nothing else changes.
+    discovered: bool | None = None
 
 
 class AccountResponse(BaseModel):
@@ -59,6 +65,8 @@ class AccountResponse(BaseModel):
     balance_minor: int
     currency: str
     is_archived: bool
+    discovered: bool = False
+    balance_as_of: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -73,6 +81,8 @@ def serialize_account(account: FinanceAccount) -> AccountResponse:
         balance_minor=account.balance_minor,
         currency=account.currency,
         is_archived=account.is_archived,
+        discovered=bool(account.discovered),
+        balance_as_of=account.balance_as_of,
         created_at=account.created_at,
         updated_at=account.updated_at,
     )
@@ -117,6 +127,19 @@ def serialize_head(head: FinanceHead) -> HeadResponse:
 # --- Transactions -------------------------------------------------------------
 
 
+class ReviewOption(BaseModel):
+    """One one-tap answer to a review question.
+
+    Answering is ``PATCH /transactions/{id}`` with ``patch`` plus
+    ``status: "posted"``. ``patch`` carries only the keys it sets (validated
+    against ``TransactionUpdate`` on write), so a client can send it verbatim
+    without clearing anything by accident.
+    """
+
+    label: str = Field(min_length=1, max_length=80)
+    patch: dict[str, Any] = Field(default_factory=dict)
+
+
 class TransactionCreate(BaseModel):
     occurred_on: date | None = None
     amount_minor: int = Field(ge=0, description="Total paid, in paise.")
@@ -141,6 +164,13 @@ class TransactionCreate(BaseModel):
     source: TransactionSource = "manual"
     status: TransactionStatus = "posted"
     external_ref: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, max_length=200)
+    tags: list[str] = Field(default_factory=list, max_length=32)
+    counterparty: str | None = Field(default=None, max_length=200)
+    counter_account_id: str | None = None
+    place: str | None = Field(default=None, max_length=120)
+    review_question: str | None = Field(default=None, max_length=500)
+    review_options: list[ReviewOption] = Field(default_factory=list, max_length=3)
 
 
 class TransactionUpdate(BaseModel):
@@ -157,6 +187,15 @@ class TransactionUpdate(BaseModel):
     task_id: str | None = None
     status: TransactionStatus | None = None
     external_ref: str | None = Field(default=None, max_length=200)
+    title: str | None = Field(default=None, max_length=200)
+    tags: list[str] | None = Field(default=None, max_length=32)
+    counterparty: str | None = Field(default=None, max_length=200)
+    counter_account_id: str | None = None
+    place: str | None = Field(default=None, max_length=120)
+    # Review state is writable so undoing a one-tap answer can restore the
+    # question; it never marks the row user_edited.
+    review_question: str | None = Field(default=None, max_length=500)
+    review_options: list[ReviewOption] | None = Field(default=None, max_length=3)
 
 
 class TransactionResponse(BaseModel):
@@ -176,6 +215,15 @@ class TransactionResponse(BaseModel):
     task_id: str | None = None
     source: TransactionSource
     status: TransactionStatus
+    title: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    counterparty: str | None = None
+    counter_account_id: str | None = None
+    place: str | None = None
+    review_question: str | None = None
+    review_options: list[ReviewOption] = Field(default_factory=list)
+    user_edited: bool = False
+    evidence_count: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -185,6 +233,7 @@ def serialize_transaction(
     *,
     head_name: str | None = None,
     account_name: str | None = None,
+    evidence_count: int = 0,
 ) -> TransactionResponse:
     return TransactionResponse(
         id=transaction.id,
@@ -203,6 +252,17 @@ def serialize_transaction(
         task_id=transaction.task_id,
         source=transaction.source,  # type: ignore[arg-type]
         status=transaction.status,  # type: ignore[arg-type]
+        title=transaction.title,
+        tags=list(transaction.tags or []),
+        counterparty=transaction.counterparty,
+        counter_account_id=transaction.counter_account_id,
+        place=transaction.place,
+        review_question=transaction.review_question,
+        review_options=[
+            ReviewOption.model_validate(option) for option in transaction.review_options or []
+        ],
+        user_edited=bool(transaction.user_edited),
+        evidence_count=evidence_count,
         created_at=transaction.created_at,
         updated_at=transaction.updated_at,
     )
@@ -215,7 +275,117 @@ class TransactionListResponse(BaseModel):
     total_count: int
     """Rows matching the filter across every page."""
     total_minor: int
-    """Net spend across the whole filter: Expenses minus refunds; income/transfers 0."""
+    """Net spend across the whole filter: Expenses minus refunds; income, transfers
+    and investments count 0."""
+
+
+EvidenceKind = Literal[
+    "bank_alert", "card_alert", "merchant_receipt", "investment", "statement", "other"
+]
+
+
+class EvidenceResponse(BaseModel):
+    """One source record behind a transaction: the header, never the raw body."""
+
+    id: str
+    source: str
+    kind: EvidenceKind
+    sender: str | None = None
+    subject: str | None = None
+    received_at: datetime | None = None
+    summary: str | None = None
+
+
+# --- Month cash flow ----------------------------------------------------------
+
+
+class MonthHead(BaseModel):
+    head_id: str | None = None
+    name: str
+    spent_minor: int
+
+
+class MonthPlatform(BaseModel):
+    platform: str
+    amount_minor: int
+
+
+class MonthTag(BaseModel):
+    tag: str
+    spent_minor: int
+    first_on: date
+    last_on: date
+
+
+class MonthResponse(BaseModel):
+    """One local month's cash flow: Spent · Invested · Came in · Moved."""
+
+    month: str
+    currency: str
+    spent_minor: int
+    """Expense My share minus refunds."""
+    invested_minor: int
+    income_minor: int
+    moved_minor: int
+    """Transfers between the owner's own accounts."""
+    needs_review_count: int
+    needs_review_minor: int = 0
+    """Total amount of the month's unanswered rows ("₹X waiting on you"); they
+    count in no other figure until answered."""
+    by_head: list[MonthHead]
+    invested_by_platform: list[MonthPlatform]
+    top_tags: list[MonthTag]
+
+
+# --- Payee rules --------------------------------------------------------------
+
+
+class PayeeRuleCreate(BaseModel):
+    match_key: str = Field(
+        min_length=1,
+        max_length=200,
+        description="A payee name or key; stored through normalize.payee_match_key.",
+    )
+    label: str | None = Field(default=None, max_length=200)
+    head_id: str | None = None
+    direction: TransactionDirection | None = None
+    tags: list[str] | None = Field(default=None, max_length=32)
+    title: str | None = Field(default=None, max_length=200)
+
+
+class PayeeRuleUpdate(BaseModel):
+    match_key: str | None = Field(default=None, min_length=1, max_length=200)
+    label: str | None = Field(default=None, min_length=1, max_length=200)
+    head_id: str | None = None
+    direction: TransactionDirection | None = None
+    tags: list[str] | None = Field(default=None, max_length=32)
+    title: str | None = Field(default=None, max_length=200)
+
+
+class PayeeRuleResponse(BaseModel):
+    id: str
+    match_key: str
+    label: str
+    head_id: str | None = None
+    direction: TransactionDirection | None = None
+    tags: list[str] | None = None
+    title: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+def serialize_payee_rule(rule: FinancePayeeRule) -> PayeeRuleResponse:
+    return PayeeRuleResponse(
+        id=rule.id,
+        match_key=rule.match_key,
+        label=rule.label,
+        head_id=rule.head_id,
+        direction=rule.direction,  # type: ignore[arg-type]
+        tags=list(rule.tags) if rule.tags is not None else None,
+        title=rule.title,
+        created_at=rule.created_at,
+        updated_at=rule.updated_at,
+    )
 
 
 # --- Bills --------------------------------------------------------------------
@@ -417,14 +587,23 @@ __all__ = [
     "BillDueResponse",
     "BillResponse",
     "BillUpdate",
+    "EvidenceResponse",
     "HeadCreate",
     "HeadResponse",
     "HeadUpdate",
     "LinkedExpense",
+    "MonthHead",
+    "MonthPlatform",
+    "MonthResponse",
     "MonthSpend",
+    "MonthTag",
     "OverviewComponents",
     "OverviewResponse",
+    "PayeeRuleCreate",
+    "PayeeRuleResponse",
+    "PayeeRuleUpdate",
     "PlannedTaskResponse",
+    "ReviewOption",
     "SettingsResponse",
     "SettingsUpdate",
     "TaskBudgetPut",
@@ -440,6 +619,7 @@ __all__ = [
     "serialize_account",
     "serialize_bill",
     "serialize_head",
+    "serialize_payee_rule",
     "serialize_settings",
     "serialize_transaction",
 ]

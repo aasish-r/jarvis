@@ -1,508 +1,440 @@
-import { useMemo, useState } from "react";
-import { AccountsCard } from "../components/finance/AccountsCard";
-import { AvailableCard } from "../components/finance/AvailableCard";
-import { BillsCard } from "../components/finance/BillsCard";
-import { ExpenseModal } from "../components/finance/ExpenseModal";
-import { ExpensesCard } from "../components/finance/ExpensesCard";
-import { FinanceSettingsCard } from "../components/finance/FinanceSettingsCard";
-import { ReadErrorCard } from "../components/finance/ReadErrorCard";
-import { ReviewStrip } from "../components/finance/ReviewStrip";
-import { SpendingTrendsCard } from "../components/finance/SpendingTrendsCard";
+import { useEffect, useMemo, useState } from "react";
+import { CashFlowSummary } from "../components/finance/CashFlowSummary";
+import { TransactionModal } from "../components/finance/TransactionModal";
+import { AvailableLine } from "../components/finance/AvailableLine";
+import { GmailStatusChip } from "../components/finance/GmailStatusChip";
 import {
-  useAcceptReviewCandidate,
-  useCreateAccount,
-  useCreateBill,
+  flattenFeed,
+  NO_HEAD,
+  payeeOf,
+  transactionUpdateFrom,
+} from "../components/finance/ledger";
+import { MoneyFeed, type FeedFilter } from "../components/finance/MoneyFeed";
+import { MoneySettingsDrawer } from "../components/finance/MoneySettingsDrawer";
+import { ReadErrorCard } from "../components/finance/ReadErrorCard";
+import { TransactionDrawer } from "../components/finance/TransactionDrawer";
+import { WhereItWent } from "../components/finance/WhereItWent";
+import {
+  useApplyPayeeRule,
   useCreateExpense,
-  useFinanceReviewCandidates,
-  useIgnoreReviewCandidate,
-  useDeleteBill,
   useDeleteExpense,
   useFinanceAccounts,
-  useFinanceBills,
+  useFinanceFeed,
   useFinanceHeads,
+  useFinanceMonth,
   useFinanceOverview,
-  useFinanceReviewTransactions,
-  useFinanceSettings,
-  useFinanceTransactions,
-  useFinanceTrends,
+  useGmailConnection,
   useRestoreExpense,
-  useUpdateAccount,
-  useUpdateBill,
   useUpdateExpense,
-  useUpdateFinanceSettings,
 } from "../hooks/useFinance";
-import { Banner, Button, Heading, LoadingText, Text, useToast } from "../ui";
-import { formatInr } from "../lib/money";
+import { useGmailConnectAction, useUndoToast } from "../hooks/useMoneyActions";
+import { todayLocalIso } from "../lib/dates";
+import {
+  formatInr,
+  formatMonthLong,
+  monthOf,
+  shiftMonth,
+  transactionTitle,
+} from "../lib/money";
+import {
+  Button,
+  Card,
+  EmptyState,
+  Heading,
+  IconButton,
+  LoadingText,
+  Text,
+  useToast,
+} from "../ui";
 import type {
-  FinanceReviewCandidate,
+  FinanceReviewOption,
   FinanceTransaction,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
   FinanceTransactionUpdate,
 } from "../types/finance";
-import { needsReview } from "../types/finance";
 
-function transactionUpdateFrom(
-  transaction: FinanceTransaction,
-): FinanceTransactionUpdate {
-  return {
-    occurred_on: transaction.occurred_on,
-    amount_minor: transaction.amount_minor,
-    my_share_minor: transaction.my_share_minor,
-    direction: transaction.direction,
-    one_off: transaction.one_off,
-    head_id: transaction.head_id,
-    account_id: transaction.account_id,
-    merchant: transaction.merchant,
-    note: transaction.note,
-    task_id: transaction.task_id,
-    status: transaction.status,
-  };
+const FILTER_PARAMS: Record<FeedFilter, Partial<FinanceTransactionFilters>> = {
+  all: {},
+  spending: { direction: ["expense", "refund"] },
+  invested: { direction: "investment" },
+  moved: { direction: "transfer" },
+  review: { needs_review: true },
+};
+
+/** Read and clear the `?gmail=connected|error` the OAuth callback lands with. */
+function takeGmailReturn(): "connected" | "error" | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const value = params.get("gmail");
+  if (value !== "connected" && value !== "error") return null;
+  params.delete("gmail");
+  const query = params.toString();
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+  );
+  return value;
 }
 
 /**
- * The Money workspace: one page, the same on phone and desktop. Every number it
- * shows comes from the finance service, and every write reconciles the page's
- * caches through the server-declared `finance` effect.
+ * The Money workspace: the month's cash flow over one AI-titled, day-grouped
+ * feed. Every number comes from the finance service, and every write
+ * reconciles the page's caches through the server-declared `finance` effect.
  */
 export function Money() {
   const toast = useToast();
-  const [filters, setFilters] = useState<FinanceTransactionFilters>({
-    limit: 50,
-  });
-  const [modal, setModal] = useState<{
-    open: boolean;
-    initial: FinanceTransaction | null;
-  }>({ open: false, initial: null });
-  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
-  const [captureBusyId, setCaptureBusyId] = useState<string | null>(null);
+  const today = todayLocalIso();
+  const currentMonth = monthOf(today);
+  const [month, setMonth] = useState(currentMonth);
+  const [filter, setFilter] = useState<FeedFilter>("all");
+  const [headId, setHeadId] = useState<string | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
+  const [opened, setOpened] = useState<FinanceTransaction | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // Flips once the backend says "always for this payee" isn't shipped yet.
+  const [ruleAvailable, setRuleAvailable] = useState(true);
 
+  const feedFilters = useMemo<FinanceTransactionFilters>(
+    () => ({
+      month,
+      ...FILTER_PARAMS[filter],
+      ...(headId ? { head_id: headId } : {}),
+      ...(tag ? { tag } : {}),
+    }),
+    [month, filter, headId, tag],
+  );
+
+  const monthQuery = useFinanceMonth(month);
   const overviewQuery = useFinanceOverview();
   const headsQuery = useFinanceHeads();
-  const transactionsQuery = useFinanceTransactions(filters);
-  const trendsQuery = useFinanceTrends(6);
   const accountsQuery = useFinanceAccounts();
-  const billsQuery = useFinanceBills();
-  const settingsQuery = useFinanceSettings();
-  const reviewTransactionsQuery = useFinanceReviewTransactions();
-  const reviewCandidatesQuery = useFinanceReviewCandidates();
+  const gmailQuery = useGmailConnection();
+  const feedQuery = useFinanceFeed(feedFilters);
 
   const createExpense = useCreateExpense();
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
   const restoreExpense = useRestoreExpense();
-  const createAccount = useCreateAccount();
-  const updateAccount = useUpdateAccount();
-  const createBill = useCreateBill();
-  const updateBill = useUpdateBill();
-  const deleteBill = useDeleteBill();
-  const updateSettings = useUpdateFinanceSettings();
-  const acceptReviewCandidate = useAcceptReviewCandidate();
-  const ignoreReviewCandidate = useIgnoreReviewCandidate();
+  const applyRule = useApplyPayeeRule();
+  const { connect: handleConnectGmail, connecting: gmailConnecting } =
+    useGmailConnectAction();
+  const undoToast = useUndoToast();
 
-  const heads = headsQuery.data ?? [];
-  const transactions = useMemo(
-    () => transactionsQuery.data?.transactions ?? [],
-    [transactionsQuery.data],
+  const heads = useMemo(() => headsQuery.data ?? [], [headsQuery.data]);
+  const accounts = useMemo(
+    () => accountsQuery.data ?? [],
+    [accountsQuery.data],
   );
-  // The strip reads its own unfiltered review query; the page's expense filters
-  // must never empty it, and the count is never sliced.
-  const reviewTransactions = useMemo(
-    () =>
-      (reviewTransactionsQuery.data?.transactions ?? []).filter(needsReview),
-    [reviewTransactionsQuery.data],
+  const rows = useMemo(
+    () => flattenFeed(feedQuery.data?.pages ?? []),
+    [feedQuery.data],
   );
+  // The drawer holds its own snapshot: a background refetch that filters the
+  // row out of the feed must not unmount it mid-edit.
+  const openTransaction = opened
+    ? (rows.find((row) => row.id === opened.id) ?? opened)
+    : null;
+
+  useEffect(() => {
+    const result = takeGmailReturn();
+    if (result === "connected") {
+      toast({ message: "Gmail connected. Importing the last six months…" });
+    } else if (result === "error") {
+      toast({ message: "Gmail didn't connect. Try again.", tone: "danger" });
+    }
+  }, [toast]);
 
   function notifyError(message: string) {
     toast({ message, tone: "danger" });
   }
 
-  async function handleSaveExpense(
-    payload: FinanceTransactionCreate | FinanceTransactionUpdate,
-  ) {
-    if (modal.initial) {
-      const prior = modal.initial;
-      const updated = await updateExpense.mutateAsync({
-        id: prior.id,
-        body: payload as FinanceTransactionUpdate,
-      });
-      toast({
-        message: "Expense updated.",
-        actionLabel: "Undo",
-        onAction: () =>
-          void updateExpense.mutateAsync({
-            id: updated.id,
-            body: transactionUpdateFrom(prior),
-          }),
-      });
-      return;
-    }
-    const created = await createExpense.mutateAsync(
-      payload as FinanceTransactionCreate,
-    );
-    toast({
-      message: `Expense added — ${formatInr(created.my_share_minor)}.`,
-      actionLabel: "Undo",
-      onAction: () => void deleteExpense.mutateAsync(created.id),
+  function selectMonth(next: string) {
+    setMonth(next);
+    setHeadId(null);
+    setTag(null);
+  }
+
+  async function handleAdd(payload: FinanceTransactionCreate) {
+    const created = await createExpense.mutateAsync(payload);
+    undoToast({
+      message: `Added — ${formatInr(created.amount_minor)}.`,
+      undo: () => deleteExpense.mutateAsync(created.id),
     });
   }
 
-  async function handleDeleteExpense(transaction: FinanceTransaction) {
-    try {
-      await deleteExpense.mutateAsync(transaction.id);
-      toast({
-        message: "Expense removed.",
-        actionLabel: "Undo",
-        onAction: () => void restoreExpense.mutateAsync(transaction.id),
-      });
-    } catch (err) {
-      console.error("Expense delete failed", err);
-      notifyError("That expense didn't delete.");
-    }
+  /** Put a row back exactly as it was: the split, tags and any question. */
+  function restoreRow(prior: FinanceTransaction) {
+    return updateExpense.mutateAsync({
+      id: prior.id,
+      body: transactionUpdateFrom(prior),
+    });
   }
 
-  async function handleAssignHead(
+  async function handleAnswer(
     transaction: FinanceTransaction,
-    headId: string,
+    option: FinanceReviewOption,
   ) {
-    setReviewBusyId(transaction.id);
+    setBusyId(transaction.id);
     try {
       await updateExpense.mutateAsync({
         id: transaction.id,
-        body: {
-          head_id: headId,
-          status: "posted",
-          // Defensive: a partial patch on an older backend must not reset a
-          // split expense's My share.
-          my_share_minor: transaction.my_share_minor,
-        },
+        body: { ...option.patch, status: "posted" },
       });
-      toast({
-        message: "Sorted.",
-        actionLabel: "Undo",
-        onAction: () =>
-          void updateExpense.mutateAsync({
-            id: transaction.id,
-            body: {
-              head_id: transaction.head_id,
-              status: transaction.status,
-              my_share_minor: transaction.my_share_minor,
-            },
-          }),
-      });
+      undoToast({ message: "Got it.", undo: () => restoreRow(transaction) });
     } catch (err) {
-      console.error("Head assignment failed", err);
-      notifyError("That expense didn't sort.");
+      console.error("Review answer failed", err);
+      notifyError("That answer didn't save.");
     } finally {
-      setReviewBusyId(null);
+      setBusyId(null);
     }
   }
 
-  async function handleAcceptCandidate(
-    candidate: FinanceReviewCandidate,
-    headId: string | null,
+  async function handleSave(
+    prior: FinanceTransaction,
+    body: FinanceTransactionUpdate,
+    alwaysForPayee: boolean,
   ) {
-    setCaptureBusyId(candidate.id);
+    // Saving a row that asked a question answers it.
+    const patch: FinanceTransactionUpdate =
+      prior.status === "needs_review" ? { ...body, status: "posted" } : body;
+    await updateExpense.mutateAsync({ id: prior.id, body: patch });
+    // Undo reverts this row's edit. A rule's re-application across past rows
+    // carries an `undo_token` whose endpoint (#357) isn't defined yet; until it
+    // is, the rule itself is removed from Money settings.
+    const undo = () => restoreRow(prior);
+
+    if (!alwaysForPayee) {
+      undoToast({ message: "Saved.", undo });
+      return;
+    }
+    const payee = payeeOf(prior) ?? transactionTitle(prior);
     try {
-      // One action with the suggested Head unless the owner overrode it.
-      await acceptReviewCandidate.mutateAsync({
-        id: candidate.id,
-        body: headId ? { head_id: headId } : {},
+      const result = await applyRule.mutateAsync(prior.id);
+      if (result === null) {
+        setRuleAvailable(false);
+        undoToast({
+          message: "Saved — payee rules aren't available yet.",
+          undo,
+        });
+        return;
+      }
+      undoToast({
+        message:
+          result.applied_count > 0
+            ? `Saved, and applied to ${result.applied_count} more from ${payee}.`
+            : `Saved. New mail from ${payee} will follow this.`,
+        undo,
       });
-      toast({ message: "Captured expense sorted." });
     } catch (err) {
-      console.error("Capture accept failed", err);
-      notifyError("That capture didn't sort.");
-    } finally {
-      setCaptureBusyId(null);
+      console.error("Payee rule failed", err);
+      notifyError(`Saved, but the rule for ${payee} didn't save.`);
     }
   }
 
-  async function handleIgnoreCandidate(candidate: FinanceReviewCandidate) {
-    setCaptureBusyId(candidate.id);
-    try {
-      await ignoreReviewCandidate.mutateAsync(candidate.id);
-      toast({ message: "Capture ignored." });
-    } catch (err) {
-      console.error("Capture ignore failed", err);
-      notifyError("That capture wasn't ignored.");
-    } finally {
-      setCaptureBusyId(null);
-    }
+  async function handleDelete(transaction: FinanceTransaction) {
+    await deleteExpense.mutateAsync(transaction.id);
+    undoToast({
+      message: "Removed.",
+      undo: () => restoreExpense.mutateAsync(transaction.id),
+    });
   }
 
-  function handleFiltersChange(next: Partial<FinanceTransactionFilters>) {
-    setFilters((current) => ({ ...current, ...next }));
+  function showWaiting() {
+    setFilter("review");
+    setHeadId(null);
+    setTag(null);
   }
 
-  const isFirstLoad = overviewQuery.isPending;
-  const overviewError = overviewQuery.isError;
+  const monthData = monthQuery.data;
+  const filtersActive = filter !== "all" || headId !== null || tag !== null;
+  const gmailDisconnected = gmailQuery.data?.status === "disconnected";
+  const headName = headId
+    ? (monthData?.by_head.find((head) => (head.head_id ?? NO_HEAD) === headId)
+        ?.name ??
+      heads.find((head) => head.id === headId)?.name ??
+      "Head")
+    : null;
+
+  const empty = filtersActive ? (
+    <Card data-testid="money-feed-empty" padding="md">
+      <EmptyState>Nothing matches these filters this month.</EmptyState>
+    </Card>
+  ) : gmailDisconnected ? (
+    <Card data-testid="money-feed-empty" padding="lg">
+      <Heading variant="section">Connect Gmail to fill Money</Heading>
+      <Text variant="muted" className="mt-1 block">
+        Jarvis reads your bank, card, receipt and investment mail and books each
+        transaction with a title and a Head. You can still add one by hand.
+      </Text>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button loading={gmailConnecting} onClick={handleConnectGmail}>
+          Connect Gmail
+        </Button>
+        <Button variant="ghost" onClick={() => setAddOpen(true)}>
+          Add by hand
+        </Button>
+      </div>
+    </Card>
+  ) : (
+    <Card data-testid="money-feed-empty" padding="md">
+      <EmptyState>Nothing this month yet.</EmptyState>
+    </Card>
+  );
 
   return (
     <div
       data-testid="money-page"
       className="mx-auto max-w-[1100px] px-4 py-6 md:px-8 md:py-8"
     >
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <Heading variant="hero" as="h1" className="font-normal">
             Money
           </Heading>
-          <Text variant="muted" className="mt-1">
-            What you have, what is already spoken for, and what is left.
-          </Text>
+          <div className="flex items-center gap-1">
+            <IconButton
+              label="Previous month"
+              size="md"
+              onClick={() => selectMonth(shiftMonth(month, -1))}
+            >
+              ‹
+            </IconButton>
+            <Text
+              variant="body-strong"
+              data-testid="money-month-label"
+              className="min-w-32 text-center"
+            >
+              {formatMonthLong(month)}
+            </Text>
+            <IconButton
+              label="Next month"
+              size="md"
+              disabled={month >= currentMonth}
+              onClick={() => selectMonth(shiftMonth(month, 1))}
+            >
+              ›
+            </IconButton>
+          </div>
         </div>
-        <Button
-          onClick={() => setModal({ open: true, initial: null })}
-          disabled={isFirstLoad || overviewError}
-        >
-          Add expense
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <GmailStatusChip
+            connection={gmailQuery.data}
+            onConnect={handleConnectGmail}
+            connecting={gmailConnecting}
+          />
+          <Button size="sm" onClick={() => setAddOpen(true)}>
+            Add
+          </Button>
+          <IconButton
+            label="Money settings"
+            size="md"
+            onClick={() => setSettingsOpen(true)}
+          >
+            ⚙
+          </IconButton>
+        </div>
+      </header>
+
+      <div className="mt-5 space-y-3">
+        {monthQuery.isPending ? (
+          <LoadingText>Loading the month…</LoadingText>
+        ) : monthQuery.isError || !monthData ? (
+          <ReadErrorCard
+            testId="money-month-error"
+            label="This month"
+            message="This month didn't load."
+            onRetry={() => void monthQuery.refetch()}
+          />
+        ) : (
+          <CashFlowSummary month={monthData} onShowWaiting={showWaiting} />
+        )}
+
+        {overviewQuery.isError ? (
+          <ReadErrorCard
+            testId="finance-available-error"
+            label="Available"
+            message="Available didn't load."
+            onRetry={() => void overviewQuery.refetch()}
+          />
+        ) : overviewQuery.data ? (
+          <AvailableLine overview={overviewQuery.data} />
+        ) : null}
       </div>
 
-      {overviewError ? (
-        <Banner tone="danger" className="mt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span>Money didn't load. Your data is still there.</span>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void overviewQuery.refetch()}
-            >
-              Try again
-            </Button>
-          </div>
-        </Banner>
-      ) : null}
-
-      {isFirstLoad ? (
-        <LoadingText className="mt-6">Loading Money…</LoadingText>
-      ) : overviewQuery.data ? (
-        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="space-y-5">
-            <AvailableCard overview={overviewQuery.data} />
-
-            {reviewTransactionsQuery.isError ? (
-              <ReadErrorCard
-                testId="finance-review-error"
-                label="Review"
-                message="Review didn't load."
-                onRetry={() => void reviewTransactionsQuery.refetch()}
-              />
-            ) : null}
-
-            <ReviewStrip
-              transactions={reviewTransactions}
-              candidates={reviewCandidatesQuery.data ?? []}
-              heads={heads}
-              onAssign={(transaction, headId) =>
-                void handleAssignHead(transaction, headId)
-              }
-              onAcceptCandidate={(candidate, headId) =>
-                void handleAcceptCandidate(candidate, headId)
-              }
-              onIgnoreCandidate={(candidate) =>
-                void handleIgnoreCandidate(candidate)
-              }
-              busyId={reviewBusyId}
-              candidateBusyId={captureBusyId}
+      {/* `grid-cols-1` is `minmax(0,1fr)`: an implicit track would grow to
+          its widest row and push the page past a phone's viewport. */}
+      <div
+        data-testid="money-columns"
+        className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]"
+      >
+        <div
+          data-testid="money-where-column"
+          className="min-w-0 md:sticky md:top-4 md:self-start"
+        >
+          {monthData ? (
+            <WhereItWent
+              month={monthData}
+              selectedHeadId={headId}
+              selectedTag={tag}
+              onSelectHead={setHeadId}
+              onSelectTag={setTag}
             />
-
-            <SpendingTrendsCard
-              trends={trendsQuery.data}
-              loading={trendsQuery.isPending}
-              error={trendsQuery.isError}
-              onRetry={() => void trendsQuery.refetch()}
-            />
-
-            {transactionsQuery.isError ? (
-              <Banner tone="danger">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span>Expenses didn't load.</span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void transactionsQuery.refetch()}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              </Banner>
-            ) : (
-              <ExpensesCard
-                transactions={transactions}
-                totalMinor={transactionsQuery.data?.total_minor ?? 0}
-                heads={heads}
-                filters={filters}
-                onFiltersChange={handleFiltersChange}
-                onEdit={(transaction) =>
-                  setModal({ open: true, initial: transaction })
-                }
-                onDelete={(transaction) =>
-                  void handleDeleteExpense(transaction)
-                }
-                loading={transactionsQuery.isPending}
-              />
-            )}
-          </div>
-
-          <div className="space-y-5">
-            {accountsQuery.isError ? (
-              <ReadErrorCard
-                testId="finance-accounts-error"
-                label="Accounts"
-                message="Accounts didn't load."
-                onRetry={() => void accountsQuery.refetch()}
-              />
-            ) : (
-              <AccountsCard
-                accounts={accountsQuery.data ?? []}
-                onCreate={async (body) => {
-                  const account = await createAccount.mutateAsync(body);
-                  toast({
-                    // An account cannot be deleted; the reversible action is
-                    // archiving it, so the toast says what the action does.
-                    message: "Account added.",
-                    actionLabel: "Archive",
-                    onAction: () =>
-                      void updateAccount.mutateAsync({
-                        id: account.id,
-                        body: { is_archived: true },
-                      }),
-                  });
-                }}
-                onUpdate={async (id, body) => {
-                  const prior = (accountsQuery.data ?? []).find(
-                    (account) => account.id === id,
-                  );
-                  await updateAccount.mutateAsync({ id, body });
-                  if (prior) {
-                    toast({
-                      message: "Account updated.",
-                      actionLabel: "Undo",
-                      onAction: () =>
-                        void updateAccount.mutateAsync({
-                          id,
-                          body: {
-                            name: prior.name,
-                            kind: prior.kind,
-                            balance_minor: prior.balance_minor,
-                            last4: prior.last4,
-                          },
-                        }),
-                    });
-                  }
-                }}
-              />
-            )}
-
-            {billsQuery.isError ? (
-              <ReadErrorCard
-                testId="finance-bills-error"
-                label="Bills"
-                message="Bills didn't load."
-                onRetry={() => void billsQuery.refetch()}
-              />
-            ) : (
-              <BillsCard
-                bills={billsQuery.data ?? []}
-                onCreate={async (body) => {
-                  const bill = await createBill.mutateAsync(body);
-                  toast({
-                    message: "Bill added.",
-                    actionLabel: "Undo",
-                    onAction: () => void deleteBill.mutateAsync(bill.id),
-                  });
-                }}
-                onUpdate={async (id, body) => {
-                  const prior = (billsQuery.data ?? []).find(
-                    (bill) => bill.id === id,
-                  );
-                  await updateBill.mutateAsync({ id, body });
-                  if (prior) {
-                    toast({
-                      message: "Bill updated.",
-                      actionLabel: "Undo",
-                      onAction: () =>
-                        void updateBill.mutateAsync({
-                          id,
-                          body: {
-                            name: prior.name,
-                            amount_minor: prior.amount_minor,
-                            due_on: prior.due_on,
-                            recurrence: prior.recurrence,
-                            is_active: prior.is_active,
-                            head_id: prior.head_id,
-                            account_id: prior.account_id,
-                          },
-                        }),
-                    });
-                  }
-                }}
-                onDelete={async (id) => {
-                  const prior = (billsQuery.data ?? []).find(
-                    (bill) => bill.id === id,
-                  );
-                  await deleteBill.mutateAsync(id);
-                  if (prior) {
-                    toast({
-                      message: "Bill removed.",
-                      actionLabel: "Undo",
-                      onAction: () =>
-                        void createBill.mutateAsync({
-                          name: prior.name,
-                          amount_minor: prior.amount_minor,
-                          due_on: prior.due_on,
-                          recurrence: prior.recurrence,
-                          is_active: prior.is_active,
-                          head_id: prior.head_id,
-                          account_id: prior.account_id,
-                        }),
-                    });
-                  }
-                }}
-              />
-            )}
-
-            {settingsQuery.isError ? (
-              <ReadErrorCard
-                testId="finance-settings-error"
-                label="Settings"
-                message="Money settings didn't load."
-                onRetry={() => void settingsQuery.refetch()}
-              />
-            ) : settingsQuery.data ? (
-              <FinanceSettingsCard
-                settings={settingsQuery.data}
-                onSave={async (body) => {
-                  const prior = settingsQuery.data;
-                  await updateSettings.mutateAsync(body);
-                  if (prior) {
-                    toast({
-                      message: "Money settings saved.",
-                      actionLabel: "Undo",
-                      onAction: () =>
-                        void updateSettings.mutateAsync({
-                          payday_day: prior.payday_day,
-                          buffer_minor: prior.buffer_minor,
-                        }),
-                    });
-                  }
-                }}
-              />
-            ) : null}
-          </div>
+          ) : null}
         </div>
-      ) : null}
 
-      <ExpenseModal
-        open={modal.open}
-        mode={modal.initial ? "edit" : "create"}
-        initial={modal.initial}
+        <MoneyFeed
+          rows={rows}
+          accounts={accounts}
+          today={today}
+          filter={filter}
+          onFilterChange={setFilter}
+          needsReviewCount={monthData?.needs_review_count ?? 0}
+          headFilter={
+            headId && headName ? { id: headId, name: headName } : null
+          }
+          tagFilter={tag}
+          onClearHead={() => setHeadId(null)}
+          onClearTag={() => setTag(null)}
+          loading={feedQuery.isPending}
+          error={feedQuery.isError}
+          onRetry={() => void feedQuery.refetch()}
+          hasMore={Boolean(feedQuery.hasNextPage)}
+          loadingMore={feedQuery.isFetchingNextPage}
+          onLoadMore={() => void feedQuery.fetchNextPage()}
+          onOpen={setOpened}
+          onAnswer={(transaction, option) =>
+            void handleAnswer(transaction, option)
+          }
+          busyId={busyId}
+          empty={empty}
+        />
+      </div>
+
+      <TransactionDrawer
+        transaction={openTransaction}
         heads={heads}
-        accounts={accountsQuery.data ?? []}
-        onClose={() => setModal({ open: false, initial: null })}
-        onSave={handleSaveExpense}
+        accounts={accounts}
+        ruleAvailable={ruleAvailable}
+        onClose={() => setOpened(null)}
+        onSave={handleSave}
+        onDelete={handleDelete}
+      />
+
+      <MoneySettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      <TransactionModal
+        open={addOpen}
+        heads={heads}
+        accounts={accounts}
+        onClose={() => setAddOpen(false)}
+        onSave={handleAdd}
       />
     </div>
   );

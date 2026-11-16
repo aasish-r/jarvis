@@ -92,7 +92,7 @@ function SettingsForm({
         </Field>
       </div>
       {error ? (
-        <Text variant="muted" role="alert" className="mt-2 text-accent-red">
+        <Text variant="muted" role="alert" tone="danger" className="mt-2">
           {error}
         </Text>
       ) : (

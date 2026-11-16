@@ -34,14 +34,18 @@ affordances its host injects (the Pane injects none, so that surface renders
 read-only). Add note-facing behaviour to the shared renderer/editor, never to a
 host — the two surfaces must not fork again.
 
-## Spending trends render once
+## Money renders once
 
-Money follows the same rule. The monthly series and by-Head list are the shared
+Money follows the same rule. The `finance.trends` Pane
+(`viewComponents/FinanceTrendsView.tsx`) renders
+`components/finance/SpendingTrendsCard.tsx`, built from the shared chart
 renderers in `src/components/charts/` (`MonthlySpendingChart`,
-`SpendingByHeadList`, shaped by `spendingTrends.ts`); the Money page card and
-the `finance.trends` Pane (`viewComponents/FinanceTrendsView.tsx`) both consume
-`components/finance/SpendingTrendsCard.tsx`. Add trend behaviour there, never to
-one host — the page and the Conversation must show the same shape.
+`SpendingByHeadList`, shaped by `spendingTrends.ts`). The `finance.overview`
+Pane and the Money page's "Available" line share one itemised breakdown,
+`AvailableBreakdown` in `components/finance/AvailableCard.tsx`. Adding a
+transaction (`TransactionModal`) and correcting one (`TransactionDrawer`) render the
+same `TransactionFields`. Add behaviour to the shared renderer, never to one
+host.
 
 ## Where to put a new file
 
