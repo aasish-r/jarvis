@@ -307,16 +307,17 @@ function registerDefaultViewComponents(): void {
     component: FinanceTrendsView,
   });
   // One Money question (a bell item or a "Needs a look" row) opened as a
-  // Conversation. A tap on an answer is the `answer` action: the same
-  // `finance.update_expense` answer the chat gives in words, so Money, the
-  // bell and the thread all see one write. Matches the backend spec.
+  // Conversation. A tap on an answer is the `answer` action (the panel-only
+  // `finance.answer_review`): the same ledger write the chat makes in words,
+  // and the only path that may remove an account ("Not mine"). Matches the
+  // backend spec.
   registerViewComponent<FinanceReviewPayload>({
     id: "finance.review",
     title: "Needs a look",
     form: "pane",
     component: FinanceReviewView,
     actions: {
-      answer: { capability: "finance.update_expense", label: "Answer" },
+      answer: { capability: "finance.answer_review", label: "Answer" },
     },
   });
 }

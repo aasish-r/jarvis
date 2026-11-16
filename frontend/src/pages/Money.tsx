@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { apiErrorOf } from "../api/errors";
 import { queryKeys } from "../lib/queryKeys";
 import { useRevealConversation } from "../components/conversationReveal";
 import { useConversationSpine } from "../components/useConversationSpine";
@@ -30,6 +31,7 @@ import {
   useFinanceHeads,
   useFinanceHoldings,
   useFinanceMonth,
+  useFinanceTransactions,
   useFinanceOverview,
   useGmailConnection,
   useRestoreExpense,
@@ -68,6 +70,12 @@ const FILTER_PARAMS: Record<FeedFilter, Partial<FinanceTransactionFilters>> = {
   invested: { direction: "investment" },
   moved: { direction: "transfer" },
   review: { needs_review: true },
+};
+
+/** One row is enough: only the filter's `total_count` is read. */
+const WAITING_COUNT_FILTERS: FinanceTransactionFilters = {
+  needs_review: true,
+  limit: 1,
 };
 
 /** Read and clear the `?gmail=connected|error` the OAuth callback lands with. */
@@ -110,11 +118,31 @@ function correctedRuleFields(
   return fields.length > 0 ? fields : undefined;
 }
 
-/** `/money?filter=review` (the bell's "N more on Money") opens on Needs a look. */
-function initialFilter(): FeedFilter {
-  if (typeof window === "undefined") return "all";
-  const value = new URLSearchParams(window.location.search).get("filter");
-  return value === "review" ? "review" : "all";
+/**
+ * The page state a link can carry: `?filter=review` (the bell's "N more on
+ * Money") opens on Needs a look, and `?month=YYYY-MM` on that month. Opening a
+ * question in the Conversation writes both back into the history entry, so
+ * Back returns to the same view.
+ */
+function urlState(
+  search: string,
+  currentMonth: string,
+): { filter: FeedFilter | null; month: string | null } {
+  const params = new URLSearchParams(search);
+  const month = params.get("month");
+  return {
+    filter: params.get("filter") === "review" ? "review" : null,
+    month:
+      month && /^\d{4}-\d{2}$/.test(month) && month <= currentMonth
+        ? month
+        : null,
+  };
+}
+
+/** A 404/409 from the seed: the row was answered or removed since the page loaded. */
+function isGone(err: unknown): boolean {
+  const status = apiErrorOf(err).status;
+  return status === 404 || status === 409;
 }
 
 /**
@@ -127,9 +155,23 @@ export function Money() {
   const queryClient = useQueryClient();
   const today = todayLocalIso();
   const currentMonth = monthOf(today);
-  const [month, setMonth] = useState(currentMonth);
-  const [filter, setFilter] = useState<FeedFilter>(initialFilter);
+  const location = useLocation();
+  const [month, setMonth] = useState(
+    () => urlState(location.search, currentMonth).month ?? currentMonth,
+  );
+  const [filter, setFilter] = useState<FeedFilter>(
+    () => urlState(location.search, currentMonth).filter ?? "all",
+  );
   const navigate = useNavigate();
+  // A link into an already-mounted Money (the bell's "N more on Money" while on
+  // /money) changes only the URL: follow it on every navigation.
+  useEffect(() => {
+    const linked = urlState(location.search, currentMonth);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is an external input
+    if (linked.filter) setFilter(linked.filter);
+    if (linked.month) setMonth(linked.month);
+    // `location.key` changes on every navigation, even to the same URL.
+  }, [location.key, location.search, currentMonth]);
   const { startMoneyReview } = useConversationSpine();
   const revealConversation = useRevealConversation();
   const [headId, setHeadId] = useState<string | null>(null);
@@ -142,7 +184,9 @@ export function Money() {
 
   const feedFilters = useMemo<FinanceTransactionFilters>(
     () => ({
-      month,
+      // Needs a look is every waiting row, not one month's: a six-month import
+      // stages rows across months, and the button counts them all.
+      ...(filter === "review" ? {} : { month }),
       ...FILTER_PARAMS[filter],
       ...(headId ? { head_id: headId } : {}),
       ...(tag ? { tag } : {}),
@@ -157,6 +201,8 @@ export function Money() {
   const gmailQuery = useGmailConnection();
   const holdingsQuery = useFinanceHoldings();
   const feedQuery = useFinanceFeed(feedFilters);
+  // The all-months waiting count behind the "Needs a look" button.
+  const waitingQuery = useFinanceTransactions(WAITING_COUNT_FILTERS);
 
   const createExpense = useCreateExpense();
   const updateExpense = useUpdateExpense();
@@ -228,15 +274,29 @@ export function Money() {
     setBusyId(transaction.id);
     try {
       await startMoneyReview(transaction.id);
+      // The Pane lives beside the Conversation at `/` (a workspace route shows
+      // the workspace, not the Panel Set), so the review navigates home. Keep
+      // this view in the history entry so Back returns to the same month and
+      // filter.
+      const search = new URLSearchParams({ month });
+      if (filter === "review") search.set("filter", "review");
+      navigate(
+        { pathname: location.pathname, search: `?${search.toString()}` },
+        { replace: true },
+      );
       revealConversation();
       navigate("/");
     } catch (err) {
-      console.error("Opening the review failed", err);
-      // Answered or removed elsewhere since this page loaded: refresh it.
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.finance.all(),
-      });
-      notifyError("That one no longer needs a look.");
+      if (isGone(err)) {
+        // Answered or removed elsewhere since this page loaded: refresh it.
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.finance.all(),
+        });
+        notifyError("That one no longer needs a look.");
+      } else {
+        console.error("Opening the review failed", err);
+        notifyError("That question didn't open. Try again.");
+      }
     } finally {
       setBusyId(null);
     }
@@ -451,7 +511,9 @@ export function Money() {
           today={today}
           filter={filter}
           onFilterChange={setFilter}
-          needsReviewCount={monthData?.needs_review_count ?? 0}
+          needsReviewCount={
+            waitingQuery.data?.total_count ?? monthData?.needs_review_count ?? 0
+          }
           headFilter={
             headId && headName ? { id: headId, name: headName } : null
           }

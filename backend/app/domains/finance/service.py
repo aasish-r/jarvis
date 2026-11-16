@@ -136,16 +136,17 @@ def _effect() -> None:
 
 
 async def _sync_bell(db: AsyncSession, user_id: str) -> None:
-    """Mirror the open Money questions into the bell after a ledger write.
+    """Mark the owner's Money bell stale; it is reconciled once, before commit.
 
     Every write that can stage, answer, remove or re-key a question ends here,
     whichever path called it (Money, the Assistant, capture, a rule re-apply,
     pairing), so a bell item raises and resolves itself without each caller
-    knowing about the bell (``review_bell``).
+    knowing about the bell (``review_bell``). Marking is a dict write: a capture
+    pass staging hundreds of rows in one transaction pays for one reconcile.
     """
-    from app.domains.finance.review_bell import sync_review_bell
+    from app.domains.finance.review_bell import mark_review_bell_stale
 
-    await sync_review_bell(db, user_id)
+    mark_review_bell_stale(db, user_id)
 
 
 # --- Accounts -----------------------------------------------------------------
@@ -1355,10 +1356,26 @@ async def update_transaction(
     await db.flush()
     if retrip and _TRIP_FIELDS & set(data):
         await retrip_owner(db, user_id)
-    await _sync_bell(db, user_id)
+    if (before_status == "needs_review" or transaction.status == "needs_review") and (
+        _QUESTION_FIELDS & set(data)
+    ):
+        # Only a write that can stage, answer or re-key a question (or change
+        # what its bell line says) touches the bell; a note never does.
+        await _sync_bell(db, user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
+
+
+# The fields whose change can open, close, re-key or reword a Money question.
+_QUESTION_FIELDS = {
+    "status",
+    "account_id",
+    "review_question",
+    "review_options",
+    "amount_minor",
+    "occurred_on",
+}
 
 
 _TRIP_FIELDS = {"place", "occurred_on", "status", "direction", "merchant", "title", "tags"}
@@ -1384,6 +1401,27 @@ async def restore_transaction(
     await retrip_owner(db, transaction.user_id)
     await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
+    _effect()
+    return transaction
+
+
+async def restore_owner_flags(
+    db: AsyncSession,
+    transaction: FinanceTransaction,
+    *,
+    user_edited: bool | None = None,
+    trip_opt_out: bool | None = None,
+) -> FinanceTransaction:
+    """Put back the two flags an owner edit sets, for an undo that restores the edit.
+
+    ``update_transaction`` only ever sets them (an owner change claims the row);
+    undoing that change is the one caller allowed to clear them again.
+    """
+    if user_edited is not None:
+        transaction.user_edited = user_edited
+    if trip_opt_out is not None:
+        transaction.trip_opt_out = trip_opt_out
+    await db.flush()
     _effect()
     return transaction
 

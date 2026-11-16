@@ -114,10 +114,10 @@ function renderView(
 }
 
 describe("finance.review View Component", () => {
-  it("is registered for the Pane with the answer action on update_expense", () => {
+  it("is registered for the Pane with the answer action on the panel tap", () => {
     const def = getViewComponent("finance.review");
     expect(def?.form).toBe("pane");
-    expect(def?.actions?.answer?.capability).toBe("finance.update_expense");
+    expect(def?.actions?.answer?.capability).toBe("finance.answer_review");
   });
 
   it("shows the payment, its current classification, the question and the evidence", () => {

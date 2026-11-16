@@ -36,6 +36,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.db import add_pre_commit_hook
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance.models import FinanceAccount, FinanceTransaction
 from app.domains.finance.money import format_inr
@@ -52,6 +53,24 @@ MAX_MONEY_ITEMS = 3
 #: ``parsed_data["resolved_by"]`` on an item the sync resolved. An item the owner
 #: dismissed has no marker, which is how the sync knows not to raise it again.
 RESOLVED_BY_SYSTEM = "system"
+
+
+def mark_review_bell_stale(db: AsyncSession, user_id: str) -> None:
+    """Reconcile the owner's Money bell once, just before this transaction commits.
+
+    The ledger write path calls this instead of reconciling per write, so a
+    backfill staging 1,500 rows in one transaction costs one reconcile, and an
+    edit that cannot change a question does not mark at all.
+    """
+
+    async def _reconcile(session: AsyncSession) -> None:
+        try:
+            async with session.begin_nested():
+                await sync_review_bell(session, user_id)
+        except Exception:  # noqa: BLE001 - the bell must never cost a ledger commit
+            logger.exception("Money bell sync failed user=%s", user_id)
+
+    add_pre_commit_hook(db, ("finance_review_bell", user_id), _reconcile)
 
 
 def _key(suggestion: Suggestion) -> tuple[str, str]:
@@ -216,4 +235,11 @@ async def sync_review_bell(db: AsyncSession, user_id: str) -> bool:
     return changed
 
 
-__all__ = ["MAX_MONEY_ITEMS", "RESOLVED_BY_SYSTEM", "body_for", "parsed_for", "sync_review_bell"]
+__all__ = [
+    "MAX_MONEY_ITEMS",
+    "RESOLVED_BY_SYSTEM",
+    "body_for",
+    "mark_review_bell_stale",
+    "parsed_for",
+    "sync_review_bell",
+]

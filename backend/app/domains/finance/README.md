@@ -218,15 +218,27 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   Assistant **answers a Money question**: `answer` picks one of the row's `review_options` by label
   (loosely; "mine"/"not mine" map to an account question's two answers) and applies exactly the
   Money screen's one-tap PATCH (`patch` + `status: "posted"`, validated as `TransactionUpdate`); the
-  owner's own words are an ordinary correction posted with `status: "posted"`. With no `expense_id`
-  it acts on the row of the `finance.review` Pane open in the side panel (resolved server-side from
-  the active Panel Set). On a row that was waiting, the result renders `finance.review` for the next
-  open question (or the row settled) and carries `next_question`/`open_count` so the reply can offer
-  it, and the undo is the hidden `finance.restore_review` — a whole-row snapshot (plus every row
-  waiting on the account and the account itself when the answer settles an account question), so
-  undoing "Yes, mine" puts the account back to discovered and its rows back to waiting, and undoing
-  "Not mine" un-archives it and restores its rows. No new visible tool: the tool surface stays at
-  its ADR-0042 budget.
+  owner's own words are an ordinary correction posted with `status: "posted"`.
+  - **No id means the open Pane's row**, resolved server-side from the active Panel Set — but only
+    while that row still waits and was not already written this turn (the Pane only moves on once
+    the turn is persisted). Otherwise it is a model-readable error naming the row and the next open
+    question's id, so a second "and the next one…" in one turn cannot land on the row just answered.
+  - **"Not mine" is never applied from chat.** It archives the account and soft-deletes every row
+    waiting on it, and from free text it is the model's reading of the owner — or of text an email
+    put in front of it. The tool writes nothing (`needs_clarification`), renders the Pane again
+    and asks the owner to tap its "Not mine" chip; that tap (the hidden `finance.answer_review`,
+    reachable only through the Pane's action, never as a model tool) is the confirmation. One tap
+    on the control that already exists, rather than a second confirmation card through trust's
+    destructive tier, which would also have stopped every one-tap answer in the Pane.
+  - On a row that was waiting, the result renders `finance.review` for the next open question (or
+    the row settled) and carries `next_question`/`open_count`. The summary says what the patch did
+    (never the label), and the marker message is the deterministic "Answered the Money question".
+  - The undo is the hidden `finance.restore_review`: each row's state before **and after** the
+    answer (every PATCH field, deleted, `user_edited`, `trip_opt_out`), plus every row waiting on
+    the account and the account itself when the answer settles an account question. A field is put
+    back only while it still holds what the answer wrote, so a later edit survives; an account the
+    owner touched since (renamed, confirmed, re-archived in settings) is left alone, and so is its
+    rows' waiting state. No new visible tool: the tool surface stays at its ADR-0042 budget.
 - Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
   payee", #357), not a second write the model chooses.
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
@@ -242,17 +254,23 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 
 A row the code cannot settle asks a **Money question** — its `review_question`, or, for rows
 waiting only on a Discovered account, one question for the account. `review_queue.open_questions`
-derives the open set from the ledger; nothing else stores it. Question wording and options are
-capture's (`capture/`), consumed here as data, so a new option (or a new type such as `family`)
-needs nothing from this flow.
+derives the open set from the ledger (a plain-column read); nothing else stores it. Question
+wording and options are capture's (`capture/`), consumed here as data, so a new option (or a new
+type such as `family`) needs nothing from this flow. Capture drops a model answer whose patch is
+empty (its label would claim an effect the tap does not have); code's own "Yes, it's mine"-style
+answers keep their empty patch.
 
-- **The bell carries a few** (`review_bell.sync_review_bell`). After every ledger write that can
-  stage, answer, remove or re-key a question — `create_transaction` (when it stages),
-  `update_transaction` (incl. the account answers), `soft_delete_transaction`,
-  `restore_transaction`, `update_account` (confirm/archive), `apply_rule_from_transaction` and
-  `undo_rule_application` — the service calls `_sync_bell`, which reconciles `finance_review`
-  suggestions with the open set. Every capture path (staging, accept/ignore, investments pairing,
-  own-money pairing, receipts) goes through those service functions, so capture needs no bell call.
+- **The bell carries a few** (`review_bell.sync_review_bell`). A ledger write that can stage,
+  answer, remove or re-key a question — `create_transaction` (when it stages),
+  `update_transaction` (only when status, account, review fields, amount or date change on a
+  waiting row; a note never marks), `soft_delete_transaction`, `restore_transaction`,
+  `update_account`, `apply_rule_from_transaction` and `undo_rule_application` — **marks** the
+  session (`review_bell.mark_review_bell_stale`), and one reconcile runs just before that
+  transaction commits (`core.db.add_pre_commit_hook`, run by `JarvisSession.commit`, in a savepoint
+  whose failure is logged, never a ledger failure). A capture pass staging 1,500 rows therefore
+  pays one reconcile per commit, not one per row. Every capture path (staging, accept/ignore,
+  investments pairing, own-money pairing, receipts) goes through those service functions, so
+  capture needs no bell call.
   - One item per question, keyed `(ref_type, ref_id)` — the account for an account question
     ("Is HDFC Bank ••9556 yours? 44 payments wait on this."), the row otherwise (its question).
     Re-running never duplicates; a stray duplicate is resolved. A question that comes back (an undone
@@ -269,26 +287,37 @@ needs nothing from this flow.
     the owner dismissed ("not now") is not raised again for that key; the question stays on Money.
     Rows waiting on an **archived** discovered account's question are not open questions.
   - Items are opened, never approved (`409 opened_not_approved`).
+  - **Android** shows them as generic bell suggestions until it learns the type: its Approve is a
+    409, and its Dismiss is the owner's permanent "not now" for that question in the bell (the
+    question stays on Money's "Needs a look").
 - **Opening is a Conversation** (the bell only pulls). The bell item (`POST
   /api/conversation/suggestions/{id}/open`) and a Money "Needs a look" row (`POST
-  /api/conversation/finance/transactions/{id}/review`) seed the same assistant message — quoting the
-  question, naming the payment, inviting a tap or the owner's own words — with the `finance.review`
-  Pane: the row (amount, date, account, payee, title, Head, type, tags, place), its account, the
-  question with its options as one-tap chips, how many rows wait (account questions) and the
-  evidence headers with "Open in Gmail". Idempotent while that question's Pane is on screen.
+  /api/conversation/finance/transactions/{id}/review`) seed the same assistant message with the
+  `finance.review` Pane: the row (amount, date, account, payee, title, Head, type, tags, place), its
+  account, the question with its options as one-tap chips, how many rows wait (account questions)
+  and the evidence headers with "Open in Gmail". Idempotent while that question's Pane is on screen.
+- **Email text is data, never prompt.** Payee, title, account name, question and answer labels are
+  email-derived — a verified bank still relays a UPI payee name the sender chose. The seed message
+  (persisted as the assistant's words and replayed every turn) is deterministic: only the proven
+  amount, the date and the count. The per-turn `MONEY QUESTION OPEN` block
+  (`app/ai/turn_context.py`) puts code's facts (ids, amount, date, type, count) and the guidance
+  outside an `<email-data>` fence, and the email values inside it, each run through capture's
+  delimiter-safe sanitiser and capped; the fence is announced as untrusted, and only the data is
+  ever truncated. Tool results quote email text only as capped, sanitised data fields.
 - **Answering** lands on `update_transaction` exactly like the Money PATCH, so `user_edited`, payee
   rules (rows the owner edited are never overwritten by a rule re-apply), totals, the account
-  confirm/disown and the bell's resolution behave identically. A tap is the Pane's `answer`
-  action; a sentence is the Assistant's `finance.update_expense` (above). Each answer moves the Pane
-  to the next open question. The turn context names the open question every turn
-  (`MONEY QUESTION OPEN`, `app/ai/turn_context.py`), so "this", "that's fuel at HP, put it under
-  Travel", "this is my mom" or "not my card" resolve against the right row. Trust: the owner
-  editing their own ledger in a conversation they opened is a `write` (auto-applies, undoable);
-  "Not mine" is undoable through `finance.restore_review`.
+  confirm/disown and the bell's resolution behave identically. A tap is the Pane's `answer` action
+  (`finance.answer_review`); a sentence is the Assistant's `finance.update_expense` (above). Each
+  answer moves the Pane to the next open question. Trust: the owner editing their own ledger in a
+  conversation they opened is a `write` (auto-applies, undoable); removing an account needs the
+  owner's tap (above).
 - **Money keeps no parallel answering UI.** A "Needs a look" row shows its question with
   "Answer ›", which opens the review; the row itself still opens the drawer (the row's detail,
   evidence, every field, delete). Saving a waiting row in the drawer still posts it — it is the
-  row's editor, not a second question UI.
+  row's editor, not a second question UI. The Pane lives beside the Conversation at `/` (a
+  workspace route shows the workspace, not the Panel Set), so opening navigates home; Money first
+  writes its month and filter into the history entry, so Back returns to the same view. "Needs a
+  look" lists every waiting row (it is not month-scoped) and its count is the all-months total.
 
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
@@ -830,7 +859,10 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
 "Needs a look" rows open their question in the Conversation (`useConversation.startMoneyReview`,
 then `conversationReveal` shows the rail); the Pane is `viewComponents/FinanceReviewView.tsx`, and
 the evidence list is one component (`components/finance/EvidenceItems.tsx`) shared with the drawer.
-`/money?filter=review` opens on Needs a look (the bell's "N more on Money").
+`/money?filter=review` opens on Needs a look (the bell's "N more on Money"), followed on every navigation;
+`?month=YYYY-MM` opens a month. Needs a look is not month-scoped, and its count is the all-months
+`total_count` of `needs_review=true`. Opening a 404/409 row says it no longer needs a look; any
+other failure says it did not open.
 
 ## Tests
 
