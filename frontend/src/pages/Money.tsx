@@ -16,6 +16,7 @@ import { TransactionDrawer } from "../components/finance/TransactionDrawer";
 import { WhereItWent } from "../components/finance/WhereItWent";
 import {
   useApplyPayeeRule,
+  useUndoPayeeRule,
   useCreateExpense,
   useDeleteExpense,
   useFinanceAccounts,
@@ -48,6 +49,7 @@ import {
 } from "../ui";
 import type {
   FinanceReviewOption,
+  FinanceRuleField,
   FinanceTransaction,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -78,6 +80,30 @@ function takeGmailReturn(): "connected" | "error" | null {
   return value;
 }
 
+/** The rule fields the owner actually changed in this save (none: server default). */
+function correctedRuleFields(
+  prior: FinanceTransaction,
+  patch: FinanceTransactionUpdate,
+): FinanceRuleField[] | undefined {
+  const fields: FinanceRuleField[] = [];
+  if (patch.head_id !== undefined && patch.head_id !== prior.head_id) {
+    fields.push("head_id");
+  }
+  if (patch.direction !== undefined && patch.direction !== prior.direction) {
+    fields.push("direction");
+  }
+  if (
+    patch.tags !== undefined &&
+    patch.tags.join("\u0000") !== (prior.tags ?? []).join("\u0000")
+  ) {
+    fields.push("tags");
+  }
+  if (patch.title !== undefined && (patch.title ?? null) !== prior.title) {
+    fields.push("title");
+  }
+  return fields.length > 0 ? fields : undefined;
+}
+
 /**
  * The Money workspace: the month's cash flow over one AI-titled, day-grouped
  * feed. Every number comes from the finance service, and every write
@@ -95,8 +121,6 @@ export function Money() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // Flips once the backend says "always for this payee" isn't shipped yet.
-  const [ruleAvailable, setRuleAvailable] = useState(true);
 
   const feedFilters = useMemo<FinanceTransactionFilters>(
     () => ({
@@ -120,6 +144,7 @@ export function Money() {
   const deleteExpense = useDeleteExpense();
   const restoreExpense = useRestoreExpense();
   const applyRule = useApplyPayeeRule();
+  const undoRule = useUndoPayeeRule();
   const { connect: handleConnectGmail, connecting: gmailConnecting } =
     useGmailConnectAction();
   const undoToast = useUndoToast();
@@ -202,9 +227,8 @@ export function Money() {
     const patch: FinanceTransactionUpdate =
       prior.status === "needs_review" ? { ...body, status: "posted" } : body;
     await updateExpense.mutateAsync({ id: prior.id, body: patch });
-    // Undo reverts this row's edit. A rule's re-application across past rows
-    // carries an `undo_token` whose endpoint (#357) isn't defined yet; until it
-    // is, the rule itself is removed from Money settings.
+    // Undo reverts this row's edit; when a rule rode on it, the rule and its
+    // re-application across past rows are undone first (one tap undoes both).
     const undo = () => restoreRow(prior);
 
     if (!alwaysForPayee) {
@@ -213,21 +237,27 @@ export function Money() {
     }
     const payee = payeeOf(prior) ?? transactionTitle(prior);
     try {
-      const result = await applyRule.mutateAsync(prior.id);
-      if (result === null) {
-        setRuleAvailable(false);
-        undoToast({
-          message: "Saved — payee rules aren't available yet.",
-          undo,
-        });
-        return;
-      }
+      const result = await applyRule.mutateAsync({
+        transactionId: prior.id,
+        fields: correctedRuleFields(prior, patch),
+      });
+      const undoWithRule = async () => {
+        if (result.undo_token) {
+          const restored = await undoRule.mutateAsync(result.undo_token);
+          if (!restored) {
+            toast({
+              message: `The rule for ${payee} can no longer be undone. Remove it in Money settings.`,
+            });
+          }
+        }
+        await restoreRow(prior);
+      };
       undoToast({
         message:
           result.applied_count > 0
             ? `Saved, and applied to ${result.applied_count} more from ${payee}.`
             : `Saved. New mail from ${payee} will follow this.`,
-        undo,
+        undo: undoWithRule,
       });
     } catch (err) {
       console.error("Payee rule failed", err);
@@ -418,7 +448,6 @@ export function Money() {
         transaction={openTransaction}
         heads={heads}
         accounts={accounts}
-        ruleAvailable={ruleAvailable}
         onClose={() => setOpened(null)}
         onSave={handleSave}
         onDelete={handleDelete}

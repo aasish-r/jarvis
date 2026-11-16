@@ -28,7 +28,6 @@ interface Props {
   heads: FinanceHead[];
   accounts: FinanceAccount[];
   /** False once the backend said "always for this payee" isn't there yet. */
-  ruleAvailable: boolean;
   onClose(): void;
   onSave(
     prior: FinanceTransaction,
@@ -77,7 +76,6 @@ function DrawerBody({
   transaction,
   heads,
   accounts,
-  ruleAvailable,
   onClose,
   onSave,
   onDelete,
@@ -143,7 +141,7 @@ function DrawerBody({
           idPrefix="finance-edit"
         />
 
-        {ruleAvailable && payee ? (
+        {payee ? (
           <div className="flex items-center justify-between gap-4 rounded-md border border-border-subtle bg-bg-page px-3 py-2">
             <div className="min-w-0">
               <Text variant="body" className="block truncate">

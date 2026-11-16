@@ -108,8 +108,26 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `PVT LT`, `PTE`; ordinary words like "Company" stay) and a trailing city/country. A string that
   is only noise (a bare or phone-number VPA, a handle, a city, an aggregator stub like "Paytm" or
   "PhonePe QR", fewer than three characters) has no key and is rejected. A racing duplicate is a
-  400, not a 500. The email pipeline applies a rule on ingest before the model's suggestion
-  (#354, below); re-applying rules to past rows is T7; this domain owns the table, the key and CRUD.
+  400, not a 500. The key is normalised exactly once, on the way in. The email pipeline (#354) is
+  the ingest consumer: it calls `find_payee_rule` (Head, type, tags, title) before any AI guess.
+  **Rules are forward-looking**: deleting or editing one never touches past rows.
+- **Always for this payee** (#357): `POST /transactions/{id}/rule` with optional body
+  `{fields: ["head_id","direction","tags","title"]}` — the fields the owner actually corrected (the
+  Money screen sends the changed subset; omitted means Head, type and tags, and the title is only
+  learned when listed). It keys the row's counterparty (fallback merchant) through
+  `payee_match_key` (400 if nothing identifying, or nothing to teach), creates or updates the owner's
+  rule from the row's *current* values for those fields (an empty value never wipes what the rule
+  knows), then re-applies the rule, all time, to the owner's other live rows of the same key that
+  are not `user_edited`, without claiming them. A row's type is never moved across the
+  inflow/outflow boundary (refund/income vs expense/investment/transfer; head and tags still apply),
+  My share follows a type that is not expense/refund, and status is never changed: a row that was
+  asking a question keeps asking, now with the fields filled in. Returns
+  `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row holding, per changed
+  row and for the rule, the before and applied values; `POST /rules/undo/{token}` (204) reverts each
+  field only while it still holds the applied value (so later edits or a newer application stay),
+  deletes a rule the action created only if it is unchanged, skips rows the owner has edited since,
+  never resurrects a deleted rule, expires after 24 hours, and is a 404 when unknown, used, expired
+  or another owner's. Both writes emit the finance effect.
 
 ## Available
 
@@ -226,6 +244,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `{id, match_key, label, head_id, direction, tags, title, created_at, updated_at}`; `match_key` is
   normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a
   400); `label` defaults to the raw string given.
+- `POST /transactions/{id}/rule`, `POST /rules/undo/{token}` — see "Always for this payee".
 - `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (each
   Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
   per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.

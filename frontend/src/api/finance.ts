@@ -4,6 +4,7 @@ import type {
   FinanceAccountCreate,
   FinanceAccountUpdate,
   FinanceApplyRuleResponse,
+  FinanceRuleField,
   FinanceBill,
   FinanceBillCreate,
   FinanceBillUpdate,
@@ -260,16 +261,32 @@ export async function deleteRule(id: string): Promise<void> {
   await api.delete(`/finance/rules/${id}`);
 }
 
-/** "Always for this payee" (#357); null when the backend hasn't shipped it. */
-export function applyPayeeRule(
+/**
+ * "Always for this payee" (#357). `fields` are the corrected fields the rule
+ * should learn; omitted, the server learns Head, type and tags. A 404 means the
+ * row is gone, so it is an error like any other.
+ */
+export async function applyPayeeRule(
   transactionId: string,
-): Promise<FinanceApplyRuleResponse | null> {
-  return orNullOn404(async () => {
-    const res = await api.post<FinanceApplyRuleResponse>(
-      `/finance/transactions/${transactionId}/rule`,
-    );
-    return res.data;
+  fields?: FinanceRuleField[],
+): Promise<FinanceApplyRuleResponse> {
+  const res = await api.post<FinanceApplyRuleResponse>(
+    `/finance/transactions/${transactionId}/rule`,
+    fields ? { fields } : undefined,
+  );
+  return res.data;
+}
+
+/**
+ * Undo one "always for this payee" (#357): restores the rows the rule changed
+ * and the rule itself. `false` when the token is gone (used, expired).
+ */
+export async function undoPayeeRule(undoToken: string): Promise<boolean> {
+  const restored = await orNullOn404(async () => {
+    await api.post(`/finance/rules/undo/${undoToken}`);
+    return true;
   });
+  return restored === true;
 }
 
 // --- Gmail connection (#353) --------------------------------------------------

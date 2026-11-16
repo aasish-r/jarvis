@@ -28,10 +28,13 @@ def _config(tmp_path: Path) -> tuple[Config, str]:
     return config, url
 
 
-def test_email_extraction_migration_is_the_single_head():
+def test_email_extraction_migration_is_on_the_single_linear_chain():
     backend_dir = Path(__file__).parents[2]
     script = ScriptDirectory.from_config(Config(str(backend_dir / "alembic.ini")))
-    assert script.get_heads() == [REVISION]
+    heads = script.get_heads()
+    assert len(heads) == 1
+    chain = {rev.revision for rev in script.walk_revisions(base="base", head=heads[0])}
+    assert REVISION in chain
 
 
 def test_email_extraction_migration_up_and_down(tmp_path):

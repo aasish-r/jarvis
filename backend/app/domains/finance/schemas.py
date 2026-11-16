@@ -374,6 +374,21 @@ class PayeeRuleResponse(BaseModel):
     updated_at: datetime
 
 
+class ApplyRuleRequest(BaseModel):
+    """Optional body of "always for this payee": which corrected fields to teach.
+
+    Omitted means Head, type and tags; the title is only learned when listed.
+    """
+
+    fields: list[Literal["head_id", "direction", "tags", "title"]] | None = None
+
+
+class ApplyRuleResponse(BaseModel):
+    rule: PayeeRuleResponse
+    applied_count: int
+    undo_token: str
+
+
 def serialize_payee_rule(rule: FinancePayeeRule) -> PayeeRuleResponse:
     return PayeeRuleResponse(
         id=rule.id,
