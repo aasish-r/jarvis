@@ -659,3 +659,71 @@ async def test_archived_explicit_null_and_concurrent_seed_are_safe(db, sample_us
         select(func.count()).select_from(FinanceHead).where(FinanceHead.user_id == user_id)
     )
     assert count == 1
+
+
+LEGACY_EIGHT = (
+    "Fuel",
+    "Groceries",
+    "Dining",
+    "Rent",
+    "Utilities",
+    "Shopping",
+    "Subscriptions",
+    "Car service",
+)
+
+
+async def _seed_legacy_heads(db, user_id, names=LEGACY_EIGHT, *, deterministic=True):
+    for index, name in enumerate(names):
+        head_id = service.default_head_id(user_id, name) if deterministic else None
+        db.add(FinanceHead(id=head_id, user_id=user_id, name=name, sort_order=index))
+    await db.flush()
+
+
+async def test_untouched_legacy_default_heads_upgrade_to_the_current_defaults(db, sample_user):
+    """An owner seeded by the old eight-Head default (and nothing else) gets the new list."""
+    user_id = sample_user.id
+    await _seed_legacy_heads(db, user_id)
+
+    heads = await service.ensure_default_heads(db, user_id)
+
+    assert [head.name for head in heads] == list(service.DEFAULT_HEADS)
+    names = set(await db.scalars(select(FinanceHead.name).where(FinanceHead.user_id == user_id)))
+    assert "Utilities" not in names and "Car service" not in names
+
+
+async def test_legacy_heads_in_use_are_never_replaced(db, sample_user):
+    user_id = sample_user.id
+    await _seed_legacy_heads(db, user_id)
+    # A row booked under the old defaults (inserted directly: going through
+    # create_transaction would seed first, which is the upgrade under test).
+    utilities_id = service.default_head_id(user_id, "Utilities")
+    db.add(
+        FinanceTransaction(
+            user_id=user_id,
+            occurred_on=date(2026, 10, 5),
+            amount_minor=100_000,
+            my_share_minor=100_000,
+            direction="expense",
+            head_id=utilities_id,
+        )
+    )
+    await db.flush()
+
+    heads = await service.ensure_default_heads(db, user_id)
+
+    assert [head.name for head in heads] == list(LEGACY_EIGHT)
+
+
+async def test_owner_made_or_renamed_heads_are_never_replaced(db, sample_user):
+    user_id = sample_user.id
+    # Same names, but not the deterministic seed ids: the owner made these.
+    await _seed_legacy_heads(db, user_id, deterministic=False)
+    assert [h.name for h in await service.ensure_default_heads(db, user_id)] == list(LEGACY_EIGHT)
+
+
+async def test_a_partial_or_extended_legacy_set_is_left_alone(db, sample_user):
+    user_id = sample_user.id
+    await _seed_legacy_heads(db, user_id, names=LEGACY_EIGHT[:7])
+    heads = await service.ensure_default_heads(db, user_id)
+    assert [head.name for head in heads] == list(LEGACY_EIGHT[:7])
