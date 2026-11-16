@@ -46,6 +46,10 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   yours) or `investment`. **Only expenses and refunds are spending** — refunds subtract; income,
   transfers and investments never count in spending, trends, month spend or a task's Actual cost, and
   are never split (My share is the whole amount). Each has its own month figure instead.
+- **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
+  out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
+  answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
+  The list's `total_minor` stays filter-scoped and a task's Actual cost still counts linked rows.
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
 - **Titles, tags, places.** `title` is the human line the feed shows (the UI falls back to `merchant`).
   `tags` is a JSON list normalised to lower-kebab, de-duplicated, at most 8 tags of at most 40 chars;
@@ -55,11 +59,14 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   the other own account of a transfer; it must be the owner's and differ from `account_id`.
 - **Inline review.** A `needs_review` row may carry `review_question` and up to three
   `review_options` (`{label, patch}`); each patch is validated as a `TransactionUpdate` and stored
-  with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`; posting a
-  row clears its question and options.
+  with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
+  **keeps** the question and options stored (the UI shows them only while the row needs review), and
+  PATCH accepts `review_question`/`review_options`, so undoing an answer re-sends the prior status,
+  fields and review state and restores the row exactly.
 - **`user_edited`** is set by any owner edit (REST PATCH or `finance.update_expense`) that changes
-  anything beyond `status`; accepting a guess as-is (a status-only PATCH) confirms without claiming
-  the row. Automated passes (receipt enrichment, rule re-apply, re-import) must never overwrite a
+  anything beyond the review state (`status`, `review_question`, `review_options`); accepting a guess
+  as-is, or an undo that only puts the question back, does not claim the row (an undo that restores
+  fields may leave it `user_edited`). Automated passes (receipt enrichment, rule re-apply, re-import) must never overwrite a
   `user_edited` row; automated callers pass `owner_edit=False` to `update_transaction`. A manual
   (`source=manual`) row is owner-authored by construction, so automated passes skip it too.
 - **Deletion is soft** (`deleted_at`); soft-deleted rows leave every read and can be restored.
@@ -179,7 +186,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `bank_alert`/`card_alert`/`investment` from the candidate's account, else `other`, until the email
   pipeline stores an extraction kind (`merchant_receipt`/`statement`); `summary` is the parse note.
 - `GET /month?month=YYYY-MM` (default: owner-local current month) — Spent (expense My share − refunds),
-  Invested, Came in (income), Moved (transfers), the month's `needs_review_count`, spending `by_head`
+  Invested, Came in (income), Moved (transfers) — all posted rows only — the month's
+  `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
   (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name) and the
   top ten spending `top_tags` with their first/last day.
 - `GET|POST /rules`, `PATCH|DELETE /rules/{id}` — payee rules
