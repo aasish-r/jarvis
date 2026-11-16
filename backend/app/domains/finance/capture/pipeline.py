@@ -76,15 +76,16 @@ def flow_of(direction: str | None) -> tuple[str, ...]:
     return INFLOW if direction in INFLOW else OUTFLOW
 
 
-def _same_flow_rows(direction: str | None) -> ColumnElement[bool]:
-    """Rows on the same side of the money as ``direction``, a family row by its ``flow``."""
-    flow = flow_of(direction)
+def _same_flow_rows(direction: str | None, flow: str | None = None) -> ColumnElement[bool]:
+    """Rows on the same side of the money as ``direction`` (a family ``direction``
+    is on the side its ``flow`` says); a family row is matched by its own ``flow``."""
+    if direction == FAMILY:
+        side = finance_service.side_of_direction(FAMILY, flow)
+    else:
+        side = "in" if direction in INFLOW else "out"
     return or_(
-        FinanceTransaction.direction.in_(flow),
-        and_(
-            FinanceTransaction.direction == FAMILY,
-            FinanceTransaction.flow == ("in" if flow == INFLOW else "out"),
-        ),
+        FinanceTransaction.direction.in_(INFLOW if side == "in" else OUTFLOW),
+        and_(FinanceTransaction.direction == FAMILY, FinanceTransaction.flow == side),
     )
 
 
@@ -294,8 +295,12 @@ async def _find_match(
     exclude_candidate_id: str,
     exclude_transaction_id: str | None = None,
     direction: str | None = None,
+    flow: str | None = None,
 ) -> MatchResult:
     """Strong = same real payment; medium = possible duplicate (must be reviewed).
+
+    ``flow`` is the side of a ``family`` ``direction`` (a family row has no
+    side in its type).
 
     ``direction`` lets an explicit accept override choose which side of a
     same-amount pair (e.g. an unknown candidate accepted as income) is matched;
@@ -336,7 +341,7 @@ async def _find_match(
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
-        _same_flow_rows(direction or candidate.direction),
+        _same_flow_rows(direction or candidate.direction, flow),
         FinanceTransaction.amount_minor == candidate.amount_minor,
         FinanceTransaction.occurred_on == candidate.occurred_on,
     )

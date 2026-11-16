@@ -151,8 +151,11 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
             "direction IN ('expense', 'refund', 'income', 'transfer', 'investment', 'family')",
             name="ck_finance_transactions_direction",
         ),
+        # A family row always says which way it went; no other row has a side.
         CheckConstraint(
-            "flow IS NULL OR flow IN ('out', 'in')", name="ck_finance_transactions_flow"
+            "(direction = 'family' AND flow IS NOT NULL AND flow IN ('out', 'in')) "
+            "OR (direction != 'family' AND flow IS NULL)",
+            name="ck_finance_transactions_flow",
         ),
         CheckConstraint(
             "source IN ('manual', 'gmail', 'phone', 'sms', 'import')",
