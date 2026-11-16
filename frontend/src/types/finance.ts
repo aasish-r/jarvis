@@ -289,6 +289,10 @@ export interface FinanceSettings {
   payday_day: number;
   buffer_minor: number;
   currency: string;
+  /** The owner's override; null means inferred from spending (#361). */
+  home_city?: string | null;
+  /** What spending says, shown as the field's placeholder (#361). */
+  inferred_home_city?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -326,6 +330,8 @@ export interface FinanceSettingsUpdate {
   payday_day?: number;
   buffer_minor?: number;
   currency?: string;
+  /** "" clears the override. */
+  home_city?: string;
 }
 
 export interface FinanceBill {

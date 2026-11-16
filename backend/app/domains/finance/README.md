@@ -14,6 +14,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
+- `places.py` — the curated city gazetteer, FASTag plaza table and the evidence check (#361).
+- `trips.py` — home-city inference and derived trip tags (#361).
 - `normalize.py` — pure text normalisers: `payee_match_key` (the **one** payee-rule key; the email
   pipeline and "always for this payee" reuse it), `normalize_tags` and `normalize_place`.
 - `windows.py` — pure date arithmetic: the payday window (strictly after the user-local today, clamped
@@ -656,6 +658,33 @@ negative, `X` for NA, `$` for a currency sign) so a layout the parser misses can
 a fixture without its content. `cas-requeue` resets the owner's `ok`, `suspect`, `unreadable`,
 `not_cas` and `failed` statements to `pending` so a parser fix re-applies on the next pass (their
 holdings stay visible until each is read again).
+
+### Places and trips from the evidence (#361)
+
+- **Places are never invented.** The extraction's `place` (card-alert city, FASTag plaza, hotel city,
+  ride pickup/drop) survives only if the email text states it (`places.ground_place`, called once in
+  `processor.apply_extraction`; a known alias counts, an inferred nearest city does not). Stored places
+  are normalised to a city by `places.py`: one curated `CITIES` gazetteer (Vizag, Bangalore, Gurgaon,
+  Bombay, Secunderabad -> Hyderabad ... ) and one `PLAZAS` table (FASTag plaza -> nearest city/state, an
+  approximation). An unlisted plaza keeps its own name with the region unknown. `normalize_place` uses it
+  for every writer (owner, Assistant, capture).
+- **Home city** = `finance_settings.home_city` (owner override; `""` clears; Settings drawer "Home city"
+  with the inferred value as placeholder) else the city of most posted expenses in the last 90 days
+  (toll plazas excluded). `GET/PUT /settings` return `home_city` and `inferred_home_city`.
+- **Trips** (`trips.py`) are a derived Tag, not a record. Days with a posted expense whose city is not
+  home form a trip; a gap of at most one day without away-spend does not break it, an away hotel row also
+  covers the next day (its night). A trip needs two or more days. It is named `<city>-trip` (the most
+  frequent non-toll away city; `vizag-trip`), repeats of the same name get `-<mon>-<yyyy>` (the earlier
+  trip keeps the plain name). The tag goes on every posted expense/refund inside the window that is away
+  from home, or is travel (toll, FASTag, fuel, hotel, flight/train keywords) and not placed at home.
+  Rows therefore appear in `month.top_tags` with the trip's span and in the tag filter with equal totals.
+- **Owner wins.** `trips.recompute` never touches a `user_edited` row. `trip_opt_out` records that the
+  trip tag on a row is the owner's call (they removed it, or wrote one at create); the derived trip never
+  adds, changes or strips it. Recompute writes with `owner_edit=False`, is idempotent, and runs on
+  create/update/delete of a placed or travel row, on a `home_city` change, and at the start of every
+  extraction pass (`finance_service.retrip_owner`) which is also the one-time backfill of rows booked
+  before trips existed. A trip tag in the owner's own tags on an edited row can go stale if its trip is
+  later renamed; trips are always recomputed from all of the owner's rows.
 
 ### Evidence lifecycle
 
