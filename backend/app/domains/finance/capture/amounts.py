@@ -61,6 +61,9 @@ CREDIT_REACH = 40
 _VERBS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\b(?:debited|spent|paid|sent|withdrawn|charged)\b", re.I), DEBIT),
     (re.compile(r"\bdebit\b[^.\n]{0,40}?\bof\b", re.I), DEBIT),
+    # A card charge in the issuer's words: "Thank you for using your HDFC Bank
+    # Credit Card ending 2210 for Rs.8,551.80 at …" (#354).
+    (re.compile(r"\busing your\b[^.\n]{0,50}?\bcard\b", re.I), DEBIT),
     (re.compile(r"\b(?:credited|received|deposited|refunded)\b", re.I), CREDIT),
     (re.compile(r"\b(?:credit|deposit)\b[^.\n]{0,40}?\bof\b", re.I), CREDIT),
     (re.compile(r"\bpayment\s+of\b", re.I), NEUTRAL),

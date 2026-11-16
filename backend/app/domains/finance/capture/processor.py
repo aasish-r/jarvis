@@ -39,7 +39,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 
 from sqlalchemy import and_, case, func, or_, select, update
@@ -56,6 +56,7 @@ from app.domains.finance import service as finance_service
 from app.domains.finance.capture import (
     accounts,
     cas_import,
+    fastag,
     investments,
     own_money,
     pipeline,
@@ -63,14 +64,12 @@ from app.domains.finance.capture import (
     triage,
     verify,
 )
-from app.domains.finance.capture.amounts import money_figures
 from app.domains.finance.capture.candidate import ParsedCandidate
 from app.domains.finance.capture.crypto import decrypt_body, encrypt_body
 from app.domains.finance.capture.extraction import PROMPT_VERSION, EmailExtraction, extract_email
 from app.domains.finance.capture.models import FinanceSourceRecord
 from app.domains.finance.capture.trust import institution_for_domain, sender_class
 from app.domains.finance.models import FinanceAccount
-from app.domains.finance.money import format_inr
 from app.domains.finance.schemas import TransactionUpdate
 
 logger = logging.getLogger(__name__)
@@ -183,7 +182,13 @@ def review_options(
         patch = dict(option.patch)
         if set(patch) - finance_service.REVIEW_PATCH_FIELDS:
             continue
-        if {"head_id", "counter_account_id", "account_answer"} & set(patch):
+        if {
+            "head_id",
+            "counter_account_id",
+            "account_id",
+            "account_answer",
+            "duplicate_answer",
+        } & set(patch):
             continue
         if allowed is not None and patch.get("direction") and patch["direction"] not in allowed:
             continue
@@ -198,24 +203,6 @@ def review_options(
             continue
         kept.append({"label": option.label, "patch": patch})
     return tuple(kept)
-
-
-def model_question(question: str, amount_minor: int, payee: str | None) -> str | None:
-    """The model's question as the owner sees it, anchored to the proven amount.
-
-    A question that already states the proven amount is kept; one that states a
-    different amount is dropped (``None``: the deterministic question is used);
-    one with no amount is led by the amount code proved ("₹80,000 to X — …").
-    """
-    body = question.strip()
-    figures = {figure.value for figure in money_figures(body) if not figure.foreign}
-    if figures == {amount_minor}:
-        return body[:300]
-    if figures:
-        return None
-    lead = format_inr(amount_minor) + (f" to {payee}" if payee else "")
-    body = body[:1].lower() + body[1:] if body else "is this yours?"
-    return f"{lead} — {body}"[:300]
 
 
 def _without(reasons: list[str], *drop: str) -> list[str]:
@@ -315,15 +302,37 @@ async def _local_day(db: AsyncSession, user_id: str, record: FinanceSourceRecord
     return stamp.replace(tzinfo=UTC).astimezone(tz).date()
 
 
-async def _book(
+@dataclass
+class Resolution:
+    """One proven email resolved against the owner: account, rule, suggestion."""
+
+    account: FinanceAccount | None
+    account_last4: str | None
+    rule: object | None
+    reasons: list[str]
+    booking_type: str | None
+    head_id: str | None
+    title: str | None
+    tags: list[str]
+    counterparty: str | None
+    merchant: str | None
+    place: str | None
+    reference_id: str | None
+    day: date
+
+
+async def resolve(
     db: AsyncSession,
     user_id: str,
     record: FinanceSourceRecord,
     extraction: EmailExtraction,
     assessment: verify.Assessment,
     context: OwnerContext,
-) -> tuple[pipeline.IngestOutcome, tuple[str, ...]]:
-    """Resolve and book one proven money-moving email; returns the reasons kept."""
+    *,
+    take_balance: bool = True,
+) -> Resolution:
+    """The account (discovered if new), the payee rule, the open reasons and the
+    suggestion for one proven email. Shared by booking and the requeue."""
     account: FinanceAccount | None = None
     account_last4 = assessment.account_last4
     if account_last4 and assessment.account_kind and assessment.institution:
@@ -336,7 +345,7 @@ async def _book(
         )
         if account is None:
             account_last4 = None  # an archived ("not mine") account: ask, never book
-        elif assessment.balance_minor is not None and not account.discovered:
+        elif take_balance and assessment.balance_minor is not None and not account.discovered:
             # Only a confirmed account takes a balance, and only as of the time
             # the email itself states (never the received time).
             stated_at = await _stated_at(db, user_id, assessment, extraction)
@@ -361,7 +370,8 @@ async def _book(
             elif verify.type_conflicts(assessment.direction, booking_type):
                 reasons.append(verify.TYPE_CONFLICT)
     if account is not None and account.discovered:
-        reasons.append(verify.NEW_ACCOUNT)  # last: any other question is asked first
+        # First: one "Yes, mine" posts every row that waits only on the account.
+        reasons.insert(0, verify.NEW_ACCOUNT)
     head_id = rule.head_id if rule is not None and rule.head_id else None
     if head_id is None and extraction.head:
         head_id = context.heads.get(extraction.head.lower())
@@ -370,48 +380,111 @@ async def _book(
     counterparty = extraction.counterparty
     if assessment.kind == "investment_confirmation" and assessment.sender_class == "investment":
         counterparty = assessment.institution or counterparty
+    merchant = extraction.merchant
+    place = extraction.place
+    reference_id = assessment.reference_id
 
-    amount = assessment.amount_minor or 0
-    day = assessment.occurred_on or await _local_day(db, user_id, record)
-    payee = extraction.merchant or counterparty
+    if "toll_key" in assessment.extras:
+        # A FASTag toll (code read it): the plaza is the payee and the place, the
+        # Head is Travel, and the toll's own key is its dedupe identity.
+        plaza = assessment.extras.get("toll_plaza")
+        pretty = fastag.pretty_plaza(plaza)
+        reference_id = assessment.extras.get("toll_key") or f"{fastag.KEY_PREFIX}rec:{record.id}"
+        merchant = pretty or merchant
+        place = plaza or place
+        if rule is None:
+            head_id = context.heads.get(fastag.TOLL_HEAD.lower())
+            title = f"Toll at {pretty}" if pretty else "Toll"
+            tags = list(fastag.TOLL_TAGS)
+            counterparty = pretty or counterparty
+
+    return Resolution(
+        account=account,
+        account_last4=account_last4,
+        rule=rule,
+        reasons=reasons,
+        booking_type=booking_type,
+        head_id=head_id,
+        title=title,
+        tags=tags,
+        counterparty=counterparty,
+        merchant=merchant,
+        place=place,
+        reference_id=reference_id,
+        day=assessment.occurred_on or await _local_day(db, user_id, record),
+    )
+
+
+def build_candidate(
+    resolved: Resolution,
+    extraction: EmailExtraction,
+    assessment: verify.Assessment,
+    context: OwnerContext,
+    kind: str,
+    open_reasons: list[str],
+) -> ParsedCandidate:
+    """The typed candidate the shared core books.
+
+    The owner-facing question is deterministic, by reason (``pipeline.review_prompt``),
+    never the model's text; only the account question is set here. The model's
+    answers ride along when they pass the allowlist.
+    """
+    account = resolved.account
+    stage_reason = open_reasons[0] if open_reasons else None
+    question: str | None = None
+    options: tuple[dict, ...] = ()
+    if stage_reason == verify.NEW_ACCOUNT and account is not None:
+        question = finance_service.account_review_question(account)
+        options = tuple(finance_service.account_review_options())
+    elif stage_reason:
+        options = review_options(extraction, context, assessment.direction)
+    return ParsedCandidate(
+        parser_id="gmail-llm",
+        parser_version=PROMPT_VERSION,
+        kind=kind,
+        amount_minor=assessment.amount_minor,
+        merchant=resolved.merchant,
+        occurred_on=assessment.occurred_on,
+        account_last4=resolved.account_last4,
+        account_kind=assessment.account_kind,
+        reference_id=resolved.reference_id,
+        trusted=assessment.sender_trusted and assessment.amount_verified,
+        title=resolved.title,
+        tags=tuple(resolved.tags),
+        counterparty=resolved.counterparty,
+        place=resolved.place,
+        head_id=resolved.head_id,
+        account_id=account.id if account is not None else None,
+        stage_reason=stage_reason,
+        stage_reasons=tuple(open_reasons),
+        review_question=question,
+        review_options=options,
+    )
+
+
+async def _book(
+    db: AsyncSession,
+    user_id: str,
+    record: FinanceSourceRecord,
+    extraction: EmailExtraction,
+    assessment: verify.Assessment,
+    context: OwnerContext,
+) -> tuple[pipeline.IngestOutcome, tuple[str, ...]]:
+    """Resolve and book one proven money-moving email; returns the reasons kept."""
+    resolved = await resolve(db, user_id, record, extraction, assessment, context)
+    account, reasons, day = resolved.account, resolved.reasons, resolved.day
 
     def candidate(kind: str, open_reasons: list[str]) -> ParsedCandidate:
-        stage_reason = open_reasons[0] if open_reasons else None
-        question: str | None = None
-        options: tuple[dict, ...] = ()
-        if stage_reason == verify.NEW_ACCOUNT and account is not None:
-            question = finance_service.account_review_question(account)
-            options = tuple(finance_service.account_review_options())
-        elif stage_reason and extraction.review_question:
-            question = model_question(extraction.review_question, amount, payee)
-            if question is not None:
-                options = review_options(extraction, context, assessment.direction)
-        return ParsedCandidate(
-            parser_id="gmail-llm",
-            parser_version=PROMPT_VERSION,
-            kind=kind,
-            amount_minor=assessment.amount_minor,
-            merchant=extraction.merchant,
-            occurred_on=assessment.occurred_on,
-            account_last4=account_last4,
-            account_kind=assessment.account_kind,
-            reference_id=assessment.reference_id,
-            trusted=assessment.sender_trusted and assessment.amount_verified,
-            title=title,
-            tags=tuple(tags),
-            counterparty=counterparty,
-            place=extraction.place,
-            head_id=head_id,
-            account_id=account.id if account is not None else None,
-            stage_reason=stage_reason,
-            stage_reasons=tuple(open_reasons),
-            review_question=question,
-            review_options=options,
-        )
+        return build_candidate(resolved, extraction, assessment, context, kind, open_reasons)
 
     if assessment.kind == "investment_confirmation":
         paired = await investments.pair_confirmation(
-            db, user_id, record, candidate("investment", reasons), day=day, platform=counterparty
+            db,
+            user_id,
+            record,
+            candidate("investment", reasons),
+            day=day,
+            platform=resolved.counterparty,
         )
         if paired is not None:
             return paired, tuple(reasons)
@@ -420,6 +493,7 @@ async def _book(
         parsed = candidate("investment", reasons)
         return await pipeline.book_parsed(db, user_id, record, parsed), tuple(reasons)
 
+    booking_type = resolved.booking_type
     if account is not None and assessment.direction == "debit" and booking_type in pipeline.OUTFLOW:
         completed = await investments.complete_staged_investment(
             db,
@@ -438,7 +512,7 @@ async def _book(
     # Own money (#355): self-transfers, card bills and investment platforms are
     # decided by rule before the model's type, then the two legs of a move pair.
     return await own_money.book(
-        db, user_id, record, parsed, assessment=assessment, account=account, rule=rule
+        db, user_id, record, parsed, assessment=assessment, account=account, rule=resolved.rule
     )
 
 
@@ -784,6 +858,10 @@ async def _process_pending(
             await _write_one(db, user_id, item, extraction, model, context, report)
     # Rows booked before #355 get the own-money rules and pairing once.
     await own_money.backfill_once(db, user_id)
+    # Rows booked before the real-data fixes are re-read once (no model call).
+    from app.domains.finance.capture import requeue  # lazy: requeue builds on this module
+
+    await requeue.requeue_once(db, user_id)
     logger.info(
         "finance email extraction user=%s processed=%d failed=%d outcomes=%s",
         user_id,

@@ -23,7 +23,7 @@ from app.domains.finance.models import (
     FinanceTransaction,
 )
 
-AccountKind = Literal["bank", "credit_card", "investment"]
+AccountKind = Literal["bank", "credit_card", "investment", "wallet"]
 TransactionDirection = Literal["expense", "refund", "income", "transfer", "investment"]
 TransactionSource = Literal["manual", "gmail", "phone", "sms", "import"]
 TransactionStatus = Literal["posted", "needs_review"]
@@ -200,6 +200,9 @@ class TransactionUpdate(BaseModel):
     # ``mine`` confirms the account and posts its waiting rows; ``not_mine``
     # archives it and removes them. Never stored on the row.
     account_answer: Literal["mine", "not_mine"] | None = None
+    # The answer to "₹X to Y again on 10 Nov — a separate payment?" (#354):
+    # ``same`` removes this row as a repeat (restorable). Never stored on the row.
+    duplicate_answer: Literal["same"] | None = None
 
 
 class TransactionResponse(BaseModel):

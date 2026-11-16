@@ -162,6 +162,9 @@ HDFC_NEFT_LOW_CONFIDENCE = Email(
         available_balance="Rs. 1,23,456.50",
         title="NEFT to Rajesh Kumar",
         head=None,
+        # Unsure it is not a move to the owner's other bank: a TYPE doubt, which
+        # still holds the row (a plain spend's doubt never does, #354).
+        transaction_type="transfer",
         confidence=0.55,
         review_question="Is ₹25,000 to Rajesh Kumar yours?",
         review_options=[

@@ -7,7 +7,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 
 ## Files
 
-- `models.py` — `FinanceAccount` (bank money on hand, credit-card dues or an investment platform),
+- `models.py` — `FinanceAccount` (bank money on hand, credit-card dues, an investment platform or a
+  `wallet`: a FASTag, keyed by the vehicle's last four digits, #354),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
   upcoming charge), `FinanceSettings` (payday day + buffer + the encrypted CAS passwords),
@@ -44,7 +45,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -146,7 +147,7 @@ One read returns the number **and** the rows that explain it:
 
 ```
 window            = start (user-local today) → next payday strictly after today
-money_on_hand     = Σ bank balances
+money_on_hand     = Σ bank balances (never a wallet / FASTag or an investment platform)
 card_dues         = Σ credit-card balances (outstanding)
 bills_due         = Σ one occurrence of each active Bill inside the window (overdue included;
                     a monthly Bill rolls to its next occurrence)
@@ -437,8 +438,18 @@ ordinary ledger writes, and nothing books from text code has not verified.
    - **sender proven**: `dkim_domain` on `BANK_DKIM_DOMAINS` (domain or subdomain; not From
      alignment — HSBC signs as `hsbc.com`); platforms only for `investment_confirmation`.
    - **identity proven**: last-4 only in a masked/ending context (`XX1234`, `**1234`, `ending 1234`,
-     `A/c 1234`, `card no 1234`, `SuperCard 0618`) and not part of a longer number; a reference
-     needs ≥ 8 digits on a token boundary, not masked and not an account number.
+     `A/c 1234`, `a/c no. 1234`, `Account Number: XX1234`, `card no 1234`, `SuperCard 0618`) and not
+     part of a longer number; unmasked digits only right after an account word and only as exactly
+     four. When the model gave none, code reads the owner's own account itself (`own_last4`: "from
+     account 9556", "your A/c **9556"; exactly one such account named, never a payee's "to A/c …").
+     A reference needs ≥ 8 digits on a token boundary, not masked and not an account number.
+   - **FASTag tolls** (`fastag.read`): toll wording (toll plaza / `TollPlaza` / toll transaction /
+     plaza / parking) **and** an Indian registration number (`TG08BG5569`, spaces allowed) or a
+     numbered tag id, on a bank-signed debit. The tag is the account: kind `wallet`, last-4 = the
+     vehicle's last four digits (a bank-linked tag whose alert names the bank account keeps that
+     account). A toll is a charge by definition (debit, `expense`); the plaza is read after "at"
+     (or the model's merchant when the text states it); the dedupe key is the toll's transaction
+     id (≥ 8 digits), else vehicle + date + time of day, prefixed `toll:`.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -447,31 +458,54 @@ ordinary ledger writes, and nothing books from text code has not verified.
      otherwise `type_unclear`. A debit with no verb keeps the model's direction (an outflow cannot
      inflate income).
 
+   - **confidence**: amount, sender and the debit are proven by code, so the model's doubt (its
+     confidence < 0.75) is about the Head or the type. It **never holds an expense with a proven
+     debit** (a debit verb — including the issuer's "Thank you for using your … Card … for Rs" — or
+     a toll): that posts with the model's Head, or none if it named none. `low_confidence` still
+     stages a transfer / investment / income / refund.
+
    An unproven amount or sender → `evidence`: no row at all. Otherwise the reasons collected —
-   also confidence < 0.75 and no account — make it `book` (none) or `stage`.
+   also low confidence on a type and no account — make it `book` (none) or `stage`.
 4. **Resolve** (`accounts.py`). The account by institution (from the DKIM domain; names compared
    on a normalised key, so "HDFC" matches "HDFC Bank") + last-4 + kind: an existing one, else a
    `discovered` account ("HDFC Bank", "HDFC Bank Credit Card"; `last4` stored separately). An
    archived account is never re-created (the row stages without one). A proven balance updates a
    **confirmed** bank account, as of the time the email states (its date and time, owner-local),
    unless a newer balance is stored; a discovered account takes no balance. **A row on a discovered account always waits**
-   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" (one question per account — every waiting
-   row carries the same text) with "Yes, mine" / "Not mine" (`account_answer`). Answering the
-   account question, or confirming the account in settings, posts every row that waited only for
-   it and confirms the account; answering a row staged for another reason does not. "Not mine"
-   archives it and removes those rows. `account_answer` is a 400 unless the row still asks that
-   question about a discovered account. When a row has another open question, that one is asked first. The payee rule
+   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI FASTag ••5569 yours?" for a
+   wallet; one question per account — every waiting row carries the same text) with "Yes, mine" /
+   "Not mine" (`account_answer`). **The account question is asked first**: answering it, or
+   confirming the account in settings, confirms the account and posts every row that waited only
+   for it; a row that also waits on something else (a possible repeat, its type) then asks that
+   question instead. Answering a row staged for another reason never confirms the account. "Not
+   mine" archives it and removes those rows. `account_answer` is a 400 unless the row still asks
+   that question about a discovered account. A FASTag toll (no payee rule) books as
+   "Toll at Dukkavanipalem toll plaza" (CamelCase and shouting prettified), Head **Travel** (the
+   owner's, never created), tags `car`, `toll`, the plaza as its place (the plaza table maps it to a
+   city). The payee rule
    (`find_payee_rule`, counterparty then merchant) wins over the model for Head, type, tags and
-   title; Head names map onto existing Heads only. The model's question is shown only if it states
-   the proven amount (else replaced) and is led by the proven amount when it states none; its
-   answers are dropped when they leave the allowlist, name an unknown Head or contradict the proven
-   flow (an "income" answer on a proven debit).
+   title; Head names map onto existing Heads only. **Questions are deterministic and short, one per
+   row, by its first reason — never the model's text** (`pipeline.review_prompt`, amounts formatted
+   by code): `new_account` "Is <Institution> ••<last4> yours?"; `type_unclear` / `type_conflict` /
+   `low_confidence` "₹X to <Payee> — spending or money moved?" (Spending / Moved to my account /
+   Investment; a credit: "₹X from <Payee> — income or money moved?", Income / Moved from my account
+   / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" (Yes,
+   separate / No, same one: `duplicate_answer: same` removes the row, restorable, and is a 400 on a
+   row not asking it); `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?";
+   `no_account` "Which account paid ₹X to <Payee>?" offering up to three of the owner's confirmed
+   accounts (`account_id`), or "Is ₹X to <Payee> yours?" when they have none; `card_unknown` and
+   `self_transfer_unpaired` keep #355's wording. The model's answers may fill a free slot on a type
+   question; they are dropped when they leave the allowlist, set an id, name an unknown Head or
+   contradict the proven flow (an "income" answer on a proven debit).
 5. **Book** (`pipeline.book_parsed`). Dedupe by reference id **with the same amount**, then
    account + amount + day + payee **by flow** (outflow = expense/transfer/investment, inflow =
    income/refund, so a retyped row still dedupes the bank's second alert) — strong merges as
-   evidence, medium stages as a possible duplicate. **Auto-book gate:** amount proven and anchored
-   AND sender proven AND a confirmed account AND confidence ≥ 0.75 AND a type that agrees with the
-   verb AND no failure language AND not a possible duplicate AND a money-moving kind → `posted`;
+   evidence, medium stages as a possible duplicate. **A toll dedupes by its own key only**
+   (`toll:<txn id>` or `toll:<vehicle>:<date>T<time>`): a return trip paying the same plaza the same
+   amount the same day is two tolls, never a possible duplicate; the same alert twice merges.
+   **Auto-book gate:** amount proven and anchored AND sender proven AND a confirmed account AND (a
+   proven spend, or confidence ≥ 0.75) AND a type that agrees with the verb AND no failure language
+   AND not a possible duplicate AND a money-moving kind → `posted`;
    otherwise `needs_review` with a question, and the candidate stores every open reason in
    `review_reasons`. **Investments** (`investments.py`): a confirmation pairs with a captured bank
    debit of the same amount within ±3 days that reads as investing (typed investment, or paid to
@@ -510,6 +544,16 @@ ordinary ledger writes, and nothing books from text code has not verified.
    the end of the next extraction pass (marker: a `finance_import_cursors` row, source
    `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
+   **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
+   `capture-requeue`, watermark `requeue-v1`): every waiting `gmail` row (not `user_edited`) whose
+   open reasons are only `no_account` / `low_confidence` / `possible_duplicate` / `new_account` /
+   `type_unclear` / `type_conflict` is re-verified from its stored extraction and body (no model
+   call) and re-resolved **in place**: a FASTag gets its wallet account, Head, tags, title and plaza;
+   a proven spend drops `low_confidence`; the owner's own account digits are read by code; it is
+   re-matched with its new key (a match only keeps the "a separate payment?" question; nothing is
+   merged or created). With nothing open it posts; otherwise it asks the first open question
+   (the account first). Every other waiting row keeps its state and gets the short deterministic
+   question. A row's type an earlier pass decided stands.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
