@@ -11,7 +11,13 @@ from datetime import date, datetime
 import pytest
 
 from app.domains.finance import service
-from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
+from app.domains.finance.capture.crypto import encrypt_secret
+from app.domains.finance.capture.evidence import gmail_message_url
+from app.domains.finance.capture.models import (
+    FinanceCaptureCandidate,
+    FinanceGmailConnection,
+    FinanceSourceRecord,
+)
 from app.domains.finance.models import DEFAULT_HEADS
 from app.domains.tasks.models import Task
 
@@ -752,6 +758,7 @@ async def test_evidence_lists_source_headers_without_bodies(client, auth, db):
         "subject": "You spent Rs 1,000",
         "received_at": "2026-11-10T08:00:00",
         "summary": "Card ••1234 debit",
+        "url": None,
     }
     assert evidence[1]["kind"] == "other"
     assert "secret" not in response.text
@@ -770,6 +777,38 @@ async def test_evidence_lists_source_headers_without_bodies(client, auth, db):
     assert (
         await client.get(f"/api/finance/transactions/{manual['id']}/evidence", headers=headers)
     ).json() == []
+
+    # Connected mailbox: each leg links to its own message; another owner's
+    # connection never leaks into this owner's links.
+    _, other_id = await _auth(client, "mailbox@example.com")
+    for owner, address in ((user_id, "money+a@example.com"), (other_id, "intruder@example.com")):
+        db.add(
+            FinanceGmailConnection(
+                user_id=owner,
+                email=address,
+                refresh_token_encrypted=encrypt_secret("t"),
+                scopes="s",
+            )
+        )
+    await db.commit()
+    linked = (
+        await client.get(f"/api/finance/transactions/{booked['id']}/evidence", headers=headers)
+    ).json()
+    assert [row["url"] for row in linked] == [
+        "https://mail.google.com/mail/?authuser=money%2Ba%40example.com#all/msg-1",
+        "https://mail.google.com/mail/?authuser=money%2Ba%40example.com#all/msg-2",
+    ]
+
+
+def test_gmail_message_url_escapes_and_refuses_without_a_mailbox():
+    assert (
+        gmail_message_url("gmail", "a b@example.com", "18c/x#1")
+        == "https://mail.google.com/mail/?authuser=a%20b%40example.com#all/18c%2Fx%231"
+    )
+    assert gmail_message_url("gmail", None, "m1") is None
+    assert gmail_message_url("gmail", "", "m1") is None
+    assert gmail_message_url("manual", "a@example.com", "m1") is None
+    assert gmail_message_url("gmail", "a@example.com", "") is None
 
 
 async def test_payee_rules_crud_is_owner_scoped_and_normalised(client, auth, db):

@@ -308,6 +308,17 @@ const EVIDENCE: FinanceEvidence[] = [
     subject: "You've spent Rs 2,400 on your HDFC card",
     received_at: `${TODAY}T09:01:00Z`,
     summary: null,
+    url: "https://mail.google.com/mail/?authuser=owner%40example.com#all/18c0ffee",
+  },
+  {
+    id: "e-2",
+    source: "gmail",
+    kind: "merchant_receipt",
+    sender: "noreply@fuel.example",
+    subject: "Your fuel receipt",
+    received_at: `${TODAY}T09:05:00Z`,
+    summary: null,
+    url: null,
   },
 ];
 
@@ -762,6 +773,20 @@ describe("Transaction drawer", () => {
     expect(drawer).toHaveTextContent("alerts@hdfcbank.net");
     expect(drawer).toHaveTextContent("Card alert");
     expect(listTransactionEvidence).toHaveBeenCalledWith("t-fuel");
+  });
+
+  it("links each Gmail evidence item to its exact email, and none without a url", async () => {
+    const drawer = await openFuel();
+    const links = await within(drawer).findAllByRole("link", {
+      name: "Open in Gmail",
+    });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/?authuser=owner%40example.com#all/18c0ffee",
+    );
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   it("says evidence isn't available when the read isn't shipped", async () => {

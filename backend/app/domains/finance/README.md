@@ -241,7 +241,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   carry `title`, `tags`, `counterparty`, `counter_account_id`, `place`, `review_question`,
   `review_options`, `user_edited` and `evidence_count`; POST/PATCH accept the editable ones.
 - `GET /transactions/{id}/evidence` — the source records behind a row:
-  `{id, source, kind, sender, subject, received_at, summary}`, never the raw body. `kind` comes
+  `{id, source, kind, sender, subject, received_at, summary, url}`, never the raw body. `url` opens that exact email in Gmail (`https://mail.google.com/mail/?authuser=<connected finance address>#all/<Gmail message id>`; the RFC 822 Message-ID is not stored, so `#all/<id>` it is) and is null for non-Gmail sources or when no Gmail connection exists (built in `capture/evidence.py::gmail_message_url`). A merged row's two legs each carry their own link. `kind` comes
   from the extraction kind stored on the record (`bank_alert`/`upi_alert` → `bank_alert`,
   `card_alert`, `merchant_receipt`, `investment_confirmation` → `investment`, `statement`, else
   `other`); older records without one fall back to the candidate's account kind. `summary` is the
