@@ -245,6 +245,11 @@ whole `["finance"]` query-key family.
 - Once **any** Head row exists — including an archived one — the defaults are never re-inserted.
   Archiving every Head returns an empty active list; it does not re-seed or violate the unique
   constraint.
+- **Legacy default upgrade.** An owner whose Heads are exactly the pre-#352 eight seeded defaults
+  (Fuel, Groceries, Dining, Rent, Utilities, Shopping, Subscriptions, Car service — matched by their
+  deterministic seeded ids, so owner-made rows never qualify) and whom no transaction, Bill, task
+  plan, payee rule or capture candidate references, is moved to the current fifteen on the next
+  read. Anything renamed, added, archived-and-different or in use is left alone.
 - The lazy default-Head seed is written by the read that triggers it: `GET /heads` does not call
   `commit` itself, but the request-scoped session commit persists the flushed seed. That is safe
   because seeding is deterministic (uuid5 ids) and an idempotent upsert keyed by `(user_id, name)`, so

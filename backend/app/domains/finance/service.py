@@ -238,6 +238,51 @@ def default_head_id(user_id: str, name: str) -> str:
     return str(uuid.uuid5(_DEFAULT_HEAD_NAMESPACE, f"{user_id}:{name}"))
 
 
+# The eight Heads every owner was seeded with before #352. An owner who still has
+# exactly these seeded rows (deterministic ids, so they are not owner-made) and
+# nothing referencing them is moved to the current defaults on the next read.
+_LEGACY_DEFAULT_HEADS = frozenset(
+    {
+        "Fuel",
+        "Groceries",
+        "Dining",
+        "Rent",
+        "Utilities",
+        "Shopping",
+        "Subscriptions",
+        "Car service",
+    }
+)
+
+
+async def _replace_untouched_legacy_heads(
+    db: AsyncSession, user_id: str, existing: Sequence
+) -> bool:
+    """Delete an untouched legacy default set so the caller seeds the new one.
+
+    Returns True only when every existing Head is a legacy default with its seeded
+    id and no transaction, Bill, task plan, payee rule or capture candidate points
+    at any of them; anything the owner made, renamed or used is left alone.
+    """
+    names = {name for _id, name in existing}
+    if names != _LEGACY_DEFAULT_HEADS or len(existing) != len(_LEGACY_DEFAULT_HEADS):
+        return False
+    if any(head_id != default_head_id(user_id, name) for head_id, name in existing):
+        return False
+    ids = [head_id for head_id, _name in existing]
+    for column in (
+        FinanceTransaction.head_id,
+        FinanceBill.head_id,
+        FinanceTaskBudget.planned_head_id,
+        FinancePayeeRule.head_id,
+        FinanceCaptureCandidate.suggested_head_id,
+    ):
+        if await db.scalar(select(exists().where(column.in_(ids)))):
+            return False
+    await db.execute(FinanceHead.__table__.delete().where(FinanceHead.id.in_(ids)))
+    return True
+
+
 async def ensure_default_heads(db: AsyncSession, user_id: str) -> list[FinanceHead]:
     """Seed the starting Heads once per owner; never re-seed.
 
@@ -248,10 +293,12 @@ async def ensure_default_heads(db: AsyncSession, user_id: str) -> list[FinanceHe
     ``(user_id, name)``, so two concurrent first uses cannot 500; a read path
     must not commit, and deterministic ids keep a rolled-back seed harmless.
     """
-    existing = await db.execute(
-        select(FinanceHead.id).where(FinanceHead.user_id == user_id).limit(1)
-    )
-    if existing.scalar_one_or_none() is not None:
+    existing = (
+        await db.execute(
+            select(FinanceHead.id, FinanceHead.name).where(FinanceHead.user_id == user_id)
+        )
+    ).all()
+    if existing and not await _replace_untouched_legacy_heads(db, user_id, existing):
         return await list_heads(db, user_id, seed=False)
     rows = [
         {
