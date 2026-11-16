@@ -126,14 +126,14 @@ from app.ai.capabilities import build_default_registry
 # 2026-11-16 (ADR-0042 addendum #11): #352's richer ledger gives the existing
 # Money tools the fields the email ledger is built on — `finance.list_transactions`
 # filters by `tag` and the `investment` type; `finance.log_expense` and
-# `finance.update_expense` take `title`, `tags`, `place` and the type
-# (`direction`, including `investment`); `finance.summary`'s description names
-# the month's invested/income/moved. No tool was added. The tag lists default to
-# `[]` (no anyOf) and two descriptions were trimmed back. Measured 2026-11-16:
-# 75,302 -> 76,023 chars / 93 visible tools (+721). That is 0.07% below the
-# 76,079 pre-hardening surface, so the floor is restated as "no larger than the
-# pre-hardening surface" (factor 1.0, 76,079 — 56 chars of headroom) and
-# BUDGET_CHARS moves to 76,079 with it; both guards now bind at the same number.
+# `finance.update_expense` take `title`, `tags` and the type (`direction`,
+# including `investment`; `place` is left to capture); `finance.summary`'s
+# description names the month's invested/income/moved. No tool was added. The
+# tag lists default to `[]` (no anyOf) and two descriptions were trimmed back.
+# Measured 2026-11-16: 75,302 -> 75,913 chars / 93 visible tools (+611). That is
+# 0.22% below the 76,079 pre-hardening surface, so the floor is restated as "no
+# larger than the pre-hardening surface" (factor 1.0, 76,079 — 166 chars of
+# headroom) and BUDGET_CHARS moves to 76,079 with it; both guards bind at one number.
 BUDGET_CHARS = 76_079
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
@@ -162,9 +162,9 @@ def test_tool_surface_keeps_its_hardening_win():
     # Progress/health reads (+1.2k), the #313 completed-match sentence (+258),
     # the #320 suggestion-review writes (+3.6k), the ADR-0053 note-comment
     # tools (+1.6k), the #326 Money surface (+3.8k) and #335's focus-session
-    # task links (+106) and #352's richer-ledger fields (+721), so the promise
+    # task links (+106) and #352's richer-ledger fields (+611), so the promise
     # is restated as "no larger than the pre-hardening surface". The measured
-    # surface is 76,023, so this 1.0 floor (76,079) is 56 chars above it; any
+    # surface is 75,913, so this 1.0 floor (76,079) is 166 chars above it; any
     # further visible surface must trim equivalent prose elsewhere.
     serialized = _serialized_surface()
 

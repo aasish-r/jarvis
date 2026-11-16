@@ -350,18 +350,19 @@ tags and a type that can now be `investment`, and the month reads as Spent · In
 Moved between yours. The Assistant must answer "how much did I spend on fuel" and "how much did I
 invest" from the same ledger and quote titles and tags, so the existing tools gain the fields — no
 tool is added. `finance.list_transactions` filters by `tag` and the `investment` type;
-`finance.log_expense` and `finance.update_expense` accept `title`, `tags`, `place` and the type
-(`direction`); `finance.summary`'s description names the month's invested/income/moved so a lexical
+`finance.log_expense` and `finance.update_expense` accept `title`, `tags` and the type
+(`direction`) — `place` is set by capture and REST, not by the Assistant, to keep headroom; `finance.summary`'s description names the month's invested/income/moved so a lexical
 tool search for "invest" finds it (its new `cash_flow` and label fields are output-only and not
 counted). Payee rules deliberately get no tool: they are taught from a correction on the REST
 surface (#357), never a second write the model must choose between.
 
 The schemas were trimmed to the cheapest typed shape: the tag lists default to `[]` instead of a
 nullable union, and two descriptions dropped clauses the new fields made redundant ("Shows the
-updated Available", the row-shape aside). Measured 2026-11-16 on the T2 branch: **75,302 chars /
-93 visible tools** before; **76,023 chars / 93 tools** after, a **+721-char delta**. That is 0.07%
-below the 76,079 pre-hardening surface, so the floor is restated as **no larger than the
-pre-hardening surface** (factor 1.0 → 76,079) and `BUDGET_CHARS` moves to **76,079** with it — both
-guards now bind at the same number, with **56 chars** of headroom. From here any further visible
+updated Available", the row-shape aside); after review `place` was dropped from both write tools.
+Measured 2026-11-16 on the T2 branch: **75,302 chars / 93 visible tools** before; **75,913 chars /
+93 tools** after, a **+611-char delta**. That is 0.22% below the 76,079 pre-hardening surface, so the
+floor is restated as **no larger than the pre-hardening surface** (factor 1.0 → 76,079) and
+`BUDGET_CHARS` moves to **76,079** with it — both guards now bind at the same number, with **166
+chars** of headroom. From here any further visible
 surface (T7's "always for this payee" is planned as a REST action, not a tool) must trim equivalent
 prose elsewhere or reopen this ADR; the original 30% promise is retired as Addendum #9 recorded.

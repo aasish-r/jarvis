@@ -511,7 +511,9 @@ async def test_summary_carries_the_month_cash_flow_with_indian_labels(db, sample
     assert flow["income_minor"] == 15_000_000
     assert flow["moved_minor"] == 5_000_000
     assert flow["invested_by_platform"] == [{"platform": "Zerodha", "amount_minor": 2_500_000}]
-    assert result.output["spent_label"] == "₹1,23,456"
+    # Spent is quoted once: month_spend_label is the cash flow's Spent.
+    assert "spent_label" not in result.output
+    assert result.output["month_spend_label"] == "₹1,23,456"
     assert result.output["invested_label"] == "₹25,000"
     assert result.output["income_label"] == "₹1,50,000"
     assert result.output["moved_label"] == "₹50,000"
@@ -559,7 +561,7 @@ async def test_list_transactions_returns_titles_tags_and_filters_by_tag_and_type
     assert invested.output["total_label"] == "₹0"
 
 
-async def test_log_expense_accepts_title_tags_place_and_an_investment(db, sample_user):
+async def test_log_expense_accepts_title_tags_and_an_investment(db, sample_user):
     context = _context(db, sample_user)
 
     result = await _capability("finance.log_expense").run(
@@ -570,7 +572,6 @@ async def test_log_expense_accepts_title_tags_place_and_an_investment(db, sample
             merchant="Zerodha",
             title="SIP · Nifty 50 index fund",
             tags=["SIP"],
-            place="hyderabad",
         ),
     )
 
@@ -578,7 +579,6 @@ async def test_log_expense_accepts_title_tags_place_and_an_investment(db, sample
     assert row.direction == "investment"
     assert row.title == "SIP · Nifty 50 index fund"
     assert row.tags == ["sip"]
-    assert row.place == "Hyderabad"
     assert row.my_share_minor == row.amount_minor == 1_000_000
     assert "invest" in result.output["summary"].lower()
     flow = await service.month_cash_flow(db, sample_user.id, as_of=DAY)
@@ -589,10 +589,10 @@ async def test_log_expense_accepts_title_tags_place_and_an_investment(db, sample
     assert await service.get_transaction(db, sample_user.id, row.id) is None
 
 
-async def test_update_expense_sets_title_tags_type_and_place_and_undo_restores(db, sample_user):
+async def test_update_expense_sets_title_tags_and_type_and_undo_restores(db, sample_user):
     context = _context(db, sample_user)
     logged = await _capability("finance.log_expense").run(
-        context, LogExpenseInput(amount=500, title="Coffee", tags=["work"], place="Pune")
+        context, LogExpenseInput(amount=500, my_share=200, title="Coffee", tags=["work"])
     )
     expense_id = logged.output["expense_id"]
 
@@ -603,24 +603,30 @@ async def test_update_expense_sets_title_tags_type_and_place_and_undo_restores(d
             title="Transfer to savings",
             tags=["Savings Move"],
             direction="transfer",
-            place="Mumbai",
         ),
     )
 
     row = await service.get_transaction(db, sample_user.id, expense_id)
-    assert (row.title, row.tags, row.direction, row.place) == (
+    assert (row.title, row.tags, row.direction, row.my_share_minor) == (
         "Transfer to savings",
         ["savings-move"],
         "transfer",
-        "Mumbai",
+        50_000,
     )
     assert row.user_edited is True
 
     await _apply_undo(context, result)
     await db.refresh(row)
-    assert (row.title, row.tags, row.direction, row.place) == (
+    assert (row.title, row.tags, row.direction, row.my_share_minor) == (
         "Coffee",
         ["work"],
         "expense",
-        "Pune",
+        20_000,
     )
+
+
+def test_places_are_set_by_capture_not_the_assistant():
+    # ADR-0042 addendum #11: `place` was dropped from the write tools to buy
+    # headroom; the email pipeline sets it.
+    assert "place" not in LogExpenseInput.model_fields
+    assert "place" not in UpdateExpenseInput.model_fields

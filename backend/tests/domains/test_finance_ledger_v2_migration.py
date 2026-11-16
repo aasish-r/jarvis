@@ -1,9 +1,11 @@
 """Richer-ledger migration up/down on a scratch DB (#352).
 
-Migrates to the phone-only parent, seeds a row in the old shape, upgrades and
+Migrates to the migration's parent (``PARENT_REVISION``), seeds a row in the
+old shape, upgrades and
 asserts the additive columns, the widened vocabularies, the payee-rule table and
 that the partial ``external_ref`` index stays partial. The downgrade maps the new
-vocabulary back onto the old one so a rollback cannot fail on live data.
+vocabulary back onto the old one (an investment account returns archived, so it
+never joins Available) so a rollback cannot fail on live data.
 """
 
 from pathlib import Path
@@ -160,7 +162,10 @@ def test_richer_ledger_migration_up_and_down(tmp_path):
             conn.execute(text("SELECT id, direction FROM finance_transactions")).tuples().all()
         )
         assert directions == {"t1": "expense", "t2": "transfer", "t3": "expense"}
-        assert conn.execute(text("SELECT kind FROM finance_accounts")).scalar_one() == "bank"
+        assert conn.execute(text("SELECT kind, is_archived FROM finance_accounts")).one() == (
+            "bank",
+            1,
+        )
     assert "uq_finance_transactions_user_source_ref" in {
         index["name"] for index in inspector.get_indexes("finance_transactions")
     }

@@ -13,11 +13,12 @@ SQLite cannot alter a CHECK constraint in place, so both tables are rebuilt in
 batch mode; the partial unique ``(user_id, source, external_ref)`` index is
 re-declared after the rebuild so it stays partial. The downgrade maps rows that
 use the new vocabulary back onto the old one (investment → transfer, an
-investment account → bank) before the old constraints return, so a rollback
-cannot fail on live data.
+investment account → an *archived* bank account, so a platform balance never
+joins Available) before the old constraints return, so a rollback cannot fail
+on live data.
 
 Revision ID: 2026_11_16_finance_richer_ledger
-Revises: 2026_10_31_finance_phone_only
+Revises: 2026_11_16_finance_gmail_capture
 """
 
 from collections.abc import Sequence
@@ -143,7 +144,10 @@ def downgrade() -> None:
             batch.drop_column(column)
     _create_source_ref_index()
 
-    op.execute("UPDATE finance_accounts SET kind = 'bank' WHERE kind = 'investment'")
+    # A platform must not become money on hand: it returns as an archived bank.
+    op.execute(
+        "UPDATE finance_accounts SET kind = 'bank', is_archived = 1 WHERE kind = 'investment'"
+    )
     with op.batch_alter_table("finance_accounts") as batch:
         batch.drop_constraint("ck_finance_accounts_kind", type_="check")
         batch.create_check_constraint("ck_finance_accounts_kind", _OLD_KINDS)

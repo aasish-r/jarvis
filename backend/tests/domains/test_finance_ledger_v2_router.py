@@ -13,6 +13,7 @@ import pytest
 from app.domains.finance import service
 from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.models import DEFAULT_HEADS
+from app.domains.tasks.models import Task
 
 PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 
@@ -131,7 +132,7 @@ async def test_answering_a_review_then_undoing_round_trips_a_split_expense(clien
     question = "Is ₹6,000 to Rajesh K yours?"
     options = [
         {"label": "Moved to my account", "patch": {"direction": "transfer"}},
-        {"label": "Spent, my share ₹2,000", "patch": {"my_share_minor": 200_000}},
+        {"label": "Spent on dining", "patch": {"head": "Dining"}},
     ]
     created = await _post(
         client,
@@ -205,6 +206,116 @@ async def test_a_review_option_patch_is_validated(client, auth):
         },
     )
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"amount_minor": 1},
+        {"my_share_minor": 1},
+        {"occurred_on": "2026-11-01"},
+        {"account_id": "x"},
+        {"external_ref": "x"},
+        {"task_id": "x"},
+        {"status": "posted"},
+        {"review_question": "x"},
+        {"review_options": []},
+        {"note": "x"},
+        {"merchant": "x"},
+    ],
+)
+async def test_a_review_answer_can_only_reclassify_the_row(client, auth, patch):
+    headers, _ = auth
+    response = await client.post(
+        "/api/finance/transactions",
+        headers=headers,
+        json={"amount_minor": 100, "review_options": [{"label": "Tap", "patch": patch}]},
+    )
+    assert response.status_code == 400, patch
+
+
+async def test_a_review_answer_names_only_existing_heads_and_own_accounts(client, auth):
+    headers, _ = auth
+    allowed = await _post(
+        client,
+        headers,
+        review_options=[
+            {
+                "label": "Fuel, one-off",
+                "patch": {
+                    "head": "fuel",
+                    "direction": "expense",
+                    "title": "Fuel",
+                    "tags": ["car"],
+                    "counterparty": "HP",
+                    "place": "Pune",
+                    "one_off": True,
+                },
+            }
+        ],
+    )
+    assert allowed["review_options"][0]["patch"]["one_off"] is True
+
+    unknown_head = await client.post(
+        "/api/finance/transactions",
+        headers=headers,
+        json={
+            "amount_minor": 100,
+            "review_options": [{"label": "Pets", "patch": {"head": "Pets"}}],
+        },
+    )
+    assert unknown_head.status_code == 400
+    heads = (await client.get("/api/finance/heads", headers=headers)).json()
+    assert "Pets" not in {head["name"] for head in heads}  # a tap never invents a Head
+
+    other_headers, _ = await _auth(client, "review-other@example.com")
+    theirs = await _account(client, other_headers, name="Theirs")
+    their_head = (await client.get("/api/finance/heads", headers=other_headers)).json()[0]
+    for patch in ({"counter_account_id": theirs["id"]}, {"head_id": their_head["id"]}):
+        response = await client.post(
+            "/api/finance/transactions",
+            headers=headers,
+            json={"amount_minor": 100, "review_options": [{"label": "x", "patch": patch}]},
+        )
+        assert response.status_code == 400, patch
+
+
+async def test_only_a_changed_value_claims_the_row(client, auth, db):
+    headers, user_id = auth
+    created = await _post(
+        client, headers, direction="expense", head="Fuel", title="Fuel", status="needs_review"
+    )
+    url = f"/api/finance/transactions/{created['id']}"
+
+    async def patch(body):
+        response = await client.patch(url, headers=headers, json=body)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    # Answering with the type and Head the row already has confirms it only.
+    answered = await patch({"direction": "expense", "head": "Fuel", "status": "posted"})
+    assert answered["user_edited"] is False
+    assert (await patch({"title": "Fuel"}))["user_edited"] is False
+    # A note, a place, a counterparty or a task link is not a claim either.
+    task = Task(user_id=user_id, title="Road trip", status="confirmed")
+    db.add(task)
+    await db.commit()
+    for body in ({"note": "with Ravi"}, {"place": "Pune"}, {"task_id": task.id}):
+        assert (await patch(body))["user_edited"] is False, body
+    # A changed title, Head, tags, type, total or share is.
+    for body in (
+        {"title": "Petrol"},
+        {"head": "Car"},
+        {"tags": ["car"]},
+        {"direction": "transfer"},
+        {"amount_minor": 50_000},
+        {"my_share_minor": 10_000},
+    ):
+        fresh = await _post(client, headers, amount_minor=60_000, direction="expense")
+        response = await client.patch(
+            f"/api/finance/transactions/{fresh['id']}", headers=headers, json=body
+        )
+        assert response.json()["user_edited"] is True, body
 
 
 async def test_accepting_a_guess_as_is_does_not_claim_the_row(client, auth):
@@ -497,7 +608,7 @@ async def test_investment_accounts_and_discovered_accounts(client, auth, db):
     )
     assert platform["kind"] == "investment"
     assert bank["discovered"] is False
-    assert bank["balance_as_of"] is None
+    assert bank["balance_as_of"] is not None  # a stated balance is as of now
 
     # Evidence discovery (an automated caller) creates a discovered account.
     found = await service.create_account(
@@ -757,3 +868,87 @@ async def test_payee_rules_crud_is_owner_scoped_and_normalised(client, auth, db)
     assert [
         row["id"] for row in (await client.get("/api/finance/rules", headers=headers)).json()
     ] == [zerodha["id"]]
+
+
+async def test_a_rule_race_on_one_key_is_a_400_not_a_500(client, auth, monkeypatch):
+    headers, _ = auth
+    first = await client.post("/api/finance/rules", headers=headers, json={"match_key": "Swiggy"})
+    assert first.status_code == 200
+
+    # A second writer that raced past the friendly pre-check hits the unique
+    # constraint; it must surface as a clean 400 and leave the session usable.
+    async def skip_precheck(db, user_id, raw, *, exclude_id=None):
+        return service.payee_match_key(raw)
+
+    monkeypatch.setattr(service, "_rule_key", skip_precheck)
+    raced = await client.post(
+        "/api/finance/rules", headers=headers, json={"match_key": "swiggy@okhdfc"}
+    )
+    assert raced.status_code == 400
+    assert "already exists" in raced.json()["detail"]
+    zomato = await client.post("/api/finance/rules", headers=headers, json={"match_key": "Zomato"})
+    assert zomato.status_code == 200
+    clash = await client.patch(
+        f"/api/finance/rules/{zomato.json()['id']}", headers=headers, json={"match_key": "Swiggy"}
+    )
+    assert clash.status_code == 400
+    assert len((await client.get("/api/finance/rules", headers=headers)).json()) == 2
+
+
+async def test_list_total_leaves_out_unanswered_rows_unless_asked(client, auth):
+    headers, _ = auth
+    await _post(client, headers, amount_minor=10_000)
+    await _post(client, headers, amount_minor=7_000, status="needs_review")
+
+    listing = (await client.get("/api/finance/transactions", headers=headers)).json()
+    assert listing["total_count"] == 2
+    assert listing["total_minor"] == 10_000  # agrees with the month's Spent
+    month = (
+        await client.get("/api/finance/month", headers=headers, params={"month": "2026-11"})
+    ).json()
+    assert month["spent_minor"] == listing["total_minor"]
+    for params in ({"needs_review": "true"}, {"status": "needs_review"}):
+        waiting = (
+            await client.get("/api/finance/transactions", headers=headers, params=params)
+        ).json()
+        assert waiting["total_minor"] == 7_000, params
+
+
+async def test_invested_by_platform_groups_spellings_of_one_platform(client, auth):
+    headers, _ = auth
+    for amount, platform in (
+        (100_000, "Zerodha Broking"),
+        (200_000, "ZERODHA BROKING LTD"),
+        (300_000, "Zerodha Broking"),
+        (50_000, "Groww"),
+    ):
+        await _post(
+            client, headers, amount_minor=amount, direction="investment", counterparty=platform
+        )
+    month = (
+        await client.get("/api/finance/month", headers=headers, params={"month": "2026-11"})
+    ).json()
+    assert month["invested_by_platform"] == [
+        {"platform": "Zerodha Broking", "amount_minor": 600_000},
+        {"platform": "Groww", "amount_minor": 50_000},
+    ]
+
+
+async def test_archiving_a_discovered_account_does_not_confirm_it(client, auth, db):
+    headers, user_id = auth
+    found = await service.create_account(
+        db, user_id, {"name": "Old card", "kind": "credit_card", "discovered": True}
+    )
+    await db.commit()
+    assert found.balance_as_of is None  # no balance stated, nothing to stamp
+    archived = await client.patch(
+        f"/api/finance/accounts/{found.id}", headers=headers, json={"is_archived": True}
+    )
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["discovered"] is True
+    assert archived.json()["is_archived"] is True
+
+    plain = await client.post(
+        "/api/finance/accounts", headers=headers, json={"name": "Cash box", "kind": "bank"}
+    )
+    assert plain.json()["balance_as_of"] is None
