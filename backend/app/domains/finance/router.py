@@ -466,7 +466,11 @@ async def get_settings_route(
     db: AsyncSession = Depends(get_db),
 ):
     settings = await service.get_settings(db, current_user.id)
-    return serialize_settings(settings, await cas_import.cas_state(db, current_user.id))
+    return serialize_settings(
+        settings,
+        await cas_import.cas_state(db, current_user.id),
+        await service.inferred_home_city(db, current_user.id),
+    )
 
 
 @router.put("/settings", response_model=SettingsResponse)
@@ -479,7 +483,11 @@ async def update_settings_route(
         db, current_user.id, req.model_dump(exclude_unset=True, exclude_none=True)
     )
     await db.commit()
-    return serialize_settings(settings, await cas_import.cas_state(db, current_user.id))
+    return serialize_settings(
+        settings,
+        await cas_import.cas_state(db, current_user.id),
+        await service.inferred_home_city(db, current_user.id),
+    )
 
 
 @router.put("/cas-password", response_model=CasState)

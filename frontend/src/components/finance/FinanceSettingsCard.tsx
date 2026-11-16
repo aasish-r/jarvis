@@ -15,7 +15,7 @@ interface Props {
 export function FinanceSettingsCard({ settings, onSave }: Props) {
   return (
     <SettingsForm
-      key={`${settings.payday_day}:${settings.buffer_minor}`}
+      key={`${settings.payday_day}:${settings.buffer_minor}:${settings.home_city ?? ""}`}
       settings={settings}
       onSave={onSave}
     />
@@ -33,6 +33,7 @@ function SettingsForm({
   const [buffer, setBuffer] = useState(
     minorToRupeeInput(settings.buffer_minor),
   );
+  const [homeCity, setHomeCity] = useState(settings.home_city ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -51,7 +52,13 @@ function SettingsForm({
     setSaving(true);
     setError(null);
     try {
-      await onSave({ payday_day: paydayDay, buffer_minor: bufferMinor });
+      await onSave({
+        payday_day: paydayDay,
+        buffer_minor: bufferMinor,
+        ...(homeCity.trim() !== (settings.home_city ?? "")
+          ? { home_city: homeCity.trim() }
+          : {}),
+      });
       setSaved(true);
     } catch (err) {
       console.error("Money settings save failed", err);
@@ -91,6 +98,17 @@ function SettingsForm({
           />
         </Field>
       </div>
+      <Field label="Home city" htmlFor="finance-home-city" className="mt-2">
+        <Input
+          id="finance-home-city"
+          value={homeCity}
+          placeholder={settings.inferred_home_city ?? "Inferred from spending"}
+          onChange={(event) => {
+            setHomeCity(event.target.value);
+            setSaved(false);
+          }}
+        />
+      </Field>
       {error ? (
         <Text variant="muted" role="alert" tone="danger" className="mt-2">
           {error}

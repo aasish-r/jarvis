@@ -212,6 +212,12 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     user_edited: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    # The trip tag on this row is the owner's call (#361): they removed it, or
+    # wrote one themselves. The derived trip never adds, changes or strips it,
+    # even if ``user_edited`` is later cleared.
+    trip_opt_out: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
 
 
 class FinanceTaskBudget(OwnedBase, TimestampMixin):
@@ -303,6 +309,8 @@ class FinanceSettings(OwnedBase, TimestampMixin):
         LargeBinary, nullable=True
     )
     cas_rta_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # The owner's home city override (#361); NULL means inferred from spending.
+    home_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 class FinancePayeeRule(OwnedBase, TimestampMixin):

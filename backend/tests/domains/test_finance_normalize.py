@@ -133,6 +133,6 @@ def test_normalize_tags_accepts_none_and_drops_symbol_only_values():
 def test_normalize_place():
     assert normalize_place("  visakhapatnam ") == "Visakhapatnam"
     assert normalize_place("NEW DELHI") == "New Delhi"
-    assert normalize_place("Vizag (AP)") == "Vizag (AP)"
+    assert normalize_place("Vizag (AP)") == "Visakhapatnam"
     assert normalize_place("   ") is None
     assert normalize_place(None) is None

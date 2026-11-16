@@ -13,6 +13,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
+from app.domains.finance import places
 from app.domains.finance.models import MAX_TAG_LENGTH, MAX_TAGS
 
 # Payment-gateway prefixes that wrap the real merchant ("RAZ*Swiggy").
@@ -256,12 +257,17 @@ def normalize_tags(values: Iterable[str | None] | None) -> list[str]:
 
 
 def normalize_place(value: str | None) -> str | None:
-    """A place as shown: whitespace collapsed, shouting/lowercase title-cased."""
+    """A place as stored: the gazetteer city when the text names one (``Vizag`` ->
+    ``Visakhapatnam``, a known toll plaza -> its nearest city), else whitespace
+    collapsed and shouting/lowercase title-cased."""
     if not value:
         return None
     place = " ".join(value.split())
     if not place:
         return None
+    known = places.canonical_city(place)
+    if known is not None:
+        return known
     if place.islower() or place.isupper():
         place = place.title()
     return place[:120]
