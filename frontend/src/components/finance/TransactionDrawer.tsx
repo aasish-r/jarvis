@@ -4,7 +4,6 @@ import {
   Divider,
   Drawer,
   EmptyState,
-  ExternalLink,
   LoadingText,
   SectionLabel,
   Text,
@@ -15,11 +14,11 @@ import { useTransactionEvidence } from "../../hooks/useFinance";
 import { transactionTitle } from "../../lib/money";
 import type {
   FinanceAccount,
-  FinanceEvidence,
   FinanceHead,
   FinanceTransaction,
   FinanceTransactionUpdate,
 } from "../../types/finance";
+import { EvidenceItems } from "./EvidenceItems";
 import { payeeOf } from "./ledger";
 import { TransactionFields } from "./TransactionFields";
 import { draftFrom, payloadFrom, type DraftErrors } from "./transactionDraft";
@@ -36,25 +35,6 @@ interface Props {
     alwaysForPayee: boolean,
   ): Promise<void>;
   onDelete(transaction: FinanceTransaction): Promise<void>;
-}
-
-const EVIDENCE_KIND: Record<FinanceEvidence["kind"], string> = {
-  bank_alert: "Bank alert",
-  card_alert: "Card alert",
-  merchant_receipt: "Receipt",
-  investment: "Investment",
-  statement: "Statement",
-  other: "Other",
-};
-
-/** "16 Nov, 9:01 am" in the owner's locale. */
-function formatReceived(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 /**
@@ -206,32 +186,7 @@ function EvidenceList({ transactionId }: { transactionId: string }) {
         ) : evidence.data.length === 0 ? (
           <EmptyState>Added by hand — no email behind it.</EmptyState>
         ) : (
-          <ul className="space-y-3">
-            {evidence.data.map((item) => (
-              <li key={item.id}>
-                <Text variant="body" className="block">
-                  {item.subject ?? "(no subject)"}
-                </Text>
-                <Text variant="muted" className="block">
-                  {[
-                    EVIDENCE_KIND[item.kind] ?? item.kind,
-                    item.sender,
-                    item.received_at ? formatReceived(item.received_at) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                {item.summary ? (
-                  <Text variant="dim" className="block">
-                    {item.summary}
-                  </Text>
-                ) : null}
-                {item.url ? (
-                  <ExternalLink href={item.url}>Open in Gmail</ExternalLink>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <EvidenceItems items={evidence.data} />
         )}
       </div>
     </section>

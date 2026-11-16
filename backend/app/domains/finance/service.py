@@ -135,6 +135,19 @@ def _effect() -> None:
     write_effect(EffectResource.finance)
 
 
+async def _sync_bell(db: AsyncSession, user_id: str) -> None:
+    """Mirror the open Money questions into the bell after a ledger write.
+
+    Every write that can stage, answer, remove or re-key a question ends here,
+    whichever path called it (Money, the Assistant, capture, a rule re-apply,
+    pairing), so a bell item raises and resolves itself without each caller
+    knowing about the bell (``review_bell``).
+    """
+    from app.domains.finance.review_bell import sync_review_bell
+
+    await sync_review_bell(db, user_id)
+
+
 # --- Accounts -----------------------------------------------------------------
 
 
@@ -224,6 +237,7 @@ async def update_account(
     if owner_edit and was_discovered and not account.discovered and not account.is_archived:
         await _confirm_account(db, user_id, account)
     await db.flush()
+    await _sync_bell(db, user_id)
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
     await db.refresh(account)
@@ -1019,7 +1033,7 @@ def account_review_options() -> list[dict]:
     ]
 
 
-async def _rows_waiting_on_account(
+async def rows_waiting_on_account(
     db: AsyncSession, user_id: str, account: FinanceAccount
 ) -> list[FinanceTransaction]:
     result = await db.execute(
@@ -1036,7 +1050,7 @@ async def _rows_waiting_on_account(
 
 async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
     """The owner owns this account: confirm it and post rows that waited only for it."""
-    for row in await _rows_waiting_on_account(db, user_id, account):
+    for row in await rows_waiting_on_account(db, user_id, account):
         row.status = "posted"
     account.discovered = False
     await db.flush()
@@ -1045,7 +1059,7 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
 async def _disown_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
     """Not the owner's: archive it (never re-discovered) and drop its waiting rows."""
     now = _utcnow()
-    for row in await _rows_waiting_on_account(db, user_id, account):
+    for row in await rows_waiting_on_account(db, user_id, account):
         row.deleted_at = now
     account.is_archived = True
     await db.flush()
@@ -1152,6 +1166,8 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     await db.flush()
     if transaction.place or trips.is_travel(transaction):
         await retrip_owner(db, user_id)
+    if transaction.status == "needs_review":
+        await _sync_bell(db, user_id)
     _effect()
     return transaction
 
@@ -1217,6 +1233,7 @@ async def update_transaction(
         if account is not None:
             await _disown_account(db, user_id, account)
         await db.flush()
+        await _sync_bell(db, user_id)
         await db.refresh(transaction)
         _effect()
         return transaction
@@ -1338,6 +1355,7 @@ async def update_transaction(
     await db.flush()
     if retrip and _TRIP_FIELDS & set(data):
         await retrip_owner(db, user_id)
+    await _sync_bell(db, user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
@@ -1352,6 +1370,7 @@ async def soft_delete_transaction(
     transaction.deleted_at = _utcnow()
     await db.flush()
     await retrip_owner(db, transaction.user_id)
+    await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
@@ -1363,6 +1382,7 @@ async def restore_transaction(
     transaction.deleted_at = None
     await db.flush()
     await retrip_owner(db, transaction.user_id)
+    await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
@@ -1916,6 +1936,7 @@ async def apply_rule_from_transaction(
     )
     db.add(undo)
     await db.flush()
+    await _sync_bell(db, user_id)
     _effect()
     return rule, len(snapshots), undo.id
 
@@ -1987,6 +2008,7 @@ async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> b
                 if now[field] == after.get(field):
                     setattr(rule, field, old)
     await db.flush()
+    await _sync_bell(db, user_id)
     _effect()
     return True
 

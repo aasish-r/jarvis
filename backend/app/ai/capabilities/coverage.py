@@ -223,6 +223,12 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # the REST surface, not a second write the model must choose. Holdings
         # from CAS statements (#359) ride on finance.summary too; the CAS
         # password is a settings-drawer secret with no Assistant tool by design.
+        # Money questions ("Needs a look", the bell's finance_review items) ride
+        # on finance.update_expense rather than a new tool: `answer` picks one of
+        # the question's answers (an account's "Yes, mine" / "Not mine" too),
+        # and the owner's own words are an ordinary correction posted with
+        # status "posted"; the open Pane's row is the default target. The
+        # hidden finance.restore_review undoes either, account included.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

@@ -4,6 +4,7 @@ import { Button, Drawer, useIsMobileLayout } from "../ui";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
 import { ConversationSpineProvider } from "./ConversationSpine";
+import { ConversationRevealContext } from "./conversationReveal";
 import { PanelSet } from "./PanelSet";
 import { PlannerHandoffProvider } from "./PlannerHandoff";
 import { TopNav } from "./TopNav";
@@ -133,12 +134,14 @@ function AppShellBody({ userName, onLogout }: Props) {
         onToggleRail={toggleConversation}
       />
       <PlannerHandoffProvider>
-        <DesktopShell
-          workspace={isWorkspace ? <Outlet /> : null}
-          isWorkspace={isWorkspace}
-          conversationCollapsed={conversationCollapsed}
-          onToggleConversation={toggleConversation}
-        />
+        <ConversationRevealContext.Provider value={openConversationForReview}>
+          <DesktopShell
+            workspace={isWorkspace ? <Outlet /> : null}
+            isWorkspace={isWorkspace}
+            conversationCollapsed={conversationCollapsed}
+            onToggleConversation={toggleConversation}
+          />
+        </ConversationRevealContext.Provider>
       </PlannerHandoffProvider>
     </div>
   );

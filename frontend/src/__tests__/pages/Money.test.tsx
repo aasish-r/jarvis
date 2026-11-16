@@ -38,6 +38,12 @@ import {
   updateSettings,
   updateTransaction,
 } from "../../api/finance";
+import { MemoryRouter } from "react-router-dom";
+import { ConversationRevealContext } from "../../components/conversationReveal";
+import {
+  ConversationSpineContext,
+  type ConversationState,
+} from "../../components/useConversationSpine";
 import { todayLocalIso } from "../../lib/dates";
 import { monthOf, shiftMonth } from "../../lib/money";
 import { Money } from "../../pages/Money";
@@ -363,18 +369,30 @@ function mockReads() {
 
 let queryClient: QueryClient;
 
+// The Conversation spine Money opens a "Needs a look" row into. Only the seed
+// is used; the review itself is the `finance.review` Pane's own test.
+const startMoneyReview = vi.fn();
+const revealConversation = vi.fn();
+
 function renderMoney() {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const spine = { startMoneyReview } as unknown as ConversationState;
   return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <ConfirmProvider>
-          <Money />
-        </ConfirmProvider>
-      </ToastProvider>
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={["/money"]}>
+      <ConversationSpineContext.Provider value={spine}>
+        <ConversationRevealContext.Provider value={revealConversation}>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <ConfirmProvider>
+                <Money />
+              </ConfirmProvider>
+            </ToastProvider>
+          </QueryClientProvider>
+        </ConversationRevealContext.Provider>
+      </ConversationSpineContext.Provider>
+    </MemoryRouter>,
   );
 }
 
@@ -385,6 +403,7 @@ async function findRow(id: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockReads();
+  startMoneyReview.mockResolvedValue({ status: "executed", views: [] });
   vi.mocked(updateTransaction).mockImplementation(async (id, body) => ({
     ...transaction({ id }),
     ...(body as Partial<FinanceTransaction>),
@@ -614,53 +633,52 @@ describe("Feed", () => {
     await waitFor(() => expect(lastFeedFilters().offset).toBe(50));
   });
 
-  it("answers a needs-a-look question in one tap, with undo", async () => {
+  it("opens a needs-a-look question in the Conversation, the one review surface", async () => {
     renderMoney();
     const row = await findRow("t-review");
     expect(row).toHaveTextContent("Is ₹80,000 to Rajesh K yours?");
+    // The one-tap answers live in the Conversation's Pane, not on the row.
+    expect(
+      within(row).queryByRole("button", { name: "Yes, a transfer to me" }),
+    ).toBeNull();
 
     fireEvent.click(
-      within(row).getByRole("button", { name: "Yes, a transfer to me" }),
-    );
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-review", {
-        direction: "transfer",
-        status: "posted",
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
       }),
     );
-    // Undo restores the whole row — the split, the tags and the question —
-    // not just the keys the answer touched (the backend resets My share when
-    // the type changes, so a partial revert would lose the split).
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
     await waitFor(() =>
-      expect(updateTransaction).toHaveBeenLastCalledWith(
-        "t-review",
-        expect.objectContaining({
-          direction: "expense",
-          amount_minor: 8000000,
-          my_share_minor: 4000000,
-          tags: ["rent-maybe"],
-          status: "needs_review",
-          review_question: "Is ₹80,000 to Rajesh K yours?",
-          review_options: REVIEW.review_options,
-        }),
-      ),
+      expect(startMoneyReview).toHaveBeenCalledWith("t-review"),
     );
+    expect(revealConversation).toHaveBeenCalled();
+    // Opening asks nothing of the ledger; the answer is the Pane's write.
+    expect(updateTransaction).not.toHaveBeenCalled();
+    // Tapping the question is not the drawer's tap.
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("reports an undo that fails", async () => {
+  it("says so when the question was answered elsewhere since the page loaded", async () => {
+    startMoneyReview.mockRejectedValue(new Error("409"));
     renderMoney();
     const row = await findRow("t-review");
+    const feedCalls = vi.mocked(listTransactions).mock.calls.length;
+
     fireEvent.click(
-      within(row).getByRole("button", { name: "Yes, a transfer to me" }),
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
+      }),
     );
-    const undo = await screen.findByRole("button", { name: "Undo" });
-    vi.mocked(updateTransaction).mockRejectedValue(new Error("boom"));
-    fireEvent.click(undo);
+
     expect(
-      await screen.findByText("Undo didn't go through."),
+      await screen.findByText("That one no longer needs a look."),
     ).toBeInTheDocument();
+    expect(revealConversation).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(vi.mocked(listTransactions).mock.calls.length).toBeGreaterThan(
+        feedCalls,
+      ),
+    );
   });
 
   it("shows each row once when a new row shifts the next page", async () => {
@@ -1423,36 +1441,7 @@ describe("Money: reading progress and account questions (#354)", () => {
     );
   });
 
-  it("answers 'Yes, mine' and refreshes every dependent read", async () => {
-    mockFeed([ACCOUNT_ROW]);
-    renderMoney();
-    const row = await findRow("t-acct");
-    const feedCalls = vi.mocked(listTransactions).mock.calls.length;
-    const monthCalls = vi.mocked(fetchMonth).mock.calls.length;
-    const accountCalls = vi.mocked(listAccounts).mock.calls.length;
-
-    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
-        account_answer: "mine",
-        status: "posted",
-      }),
-    );
-    await waitFor(() => {
-      expect(vi.mocked(listTransactions).mock.calls.length).toBeGreaterThan(
-        feedCalls,
-      );
-      expect(vi.mocked(fetchMonth).mock.calls.length).toBeGreaterThan(
-        monthCalls,
-      );
-      expect(vi.mocked(listAccounts).mock.calls.length).toBeGreaterThan(
-        accountCalls,
-      );
-    });
-  });
-
-  it("confirms the account with a count and no row-level Undo", async () => {
+  it("opens an account question in the Conversation from any waiting row", async () => {
     const sibling = transaction({
       ...ACCOUNT_ROW,
       id: "t-acct-2",
@@ -1460,23 +1449,23 @@ describe("Money: reading progress and account questions (#354)", () => {
     });
     mockFeed([ACCOUNT_ROW, sibling]);
     renderMoney();
-    const row = await findRow("t-acct");
+    const row = await findRow("t-acct-2");
+    // "Yes, mine" / "Not mine" are the Pane's answers, not the row's.
+    expect(within(row).queryByRole("button", { name: "Yes, mine" })).toBeNull();
 
-    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Answer: Is HDFC Bank ••2210 yours?",
+      }),
+    );
 
-    expect(
-      await screen.findByText("HDFC Bank ••2210 confirmed · 2 added"),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    expect(screen.queryByText("Got it.")).toBeNull();
+    await waitFor(() =>
+      expect(startMoneyReview).toHaveBeenCalledWith("t-acct-2"),
+    );
+    expect(updateTransaction).not.toHaveBeenCalled();
   });
 
-  it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
-    mockFeed([ACCOUNT_ROW]);
-    vi.mocked(updateTransaction).mockImplementation(async (id) => {
-      mockFeed([]);
-      return { ...transaction({ id }), deleted_at: "2026-10-02T00:00:00Z" };
-    });
+  it("restores an account that was answered 'Not mine' from settings", async () => {
     vi.mocked(listAccounts).mockImplementation(async (includeArchived) =>
       includeArchived
         ? [
@@ -1486,25 +1475,6 @@ describe("Money: reading progress and account questions (#354)", () => {
         : ACCOUNTS,
     );
     renderMoney();
-    const row = await findRow("t-acct");
-
-    fireEvent.click(within(row).getByRole("button", { name: "Not mine" }));
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
-        account_answer: "not_mine",
-        status: "posted",
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("money-row-t-acct")).not.toBeInTheDocument(),
-    );
-    expect(
-      await screen.findByText(
-        "Account removed. Restore it from Money settings.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 
     const drawer = await openDrawer();
     fireEvent.click(

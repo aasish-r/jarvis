@@ -134,6 +134,14 @@ from app.ai.capabilities import build_default_registry
 # 0.22% below the 76,079 pre-hardening surface, so the floor is restated as "no
 # larger than the pre-hardening surface" (factor 1.0, 76,079 — 166 chars of
 # headroom) and BUDGET_CHARS moves to 76,079 with it; both guards bind at one number.
+#
+# 2026-11-16 (Money questions in the bell): answering a "Needs a look" row from the
+# Conversation rides on `finance.update_expense` instead of a new tool — an
+# optional `expense_id` (the open Pane's row), an `answer` label and the
+# `counterparty` field — and the hidden `finance.restore_review` undo is off the
+# surface. The prose of `finance.summary`, `finance.list_transactions`,
+# `finance.log_expense` and `finance.update_expense` was trimmed to pay for it:
+# measured 75,942 -> 76,078 chars, no tool added. Budget unchanged.
 BUDGET_CHARS = 76_079
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).

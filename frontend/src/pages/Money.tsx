@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { queryKeys } from "../lib/queryKeys";
+import { useRevealConversation } from "../components/conversationReveal";
+import { useConversationSpine } from "../components/useConversationSpine";
 import { CashFlowSummary } from "../components/finance/CashFlowSummary";
 import { TransactionModal } from "../components/finance/TransactionModal";
 import { AvailableLine } from "../components/finance/AvailableLine";
@@ -52,7 +55,6 @@ import {
   useToast,
 } from "../ui";
 import type {
-  FinanceReviewOption,
   FinanceRuleField,
   FinanceTransaction,
   FinanceTransactionCreate,
@@ -108,17 +110,11 @@ function correctedRuleFields(
   return fields.length > 0 ? fields : undefined;
 }
 
-/**
- * "HDFC Bank ••2210 confirmed · 3 added": the account named by the question the
- * owner answered ("Is HDFC Bank ••2210 yours?") and the rows that waited on it.
- */
-function accountConfirmedMessage(
-  transaction: FinanceTransaction,
-  waiting: number,
-): string {
-  const named = /^Is (.+) yours\?$/.exec(transaction.review_question ?? "");
-  const account = named?.[1] ?? transaction.account_name ?? "Account";
-  return `${account} confirmed · ${Math.max(waiting, 1)} added`;
+/** `/money?filter=review` (the bell's "N more on Money") opens on Needs a look. */
+function initialFilter(): FeedFilter {
+  if (typeof window === "undefined") return "all";
+  const value = new URLSearchParams(window.location.search).get("filter");
+  return value === "review" ? "review" : "all";
 }
 
 /**
@@ -132,7 +128,10 @@ export function Money() {
   const today = todayLocalIso();
   const currentMonth = monthOf(today);
   const [month, setMonth] = useState(currentMonth);
-  const [filter, setFilter] = useState<FeedFilter>("all");
+  const [filter, setFilter] = useState<FeedFilter>(initialFilter);
+  const navigate = useNavigate();
+  const { startMoneyReview } = useConversationSpine();
+  const revealConversation = useRevealConversation();
   const [headId, setHeadId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
   const [opened, setOpened] = useState<FinanceTransaction | null>(null);
@@ -219,50 +218,25 @@ export function Money() {
     });
   }
 
-  async function handleAnswer(
-    transaction: FinanceTransaction,
-    option: FinanceReviewOption,
-  ) {
+  /**
+   * A "Needs a look" row is answered in the Conversation — the same review a
+   * bell Money item opens — so there is one answering surface: the Pane keeps
+   * the one-tap answers and the evidence, and the owner can also just say what
+   * it is. Every answer still reconciles this page through the finance effect.
+   */
+  async function handleReview(transaction: FinanceTransaction) {
     setBusyId(transaction.id);
-    // Counted before the answer: the rows that wait on the same account question.
-    const waitingOnAccount = rows.filter(
-      (row) =>
-        row.status === "needs_review" &&
-        row.account_id === transaction.account_id &&
-        row.review_question === transaction.review_question,
-    ).length;
     try {
-      await updateExpense.mutateAsync({
-        id: transaction.id,
-        body: { ...option.patch, status: "posted" },
-      });
-      if (option.patch.account_answer) {
-        // An account answer changes every row waiting on it (posted, or
-        // removed with the account), not just this one.
-        await queryClient.invalidateQueries({
-          queryKey: queryKeys.finance.all(),
-        });
-      }
-      if (option.patch.account_answer === "not_mine") {
-        // The rows and the account are removed together; the other rows' ids
-        // aren't known here, so there is no honest one-tap undo.
-        toast({
-          message: "Account removed. Restore it from Money settings.",
-        });
-        return;
-      }
-      if (option.patch.account_answer === "mine") {
-        // Confirming posts every row that waited on this account; a row-level
-        // Undo would revert only this one, so none is offered.
-        toast({
-          message: accountConfirmedMessage(transaction, waitingOnAccount),
-        });
-        return;
-      }
-      undoToast({ message: "Got it.", undo: () => restoreRow(transaction) });
+      await startMoneyReview(transaction.id);
+      revealConversation();
+      navigate("/");
     } catch (err) {
-      console.error("Review answer failed", err);
-      notifyError("That answer didn't save.");
+      console.error("Opening the review failed", err);
+      // Answered or removed elsewhere since this page loaded: refresh it.
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.finance.all(),
+      });
+      notifyError("That one no longer needs a look.");
     } finally {
       setBusyId(null);
     }
@@ -491,9 +465,7 @@ export function Money() {
           loadingMore={feedQuery.isFetchingNextPage}
           onLoadMore={() => void feedQuery.fetchNextPage()}
           onOpen={setOpened}
-          onAnswer={(transaction, option) =>
-            void handleAnswer(transaction, option)
-          }
+          onReview={(transaction) => void handleReview(transaction)}
           busyId={busyId}
           empty={empty}
         />
