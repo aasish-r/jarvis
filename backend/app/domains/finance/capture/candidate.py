@@ -21,12 +21,19 @@ from datetime import date
 
 # Bookable kinds. ``ignored`` is not a candidate kind: the pipeline stores the
 # source record for audit and never creates a candidate. ``unknown`` is staged.
-BOOKABLE_KINDS = ("expense", "refund", "income", "transfer")
+BOOKABLE_KINDS = ("expense", "refund", "income", "transfer", "investment")
 
 
 @dataclass(frozen=True)
 class ParsedCandidate:
-    """The typed result of one deterministic parse."""
+    """The typed result of one verified parse.
+
+    The first block is the fact core every source supplies. The rest is what the
+    email pipeline (#354) adds: the owner-facing suggestion (title, tags, Head,
+    payee, place), an already-resolved account, the review question/options for a
+    staged row, and ``stage_reason`` — set when verification proved the money
+    but something else (confidence, type, a promo) means a human must look.
+    """
 
     parser_id: str
     parser_version: str
@@ -39,6 +46,18 @@ class ParsedCandidate:
     reference_id: str | None
     trusted: bool
     note: str | None = None
+    title: str | None = None
+    tags: tuple[str, ...] = ()
+    counterparty: str | None = None
+    place: str | None = None
+    head_id: str | None = None
+    account_id: str | None = None
+    stage_reason: str | None = None
+    # Every reason this candidate needs a look (``stage_reason`` is the first);
+    # stored on the candidate so a later pass knows what is still open.
+    stage_reasons: tuple[str, ...] = ()
+    review_question: str | None = None
+    review_options: tuple[dict, ...] = ()
 
 
 # --- Suggested Head (deterministic; no model on the ingestion path) ------------

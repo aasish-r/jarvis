@@ -150,6 +150,11 @@ export interface FinanceTransactionUpdate {
   /** Restored by the undo of a one-tap review answer. */
   review_question?: string | null;
   review_options?: FinanceReviewOption[];
+  /**
+   * Answers "Is HDFC Bank ••2210 yours?": `mine` confirms the account and
+   * posts its waiting rows; `not_mine` archives it and removes them.
+   */
+  account_answer?: "mine" | "not_mine";
 }
 
 export interface FinanceTransactionList {
@@ -254,12 +259,67 @@ export interface FinanceTrends {
   current_month_one_off_minor: number;
 }
 
+/** Where the newest CAS statement is in the holdings import (#359). */
+export type FinanceCasStatus =
+  | "none"
+  | "pending"
+  | "needs_password"
+  | "wrong_password"
+  | "unreadable"
+  | "ok";
+
+/**
+ * CAS passwords are per scope: `depository` (NSDL/CDSL, usually the PAN) and
+ * `rta` (CAMS/KFintech, owner-chosen). Write-only: a read only says whether
+ * each is set, with the newest statement's state for that scope.
+ */
+export type FinanceCasScope = "depository" | "rta";
+
+export interface FinanceCasScopeState {
+  password_set: boolean;
+  status: FinanceCasStatus;
+  statement_date: string | null;
+}
+
+export type FinanceCasState = Record<FinanceCasScope, FinanceCasScopeState>;
+
 export interface FinanceSettings {
+  /** Absent on a backend without CAS support (#359). */
+  cas?: FinanceCasState;
   payday_day: number;
   buffer_minor: number;
   currency: string;
   created_at: string | null;
   updated_at: string | null;
+}
+
+export type FinanceHoldingKind =
+  | "equity"
+  | "etf"
+  | "mutual_fund"
+  | "bond"
+  | "other";
+
+export type FinanceCasKind = "nsdl" | "cdsl" | "cams" | "kfintech";
+
+/** One instrument held, as the last CAS statement values it (never live). */
+export interface FinanceHolding {
+  id: string;
+  name: string;
+  isin: string;
+  kind: FinanceHoldingKind;
+  /** Decimal string as stated ("102.702"). */
+  units: string;
+  value_minor: number;
+  as_of: string;
+  source_kind: FinanceCasKind;
+}
+
+export interface FinanceHoldings {
+  as_of: string | null;
+  total_value_minor: number;
+  sources: { kind: FinanceCasKind; as_of: string }[];
+  holdings: FinanceHolding[];
 }
 
 export interface FinanceSettingsUpdate {
@@ -394,6 +454,8 @@ export interface FinancePayeeRuleCreate {
 }
 
 /** `POST /finance/transactions/{id}/rule` — "always for this payee" (#357). */
+export type FinanceRuleField = "head_id" | "direction" | "tags" | "title";
+
 export interface FinanceApplyRuleResponse {
   rule: FinancePayeeRule;
   applied_count: number;
@@ -413,4 +475,6 @@ export interface FinanceGmailConnection {
     imported: number;
     window_start: string | null;
   };
+  /** Mail waiting to be read vs read; absent on an older backend. */
+  extraction?: { pending: number; processed: number };
 }

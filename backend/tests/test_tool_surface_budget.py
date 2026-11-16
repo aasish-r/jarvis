@@ -162,10 +162,11 @@ def test_tool_surface_keeps_its_hardening_win():
     # Progress/health reads (+1.2k), the #313 completed-match sentence (+258),
     # the #320 suggestion-review writes (+3.6k), the ADR-0053 note-comment
     # tools (+1.6k), the #326 Money surface (+3.8k) and #335's focus-session
-    # task links (+106) and #352's richer-ledger fields (+611), so the promise
-    # is restated as "no larger than the pre-hardening surface". The measured
-    # surface is 75,913, so this 1.0 floor (76,079) is 166 chars above it; any
-    # further visible surface must trim equivalent prose elsewhere.
+    # task links (+106), #352's richer-ledger fields (+611) and #359's holdings
+    # clause on finance.summary (+29), so the promise is restated as "no larger
+    # than the pre-hardening surface". The measured surface is 75,942, so this
+    # 1.0 floor (76,079) is 137 chars above it; any further visible surface must
+    # trim equivalent prose elsewhere.
     serialized = _serialized_surface()
 
     assert len(serialized) <= PRE_HARDENING_CHARS, (

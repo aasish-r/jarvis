@@ -16,6 +16,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -23,6 +24,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -45,6 +47,7 @@ MAX_TAGS = 8
 MAX_TAG_LENGTH = 40
 TRANSACTION_SOURCES = ("manual", "gmail", "phone", "sms", "import")
 TRANSACTION_STATUSES = ("posted", "needs_review")
+HOLDING_KINDS = ("equity", "etf", "mutual_fund", "bond", "other")
 BILL_RECURRENCES = ("none", "monthly")
 
 # The Heads a fresh owner starts with; seeding is lazy on first read, so an
@@ -292,6 +295,14 @@ class FinanceSettings(OwnedBase, TimestampMixin):
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
     )
+    # The CAS PDF passwords (#359), Fernet-encrypted through the capture seam:
+    # one for depository statements (NSDL/CDSL, usually the PAN) and one for
+    # registrar statements (CAMS/KFintech, chosen by the owner). Write-only: no
+    # read ever returns them, only whether each is set.
+    cas_depository_password_encrypted: Mapped[bytes | None] = mapped_column(
+        LargeBinary, nullable=True
+    )
+    cas_rta_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class FinancePayeeRule(OwnedBase, TimestampMixin):
@@ -319,3 +330,72 @@ class FinancePayeeRule(OwnedBase, TimestampMixin):
     direction: Mapped[str | None] = mapped_column(String(20), nullable=True)
     tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class FinanceRuleUndo(OwnedBase):
+    """One-shot snapshot that undoes a "always for this payee" (#357).
+
+    ``id`` is the undo token. ``rows`` holds the prior head/direction/tags/title/
+    status/My share of every row the rule changed; ``rule_before`` is the rule as
+    it was (``NULL`` when the rule was created by this action). ``rule_id`` is a
+    detached string so deleting the rule in settings never breaks the snapshot.
+    Consumed on use and expired after 24 hours.
+    """
+
+    __tablename__ = "finance_rule_undos"
+    __table_args__ = (Index("ix_finance_rule_undos_user", "user_id"),)
+
+    rule_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    rule_before: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    rows: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class FinanceHolding(OwnedBase, TimestampMixin):
+    """What the owner holds, as of the last CAS statement of its scope (#359).
+
+    One row per instrument (and folio / demat account) of the statement that
+    is current for its scope; a newer statement of the same scope replaces the
+    whole set, and an older one never touches it. ``units`` is a decimal
+    string (fund units carry three or four places) and ``value_minor`` is the
+    statement's own valuation in paise — never priced live. ``account_ref`` is
+    the folio or demat account the row sits in; ``source_record_id`` is the
+    evidence the statement came from. Holdings never count in spending,
+    Available or Invested (those are money moved, this is what is held).
+    """
+
+    __tablename__ = "finance_holdings"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('equity', 'etf', 'mutual_fund', 'bond', 'other')",
+            name="ck_finance_holdings_kind",
+        ),
+        CheckConstraint(
+            "cas_kind IN ('nsdl', 'cdsl', 'cams', 'kfintech')",
+            name="ck_finance_holdings_cas_kind",
+        ),
+        CheckConstraint("value_minor >= 0", name="ck_finance_holdings_value"),
+        CheckConstraint(
+            "holding_form IN ('demat', 'folio')", name="ck_finance_holdings_holding_form"
+        ),
+        Index("ix_finance_holdings_user_statement", "user_id", "statement_id"),
+    )
+
+    statement_id: Mapped[str] = mapped_column(
+        ForeignKey("finance_cas_statements.id", ondelete="CASCADE"), nullable=False
+    )
+    source_record_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    cas_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    isin: Mapped[str] = mapped_column(String(12), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    units: Mapped[str] = mapped_column(String(40), nullable=False)
+    price: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    value_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    account_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # "demat" (held in a demat account) or "folio" (a non-demat fund folio):
+    # the read lets the newer scope's folios stand in for the other's.
+    holding_form: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="demat", server_default="demat"
+    )
+    as_of: Mapped[date] = mapped_column(Date, nullable=False)

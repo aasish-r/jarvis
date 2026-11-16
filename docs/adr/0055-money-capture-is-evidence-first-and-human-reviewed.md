@@ -233,3 +233,79 @@ now backfills six months (this supersedes the no-backfill rule above), paged new
 per scheduler pass, then switches to `history.list` from a stored watermark with a capped query
 re-scan when Gmail's history expires. Each message is stored as immutable evidence with its
 DKIM-authenticated signing domain and PDF attachment metadata (#353).
+
+## Addendum #5 (2026-11-16): AI reads, code verifies
+
+Deterministic templates are no longer the extraction path; the rule "the LLM never supplies an
+amount" becomes **"the LLM proposes; code proves it from the evidence"** (#354).
+
+- **Read.** The extraction-tier model reads one stored email (no tools, delimited and truncated
+  to 6k characters, with a system prompt that calls it untrusted data) into a strict schema:
+  kind, amount and balance *as written*, debit/credit, last-4 + institution, counterparty,
+  merchant, date, reference, and the suggestion (title, Head, tags, type, place, confidence, an
+  optional question with ≤ 3 reclassify-only answers). Receipts carry their total and items.
+- **Verify (code).** The amount and any available balance must be stated in the body as the same
+  integer-paise value under tolerant Indian formatting, next to a currency marker or written like
+  money — a bare integer (last-4, a reference) is never proof. Money-moving mail needs a DKIM
+  domain on the single bank allowlist (`capture/trust.py`; subdomains match, look-alikes and ESP
+  signatures do not; mail without Gmail's own `Authentication-Results` has no DKIM domain).
+  Platforms are trusted only for their investment confirmations, which book only when they pair
+  with a captured bank debit that reads as investing. Last-4 digits and references are kept only
+  when they appear in the body. OTPs, statements (left for CAS), declines, promos and `other` are
+  evidence only; a promo that says "spent" can only stage.
+- **Book.** Unproven amount or sender → evidence only: no row, not even one to review. Proven →
+  the shared pipeline: payee rule before the model's suggestion, Head names mapped onto existing
+  Heads (never created), account discovered by institution + last-4, dedupe by reference → account
+  + amount + day → fuzzy (medium stages). **Posted** only when proven + trusted + an account +
+  confidence ≥ 0.75 + a type that agrees with debit/credit + no possible duplicate; otherwise a
+  `needs_review` row with one question (the model's, else a deterministic one) that counts nowhere
+  until answered. This replaces the separate review queue as the place staged items live.
+- **Contained.** The model call is never inside a write transaction, each record commits on its
+  own, a failing record retries three passes then turns `failed`, and audit/telemetry carry kinds
+  and flags, never bodies. The structured reading is stored Fernet-encrypted with the model and
+  prompt version so reparse and receipt enrichment never re-read raw mail they do not need.
+
+**Hardening after security review (same ticket).** Presence is not proof when a body states
+several amounts, so the amount must also be **anchored**: each transaction verb points at its
+nearest money figure, and with more than one rupee figure in the body an amount no verb points at
+(or one of several pointed at) stages. The verb also decides debit/credit over the model. Last-4
+digits need a masked/ending context; references need ≥ 8 digits and the same amount to merge;
+matching is by money flow, not exact type; OTP and failure language in the body override the
+model. **A newly discovered account never books**: its rows wait for one per-account question
+("Is HDFC Bank ••2210 yours?"), whose answer confirms (or archives) the account and settles them.
+Investment pairing posts a waiting debit only when its open reasons are type-only.
+A re-review tightened three more points: amount labels in table layouts anchor too, and with
+several figures every figure but the amount must be explained by a balance / limit / outstanding
+word; money coming in books only on a bank credit verb outside the sender-controlled payee and
+remark text; and safety footers or statement boilerplate never triage a genuine alert away.
+
+**Cost.** Deterministic pre-triage settles what code already knows with no model call: senders on
+no allowlist, OTPs, statement notices, marketing subdomains without a transaction verb, and mail
+with no money figure. What the model reads is stripped of boilerplate and capped (2,500 / 4,000
+characters), and the system prompt plus the owner-context block form a byte-stable prefix for
+provider prompt caching; only the per-email part carries the random delimiter nonce. One pass reads
+up to 150 emails or four minutes with four calls in flight, newest first.
+
+## Addendum #6 (2026-11-16): CAS statements become holdings, not ledger rows
+
+Monthly CAS emails (#359) are the one place Jarvis opens an attachment.
+
+- **Trust.** A CAS is believed only when its DKIM domain is on a separate CAS allowlist
+  (`capture/cas.py`: NSDL, CDSL, CAMS, KFintech, MF Central). It is not added to, and does not
+  widen, the bank allowlist in `trust.py`: a CAS can never move money in the ledger, it only
+  replaces the owner's holdings snapshot.
+- **The PDF is transient.** Attachment bytes are fetched on demand through `gmail_client` (still
+  the only Google boundary), outside any write transaction, decrypted and read in memory with
+  pypdf, and discarded. Only the parsed holdings and a per-statement state row are stored.
+- **The passwords are write-only secrets, one per scope.** Depository (NSDL/CDSL, usually the
+  PAN) and registrar (CAMS/KFintech, owner-chosen) passwords are stored Fernet-encrypted through
+  the capture seam, exactly as typed; reads say only whether each is set. A statement tries its
+  own scope's password, then the other's. A missing or wrong password is a visible state the
+  owner fixes in the settings drawer; saving a password retries those statements.
+- **A partial statement cannot shrink the snapshot.** One that is not whole-PAN, or has rows it
+  could not prove, and would drop more than half a scope's rows or value is kept as `suspect`;
+  the previous snapshot stays.
+- **Code proves every number.** Holdings come from a deterministic parser; a row is kept only when
+  its ISIN check digit is valid and units × price = value from adjacent columns. No model supplies
+  a holding; a row that cannot prove itself is counted and dropped, and a statement with no
+  provable rows never replaces the snapshot.

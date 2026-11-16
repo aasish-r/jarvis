@@ -31,11 +31,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
-from app.domains.finance.capture import evidence, gmail_client
+from app.domains.finance.capture import evidence, gmail_client, processor
 from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
 from app.domains.finance.capture.gmail_query import build_query
 from app.domains.finance.capture.models import FinanceGmailConnection
-from app.domains.finance.capture.schemas import GmailBackfillStatus, GmailConnectionStatus
+from app.domains.finance.capture.schemas import (
+    GmailBackfillStatus,
+    GmailConnectionStatus,
+    GmailExtractionStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +134,7 @@ async def get_status(db: AsyncSession, user_id: str) -> GmailConnectionStatus:
             imported=conn.backfill_imported,
             window_start=conn.backfill_window_start,
         ),
+        extraction=GmailExtractionStatus(**await processor.extraction_progress(db, user_id)),
     )
 
 
@@ -416,6 +421,9 @@ async def sync_all_connections() -> dict[str, int]:
         try:
             async with async_session() as db:
                 report = await sync_user(db, user_id)
+                # Read what was just stored (#354); the extraction job is the
+                # backstop, so a failure here never fails the sync.
+                await processor.run_after_sync(db, user_id)
         except Exception:  # noqa: BLE001
             logger.exception("finance gmail pass failed user=%s", user_id)
             summary["failed"] += 1
@@ -434,5 +442,6 @@ async def run_user_sync(user_id: str) -> None:
     try:
         async with async_session() as db:
             await sync_user(db, user_id)
+            await processor.run_after_sync(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance gmail manual sync failed user=%s", user_id)

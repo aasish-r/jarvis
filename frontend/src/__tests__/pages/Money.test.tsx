@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -13,12 +14,14 @@ vi.mock("../../api/finance");
 
 import {
   applyPayeeRule,
+  undoPayeeRule,
   createRule,
   createTransaction,
   deleteRule,
   deleteTransaction,
   disconnectGmail,
   fetchGmailConnection,
+  fetchHoldings,
   fetchMonth,
   fetchOverview,
   fetchSettings,
@@ -29,6 +32,7 @@ import {
   listRules,
   listTransactionEvidence,
   listTransactions,
+  putCasPassword,
   restoreTransaction,
   updateAccount,
   updateSettings,
@@ -41,9 +45,12 @@ import { ConfirmProvider, ToastProvider } from "../../ui";
 import type {
   FinanceAccount,
   FinanceBill,
+  FinanceCasScopeState,
+  FinanceCasState,
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
+  FinanceHoldings,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -340,6 +347,7 @@ function mockReads() {
   vi.mocked(listRules).mockResolvedValue([RULE]);
   vi.mocked(fetchGmailConnection).mockResolvedValue(gmail());
   vi.mocked(listTransactionEvidence).mockResolvedValue(EVIDENCE);
+  vi.mocked(fetchHoldings).mockResolvedValue(null);
 }
 
 let queryClient: QueryClient;
@@ -386,6 +394,7 @@ beforeEach(() => {
     applied_count: 4,
     undo_token: "u-1",
   });
+  vi.mocked(undoPayeeRule).mockResolvedValue(true);
 });
 
 describe("Money header and month", () => {
@@ -807,17 +816,46 @@ describe("Transaction drawer", () => {
     );
     fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(applyPayeeRule).toHaveBeenCalledWith("t-fuel"));
+    await waitFor(() =>
+      expect(applyPayeeRule).toHaveBeenCalledWith("t-fuel", ["head_id"]),
+    );
     expect(
       await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i),
     ).toBeInTheDocument();
 
-    // The save itself stays undoable even when a rule rode on it.
+    // One Undo reverts the rule's re-application and the row's own edit.
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(undoPayeeRule).toHaveBeenCalledWith("u-1"));
     await waitFor(() =>
       expect(updateTransaction).toHaveBeenLastCalledWith(
         "t-fuel",
         expect.objectContaining({ head_id: "h-fuel", direction: "expense" }),
+      ),
+    );
+  });
+
+  it("says so quietly when the rule's undo has expired, and still reverts the row", async () => {
+    vi.mocked(undoPayeeRule).mockResolvedValue(false);
+    const drawer = await openFuel();
+    fireEvent.change(within(drawer).getByLabelText("Head"), {
+      target: { value: "h-dining" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("switch", {
+        name: "Always for Sri Sita Rama Fuels",
+      }),
+    );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText(/can no longer be undone/i),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenLastCalledWith(
+        "t-fuel",
+        expect.objectContaining({ head_id: "h-fuel" }),
       ),
     );
   });
@@ -837,8 +875,8 @@ describe("Transaction drawer", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("Half-typed");
   });
 
-  it("hides the payee rule once the backend says it isn't there", async () => {
-    vi.mocked(applyPayeeRule).mockResolvedValue(null);
+  it("shows a normal error and keeps the toggle when the rule request 404s", async () => {
+    vi.mocked(applyPayeeRule).mockRejectedValue(new Error("not found"));
     const drawer = await openFuel();
     fireEvent.click(
       within(drawer).getByRole("switch", {
@@ -848,14 +886,36 @@ describe("Transaction drawer", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(/payee rules aren't available yet/i),
+      await screen.findByText(/the rule for Sri Sita Rama Fuels didn't save/i),
     ).toBeInTheDocument();
     const row = await findRow("t-fuel");
     fireEvent.click(within(row).getByRole("button", { name: /Fuel at Sri/ }));
     const reopened = await screen.findByTestId("money-transaction-drawer");
     expect(
-      within(reopened).queryByRole("switch", { name: /Always for/ }),
-    ).not.toBeInTheDocument();
+      within(reopened).getByRole("switch", { name: /Always for/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not restore the row when the rule's undo fails", async () => {
+    vi.mocked(undoPayeeRule).mockRejectedValue(new Error("boom"));
+    const drawer = await openFuel();
+    fireEvent.change(within(drawer).getByLabelText("Head"), {
+      target: { value: "h-dining" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("switch", {
+        name: "Always for Sri Sita Rama Fuels",
+      }),
+    );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i);
+    vi.mocked(updateTransaction).mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText("Undo didn't go through."),
+    ).toBeInTheDocument();
+    expect(updateTransaction).not.toHaveBeenCalled();
   });
 
   it("deletes with undo", async () => {
@@ -1030,6 +1090,201 @@ describe("Settings drawer", () => {
   });
 });
 
+// A synthetic PAN-shaped CAS password.
+const CAS_PASSWORD = "ABCDE1234F"; // pragma: allowlist secret
+
+const HOLDINGS: FinanceHoldings = {
+  as_of: "2026-10-31",
+  total_value_minor: 72783375,
+  sources: [{ kind: "nsdl", as_of: "2026-10-31" }],
+  holdings: [
+    {
+      id: "hd-1",
+      name: "RELIANCE INDUSTRIES LIMITED",
+      isin: "INE002A01018",
+      kind: "equity",
+      units: "25",
+      value_minor: 7126250,
+      as_of: "2026-10-31",
+      source_kind: "nsdl",
+    },
+    {
+      id: "hd-2",
+      name: "HDFC FLEXI CAP FUND - DIRECT PLAN - GROWTH",
+      isin: "INF179K01VC4",
+      kind: "mutual_fund",
+      units: "102.702",
+      value_minor: 19002278,
+      as_of: "2026-10-31",
+      source_kind: "nsdl",
+    },
+  ],
+};
+
+describe("Holdings (#359)", () => {
+  it("shows the holdings line under Invested and opens the list", async () => {
+    vi.mocked(fetchHoldings).mockResolvedValue(HOLDINGS);
+    renderMoney();
+    const line = await screen.findByTestId("money-holdings-line");
+    expect(line).toHaveTextContent("Holdings · ₹7,27,833.75 as of 31 Oct");
+    // Holdings are what is held: the Invested figure is still this month's.
+    expect(screen.getByTestId("money-invested")).toHaveTextContent("₹10,000");
+
+    fireEvent.click(line);
+    const drawer = await screen.findByTestId("money-holdings-drawer");
+    expect(
+      within(drawer).getByTestId("money-holdings-total"),
+    ).toHaveTextContent("₹7,27,833.75");
+    expect(drawer).toHaveTextContent("NSDL 31 Oct 2026");
+    const shares = within(drawer).getByTestId("holdings-equity");
+    expect(shares).toHaveTextContent("Shares");
+    expect(shares).toHaveTextContent("RELIANCE INDUSTRIES LIMITED");
+    expect(shares).toHaveTextContent("25 units");
+    const funds = within(drawer).getByTestId("holdings-mutual_fund");
+    expect(funds).toHaveTextContent("102.702 units");
+    expect(funds).toHaveTextContent("₹1,90,022.78");
+  });
+
+  it("shows no holdings line before a statement was read", async () => {
+    renderMoney();
+    await screen.findByTestId("money-invested");
+    expect(screen.queryByTestId("money-holdings-line")).not.toBeInTheDocument();
+  });
+});
+
+function casState(
+  depository: Partial<FinanceCasScopeState> = {},
+  rta: Partial<FinanceCasScopeState> = {},
+): FinanceCasState {
+  const base: FinanceCasScopeState = {
+    password_set: false,
+    status: "none",
+    statement_date: null,
+  };
+  return {
+    depository: { ...base, ...depository },
+    rta: { ...base, ...rta },
+  };
+}
+
+describe("CAS passwords (#359)", () => {
+  async function openSettings() {
+    renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Money settings" }));
+    return screen.findByTestId("money-settings-drawer");
+  }
+
+  it("asks for the depository password a locked statement needs, and saves it write-only", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas: casState({ status: "needs_password", statement_date: "2026-11-10" }),
+    });
+    vi.mocked(putCasPassword).mockResolvedValue(
+      casState({ password_set: true, status: "pending" }),
+    );
+    const drawer = await openSettings();
+    const row = await within(drawer).findByTestId("money-cas-depository");
+    expect(row).toHaveTextContent("Your statement from 10 Nov 2026 is locked.");
+    const input = within(row).getByLabelText("NSDL/CDSL password");
+    expect(input).toHaveAttribute("type", "password");
+    expect(row).toHaveTextContent("Usually your PAN in capitals.");
+    fireEvent.change(input, { target: { value: CAS_PASSWORD } });
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas: casState({ password_set: true, status: "pending" }),
+    });
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Save NSDL/CDSL password" }),
+    );
+    await waitFor(() =>
+      expect(putCasPassword).toHaveBeenCalledWith("depository", CAS_PASSWORD),
+    );
+    expect(
+      await within(row).findByTestId("money-cas-depository-saved"),
+    ).toHaveTextContent("Saved");
+    expect(
+      within(row).queryByLabelText("NSDL/CDSL password"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the registrar password as typed, spaces included", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas: casState(),
+    });
+    vi.mocked(putCasPassword).mockResolvedValue(
+      casState({}, { password_set: true }),
+    );
+    const drawer = await openSettings();
+    const row = await within(drawer).findByTestId("money-cas-rta");
+    fireEvent.change(within(row).getByLabelText("CAMS/KFintech password"), {
+      target: { value: " my pass " },
+    });
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Save CAMS/KFintech password" }),
+    );
+    await waitFor(() =>
+      expect(putCasPassword).toHaveBeenCalledWith("rta", " my pass "),
+    );
+  });
+
+  it("says when a saved password is wrong and offers its field again", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas: casState(
+        { password_set: true, status: "ok", statement_date: "2026-10-31" },
+        {
+          password_set: true,
+          status: "wrong_password",
+          statement_date: "2026-10-31",
+        },
+      ),
+    });
+    const drawer = await openSettings();
+    const rta = await within(drawer).findByTestId("money-cas-rta");
+    expect(within(rta).getByRole("alert")).toHaveTextContent(
+      "The saved password didn't open your statement from 31 Oct 2026.",
+    );
+    expect(within(rta).getByLabelText("CAMS/KFintech password")).toHaveValue(
+      "",
+    );
+    const depository = within(drawer).getByTestId("money-cas-depository");
+    expect(depository).toHaveTextContent(
+      "Holdings read from your statement of 31 Oct 2026.",
+    );
+  });
+
+  it("removes a saved password", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas: casState({
+        password_set: true,
+        status: "ok",
+        statement_date: "2026-10-31",
+      }),
+    });
+    vi.mocked(putCasPassword).mockResolvedValue(casState({ status: "ok" }));
+    const drawer = await openSettings();
+    const row = await within(drawer).findByTestId("money-cas-depository");
+    expect(
+      within(row).getByTestId("money-cas-depository-saved"),
+    ).toHaveTextContent("NSDL/CDSL password saved");
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Remove NSDL/CDSL password" }),
+    );
+    await waitFor(() =>
+      expect(putCasPassword).toHaveBeenCalledWith("depository", null),
+    );
+  });
+
+  it("hides the section on a backend without CAS support", async () => {
+    const drawer = await openSettings();
+    await within(drawer).findByLabelText("Payday day");
+    expect(within(drawer).queryByTestId("money-cas")).not.toBeInTheDocument();
+  });
+});
+
 describe("Assistant Panes", () => {
   it("renders the finance.overview payload in the Pane form", () => {
     const payload = overview() as FinanceOverviewPayload;
@@ -1042,5 +1297,181 @@ describe("Assistant Panes", () => {
   it("registers the finance.overview and finance.trends View Components", () => {
     expect(getViewComponent("finance.overview")).toBeTruthy();
     expect(getViewComponent("finance.trends")).toBeTruthy();
+  });
+});
+
+describe("Money: reading progress and account questions (#354)", () => {
+  const ACCOUNT_ROW = transaction({
+    id: "t-acct",
+    status: "needs_review",
+    title: "Spent at Swiggy",
+    review_question: "Is HDFC Bank ••2210 yours?",
+    review_options: [
+      { label: "Yes, mine", patch: { account_answer: "mine" } },
+      { label: "Not mine", patch: { account_answer: "not_mine" } },
+    ],
+  });
+
+  async function openDrawer() {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Money settings" }),
+    );
+    return screen.findByTestId("money-settings-drawer");
+  }
+
+  it("shows Indian-grouped reading progress while mail is unread", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ extraction: { processed: 1200, pending: 118_800 } }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Reading 1,200 of 1,20,000",
+    );
+  });
+
+  it("shows reading progress while the backfill runs, then goes back to synced", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({
+        backfill: { state: "running", imported: 5, window_start: null },
+        extraction: { processed: 40, pending: 0 },
+      }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Reading 40 of 40",
+    );
+    cleanup();
+
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ extraction: { processed: 40, pending: 0 } }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Gmail synced 4m ago",
+    );
+  });
+
+  it("copes with a backend that sends no extraction field", async () => {
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Gmail synced 4m ago",
+    );
+    cleanup();
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({
+        backfill: { state: "running", imported: 7, window_start: null },
+      }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Importing from Gmail · 7 so far",
+    );
+  });
+
+  it("shows reading progress in the settings drawer too", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ extraction: { processed: 10, pending: 90 } }),
+    );
+    renderMoney();
+    const drawer = await openDrawer();
+    expect(await within(drawer).findByTestId("money-gmail")).toHaveTextContent(
+      "Reading 10 of 100",
+    );
+  });
+
+  it("answers 'Yes, mine' and refreshes every dependent read", async () => {
+    mockFeed([ACCOUNT_ROW]);
+    renderMoney();
+    const row = await findRow("t-acct");
+    const feedCalls = vi.mocked(listTransactions).mock.calls.length;
+    const monthCalls = vi.mocked(fetchMonth).mock.calls.length;
+    const accountCalls = vi.mocked(listAccounts).mock.calls.length;
+
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
+        account_answer: "mine",
+        status: "posted",
+      }),
+    );
+    await waitFor(() => {
+      expect(vi.mocked(listTransactions).mock.calls.length).toBeGreaterThan(
+        feedCalls,
+      );
+      expect(vi.mocked(fetchMonth).mock.calls.length).toBeGreaterThan(
+        monthCalls,
+      );
+      expect(vi.mocked(listAccounts).mock.calls.length).toBeGreaterThan(
+        accountCalls,
+      );
+    });
+  });
+
+  it("confirms the account with a count and no row-level Undo", async () => {
+    const sibling = transaction({
+      ...ACCOUNT_ROW,
+      id: "t-acct-2",
+      title: "Fuel at Sri Sita Rama Fuels",
+    });
+    mockFeed([ACCOUNT_ROW, sibling]);
+    renderMoney();
+    const row = await findRow("t-acct");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
+
+    expect(
+      await screen.findByText("HDFC Bank ••2210 confirmed · 2 added"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByText("Got it.")).toBeNull();
+  });
+
+  it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
+    mockFeed([ACCOUNT_ROW]);
+    vi.mocked(updateTransaction).mockImplementation(async (id) => {
+      mockFeed([]);
+      return { ...transaction({ id }), deleted_at: "2026-10-02T00:00:00Z" };
+    });
+    vi.mocked(listAccounts).mockImplementation(async (includeArchived) =>
+      includeArchived
+        ? [
+            ...ACCOUNTS,
+            account({ id: "a-gone", name: "HDFC ••2210", is_archived: true }),
+          ]
+        : ACCOUNTS,
+    );
+    renderMoney();
+    const row = await findRow("t-acct");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Not mine" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
+        account_answer: "not_mine",
+        status: "posted",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("money-row-t-acct")).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByText(
+        "Account removed. Restore it from Money settings.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+    const drawer = await openDrawer();
+    fireEvent.click(
+      await within(drawer).findByRole("button", {
+        name: "Restore HDFC ••2210",
+      }),
+    );
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith("a-gone", {
+        is_archived: false,
+      }),
+    );
   });
 });

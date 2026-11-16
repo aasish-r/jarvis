@@ -18,6 +18,8 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -44,12 +46,44 @@ CONNECTION_STATUSES = ("active", "reauth_required")
 BACKFILL_STATES = ("idle", "running", "done")
 
 # Where a piece of evidence is in the extraction pipeline (#354 consumes
-# ``pending``): ``pending`` -> ``extracted`` | ``ignored`` | ``failed``.
-PARSE_STATES = ("pending", "extracted", "ignored", "failed")
+# ``pending``): ``pending`` -> ``processing`` (claimed by one pass) ->
+# ``extracted`` | ``ignored`` | ``failed`` (or back to ``pending`` to retry).
+PARSE_STATES = ("pending", "processing", "extracted", "ignored", "failed")
+
+# Where one CAS statement is in the holdings import (#359). ``needs_password``
+# and ``wrong_password`` go back to ``pending`` when the owner saves a password;
+# ``suspect`` is a partial-looking statement that kept the previous snapshot.
+CAS_STATEMENT_STATUSES = (
+    "pending",
+    "needs_password",
+    "wrong_password",
+    "ok",
+    "superseded",
+    "suspect",
+    "unreadable",
+    "not_cas",
+    "failed",
+)
 
 CANDIDATE_STATUSES = ("staged", "auto_posted", "approved", "ignored", "merged")
 
-CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "unknown")
+CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "investment", "unknown")
+
+# What the extraction pass read an email as (#354). Money-moving kinds may book
+# once code verifies them; a receipt is kept for enrichment (#356) and never
+# books alone; the rest are evidence only.
+EMAIL_KINDS = (
+    "bank_alert",
+    "card_alert",
+    "upi_alert",
+    "merchant_receipt",
+    "investment_confirmation",
+    "statement",
+    "otp",
+    "promo",
+    "failed_or_declined",
+    "other",
+)
 
 
 class FinanceGmailConnection(OwnedBase, TimestampMixin):
@@ -151,7 +185,7 @@ class FinanceSourceRecord(OwnedBase, TimestampMixin):
             name="ck_finance_source_records_source",
         ),
         CheckConstraint(
-            "parse_state IN ('pending', 'extracted', 'ignored', 'failed')",
+            "parse_state IN ('pending', 'processing', 'extracted', 'ignored', 'failed')",
             name="ck_finance_source_records_parse_state",
         ),
     )
@@ -175,6 +209,18 @@ class FinanceSourceRecord(OwnedBase, TimestampMixin):
     # JSON list of PDF attachment metadata (Gmail attachment id, filename, size,
     # mime); the bytes are fetched on demand by a later ticket, never stored.
     attachments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the extraction pass (#354) read: the email kind (``EMAIL_KINDS``), a
+    # header-style summary with no body text ("HDFC card alert · ₹3,883 · …"),
+    # the model that read it (``parser_version`` holds the prompt version) and
+    # the structured extraction + verification JSON, Fernet-encrypted.
+    kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    summary: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    extraction_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    extraction_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # Failed extraction attempts; the record turns ``failed`` after three.
+    parse_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
 
 class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
@@ -195,7 +241,7 @@ class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
             name="ck_finance_capture_candidates_status",
         ),
         CheckConstraint(
-            "kind IN ('expense', 'refund', 'income', 'transfer', 'unknown')",
+            "kind IN ('expense', 'refund', 'income', 'transfer', 'investment', 'unknown')",
             name="ck_finance_capture_candidates_kind",
         ),
         Index("ix_finance_capture_candidates_user_status", "user_id", "status"),
@@ -231,5 +277,54 @@ class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
         ForeignKey("finance_transactions.id"), nullable=True
     )
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Why it staged (JSON list of verify reasons): investment pairing posts a
+    # staged debit only when every open reason is one a confirmation answers.
+    review_reasons: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ignored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class FinanceCasStatement(OwnedBase, TimestampMixin):
+    """One CAS email's journey through the holdings import (#359).
+
+    One row per evidence record (unique), so the import is idempotent per
+    message: ``ok`` statements own the holdings of their scope until a newer
+    one supersedes them; ``needs_password`` / ``wrong_password`` are the
+    owner-facing prompts and return to ``pending`` when a password is saved.
+    The PDF itself is never stored — only this state and the parsed holdings.
+    """
+
+    __tablename__ = "finance_cas_statements"
+    __table_args__ = (
+        UniqueConstraint("source_record_id", name="uq_finance_cas_statements_source_record"),
+        CheckConstraint(
+            "status IN ('pending', 'needs_password', 'wrong_password', 'ok', 'superseded', "
+            "'suspect', 'unreadable', 'not_cas', 'failed')",
+            name="ck_finance_cas_statements_status",
+        ),
+        CheckConstraint(
+            "cas_kind IN ('nsdl', 'cdsl', 'cams', 'kfintech')",
+            name="ck_finance_cas_statements_cas_kind",
+        ),
+        Index("ix_finance_cas_statements_user_status", "user_id", "status"),
+    )
+
+    source_record_id: Mapped[str] = mapped_column(
+        ForeignKey("finance_source_records.id", ondelete="CASCADE"), nullable=False
+    )
+    cas_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    holdings_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    unparsed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
