@@ -181,7 +181,9 @@ def review_options(
     allowed = _ALLOWED_FLOWS.get(direction or "")
     for option in extraction.review_options[:3]:
         patch = dict(option.patch)
-        if set(patch) - finance_service.REVIEW_PATCH_FIELDS:
+        if not patch or set(patch) - finance_service.REVIEW_PATCH_FIELDS:
+            # An empty patch answers nothing: its label ("Not mine") would claim
+            # an effect the tap does not have.
             continue
         if {"head_id", "counter_account_id", "account_answer"} & set(patch):
             continue

@@ -488,7 +488,7 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         params_schema=FinanceReviewParams,
         # Not ambient: a tap leaves the answer (with Undo) in the thread and the
         # Pane moves on to the next open question the capability renders.
-        actions={"answer": ViewComponentAction("finance.update_expense", "Answer")},
+        actions={"answer": ViewComponentAction("finance.answer_review", "Answer")},
     ),
 )
 

@@ -84,6 +84,8 @@ async def _row_question(db, user_id, *, amount=388300, day=DAY, merchant="HP Pet
 
 
 async def _items(db, user_id, *, status: str | None = "pending") -> list[Suggestion]:
+    # The bell is reconciled once per transaction, just before it commits.
+    await db.commit()
     statement = select(Suggestion).where(
         Suggestion.user_id == user_id, Suggestion.type == FINANCE_REVIEW
     )
@@ -130,6 +132,7 @@ async def test_rerunning_the_sync_never_duplicates_an_item(db, sample_user):
     card = await _discovered_card(db, sample_user.id)
     await _waiting_on_account(db, sample_user.id, card)
     await _row_question(db, sample_user.id)
+    assert len(await _items(db, sample_user.id)) == 2
 
     for _ in range(3):
         assert await sync_review_bell(db, sample_user.id) is False
@@ -207,12 +210,26 @@ async def test_a_backfill_raises_a_few_items_and_counts_the_rest(db, sample_user
 async def test_account_questions_are_raised_even_when_rows_fill_the_bell(db, sample_user):
     for offset in range(MAX_MONEY_ITEMS):
         await _row_question(db, sample_user.id, amount=100000 + offset)
+    assert len(await _items(db, sample_user.id)) == MAX_MONEY_ITEMS
     card = await _discovered_card(db, sample_user.id)
     await _waiting_on_account(db, sample_user.id, card)
 
     items = await _items(db, sample_user.id)
     assert ("account", card.id) in _keys(items)
     assert len(items) == MAX_MONEY_ITEMS + 1
+
+
+async def test_one_reconcile_raises_account_questions_first(db, sample_user):
+    # A capture pass stages rows and accounts in one transaction: one reconcile.
+    for offset in range(MAX_MONEY_ITEMS):
+        await _row_question(db, sample_user.id, amount=100000 + offset)
+    card = await _discovered_card(db, sample_user.id)
+    await _waiting_on_account(db, sample_user.id, card)
+
+    items = await _items(db, sample_user.id)
+    assert len(items) == MAX_MONEY_ITEMS
+    assert ("account", card.id) in _keys(items)
+    assert {item.parsed_data["queue_remaining"] for item in items} == {1}
 
 
 # --- self-resolution, by every path -------------------------------------------
@@ -292,6 +309,7 @@ async def test_archiving_the_account_resolves_its_item(client, db, sample_user):
 async def test_not_mine_resolves_the_item_and_raises_nothing_for_its_rows(db, sample_user):
     card = await _discovered_card(db, sample_user.id)
     row = await _waiting_on_account(db, sample_user.id, card)
+    assert len(await _items(db, sample_user.id)) == 1
 
     await service.update_transaction(
         db, sample_user.id, row, {"account_answer": "not_mine", "status": "posted"}
@@ -303,6 +321,7 @@ async def test_not_mine_resolves_the_item_and_raises_nothing_for_its_rows(db, sa
 async def test_a_pairing_style_soft_delete_resolves_the_item(db, sample_user):
     # Transfer pairing folds the credit leg away with soft_delete_transaction.
     row = await _row_question(db, sample_user.id)
+    assert len(await _items(db, sample_user.id)) == 1
     await service.soft_delete_transaction(db, row)
     assert (await _resolved(db, sample_user.id, ("row", row.id))).status == "dismissed"
 
@@ -316,6 +335,7 @@ async def test_a_rule_reapply_reconciles_questions_that_went_away(db, sample_use
         sample_user.id,
         {"amount_minor": 50000, "occurred_on": DAY, "counterparty": "Swiggy", "head": "Dining"},
     )
+    assert len(await _items(db, sample_user.id)) == 1
     stale.status = "posted"  # bypasses the service on purpose
     await db.flush()
 
@@ -386,7 +406,7 @@ async def test_money_items_sit_after_other_items_account_first(db, sample_user):
             parsed_data={"title": "Call amma"},
         )
     )
-    await db.flush()
+    await db.commit()
 
     ordered = await suggestions_service.list_pending(db, sample_user.id)
     assert [(item.type, (item.parsed_data or {}).get("ref_type")) for item in ordered] == [
@@ -435,3 +455,53 @@ async def test_capture_staging_a_new_account_raises_its_bell_item(db, client):
     assert items, "the staged rows' question reached the bell"
     assert len(items) <= MAX_MONEY_ITEMS
     assert {item.parsed_data["transaction_id"] for item in items} <= {row.id for row in waiting}
+
+
+# --- one reconcile per transaction --------------------------------------------
+
+
+async def test_a_transaction_reconciles_the_bell_once_however_many_rows(
+    db, sample_user, monkeypatch
+):
+    from app.domains.finance import review_bell
+
+    calls = []
+    real = review_bell.sync_review_bell
+
+    async def counting(session, user_id):
+        calls.append(user_id)
+        return await real(session, user_id)
+
+    monkeypatch.setattr(review_bell, "sync_review_bell", counting)
+    for offset in range(25):
+        await _row_question(db, sample_user.id, amount=100000 + offset)
+    await db.commit()
+
+    assert calls == [sample_user.id]
+    items = await _items(db, sample_user.id)
+    assert len(items) == MAX_MONEY_ITEMS
+    assert {item.parsed_data["queue_remaining"] for item in items} == {25 - MAX_MONEY_ITEMS}
+
+
+async def test_a_note_only_edit_never_marks_the_bell(db, sample_user):
+    row = await _row_question(db, sample_user.id)
+    await _items(db, sample_user.id)
+
+    await service.update_transaction(db, sample_user.id, row, {"note": "later"}, owner_edit=False)
+
+    assert not db.info.get("pre_commit_hooks")
+
+
+async def test_an_empty_patch_model_answer_is_dropped():
+    from app.domains.finance.capture import processor
+    from app.domains.finance.capture.extraction import EmailExtraction
+
+    extraction = EmailExtraction(
+        kind="transaction",
+        review_options=[
+            {"label": "Not mine", "patch": {}},
+            {"label": "Fuel", "patch": {"direction": "expense"}},
+        ],
+    )
+    kept = processor.review_options(extraction, processor.OwnerContext(), "debit")
+    assert [option["label"] for option in kept] == ["Fuel"]

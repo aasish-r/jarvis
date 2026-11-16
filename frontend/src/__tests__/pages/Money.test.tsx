@@ -38,7 +38,7 @@ import {
   updateSettings,
   updateTransaction,
 } from "../../api/finance";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ConversationRevealContext } from "../../components/conversationReveal";
 import {
   ConversationSpineContext,
@@ -348,8 +348,15 @@ function mockFeed(rows: FinanceTransaction[]) {
   }));
 }
 
+/** The page's all-months "Needs a look" count read (one row, total only). */
+function isWaitingCount(filters: FinanceTransactionFilters | undefined) {
+  return filters?.needs_review === true && filters.limit === 1;
+}
+
 function lastFeedFilters(): FinanceTransactionFilters {
-  const calls = vi.mocked(listTransactions).mock.calls;
+  const calls = vi
+    .mocked(listTransactions)
+    .mock.calls.filter(([filters]) => !isWaitingCount(filters));
   return calls[calls.length - 1]?.[0] ?? {};
 }
 
@@ -374,13 +381,28 @@ let queryClient: QueryClient;
 const startMoneyReview = vi.fn();
 const revealConversation = vi.fn();
 
-function renderMoney() {
+/** Where the router is, plus a Back button, so a test can follow navigation. */
+function LocationProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <p data-testid="location">{location.pathname + location.search}</p>
+      <button type="button" onClick={() => navigate(-1)}>
+        Back
+      </button>
+    </>
+  );
+}
+
+function renderMoney(initialEntries: string[] = ["/money"]) {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const spine = { startMoneyReview } as unknown as ConversationState;
   return render(
-    <MemoryRouter initialEntries={["/money"]}>
+    <MemoryRouter initialEntries={initialEntries}>
+      <LocationProbe />
       <ConversationSpineContext.Provider value={spine}>
         <ConversationRevealContext.Provider value={revealConversation}>
           <QueryClientProvider client={queryClient}>
@@ -659,7 +681,9 @@ describe("Feed", () => {
   });
 
   it("says so when the question was answered elsewhere since the page loaded", async () => {
-    startMoneyReview.mockRejectedValue(new Error("409"));
+    startMoneyReview.mockRejectedValue({
+      response: { status: 409, data: { error: "not_waiting" } },
+    });
     renderMoney();
     const row = await findRow("t-review");
     const feedCalls = vi.mocked(listTransactions).mock.calls.length;
@@ -679,6 +703,66 @@ describe("Feed", () => {
         feedCalls,
       ),
     );
+  });
+
+  it("says a failed open didn't open, not that the row is answered", async () => {
+    startMoneyReview.mockRejectedValue({
+      response: { status: 500, data: { detail: "Internal server error" } },
+    });
+    renderMoney();
+    const row = await findRow("t-review");
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
+      }),
+    );
+
+    expect(
+      await screen.findByText("That question didn't open. Try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("That one no longer needs a look.")).toBeNull();
+  });
+
+  it("keeps the month and filter in history before opening the review", async () => {
+    renderMoney();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Needs a look (1)" }),
+    );
+    const row = await findRow("t-review");
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
+      }),
+    );
+
+    await waitFor(() => expect(revealConversation).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/),
+    );
+    // Back lands on the same month and filter the owner left.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        `/money?month=${THIS_MONTH}&filter=review`,
+      ),
+    );
+  });
+
+  it("lists every waiting row, not one month's, and counts them all", async () => {
+    vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
+      isWaitingCount(filters)
+        ? { transactions: [REVIEW], count: 1, total_count: 7, total_minor: 0 }
+        : { transactions: [REVIEW], count: 1, total_minor: 0 },
+    );
+    renderMoney(["/money?filter=review"]);
+
+    expect(
+      await screen.findByRole("button", { name: "Needs a look (7)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
+    expect(lastFeedFilters().month).toBeUndefined();
   });
 
   it("shows each row once when a new row shifts the next page", async () => {

@@ -53,25 +53,29 @@ class OpenQuestion:
 
 async def open_questions(db: AsyncSession, user_id: str) -> list[OpenQuestion]:
     """Every open Money question for the owner, in review order."""
+    # Plain columns, not entities: a backfill can leave hundreds of rows waiting
+    # and this runs on every reconcile.
     rows = (
-        (
-            await db.execute(
-                select(FinanceTransaction)
-                .where(
-                    FinanceTransaction.user_id == user_id,
-                    FinanceTransaction.status == "needs_review",
-                    FinanceTransaction.deleted_at.is_(None),
-                )
-                .order_by(
-                    FinanceTransaction.occurred_on.desc(),
-                    FinanceTransaction.created_at.desc(),
-                    FinanceTransaction.id.desc(),
-                )
+        await db.execute(
+            select(
+                FinanceTransaction.id,
+                FinanceTransaction.account_id,
+                FinanceTransaction.review_question,
+                FinanceTransaction.amount_minor,
+                FinanceTransaction.occurred_on,
+            )
+            .where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.status == "needs_review",
+                FinanceTransaction.deleted_at.is_(None),
+            )
+            .order_by(
+                FinanceTransaction.occurred_on.desc(),
+                FinanceTransaction.created_at.desc(),
+                FinanceTransaction.id.desc(),
             )
         )
-        .scalars()
-        .all()
-    )
+    ).all()
     if not rows:
         return []
     account_ids = {row.account_id for row in rows if row.account_id}
@@ -84,14 +88,17 @@ async def open_questions(db: AsyncSession, user_id: str) -> list[OpenQuestion]:
         )
         accounts = {account.id: account for account in result.scalars().all()}
 
-    waiting: dict[str, list[FinanceTransaction]] = {}
+    account_questions_text = {
+        account_id: account_review_question(account) for account_id, account in accounts.items()
+    }
+    waiting: dict[str, list] = {}
     row_questions: list[OpenQuestion] = []
     for row in rows:
         account = accounts.get(row.account_id) if row.account_id else None
         if (
             account is not None
             and account.discovered
-            and row.review_question == account_review_question(account)
+            and row.review_question == account_questions_text[account.id]
         ):
             if account.is_archived:
                 # The owner archived the account: its question is gone even
