@@ -832,13 +832,26 @@ async def serialize_transactions(
     ]
 
 
-def _evidence_kind(account_kind: str | None) -> str:
+# The extraction kind the email pipeline stores (#354) → the drawer's label.
+_EVIDENCE_KINDS = {
+    "bank_alert": "bank_alert",
+    "upi_alert": "bank_alert",
+    "card_alert": "card_alert",
+    "merchant_receipt": "merchant_receipt",
+    "investment_confirmation": "investment",
+    "statement": "statement",
+}
+
+
+def _evidence_kind(record_kind: str | None, account_kind: str | None) -> str:
     """The evidence kind the drawer labels, from what capture recorded.
 
-    Source records do not yet store an extraction kind (the email pipeline adds
-    one); until then an alert tied to a known account is a bank or card alert
-    and everything else is ``other``.
+    The email pipeline stores the extraction kind on the source record; a
+    record without one (older evidence) falls back to its candidate's account:
+    a bank or card alert, else ``other``.
     """
+    if record_kind:
+        return _EVIDENCE_KINDS.get(record_kind, "other")
     if account_kind == "bank":
         return "bank_alert"
     if account_kind == "credit_card":
@@ -872,18 +885,16 @@ async def transaction_evidence(
             FinanceCaptureCandidate.source_record_id.in_(ids),
         )
     )
-    kinds = {
-        record_id: _evidence_kind(account_kind) for record_id, account_kind in candidate_rows.all()
-    }
+    account_kinds = dict(candidate_rows.all())
     return [
         EvidenceResponse(
             id=record.id,
             source=record.source,
-            kind=kinds.get(record.id, "other"),  # type: ignore[arg-type]
+            kind=_evidence_kind(record.kind, account_kinds.get(record.id)),  # type: ignore[arg-type]
             sender=record.sender,
             subject=record.subject,
             received_at=record.received_at,
-            summary=record.parse_note,
+            summary=record.summary or record.parse_note,
         )
         for record in records.scalars().all()
     ]

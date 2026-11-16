@@ -39,6 +39,11 @@ async def _count(db, user_id, model, *clauses) -> int:
     return int((await db.execute(statement)).scalar_one())
 
 
+POSTED = (FinanceTransaction.status == "posted", FinanceTransaction.deleted_at.is_(None))
+IN_REVIEW = (FinanceTransaction.status == "needs_review", FinanceTransaction.deleted_at.is_(None))
+LIVE = (FinanceTransaction.deleted_at.is_(None),)
+
+
 async def test_trusted_complete_candidate_auto_books_one_expense(db, sample_user):
     user_id = sample_user.id
     await _seed_heads(db, user_id)
@@ -57,7 +62,7 @@ async def test_trusted_complete_candidate_auto_books_one_expense(db, sample_user
     assert decrypt_body(source.raw_body_encrypted) == BODY
 
 
-async def test_candidate_missing_account_identity_stages_and_books_nothing(db, sample_user):
+async def test_candidate_missing_account_identity_stages_an_inline_review_row(db, sample_user):
     user_id = sample_user.id
     await _seed_heads(db, user_id)
 
@@ -74,8 +79,16 @@ async def test_candidate_missing_account_identity_stages_and_books_nothing(db, s
     assert candidate.source == "gmail"
     assert candidate.kind == "expense"
     assert candidate.amount_minor == 25_000
-    assert await _count(db, user_id, FinanceTransaction) == 0
+    # Staged = one needs_review row in the feed with a question; nothing posted.
+    assert await _count(db, user_id, FinanceTransaction, *POSTED) == 0
+    assert await _count(db, user_id, FinanceTransaction, *IN_REVIEW) == 1
     assert await _count(db, user_id, FinanceCaptureCandidate) == 1
+    row = await finance_service.get_transaction(db, user_id, outcome.transaction_id)
+    assert candidate.transaction_id == row.id
+    assert row.review_question == "Is ₹250 to Swiggy yours?"
+    assert row.review_options == [{"label": "Yes, it's mine", "patch": {}}]
+    total, _ = await finance_service.month_spend(db, user_id, SPEND_DAY)
+    assert total == 0  # an unanswered row counts nowhere
 
 
 async def test_untrusted_candidate_stages_even_when_complete(db, sample_user):
@@ -86,7 +99,8 @@ async def test_untrusted_candidate_stages_even_when_complete(db, sample_user):
     outcome, _ = await ingest(db, user_id, parsed(trusted=False))
 
     assert outcome.status == "staged"
-    assert await _count(db, user_id, FinanceTransaction) == 0
+    assert await _count(db, user_id, FinanceTransaction, *POSTED) == 0
+    assert await _count(db, user_id, FinanceTransaction, *IN_REVIEW) == 1
 
 
 async def test_imported_history_keeps_the_gate_and_notes_provenance(db, sample_user):
@@ -164,7 +178,12 @@ async def test_medium_duplicate_is_staged_for_a_human(db, sample_user):
     candidate = await pipeline.get_candidate(db, user_id, possible_duplicate.candidate_id)
     assert candidate is not None
     assert "duplicate" in (candidate.note or "").lower()
-    assert await _count(db, user_id, FinanceTransaction) == 1
+    assert await _count(db, user_id, FinanceTransaction, *POSTED) == 1
+    staged = await finance_service.get_transaction(db, user_id, possible_duplicate.transaction_id)
+    assert staged.status == "needs_review"
+    assert staged.review_question == (
+        "Is this ₹6,000 to UBER on 26 Oct a separate payment, not a repeat?"
+    )
 
 
 async def test_review_accept_materialises_and_ignore_never_books(db, sample_user):
@@ -183,7 +202,9 @@ async def test_review_accept_materialises_and_ignore_never_books(db, sample_user
     assert candidate.status == "approved"
     assert transaction is not None
     assert transaction.amount_minor == 25_000
-    assert await _count(db, user_id, FinanceTransaction) == 1
+    # Accepting posts the staged row itself; it never books a second one.
+    assert transaction.id == staged.transaction_id and transaction.status == "posted"
+    assert await _count(db, user_id, FinanceTransaction, *LIVE) == 1
 
     ignored, _ = await ingest(
         db,
@@ -193,7 +214,8 @@ async def test_review_accept_materialises_and_ignore_never_books(db, sample_user
     )
     ignored_candidate = await pipeline.ignore_candidate(db, user_id, ignored.candidate_id)
     assert ignored_candidate.status == "ignored"
-    assert await _count(db, user_id, FinanceTransaction) == 1
+    # Ignoring takes the staged row out of the feed.
+    assert await _count(db, user_id, FinanceTransaction, *LIVE) == 1
 
 
 async def test_accept_rechecks_and_merges_a_now_strong_duplicate(db, sample_user):
@@ -219,7 +241,9 @@ async def test_accept_rechecks_and_merges_a_now_strong_duplicate(db, sample_user
 
     assert candidate.status == "merged"
     assert transaction is not None and transaction.id == existing.id
-    assert await _count(db, user_id, FinanceTransaction) == 2
+    # The staged duplicate row leaves the feed; the first booking and the
+    # owner's row remain.
+    assert await _count(db, user_id, FinanceTransaction, *LIVE) == 2
 
 
 async def test_accept_direction_is_applied_before_matching(db, sample_user):

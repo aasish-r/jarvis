@@ -49,7 +49,23 @@ PARSE_STATES = ("pending", "extracted", "ignored", "failed")
 
 CANDIDATE_STATUSES = ("staged", "auto_posted", "approved", "ignored", "merged")
 
-CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "unknown")
+CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "investment", "unknown")
+
+# What the extraction pass read an email as (#354). Money-moving kinds may book
+# once code verifies them; a receipt is kept for enrichment (#356) and never
+# books alone; the rest are evidence only.
+EMAIL_KINDS = (
+    "bank_alert",
+    "card_alert",
+    "upi_alert",
+    "merchant_receipt",
+    "investment_confirmation",
+    "statement",
+    "otp",
+    "promo",
+    "failed_or_declined",
+    "other",
+)
 
 
 class FinanceGmailConnection(OwnedBase, TimestampMixin):
@@ -175,6 +191,18 @@ class FinanceSourceRecord(OwnedBase, TimestampMixin):
     # JSON list of PDF attachment metadata (Gmail attachment id, filename, size,
     # mime); the bytes are fetched on demand by a later ticket, never stored.
     attachments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the extraction pass (#354) read: the email kind (``EMAIL_KINDS``), a
+    # header-style summary with no body text ("HDFC card alert · ₹3,883 · …"),
+    # the model that read it (``parser_version`` holds the prompt version) and
+    # the structured extraction + verification JSON, Fernet-encrypted.
+    kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    summary: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    extraction_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    extraction_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # Failed extraction attempts; the record turns ``failed`` after three.
+    parse_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
 
 
 class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
@@ -195,7 +223,7 @@ class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
             name="ck_finance_capture_candidates_status",
         ),
         CheckConstraint(
-            "kind IN ('expense', 'refund', 'income', 'transfer', 'unknown')",
+            "kind IN ('expense', 'refund', 'income', 'transfer', 'investment', 'unknown')",
             name="ck_finance_capture_candidates_kind",
         ),
         Index("ix_finance_capture_candidates_user_status", "user_id", "status"),
