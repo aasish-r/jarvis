@@ -20,6 +20,15 @@ rules to those rows **in place**, from the stored reading (no model call):
 - Every other waiting row keeps its reasons and state; only its question becomes
   the short deterministic one.
 
+``requeue-v2`` (:func:`requeue_v2`) runs the same pass again, after first
+confirming every discovered account a stored alert proves is the owner's
+(:func:`confirm_proven_accounts`, the "Yes, mine" path: rows that waited only on
+it post), and then re-reads every captured toll, posted or waiting
+(:func:`fix_tolls`: the tag's wallet, Head Travel, tags ``car``/``toll``, "Toll at
+<plaza>"; never a posted row's amount or status), and drops the retired "Not mine"
+answer from stored options (:func:`drop_not_mine`). An owner already on
+``requeue-v1`` gets only v2; a new owner gets both in one run.
+
 Never a ``user_edited`` or manual row, never a new row, never an amount change.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
 (not even a discovered account), and one bad row is logged and skipped. It runs once
@@ -35,8 +44,9 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.effects import EffectResource, write_effect
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import own_money, pipeline, processor, verify
+from app.domains.finance.capture import accounts, own_money, pipeline, processor, verify
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import (
@@ -49,7 +59,7 @@ from app.domains.finance.models import FinanceAccount, FinanceTransaction
 logger = logging.getLogger(__name__)
 
 REQUEUE_SOURCE = "capture-requeue"
-REQUEUE_VERSION = "requeue-v1"
+REQUEUE_VERSION = "requeue-v2"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
@@ -75,6 +85,30 @@ def _decrypt_json(value: bytes | None) -> dict | None:
         return json.loads(decrypt_body(value))
     except Exception:  # noqa: BLE001 - unreadable evidence decides nothing
         return None
+
+
+def _stored_reading(
+    record: FinanceSourceRecord | None,
+) -> tuple[EmailExtraction, verify.Assessment] | None:
+    """Today's verification of a stored email, from its stored reading (no model)."""
+    if record is None:
+        return None
+    stored = _decrypt_json(record.extraction_encrypted)
+    body = own_money._body(record)
+    if stored is None or not body or not stored.get("extraction"):
+        return None
+    try:
+        extraction = EmailExtraction.model_validate(stored["extraction"])
+    except ValueError:
+        return None
+    assessment = verify.assess(
+        extraction,
+        body=body,
+        dkim_domain=record.dkim_domain,
+        received_at=record.received_at,
+        subject=record.subject,
+    )
+    return extraction, assessment
 
 
 def _ordered(reasons: list[str]) -> list[str]:
@@ -152,17 +186,11 @@ async def _reassess(
     owner_name: str | None,
 ) -> tuple[dict, str | None] | None:
     """Today's verdict for one waiting row: ``(update, side)``, or ``None`` to leave it."""
-    stored = _decrypt_json(record.extraction_encrypted)
+    reading = _stored_reading(record)
+    if reading is None:
+        return None
+    extraction, assessment = reading
     body = own_money._body(record)
-    if stored is None or not body or not stored.get("extraction"):
-        return None
-    try:
-        extraction = EmailExtraction.model_validate(stored["extraction"])
-    except ValueError:
-        return None
-    assessment = verify.assess(
-        extraction, body=body, dkim_domain=record.dkim_domain, received_at=record.received_at
-    )
     if (
         assessment.action not in (verify.BOOK, verify.STAGE)
         or assessment.kind == "investment_confirmation"
@@ -293,6 +321,17 @@ async def _requestion(
     return {"review_question": question, "review_options": options}
 
 
+def _candidate_state(candidate: FinanceCaptureCandidate) -> tuple:
+    return (
+        candidate.status,
+        tuple(candidate.review_reasons or ()),
+        candidate.account_id,
+        candidate.account_last4,
+        candidate.reference_id,
+        candidate.merchant,
+    )
+
+
 async def _requeue_row(
     db: AsyncSession,
     user_id: str,
@@ -311,6 +350,7 @@ async def _requeue_row(
         return False
     side: str | None = None
     verdict = None
+    before = _candidate_state(candidate)
     if set(candidate.review_reasons or []) <= REASSESSED:
         attempt = await db.begin_nested()
         verdict = await _reassess(db, user_id, row, candidate, record, context, owner_name)
@@ -325,11 +365,14 @@ async def _requeue_row(
         update = await _requestion(db, user_id, row, candidate)
     else:
         update, side = verdict
-    if not update:
+    # Only what differs: a re-run that reaches the same verdict changes nothing.
+    update = {key: value for key, value in (update or {}).items() if getattr(row, key) != value}
+    if not update and _candidate_state(candidate) == before:
         return False
-    await finance_service.update_transaction(
-        db, user_id, row, update, owner_edit=False, retrip=False
-    )
+    if update:
+        await finance_service.update_transaction(
+            db, user_id, row, update, owner_edit=False, retrip=False
+        )
     if row.direction == "transfer":
         await own_money.pair(db, user_id, row, side=side)  # a leg finds its other leg
     return True
@@ -371,8 +414,225 @@ async def requeue_existing(db: AsyncSession, user_id: str) -> int:
     return changed
 
 
+# --- requeue-v2: accounts the evidence proves, tolls kept as Fuel -----------------
+
+
+def _names_account(account: FinanceAccount, assessment: verify.Assessment) -> bool:
+    """The alert's proven identity is this account (bank, kind and digits)."""
+    return (
+        assessment.account_kind == account.kind
+        and assessment.account_last4 == account.last4
+        and accounts.same_institution(assessment.institution, account.institution)
+    )
+
+
+async def confirm_proven_accounts(db: AsyncSession, user_id: str) -> int:
+    """Confirm each discovered account a stored alert proves is the owner's.
+
+    The proof is today's verification of the evidence already on the account's
+    rows (``Assessment.account_owned``, no model call). Confirming goes through the
+    owner's "Yes, mine" path, so every row that waited only on the account posts
+    and a row with another open question asks that next. One savepoint per account.
+    """
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.discovered.is_(True),
+            FinanceAccount.is_archived.is_(False),
+        )
+        .order_by(FinanceAccount.created_at)
+    )
+    confirmed = 0
+    for account in list(result.scalars().all()):
+        rows = await db.execute(
+            select(FinanceTransaction).where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.account_id == account.id,
+                FinanceTransaction.deleted_at.is_(None),
+                FinanceTransaction.source == processor.GMAIL_SOURCE,
+            )
+        )
+        proven = False
+        for row in rows.scalars().all():
+            reading = _stored_reading(await own_money._record_of(db, user_id, row))
+            if (
+                reading is not None
+                and reading[1].account_owned
+                and _names_account(account, reading[1])
+            ):
+                proven = True
+                break
+        if not proven:
+            continue
+        savepoint = await db.begin_nested()
+        try:
+            done = await accounts.confirm_owned(db, user_id, account)
+        except Exception:  # noqa: BLE001 - one bad account is skipped, never the pass
+            await savepoint.rollback()
+            logger.exception("finance capture requeue skipped an account user=%s", user_id)
+            continue
+        await savepoint.commit()
+        confirmed += int(done)
+    return confirmed
+
+
+async def _fix_toll(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    context: processor.OwnerContext,
+) -> bool:
+    """A toll a pass booked as the model read it: its wallet, Travel, tags, title.
+
+    Never the amount, and never the status of a posted row; a waiting row whose
+    only missing piece was the account then asks its next question (or posts).
+    """
+    record = await own_money._record_of(db, user_id, row)
+    reading = _stored_reading(record)
+    if reading is None:
+        return False
+    extraction, assessment = reading
+    if (
+        "toll_key" not in assessment.extras
+        or assessment.action not in (verify.BOOK, verify.STAGE)
+        or assessment.amount_minor != row.amount_minor
+    ):
+        return False
+    resolved = await processor.resolve(
+        db, user_id, record, extraction, assessment, context, take_balance=False
+    )
+    account = resolved.account
+    update: dict = {}
+    if account is not None and row.account_id != account.id:
+        update["account_id"] = account.id
+    wanted = {
+        "title": resolved.title,
+        "tags": resolved.tags,
+        "merchant": resolved.merchant,
+        "counterparty": resolved.counterparty,
+        # The plaza table turns a plaza into its city on write: set it only once.
+        "place": resolved.place if row.place is None else None,
+    }
+    if resolved.rule is None:
+        wanted["head_id"] = resolved.head_id  # Travel, the owner's own Head only
+    update.update(
+        {key: value for key, value in wanted.items() if value and getattr(row, key) != value}
+    )
+    candidate = await _staged_candidate(db, user_id, row, record)
+    if candidate is None:
+        found = await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.user_id == user_id,
+                FinanceCaptureCandidate.transaction_id == row.id,
+                FinanceCaptureCandidate.source_record_id == record.id,
+            )
+        )
+        candidate = found.scalars().first()
+    if row.status == "needs_review" and candidate is not None and account is not None:
+        before = list(candidate.review_reasons or [])
+        reasons = [reason for reason in before if reason != verify.NO_ACCOUNT]
+        if account.discovered and verify.NEW_ACCOUNT not in reasons:
+            reasons.append(verify.NEW_ACCOUNT)
+        reasons = _ordered(reasons)
+        if reasons != before:
+            candidate.review_reasons = reasons
+            if reasons:
+                question, options = await _question(db, user_id, reasons[0], row, account)
+                update.update({"review_question": question, "review_options": options})
+            else:
+                update["status"] = "posted"
+                candidate.status = pipeline.AUTO_POSTED
+                candidate.reviewed_at = pipeline.utcnow()
+    if not update:
+        return False
+    if candidate is not None:
+        candidate.account_id = account.id if account is not None else candidate.account_id
+        candidate.account_last4 = resolved.account_last4 or candidate.account_last4
+        candidate.reference_id = resolved.reference_id or candidate.reference_id
+        candidate.merchant = resolved.merchant or candidate.merchant
+    await finance_service.update_transaction(
+        db, user_id, row, update, owner_edit=False, retrip=False
+    )
+    return True
+
+
+async def fix_tolls(db: AsyncSession, user_id: str) -> int:
+    """Re-read every captured toll (posted or waiting, never ``user_edited``)."""
+    context = await processor.owner_context(db, user_id, seed=False)
+    result = await db.execute(
+        select(FinanceTransaction.id)
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == processor.GMAIL_SOURCE,
+            FinanceTransaction.user_edited.is_(False),
+        )
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    changed = 0
+    for row_id in list(result.scalars().all()):
+        savepoint = await db.begin_nested()
+        try:
+            row = await db.get(FinanceTransaction, row_id, populate_existing=True)
+            done = (
+                row is not None
+                and row.deleted_at is None
+                and await _fix_toll(db, user_id, row, context)
+            )
+        except Exception:  # noqa: BLE001 - one bad row is skipped, never the pass
+            await savepoint.rollback()
+            logger.exception("finance capture toll fix skipped a row user=%s", user_id)
+            continue
+        if done:
+            await savepoint.commit()
+            changed += 1
+        else:
+            await savepoint.rollback()  # nothing left behind (not even an account)
+    return changed
+
+
+async def drop_not_mine(db: AsyncSession, user_id: str) -> int:
+    """Remove the retired "Not mine" answer from stored review options."""
+    result = await db.execute(
+        select(FinanceTransaction).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.review_options.is_not(None),
+        )
+    )
+    changed = 0
+    for row in result.scalars().all():
+        options = list(row.review_options or [])
+        kept = [
+            option
+            for option in options
+            if (option.get("patch") or {}).get("account_answer") != "not_mine"
+        ]
+        if kept != options:
+            row.review_options = kept
+            changed += 1
+    await db.flush()
+    return changed
+
+
+async def requeue_v2(db: AsyncSession, user_id: str) -> int:
+    """``requeue-v2``: accounts the stored evidence proves, then the waiting rows
+    re-applied (``requeue-v1``'s pass, now confirming proven accounts and reading
+    subject-cued tolls), then every captured toll; returns rows/accounts changed."""
+    changed = await confirm_proven_accounts(db, user_id)
+    changed += await requeue_existing(db, user_id)
+    tolls = await fix_tolls(db, user_id)
+    changed += tolls + await drop_not_mine(db, user_id)
+    if tolls:
+        await finance_service.retrip_owner(db, user_id)
+    if changed:
+        write_effect(EffectResource.finance)
+    await db.flush()
+    return changed
+
+
 async def requeue_once(db: AsyncSession, user_id: str) -> None:
-    """Run :func:`requeue_existing` once per owner; never raises (the next pass retries)."""
+    """Run :func:`requeue_v2` once per owner; never raises (the next pass retries)."""
     result = await db.execute(
         select(FinanceImportCursor).where(
             FinanceImportCursor.user_id == user_id,
@@ -383,7 +643,7 @@ async def requeue_once(db: AsyncSession, user_id: str) -> None:
     if marker is not None and marker.watermark == REQUEUE_VERSION:
         return
     try:
-        changed = await requeue_existing(db, user_id)
+        changed = await requeue_v2(db, user_id)
         if marker is None:
             marker = FinanceImportCursor(user_id=user_id, source=REQUEUE_SOURCE)
             db.add(marker)

@@ -1350,10 +1350,7 @@ describe("Money: reading progress and account questions (#354)", () => {
     status: "needs_review",
     title: "Spent at Swiggy",
     review_question: "Is HDFC Bank ••2210 yours?",
-    review_options: [
-      { label: "Yes, mine", patch: { account_answer: "mine" } },
-      { label: "Not mine", patch: { account_answer: "not_mine" } },
-    ],
+    review_options: [{ label: "Yes, mine", patch: { account_answer: "mine" } }],
   });
 
   async function openDrawer() {
@@ -1510,12 +1507,8 @@ describe("Money: reading progress and account questions (#354)", () => {
     );
   });
 
-  it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
+  it("asks the account question with 'Yes, mine' only; 'not mine' is archiving in settings, undoable", async () => {
     mockFeed([ACCOUNT_ROW]);
-    vi.mocked(updateTransaction).mockImplementation(async (id) => {
-      mockFeed([]);
-      return { ...transaction({ id }), deleted_at: "2026-10-02T00:00:00Z" };
-    });
     vi.mocked(listAccounts).mockImplementation(async (includeArchived) =>
       includeArchived
         ? [
@@ -1526,26 +1519,28 @@ describe("Money: reading progress and account questions (#354)", () => {
     );
     renderMoney();
     const row = await findRow("t-acct");
-
-    fireEvent.click(within(row).getByRole("button", { name: "Not mine" }));
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
-        account_answer: "not_mine",
-        status: "posted",
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("money-row-t-acct")).not.toBeInTheDocument(),
-    );
     expect(
-      await screen.findByText(
-        "Account removed. Restore it from Money settings.",
-      ),
+      within(row).getByRole("button", { name: "Yes, mine" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Not mine" })).toBeNull();
 
     const drawer = await openDrawer();
+    fireEvent.click(
+      await within(drawer).findByRole("button", { name: "Archive ICICI" }),
+    );
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith("a-icici", {
+        is_archived: true,
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenLastCalledWith(
+        "a-icici",
+        expect.objectContaining({ is_archived: false }),
+      ),
+    );
+
     fireEvent.click(
       await within(drawer).findByRole("button", {
         name: "Restore HDFC ••2210",

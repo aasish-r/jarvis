@@ -98,7 +98,7 @@ class Toll:
     """What code read from one FASTag toll alert."""
 
     vehicle: str | None  # "TG08BG5569"
-    last4: str
+    last4: str | None  # None: a tag the alert names only by its issuer ("ICICI FASTag")
     plaza: str | None  # as written ("DukkavanipalemTollPlaza")
     reference: str | None  # the toll's own transaction id (>= 8 digits)
     time_of_day: str | None  # "14:23" or "14:23:11"
@@ -117,7 +117,7 @@ class Toll:
         if self.reference:
             return f"{KEY_PREFIX}{self.reference}"
         if self.time_of_day and occurred_on is not None:
-            who = self.vehicle or self.last4
+            who = self.vehicle or self.last4 or "tag"
             return f"{KEY_PREFIX}{who}:{occurred_on.isoformat()}T{self.time_of_day}"
         return None
 
@@ -253,6 +253,47 @@ def read(
         vehicle=vehicle,
         last4=last4,
         plaza=_plaza(body, model_names or []),
+        reference=_reference(body),
+        time_of_day=_time_of_day(body, spans, stated_time),
+    )
+
+
+def read_cued(
+    body: str,
+    *,
+    subject: str | None,
+    merchant: str | None,
+    stated_time: str | None = None,
+    model_names: list[str | None] | None = None,
+) -> Toll | None:
+    """A toll the issuer's own FASTag alert describes without a vehicle in reach.
+
+    Some issuers' alerts (ICICI's "FASTag transaction alert") name no vehicle, or
+    put the plaza in a table far from the amount, so :func:`read` misses them. The
+    caller has already proven the sender (a DKIM-signed bank), the amount and a
+    debit the model read as spending; here the **subject** must say FASTag and the
+    model's merchant must be a toll plaza the body itself names (its name, or toll
+    wording). Recharge / top-up / load / credit / reversal / refund wording still
+    rules it out. The wallet is then the issuer's tag unless a vehicle is read.
+    """
+    if not body or not _FASTAG_RE.search(subject or "") or _NOT_TOLL_RE.search(body):
+        return None
+    merchant = (merchant or "").strip()
+    if not (_TOLL_RE.search(merchant) or _TOLL_PLAZA_RE.search(_CAMEL_RE.sub(" ", merchant))):
+        return None
+    core = _PLAZA_WORD_RE.sub(" ", _CAMEL_RE.sub(" ", merchant))
+    core = " ".join(core.split())
+    named = len(core) >= 3 and re.search(
+        r"\s*".join(re.escape(word) for word in core.split()), body, re.IGNORECASE
+    )
+    spans = _toll_spans(body)
+    if not (named or spans):
+        return None
+    vehicle = _vehicle(body)
+    return Toll(
+        vehicle=vehicle,
+        last4=vehicle[-4:] if vehicle else _tag_digits(body),
+        plaza=_plaza(body, [merchant, *(model_names or [])]) if spans else merchant,
         reference=_reference(body),
         time_of_day=_time_of_day(body, spans, stated_time),
     )

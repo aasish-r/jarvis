@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import case, exists, func, literal_column, or_, select, tuple_
+from sqlalchemy import and_, case, exists, func, literal_column, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -197,7 +197,12 @@ async def update_account(
     balance without one, it is as of now. Automated callers (an "available
     balance" line in an alert) pass ``owner_edit=False`` and their own
     ``balance_as_of`` so the account stays ``discovered`` until confirmed.
+
+    The owner archiving an account ("not mine / not used") takes the rows Jarvis
+    captured on it out of every total (:func:`_archive_rows`); restoring it brings
+    exactly those back.
     """
+    was_archived = account.is_archived
     for field in ("name", "kind", "institution", "last4", "balance_minor", "is_archived"):
         if field not in data:
             continue
@@ -224,6 +229,8 @@ async def update_account(
         account.discovered = False
     if owner_edit and was_discovered and not account.discovered and not account.is_archived:
         await _confirm_account(db, user_id, account)
+    if owner_edit and account.is_archived != was_archived:
+        await _archive_rows(db, user_id, account)
     await db.flush()
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
@@ -1001,14 +1008,15 @@ REVIEW_PATCH_FIELDS = frozenset(
 
 # --- The per-account question (#354) --------------------------------------------
 #
-# The first rows capture books on an account it just discovered ask one question
-# for the account, not one per row: "Is HDFC Bank ••2210 yours?". Every such row
-# carries the same text. "Yes, mine" (or confirming the account in settings)
-# confirms it and posts every row that
-# waited only for it; "Not mine" archives the account (so it is never
-# re-discovered) and removes those rows. Answering a row staged for another
-# reason never confirms the account.
-ACCOUNT_ANSWERS = ("mine", "not_mine")
+# Capture confirms an account itself when the bank's own alert says the digits are
+# the owner's ("debited from your A/c XX9556"). Only digits that could be someone
+# else's ask one question for the account, not one per row: "Is HDFC Bank ••2210
+# yours?". Every such row carries the same text. "Yes, mine" (or confirming the
+# account in settings) confirms it and posts every row that waited only for it.
+# An account that is not the owner's is archived from Money settings, which takes
+# its captured rows out of the totals (undoable). Answering a row staged for
+# another reason never confirms the account.
+ACCOUNT_ANSWERS = ("mine",)
 
 
 def account_review_question(account: FinanceAccount) -> str:
@@ -1019,10 +1027,7 @@ def account_review_question(account: FinanceAccount) -> str:
 
 
 def account_review_options() -> list[dict]:
-    return [
-        {"label": "Yes, mine", "patch": {"account_answer": "mine"}},
-        {"label": "Not mine", "patch": {"account_answer": "not_mine"}},
-    ]
+    return [{"label": "Yes, mine", "patch": {"account_answer": "mine"}}]
 
 
 async def _rows_waiting_on_account(
@@ -1093,13 +1098,49 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
     await db.flush()
 
 
-async def _disown_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
-    """Not the owner's: archive it (never re-discovered) and drop its waiting rows."""
-    now = _utcnow()
-    for row in await _rows_waiting_on_account(db, user_id, account):
-        row.deleted_at = now
-    account.is_archived = True
+async def _archive_rows(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
+    """Archiving takes the account's captured rows out of every total; restoring
+    brings exactly those back.
+
+    Archived: every waiting row on it, and every captured row the owner never
+    edited, leaves the ledger (soft, stamped with the archive moment); a manual or
+    owner-edited row is the owner's own record and stays. The account is never
+    re-discovered while archived. Restored: the rows stamped with that moment
+    return.
+    """
+    if account.is_archived:
+        now = _utcnow()
+        result = await db.execute(
+            select(FinanceTransaction).where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.account_id == account.id,
+                FinanceTransaction.deleted_at.is_(None),
+                or_(
+                    FinanceTransaction.status == "needs_review",
+                    and_(
+                        FinanceTransaction.source != "manual",
+                        FinanceTransaction.user_edited.is_(False),
+                    ),
+                ),
+            )
+        )
+        for row in result.scalars().all():
+            row.deleted_at = now
+        account.archived_at = now
+    else:
+        if account.archived_at is not None:
+            result = await db.execute(
+                select(FinanceTransaction).where(
+                    FinanceTransaction.user_id == user_id,
+                    FinanceTransaction.account_id == account.id,
+                    FinanceTransaction.deleted_at == account.archived_at,
+                )
+            )
+            for row in result.scalars().all():
+                row.deleted_at = None
+        account.archived_at = None
     await db.flush()
+    await retrip_owner(db, user_id)
 
 
 async def _review_options(db: AsyncSession, user_id: str, options: list | None) -> list[dict]:
@@ -1261,17 +1302,8 @@ async def update_transaction(
         and transaction.review_question == account_review_question(account)
     )
     if account_answer is not None and not asks_about_account:
-        # Only a row still asking "Is <bank> ••1234 yours?" can answer it: a
-        # stray "not_mine" must never archive a confirmed account or remove rows.
+        # Only a row still asking "Is <bank> ••1234 yours?" can answer it.
         raise ValueError("This row is not asking whether its account is yours.")
-    if account_answer == "not_mine":
-        transaction.deleted_at = _utcnow()
-        if account is not None:
-            await _disown_account(db, user_id, account)
-        await db.flush()
-        await db.refresh(transaction)
-        _effect()
-        return transaction
     if account_answer == "mine":
         # Confirms the account: every row waiting only on it posts (this one
         # too); a row with another open question asks that one next.

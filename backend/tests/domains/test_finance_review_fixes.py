@@ -251,10 +251,12 @@ def _boiler(n, plaza="Dukkavanipalem"):
 async def test_tolls_with_no_key_ask_instead_of_merging(db, sample_user):
     first, second = _boiler(1), _boiler(2)
     report = await _run(db, sample_user.id, first, second, llm=_llm(first, second))
-    assert report.by_status == {"staged": 2}  # never silently merged
+    # The tag is the owner's (the issuer charged it), so the first posts; the
+    # second is never silently merged: it asks whether it is a repeat.
+    assert report.by_status == {"posted": 1, "staged": 1}
     rows = await _rows(db, sample_user.id)
     assert len(rows) == 2
-    reasons = [(await _candidate(db, row.id)).review_reasons for row in rows]
+    reasons = [(await _candidate(db, row.id)).review_reasons or [] for row in rows]
     assert sum("possible_duplicate" in r for r in reasons) == 1
 
 
@@ -264,7 +266,7 @@ async def test_keyless_tolls_at_different_plazas_are_not_repeats(db, sample_user
     rows = await _rows(db, sample_user.id)
     assert len(rows) == 2
     for row in rows:
-        assert "possible_duplicate" not in (await _candidate(db, row.id)).review_reasons
+        assert "possible_duplicate" not in ((await _candidate(db, row.id)).review_reasons or [])
 
 
 # --- 5. Two rows are never each other's repeat ---------------------------------
@@ -371,13 +373,13 @@ async def test_one_bad_row_never_costs_the_owners_requeue(db, sample_user, monke
     monkeypatch.setattr(requeue, "_reassess", flaky)
     await requeue.requeue_once(db, uid)
     row = await finance_service.get_transaction(db, uid, good)
-    assert row.review_question == "Is ICICI FASTag ••5569 yours?"
+    assert row.status == "posted" and row.account_id is not None  # the tag the issuer charged
     marker = (
         await db.execute(
             select(FinanceImportCursor).where(FinanceImportCursor.source == "capture-requeue")
         )
     ).scalar_one()
-    assert marker.watermark == "requeue-v1"
+    assert marker.watermark == "requeue-v2"
 
 
 async def test_answering_which_account_never_posts_past_a_repeat_question(db, sample_user):

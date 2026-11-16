@@ -44,7 +44,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   no model call), `extraction.py` (the model's strict schema, body shrinking and the nonce-delimited
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
-  `assess`), `accounts.py` (discovery by institution + last-4, balances), `investments.py`
+  `assess`), `accounts.py` (discovery by institution + last-4, confirmation when the alert proves it, balances), `investments.py`
   (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
@@ -107,8 +107,13 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   (`candidate.transaction_id`, booked or merged) or named by its `external_ref` on the same source;
   `evidence_count` on every row is that set's size. Only headers reach the wire, never bodies.
 - **Accounts** may be `bank`, `credit_card` or `investment` (a platform; never part of Available).
-  `discovered` marks an account Jarvis created from evidence; any owner PATCH other than archiving
-  (or `{discovered: false}`) confirms it — archiving a discovered account is not a confirmation.
+  `discovered` marks an account Jarvis created from evidence and has not confirmed; any owner PATCH
+  other than archiving (or `{discovered: false}`) confirms it — archiving a discovered account is
+  not a confirmation. **Archiving is "not mine / not used"**: an owner PATCH `is_archived: true`
+  takes the account's waiting rows and every captured row the owner never edited out of the ledger
+  (soft-deleted, stamped with `archived_at`), so they leave every total; manual and owner-edited
+  rows stay. `is_archived: false` (Restore, or the archive toast's Undo) brings back exactly the
+  rows stamped with that moment.
   `balance_as_of` is when the balance was last stated: creating an account with a balance, or an
   owner PATCH of the balance, stamps now unless the caller says otherwise.
 - **Payee rules** (`finance_payee_rules`) map a normalised payee key to an optional Head, type, tags
@@ -226,7 +231,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 
 - `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend.
 - `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment balances with
-  `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than delete.
+  `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than
+  delete (archiving takes its captured rows out of the totals; un-archiving restores them).
 - `GET|POST /heads`, `PATCH /heads/{id}` — list (lazily seeds the fifteen defaults), rename, reorder,
   archive. Names are unique per owner, case-insensitively.
 - `GET /transactions` — filters: `date_from`, `date_to`, `month=YYYY-MM` (sugar for the two; an explicit
@@ -444,6 +450,14 @@ ordinary ledger writes, and nothing books from text code has not verified.
      account 9556", "your A/c **9556"; exactly one such account named, never a payee's "to A/c …";
      on a credit only the account money went "to"/"in", never the payer's "from account 5678").
      A reference needs ≥ 8 digits on a token boundary, not masked and not an account number.
+   - **whose account** (`account_owned`, `verify.owns_last4`): on a bank-signed alert the digits
+     are the owner's own when the bank says so — `own_last4` reads exactly them ("debited from
+     your A/c XX9556", on a credit "credited to your account XX1234"), or, on a card's own alert
+     with no other own account named, "your … Card ending 9649" ("received towards your HDFC Bank
+     Credit Card ending 2210") or, on its charge alert, the card in its masked context ("Card no.
+     XX8003"); a toll's tag is the issuer's charge to its holder. Never an add-on / secondary /
+     supplementary card, never digits that are only the other leg's ("sent to A/c XX4321",
+     "from A/c XX9556 to A/c XX4321" when the model named 4321).
    - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
      toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
      **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
@@ -456,7 +470,14 @@ ordinary ledger writes, and nothing books from text code has not verified.
      account keeps that account). The plaza is read after "at" (or the model's merchant when the
      text states it); the dedupe key is the toll's transaction id (≥ 8 digits), else vehicle +
      date + the time in the toll's own sentence (or the model's time when the body states it;
-     never a footer's "Call us 09:00"), prefixed `toll:`.
+     never a footer's "Call us 09:00"), prefixed `toll:`. **Subject cue** (`fastag.read_cued`):
+     an issuer alert that names no vehicle or puts the plaza far from the amount (ICICI's "ICICI
+     Bank FASTag transaction alert") is a toll too when the **subject** says FASTag, the model
+     read a proven-amount debit as spending (`expense`) at a toll-plaza merchant, and the body
+     names that plaza (its name or toll wording); every exclusion above still holds (recharge /
+     top-up / load / credited / reversal / refund wording, a model transfer / refund / income).
+     With no vehicle the tag is the issuer's: the wallet "ICICI FASTag" (no last-4), else the
+     owner's only wallet from that issuer; the key falls back to `toll:tag:<date>T<time>`.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -478,17 +499,23 @@ ordinary ledger writes, and nothing books from text code has not verified.
 4. **Resolve** (`accounts.py`). The account by institution (from the DKIM domain; names compared
    on a normalised key, so "HDFC" matches "HDFC Bank") + last-4 + kind: an existing one, else a
    `discovered` account ("HDFC Bank", "HDFC Bank Credit Card"; `last4` stored separately). An
-   archived account is never re-created (the row stages without one). A proven balance updates a
+   archived account is never re-created (the row stages without one). **When the alert proves the
+   account is the owner's** (`account_owned`) **code confirms it** (`accounts.confirm_owned`,
+   the same path as "Yes, mine": every row that waited only on it posts) — unless another of the
+   owner's accounts has those digits as a different kind or bank (`accounts.conflicts`; a
+   wallet's vehicle digits are never compared), which still asks. A proven balance updates a
    **confirmed** bank account, as of the time the email states (its date and time, owner-local),
-   unless a newer balance is stored; a discovered account takes no balance. **A row on a discovered account always waits**
-   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI FASTag ••5569 yours?" for a
-   wallet; one question per account — every waiting row carries the same text) with "Yes, mine" /
-   "Not mine" (`account_answer`). **The account question is asked first**: answering it, or
-   confirming the account in settings, confirms the account and posts every row that waited only
-   for it; a row that also waits on something else (a possible repeat, its type) then asks that
-   question instead. Answering a row staged for another reason never confirms the account. "Not
-   mine" archives it and removes those rows. `account_answer` is a 400 unless the row still asks
-   that question about a discovered account. A FASTag toll (no payee rule) books as
+   unless a newer balance is stored; a discovered account takes no balance. **A row on a
+   discovered account waits** (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI
+   FASTag ••5569 yours?" for a wallet; one question per account — every waiting row carries the
+   same text) with one answer, "Yes, mine" (`account_answer: mine`). There is no per-row "Not
+   mine": an account that is not the owner's is archived from Money settings (see Accounts
+   above). **The account question is asked first**: answering it, or confirming the account in
+   settings, confirms the account and posts every row that waited only for it; a row that also
+   waits on something else (a possible repeat, its type) then asks that question instead.
+   Answering a row staged for another reason never confirms the account. `account_answer` is a
+   400 unless the row still asks that question about a discovered account (`not_mine` is a 422).
+   A FASTag toll (no payee rule) books as
    "Toll at Dukkavanipalem toll plaza" (CamelCase and shouting prettified), Head **Travel** (the
    owner's, never created), tags `car`, `toll`, the plaza as its place (the plaza table maps it to a
    city). The payee rule
@@ -560,7 +587,11 @@ ordinary ledger writes, and nothing books from text code has not verified.
    `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v1`): every waiting `gmail` row (not `user_edited`) whose
+   `capture-requeue`, watermark `requeue-v2`; an owner already on `requeue-v1` runs v2 once):
+   first every discovered, unarchived account that a stored alert on its rows proves is the
+   owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
+   mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
+   question). Then every waiting `gmail` row (not `user_edited`) whose
    open reasons are only `no_account` / `low_confidence` / `possible_duplicate` / `new_account` /
    `type_unclear` / `type_conflict` is re-verified from its stored extraction and body (no model
    call) and re-resolved **in place**: a FASTag gets its wallet account, Head, tags, title and plaza;
@@ -574,7 +605,12 @@ ordinary ledger writes, and nothing books from text code has not verified.
    first open question (the account, then a possible repeat, then the rest). Every other waiting
    row keeps its state and gets the short deterministic question. Each row runs in its own
    savepoint: one it leaves alone leaves nothing behind (not even a discovered account), and a row
-   that fails is logged and skipped.
+   that fails is logged and skipped; a re-run that reaches the same verdict changes nothing. Then
+   every `gmail` row (posted or waiting, not `user_edited`) whose stored evidence today reads as a
+   toll (including the subject cue) gets the tag's wallet, Head Travel (the owner's own, no payee
+   rule), tags `car`, `toll`, "Toll at <plaza>" and the plaza (only when it has no place yet) — a
+   posted row keeps its amount and status; a waiting one drops `no_account` and asks its next
+   question or posts. Last, the retired "Not mine" answer is dropped from stored options.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
@@ -883,6 +919,12 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
   model answers behind those tests. It is invented (modelled on real HDFC/ICICI/Axis/SBI/Kotak/
   Utkarsh/IPPB alerts, Swiggy/Zepto/Agoda receipts, Zerodha/Groww SIPs, CAS, OTP, promo and decline
   formats); real anonymised emails from `tools export-fixtures` replace and extend it.
+- `backend/tests/domains/test_finance_account_proof.py` — the alert's own words confirm the
+  account (each proof form), counterparty-only digits / add-on cards / clashing kind or bank still
+  ask, no "Not mine" on rows, the ICICI FASTag subject cue (no vehicle; plaza far from the amount;
+  every exclusion), and `requeue-v2` (confirms + posts what waited on proven accounts, tolls get
+  wallet/Travel/tags/title posted or waiting, `user_edited` untouched, idempotent).
+- `backend/tests/domains/test_finance_account_archived_at_migration.py` — `archived_at` up/down.
 - `backend/tests/domains/test_finance_capture_tools.py` — anonymisation (consistent fakes, money
   survives, verification unchanged), reparse dry-run stats and write mode, fixture export.
 - `backend/tests/domains/test_finance_email_extraction_migration.py` — the #354 migration up/down.
