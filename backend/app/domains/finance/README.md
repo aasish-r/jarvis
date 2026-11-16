@@ -525,6 +525,31 @@ dates, merchants, bank addresses and 1800/1860 helplines stay. The file is **ref
 owner's name, email or any of their account last-4s survive (`anonymize.leaks`). Copy it out of
 `/data`, review it, and add it to the test corpus.
 
+### Receipt enrichment (#356)
+
+`capture/receipts.py`. A merchant receipt never books; it improves the bank or card debit it paid.
+
+- **Usable receipt.** The sender's DKIM domain is on the merchant allowlist (`trust.MERCHANT_DKIM_DOMAINS`)
+  and the order total is proven verbatim in the body by the same `verify.assess` the processor runs
+  (re-run from the stored email; integer paise via `amounts.py`). Facts (allowlisted merchant name, total,
+  order date, items summary ≤ 120 chars, place) come from the record's encrypted extraction: no new columns.
+  An order date outside −45/+1 days of the received day falls back to the received day.
+- **Match.** An owner `expense` with `source = gmail`, status `posted`/`needs_review`, the exact total, a
+  day within −1/+2 of the order date, and a similar merchant (`normalize.payee_match_key` token overlap
+  with the row's merchant/counterparty/title, or a known descriptor such as `RAZ*SWIGGY`, `BLINK COMMERCE`,
+  `AMAZON PAY`, `IND*Uber`, `Agoda Company`). One candidate enriches; several pick the closest day; a tie
+  or a row that already carries a receipt is left alone.
+- **Enrich.** Only a row that is not `user_edited`, through `update_transaction(owner_edit=False)`: title
+  `"<Merchant>: <items>"`, Head only when the row has none (the owner's own Head of the model's name,
+  never created), tags and place only when empty. Amount, My share, direction and status never change. The
+  receipt joins the row's evidence as a `merged` capture candidate and its summary becomes
+  `"Swiggy receipt · <items>"`. A receipt with no candidate is still waiting.
+- **Waiting and hooks.** `receipts.after_write` is called once at the end of `processor.apply_extraction`
+  (a receipt tries the debits; a newly posted or staged debit tries the waiting receipts), inside a
+  savepoint, never failing the booking. A receipt waits 7 days from capture; `receipts.backfill` runs at
+  the start of each processor pass, tries receipts stored before this shipped once (older unmatched ones
+  are marked evidence-only), is idempotent and never touches an edited row.
+
 ### Shared pipeline (source-agnostic)
 
 - **Typed candidates, verified in code.** A source adapter hands the pipeline a
