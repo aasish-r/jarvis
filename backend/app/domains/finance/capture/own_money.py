@@ -1,0 +1,825 @@
+"""Own money (#355): self-transfers, card-bill payments and investment platforms.
+
+Deterministic rules decide a verified alert's type **before** the model's guess
+is trusted; the model's type stands only when no rule fires. An owner's payee
+rule with a type wins over all of these, and a ``user_edited`` row is never
+re-typed or merged.
+
+:func:`classify` (pure) reads one leg — debit or credit, on which account, to or
+from whom — first rule wins:
+
+1. **Another own account named** — the payee/narration shows one of the owner's
+   other accounts' last-4 in a masked context (``A/c XX1002``) → ``transfer``
+   with ``counter_account_id`` set.
+2. **Card bill** (a bank debit) — the payee names CRED, or a card issuer with
+   credit-card wording ("ICICI BANK CREDIT CARD", "CC PAYMENT", "SuperCard") →
+   ``transfer``, counter = that card when one is known. A named issuer with no
+   card of the owner's stages ``card_unknown`` ("Paying your … card?").
+3. **Card payment received** (a credit on a card) — "payment … received" wording
+   and no refund/reversal → ``transfer``: the other leg of a card bill.
+4. **Investment platform** — the payee is on ``investments.INVESTMENT_PLATFORMS``:
+   a debit is ``investment`` (counterparty = the platform), a credit from one is
+   a **redemption**: ``income`` tagged ``redemption`` (Came in, never Spent).
+5. **The owner's own name** (``User.name``; first name + surname or its initial,
+   case/spacing tolerant, a stranger with the same first name does not match) →
+   ``transfer`` when the alert names another own account, else it stages
+   ``self_transfer_unpaired`` ("Moved to your own account?") until its other leg
+   pairs.
+
+:func:`pair` then merges the two legs of one move into **one** row: a debit on
+one own account and a credit of the same amount on another within
+:data:`PAIR_DAYS`, both typed ``transfer``. The debit row is kept (with
+``counter_account_id``); the credit's evidence moves onto it and the credit row
+is soft-deleted — so ``moved_minor`` counts the move once. Either leg may arrive
+first, and a re-sync never re-books. Pairing answers the type questions
+(``ANSWERED_BY_PAIR``) and nothing else: a not-yet-confirmed account keeps asking.
+
+:func:`backfill_once` runs both over rows booked before this shipped, once per
+owner (an ``finance_import_cursors`` marker), from the extraction pass.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, replace
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.effects import EffectResource, write_effect
+from app.core.models import User
+from app.domains.finance import service as finance_service
+from app.domains.finance.capture import investments, pipeline, verify
+from app.domains.finance.capture.accounts import institution_key, same_institution
+from app.domains.finance.capture.candidate import ParsedCandidate, normalize_merchant
+from app.domains.finance.capture.crypto import decrypt_body
+from app.domains.finance.capture.models import (
+    FinanceCaptureCandidate,
+    FinanceImportCursor,
+    FinanceSourceRecord,
+)
+from app.domains.finance.capture.trust import BANK_DKIM_DOMAINS
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.finance.money import format_inr
+
+logger = logging.getLogger(__name__)
+
+PAIR_DAYS = 3
+SELF_UNPAIRED = "self_transfer_unpaired"
+CARD_UNKNOWN = "card_unknown"
+OWN_REASONS = frozenset({SELF_UNPAIRED, CARD_UNKNOWN})
+_TYPE_REASONS = frozenset({verify.LOW_CONFIDENCE, verify.TYPE_UNCLEAR, verify.TYPE_CONFLICT})
+# A leg may pair only while every open reason is one pairing can live with.
+PAIRABLE = _TYPE_REASONS | OWN_REASONS | {verify.NEW_ACCOUNT}
+# ... and pairing answers all of them except whose account it is.
+ANSWERED_BY_PAIR = _TYPE_REASONS | OWN_REASONS
+REDEMPTION_TAG = "redemption"
+BACKFILL_SOURCE = "flow-backfill"
+BACKFILL_VERSION = "own-money-v1"
+_PAIR_NOTE = "The other side of a move between your accounts."
+
+
+# --- Names --------------------------------------------------------------------
+
+_HONORIFICS = frozenset({"mr", "mrs", "ms", "miss", "dr", "shri", "sri", "smt", "kumari"})
+# Rail and channel words around a name in a narration ("IMPS-AASISH-HDFC").
+_CHANNEL_WORDS = frozenset(
+    {
+        "upi", "neft", "imps", "rtgs", "ach", "nach", "to", "from", "by", "trf", "transfer",
+        "fund", "funds", "ac", "acct", "account", "ref", "no", "cr", "dr", "p2a", "p2p",
+        "mob", "ib", "mb", "net", "banking", "bank", "payment", "sent", "received", "towards",
+        "credit", "debit", "self", "own", "xx",
+    }
+)  # fmt: skip
+_BANK_WORDS = frozenset(
+    token for name in BANK_DKIM_DOMAINS.values() for token in institution_key(name).split()
+)
+
+
+def _name_tokens(text: str | None) -> list[str]:
+    lowered = re.sub(r"@[a-z0-9.\-]+", " ", (text or "").lower())  # VPA handles
+    return [token for token in re.split(r"[^a-z]+", lowered) if token and token not in _HONORIFICS]
+
+
+def is_own_name(payee: str | None, owner_name: str | None) -> bool:
+    """The payee is the owner: full name (any order, or run together), first name
+    + the initial of another of their names, or the first name alone among rail
+    words. "Aasish Kumar" is not "Aasish Rampalli"."""
+    owner = _name_tokens(owner_name)
+    if not owner or len(owner[0]) < 3:
+        return False
+    tokens = _name_tokens(payee)
+    if not tokens:
+        return False
+    names = [t for t in tokens if t not in _CHANNEL_WORDS and t not in _BANK_WORDS]
+    if not names:
+        return "self" in tokens  # "NEFT-SELF", "To Self"
+    first, rest = owner[0], owner[1:]
+    if rest and ("".join(owner) in tokens or all(token in tokens for token in owner)):
+        return True
+    if first not in names:
+        return False
+    index = names.index(first)
+    neighbours = names[max(index - 1, 0) : index] + names[index + 1 : index + 2]
+    initials = {token[0] for token in rest}
+    if any(len(token) == 1 and token in initials for token in neighbours):
+        return True
+    return names == [first]
+
+
+# --- Cards and accounts -------------------------------------------------------
+
+_CRED_RE = re.compile(r"\bcred\b|\bdreamplug\b")
+_CARD_WORDS_RE = re.compile(
+    r"\bcredit ?card\b|\bcreditcard\b|\bcc\b|\bcard (?:payment|bill|pymt|dues?)\b|\bsupercard\b"
+)
+_CARDS_RE = re.compile(r"\bcards?\b")
+_DEBIT_CARD_RE = re.compile(r"\bdebit card\b")
+_PAYMENT_RECEIVED_RE = re.compile(
+    # Within one sentence: a period ends it only when a space follows ("Rs.15,000.00").
+    r"\bpayment\b(?:(?!\.\s)[^\n]){0,80}?\b(?:received|credited|successful|posted)\b"
+    r"|\breceived\b(?:(?!\.\s)[^\n]){0,40}?\bpayment\b|thank you for (?:the |your )?payment",
+    re.IGNORECASE,
+)
+_REFUND_RE = re.compile(r"\brefund|\brevers|\bcashback\b|\bchargeback\b", re.IGNORECASE)
+_ISSUERS: tuple[tuple[str, str], ...] = tuple(
+    sorted(
+        {(institution_key(name), name) for name in BANK_DKIM_DOMAINS.values()}
+        | {("amex", "American Express")},
+        key=lambda pair: -len(pair[0]),
+    )
+)
+
+
+def names_last4(text: str | None, last4: str | None) -> bool:
+    """``last4`` shown as an account/card number in ``text`` (masked or labelled)."""
+    if not text or not last4 or not last4.isdigit():
+        return False
+    pattern = (
+        r"(?:[x*•]{2,}[\s\-]*|\b(?:a/?c|acct|account|card|supercard|cc|ending|no)\b"
+        rf"[\s:.#\-]*(?:no\.?\s*)?(?:[x*•][\s\-]*)*)(?<!\d){last4}(?!\d)"
+    )
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _issuer(normalized: str) -> str | None:
+    for key, name in _ISSUERS:
+        if key and re.search(rf"\b{re.escape(key)}\b", normalized):
+            return name
+    return None
+
+
+def says_payment_received(body: str | None) -> bool:
+    """A card alert saying a payment reached the card (never a refund)."""
+    return bool(_PAYMENT_RECEIVED_RE.search(body or "")) and not _REFUND_RE.search(body or "")
+
+
+@dataclass(frozen=True)
+class Flow:
+    """What a deterministic rule says one leg is."""
+
+    rule: str  # own_account | card_bill | card_payment | investment | redemption | self_name
+    booking_type: str
+    counterparty: str | None = None
+    counter_account_id: str | None = None
+    tag: str | None = None
+    stage_reason: str | None = None
+    issuer: str | None = None
+
+
+def _card_bill(normalized: str, body: str, others: list[FinanceAccount]) -> Flow | None:
+    if _DEBIT_CARD_RE.search(normalized):
+        return None
+    via_cred = bool(_CRED_RE.search(normalized))
+    issuer = _issuer(normalized)
+    worded = bool(_CARD_WORDS_RE.search(normalized)) or bool(
+        issuer and _CARDS_RE.search(normalized)
+    )
+    if not (via_cred or worded):
+        return None
+    cards = [account for account in others if account.kind == "credit_card"]
+    by_digits = [card for card in cards if names_last4(body, card.last4)]
+    if len(by_digits) == 1:
+        return Flow("card_bill", "transfer", counter_account_id=by_digits[0].id)
+    if issuer and not via_cred:
+        cards = [card for card in cards if same_institution(card.institution or card.name, issuer)]
+    if len(cards) == 1:
+        return Flow("card_bill", "transfer", counter_account_id=cards[0].id)
+    if cards or via_cred:
+        return Flow("card_bill", "transfer")  # one of their cards; the card's alert says which
+    return Flow("card_bill", "transfer", stage_reason=CARD_UNKNOWN, issuer=issuer)
+
+
+def classify(
+    *,
+    side: str | None,
+    account: FinanceAccount | None,
+    account_kind: str | None,
+    payees: list[str | None],
+    body: str,
+    owner_name: str | None,
+    owned: list[FinanceAccount],
+) -> Flow | None:
+    """The first deterministic rule that fires for one leg, else ``None``."""
+    if side not in ("debit", "credit"):
+        return None
+    payee_text = " ".join(payee for payee in payees if payee)
+    normalized = normalize_merchant(payee_text)
+    others = [a for a in owned if account is None or a.id != account.id]
+    kind = account.kind if account is not None else account_kind
+    named = [a for a in others if names_last4(payee_text, a.last4)]
+    if len(named) == 1:
+        return Flow("own_account", "transfer", counter_account_id=named[0].id)
+    matched, platform = investments.platform_for(payees)
+    if side == "debit":
+        if kind == "bank" and (bill := _card_bill(normalized, body, others)) is not None:
+            return bill
+        if matched:
+            return Flow("investment", "investment", counterparty=platform)
+    else:
+        if kind == "credit_card" and says_payment_received(body):
+            return Flow("card_payment", "transfer")
+        if matched:
+            return Flow("redemption", "income", counterparty=platform, tag=REDEMPTION_TAG)
+    if any(is_own_name(payee, owner_name) for payee in payees):
+        destination = [a for a in others if names_last4(body, a.last4)]
+        if len(destination) == 1:
+            return Flow("own_account", "transfer", counter_account_id=destination[0].id)
+        return Flow("self_name", "transfer", stage_reason=SELF_UNPAIRED)
+    return None
+
+
+# --- Reasons and questions ----------------------------------------------------
+
+
+def retyped(
+    reasons: list[str] | tuple[str, ...],
+    *,
+    direction: str | None,
+    credit_proven: bool,
+    booking_type: str,
+    own_reason: str | None,
+) -> list[str]:
+    """The open reasons once a rule decided the type (mirrors a payee rule):
+    the model's type doubts go, the money-flow checks stay."""
+    kept = [r for r in reasons if r not in _TYPE_REASONS and r not in OWN_REASONS]
+    if direction is None:
+        kept.append(verify.TYPE_UNCLEAR)
+    elif verify.type_conflicts(direction, booking_type):
+        kept.append(verify.TYPE_CONFLICT)
+    unproven_inflow = booking_type in ("income", "refund") and not credit_proven
+    if unproven_inflow and verify.TYPE_UNCLEAR not in kept:
+        kept.append(verify.TYPE_UNCLEAR)
+    ordered = ([own_reason] if own_reason else []) + kept
+    if verify.NEW_ACCOUNT in ordered:  # any other question is asked first
+        ordered.remove(verify.NEW_ACCOUNT)
+        ordered.append(verify.NEW_ACCOUNT)
+    return ordered
+
+
+def question_for(
+    reason: str,
+    *,
+    side: str | None,
+    amount_minor: int,
+    payee: str | None,
+    booking_type: str,
+    day,
+    account: FinanceAccount | None,
+    issuer: str | None = None,
+) -> tuple[str | None, list[dict]]:
+    amount = format_inr(amount_minor)
+    if reason == SELF_UNPAIRED:
+        if side == "credit":
+            return (
+                f"{amount} from {payee or 'you'} — moved from your own account?",
+                [
+                    {"label": "Yes, my account", "patch": {"direction": "transfer"}},
+                    {"label": "No, money in", "patch": {"direction": "income"}},
+                ],
+            )
+        return (
+            f"{amount} to {payee or 'you'} — moved to your own account?",
+            [
+                {"label": "Yes, my account", "patch": {"direction": "transfer"}},
+                {"label": "No, a payment", "patch": {"direction": "expense"}},
+            ],
+        )
+    if reason == CARD_UNKNOWN:
+        return (
+            f"Paying your {issuer or 'credit'} card? {amount}",
+            [
+                {"label": "Yes, my card", "patch": {"direction": "transfer"}},
+                {"label": "No, a payment", "patch": {"direction": "expense"}},
+            ],
+        )
+    if reason == verify.NEW_ACCOUNT and account is not None:
+        return (
+            finance_service.account_review_question(account),
+            finance_service.account_review_options(),
+        )
+    return pipeline.review_prompt(
+        reason, amount_minor=amount_minor, payee=payee, direction=booking_type, day=day
+    )
+
+
+# --- Lookups ------------------------------------------------------------------
+
+
+async def _owner_name(db: AsyncSession, user_id: str) -> str | None:
+    user = await db.get(User, user_id)
+    return user.name if user is not None else None
+
+
+async def _owned_accounts(db: AsyncSession, user_id: str) -> list[FinanceAccount]:
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(FinanceAccount.user_id == user_id, FinanceAccount.is_archived.is_(False))
+        .order_by(FinanceAccount.created_at)
+    )
+    return list(result.scalars().all())
+
+
+def _body(record: FinanceSourceRecord | None) -> str:
+    if record is None or not record.raw_body_encrypted:
+        return ""
+    try:
+        return decrypt_body(record.raw_body_encrypted)
+    except Exception:  # noqa: BLE001 - unreadable evidence decides nothing
+        return ""
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What verification proved about a stored email (from its extraction JSON)."""
+
+    kind: str | None
+    direction: str | None
+    credit_proven: bool
+    account_kind: str | None
+
+
+def _reading(record: FinanceSourceRecord | None) -> Reading | None:
+    if record is None or not record.extraction_encrypted:
+        return None
+    try:
+        data = json.loads(decrypt_body(record.extraction_encrypted))
+    except Exception:  # noqa: BLE001
+        return None
+    assessment = data.get("assessment") or {}
+    return Reading(
+        kind=assessment.get("kind"),
+        direction=assessment.get("direction"),
+        credit_proven=bool(assessment.get("credit_proven")),
+        account_kind=assessment.get("account_kind"),
+    )
+
+
+async def _record_of(
+    db: AsyncSession, user_id: str, row: FinanceTransaction
+) -> FinanceSourceRecord | None:
+    if not row.external_ref:
+        return None
+    result = await db.execute(
+        select(FinanceSourceRecord).where(
+            FinanceSourceRecord.user_id == user_id,
+            FinanceSourceRecord.source == row.source,
+            FinanceSourceRecord.external_message_id == row.external_ref,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def _side_of(db: AsyncSession, user_id: str, row: FinanceTransaction) -> str | None:
+    reading = _reading(await _record_of(db, user_id, row))
+    return reading.direction if reading is not None else None
+
+
+async def _staged_candidate(
+    db: AsyncSession, user_id: str, transaction_id: str
+) -> FinanceCaptureCandidate | None:
+    result = await db.execute(
+        select(FinanceCaptureCandidate)
+        .where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == transaction_id,
+            FinanceCaptureCandidate.status == pipeline.STAGED,
+        )
+        .order_by(FinanceCaptureCandidate.created_at)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _credit_leg_accounts(
+    db: AsyncSession, user_id: str, debit: FinanceTransaction
+) -> set[str]:
+    """Accounts whose evidence already sits on this debit as its other leg."""
+    result = await db.execute(
+        select(FinanceCaptureCandidate.account_id).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == debit.id,
+            FinanceCaptureCandidate.account_id.is_not(None),
+            FinanceCaptureCandidate.account_id != debit.account_id,
+        )
+    )
+    return {account_id for account_id in result.scalars().all() if account_id}
+
+
+def _may_pair(row: FinanceTransaction) -> bool:
+    return (
+        row.direction == "transfer"
+        and row.account_id is not None
+        and row.deleted_at is None
+        and not row.user_edited
+        and row.source != "manual"
+    )
+
+
+# --- Pairing ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Paired:
+    debit: FinanceTransaction
+    reasons: tuple[str, ...]
+
+
+async def _merge(
+    db: AsyncSession, user_id: str, debit: FinanceTransaction, credit: FinanceTransaction
+) -> tuple[str, ...]:
+    """Fold the credit leg into the debit row: one row, both legs' evidence."""
+    now = pipeline.utcnow()
+    result = await db.execute(
+        select(FinanceCaptureCandidate).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == credit.id,
+        )
+    )
+    for candidate in result.scalars().all():
+        candidate.transaction_id = debit.id
+        if candidate.status in (pipeline.STAGED, pipeline.AUTO_POSTED, pipeline.CHOSEN):
+            candidate.status = pipeline.MERGED
+            candidate.note = _PAIR_NOTE
+            candidate.reviewed_at = now
+    await finance_service.soft_delete_transaction(db, credit)
+
+    update: dict = {}
+    if debit.counter_account_id is None:
+        update["counter_account_id"] = credit.account_id
+    staged = await _staged_candidate(db, user_id, debit.id)
+    open_reasons = list(staged.review_reasons or []) if staged is not None else []
+    remaining = [reason for reason in open_reasons if reason not in ANSWERED_BY_PAIR]
+    if debit.status == "needs_review":
+        if not remaining:
+            update["status"] = "posted"  # the other leg answered its only question
+            if staged is not None:
+                staged.status = pipeline.AUTO_POSTED
+                staged.reviewed_at = now
+        elif open_reasons and remaining[0] != open_reasons[0]:
+            account = (
+                await finance_service.get_account(db, user_id, debit.account_id)
+                if debit.account_id
+                else None
+            )
+            question, options = question_for(
+                remaining[0],
+                side="debit",
+                amount_minor=debit.amount_minor,
+                payee=debit.merchant or debit.counterparty,
+                booking_type=debit.direction,
+                day=debit.occurred_on,
+                account=account,
+            )
+            update["review_question"] = question
+            update["review_options"] = options
+        if staged is not None:
+            staged.review_reasons = remaining
+    if update:
+        await finance_service.update_transaction(db, user_id, debit, update, owner_edit=False)
+    write_effect(EffectResource.finance)
+    await db.flush()
+    return tuple(remaining)
+
+
+async def pair(
+    db: AsyncSession, user_id: str, row: FinanceTransaction, *, side: str | None
+) -> Paired | None:
+    """Merge ``row`` with the other leg of the same move, if it is in the ledger.
+
+    The partner is a ``transfer`` of the same amount, on a different own account,
+    within :data:`PAIR_DAYS`, from the other side (debit ↔ credit), neither
+    owner-edited, with no counter account that points elsewhere, and both legs'
+    open reasons in :data:`PAIRABLE`. The nearest day wins. A debit already
+    paired takes a second credit only from the same account (a repeat alert).
+    """
+    if side not in ("debit", "credit") or not _may_pair(row):
+        return None
+    opposite = "credit" if side == "debit" else "debit"
+    result = await db.execute(
+        select(FinanceTransaction).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == row.source,
+            FinanceTransaction.direction == "transfer",
+            FinanceTransaction.amount_minor == row.amount_minor,
+            FinanceTransaction.occurred_on >= row.occurred_on - timedelta(days=PAIR_DAYS),
+            FinanceTransaction.occurred_on <= row.occurred_on + timedelta(days=PAIR_DAYS),
+            FinanceTransaction.account_id.is_not(None),
+            FinanceTransaction.account_id != row.account_id,
+            FinanceTransaction.user_edited.is_(False),
+            FinanceTransaction.id != row.id,
+        )
+    )
+    others = sorted(
+        (other for other in result.scalars().all() if _may_pair(other)),
+        key=lambda other: (abs((other.occurred_on - row.occurred_on).days), other.created_at),
+    )
+    fresh: list[tuple[FinanceTransaction, FinanceTransaction]] = []
+    repeats: list[tuple[FinanceTransaction, FinanceTransaction]] = []
+    for other in others:
+        debit, credit = (row, other) if side == "debit" else (other, row)
+        if debit.counter_account_id not in (None, credit.account_id):
+            continue
+        if credit.counter_account_id not in (None, debit.account_id):
+            continue
+        if await _side_of(db, user_id, other) != opposite:
+            continue
+        legs = await _credit_leg_accounts(db, user_id, debit)
+        if legs - {credit.account_id}:
+            continue  # already the move to another account
+        (repeats if legs else fresh).append((debit, credit))
+    for debit, credit in fresh + repeats:
+        if not (
+            await investments.open_reasons(db, user_id, debit.id) <= PAIRABLE
+            and await investments.open_reasons(db, user_id, credit.id) <= PAIRABLE
+        ):
+            continue
+        return Paired(debit=debit, reasons=await _merge(db, user_id, debit, credit))
+    return None
+
+
+# --- The booking hook ---------------------------------------------------------
+
+
+async def book(
+    db: AsyncSession,
+    user_id: str,
+    record: FinanceSourceRecord,
+    parsed: ParsedCandidate,
+    *,
+    assessment: verify.Assessment,
+    account: FinanceAccount | None,
+    rule,
+) -> tuple[pipeline.IngestOutcome, tuple[str, ...]]:
+    """Classify one verified leg, book it through the shared core, then pair it."""
+    reasons = list(parsed.stage_reasons)
+    flow: Flow | None = None
+    if not (rule is not None and rule.direction):  # the owner's payee rule wins
+        flow = classify(
+            side=assessment.direction,
+            account=account,
+            account_kind=assessment.account_kind,
+            payees=[parsed.counterparty, parsed.merchant],
+            body=_body(record),
+            owner_name=await _owner_name(db, user_id),
+            owned=await _owned_accounts(db, user_id),
+        )
+    if flow is not None and parsed.amount_minor is not None:
+        prior_first = reasons[0] if reasons else None
+        reasons = retyped(
+            reasons,
+            direction=assessment.direction,
+            credit_proven=assessment.credit_proven,
+            booking_type=flow.booking_type,
+            own_reason=flow.stage_reason,
+        )
+        question, options = parsed.review_question, tuple(parsed.review_options)
+        if not reasons:
+            question, options = None, ()
+        elif reasons[0] != prior_first:
+            asked, answers = question_for(
+                reasons[0],
+                side=assessment.direction,
+                amount_minor=parsed.amount_minor,
+                payee=parsed.merchant or parsed.counterparty,
+                booking_type=flow.booking_type,
+                day=parsed.occurred_on,
+                account=account,
+                issuer=flow.issuer,
+            )
+            question, options = asked, tuple(answers)
+        tags = parsed.tags
+        if flow.tag and flow.tag not in tags:
+            tags = (*tags, flow.tag)
+        parsed = replace(
+            parsed,
+            kind=flow.booking_type,
+            counterparty=flow.counterparty or parsed.counterparty,
+            tags=tags,
+            stage_reason=reasons[0] if reasons else None,
+            stage_reasons=tuple(reasons),
+            review_question=question,
+            review_options=options,
+        )
+
+    outcome = await pipeline.book_parsed(db, user_id, record, parsed)
+    if outcome.status not in (pipeline.AUTO_POSTED, pipeline.STAGED) or not outcome.transaction_id:
+        return outcome, tuple(reasons)
+    row = await finance_service.get_transaction(db, user_id, outcome.transaction_id)
+    if row is None:
+        return outcome, tuple(reasons)
+    if (
+        flow is not None
+        and flow.counter_account_id
+        and row.counter_account_id is None
+        and row.account_id != flow.counter_account_id
+    ):
+        await finance_service.update_transaction(
+            db, user_id, row, {"counter_account_id": flow.counter_account_id}, owner_edit=False
+        )
+    paired = await pair(db, user_id, row, side=assessment.direction)
+    if paired is None:
+        return outcome, tuple(reasons)
+    if paired.debit.id != row.id:  # this email was the credit leg: it is evidence now
+        return (
+            pipeline.IngestOutcome(
+                source_record_id=record.id,
+                status=pipeline.MERGED,
+                candidate_id=outcome.candidate_id,
+                transaction_id=paired.debit.id,
+                note=_PAIR_NOTE,
+            ),
+            (),
+        )
+    status = pipeline.AUTO_POSTED if paired.debit.status == "posted" else pipeline.STAGED
+    return replace(outcome, status=status), paired.reasons
+
+
+# --- One-time backfill over rows booked before #355 ---------------------------
+
+_BACKFILL_DIRECTIONS = ("expense", "transfer", "income", "refund", "investment")
+
+
+async def _apply_flow(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    record: FinanceSourceRecord,
+    flow: Flow,
+    reading: Reading,
+    account: FinanceAccount | None,
+) -> bool:
+    own = await pipeline.candidate_for_source(db, user_id, record.id)
+    open_reasons = (
+        list(own.review_reasons or [])
+        if own is not None and own.status == pipeline.STAGED and row.status == "needs_review"
+        else []
+    )
+    reasons = retyped(
+        open_reasons,
+        direction=reading.direction,
+        credit_proven=reading.credit_proven,
+        booking_type=flow.booking_type,
+        own_reason=flow.stage_reason,
+    )
+    update: dict = {}
+    if row.direction != flow.booking_type:
+        update["direction"] = flow.booking_type
+    if flow.counterparty and row.counterparty != flow.counterparty:
+        update["counterparty"] = flow.counterparty
+    if flow.tag and flow.tag not in (row.tags or []):
+        update["tags"] = [*(row.tags or []), flow.tag]
+    if (
+        flow.counter_account_id
+        and row.counter_account_id is None
+        and row.account_id != flow.counter_account_id
+    ):
+        update["counter_account_id"] = flow.counter_account_id
+    if reasons:
+        if row.status == "posted" or not open_reasons or reasons[0] != open_reasons[0]:
+            question, options = question_for(
+                reasons[0],
+                side=reading.direction,
+                amount_minor=row.amount_minor,
+                payee=row.merchant or row.counterparty,
+                booking_type=flow.booking_type,
+                day=row.occurred_on,
+                account=account,
+                issuer=flow.issuer,
+            )
+            update.update(
+                {"status": "needs_review", "review_question": question, "review_options": options}
+            )
+        if own is not None:
+            own.status = pipeline.STAGED
+            own.review_reasons = reasons
+            own.transaction_id = row.id
+    elif row.status == "needs_review" and open_reasons:
+        update["status"] = "posted"  # the rule answered what it waited for
+        if own is not None:
+            own.status = pipeline.AUTO_POSTED
+            own.review_reasons = []
+            own.reviewed_at = pipeline.utcnow()
+    if not update:
+        return False
+    await finance_service.update_transaction(db, user_id, row, update, owner_edit=False)
+    return True
+
+
+async def reclassify_existing(db: AsyncSession, user_id: str) -> int:
+    """Run the rules and the pairing over the owner's existing captured rows.
+
+    Idempotent: a row already typed as a rule says is left alone, a merged leg
+    is gone, and ``user_edited`` / manual rows are never read.
+    """
+    owner_name = await _owner_name(db, user_id)
+    owned = await _owned_accounts(db, user_id)
+    by_id = {account.id: account for account in owned}
+    result = await db.execute(
+        select(FinanceTransaction)
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == "gmail",
+            FinanceTransaction.user_edited.is_(False),
+            FinanceTransaction.status.in_(("posted", "needs_review")),
+            FinanceTransaction.direction.in_(_BACKFILL_DIRECTIONS),
+        )
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    rows = list(result.scalars().all())
+    sides: dict[str, str | None] = {}
+    changed = 0
+    for row in rows:
+        record = await _record_of(db, user_id, row)
+        reading = _reading(record)
+        if record is None or reading is None or reading.kind == "investment_confirmation":
+            continue
+        sides[row.id] = reading.direction
+        rule = await finance_service.find_payee_rule(db, user_id, row.counterparty)
+        if rule is None:
+            rule = await finance_service.find_payee_rule(db, user_id, row.merchant)
+        if rule is not None and rule.direction:
+            continue
+        account = by_id.get(row.account_id) if row.account_id else None
+        if (
+            row.status == "posted"
+            and row.review_question
+            and (
+                account is None
+                or row.review_question != finance_service.account_review_question(account)
+            )
+        ):
+            continue  # the owner answered its type question: their answer stands
+        flow = classify(
+            side=reading.direction,
+            account=account,
+            account_kind=reading.account_kind,
+            payees=[row.counterparty, row.merchant],
+            body=_body(record),
+            owner_name=owner_name,
+            owned=owned,
+        )
+        if flow is not None and flow.stage_reason and row.counter_account_id:
+            flow = replace(flow, stage_reason=None)  # already paired: the destination is known
+        if flow is not None and await _apply_flow(db, user_id, row, record, flow, reading, account):
+            changed += 1
+    for row in rows:
+        paired = row.id in sides and _may_pair(row)
+        if paired and await pair(db, user_id, row, side=sides[row.id]) is not None:
+            changed += 1
+    return changed
+
+
+async def backfill_once(db: AsyncSession, user_id: str) -> None:
+    """Classify and pair rows booked before #355, once per owner; never raises.
+
+    The marker is a ``finance_import_cursors`` row (source ``flow-backfill``,
+    watermark :data:`BACKFILL_VERSION`); a failure rolls back and retries on the
+    next pass. Runs after a pass has committed its own writes.
+    """
+    result = await db.execute(
+        select(FinanceImportCursor).where(
+            FinanceImportCursor.user_id == user_id,
+            FinanceImportCursor.source == BACKFILL_SOURCE,
+        )
+    )
+    marker = result.scalar_one_or_none()
+    if marker is not None and marker.watermark == BACKFILL_VERSION:
+        return
+    try:
+        changed = await reclassify_existing(db, user_id)
+        if marker is None:
+            marker = FinanceImportCursor(user_id=user_id, source=BACKFILL_SOURCE)
+            db.add(marker)
+        marker.watermark = BACKFILL_VERSION
+        marker.last_synced_at = pipeline.utcnow()
+        await db.commit()
+        logger.info("finance own-money backfill user=%s changed=%d", user_id, changed)
+    except Exception:  # noqa: BLE001 - the next pass retries
+        await db.rollback()
+        logger.exception("finance own-money backfill failed user=%s", user_id)
