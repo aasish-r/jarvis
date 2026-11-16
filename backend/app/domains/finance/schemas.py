@@ -298,6 +298,8 @@ class EvidenceResponse(BaseModel):
     subject: str | None = None
     received_at: datetime | None = None
     summary: str | None = None
+    url: str | None = None
+    """Opens this exact email in Gmail; null for non-Gmail sources or without a connection."""
 
 
 # --- Month cash flow ----------------------------------------------------------

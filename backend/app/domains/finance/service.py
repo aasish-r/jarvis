@@ -33,7 +33,12 @@ from app.core.cross_domain_reads import (
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
 from app.domains.finance import windows
-from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
+from app.domains.finance.capture.evidence import gmail_message_url
+from app.domains.finance.capture.models import (
+    FinanceCaptureCandidate,
+    FinanceGmailConnection,
+    FinanceSourceRecord,
+)
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
     DEFAULT_CURRENCY,
@@ -890,6 +895,11 @@ async def transaction_evidence(
         )
     )
     account_kinds = dict(candidate_rows.all())
+    connected_email = (
+        await db.execute(
+            select(FinanceGmailConnection.email).where(FinanceGmailConnection.user_id == user_id)
+        )
+    ).scalar_one_or_none()
     return [
         EvidenceResponse(
             id=record.id,
@@ -899,6 +909,7 @@ async def transaction_evidence(
             subject=record.subject,
             received_at=record.received_at,
             summary=record.summary or record.parse_note,
+            url=gmail_message_url(record.source, connected_email, record.external_message_id),
         )
         for record in records.scalars().all()
     ]

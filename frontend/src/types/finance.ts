@@ -428,6 +428,8 @@ export interface FinanceEvidence {
   subject: string | null;
   received_at: string | null;
   summary: string | null;
+  /** Opens this exact email in Gmail; null when there is no link to give. */
+  url: string | null;
 }
 
 // --- Payee rules (#350) -------------------------------------------------------
