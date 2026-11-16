@@ -308,17 +308,36 @@ async def test_a_promo_that_says_spent_only_ever_stages(db, sample_user):
 # --- Review questions ---------------------------------------------------------
 
 
-async def test_a_low_confidence_row_asks_the_models_question_with_allowed_answers(db, sample_user):
+async def test_a_type_doubt_asks_a_short_question_in_codes_words(db, sample_user):
     await _run(db, sample_user.id, corpus.HDFC_NEFT_LOW_CONFIDENCE)
     (row,) = await _rows(db, sample_user.id)
     assert row.status == "needs_review"
-    assert row.review_question == "Is ₹25,000 to Rajesh Kumar yours?"
-    # The option trying to change the amount is dropped; the allowed ones stay.
+    # Never the model's text: one short question, the amount formatted by code.
+    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending or money moved?"
     assert row.review_options == [
-        {"label": "Paid someone", "patch": {"direction": "expense"}},
-        {"label": "Moved to my other bank", "patch": {"direction": "transfer"}},
+        {"label": "Spending", "patch": {"direction": "expense"}},
+        {"label": "Moved to my account", "patch": {"direction": "transfer"}},
+        {"label": "Investment", "patch": {"direction": "investment"}},
     ]
     assert row.counterparty == "RAJESH KUMAR"
+
+
+async def test_a_models_answer_fills_a_free_slot_when_it_passes_the_allowlist(db, sample_user):
+    # A credit question has room for none either; a no-account one offers the
+    # owner's accounts. Here: an amount question with one deterministic answer.
+    from app.domains.finance.capture import pipeline
+
+    merged = pipeline.with_model_options(
+        [{"label": "Yes, that's right", "patch": {}}],
+        [
+            {"label": "Fuel", "patch": {"head_id": "h1"}},
+            {"label": "Again", "patch": {}},  # same patch as a kept answer: dropped
+        ],
+    )
+    assert merged == [
+        {"label": "Yes, that's right", "patch": {}},
+        {"label": "Fuel", "patch": {"head_id": "h1"}},
+    ]
 
 
 async def test_a_staged_row_without_a_model_question_gets_a_deterministic_one(db, sample_user):
@@ -777,18 +796,28 @@ async def test_confirming_the_account_in_settings_posts_its_waiting_rows(db, sam
     assert row.status == "posted" and not account.discovered
 
 
-async def test_another_open_question_is_asked_before_the_account_one(db, sample_user):
+async def test_the_account_question_is_asked_first_then_the_rows_own(db, sample_user):
     await _run(db, sample_user.id, corpus.HDFC_NEFT_LOW_CONFIDENCE, own=False)
     (row,) = await _rows(db, sample_user.id)
-    assert row.review_question == "Is ₹25,000 to Rajesh Kumar yours?"
+    assert row.review_question == "Is HDFC Bank ••4321 yours?"
     candidate = (await db.execute(select(FinanceCaptureCandidate))).scalar_one()
-    assert candidate.review_reasons == ["low_confidence", "new_account"]
-    # Answering that other question never confirms the account by itself.
+    assert candidate.review_reasons == ["new_account", "low_confidence"]
+    # "Yes, mine" confirms the account; this row still has its own question,
+    # so it asks that next instead of posting past it.
+    await finance_service.update_transaction(
+        db, sample_user.id, row, {"account_answer": "mine", "status": "posted"}
+    )
+    (account,) = await finance_service.list_accounts(db, sample_user.id)
+    assert not account.discovered
+    assert row.status == "needs_review"
+    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending or money moved?"
+    await db.refresh(candidate)
+    assert candidate.review_reasons == ["low_confidence"]
+    # Answering that one posts it.
     await finance_service.update_transaction(
         db, sample_user.id, row, {"status": "posted", "direction": "transfer"}
     )
-    (account,) = await finance_service.list_accounts(db, sample_user.id)
-    assert account.discovered
+    assert row.status == "posted"
 
 
 async def test_a_model_question_that_misstates_the_amount_is_replaced(db, sample_user):

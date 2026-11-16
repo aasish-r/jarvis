@@ -33,6 +33,7 @@ from app.core.cross_domain_reads import (
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
 from app.domains.finance import places, trips, windows
+from app.domains.finance.capture import fastag
 from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
@@ -981,6 +982,9 @@ REVIEW_PATCH_FIELDS = frozenset(
         "place",
         "one_off",
         "account_answer",
+        # "Which account paid ₹X to Y?" (#354): one of the owner's own accounts.
+        "account_id",
+        "duplicate_answer",
     }
 )
 
@@ -998,6 +1002,8 @@ ACCOUNT_ANSWERS = ("mine", "not_mine")
 
 def account_review_question(account: FinanceAccount) -> str:
     who = account.institution or account.name
+    if account.kind == "wallet":  # "Is ICICI FASTag ••5569 yours?" (stable across renames)
+        who = fastag.wallet_name(account.institution) if account.institution else account.name
     return f"Is {who} ••{account.last4} yours?" if account.last4 else f"Is {who} yours?"
 
 
@@ -1023,10 +1029,55 @@ async def _rows_waiting_on_account(
     return list(result.scalars().all())
 
 
+async def _staged_candidate_of(
+    db: AsyncSession, user_id: str, transaction_id: str
+) -> FinanceCaptureCandidate | None:
+    result = await db.execute(
+        select(FinanceCaptureCandidate)
+        .where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == transaction_id,
+            FinanceCaptureCandidate.status == "staged",
+        )
+        .order_by(FinanceCaptureCandidate.created_at)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
-    """The owner owns this account: confirm it and post rows that waited only for it."""
+    """The owner owns this account: confirm it and post rows that waited only for it.
+
+    A row that also waits on something else (a possible repeat, its type) now
+    asks that question instead; nothing posts past an open question.
+    """
+    # Lazy: the capture package builds on this service.
+    from app.domains.finance.capture import own_money
+
     for row in await _rows_waiting_on_account(db, user_id, account):
-        row.status = "posted"
+        candidate = await _staged_candidate_of(db, user_id, row.id)
+        remaining = [
+            reason
+            for reason in (candidate.review_reasons or [] if candidate is not None else [])
+            if reason != "new_account"
+        ]
+        if not remaining:
+            row.status = "posted"
+            if candidate is not None:
+                candidate.review_reasons = []
+            continue
+        question, options = own_money.question_for(
+            remaining[0],
+            side="credit" if row.direction in ("income", "refund") else "debit",
+            amount_minor=row.amount_minor,
+            payee=row.merchant or row.counterparty,
+            booking_type=row.direction,
+            day=row.occurred_on,
+            account=account,
+        )
+        row.review_question = question
+        row.review_options = await _review_options(db, user_id, options)
+        candidate.review_reasons = remaining
     account.discovered = False
     await db.flush()
 
@@ -1061,9 +1112,10 @@ async def _review_options(db: AsyncSession, user_id: str, options: list | None) 
             raise ValueError(f"Head '{patch['head_id']}' was not found.")
         if patch.get("head") and await _find_head_by_name(db, user_id, patch["head"]) is None:
             raise ValueError(f"Head '{patch['head']}' was not found.")
-        counter = patch.get("counter_account_id")
-        if counter and await get_account(db, user_id, counter) is None:
-            raise ValueError(f"Account '{counter}' was not found.")
+        for key in ("counter_account_id", "account_id"):
+            linked = patch.get(key)
+            if linked and await get_account(db, user_id, linked) is None:
+                raise ValueError(f"Account '{linked}' was not found.")
         stored.append({"label": parsed.label.strip(), "patch": patch})
     if len(stored) > 3:
         raise ValueError("A review question offers at most three answers.")
@@ -1210,7 +1262,29 @@ async def update_transaction(
         _effect()
         return transaction
     if account_answer == "mine":
-        data.setdefault("status", "posted")
+        # Confirms the account: every row waiting only on it posts (this one
+        # too); a row with another open question asks that one next.
+        await _confirm_account(db, user_id, account)
+        await db.flush()
+        await db.refresh(transaction)
+        _effect()
+        return transaction
+    duplicate_answer = data.pop("duplicate_answer", None)
+    if duplicate_answer is not None:
+        candidate = (
+            await _staged_candidate_of(db, user_id, transaction.id)
+            if transaction.status == "needs_review"
+            else None
+        )
+        reasons = (candidate.review_reasons or []) if candidate is not None else []
+        if duplicate_answer != "same" or not reasons or reasons[0] != "possible_duplicate":
+            raise ValueError("This row is not asking whether it is a repeat.")
+        # "No, same one": the repeat leaves the feed (restorable like a delete).
+        transaction.deleted_at = _utcnow()
+        await db.flush()
+        await db.refresh(transaction)
+        _effect()
+        return transaction
     before_status = transaction.status
     review_options = (
         await _review_options(db, user_id, data["review_options"])

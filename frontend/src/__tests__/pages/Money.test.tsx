@@ -1446,6 +1446,45 @@ describe("Money: reading progress and account questions (#354)", () => {
     expect(screen.queryByText("Got it.")).toBeNull();
   });
 
+  it("answers 'No, same one': the repeat leaves the feed with an undo", async () => {
+    const repeat = transaction({
+      id: "t-repeat",
+      status: "needs_review",
+      title: "Spent at Swiggy",
+      review_question: "₹420 to Swiggy again on 12 Nov — a separate payment?",
+      review_options: [
+        { label: "Yes, separate", patch: {} },
+        { label: "No, same one", patch: { duplicate_answer: "same" } },
+      ],
+    });
+    mockFeed([repeat]);
+    vi.mocked(updateTransaction).mockImplementation(async (id) => {
+      mockFeed([]);
+      return { ...transaction({ id }), deleted_at: "2026-11-12T00:00:00Z" };
+    });
+    renderMoney();
+    const row = await findRow("t-repeat");
+
+    fireEvent.click(within(row).getByRole("button", { name: "No, same one" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-repeat", {
+        duplicate_answer: "same",
+        status: "posted",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("money-row-t-repeat"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText("Removed the repeat.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(restoreTransaction).toHaveBeenCalledWith("t-repeat"),
+    );
+  });
+
   it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
     mockFeed([ACCOUNT_ROW]);
     vi.mocked(updateTransaction).mockImplementation(async (id) => {
