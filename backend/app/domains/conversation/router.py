@@ -84,7 +84,7 @@ def _action_out(action: AssistantAction) -> ActionOut:
     return ActionOut(
         id=action.id,
         capability_name=action.capability_name,
-        label=action.capability_name.replace(".", " ").capitalize(),
+        label=action.capability_name.replace(".", " ").replace("_", " ").capitalize(),
         status=action.status,
         undoable=action.status == "applied" and bool(action.undo_capability_name),
     )
