@@ -17,7 +17,7 @@ import logging
 import uuid
 from collections import Counter
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import case, exists, func, literal_column, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -45,6 +45,7 @@ from app.domains.finance.models import (
     FinanceBill,
     FinanceHead,
     FinancePayeeRule,
+    FinanceRuleUndo,
     FinanceSettings,
     FinanceTaskBudget,
     FinanceTransaction,
@@ -1620,9 +1621,231 @@ async def update_payee_rule(
 
 
 async def delete_payee_rule(db: AsyncSession, rule: FinancePayeeRule) -> None:
+    """Remove a rule. Rules are forward-looking: past rows are never touched."""
     await db.delete(rule)
     await db.flush()
     _effect()
+
+
+# --- "Always for this payee" (#357) ---------------------------------------------
+
+RULE_UNDO_TTL = timedelta(hours=24)
+RULE_FIELDS = ("head_id", "direction", "tags", "title")
+# A rule's type is only re-applied within the same side of the money flow: a
+# refund or income row never becomes spending (or the reverse) because a payee's
+# other rows were corrected.
+_INFLOW_DIRECTIONS = frozenset({"refund", "income"})
+_RULE_STATE_FIELDS = ("match_key", "label", "head_id", "direction", "tags", "title")
+
+
+def _row_payee(transaction: FinanceTransaction) -> tuple[str, str] | None:
+    """``(match key, label)`` of a row: its counterparty, else its merchant."""
+    for raw in (transaction.counterparty, transaction.merchant):
+        key = payee_match_key(raw)
+        if key is not None:
+            return key, _clean_name(raw)
+    return None
+
+
+def _same_flow(a: str, b: str) -> bool:
+    return (a in _INFLOW_DIRECTIONS) == (b in _INFLOW_DIRECTIONS)
+
+
+def _values_of(obj, fields) -> dict:
+    values = {}
+    for field in fields:
+        value = getattr(obj, field)
+        values[field] = list(value) if isinstance(value, list) else value
+    return values
+
+
+async def apply_rule_from_transaction(
+    db: AsyncSession,
+    user_id: str,
+    transaction: FinanceTransaction,
+    *,
+    fields: Sequence[str] | None = None,
+) -> tuple[FinancePayeeRule, int, str]:
+    """Teach the owner's rule for this row's payee and re-apply it to history.
+
+    The rule learns only ``fields`` (default Head, type and tags; the title only
+    when asked) from the row's *current* values, and never overwrites what it
+    already knows with an empty value. It is then re-applied, all time, to the
+    owner's other live, not-``user_edited`` rows of the same payee without
+    claiming them. A row's type is never moved across the inflow/outflow
+    boundary and its status is never changed: a row that was asking a question
+    keeps asking, with the fields filled in. Returns ``(rule, applied_count,
+    undo_token)``.
+    """
+    payee = _row_payee(transaction)
+    if payee is None:
+        raise ValueError("That payee has nothing identifying left to match on.")
+    key, label = payee
+    learn = set(fields) if fields is not None else {"head_id", "direction", "tags"}
+    if not learn <= set(RULE_FIELDS):
+        raise ValueError("Unknown rule field.")
+    learned: dict = {}
+    if "head_id" in learn and transaction.head_id:
+        learned["head_id"] = transaction.head_id
+    if "direction" in learn and transaction.direction:
+        learned["direction"] = transaction.direction
+    if "tags" in learn and transaction.tags:
+        learned["tags"] = list(transaction.tags)
+    if "title" in learn and transaction.title:
+        learned["title"] = transaction.title
+
+    await _purge_expired_rule_undos(db, user_id)
+    rule = (
+        await db.execute(
+            select(FinancePayeeRule).where(
+                FinancePayeeRule.user_id == user_id, FinancePayeeRule.match_key == key
+            )
+        )
+    ).scalar_one_or_none()
+    if rule is None and not learned:
+        raise ValueError("There is nothing to teach from that expense yet.")
+    rule_before = _values_of(rule, _RULE_STATE_FIELDS) if rule is not None else None
+    # ``key`` is already normalised: it goes in as stored, never through
+    # ``payee_match_key`` again (a VPA key would not survive a second pass).
+    if rule is None:
+        rule = FinancePayeeRule(user_id=user_id, match_key=key, label=label)
+        await _write_rule(db, rule, key, learned, add=True)
+    elif learned:
+        await _write_rule(db, rule, key, learned)
+    await db.refresh(rule)
+    rule_after = _values_of(rule, _RULE_STATE_FIELDS)
+
+    candidates = (
+        (
+            await db.execute(
+                select(FinanceTransaction).where(
+                    FinanceTransaction.user_id == user_id,
+                    FinanceTransaction.id != transaction.id,
+                    FinanceTransaction.deleted_at.is_(None),
+                    FinanceTransaction.user_edited.is_(False),
+                    or_(
+                        FinanceTransaction.counterparty.is_not(None),
+                        FinanceTransaction.merchant.is_not(None),
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    snapshots: list[dict] = []
+    for row in candidates:
+        row_payee = _row_payee(row)
+        if row_payee is None or row_payee[0] != key:
+            continue
+        wanted: dict = {}
+        if rule.head_id is not None:
+            wanted["head_id"] = rule.head_id
+        if rule.direction is not None and _same_flow(rule.direction, row.direction):
+            wanted["direction"] = rule.direction
+            if rule.direction not in _SPENDING_DIRECTIONS:
+                wanted["my_share_minor"] = row.amount_minor
+        if rule.tags is not None:
+            wanted["tags"] = list(rule.tags)
+        if rule.title is not None:
+            wanted["title"] = rule.title
+        before = _values_of(row, wanted)
+        changes = {field: value for field, value in wanted.items() if before[field] != value}
+        if not changes:
+            continue
+        snapshots.append(
+            {
+                "id": row.id,
+                "before": {field: before[field] for field in changes},
+                "after": changes,
+            }
+        )
+        for field, value in changes.items():
+            setattr(row, field, value)
+    await db.flush()
+
+    undo = FinanceRuleUndo(
+        user_id=user_id,
+        rule_id=rule.id,
+        rule_before={"before": rule_before, "after": rule_after},
+        rows=snapshots,
+        expires_at=_utcnow() + RULE_UNDO_TTL,
+    )
+    db.add(undo)
+    await db.flush()
+    _effect()
+    return rule, len(snapshots), undo.id
+
+
+async def _purge_expired_rule_undos(db: AsyncSession, user_id: str) -> None:
+    expired = (
+        (
+            await db.execute(
+                select(FinanceRuleUndo).where(
+                    FinanceRuleUndo.user_id == user_id,
+                    FinanceRuleUndo.expires_at < _utcnow(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for undo in expired:
+        await db.delete(undo)
+    await db.flush()
+
+
+async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> bool:
+    """Restore what a rule application changed, once, field by field.
+
+    A field is put back only while it still holds the value the application
+    wrote, so anything the owner (or a newer rule application) changed since
+    stays. Returns ``False`` when the token is unknown, someone else's, used or
+    expired. A row the owner edited or deleted since is left alone; a rule
+    that was changed or deleted since is not deleted or resurrected.
+    """
+    undo = (
+        await db.execute(
+            select(FinanceRuleUndo).where(
+                FinanceRuleUndo.user_id == user_id, FinanceRuleUndo.id == token
+            )
+        )
+    ).scalar_one_or_none()
+    if undo is None:
+        return False
+    expired = undo.expires_at < _utcnow()
+    snapshots = list(undo.rows or [])
+    rule_states = undo.rule_before or {}
+    rule_id = undo.rule_id
+    await db.delete(undo)
+    await db.flush()
+    if expired:
+        return False
+
+    for snap in snapshots:
+        row = await get_transaction(db, user_id, snap["id"])
+        if row is None or row.user_edited:
+            continue
+        for field, old in snap["before"].items():
+            current = getattr(row, field)
+            current = list(current) if isinstance(current, list) else current
+            if current == snap["after"][field]:
+                setattr(row, field, old)
+
+    rule = await get_payee_rule(db, user_id, rule_id)
+    before, after = rule_states.get("before"), rule_states.get("after") or {}
+    if rule is not None:
+        now = _values_of(rule, _RULE_STATE_FIELDS)
+        if before is None:
+            if now == after:
+                await db.delete(rule)
+        else:
+            for field, old in before.items():
+                if now[field] == after.get(field):
+                    setattr(rule, field, old)
+    await db.flush()
+    _effect()
+    return True
 
 
 # --- Available ----------------------------------------------------------------

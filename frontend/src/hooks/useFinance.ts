@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import {
   applyPayeeRule,
+  undoPayeeRule,
   createAccount,
   createBill,
   createRule,
@@ -42,6 +43,7 @@ import type {
   FinanceBillUpdate,
   FinanceGmailConnection,
   FinancePayeeRuleCreate,
+  FinanceRuleField,
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -218,9 +220,18 @@ export function useRestoreExpense() {
   });
 }
 
+export function useUndoPayeeRule() {
+  return useMutation({
+    mutationFn: (undoToken: string) => undoPayeeRule(undoToken),
+  });
+}
+
 export function useApplyPayeeRule() {
   return useMutation({
-    mutationFn: (transactionId: string) => applyPayeeRule(transactionId),
+    mutationFn: (vars: {
+      transactionId: string;
+      fields?: FinanceRuleField[];
+    }) => applyPayeeRule(vars.transactionId, vars.fields),
   });
 }
 
