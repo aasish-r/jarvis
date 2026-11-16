@@ -44,6 +44,8 @@ import { ConfirmProvider, ToastProvider } from "../../ui";
 import type {
   FinanceAccount,
   FinanceBill,
+  FinanceCasScopeState,
+  FinanceCasState,
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
@@ -1149,7 +1151,22 @@ describe("Holdings (#359)", () => {
   });
 });
 
-describe("CAS password (#359)", () => {
+function casState(
+  depository: Partial<FinanceCasScopeState> = {},
+  rta: Partial<FinanceCasScopeState> = {},
+): FinanceCasState {
+  const base: FinanceCasScopeState = {
+    password_set: false,
+    status: "none",
+    statement_date: null,
+  };
+  return {
+    depository: { ...base, ...depository },
+    rta: { ...base, ...rta },
+  };
+}
+
+describe("CAS passwords (#359)", () => {
   async function openSettings() {
     renderMoney();
     await findRow("t-fuel");
@@ -1157,83 +1174,107 @@ describe("CAS password (#359)", () => {
     return screen.findByTestId("money-settings-drawer");
   }
 
-  it("asks for the password a locked statement needs, and saves it write-only", async () => {
+  it("asks for the depository password a locked statement needs, and saves it write-only", async () => {
     vi.mocked(fetchSettings).mockResolvedValue({
       ...SETTINGS,
-      cas_password_set: false,
-      cas_status: "needs_password",
-      cas_statement_date: "2026-11-10",
+      cas: casState({ status: "needs_password", statement_date: "2026-11-10" }),
     });
-    vi.mocked(putCasPassword).mockResolvedValue({
-      cas_password_set: true,
-      cas_status: "pending",
-      cas_statement_date: "2026-11-10",
-    });
-    const drawer = await openSettings();
-    const card = await within(drawer).findByTestId("money-cas");
-    expect(card).toHaveTextContent(
-      "Your statement from 10 Nov 2026 is locked.",
+    vi.mocked(putCasPassword).mockResolvedValue(
+      casState({ password_set: true, status: "pending" }),
     );
-    const input = within(card).getByLabelText("CAS password");
+    const drawer = await openSettings();
+    const row = await within(drawer).findByTestId("money-cas-depository");
+    expect(row).toHaveTextContent("Your statement from 10 Nov 2026 is locked.");
+    const input = within(row).getByLabelText("NSDL/CDSL password");
     expect(input).toHaveAttribute("type", "password");
+    expect(row).toHaveTextContent("Usually your PAN in capitals.");
     fireEvent.change(input, { target: { value: CAS_PASSWORD } });
     vi.mocked(fetchSettings).mockResolvedValue({
       ...SETTINGS,
-      cas_password_set: true,
-      cas_status: "pending",
-      cas_statement_date: "2026-11-10",
+      cas: casState({ password_set: true, status: "pending" }),
     });
     fireEvent.click(
-      within(card).getByRole("button", { name: "Save password" }),
+      within(row).getByRole("button", { name: "Save NSDL/CDSL password" }),
     );
     await waitFor(() =>
-      expect(putCasPassword).toHaveBeenCalledWith(CAS_PASSWORD),
+      expect(putCasPassword).toHaveBeenCalledWith("depository", CAS_PASSWORD),
     );
     expect(
-      await within(card).findByTestId("money-cas-saved"),
+      await within(row).findByTestId("money-cas-depository-saved"),
     ).toHaveTextContent("Saved");
     expect(
-      within(card).queryByLabelText("CAS password"),
+      within(row).queryByLabelText("NSDL/CDSL password"),
     ).not.toBeInTheDocument();
   });
 
-  it("says when the saved password is wrong and offers the field again", async () => {
+  it("keeps the registrar password as typed, spaces included", async () => {
     vi.mocked(fetchSettings).mockResolvedValue({
       ...SETTINGS,
-      cas_password_set: true,
-      cas_status: "wrong_password",
-      cas_statement_date: "2026-10-31",
+      cas: casState(),
+    });
+    vi.mocked(putCasPassword).mockResolvedValue(
+      casState({}, { password_set: true }),
+    );
+    const drawer = await openSettings();
+    const row = await within(drawer).findByTestId("money-cas-rta");
+    fireEvent.change(within(row).getByLabelText("CAMS/KFintech password"), {
+      target: { value: " my pass " },
+    });
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Save CAMS/KFintech password" }),
+    );
+    await waitFor(() =>
+      expect(putCasPassword).toHaveBeenCalledWith("rta", " my pass "),
+    );
+  });
+
+  it("says when a saved password is wrong and offers its field again", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas: casState(
+        { password_set: true, status: "ok", statement_date: "2026-10-31" },
+        {
+          password_set: true,
+          status: "wrong_password",
+          statement_date: "2026-10-31",
+        },
+      ),
     });
     const drawer = await openSettings();
-    const card = await within(drawer).findByTestId("money-cas");
-    expect(within(card).getByRole("alert")).toHaveTextContent(
+    const rta = await within(drawer).findByTestId("money-cas-rta");
+    expect(within(rta).getByRole("alert")).toHaveTextContent(
       "The saved password didn't open your statement from 31 Oct 2026.",
     );
-    expect(within(card).getByLabelText("CAS password")).toHaveValue("");
+    expect(within(rta).getByLabelText("CAMS/KFintech password")).toHaveValue(
+      "",
+    );
+    const depository = within(drawer).getByTestId("money-cas-depository");
+    expect(depository).toHaveTextContent(
+      "Holdings read from your statement of 31 Oct 2026.",
+    );
   });
 
   it("removes a saved password", async () => {
     vi.mocked(fetchSettings).mockResolvedValue({
       ...SETTINGS,
-      cas_password_set: true,
-      cas_status: "ok",
-      cas_statement_date: "2026-10-31",
+      cas: casState({
+        password_set: true,
+        status: "ok",
+        statement_date: "2026-10-31",
+      }),
     });
-    vi.mocked(putCasPassword).mockResolvedValue({
-      cas_password_set: false,
-      cas_status: "ok",
-      cas_statement_date: "2026-10-31",
-    });
+    vi.mocked(putCasPassword).mockResolvedValue(casState({ status: "ok" }));
     const drawer = await openSettings();
-    const card = await within(drawer).findByTestId("money-cas");
-    expect(card).toHaveTextContent(
-      "Holdings read from your statement of 31 Oct 2026.",
+    const row = await within(drawer).findByTestId("money-cas-depository");
+    expect(
+      within(row).getByTestId("money-cas-depository-saved"),
+    ).toHaveTextContent("NSDL/CDSL password saved");
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Remove NSDL/CDSL password" }),
     );
-    expect(within(card).getByTestId("money-cas-saved")).toHaveTextContent(
-      "Password saved",
+    await waitFor(() =>
+      expect(putCasPassword).toHaveBeenCalledWith("depository", null),
     );
-    fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(putCasPassword).toHaveBeenCalledWith(null));
   });
 
   it("hides the section on a backend without CAS support", async () => {

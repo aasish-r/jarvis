@@ -49,13 +49,15 @@ BACKFILL_STATES = ("idle", "running", "done")
 PARSE_STATES = ("pending", "extracted", "ignored", "failed")
 
 # Where one CAS statement is in the holdings import (#359). ``needs_password``
-# and ``wrong_password`` go back to ``pending`` when the owner saves a password.
+# and ``wrong_password`` go back to ``pending`` when the owner saves a password;
+# ``suspect`` is a partial-looking statement that kept the previous snapshot.
 CAS_STATEMENT_STATUSES = (
     "pending",
     "needs_password",
     "wrong_password",
     "ok",
     "superseded",
+    "suspect",
     "unreadable",
     "not_cas",
     "failed",
@@ -292,7 +294,7 @@ class FinanceCasStatement(OwnedBase, TimestampMixin):
         UniqueConstraint("source_record_id", name="uq_finance_cas_statements_source_record"),
         CheckConstraint(
             "status IN ('pending', 'needs_password', 'wrong_password', 'ok', 'superseded', "
-            "'unreadable', 'not_cas', 'failed')",
+            "'suspect', 'unreadable', 'not_cas', 'failed')",
             name="ck_finance_cas_statements_status",
         ),
         CheckConstraint(

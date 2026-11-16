@@ -39,9 +39,8 @@ def test_holdings_migration_up_and_down(tmp_path):
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     assert {"finance_holdings", "finance_cas_statements"} <= tables
-    assert "cas_password_encrypted" in {
-        c["name"] for c in inspector.get_columns("finance_settings")
-    }
+    settings_columns = {c["name"] for c in inspector.get_columns("finance_settings")}
+    assert {"cas_depository_password_encrypted", "cas_rta_password_encrypted"} <= settings_columns
     holding_columns = {c["name"] for c in inspector.get_columns("finance_holdings")}
     assert {
         "statement_id",
@@ -54,6 +53,7 @@ def test_holdings_migration_up_and_down(tmp_path):
         "price",
         "value_minor",
         "account_ref",
+        "holding_form",
         "as_of",
     } <= holding_columns
     uniques = inspector.get_unique_constraints("finance_cas_statements")
@@ -63,6 +63,8 @@ def test_holdings_migration_up_and_down(tmp_path):
     inspector = inspect(engine)
     assert "finance_holdings" not in inspector.get_table_names()
     assert "finance_cas_statements" not in inspector.get_table_names()
-    assert "cas_password_encrypted" not in {
-        c["name"] for c in inspector.get_columns("finance_settings")
+    settings_columns = {c["name"] for c in inspector.get_columns("finance_settings")}
+    assert not settings_columns & {
+        "cas_depository_password_encrypted",
+        "cas_rta_password_encrypted",
     }

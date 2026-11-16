@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.domains.finance.capture import cas, cas_pdf
+from app.domains.finance.capture import cas, cas_import, cas_pdf
 from app.domains.finance.capture.cas_parser import isin_valid, parse_cas_text, parse_date
 from tests.domains import finance_cas_fixtures as fx
 
@@ -143,8 +143,11 @@ def test_scopes_pair_depositories_and_registrars():
 def test_encrypted_pdf_opens_with_the_pan_and_parses_across_page_breaks():
     pdf = fx.make_pdf(fx.NSDL_ECAS, password=fx.PAN, lines_per_page=40)
     assert fx.NSDL_ECAS.encode()[:40] not in pdf  # really encrypted
-    # An owner typing the PAN in lower case still opens it.
-    text = cas_pdf.statement_text(pdf, fx.PAN.lower())
+    # An owner typing the PAN in lower case (or with spaces) still opens it.
+    candidates = cas_import.password_candidates("depository", {"depository": f" {fx.PAN.lower()} "})
+    opened = cas_pdf.open_statement(pdf, candidates)
+    assert (opened.encrypted, opened.opened_with) == (True, "depository")
+    text = opened.text
     parsed = parse_cas_text(text)
     assert _rows(parsed) == fx.NSDL_EXPECTED
     assert parsed.unparsed == 0

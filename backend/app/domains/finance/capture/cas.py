@@ -36,6 +36,7 @@ CAS_SCOPES = {"nsdl": "depository", "cdsl": "depository", "cams": "rta", "kfinte
 
 # A subject that names a CAS even when the model read the email as something else.
 _CAS_SUBJECT_RE = re.compile(r"consolidated\s+account\s+statement|\be-?cas\b", re.IGNORECASE)
+_CAS_FILENAME_RE = re.compile(r"(?<![a-z])e?cas(?![a-z])|consolidated", re.IGNORECASE)
 # NSDL's NPS CRA shares the nsdl.co.in parent but never sends a holdings CAS.
 _EXCLUDED_SUBDOMAINS = ("npscra.nsdl.co.in",)
 
@@ -58,6 +59,12 @@ def scope_of(cas_kind: str) -> str:
     return CAS_SCOPES.get(cas_kind, cas_kind)
 
 
-def looks_like_cas(kind: str | None, subject: str | None) -> bool:
-    """The model read it as a statement, or the subject says it is a CAS."""
-    return kind == "statement" or bool(_CAS_SUBJECT_RE.search(subject or ""))
+def looks_like_cas(kind: str | None, subject: str | None, filenames: tuple[str, ...] = ()) -> bool:
+    """The model read it as a statement, or the subject or a filename says CAS.
+
+    Independent of whether the extraction pass has read the email yet: a
+    pending record qualifies on its subject or attachment name alone.
+    """
+    if kind == "statement" or _CAS_SUBJECT_RE.search(subject or ""):
+        return True
+    return any(_CAS_FILENAME_RE.search(name or "") for name in filenames)

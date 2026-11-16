@@ -263,14 +263,24 @@ export type FinanceCasStatus =
   | "unreadable"
   | "ok";
 
-/** The CAS password is write-only: a read only says whether one is set. */
-export interface FinanceCasState {
-  cas_password_set: boolean;
-  cas_status: FinanceCasStatus;
-  cas_statement_date: string | null;
+/**
+ * CAS passwords are per scope: `depository` (NSDL/CDSL, usually the PAN) and
+ * `rta` (CAMS/KFintech, owner-chosen). Write-only: a read only says whether
+ * each is set, with the newest statement's state for that scope.
+ */
+export type FinanceCasScope = "depository" | "rta";
+
+export interface FinanceCasScopeState {
+  password_set: boolean;
+  status: FinanceCasStatus;
+  statement_date: string | null;
 }
 
-export interface FinanceSettings extends Partial<FinanceCasState> {
+export type FinanceCasState = Record<FinanceCasScope, FinanceCasScopeState>;
+
+export interface FinanceSettings {
+  /** Absent on a backend without CAS support (#359). */
+  cas?: FinanceCasState;
   payday_day: number;
   buffer_minor: number;
   currency: string;

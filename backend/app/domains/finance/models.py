@@ -295,9 +295,14 @@ class FinanceSettings(OwnedBase, TimestampMixin):
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
     )
-    # The CAS PDF password (#359), Fernet-encrypted through the capture seam.
-    # Write-only: no read ever returns it, only whether one is set.
-    cas_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # The CAS PDF passwords (#359), Fernet-encrypted through the capture seam:
+    # one for depository statements (NSDL/CDSL, usually the PAN) and one for
+    # registrar statements (CAMS/KFintech, chosen by the owner). Write-only: no
+    # read ever returns them, only whether each is set.
+    cas_depository_password_encrypted: Mapped[bytes | None] = mapped_column(
+        LargeBinary, nullable=True
+    )
+    cas_rta_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class FinancePayeeRule(OwnedBase, TimestampMixin):
@@ -370,6 +375,9 @@ class FinanceHolding(OwnedBase, TimestampMixin):
             name="ck_finance_holdings_cas_kind",
         ),
         CheckConstraint("value_minor >= 0", name="ck_finance_holdings_value"),
+        CheckConstraint(
+            "holding_form IN ('demat', 'folio')", name="ck_finance_holdings_holding_form"
+        ),
         Index("ix_finance_holdings_user_statement", "user_id", "statement_id"),
     )
 
@@ -385,4 +393,9 @@ class FinanceHolding(OwnedBase, TimestampMixin):
     price: Mapped[str | None] = mapped_column(String(40), nullable=True)
     value_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     account_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # "demat" (held in a demat account) or "folio" (a non-demat fund folio):
+    # the read lets the newer scope's folios stand in for the other's.
+    holding_form: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="demat", server_default="demat"
+    )
     as_of: Mapped[date] = mapped_column(Date, nullable=False)

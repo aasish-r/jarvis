@@ -641,7 +641,7 @@ async def test_summary_carries_the_cas_holdings_line(db, sample_user):
     context = _context(db, sample_user)
     empty = await _capability("finance.summary").run(context, SummaryInput(as_of=DAY))
     assert empty.output["holdings_label"] is None
-    assert empty.output["holdings"]["holdings"] == []
+    assert empty.output["holdings"]["top"] == []
 
     record = FinanceSourceRecord(
         user_id=sample_user.id, source="gmail", external_message_id="cas", parse_state="ignored"
@@ -675,6 +675,10 @@ async def test_summary_carries_the_cas_holdings_line(db, sample_user):
     result = await _capability("finance.summary").run(context, SummaryInput(as_of=DAY))
     assert result.output["holdings_label"] == "₹64,494 as of 31 Oct 2026"
     assert result.output["holdings"]["total_value_minor"] == 6_449_400
-    assert result.output["holdings"]["holdings"][0]["units"] == "40"
+    assert result.output["holdings"]["top"][0]["units"] == "40"
+    assert result.output["holdings"]["by_kind"] == [
+        {"kind": "equity", "value_minor": 6_449_400, "count": 1}
+    ]
+    assert "holdings" not in result.output["holdings"]  # a summary, never the whole list
     # Holdings are what is held, never money moved this month.
     assert result.output["cash_flow"]["invested_minor"] == 0

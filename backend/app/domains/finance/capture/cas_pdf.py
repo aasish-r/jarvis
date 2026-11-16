@@ -3,22 +3,28 @@
 The bytes come straight from the Gmail attachment fetch and never touch disk or
 the database; only the parsed holdings are stored. ``pypdf`` is pure Python and
 decrypts AES through ``cryptography`` (already a dependency). The PDF is
-untrusted input even from a DKIM-verified sender, so size and page count are
-capped before any parsing. Blocking; call via a thread.
+untrusted input even from a DKIM-verified sender, so size, page count and text
+per page are capped before any parsing, and the caller runs this in a thread
+under a timeout (``cas_import.PDF_TIMEOUT_SECONDS``). Blocking.
+
+Passwords are tried in order: the empty password first (a PDF with only an
+owner password opens with it), then each ``(label, password)`` candidate the
+caller gives — its own scope's password, then the other scope's.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from io import BytesIO
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
 
 logger = logging.getLogger(__name__)
 
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 80
+MAX_PAGE_CHARS = 40_000
 MAX_TEXT_CHARS = 400_000
 
 # pypdf logs every recoverable structural oddity; a statement is not worth a
@@ -31,48 +37,64 @@ class PdfPasswordRequired(Exception):  # noqa: N818 - a state, not a failure
 
 
 class PdfWrongPassword(Exception):  # noqa: N818 - a state, not a failure
-    """The stored password does not open the PDF."""
+    """No stored password opens the PDF."""
 
 
 class PdfUnreadable(Exception):  # noqa: N818 - a state, not a failure
     """Not a PDF, too large, or text extraction failed."""
 
 
-def _candidates(password: str) -> list[str]:
-    # NSDL/CDSL use the PAN in capitals; an owner may type it in lower case.
-    found = [password]
-    for variant in (password.strip(), password.strip().upper()):
-        if variant and variant not in found:
-            found.append(variant)
-    return found
+@dataclass(frozen=True)
+class PdfText:
+    text: str
+    encrypted: bool
+    opened_with: str | None  # None (not encrypted) | "empty" | a candidate label
+    pages: int
 
 
-def statement_text(data: bytes, password: str | None) -> str:
-    """The PDF's text, page by page, decrypting with ``password`` when needed."""
+def _open(reader: PdfReader, candidates: list[tuple[str, str]]) -> str:
+    if reader.decrypt(""):
+        return "empty"
+    if not candidates:
+        raise PdfPasswordRequired()
+    for label, password in candidates:
+        if password and reader.decrypt(password):
+            return label
+    raise PdfWrongPassword()
+
+
+def open_statement(data: bytes, candidates: list[tuple[str, str]]) -> PdfText:
+    """The PDF's text, page by page, decrypting with the first password that works."""
     if not data or len(data) > MAX_PDF_BYTES:
         raise PdfUnreadable("empty or too large")
     try:
         reader = PdfReader(BytesIO(data))
-        if reader.is_encrypted:
-            if not password:
-                raise PdfPasswordRequired()
-            if not any(reader.decrypt(candidate) for candidate in _candidates(password)):
-                raise PdfWrongPassword()
+        encrypted = bool(reader.is_encrypted)
+        opened_with = _open(reader, candidates) if encrypted else None
         pages = reader.pages
         if len(pages) > MAX_PAGES:
             raise PdfUnreadable("too many pages")
         chunks: list[str] = []
         total = 0
         for page in pages:
-            text = page.extract_text() or ""
+            text = (page.extract_text() or "")[:MAX_PAGE_CHARS]
             chunks.append(text)
             total += len(text)
             if total > MAX_TEXT_CHARS:
                 break
+        page_count = len(pages)
     except (PdfPasswordRequired, PdfWrongPassword, PdfUnreadable):
         raise
-    except (PdfReadError, ValueError, KeyError, TypeError, OSError) as exc:
-        raise PdfUnreadable(type(exc).__name__) from exc
     except Exception as exc:  # noqa: BLE001 - malformed input must never crash the pass
         raise PdfUnreadable(type(exc).__name__) from exc
-    return "\n".join(chunks)[:MAX_TEXT_CHARS]
+    return PdfText(
+        text="\n".join(chunks)[:MAX_TEXT_CHARS],
+        encrypted=encrypted,
+        opened_with=opened_with,
+        pages=page_count,
+    )
+
+
+def statement_text(data: bytes, password: str | None) -> str:
+    """One-password convenience over :func:`open_statement` (tests, tools)."""
+    return open_statement(data, [("password", password)] if password else []).text

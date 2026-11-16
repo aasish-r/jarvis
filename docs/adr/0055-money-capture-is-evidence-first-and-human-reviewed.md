@@ -280,9 +280,14 @@ Monthly CAS emails (#359) are the one place Jarvis opens an attachment.
 - **The PDF is transient.** Attachment bytes are fetched on demand through `gmail_client` (still
   the only Google boundary), outside any write transaction, decrypted and read in memory with
   pypdf, and discarded. Only the parsed holdings and a per-statement state row are stored.
-- **The password is a write-only secret.** Stored Fernet-encrypted through the capture seam; reads
-  say only whether one is set. A missing or wrong password is a visible state the owner fixes in
-  the settings drawer; saving a password retries those statements.
+- **The passwords are write-only secrets, one per scope.** Depository (NSDL/CDSL, usually the
+  PAN) and registrar (CAMS/KFintech, owner-chosen) passwords are stored Fernet-encrypted through
+  the capture seam, exactly as typed; reads say only whether each is set. A statement tries its
+  own scope's password, then the other's. A missing or wrong password is a visible state the
+  owner fixes in the settings drawer; saving a password retries those statements.
+- **A partial statement cannot shrink the snapshot.** One that is not whole-PAN, or has rows it
+  could not prove, and would drop more than half a scope's rows or value is kept as `suspect`;
+  the previous snapshot stays.
 - **Code proves every number.** Holdings come from a deterministic parser; a row is kept only when
   its ISIN check digit is valid and units × price = value from adjacent columns. No model supplies
   a holding; a row that cannot prove itself is counted and dropped, and a statement with no

@@ -1,9 +1,10 @@
 """Money T9: investment holdings from CAS statements (#359)
 
-Additive only. ``finance_settings`` gains the Fernet-encrypted CAS PDF password
-(write-only; reads say only whether one is set). ``finance_cas_statements``
-records one CAS email's import state (one row per evidence record: pending,
-needs_password, wrong_password, ok, superseded, unreadable, not_cas, failed)
+Additive only. ``finance_settings`` gains the Fernet-encrypted CAS PDF
+passwords, one per scope (depository / registrar; write-only, reads say only
+whether each is set). ``finance_cas_statements`` records one CAS email's import
+state (one row per evidence record: pending, needs_password, wrong_password, ok,
+superseded, suspect, unreadable, not_cas, failed)
 and ``finance_holdings`` holds the parsed snapshot of the statement that is
 current for its scope. No PDF bytes are stored anywhere.
 
@@ -27,7 +28,10 @@ _CAS_KINDS = "cas_kind IN ('nsdl', 'cdsl', 'cams', 'kfintech')"
 
 def upgrade() -> None:
     with op.batch_alter_table("finance_settings") as batch:
-        batch.add_column(sa.Column("cas_password_encrypted", sa.LargeBinary(), nullable=True))
+        batch.add_column(
+            sa.Column("cas_depository_password_encrypted", sa.LargeBinary(), nullable=True)
+        )
+        batch.add_column(sa.Column("cas_rta_password_encrypted", sa.LargeBinary(), nullable=True))
 
     op.create_table(
         "finance_cas_statements",
@@ -48,7 +52,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), server_default=sa.func.now(), nullable=True),
         sa.CheckConstraint(
             "status IN ('pending', 'needs_password', 'wrong_password', 'ok', 'superseded', "
-            "'unreadable', 'not_cas', 'failed')",
+            "'suspect', 'unreadable', 'not_cas', 'failed')",
             name="ck_finance_cas_statements_status",
         ),
         sa.CheckConstraint(_CAS_KINDS, name="ck_finance_cas_statements_cas_kind"),
@@ -79,6 +83,7 @@ def upgrade() -> None:
         sa.Column("price", sa.String(length=40), nullable=True),
         sa.Column("value_minor", sa.BigInteger(), nullable=False),
         sa.Column("account_ref", sa.String(length=64), nullable=True),
+        sa.Column("holding_form", sa.String(length=8), server_default="demat", nullable=False),
         sa.Column("as_of", sa.Date(), nullable=False),
         sa.Column("created_at", sa.DateTime(), server_default=sa.func.now(), nullable=True),
         sa.Column("updated_at", sa.DateTime(), server_default=sa.func.now(), nullable=True),
@@ -88,6 +93,9 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(_CAS_KINDS, name="ck_finance_holdings_cas_kind"),
         sa.CheckConstraint("value_minor >= 0", name="ck_finance_holdings_value"),
+        sa.CheckConstraint(
+            "holding_form IN ('demat', 'folio')", name="ck_finance_holdings_holding_form"
+        ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"]),
         sa.ForeignKeyConstraint(
             ["statement_id"], ["finance_cas_statements.id"], ondelete="CASCADE"
@@ -107,4 +115,5 @@ def downgrade() -> None:
     op.drop_index("ix_finance_cas_statements_user_status", table_name="finance_cas_statements")
     op.drop_table("finance_cas_statements")
     with op.batch_alter_table("finance_settings") as batch:
-        batch.drop_column("cas_password_encrypted")
+        batch.drop_column("cas_rta_password_encrypted")
+        batch.drop_column("cas_depository_password_encrypted")

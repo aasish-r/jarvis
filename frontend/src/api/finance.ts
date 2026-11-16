@@ -8,6 +8,7 @@ import type {
   FinanceBill,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceCasScope,
   FinanceCasState,
   FinanceEvidence,
   FinanceGmailConnection,
@@ -143,11 +144,13 @@ export async function updateSettings(
   return res.data;
 }
 
-/** Store the CAS PDF password (write-only); `null` clears it (#359). */
+/** Store one scope's CAS PDF password (write-only); `null` clears it (#359). */
 export async function putCasPassword(
+  scope: FinanceCasScope,
   password: string | null,
 ): Promise<FinanceCasState> {
   const res = await api.put<FinanceCasState>("/finance/cas-password", {
+    scope,
     password,
   });
   return res.data;
