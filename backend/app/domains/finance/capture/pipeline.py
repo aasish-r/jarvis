@@ -29,7 +29,6 @@ from app.core.time import user_tz
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture.candidate import (
     BOOKABLE_KINDS,
-    DIRECTIONS,
     ParsedCandidate,
     normalize_merchant,
     suggest_head_name,
@@ -370,7 +369,7 @@ async def ingest_parsed(
         kind=parsed.kind if parsed.kind in CANDIDATE_KINDS else "unknown",
         trusted=parsed.trusted,
         amount_minor=parsed.amount_minor,
-        direction=DIRECTIONS.get(parsed.kind),
+        direction=parsed.kind if parsed.kind in BOOKABLE_KINDS else None,
         merchant=parsed.merchant,
         occurred_on=occurred_on,
         account_last4=parsed.account_last4,

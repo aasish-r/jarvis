@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { AccountsCard } from "../components/finance/AccountsCard";
 import { AvailableCard } from "../components/finance/AvailableCard";
 import { BillsCard } from "../components/finance/BillsCard";
-import { CaptureCard } from "../components/finance/CaptureCard";
 import { ExpenseModal } from "../components/finance/ExpenseModal";
 import { ExpensesCard } from "../components/finance/ExpensesCard";
 import { FinanceSettingsCard } from "../components/finance/FinanceSettingsCard";
@@ -348,8 +347,6 @@ export function Money() {
           </div>
 
           <div className="space-y-5">
-            <CaptureCard />
-
             {accountsQuery.isError ? (
               <ReadErrorCard
                 testId="finance-accounts-error"

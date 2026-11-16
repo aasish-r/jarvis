@@ -273,10 +273,11 @@ export interface FinanceTaskBudget {
   linked_expenses: FinanceLinkedExpense[];
 }
 
-// --- Capture: staged review candidates (#330, phone-only in v1) --------------
-// Evidence-first phone capture stages a candidate with its evidence header.
+// --- Capture: staged review candidates (#330) --------------
+// Evidence-first capture stages a candidate with its evidence header.
 // The raw body never crosses this wire. `gmail` stays in the source vocabulary
-// because the DB check keeps the historical value; v1 captures phone/SMS only.
+// because the DB check keeps the historical value; phone/SMS capture is
+// removed and capture is moving to email (#350).
 
 export type FinanceCaptureSource = "gmail" | "phone" | "sms";
 export type FinanceReviewCandidateStatus = "staged" | "chosen" | "ignored";
