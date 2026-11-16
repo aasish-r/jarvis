@@ -1,12 +1,62 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatFeedDay,
   formatInr,
   formatMonthLabel,
+  formatMonthLong,
   formatShortDate,
   minorToRupeeInput,
+  normaliseTag,
   parseRupeeInput,
+  parseTagInput,
+  shiftMonth,
+  transactionTitle,
   windowLabel,
 } from "../../lib/money";
+
+describe("month helpers", () => {
+  it("steps across a year boundary", () => {
+    expect(shiftMonth("2026-11", -1)).toBe("2026-10");
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+  });
+
+  it("names the month in full", () => {
+    expect(formatMonthLong("2026-11")).toBe("November 2026");
+  });
+
+  it("labels feed days relative to today", () => {
+    expect(formatFeedDay("2026-11-16", "2026-11-16")).toBe("Today");
+    expect(formatFeedDay("2026-11-15", "2026-11-16")).toBe("Yesterday");
+    expect(formatFeedDay("2026-11-14", "2026-11-16")).toBe("Sat, 14 Nov");
+    expect(formatFeedDay("2026-10-31", "2026-11-01")).toBe("Yesterday");
+  });
+});
+
+describe("transactionTitle", () => {
+  it("falls back from title to merchant to Unnamed", () => {
+    expect(transactionTitle({ title: "Fuel at HP", merchant: "HP" })).toBe(
+      "Fuel at HP",
+    );
+    expect(transactionTitle({ title: null, merchant: "HP" })).toBe("HP");
+    expect(transactionTitle({ title: " ", merchant: null })).toBe("Unnamed");
+  });
+});
+
+describe("tags", () => {
+  it("normalises to lower-kebab", () => {
+    expect(normaliseTag(" Vizag Trip ")).toBe("vizag-trip");
+    expect(normaliseTag("#car")).toBe("car");
+    expect(normaliseTag("a".repeat(50))).toHaveLength(40);
+  });
+
+  it("parses a typed list into unique tags", () => {
+    expect(parseTagInput("car, Car, vizag trip,, ")).toEqual([
+      "car",
+      "vizag-trip",
+    ]);
+  });
+});
 
 describe("formatInr", () => {
   it("groups rupees the Indian way", () => {

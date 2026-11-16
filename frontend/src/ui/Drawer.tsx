@@ -1,39 +1,59 @@
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
+import { useDialogFocus } from "./useDialogFocus";
 
 interface Props {
   open: boolean;
   onClose: () => void;
   title?: ReactNode;
+  /** Accessible name when `title` isn't a plain string. */
+  ariaLabel?: string;
   children: ReactNode;
   className?: string;
   testId?: string;
 }
 
-export function Drawer({
-  open,
+/**
+ * A right-anchored modal panel. It is a dialog like `Modal` — focus moves in
+ * and is trapped, Escape closes, focus returns on close — just shaped for a
+ * record or settings surface rather than a short question.
+ */
+export function Drawer(props: Props) {
+  if (!props.open) return null;
+  return <DrawerPanel {...props} />;
+}
+
+function DrawerPanel({
   onClose,
   title,
+  ariaLabel,
   children,
   className,
   testId,
 }: Props) {
-  if (!open) return null;
+  const panelRef = useRef<HTMLElement>(null);
+  useDialogFocus(true, panelRef, onClose);
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end" role="presentation">
       <div
+        data-testid="drawer-scrim"
         className="absolute inset-0 bg-scrim"
         onClick={onClose}
         aria-hidden="true"
       />
       <aside
-        role="complementary"
-        aria-label={typeof title === "string" ? title : undefined}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={
+          ariaLabel ?? (typeof title === "string" ? title : undefined)
+        }
+        tabIndex={-1}
         data-testid={testId}
         className={cn(
-          "relative flex w-full max-w-[440px] flex-col border-l border-border-default bg-bg-rail shadow-floating",
+          "relative flex w-full max-w-[440px] flex-col border-l border-border-default bg-bg-rail shadow-floating outline-none",
           className,
         )}
       >

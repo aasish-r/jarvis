@@ -80,3 +80,80 @@ export function formatMonthLabel(month: string): string {
 export function windowLabel(window: FinanceWindow): string {
   return `until ${formatShortDate(window.end)}`;
 }
+
+// --- Month and feed helpers (#350) -------------------------------------------
+
+const LONG_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "2026-11-16" → "2026-11". */
+export function monthOf(iso: string): string {
+  return iso.slice(0, 7);
+}
+
+/** Step a `YYYY-MM` month by `delta` months ("2026-01", -1 → "2025-12"). */
+export function shiftMonth(month: string, delta: number): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const index = year * 12 + (monthNumber - 1) + delta;
+  const nextYear = Math.floor(index / 12);
+  const nextMonth = (index % 12) + 1;
+  return `${nextYear}-${String(nextMonth).padStart(2, "0")}`;
+}
+
+/** "2026-11" → "November 2026". */
+export function formatMonthLong(month: string): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return `${LONG_MONTHS[(monthNumber ?? 1) - 1] ?? month} ${year}`;
+}
+
+/** The feed's day heading: "Today", "Yesterday", else "Sat, 14 Nov". */
+export function formatFeedDay(iso: string, today: string): string {
+  if (iso === today) return "Today";
+  const day = new Date(`${iso}T12:00:00`);
+  const yesterday = new Date(`${today}T12:00:00`);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return `${WEEKDAYS[day.getDay()]}, ${formatShortDate(iso)}`;
+}
+
+/** What a row is called: the AI title, else the merchant, else "Unnamed". */
+export function transactionTitle(transaction: {
+  title?: string | null;
+  merchant?: string | null;
+}): string {
+  return transaction.title?.trim() || transaction.merchant?.trim() || "Unnamed";
+}
+
+/** A tag as the ledger stores it: lower-kebab, at most 40 characters. */
+export function normaliseTag(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^#/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+}
+
+/** Split a typed tag list ("car, Vizag trip") into normalised, unique tags. */
+export function parseTagInput(value: string): string[] {
+  const tags = value
+    .split(/[,\n]/)
+    .map(normaliseTag)
+    .filter((tag) => tag.length > 0);
+  return Array.from(new Set(tags)).slice(0, 8);
+}
