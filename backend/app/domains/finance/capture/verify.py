@@ -44,6 +44,7 @@ from datetime import date, datetime, timedelta
 from app.domains.finance.capture.amounts import (
     amount_in_body,
     anchor,
+    normalize_text,
     parse_amount_minor,
 )
 from app.domains.finance.capture.extraction import (
@@ -197,6 +198,7 @@ def _normalized(text: str) -> str:
 
 def last4_in_body(last4: str | None, body: str) -> str | None:
     """``last4`` only when the body shows it in a masked/ending account context."""
+    last4 = normalize_text(last4)
     if not last4 or not last4.isdigit():
         return None
     pattern = rf"{_LAST4_CONTEXT}[\s:#.\-]*(?:no\.?\s*)?(?:[x*•][\s\-]*)*(?<!\d){last4}(?!\d)"
@@ -213,7 +215,7 @@ def reference_in_body(reference: str | None, body: str) -> str | None:
     """
     if not reference:
         return None
-    reference = reference.strip()
+    reference = normalize_text(reference).strip()
     if re.search(r"[x*•]", reference, re.IGNORECASE):
         return None
     if sum(char.isdigit() for char in reference) < MIN_REFERENCE_DIGITS:
@@ -249,7 +251,11 @@ def _booking_type(extraction: EmailExtraction, kind: str, direction: str | None)
 
 
 def _attacker_spans(body: str, *names: str | None) -> list[tuple[int, int]]:
-    """Where the sender-controlled text sits: payee/merchant names and remark cells."""
+    """Sender-controlled text the model pointed out (payee/merchant) and remark cells.
+
+    This is on top of what ``amounts.sender_spans`` finds from the email's own
+    structure, which does not depend on the model at all.
+    """
     spans = [(match.start(), match.end()) for match in _REMARK_RE.finditer(body)]
     for name in names:
         name = (name or "").strip()
@@ -283,7 +289,8 @@ def body_guard(body: str) -> str | None:
 
     Run on the **raw** body: boilerplate stripping must not hide an OTP code.
     """
-    if _OTP_CODE_RE.search(body or ""):
+    body = normalize_text(body)
+    if _OTP_CODE_RE.search(body):
         return OTP_LANGUAGE
     content = strip_safety(body)
     if _OTP_RE.search(content):
@@ -391,9 +398,10 @@ def assess(
     if anchored_kind and len(anchoring.figures) > 1:
         if amount_minor not in anchoring.transaction:
             reasons.append(AMOUNT_UNANCHORED)
-        elif (anchoring.figures - {amount_minor}) - anchoring.balance:
+        elif (anchoring.figures - {amount_minor}) - (anchoring.balance - set(anchoring.verbs)):
             # Every other figure must be explained by a balance / limit /
-            # outstanding word; anything else could be the real amount.
+            # outstanding word, and none may be pointed at by a transaction
+            # verb itself (that is a competing amount, not a balance).
             reasons.append(AMOUNT_AMBIGUOUS)
     if (
         anchored_kind

@@ -51,7 +51,8 @@ def test_n1_table_layout_with_a_planted_credit_never_books_the_planted_figure():
     )
     result = _assess(probe, TABLE)
     assert result.action == verify.STAGE
-    assert verify.AMOUNT_AMBIGUOUS in result.reasons
+    # The planted verb sits in a remark cell: unanchored (or ambiguous), never booked.
+    assert {verify.AMOUNT_AMBIGUOUS, verify.AMOUNT_UNANCHORED} & set(result.reasons)
     # The labelled figure is ambiguous too: two candidates, neither explained.
     labelled = _assess(
         _alert(amount="Rs.1.00", direction="credit", transaction_type="income"), TABLE
