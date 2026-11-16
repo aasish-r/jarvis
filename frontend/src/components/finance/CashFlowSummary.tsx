@@ -1,25 +1,42 @@
-import { Card, SectionLabel, Text } from "../../ui";
+import {
+  Button,
+  Card,
+  Heading,
+  SectionLabel,
+  Text,
+  type TextTone,
+} from "../../ui";
 import { formatInr } from "../../lib/money";
 import type { FinanceMonth } from "../../types/finance";
 
 interface Props {
   month: FinanceMonth;
+  /** Opens the "Needs a look" feed filter. */
+  onShowWaiting(): void;
 }
 
 /**
  * The month at a glance: what was spent (My share), invested, came in, and
  * moved between the owner's own accounts — the last one muted, since it is
- * neither spending nor income.
+ * neither spending nor income. Rows still waiting on the owner count in none
+ * of these; Spent says quietly how much is waiting, one tap from answering.
  */
-export function CashFlowSummary({ month }: Props) {
+export function CashFlowSummary({ month, onShowWaiting }: Props) {
   const platforms = month.invested_by_platform ?? [];
-  const tiles = [
+  const waitingMinor = month.needs_review_minor ?? 0;
+  const tiles: {
+    testId: string;
+    label: string;
+    value: number;
+    caption: string;
+    tone: TextTone;
+  }[] = [
     {
       testId: "money-spent",
       label: "Spent",
       value: month.spent_minor,
       caption: "your share",
-      tone: "text-text-primary",
+      tone: "primary",
     },
     {
       testId: "money-invested",
@@ -30,40 +47,53 @@ export function CashFlowSummary({ month }: Props) {
           .slice(0, 2)
           .map((platform) => platform.platform)
           .join(" · ") || "nothing yet",
-      tone: "text-accent-gold-dark",
+      tone: "gold",
     },
     {
       testId: "money-came-in",
       label: "Came in",
       value: month.income_minor,
       caption: "salary, interest",
-      tone: "text-text-primary",
+      tone: "primary",
     },
     {
       testId: "money-moved",
       label: "Moved between yours",
       value: month.moved_minor,
       caption: "not spending",
-      tone: "text-text-dim",
+      tone: "dim",
     },
   ];
 
   return (
     <div
       data-testid="money-cashflow"
-      className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+      className="grid grid-cols-2 gap-3 md:grid-cols-4"
     >
       {tiles.map((tile) => (
         <Card key={tile.testId} data-testid={tile.testId} padding="md">
           <SectionLabel>{tile.label}</SectionLabel>
-          <div
-            className={`mt-1 font-serif text-hero tracking-heading tabular-nums ${tile.tone}`}
+          <Heading
+            as="div"
+            variant="hero"
+            tone={tile.tone}
+            className="mt-1 tabular-nums"
           >
             {formatInr(tile.value)}
-          </div>
+          </Heading>
           <Text variant="dim" className="mt-0.5 block truncate">
             {tile.caption}
           </Text>
+          {tile.testId === "money-spent" && waitingMinor > 0 ? (
+            <Button
+              variant="text"
+              size="sm"
+              className="mt-1"
+              onClick={onShowWaiting}
+            >
+              {`+ ${formatInr(waitingMinor)} waiting on you`}
+            </Button>
+          ) : null}
         </Card>
       ))}
     </div>

@@ -82,10 +82,6 @@ export const queryKeys = {
       filters
         ? (["finance", "transactions", filters] as const)
         : (["finance", "transactions"] as const),
-    trends: (months?: number): QueryKey =>
-      months === undefined
-        ? (["finance", "trends"] as const)
-        : (["finance", "trends", months] as const),
     taskBudget: (taskId?: string): QueryKey =>
       taskId
         ? (["finance", "task-budget", taskId] as const)

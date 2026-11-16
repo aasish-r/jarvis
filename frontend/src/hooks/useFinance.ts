@@ -1,10 +1,14 @@
 /** Money (#327, #350): React Query reads and writes over `/api/finance`. */
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   applyPayeeRule,
   createAccount,
   createBill,
-  createHead,
   createRule,
   createTransaction,
   deleteBill,
@@ -15,7 +19,6 @@ import {
   fetchMonth,
   fetchOverview,
   fetchSettings,
-  fetchTrends,
   getGmailConnectUrl,
   getTaskBudget,
   listAccounts,
@@ -37,7 +40,7 @@ import type {
   FinanceAccountUpdate,
   FinanceBillCreate,
   FinanceBillUpdate,
-  FinanceHeadCreate,
+  FinanceGmailConnection,
   FinancePayeeRuleCreate,
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
@@ -114,14 +117,6 @@ export function useTransactionEvidence(transactionId: string | null) {
   });
 }
 
-export function useFinanceTrends(months = 6) {
-  return useQuery({
-    queryKey: queryKeys.finance.trends(months),
-    queryFn: () => fetchTrends(months),
-    staleTime: QUERY_STALE_MS,
-  });
-}
-
 export function useFinanceAccounts() {
   return useQuery({
     queryKey: queryKeys.finance.accounts(),
@@ -170,7 +165,18 @@ export function useGmailConnection() {
     queryFn: fetchGmailConnection,
     staleTime: QUERY_STALE_MS,
     refetchOnWindowFocus: true,
+    // While the first import runs, keep its count moving.
+    refetchInterval: (query) =>
+      gmailBackfillRunning(query.state.data) ? GMAIL_BACKFILL_POLL_MS : false,
   });
+}
+
+export const GMAIL_BACKFILL_POLL_MS = 10_000;
+
+function gmailBackfillRunning(
+  connection: FinanceGmailConnection | null | undefined,
+): boolean {
+  return connection?.backfill?.state === "running";
 }
 
 /** T4 consumes this; the client ships it now so the API seam is complete. */
@@ -218,18 +224,28 @@ export function useApplyPayeeRule() {
   });
 }
 
+// Rule and Gmail writes also invalidate their own reads explicitly, so the
+// settings drawer is right even before the server's `finance` effect lands.
+
 export function useCreateRule() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: FinancePayeeRuleCreate) => createRule(body),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.rules() }),
   });
 }
 
 export function useDeleteRule() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => deleteRule(id),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.rules() }),
   });
 }
 
+/** Start Gmail consent: fetch the auth URL, then leave for Google. */
 export function useConnectGmail() {
   return useMutation({
     mutationFn: async () => {
@@ -240,8 +256,11 @@ export function useConnectGmail() {
 }
 
 export function useDisconnectGmail() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => disconnectGmail(),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.gmail() }),
   });
 }
 
@@ -274,12 +293,6 @@ export function useUpdateBill() {
 export function useDeleteBill() {
   return useMutation({
     mutationFn: (id: string) => deleteBill(id),
-  });
-}
-
-export function useCreateHead() {
-  return useMutation({
-    mutationFn: (body: FinanceHeadCreate) => createHead(body),
   });
 }
 

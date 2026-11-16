@@ -20,12 +20,12 @@ interface Props {
  * Add one transaction by hand (cash spends, anything email didn't see). Edits
  * happen in the detail drawer, which renders the same fields.
  */
-export function ExpenseModal(props: Props) {
+export function TransactionModal(props: Props) {
   if (!props.open) return null;
-  return <ExpenseModalInner {...props} />;
+  return <TransactionModalInner {...props} />;
 }
 
-function ExpenseModalInner({ heads, accounts, onClose, onSave }: Props) {
+function TransactionModalInner({ heads, accounts, onClose, onSave }: Props) {
   const [draft, setDraft] = useState(() => draftFrom(null));
   const [errors, setErrors] = useState<DraftErrors>({});
   const [saving, setSaving] = useState(false);
@@ -66,11 +66,7 @@ function ExpenseModalInner({ heads, accounts, onClose, onSave }: Props) {
       }
     >
       {error ? (
-        <Text
-          variant="muted"
-          role="alert"
-          className="mb-3 block text-accent-red"
-        >
+        <Text variant="muted" role="alert" tone="danger" className="mb-3 block">
           {error}
         </Text>
       ) : null}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { CashFlowSummary } from "../components/finance/CashFlowSummary";
-import { ExpenseModal } from "../components/finance/ExpenseModal";
-import { FreeToSpendLine } from "../components/finance/FreeToSpendLine";
+import { TransactionModal } from "../components/finance/TransactionModal";
+import { AvailableLine } from "../components/finance/AvailableLine";
 import { GmailStatusChip } from "../components/finance/GmailStatusChip";
 import {
+  flattenFeed,
+  NO_HEAD,
   payeeOf,
-  revertPatch,
   transactionUpdateFrom,
 } from "../components/finance/ledger";
 import { MoneyFeed, type FeedFilter } from "../components/finance/MoneyFeed";
@@ -15,7 +16,6 @@ import { TransactionDrawer } from "../components/finance/TransactionDrawer";
 import { WhereItWent } from "../components/finance/WhereItWent";
 import {
   useApplyPayeeRule,
-  useConnectGmail,
   useCreateExpense,
   useDeleteExpense,
   useFinanceAccounts,
@@ -27,6 +27,7 @@ import {
   useRestoreExpense,
   useUpdateExpense,
 } from "../hooks/useFinance";
+import { useGmailConnectAction, useUndoToast } from "../hooks/useMoneyActions";
 import { todayLocalIso } from "../lib/dates";
 import {
   formatInr,
@@ -55,7 +56,7 @@ import type {
 
 const FILTER_PARAMS: Record<FeedFilter, Partial<FinanceTransactionFilters>> = {
   all: {},
-  spending: { direction: "expense" },
+  spending: { direction: ["expense", "refund"] },
   invested: { direction: "investment" },
   moved: { direction: "transfer" },
   review: { needs_review: true },
@@ -90,7 +91,7 @@ export function Money() {
   const [filter, setFilter] = useState<FeedFilter>("all");
   const [headId, setHeadId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [opened, setOpened] = useState<FinanceTransaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -119,7 +120,9 @@ export function Money() {
   const deleteExpense = useDeleteExpense();
   const restoreExpense = useRestoreExpense();
   const applyRule = useApplyPayeeRule();
-  const connectGmail = useConnectGmail();
+  const { connect: handleConnectGmail, connecting: gmailConnecting } =
+    useGmailConnectAction();
+  const undoToast = useUndoToast();
 
   const heads = useMemo(() => headsQuery.data ?? [], [headsQuery.data]);
   const accounts = useMemo(
@@ -127,10 +130,14 @@ export function Money() {
     [accountsQuery.data],
   );
   const rows = useMemo(
-    () => feedQuery.data?.pages.flatMap((page) => page.transactions) ?? [],
+    () => flattenFeed(feedQuery.data?.pages ?? []),
     [feedQuery.data],
   );
-  const openTransaction = rows.find((row) => row.id === openId) ?? null;
+  // The drawer holds its own snapshot: a background refetch that filters the
+  // row out of the feed must not unmount it mid-edit.
+  const openTransaction = opened
+    ? (rows.find((row) => row.id === opened.id) ?? opened)
+    : null;
 
   useEffect(() => {
     const result = takeGmailReturn();
@@ -145,12 +152,6 @@ export function Money() {
     toast({ message, tone: "danger" });
   }
 
-  function handleConnectGmail() {
-    connectGmail.mutate(undefined, {
-      onError: () => notifyError("Gmail didn't open. Try again."),
-    });
-  }
-
   function selectMonth(next: string) {
     setMonth(next);
     setHeadId(null);
@@ -159,10 +160,17 @@ export function Money() {
 
   async function handleAdd(payload: FinanceTransactionCreate) {
     const created = await createExpense.mutateAsync(payload);
-    toast({
+    undoToast({
       message: `Added — ${formatInr(created.amount_minor)}.`,
-      actionLabel: "Undo",
-      onAction: () => void deleteExpense.mutateAsync(created.id),
+      undo: () => deleteExpense.mutateAsync(created.id),
+    });
+  }
+
+  /** Put a row back exactly as it was: the split, tags and any question. */
+  function restoreRow(prior: FinanceTransaction) {
+    return updateExpense.mutateAsync({
+      id: prior.id,
+      body: transactionUpdateFrom(prior),
     });
   }
 
@@ -176,15 +184,7 @@ export function Money() {
         id: transaction.id,
         body: { ...option.patch, status: "posted" },
       });
-      toast({
-        message: "Got it.",
-        actionLabel: "Undo",
-        onAction: () =>
-          void updateExpense.mutateAsync({
-            id: transaction.id,
-            body: revertPatch(transaction, option.patch),
-          }),
-      });
+      undoToast({ message: "Got it.", undo: () => restoreRow(transaction) });
     } catch (err) {
       console.error("Review answer failed", err);
       notifyError("That answer didn't save.");
@@ -202,14 +202,13 @@ export function Money() {
     const patch: FinanceTransactionUpdate =
       prior.status === "needs_review" ? { ...body, status: "posted" } : body;
     await updateExpense.mutateAsync({ id: prior.id, body: patch });
-    const undo = () =>
-      void updateExpense.mutateAsync({
-        id: prior.id,
-        body: transactionUpdateFrom(prior),
-      });
+    // Undo reverts this row's edit. A rule's re-application across past rows
+    // carries an `undo_token` whose endpoint (#357) isn't defined yet; until it
+    // is, the rule itself is removed from Money settings.
+    const undo = () => restoreRow(prior);
 
     if (!alwaysForPayee) {
-      toast({ message: "Saved.", actionLabel: "Undo", onAction: undo });
+      undoToast({ message: "Saved.", undo });
       return;
     }
     const payee = payeeOf(prior) ?? transactionTitle(prior);
@@ -217,18 +216,18 @@ export function Money() {
       const result = await applyRule.mutateAsync(prior.id);
       if (result === null) {
         setRuleAvailable(false);
-        toast({
+        undoToast({
           message: "Saved — payee rules aren't available yet.",
-          actionLabel: "Undo",
-          onAction: undo,
+          undo,
         });
         return;
       }
-      toast({
+      undoToast({
         message:
           result.applied_count > 0
             ? `Saved, and applied to ${result.applied_count} more from ${payee}.`
             : `Saved. New mail from ${payee} will follow this.`,
+        undo,
       });
     } catch (err) {
       console.error("Payee rule failed", err);
@@ -238,18 +237,24 @@ export function Money() {
 
   async function handleDelete(transaction: FinanceTransaction) {
     await deleteExpense.mutateAsync(transaction.id);
-    toast({
+    undoToast({
       message: "Removed.",
-      actionLabel: "Undo",
-      onAction: () => void restoreExpense.mutateAsync(transaction.id),
+      undo: () => restoreExpense.mutateAsync(transaction.id),
     });
+  }
+
+  function showWaiting() {
+    setFilter("review");
+    setHeadId(null);
+    setTag(null);
   }
 
   const monthData = monthQuery.data;
   const filtersActive = filter !== "all" || headId !== null || tag !== null;
   const gmailDisconnected = gmailQuery.data?.status === "disconnected";
   const headName = headId
-    ? (monthData?.by_head.find((head) => head.head_id === headId)?.name ??
+    ? (monthData?.by_head.find((head) => (head.head_id ?? NO_HEAD) === headId)
+        ?.name ??
       heads.find((head) => head.id === headId)?.name ??
       "Head")
     : null;
@@ -266,7 +271,7 @@ export function Money() {
         transaction with a title and a Head. You can still add one by hand.
       </Text>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button loading={connectGmail.isPending} onClick={handleConnectGmail}>
+        <Button loading={gmailConnecting} onClick={handleConnectGmail}>
           Connect Gmail
         </Button>
         <Button variant="ghost" onClick={() => setAddOpen(true)}>
@@ -319,7 +324,7 @@ export function Money() {
           <GmailStatusChip
             connection={gmailQuery.data}
             onConnect={handleConnectGmail}
-            connecting={connectGmail.isPending}
+            connecting={gmailConnecting}
           />
           <Button size="sm" onClick={() => setAddOpen(true)}>
             Add
@@ -345,22 +350,22 @@ export function Money() {
             onRetry={() => void monthQuery.refetch()}
           />
         ) : (
-          <CashFlowSummary month={monthData} />
+          <CashFlowSummary month={monthData} onShowWaiting={showWaiting} />
         )}
 
         {overviewQuery.isError ? (
           <ReadErrorCard
             testId="finance-available-error"
-            label="Free to spend"
-            message="Free to spend didn't load."
+            label="Available"
+            message="Available didn't load."
             onRetry={() => void overviewQuery.refetch()}
           />
         ) : overviewQuery.data ? (
-          <FreeToSpendLine overview={overviewQuery.data} />
+          <AvailableLine overview={overviewQuery.data} />
         ) : null}
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="mt-5 grid gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">
         <div>
           {monthData ? (
             <WhereItWent
@@ -392,7 +397,7 @@ export function Money() {
           hasMore={Boolean(feedQuery.hasNextPage)}
           loadingMore={feedQuery.isFetchingNextPage}
           onLoadMore={() => void feedQuery.fetchNextPage()}
-          onOpen={(transaction) => setOpenId(transaction.id)}
+          onOpen={setOpened}
           onAnswer={(transaction, option) =>
             void handleAnswer(transaction, option)
           }
@@ -406,7 +411,7 @@ export function Money() {
         heads={heads}
         accounts={accounts}
         ruleAvailable={ruleAvailable}
-        onClose={() => setOpenId(null)}
+        onClose={() => setOpened(null)}
         onSave={handleSave}
         onDelete={handleDelete}
       />
@@ -416,7 +421,7 @@ export function Money() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      <ExpenseModal
+      <TransactionModal
         open={addOpen}
         heads={heads}
         accounts={accounts}

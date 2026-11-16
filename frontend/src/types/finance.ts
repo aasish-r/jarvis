@@ -58,11 +58,6 @@ export interface FinanceHead {
   updated_at: string;
 }
 
-export interface FinanceHeadCreate {
-  name: string;
-  sort_order?: number;
-}
-
 export interface FinanceTransaction {
   id: string;
   occurred_on: string;
@@ -152,6 +147,9 @@ export interface FinanceTransactionUpdate {
   counterparty?: string | null;
   counter_account_id?: string | null;
   place?: string | null;
+  /** Restored by the undo of a one-tap review answer. */
+  review_question?: string | null;
+  review_options?: FinanceReviewOption[];
 }
 
 export interface FinanceTransactionList {
@@ -164,11 +162,13 @@ export interface FinanceTransactionList {
 export interface FinanceTransactionFilters {
   date_from?: string;
   date_to?: string;
+  /** A Head id, or `"none"` for rows with no Head. */
   head_id?: string;
   account_id?: string;
   task_id?: string;
   one_off?: boolean;
-  direction?: FinanceTransactionDirection;
+  /** One direction, or several (sent comma-separated, e.g. `expense,refund`). */
+  direction?: FinanceTransactionDirection | FinanceTransactionDirection[];
   /** Backend filter (`?q=`); the wire name is short on purpose. */
   q?: string;
   /** Filter by review state. */
@@ -345,6 +345,8 @@ export interface FinanceMonth {
   income_minor: number;
   moved_minor: number;
   needs_review_count: number;
+  /** Waiting on the owner; not included in any of the totals above. */
+  needs_review_minor: number;
   by_head: FinanceMonthHead[];
   invested_by_platform: FinanceMonthPlatform[];
   top_tags: FinanceMonthTag[];

@@ -8,6 +8,9 @@ import type {
   FinanceTransactionUpdate,
 } from "../../types/finance";
 
+/** The list filter's value for "rows with no Head". */
+export const NO_HEAD = "none";
+
 export const DIRECTIONS: readonly FinanceTransactionDirection[] = [
   "expense",
   "refund",
@@ -82,26 +85,29 @@ export function groupByDay(rows: readonly FinanceTransaction[]): FeedDay[] {
 }
 
 /**
- * The patch that puts back what a review answer changed: every key the answer
- * touched, restored from the row as it was, plus the review state.
+ * Every loaded feed page as one list, each row once. Offset paging can repeat
+ * a row when a new one lands between page reads; the first copy wins.
  */
-export function revertPatch(
-  prior: FinanceTransaction,
-  patch: FinanceTransactionUpdate,
-): FinanceTransactionUpdate {
-  const revert: Record<string, unknown> = {};
-  for (const key of Object.keys(patch)) {
-    if (key === "head") {
-      revert.head_id = prior.head_id;
-      continue;
+export function flattenFeed(
+  pages: readonly { transactions: FinanceTransaction[] }[],
+): FinanceTransaction[] {
+  const seen = new Set<string>();
+  const rows: FinanceTransaction[] = [];
+  for (const page of pages) {
+    for (const row of page.transactions) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      rows.push(row);
     }
-    revert[key] = (prior as unknown as Record<string, unknown>)[key] ?? null;
   }
-  revert.status = prior.status;
-  return revert as FinanceTransactionUpdate;
+  return rows;
 }
 
-/** The full editable state of a row, for an Undo that restores all of it. */
+/**
+ * The full state of a row as a patch, for an Undo that restores all of it —
+ * the split, the tags, and an answered review's question and options. A
+ * partial revert is lossy: the backend resets My share when the type changes.
+ */
 export function transactionUpdateFrom(
   transaction: FinanceTransaction,
 ): FinanceTransactionUpdate {
@@ -122,6 +128,8 @@ export function transactionUpdateFrom(
     counterparty: transaction.counterparty,
     counter_account_id: transaction.counter_account_id,
     place: transaction.place,
+    review_question: transaction.review_question,
+    review_options: transaction.review_options ?? [],
   };
 }
 

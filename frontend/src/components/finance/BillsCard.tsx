@@ -196,7 +196,7 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
         >
           <div className="space-y-3">
             {error ? (
-              <Text variant="muted" role="alert" className="text-accent-red">
+              <Text variant="muted" role="alert" tone="danger">
                 {error}
               </Text>
             ) : null}

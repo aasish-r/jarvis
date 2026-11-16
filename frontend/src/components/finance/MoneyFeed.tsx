@@ -8,6 +8,7 @@ import {
   SectionLabel,
   Text,
   cn,
+  type TextTone,
 } from "../../ui";
 import { formatFeedDay, transactionTitle } from "../../lib/money";
 import type {
@@ -57,11 +58,11 @@ const FILTERS: { id: Exclude<FeedFilter, "review">; label: string }[] = [
   { id: "moved", label: "Moved" },
 ];
 
-const AMOUNT_TONE: Record<AmountTone, string> = {
-  spend: "text-text-primary",
-  credit: "text-text-primary",
-  invested: "text-accent-gold-dark",
-  moved: "text-text-dim",
+const AMOUNT_TONE: Record<AmountTone, TextTone> = {
+  spend: "primary",
+  credit: "primary",
+  invested: "gold",
+  moved: "dim",
 };
 
 /**
@@ -252,10 +253,8 @@ function FeedRow({
           <span className="min-w-0 flex-1">
             <Text
               variant="body"
-              className={cn(
-                "block truncate",
-                row.direction === "transfer" && "text-text-muted",
-              )}
+              tone={row.direction === "transfer" ? "muted" : "primary"}
+              className="block truncate"
             >
               {title}
             </Text>
@@ -273,20 +272,19 @@ function FeedRow({
               ))}
             </span>
           </span>
-          <span
-            className={cn(
-              "whitespace-nowrap text-sm tabular-nums",
-              AMOUNT_TONE[amount.tone],
-            )}
+          <Text
+            variant="body-strong"
+            tone={AMOUNT_TONE[amount.tone]}
+            className="whitespace-nowrap tabular-nums"
           >
             {amount.text}
-          </span>
+          </Text>
         </span>
       </OptionRow>
       {needsLook && (row.review_question || options.length > 0) ? (
         <div className="pr-2 pl-13">
           {row.review_question ? (
-            <Text variant="body" className="block text-text-secondary">
+            <Text variant="body" tone="secondary" className="block">
               {row.review_question}
             </Text>
           ) : null}
@@ -319,17 +317,22 @@ function RowMark({ row }: { row: FinanceTransaction }) {
       : row.direction === "investment"
         ? "↗"
         : (row.head_name ?? transactionTitle(row)).charAt(0).toUpperCase();
+  const invested = row.direction === "investment";
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-label font-medium",
-        row.direction === "investment"
-          ? "bg-accent-gold-pale text-accent-gold-dark"
-          : "bg-bg-chip text-text-muted",
+        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+        invested ? "bg-accent-gold-pale" : "bg-bg-chip",
       )}
     >
-      {glyph}
+      <Text
+        variant="label"
+        tone={invested ? "gold" : "muted"}
+        className="font-medium"
+      >
+        {glyph}
+      </Text>
     </span>
   );
 }

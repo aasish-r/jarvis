@@ -13,30 +13,28 @@ interface Props {
  * itemised breakdown (the same one the `finance.overview` Pane shows) opens
  * underneath on demand.
  */
-export function FreeToSpendLine({ overview }: Props) {
+export function AvailableLine({ overview }: Props) {
   const [open, setOpen] = useState(false);
   if (!overview.window || !overview.components) return null;
   const negative = overview.available_minor < 0;
 
   return (
-    <Card data-testid="money-free-to-spend" padding="sm">
+    <Card data-testid="money-available" padding="sm">
       <OptionRow
         variant="flush"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         <span className="flex w-full items-baseline justify-between gap-3">
-          <Text variant="body">
-            Free to spend {windowLabel(overview.window)}
-          </Text>
+          <Text variant="body">Available {windowLabel(overview.window)}</Text>
           <span className="flex items-baseline gap-2">
-            <span
-              className={`text-sm font-medium tabular-nums ${
-                negative ? "text-accent-red" : "text-text-primary"
-              }`}
+            <Text
+              variant="body-strong"
+              tone={negative ? "danger" : "primary"}
+              className="font-medium tabular-nums"
             >
               {formatInr(overview.available_minor)}
-            </span>
+            </Text>
             <Text variant="dim" aria-hidden="true">
               {open ? "▴" : "▾"}
             </Text>
