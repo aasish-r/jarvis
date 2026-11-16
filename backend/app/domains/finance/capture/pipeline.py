@@ -7,9 +7,9 @@ auto-booked. Everything else is staged as ``needs_review`` for the Money review
 strip; review decisions materialise through the canonical finance service, so
 they emit the ``finance`` effect and stay ordinary ledger writes (ADR-0055).
 
-The core serves filtered Android phone captures (bank/UPI app notifications and
-opt-in bank SMS). v1 is phone-only: the parser selects the template and the
-evidence header is stored on the source record.
+The core is source-agnostic: a source adapter (email, see spec #350) hands it a
+parsed candidate plus the raw evidence, and the evidence header is stored on the
+source record.
 
 Nothing in this module calls a model, and no raw body is ever logged or read by
 a report.
@@ -27,27 +27,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
+from app.domains.finance.capture.candidate import (
+    BOOKABLE_KINDS,
+    DIRECTIONS,
+    ParsedCandidate,
+    normalize_merchant,
+    suggest_head_name,
+)
 from app.domains.finance.capture.crypto import encrypt_body
 from app.domains.finance.capture.models import (
     CANDIDATE_KINDS,
     FinanceCaptureCandidate,
     FinanceSourceRecord,
 )
-from app.domains.finance.capture.parsers import (
-    BOOKABLE_KINDS,
-    DIRECTIONS,
-    ParsedCandidate,
-    normalize_merchant,
-    parse_device_capture,
-    suggest_head_name,
-)
 from app.domains.finance.models import FinanceAccount, FinanceHead, FinanceTransaction
 
 logger = logging.getLogger(__name__)
-
-PHONE_SOURCE = "phone"
-SMS_SOURCE = "sms"
-DEVICE_SOURCES = (PHONE_SOURCE, SMS_SOURCE)
 
 IMPORT_REVIEW_NOTE = "Imported from your message history."
 
@@ -72,24 +67,6 @@ class IngestOutcome:
     transaction_id: str | None = None
     note: str | None = None
     duplicate: bool = False
-
-
-@dataclass(frozen=True)
-class RawCapture:
-    """One filtered Android capture before it becomes a source record.
-
-    ``external_message_id`` is derived on the phone from the notification/SMS
-    content (stable across retries) and is the idempotency key. ``sender`` is the
-    app package name for notifications and the bank sender id for SMS; the raw
-    body is the notification title+text or the SMS body, truncated on device.
-    """
-
-    source: str  # phone | sms
-    external_message_id: str
-    sender: str
-    subject: str | None
-    body: str
-    received_at: datetime  # naive UTC, the schema's timestamp convention
 
 
 @dataclass(frozen=True)
@@ -313,7 +290,7 @@ async def _transaction_by_external_ref(
 # --- The ingest core ----------------------------------------------------------
 
 
-async def _ingest_parsed(
+async def ingest_parsed(
     db: AsyncSession,
     user_id: str,
     *,
@@ -328,12 +305,12 @@ async def _ingest_parsed(
 ) -> IngestOutcome:
     """Store one immutable source record and book/stage its parsed candidate.
 
-    The caller has already resolved the allowlisted parser; ``None`` means
-    evidence-only (still stored for audit and later re-parsing).
+    The caller has already parsed the evidence; ``None`` means evidence-only
+    (still stored for audit and later re-parsing).
 
     ``imported_history`` marks a one-time history import. It does **not** weaken
     the gate: an imported item auto-books exactly when a live capture would
-    (allowlisted trusted parser, amount, account/card identity, non-medium
+    (trusted source, amount, account/card identity, non-medium
     dedupe) and only gains provenance in the note when it stages for review.
     """
     existing = await _find_source_record(db, user_id, source_name, external_message_id)
@@ -364,9 +341,9 @@ async def _ingest_parsed(
     await db.flush()
 
     if parsed is None:
-        # Not an allowlisted transaction template. The evidence is kept so a
+        # Not a recognised transaction template. The evidence is kept so a
         # later parser version can re-read it; nothing enters the review queue.
-        source.parse_note = "No allowlisted parser matched this message."
+        source.parse_note = "No parser matched this message."
         await db.flush()
         return IngestOutcome(
             source_record_id=source.id, status="parse_failed", note=source.parse_note
@@ -500,42 +477,6 @@ async def _ingest_parsed(
         status=AUTO_POSTED,
         candidate_id=candidate.id,
         transaction_id=transaction.id,
-    )
-
-
-async def ingest_device_capture(
-    db: AsyncSession,
-    user_id: str,
-    capture: RawCapture,
-    *,
-    imported_history: bool = False,
-) -> IngestOutcome:
-    """Store and process one filtered Android notification or bank SMS.
-
-    The phone only uploads allowlisted packages/senders and transaction-looking
-    text; the server re-parses deterministically, so a client bug or a tampered
-    upload cannot invent a booking. Idempotent on ``(user, source, external id)``,
-    which the phone derives from the message content so a retry cannot duplicate.
-
-    ``imported_history`` is set only by the one-time SMS-inbox backfill. It is
-    provenance, not a weaker gate: imported items auto-book on the same
-    trusted-complete rule as live capture and only stage when confidence is
-    lower.
-    """
-    if capture.source not in DEVICE_SOURCES:
-        raise ValueError(f"Unknown capture source: {capture.source}")
-    parsed = parse_device_capture(capture.source, capture.sender, capture.subject, capture.body)
-    return await _ingest_parsed(
-        db,
-        user_id,
-        source_name=capture.source,
-        external_message_id=capture.external_message_id,
-        sender=capture.sender,
-        subject=capture.subject,
-        body=capture.body,
-        received_at=capture.received_at,
-        parsed=parsed,
-        imported_history=imported_history,
     )
 
 
