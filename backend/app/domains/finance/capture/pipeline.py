@@ -377,7 +377,8 @@ async def _find_match(
                     reason="same payment reference",
                 )
 
-    if fastag.is_toll_key(candidate.reference_id):
+    keyless_toll = fastag.is_keyless(candidate.reference_id)
+    if fastag.is_toll_key(candidate.reference_id) and not keyless_toll:
         # A return trip pays the same plaza the same amount the same day: a toll
         # is the same charge only by its own key, never by amount and day.
         return MatchResult(kind="none")
@@ -399,6 +400,17 @@ async def _find_match(
     if not rows:
         return MatchResult(kind="none")
 
+    if keyless_toll:
+        # No key to tell two tolls apart: the same tag, plaza, amount and day may
+        # be a repeat alert or a return trip, so the owner is asked; never merged.
+        for row in rows:
+            if _row_matches_payee(row, candidate.merchant):
+                return MatchResult(
+                    kind="medium",
+                    transaction_id=row.id,
+                    reason="same tag, plaza, amount and day; possible duplicate",
+                )
+        return MatchResult(kind="none")
     for row in rows:
         if _row_matches_payee(row, candidate.merchant):
             return MatchResult(

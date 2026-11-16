@@ -246,8 +246,8 @@ _Avoid_: Finance app, budget, wallet, money mode, net worth.
 The sum of the owner's tracked bank-account balances — the positive starting
 figure of Available. Credit-card outstanding is tracked separately as card dues;
 cash, savings and investments are not part of it, nor is a FASTag's balance (an
-account of kind `wallet`, named "ICICI FASTag" and keyed by the vehicle's last four
-digits, that tolls are paid from), and a manual cash spend is recorded without
+account of kind `wallet` that tolls are paid from, named "ICICI FASTag TG08BG5569"
+and keyed by the vehicle number), and a manual cash spend is recorded without
 moving it.
 _Avoid_: Balance (every account row has one, and a card's is its dues), net
 worth, total cash.

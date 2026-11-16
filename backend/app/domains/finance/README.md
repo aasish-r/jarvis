@@ -441,15 +441,22 @@ ordinary ledger writes, and nothing books from text code has not verified.
      `A/c 1234`, `a/c no. 1234`, `Account Number: XX1234`, `card no 1234`, `SuperCard 0618`) and not
      part of a longer number; unmasked digits only right after an account word and only as exactly
      four. When the model gave none, code reads the owner's own account itself (`own_last4`: "from
-     account 9556", "your A/c **9556"; exactly one such account named, never a payee's "to A/c …").
+     account 9556", "your A/c **9556"; exactly one such account named, never a payee's "to A/c …";
+     on a credit only the account money went "to"/"in", never the payer's "from account 5678").
      A reference needs ≥ 8 digits on a token boundary, not masked and not an account number.
-   - **FASTag tolls** (`fastag.read`): toll wording (toll plaza / `TollPlaza` / toll transaction /
-     plaza / parking) **and** an Indian registration number (`TG08BG5569`, spaces allowed) or a
-     numbered tag id, on a bank-signed debit. The tag is the account: kind `wallet`, last-4 = the
-     vehicle's last four digits (a bank-linked tag whose alert names the bank account keeps that
-     account). A toll is a charge by definition (debit, `expense`); the plaza is read after "at"
-     (or the model's merchant when the text states it); the dedupe key is the toll's transaction
-     id (≥ 8 digits), else vehicle + date + time of day, prefixed `toll:`.
+   - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
+     toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
+     **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
+     series only right after a vehicle cue, so a PIN code "MH 400013" is not a car) or a numbered
+     tag id, on a bank-signed **debit** the model did not call a transfer / refund / income.
+     Recharge / top-up / load / credited / reversal / refund wording is never a toll (a FASTag
+     recharge is money moved into the tag). The tag is the account: kind `wallet`, named "ICICI
+     FASTag TG08BG5569" and matched by the full vehicle number (two cars ending alike are two
+     tags), last-4 = the vehicle's last four digits (a bank-linked tag whose alert names the bank
+     account keeps that account). The plaza is read after "at" (or the model's merchant when the
+     text states it); the dedupe key is the toll's transaction id (≥ 8 digits), else vehicle +
+     date + the time in the toll's own sentence (or the model's time when the body states it;
+     never a footer's "Call us 09:00"), prefixed `toll:`.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -458,11 +465,13 @@ ordinary ledger writes, and nothing books from text code has not verified.
      otherwise `type_unclear`. A debit with no verb keeps the model's direction (an outflow cannot
      inflate income).
 
-   - **confidence**: amount, sender and the debit are proven by code, so the model's doubt (its
-     confidence < 0.75) is about the Head or the type. It **never holds an expense with a proven
-     debit** (a debit verb — including the issuer's "Thank you for using your … Card … for Rs" — or
-     a toll): that posts with the model's Head, or none if it named none. `low_confidence` still
-     stages a transfer / investment / income / refund.
+   - **confidence**: a debit verb proves the direction, not the type (a bank or UPI debit may be
+     a transfer, a card bill or an EMI), so the model's confidence < 0.75 stages `low_confidence`
+     — except when the model called the row **spending** and the evidence is a spend by nature:
+     a charge on the card itself (a card alert on the card account with a debit verb, including
+     the issuer's "Thank you for using your … Card ending 2210 for Rs.…" charge sentence; a bare
+     "Thank you for using your card" footer proves nothing, and "A refund of … processed to your
+     card" is money in) or a toll. That posts with the model's Head, or none if it named none.
 
    An unproven amount or sender → `evidence`: no row at all. Otherwise the reasons collected —
    also low confidence on a type and no account — make it `book` (none) or `stage`.
@@ -490,10 +499,12 @@ ordinary ledger writes, and nothing books from text code has not verified.
    `low_confidence` "₹X to <Payee> — spending or money moved?" (Spending / Moved to my account /
    Investment; a credit: "₹X from <Payee> — income or money moved?", Income / Moved from my account
    / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" (Yes,
-   separate / No, same one: `duplicate_answer: same` removes the row, restorable, and is a 400 on a
-   row not asking it); `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?";
-   `no_account` "Which account paid ₹X to <Payee>?" offering up to three of the owner's confirmed
-   accounts (`account_id`), or "Is ₹X to <Payee> yours?" when they have none; `card_unknown` and
+   separate / No, same one: `duplicate_answer: same` removes the row, restorable; a 400 on a row
+   not asking it, and when the payment it would repeat is gone — the last copy is never removed);
+   `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?"; `no_account`
+   "Which account paid ₹X to <Payee>?" offering up to three of the owner's confirmed accounts
+   (`account_id`; a row that also waits on something else then asks that instead of posting), or
+   "Is ₹X to <Payee> yours?" when they have none; `card_unknown` and
    `self_transfer_unpaired` keep #355's wording. The model's answers may fill a free slot on a type
    question; they are dropped when they leave the allowlist, set an id, name an unknown Head or
    contradict the proven flow (an "income" answer on a proven debit).
@@ -502,7 +513,9 @@ ordinary ledger writes, and nothing books from text code has not verified.
    income/refund, so a retyped row still dedupes the bank's second alert) — strong merges as
    evidence, medium stages as a possible duplicate. **A toll dedupes by its own key only**
    (`toll:<txn id>` or `toll:<vehicle>:<date>T<time>`): a return trip paying the same plaza the same
-   amount the same day is two tolls, never a possible duplicate; the same alert twice merges.
+   amount the same day is two tolls, never a possible duplicate; the same alert twice merges. A
+   toll with no key (`toll:rec:<record>`) is only ever a *possible* repeat of the same tag, plaza,
+   amount and day — asked, never merged.
    **Auto-book gate:** amount proven and anchored AND sender proven AND a confirmed account AND (a
    proven spend, or confidence ≥ 0.75) AND a type that agrees with the verb AND no failure language
    AND not a possible duplicate AND a money-moving kind → `posted`;
@@ -517,14 +530,16 @@ ordinary ledger writes, and nothing books from text code has not verified.
    **Own money** (`own_money.py`, #355) runs on every other proven alert before it books,
    unless the owner's payee rule sets a type; first rule wins: (1) the payee/narration shows
    another own account's last-4 in a masked context → `transfer` with `counter_account_id`;
-   (2) a **bank** debit to CRED, or to a card issuer with credit-card wording ("ICICI BANK
-   CREDIT CARD", "CC PAYMENT", "SuperCard"; never "debit card") → `transfer`, counter = that
+   (2) a **bank** debit to CRED, to a card issuer with credit-card wording ("ICICI BANK
+   CREDIT CARD", "CC PAYMENT", "SuperCard"; never "debit card"), or to an issuer's card desk
+   through a biller ("BILLDESK*HDFCCARDS", "SBICARD PAYMENT") → `transfer`, counter = that
    card when exactly one is known; an issuer with no card of the owner's stages `card_unknown`
    ("Paying your <issuer> card? ₹X": Yes, my card / No, a payment); (3) a credit on a card with
    "payment … received" wording and no refund/reversal → `transfer` (the card leg of a bill);
    (4) a payee on `investments.INVESTMENT_PLATFORMS` (Zerodha/Coin, Groww, Vested, INDmoney,
    CoinDCX, Upstox, Kuvera, Paytm Money, Angel One, Dhan, ICCL, NSE Clearing, BSE StAR MF, CAMS,
-   KFintech, PPF, NPS, fixed deposits, "SIP" beside a mandate/fund word) → a debit is
+   KFintech, PPF, NPS, fixed deposits, "SIP" beside a mandate/fund word, "MF" beside a
+   NACH/ACH/mandate word: "NACH HDFC MF") → a debit is
    `investment` with the platform as counterparty; a credit from one is a **redemption**:
    `income` tagged `redemption` (Came in, never Spent; still needs `credit_proven`); (5) the
    owner's own name (`User.name`: full name in any order or run together, first name + an
@@ -549,11 +564,17 @@ ordinary ledger writes, and nothing books from text code has not verified.
    open reasons are only `no_account` / `low_confidence` / `possible_duplicate` / `new_account` /
    `type_unclear` / `type_conflict` is re-verified from its stored extraction and body (no model
    call) and re-resolved **in place**: a FASTag gets its wallet account, Head, tags, title and plaza;
-   a proven spend drops `low_confidence`; the owner's own account digits are read by code; it is
-   re-matched with its new key (a match only keeps the "a separate payment?" question; nothing is
-   merged or created). With nothing open it posts; otherwise it asks the first open question
-   (the account first). Every other waiting row keeps its state and gets the short deterministic
-   question. A row's type an earlier pass decided stands.
+   a proven spend drops `low_confidence`; the owner's own account digits are read by code; the
+   own-money rules run as on a fresh booking and a transfer leg then pairs with its other leg. The
+   row's type stands (a rule's, or the one an earlier pass gave it) and keeps every doubt the
+   evidence raises about it (`own_money.retyped`); a row the owner's payee rule would type
+   differently is left alone. It is re-matched with its new key and nothing is merged or created:
+   only a row whose match is not itself waiting on "a separate payment?" asks it, so of two rows
+   that match each other only one ever does. With nothing open it posts; otherwise it asks the
+   first open question (the account, then a possible repeat, then the rest). Every other waiting
+   row keeps its state and gets the short deterministic question. Each row runs in its own
+   savepoint: one it leaves alone leaves nothing behind (not even a discovered account), and a row
+   that fails is logged and skipped.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and

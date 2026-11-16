@@ -33,9 +33,10 @@ and truncated), so nothing past the cut can prove anything.
 * **FASTag tolls** (``fastag.read``): a toll's account is the tag (kind
   ``wallet``, the vehicle's last four digits) and it is a charge by definition.
 * **Then the gate.** A proven alert with an account and a clear type may book.
-  The model's confidence < :data:`AUTO_BOOK_CONFIDENCE` holds only a TYPE
-  decision (transfer / investment / income / refund), never an expense whose
-  debit code proved; otherwise it stages with the reasons recorded.
+  A debit verb proves the direction, not the type, so the model's confidence <
+  :data:`AUTO_BOOK_CONFIDENCE` stages the row — unless the model called it spending
+  and it is a spend by nature (a charge on the card itself, or a toll); otherwise
+  it stages with the reasons recorded.
 """
 
 from __future__ import annotations
@@ -124,17 +125,27 @@ _REMARK_RE = re.compile(
     re.IGNORECASE,
 )
 _FAILURE_RE = re.compile(
-    r"\bdeclined\b|\bfailed\b|\breversed\b|not been processed|\bunsuccessful\b", re.IGNORECASE
+    r"\bdeclined\b|\bfailed\b|\breversed\b|\breversal\b|not been processed|\bunsuccessful\b",
+    re.IGNORECASE,
 )
 _LAST4_CONTEXT = r"(?:[x*•]{2}|\bending(?:\s+with)?|\ba/c|\bacct|\bacc\b|card|\baccount)"
 # After the account word: "no." / "number" / ":" and any mask, then the digits.
 _LAST4_TAIL = r"[\s:#.\-]*(?:(?:no|number|num)\b\.?[\s:#.\-]*)?(?:[x*•][\s\-]*)*"
 # The owner's own account, said as such ("from account 9556", "your A/c **9556",
 # "credited to your a/c no. XX9556"): code reads it when the model gave none.
-_OWN_ACCOUNT_RE = re.compile(
-    r"\b(?:from|your|in)\b(?:\s+(?!(?:to|by|of|towards|for|at)\b)[A-Za-z]+){0,3}?\s*"
+_OWN_CONTEXT = (
     rf"(?:\ba/c|\bacct|\bacc\b|\baccount|\bcard|\bending(?:\s+with)?){_LAST4_TAIL}"
-    r"(?<!\d)(?P<last4>\d{4})(?!\d)",
+    r"(?<!\d)(?P<last4>\d{4})(?!\d)"
+)
+# Money leaves the owner's account "from" it and arrives "to" / "in" it; on a
+# credit the payer's account ("from account 5678") is never the owner's.
+_OWN_DEBIT_RE = re.compile(
+    r"\b(?:from|your|in)\b(?:\s+(?!(?:to|by|of|towards|for|at)\b)[A-Za-z]+){0,3}?\s*"
+    + _OWN_CONTEXT,
+    re.IGNORECASE,
+)
+_OWN_CREDIT_RE = re.compile(
+    r"\b(?:to|your|in)\b(?:\s+(?!(?:from|by|of)\b)[A-Za-z]+){0,3}?\s*" + _OWN_CONTEXT,
     re.IGNORECASE,
 )
 _ACCOUNT_BEFORE_RE = re.compile(
@@ -217,13 +228,15 @@ def last4_in_body(last4: str | None, body: str) -> str | None:
     return last4 if re.search(pattern, body, re.IGNORECASE) else None
 
 
-def own_last4(body: str) -> str | None:
+def own_last4(body: str, *, direction: str | None = None) -> str | None:
     """The one own-account last-4 the body states ("from account 9556"), else ``None``.
 
     Unmasked digits count only right after an account word and only as exactly
-    four digits; a body naming two different accounts leaves it unknown.
+    four digits; a body naming two different accounts leaves it unknown. On a
+    credit the owner's account is the one money went "to" / "in", never "from".
     """
-    found = {match.group("last4") for match in _OWN_ACCOUNT_RE.finditer(body)}
+    pattern = _OWN_CREDIT_RE if direction == "credit" else _OWN_DEBIT_RE
+    found = {match.group("last4") for match in pattern.finditer(body)}
     return found.pop() if len(found) == 1 else None
 
 
@@ -391,16 +404,24 @@ def assess(
     booking_type = _booking_type(extraction, kind, direction)
     last4 = last4_in_body(extraction.account_last4, body)
     if last4 is None and anchored_kind:
-        last4 = own_last4(body)  # the model missed digits the body states
+        last4 = own_last4(body, direction=direction)  # digits the model missed
     reference = reference_in_body(extraction.reference_id, body)
     if reference and last4 and reference.endswith(last4):
         reference = None  # an account number posing as a reference
     extras: dict = {}
     toll = (
         fastag.read(
-            body, model_names=[extraction.merchant, extraction.place, extraction.counterparty]
+            body,
+            amount_minor=amount_minor,
+            stated_time=extraction.occurred_at_text,
+            model_names=[extraction.merchant, extraction.place, extraction.counterparty],
         )
-        if anchored_kind and klass == "bank" and direction != "credit"
+        # Only a debit, and never against the model's transfer / refund / income
+        # (a FASTag recharge is money moved into the tag, not a toll).
+        if anchored_kind
+        and klass == "bank"
+        and direction == "debit"
+        and extraction.transaction_type in (None, "expense")
         else None
     )
     if toll is not None:
@@ -462,10 +483,14 @@ def assess(
         verb_direction and extraction.direction and verb_direction != extraction.direction
     ) or type_conflicts(direction, booking_type):
         reasons.append(TYPE_CONFLICT)
-    # Amount, sender and the debit are proven by code: the model's doubt is about
-    # the Head or the type. It never holds an expense with a proven debit (a debit
-    # verb, or a toll); it still holds a transfer / investment / income / refund.
-    proven_spend = booking_type == "expense" and (verb_direction == "debit" or toll is not None)
+    # A debit verb proves the direction, not the type: a bank debit may be a
+    # transfer, a card bill or an EMI. The model's doubt is set aside only when it
+    # called the row spending AND the evidence is a spend by nature: a charge on
+    # the card itself, or a toll.
+    card_charge = (
+        kind == "card_alert" and account_kind == "credit_card" and verb_direction == "debit"
+    )
+    proven_spend = extraction.transaction_type == "expense" and (card_charge or toll is not None)
     if extraction.confidence < AUTO_BOOK_CONFIDENCE and not proven_spend:
         reasons.append(LOW_CONFIDENCE)
     if anchored_kind and last4 is None:
