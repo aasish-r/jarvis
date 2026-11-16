@@ -10,6 +10,7 @@ import {
   parseTagInput,
 } from "../../lib/money";
 import type {
+  FinanceFamilyFlow,
   FinanceTransaction,
   FinanceTransactionCreate,
   FinanceTransactionDirection,
@@ -19,6 +20,8 @@ export const NEW_HEAD = "__new";
 
 export interface TransactionDraft {
   direction: FinanceTransactionDirection;
+  /** Family only: which way it went; `null` lets the server keep or derive it. */
+  flow: FinanceFamilyFlow | null;
   paid: string;
   share: string;
   title: string;
@@ -44,6 +47,8 @@ export function draftFrom(
 ): TransactionDraft {
   return {
     direction: transaction?.direction ?? "expense",
+    flow:
+      transaction?.direction === "family" ? (transaction.flow ?? null) : null,
     paid: transaction ? minorToRupeeInput(transaction.amount_minor) : "",
     share:
       transaction && transaction.my_share_minor !== transaction.amount_minor
@@ -99,6 +104,9 @@ export function payloadFrom(draft: TransactionDraft): {
       amount_minor: paidMinor,
       my_share_minor: shareMinor ?? paidMinor,
       direction: draft.direction,
+      ...(draft.direction === "family" && draft.flow
+        ? { flow: draft.flow }
+        : {}),
       occurred_on: draft.date,
       one_off: draft.oneOff,
       title: draft.title.trim() || null,

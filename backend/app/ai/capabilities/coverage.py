@@ -223,6 +223,8 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # the REST surface, not a second write the model must choose. Holdings
         # from CAS statements (#359) ride on finance.summary too; the CAS
         # password is a settings-drawer secret with no Assistant tool by design.
+        # Family money rides on the same tools: the `family` type on list/log/
+        # update, `flow` on log, and the month's family figures on summary.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

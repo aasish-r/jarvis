@@ -474,6 +474,25 @@ describe("Money header and month", () => {
     ).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("shows family money as one quiet line, sent and received apart", async () => {
+    vi.mocked(fetchMonth).mockResolvedValue(
+      month({ family_sent_minor: 2000000, family_received_minor: 500000 }),
+    );
+    renderMoney();
+    const family = await screen.findByTestId("money-family");
+    expect(family).toHaveTextContent("Family");
+    expect(family).toHaveTextContent("₹20,000 sent · ₹5,000 received");
+    // Never folded into Spent or Came in.
+    expect(screen.getByTestId("money-spent")).toHaveTextContent("₹48,226");
+    expect(screen.getByTestId("money-came-in")).toHaveTextContent("₹1,50,000");
+  });
+
+  it("shows no family line in a month without family money", async () => {
+    renderMoney();
+    await screen.findByTestId("money-spent");
+    expect(screen.queryByTestId("money-family")).not.toBeInTheDocument();
+  });
+
   it("hides the waiting line when nothing is waiting", async () => {
     vi.mocked(fetchMonth).mockResolvedValue(
       month({ needs_review_count: 0, needs_review_minor: 0 }),
@@ -596,6 +615,9 @@ describe("Feed", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Moved" }));
     await waitFor(() => expect(lastFeedFilters().direction).toBe("transfer"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Family" }));
+    await waitFor(() => expect(lastFeedFilters().direction).toBe("family"));
 
     fireEvent.click(screen.getByRole("button", { name: "Needs a look (1)" }));
     await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
@@ -833,6 +855,19 @@ describe("Transaction drawer", () => {
     );
   });
 
+  it("marks a row as Family from the type picker, keeping its side", async () => {
+    const drawer = await openFuel();
+    fireEvent.click(within(drawer).getByRole("radio", { name: "Family" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith(
+        "t-fuel",
+        expect.objectContaining({ direction: "family", flow: "out" }),
+      ),
+    );
+  });
+
   it("applies the change to this payee when asked", async () => {
     const drawer = await openFuel();
     fireEvent.change(within(drawer).getByLabelText("Head"), {
@@ -957,6 +992,55 @@ describe("Transaction drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() =>
       expect(restoreTransaction).toHaveBeenCalledWith("t-fuel"),
+    );
+  });
+});
+
+describe("Family rows", () => {
+  it("reads which way family money went, in its own tone", async () => {
+    mockFeed([
+      transaction({
+        id: "t-amma",
+        title: "IMPS to Amma",
+        direction: "family",
+        flow: "out",
+        amount_minor: 1000000,
+        my_share_minor: 1000000,
+      }),
+      transaction({
+        id: "t-anna",
+        title: "IMPS from Anna",
+        direction: "family",
+        flow: "in",
+        amount_minor: 300000,
+        my_share_minor: 300000,
+      }),
+    ]);
+    renderMoney();
+    const sent = await findRow("t-amma");
+    expect(sent).toHaveTextContent("To family");
+    expect(sent).toHaveTextContent("₹10,000");
+    expect(sent).not.toHaveTextContent("+₹10,000");
+    const received = await findRow("t-anna");
+    expect(received).toHaveTextContent("From family");
+    expect(received).toHaveTextContent("+₹3,000");
+  });
+
+  it("adds money received from family by picking Income, then Family", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Income" }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Family" }));
+    fireEvent.change(within(dialog).getByLabelText("Amount"), {
+      target: { value: "2000" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(createTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ direction: "family", flow: "in" }),
+      ),
     );
   });
 });
