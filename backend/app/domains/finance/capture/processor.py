@@ -3,90 +3,79 @@
 The processor consumes ``finance_source_records`` with ``source = gmail`` and
 ``parse_state = pending`` (stored by the Gmail sync, #353):
 
-1. **Read** — the extraction-tier model reads the email into
+1. **Claim** — each record is claimed with a conditional
+   ``UPDATE … SET parse_state = 'processing' WHERE parse_state = 'pending'`` so two
+   passes can never read (and book) the same email.
+2. **Read** — the extraction-tier model reads the email into
    :class:`~app.domains.finance.capture.extraction.EmailExtraction` (no tools;
-   the email is delimited, truncated, untrusted data).
-2. **Verify** — :func:`~app.domains.finance.capture.verify.assess` proves the
-   amount/balance/digits from the body and the sender from its DKIM domain, and
-   decides book / stage / evidence / ignore / receipt.
-3. **Resolve** — the account by institution + last-4 (an unknown one is created
-   ``discovered``), the balance from a proven available-balance line, the payee
-   rule *before* the model's suggestion, and the model's Head name mapped onto
-   the owner's existing Heads (never created).
-4. **Book** — through the shared core (``pipeline.book_parsed``): dedupe, then
-   ``posted`` only when proven + trusted + identified + confident + not a
-   possible duplicate; otherwise an inline ``needs_review`` row with a question.
-5. **Persist** — ``parse_state``, ``kind``, a header ``summary``, the model and
+   the email is nonce-delimited, truncated, untrusted data).
+3. **Verify** — :func:`~app.domains.finance.capture.verify.assess` proves and
+   anchors the amount, proves the sender, digits and reference, and decides
+   book / stage / evidence / ignore / receipt.
+4. **Resolve** — the account by institution + last-4 (``accounts``), the
+   payee rule *before* the model's suggestion, and the model's Head name mapped
+   onto the owner's existing Heads (never created). A row on an account the owner
+   has not confirmed waits for "Is HDFC Bank ••2210 yours?".
+5. **Book** — through the shared core (``pipeline.book_parsed``), or by pairing
+   an investment confirmation with its bank debit (``investments``).
+6. **Persist** — ``parse_state``, ``kind``, a header ``summary``, the model and
    prompt version and the extraction JSON (Fernet-encrypted) on the record.
 
 The pass is bounded (:data:`PASS_LIMIT` emails per owner) and never calls the
-model inside a write transaction: pending rows are read and the transaction is
+model inside a write transaction: records are claimed and the transaction is
 committed, then each email is read by the model and its result written and
-committed on its own. A failure costs that one record (retried next pass,
-``failed`` after :data:`MAX_ATTEMPTS`). Bodies are never logged; the audit row
-and telemetry carry kinds, flags and counts only.
+committed on its own. A failure costs that one record (back to ``pending`` for
+the next pass, ``failed`` after :data:`MAX_ATTEMPTS`); a claim left behind by a
+crashed pass is reclaimed after :data:`STALE_CLAIM`. Bodies are never logged;
+the audit row and telemetry carry kinds, flags and counts only.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-from dataclasses import dataclass, field
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import telemetry
 from app.ai.audit import log_llm_call
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
-from app.core.effects import EffectResource, write_effect
+from app.core.models import LLMCall
+from app.core.time import user_tz
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import pipeline, verify
-from app.domains.finance.capture.candidate import ParsedCandidate, normalize_merchant
+from app.domains.finance.capture import accounts, investments, pipeline, triage, verify
+from app.domains.finance.capture.amounts import money_figures
+from app.domains.finance.capture.candidate import ParsedCandidate
 from app.domains.finance.capture.crypto import decrypt_body, encrypt_body
 from app.domains.finance.capture.extraction import PROMPT_VERSION, EmailExtraction, extract_email
-from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
-from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.finance.capture.models import FinanceSourceRecord
+from app.domains.finance.capture.trust import institution_for_domain, sender_class
+from app.domains.finance.models import FinanceAccount
+from app.domains.finance.money import format_inr
 from app.domains.finance.schemas import TransactionUpdate
 
 logger = logging.getLogger(__name__)
 
 GMAIL_SOURCE = "gmail"
-PASS_LIMIT = 40
+# One pass drains a backlog quickly but stays bounded: at most PASS_LIMIT emails
+# or PASS_SECONDS of wall time (checked between batches), with at most
+# CONCURRENCY model calls in flight. Writes stay serial, one commit per email.
+PASS_LIMIT = 150
+PASS_SECONDS = 240.0
+CONCURRENCY = 4
 MAX_ATTEMPTS = 3
+STALE_CLAIM = timedelta(minutes=30)
 TELEMETRY_PURPOSE = "finance_email_extraction"
 AUDIT_ACTION = "finance_email_extract"
-# An investment confirmation and its bank debit are the same money when the
-# amounts are equal within this many days of each other *and* the debit reads as
-# investing: typed investment, or paid to the platform or a clearing house. Equal
-# amounts alone never turn a restaurant bill into an investment.
-INVESTMENT_PAIR_DAYS = 3
-INVESTMENT_PAYEE_HINTS = (
-    "iccl",
-    "indian clearing",
-    "nse clearing",
-    "clearing corp",
-    "bse ltd",
-    "zerodha",
-    "groww",
-    "nextbillion",
-    "vested",
-    "indmoney",
-    "cams",
-    "kfin",
-    "mutual fund",
-    "upstox",
-    "kuvera",
-    "coin by",
-)
 
 _in_flight: set[str] = set()
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @dataclass(frozen=True)
@@ -96,6 +85,7 @@ class PendingEmail:
     subject: str | None
     received_at: datetime | None
     body: str
+    sender_class: str | None = None
 
 
 @dataclass
@@ -129,6 +119,10 @@ class ProcessReport:
         self.by_status[status] = self.by_status.get(status, 0) + 1
 
 
+def model_name(llm: LLMClient) -> str:
+    return str(getattr(llm, "model", None) or settings.extraction_model)
+
+
 # --- Owner context ------------------------------------------------------------
 
 
@@ -151,87 +145,32 @@ async def owner_context(db: AsyncSession, user_id: str, *, seed: bool = True) ->
     )
 
 
-# --- Resolution ---------------------------------------------------------------
+# --- Review text --------------------------------------------------------------
+
+_ALLOWED_FLOWS = {
+    "debit": set(pipeline.OUTFLOW),
+    "credit": set(pipeline.INFLOW) | {"transfer"},
+}
 
 
-def _account_name(institution: str, kind: str) -> str:
-    return f"{institution} Credit Card" if kind == "credit_card" else institution
+def review_options(
+    extraction: EmailExtraction, context: OwnerContext, direction: str | None
+) -> tuple[dict, ...]:
+    """The model's one-tap answers, reduced to what code allows.
 
-
-async def discover_account(
-    db: AsyncSession, user_id: str, *, institution: str, last4: str, kind: str
-) -> FinanceAccount | None:
-    """The owner's account for institution + last-4, created ``discovered`` if new.
-
-    An account the owner archived ("not mine / not used") is never re-created:
-    the row then stages without an account instead.
-    """
-    result = await db.execute(
-        select(FinanceAccount)
-        .where(
-            FinanceAccount.user_id == user_id,
-            FinanceAccount.last4 == last4,
-            FinanceAccount.kind == kind,
-        )
-        .order_by(FinanceAccount.created_at)
-    )
-    rows = list(result.scalars().all())
-    same_bank = [
-        row
-        for row in rows
-        if row.institution is None or row.institution.lower() == institution.lower()
-    ]
-    for row in same_bank:
-        if not row.is_archived:
-            return row
-    if same_bank:
-        return None
-    return await finance_service.create_account(
-        db,
-        user_id,
-        {
-            "name": _account_name(institution, kind),
-            "kind": kind,
-            "institution": institution,
-            "last4": last4,
-            "discovered": True,
-        },
-    )
-
-
-async def _update_balance(
-    db: AsyncSession,
-    user_id: str,
-    account: FinanceAccount,
-    balance_minor: int,
-    stated_at: datetime | None,
-) -> None:
-    """A proven available balance updates a bank account unless a newer one exists."""
-    if account.kind != "bank" or stated_at is None:
-        return
-    if account.balance_as_of is not None and account.balance_as_of >= stated_at:
-        return  # the backfill reads newest first; an older line never regresses it
-    await finance_service.update_account(
-        db,
-        user_id,
-        account,
-        {"balance_minor": balance_minor, "balance_as_of": stated_at},
-        owner_edit=False,
-    )
-
-
-def _review_options(extraction: EmailExtraction, context: OwnerContext) -> tuple[dict, ...]:
-    """The model's one-tap answers, reduced to what the allowlist would accept.
-
-    An option that names a field outside the allowlist, an unknown Head or a
-    reference the model cannot know (ids) is dropped whole rather than trimmed.
+    An option is dropped whole when it names a field outside the allowlist, an
+    unknown Head or an id the model cannot know, or when it would retype the row
+    against the proven money flow (an "income" answer on a proven debit).
     """
     kept: list[dict] = []
+    allowed = _ALLOWED_FLOWS.get(direction or "")
     for option in extraction.review_options[:3]:
         patch = dict(option.patch)
         if set(patch) - finance_service.REVIEW_PATCH_FIELDS:
             continue
-        if "head_id" in patch or "counter_account_id" in patch:
+        if {"head_id", "counter_account_id", "account_answer"} & set(patch):
+            continue
+        if allowed is not None and patch.get("direction") and patch["direction"] not in allowed:
             continue
         if "head" in patch:
             head_id = context.heads.get(str(patch.pop("head") or "").lower())
@@ -246,115 +185,95 @@ def _review_options(extraction: EmailExtraction, context: OwnerContext) -> tuple
     return tuple(kept)
 
 
+def model_question(question: str, amount_minor: int, payee: str | None) -> str | None:
+    """The model's question as the owner sees it, anchored to the proven amount.
+
+    A question that already states the proven amount is kept; one that states a
+    different amount is dropped (``None``: the deterministic question is used);
+    one with no amount is led by the amount code proved ("₹80,000 to X — …").
+    """
+    body = question.strip()
+    figures = {figure.value for figure in money_figures(body) if not figure.foreign}
+    if figures == {amount_minor}:
+        return body[:300]
+    if figures:
+        return None
+    lead = format_inr(amount_minor) + (f" to {payee}" if payee else "")
+    body = body[:1].lower() + body[1:] if body else "is this yours?"
+    return f"{lead} — {body}"[:300]
+
+
 def _without(reasons: list[str], *drop: str) -> list[str]:
     return [reason for reason in reasons if reason not in drop]
 
 
-def _reads_as_investing(payees: list[str | None], platform: str | None) -> bool:
-    for payee in payees:
-        lowered = normalize_merchant(payee)
-        if not lowered:
-            continue
-        if platform and normalize_merchant(platform) in lowered:
-            return True
-        if any(hint in lowered for hint in INVESTMENT_PAYEE_HINTS):
-            return True
-    return False
+# --- Statements (#359 hooks in here) ------------------------------------------
 
 
-async def _find_investment_debit(
-    db: AsyncSession, user_id: str, amount_minor: int, day, platform: str | None
-) -> FinanceTransaction | None:
-    """A captured bank debit that is the money behind an investment confirmation."""
-    result = await db.execute(
-        select(FinanceTransaction)
-        .join(FinanceAccount, FinanceAccount.id == FinanceTransaction.account_id)
-        .where(
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.deleted_at.is_(None),
-            FinanceTransaction.source == GMAIL_SOURCE,
-            FinanceTransaction.amount_minor == amount_minor,
-            FinanceTransaction.direction.in_(("expense", "transfer", "investment")),
-            FinanceTransaction.occurred_on >= day - timedelta(days=INVESTMENT_PAIR_DAYS),
-            FinanceTransaction.occurred_on <= day + timedelta(days=INVESTMENT_PAIR_DAYS),
-            FinanceAccount.kind == "bank",
-        )
-        .order_by(FinanceTransaction.occurred_on)
-    )
-    for row in result.scalars().all():
-        if row.direction == "investment" or _reads_as_investing(
-            [row.counterparty, row.merchant, row.title], platform
-        ):
-            return row
+async def handle_statement(
+    db: AsyncSession,  # noqa: ARG001 - the CAS holdings hook (#359) uses it
+    user_id: str,  # noqa: ARG001
+    record: FinanceSourceRecord,  # noqa: ARG001
+    extraction: EmailExtraction | None,  # noqa: ARG001 - None when triage settled it
+) -> None:
+    """A statement never books here; CAS holdings (#359) replace this body."""
     return None
 
 
-async def _find_unpaired_investment(
-    db: AsyncSession, user_id: str, amount_minor: int, day, payees: list[str | None]
-) -> FinanceTransaction | None:
-    """A staged investment (from a platform confirmation) still waiting for its debit."""
-    result = await db.execute(
-        select(FinanceTransaction).where(
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.deleted_at.is_(None),
-            FinanceTransaction.source == GMAIL_SOURCE,
-            FinanceTransaction.status == "needs_review",
-            FinanceTransaction.direction == "investment",
-            FinanceTransaction.account_id.is_(None),
-            FinanceTransaction.user_edited.is_(False),
-            FinanceTransaction.amount_minor == amount_minor,
-            FinanceTransaction.occurred_on >= day - timedelta(days=INVESTMENT_PAIR_DAYS),
-            FinanceTransaction.occurred_on <= day + timedelta(days=INVESTMENT_PAIR_DAYS),
-        )
-    )
-    for row in result.scalars().all():
-        if _reads_as_investing(payees, row.counterparty):
-            return row
-    return None
+# --- Triage (no model call) ---------------------------------------------------
 
 
-async def _merge_evidence(
-    db: AsyncSession,
-    user_id: str,
-    record: FinanceSourceRecord,
-    parsed: ParsedCandidate,
-    transaction: FinanceTransaction,
-    note: str,
-) -> pipeline.IngestOutcome:
-    """Attach this email to an existing row as evidence (a merged candidate)."""
-    candidate = FinanceCaptureCandidate(
-        user_id=user_id,
-        source=record.source,
-        source_record_id=record.id,
-        status=pipeline.MERGED,
-        kind=parsed.kind,
-        trusted=parsed.trusted,
-        amount_minor=parsed.amount_minor,
-        direction=parsed.kind,
-        merchant=parsed.merchant or parsed.counterparty,
-        occurred_on=parsed.occurred_on or transaction.occurred_on,
-        account_last4=parsed.account_last4,
-        account_id=transaction.account_id,
-        reference_id=parsed.reference_id,
-        parser_version=parsed.parser_version,
-        transaction_id=transaction.id,
-        note=note,
-        reviewed_at=_utcnow(),
-    )
-    db.add(candidate)
-    write_effect(EffectResource.finance)
+async def apply_triage(
+    db: AsyncSession, user_id: str, record: FinanceSourceRecord, settled: triage.Triage
+) -> EmailOutcome:
+    """Settle an email code already understands: no model call, never a row."""
+    institution = institution_for_domain(record.dkim_domain)
+    label = verify.KIND_LABELS.get(settled.kind, "mail")
+    record.parse_state = settled.parse_state
+    record.kind = settled.kind
+    record.summary = (f"{institution} {label}" if institution else label.capitalize())[:255]
+    record.parse_note = f"Not read: {settled.reason.replace('_', ' ')}."
+    record.parser_version = triage.TRIAGE_VERSION
+    record.extraction_model = None
+    record.parsed_at = pipeline.utcnow()
+    if settled.kind == "statement":
+        await handle_statement(db, user_id, record, None)
     await db.flush()
-    return pipeline.IngestOutcome(
-        source_record_id=record.id,
-        status=pipeline.MERGED,
-        candidate_id=candidate.id,
-        transaction_id=transaction.id,
-        note=note,
+    return EmailOutcome(
+        record_id=record.id,
+        kind=settled.kind,
+        action=verify.IGNORE,
+        status="triaged",
+        reasons=(settled.reason,),
     )
 
 
-def _automated_may_edit(row: FinanceTransaction) -> bool:
-    return not row.user_edited and row.source != "manual"
+def triage_record(record: FinanceSourceRecord, body: str) -> triage.Triage | None:
+    return triage.triage(
+        sender=record.sender, subject=record.subject, dkim_domain=record.dkim_domain, body=body
+    )
+
+
+async def extraction_progress(db: AsyncSession, user_id: str) -> dict[str, int]:
+    """``{pending, processed}`` over the owner's Gmail evidence ("Reading N of M")."""
+    result = await db.execute(
+        select(FinanceSourceRecord.parse_state, func.count())
+        .where(FinanceSourceRecord.user_id == user_id, FinanceSourceRecord.source == GMAIL_SOURCE)
+        .group_by(FinanceSourceRecord.parse_state)
+    )
+    counts = dict(result.tuples().all())
+    pending = counts.get("pending", 0) + counts.get("processing", 0)
+    processed = sum(counts.values()) - pending
+    return {"pending": int(pending), "processed": int(processed)}
+
+
+# --- Booking ------------------------------------------------------------------
+
+
+async def _local_day(db: AsyncSession, user_id: str, record: FinanceSourceRecord):
+    stamp = record.received_at or pipeline.utcnow()
+    tz = await user_tz(db, user_id)
+    return stamp.replace(tzinfo=UTC).astimezone(tz).date()
 
 
 async def _book(
@@ -368,18 +287,18 @@ async def _book(
     """Resolve and book one proven money-moving email; returns the reasons kept."""
     account: FinanceAccount | None = None
     account_last4 = assessment.account_last4
-    if assessment.account_last4 and assessment.account_kind and assessment.institution:
-        account = await discover_account(
+    if account_last4 and assessment.account_kind and assessment.institution:
+        account = await accounts.discover_account(
             db,
             user_id,
             institution=assessment.institution,
-            last4=assessment.account_last4,
+            last4=account_last4,
             kind=assessment.account_kind,
         )
         if account is None:
             account_last4 = None  # an archived ("not mine") account: ask, never book
         elif assessment.balance_minor is not None:
-            await _update_balance(
+            await accounts.update_balance(
                 db, user_id, account, assessment.balance_minor, record.received_at
             )
 
@@ -394,8 +313,12 @@ async def _book(
         if rule.direction and assessment.kind != "investment_confirmation":
             booking_type = rule.direction
             reasons = _without(reasons, verify.TYPE_UNCLEAR, verify.TYPE_CONFLICT)
-            if verify.type_conflicts(extraction.direction, booking_type):
+            if assessment.direction is None:
+                reasons.append(verify.TYPE_UNCLEAR)
+            elif verify.type_conflicts(assessment.direction, booking_type):
                 reasons.append(verify.TYPE_CONFLICT)
+    if account is not None and account.discovered:
+        reasons.append(verify.NEW_ACCOUNT)  # last: any other question is asked first
     head_id = rule.head_id if rule is not None and rule.head_id else None
     if head_id is None and extraction.head:
         head_id = context.heads.get(extraction.head.lower())
@@ -406,9 +329,20 @@ async def _book(
         counterparty = assessment.institution or counterparty
 
     amount = assessment.amount_minor or 0
-    day = assessment.occurred_on or (record.received_at or _utcnow()).date()
+    day = assessment.occurred_on or await _local_day(db, user_id, record)
+    payee = extraction.merchant or counterparty
 
-    def candidate(kind: str, stage_reason: str | None) -> ParsedCandidate:
+    def candidate(kind: str, open_reasons: list[str]) -> ParsedCandidate:
+        stage_reason = open_reasons[0] if open_reasons else None
+        question: str | None = None
+        options: tuple[dict, ...] = ()
+        if stage_reason == verify.NEW_ACCOUNT and account is not None:
+            question = finance_service.account_review_question(account)
+            options = tuple(finance_service.account_review_options())
+        elif stage_reason and extraction.review_question:
+            question = model_question(extraction.review_question, amount, payee)
+            if question is not None:
+                options = review_options(extraction, context, assessment.direction)
         return ParsedCandidate(
             parser_id="gmail-llm",
             parser_version=PROMPT_VERSION,
@@ -427,60 +361,37 @@ async def _book(
             head_id=head_id,
             account_id=account.id if account is not None else None,
             stage_reason=stage_reason,
-            review_question=extraction.review_question if stage_reason else None,
-            review_options=_review_options(extraction, context) if stage_reason else (),
+            stage_reasons=tuple(open_reasons),
+            review_question=question,
+            review_options=options,
         )
 
     if assessment.kind == "investment_confirmation":
-        debit = await _find_investment_debit(db, user_id, amount, day, counterparty)
-        parsed = candidate("investment", reasons[0] if reasons else None)
-        if debit is not None:
-            # The platform confirms what the bank debit was: it is Invested.
-            if _automated_may_edit(debit):
-                update: dict = {"direction": "investment"}
-                if not debit.counterparty and counterparty:
-                    update["counterparty"] = counterparty
-                if debit.status == "needs_review":
-                    # The debit's open question was its type; the platform answered it.
-                    update["status"] = "posted"
-                await finance_service.update_transaction(
-                    db, user_id, debit, update, owner_edit=False
-                )
-            outcome = await _merge_evidence(
-                db, user_id, record, parsed, debit, "Investment confirmation for this debit."
-            )
-            return outcome, tuple(reasons)
+        paired = await investments.pair_confirmation(
+            db, user_id, record, candidate("investment", reasons), day=day, platform=counterparty
+        )
+        if paired is not None:
+            return paired, tuple(reasons)
         reasons.append(verify.INVESTMENT_UNPAIRED)
-        parsed = candidate("investment", reasons[0])
+        reasons.sort(key=lambda reason: reason != verify.INVESTMENT_UNPAIRED)
+        parsed = candidate("investment", reasons)
         return await pipeline.book_parsed(db, user_id, record, parsed), tuple(reasons)
 
-    if (
-        account is not None
-        and extraction.direction == "debit"
-        and booking_type in ("expense", "transfer", "investment")
-    ):
-        payees = [extraction.counterparty, extraction.merchant, extraction.title]
-        staged = await _find_unpaired_investment(db, user_id, amount, day, payees)
-        if staged is not None:
-            # The bank debit behind an earlier confirmation: proven both ways.
-            await finance_service.update_transaction(
-                db,
-                user_id,
-                staged,
-                {"account_id": account.id, "status": "posted", "occurred_on": day},
-                owner_edit=False,
-            )
-            outcome = await _merge_evidence(
-                db,
-                user_id,
-                record,
-                candidate("investment", None),
-                staged,
-                "Bank debit for an investment confirmation.",
-            )
-            return outcome, tuple(reasons)
+    if account is not None and assessment.direction == "debit" and booking_type in pipeline.OUTFLOW:
+        completed = await investments.complete_staged_investment(
+            db,
+            user_id,
+            record,
+            candidate("investment", reasons),
+            account=account,
+            day=day,
+            payees=[extraction.counterparty, extraction.merchant, extraction.title],
+            debit_reasons=set(reasons),
+        )
+        if completed is not None:
+            return completed, tuple(reasons)
 
-    parsed = candidate(booking_type or "unknown", reasons[0] if reasons else None)
+    parsed = candidate(booking_type or "unknown", reasons)
     return await pipeline.book_parsed(db, user_id, record, parsed), tuple(reasons)
 
 
@@ -534,6 +445,8 @@ async def apply_extraction(
     }.get(assessment.action, "skipped")
     reasons = assessment.reasons
     transaction_id: str | None = None
+    if extraction.kind == "statement":
+        await handle_statement(db, user_id, record, extraction)
     if book and assessment.action in (verify.BOOK, verify.STAGE):
         outcome, reasons = await _book(db, user_id, record, extraction, assessment, context)
         transaction_id = outcome.transaction_id
@@ -550,7 +463,7 @@ async def apply_extraction(
     record.parser_version = PROMPT_VERSION
     record.extraction_model = model[:120]
     record.parse_note = _note(assessment, status, reasons)
-    record.parsed_at = _utcnow()
+    record.parsed_at = pipeline.utcnow()
     record.extraction_encrypted = encrypt_body(
         json.dumps(
             {
@@ -593,35 +506,73 @@ async def apply_extraction(
 # --- The pass -----------------------------------------------------------------
 
 
-async def _pending_records(db: AsyncSession, user_id: str, limit: int) -> list[FinanceSourceRecord]:
-    result = await db.execute(
-        select(FinanceSourceRecord)
-        .where(
-            FinanceSourceRecord.user_id == user_id,
-            FinanceSourceRecord.source == GMAIL_SOURCE,
-            FinanceSourceRecord.parse_state == "pending",
-        )
-        # Newest first: the current month fills before the six-month backlog.
-        .order_by(FinanceSourceRecord.received_at.desc(), FinanceSourceRecord.created_at.desc())
-        .limit(limit)
+def _claimable():
+    stale = pipeline.utcnow() - STALE_CLAIM
+    return or_(
+        FinanceSourceRecord.parse_state == "pending",
+        and_(
+            FinanceSourceRecord.parse_state == "processing",
+            FinanceSourceRecord.updated_at < stale,
+        ),
     )
-    return list(result.scalars().all())
+
+
+async def _claim(
+    db: AsyncSession, user_id: str, limit: int, *, seen: set[str] | None = None
+) -> list[FinanceSourceRecord]:
+    """Claim up to ``limit`` records for this pass (newest first), atomically each.
+
+    ``seen`` are records this pass already tried: a released failure waits for
+    the next pass instead of being retried at once.
+    """
+    statement = select(FinanceSourceRecord.id).where(
+        FinanceSourceRecord.user_id == user_id,
+        FinanceSourceRecord.source == GMAIL_SOURCE,
+        _claimable(),
+    )
+    if seen:
+        statement = statement.where(FinanceSourceRecord.id.not_in(seen))
+    result = await db.execute(
+        statement
+        # Newest first: the current month fills before the six-month backlog.
+        .order_by(
+            FinanceSourceRecord.received_at.desc(), FinanceSourceRecord.created_at.desc()
+        ).limit(limit)
+    )
+    claimed: list[str] = []
+    for record_id in result.scalars().all():
+        outcome = await db.execute(
+            update(FinanceSourceRecord)
+            .where(FinanceSourceRecord.id == record_id, _claimable())
+            .values(parse_state="processing", updated_at=pipeline.utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if outcome.rowcount == 1:
+            claimed.append(record_id)
+    if not claimed:
+        return []
+    rows = await db.execute(
+        select(FinanceSourceRecord)
+        .where(FinanceSourceRecord.id.in_(claimed))
+        .order_by(FinanceSourceRecord.received_at.desc(), FinanceSourceRecord.created_at.desc())
+        .execution_options(populate_existing=True)
+    )
+    return list(rows.scalars().all())
 
 
 async def _note_failure(db: AsyncSession, user_id: str, record_id: str, error: Exception) -> None:
-    record = await db.get(FinanceSourceRecord, record_id)
-    if record is None or record.user_id != user_id or record.parse_state != "pending":
+    """Release the claim: back to ``pending`` for the next pass, ``failed`` after 3."""
+    record = await db.get(FinanceSourceRecord, record_id, populate_existing=True)
+    if record is None or record.user_id != user_id or record.parse_state != "processing":
         return
     record.parse_attempts = (record.parse_attempts or 0) + 1
     if record.parse_attempts >= MAX_ATTEMPTS:
         record.parse_state = "failed"
         record.parse_note = f"Extraction failed ({type(error).__name__})."[:255]
-        record.parsed_at = _utcnow()
+        record.parsed_at = pipeline.utcnow()
+    else:
+        record.parse_state = "pending"
     await db.flush()
-
-
-def _model_name(llm: LLMClient) -> str:
-    return str(getattr(llm, "model", None) or settings.extraction_model)
 
 
 async def process_pending(
@@ -630,58 +581,41 @@ async def process_pending(
     *,
     llm: LLMClient | None = None,
     limit: int = PASS_LIMIT,
+    time_budget: float = PASS_SECONDS,
+    concurrency: int = CONCURRENCY,
+    clock: Callable[[], float] = time.monotonic,
 ) -> ProcessReport:
     """One bounded extraction pass over an owner's pending Gmail evidence."""
     if user_id in _in_flight:
         return ProcessReport(status="busy")
     _in_flight.add(user_id)
     try:
-        return await _process_pending(db, user_id, llm=llm, limit=limit)
+        return await _process_pending(
+            db,
+            user_id,
+            llm=llm,
+            limit=limit,
+            deadline=clock() + time_budget,
+            concurrency=max(1, concurrency),
+            clock=clock,
+        )
     finally:
         _in_flight.discard(user_id)
 
 
-async def _process_pending(
-    db: AsyncSession, user_id: str, *, llm: LLMClient | None, limit: int
-) -> ProcessReport:
-    report = ProcessReport()
-    records = await _pending_records(db, user_id, limit)
-    if not records:
-        await db.commit()
-        return report
-    items: list[PendingEmail] = []
-    for record in records:
-        if not record.raw_body_encrypted:
-            record.parse_state = "failed"
-            record.parse_note = "No stored email body."
-            report.failed += 1
-            continue
+async def _read(
+    llm: LLMClient,
+    item: PendingEmail,
+    context: OwnerContext,
+    user_id: str,
+    gate: asyncio.Semaphore,
+    calls: list,
+) -> EmailExtraction | Exception:
+    """One model call, outside any transaction; telemetry is buffered, not flushed."""
+    async with gate:
         try:
-            body = decrypt_body(record.raw_body_encrypted)
-        except Exception:  # noqa: BLE001 - a rotated secret leaves unreadable evidence
-            record.parse_state = "failed"
-            record.parse_note = "Stored email cannot be decrypted."
-            report.failed += 1
-            continue
-        items.append(
-            PendingEmail(
-                record_id=record.id,
-                sender=record.sender,
-                subject=record.subject,
-                received_at=record.received_at,
-                body=body,
-            )
-        )
-    context = await owner_context(db, user_id)
-    # End the read transaction: the model call must not hold the SQLite writer.
-    await db.commit()
-
-    llm = llm or get_llm_client(settings.extraction_model)
-    model = _model_name(llm)
-    for item in items:
-        try:
-            with telemetry.llm_call_scope(TELEMETRY_PURPOSE, user_id=user_id, session=db):
-                extraction = await extract_email(
+            with telemetry.llm_call_scope(TELEMETRY_PURPOSE, user_id=user_id, sink=calls.append):
+                return await extract_email(
                     llm,
                     sender=item.sender,
                     subject=item.subject,
@@ -689,42 +623,72 @@ async def _process_pending(
                     body=item.body,
                     heads=context.head_names,
                     rules=context.rules,
+                    sender_class=item.sender_class,
                 )
         except Exception as exc:  # noqa: BLE001 - one bad read costs one record
-            logger.warning(
-                "finance email extraction failed user=%s record=%s error=%s",
-                user_id,
-                item.record_id,
-                type(exc).__name__,
-            )
-            await _note_failure(db, user_id, item.record_id, exc)
+            return exc
+
+
+async def _process_pending(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    llm: LLMClient | None,
+    limit: int,
+    deadline: float,
+    concurrency: int,
+    clock: Callable[[], float],
+) -> ProcessReport:
+    report = ProcessReport()
+    context: OwnerContext | None = None
+    client: LLMClient | None = llm
+    gate = asyncio.Semaphore(concurrency)
+    seen: set[str] = set()
+    while report.processed + report.failed < limit and clock() < deadline:
+        batch = await _claim(
+            db, user_id, min(concurrency, limit - report.processed - report.failed), seen=seen
+        )
+        if not batch:
             await db.commit()
-            report.failed += 1
-            continue
-        try:
-            record = await db.get(FinanceSourceRecord, item.record_id)
-            if record is None or record.parse_state != "pending":
-                report.count("skipped")  # a concurrent pass got here first
-                await db.commit()
+            break
+        seen.update(record.id for record in batch)
+        if context is None:
+            context = await owner_context(db, user_id)
+        items: list[PendingEmail] = []
+        for record in batch:
+            body = _readable_body(record, report)
+            if body is None:
                 continue
-            outcome = await apply_extraction(
-                db, user_id, record, item.body, extraction, model=model, context=context
+            settled = triage_record(record, body)
+            if settled is not None:
+                outcome = await apply_triage(db, user_id, record, settled)
+                report.processed += 1
+                report.count(outcome.status)
+                continue
+            items.append(
+                PendingEmail(
+                    record_id=record.id,
+                    sender=record.sender,
+                    subject=record.subject,
+                    received_at=record.received_at,
+                    body=body,
+                    sender_class=sender_class(record.dkim_domain),
+                )
             )
-            await db.commit()
-        except Exception as exc:  # noqa: BLE001
-            await db.rollback()
-            logger.warning(
-                "finance email booking failed user=%s record=%s error=%s",
-                user_id,
-                item.record_id,
-                type(exc).__name__,
-            )
-            await _note_failure(db, user_id, item.record_id, exc)
-            await db.commit()
-            report.failed += 1
+        # Commit the claims and triage: the model calls must not hold the writer.
+        await db.commit()
+        if not items:
             continue
-        report.processed += 1
-        report.count(outcome.status)
+        client = client or get_llm_client(settings.extraction_model)
+        calls: list = []
+        reads = await asyncio.gather(
+            *(_read(client, item, context, user_id, gate, calls) for item in items)
+        )
+        for call in calls:
+            db.add(LLMCall(**asdict(call)))
+        model = model_name(client)
+        for item, extraction in zip(items, reads, strict=True):
+            await _write_one(db, user_id, item, extraction, model, context, report)
     logger.info(
         "finance email extraction user=%s processed=%d failed=%d outcomes=%s",
         user_id,
@@ -733,6 +697,68 @@ async def _process_pending(
         report.by_status,
     )
     return report
+
+
+def _readable_body(record: FinanceSourceRecord, report: ProcessReport) -> str | None:
+    if not record.raw_body_encrypted:
+        record.parse_state = "failed"
+        record.parse_note = "No stored email body."
+        report.failed += 1
+        return None
+    try:
+        return decrypt_body(record.raw_body_encrypted)
+    except Exception:  # noqa: BLE001 - a rotated secret leaves unreadable evidence
+        record.parse_state = "failed"
+        record.parse_note = "Stored email cannot be decrypted."
+        report.failed += 1
+        return None
+
+
+async def _write_one(
+    db: AsyncSession,
+    user_id: str,
+    item: PendingEmail,
+    extraction: EmailExtraction | Exception,
+    model: str,
+    context: OwnerContext,
+    report: ProcessReport,
+) -> None:
+    """Write one email's result and commit it on its own (writes stay serial)."""
+    if isinstance(extraction, Exception):
+        logger.warning(
+            "finance email extraction failed user=%s record=%s error=%s",
+            user_id,
+            item.record_id,
+            type(extraction).__name__,
+        )
+        await _note_failure(db, user_id, item.record_id, extraction)
+        await db.commit()
+        report.failed += 1
+        return
+    try:
+        record = await db.get(FinanceSourceRecord, item.record_id, populate_existing=True)
+        if record is None or record.parse_state != "processing":
+            report.count("skipped")
+            await db.commit()
+            return
+        outcome = await apply_extraction(
+            db, user_id, record, item.body, extraction, model=model, context=context
+        )
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        logger.warning(
+            "finance email booking failed user=%s record=%s error=%s",
+            user_id,
+            item.record_id,
+            type(exc).__name__,
+        )
+        await _note_failure(db, user_id, item.record_id, exc)
+        await db.commit()
+        report.failed += 1
+        return
+    report.processed += 1
+    report.count(outcome.status)
 
 
 async def process_all_pending(*, limit: int = PASS_LIMIT) -> dict[str, int]:
@@ -746,10 +772,7 @@ async def process_all_pending(*, limit: int = PASS_LIMIT) -> dict[str, int]:
     async with async_session() as db:
         result = await db.execute(
             select(FinanceSourceRecord.user_id)
-            .where(
-                FinanceSourceRecord.source == GMAIL_SOURCE,
-                FinanceSourceRecord.parse_state == "pending",
-            )
+            .where(FinanceSourceRecord.source == GMAIL_SOURCE, _claimable())
             .distinct()
         )
         user_ids = list(result.scalars().all())

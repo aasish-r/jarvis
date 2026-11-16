@@ -5,12 +5,15 @@ tested against (ADR-0055 Addendum #2), but it carries account digits, names,
 phone numbers, VPAs, email addresses and reference ids. :class:`Anonymizer`
 replaces each of those with a fake that is **consistent across one export** (the
 same card ending 2210 becomes the same fake everywhere, so duplicate alerts still
-duplicate) while amounts, merchant names, dates and layout stay as they were — so
-the exported emails still exercise the amount verifier and the matcher.
+duplicate) while amounts, merchant names, dates and layout stay — so the
+exported emails still exercise the amount verifier and the matcher.
 
-Pure and deterministic; it is applied to the body, subject, sender and the
-stored extraction alike. It errs towards over-replacing: a name it cannot tell
-from a merchant (a payee with no merchant) is replaced.
+It errs towards over-replacing: a name it cannot tell from a merchant (a payee
+with no merchant, a greeting) is replaced everywhere it appears, and a final
+scrub replaces any remaining run of six or more digits (spaces and dashes
+allowed) that is not a money figure, a date or a toll-free helpline.
+:func:`leaks` is the export's last check: the file is refused if the owner's
+name, email or any of their account last-4s survive.
 """
 
 from __future__ import annotations
@@ -19,12 +22,19 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from app.domains.finance.capture.amounts import money_figures
 from app.domains.finance.capture.trust import sender_class
 
 _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)\b")
 # A UPI VPA: handle with no dot (``@ybl``, ``@okhdfcbank``, ``@icici``).
 _VPA_RE = re.compile(r"\b([A-Za-z0-9._\-]{2,})@([A-Za-z][A-Za-z0-9]{1,24})\b(?!\.[A-Za-z])")
-_PHONE_RE = re.compile(r"(?<![\d,.])(?:\+91[\s\-]?|0)?([6-9]\d{9})(?![\d,]|\.\d)")
+# Phones: +91/0 prefix optional, plain or spaced/dashed (98765 43210, 987-654-3210).
+_PHONE_RE = re.compile(
+    r"(?<![\d,.])(?:\+91[\s\-]?|0)?([6-9]\d{4}[\s\-]?\d{5}|[6-9]\d{2}[\s\-]\d{3}[\s\-]\d{4})"
+    r"(?![\d,]|\.\d)"
+)
+# Card / account / Aadhaar numbers written in groups (4111 1111 1111 1111, 1234-5678-9012).
+_GROUPED_NUMBER_RE = re.compile(r"(?<![\d,.])\d{4}(?:[ \-]\d{4}){2,3}(?![\d,]|\.\d)")
 # Masked account/card digits (XX1234, **4321, xx3344, XXXX-XXXX-1234).
 _MASKED_RE = re.compile(r"((?:[Xx*•]{2,}[\s\-]?)+)(\d{2,6})(?!\d)")
 # Digits right after an account word ("card ending 2210", "A/C no. 5566").
@@ -32,15 +42,24 @@ _ACCOUNT_WORD_RE = re.compile(
     r"(?i)\b((?:ending(?:\s+with)?|card(?:\s+no\.?)?|supercard|a/c(?:\s+no\.?)?|"
     r"account(?:\s+no\.?)?|acct(?:\s+no\.?)?)[\s:#.]*)(\d{4,6})(?!\d)"
 )
+# Identifiers after a label: customer ID / CRN / IMPS / reference / order / txn ids.
+_LABELLED_ID_RE = re.compile(
+    r"(?i)\b((?:cust(?:omer)?\s*id|crn|imps(?:\s*ref)?|utr|rrn|ref(?:erence)?(?:\s*(?:no|number))?"
+    r"|order(?:\s*(?:id|no|number))?|txn\s*id|transaction\s*id|invoice(?:\s*no)?|loan\s+account)"
+    r"\.?\s*[:#.\-]*\s*)([A-Z0-9][A-Z0-9\-]{4,})",
+)
 # References: long digit runs and mixed alphanumeric ids (UTR, RRN, order ids).
 # Toll-free helplines (1800/1860 …) are the bank's, not the owner's: they stay.
 _REFERENCE_RE = re.compile(
     r"(?<![\d,.])(?!18[06]0)(?=[A-Z0-9]*\d{6})([A-Z]{0,6}\d[A-Z0-9]{8,})(?![\d,]|\.\d)"
 )
-_PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+_PAN_RE = re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b")
 _SALUTATION_RE = re.compile(
-    r"\b(Dear|Hi|Hello)\s+((?:[A-Z][A-Za-z.]*)(?:\s+[A-Z][A-Za-z.]*){0,3})(?=\s*[,!:\n])"
+    r"\b(Dear|Hi|Hello|Hey)\s+((?:[A-Z][A-Za-z.']*)(?:\s+[A-Z][A-Za-z.']*){0,3})\b(?=\s*[,!:\n])"
 )
+_DIGIT_RUN_RE = re.compile(r"(?<![\w.,])\d(?:[ \-]?\d){5,}(?![\w,]|\.\d)")
+_DATE_RE = re.compile(r"(?<!\d)\d{1,4}[\-/]\d{1,2}[\-/]\d{2,4}(?!\d)")
+_HELPLINE_RE = re.compile(r"^18[06]0")
 _GENERIC_SALUTATIONS = frozenset(
     {
         "customer",
@@ -55,6 +74,7 @@ _GENERIC_SALUTATIONS = frozenset(
         "member",
         "there",
         "team",
+        "owner",
     }
 )
 
@@ -62,17 +82,21 @@ _GENERIC_SALUTATIONS = frozenset(
 class Anonymizer:
     """One export's consistent mapping from real identifiers to fakes."""
 
-    def __init__(self, *, owner_names: Iterable[str] = (), person_names: Iterable[str] = ()):
+    def __init__(
+        self,
+        *,
+        owner_names: Iterable[str] = (),
+        person_names: Iterable[str] = (),
+        avoid_digits: Iterable[str] = (),
+    ):
         self._maps: dict[str, dict[str, str]] = {}
+        self._fakes: set[str] = set()
+        self._avoid = {digits for digits in avoid_digits if digits}
         names = {name.strip() for name in owner_names if name and len(name.strip()) >= 3}
         for full in list(names):
             names.update(part for part in full.split() if len(part) >= 3)
         self._owner = sorted(names, key=len, reverse=True)
-        self._people = sorted(
-            {name.strip() for name in person_names if name and len(name.strip()) >= 3},
-            key=len,
-            reverse=True,
-        )
+        self._people = {name.strip() for name in person_names if name and len(name.strip()) >= 3}
 
     # --- mapping ---------------------------------------------------------------
 
@@ -80,7 +104,13 @@ class Anonymizer:
         table = self._maps.setdefault(kind, {})
         key = original.lower()
         if key not in table:
-            table[key] = make(len(table) + 1)
+            n = len(table) + 1
+            fake = make(n)
+            while fake in self._avoid or (fake in self._fakes and fake != original):
+                n += 1000
+                fake = make(n)
+            table[key] = fake
+            self._fakes.add(fake)
         return table[key]
 
     def digits(self, original: str) -> str:
@@ -89,13 +119,21 @@ class Anonymizer:
         return self._fake("digits", original, lambda n: str(1000 + n).rjust(width, "0")[-width:])
 
     def person(self, original: str) -> str:
-        return self._fake("person", original, lambda n: f"Person {chr(64 + (n - 1) % 26 + 1)}")
+        return self._fake(
+            "person",
+            " ".join(original.split()),
+            lambda n: f"Person {chr(64 + (n - 1) % 26 + 1)}{'' if n <= 26 else n}",
+        )
 
     def reference(self, original: str) -> str:
-        width = len(original)
+        digits_only = re.sub(r"[\s\-]", "", original)
+        width = len(digits_only)
         return self._fake(
-            "ref", original, lambda n: str(900000000000 + n).rjust(width, "0")[-width:]
+            "ref", digits_only, lambda n: str(900000000000 + n).rjust(width, "0")[-width:]
         )
+
+    def _phone(self, original: str) -> str:
+        return self._fake("phone", re.sub(r"[\s\-]", "", original), lambda n: f"90000{n:05d}")
 
     # --- text ------------------------------------------------------------------
 
@@ -106,36 +144,62 @@ class Anonymizer:
         return self._fake("email", match.group(0), lambda n: f"person{n}@example.com")
 
     def _vpa(self, match: re.Match) -> str:
-        local, handle = match.group(1), match.group(2)
-        fake = self._fake("vpa", local, lambda n: f"payee{n}")
-        return f"{fake}@{handle}"
+        fake = self._fake("vpa", match.group(1), lambda n: f"payee{n}")
+        return f"{fake}@{match.group(2)}"
+
+    def learn_names(self, value: str | None) -> None:
+        """Remember greeting names ("Dear Aasish R,") so they are replaced everywhere."""
+        for match in _SALUTATION_RE.finditer(value or ""):
+            name = match.group(2).strip()
+            if name.lower() not in _GENERIC_SALUTATIONS:
+                self._people.add(name)
+
+    def _scrub(self, text: str) -> str:
+        money = [(figure.start, figure.end) for figure in money_figures(text)]
+        money += [(match.start(), match.end()) for match in _DATE_RE.finditer(text)]
+
+        def replace(match: re.Match) -> str:
+            raw = match.group(0)
+            if raw in self._fakes or _HELPLINE_RE.match(raw):
+                return raw
+            if any(start < match.end() and match.start() < end for start, end in money):
+                return raw
+            return self.reference(raw)
+
+        return _DIGIT_RUN_RE.sub(replace, text)
 
     def text(self, value: str | None) -> str | None:
         if not value:
             return value
         out = value
-        for name in self._people:
-            out = re.sub(re.escape(name), lambda m: self.person(m.group(0)), out, flags=re.I)
+        self.learn_names(out)
+        for name in sorted(self._people, key=len, reverse=True):
+            out = re.sub(
+                rf"(?<!\w){re.escape(name)}(?!\w)",
+                lambda m: self.person(m.group(0)),
+                out,
+                flags=re.I,
+            )
         for name in self._owner:
             out = re.sub(rf"\b{re.escape(name)}\b", "Owner", out, flags=re.I)
-        out = _SALUTATION_RE.sub(self._salutation, out)
         out = _EMAIL_RE.sub(self._email, out)
         out = _VPA_RE.sub(self._vpa, out)
         out = _PAN_RE.sub("AAAAA0000A", out)
+        out = _GROUPED_NUMBER_RE.sub(lambda m: self.reference(m.group(0)), out)
         out = _MASKED_RE.sub(lambda m: m.group(1) + self.digits(m.group(2)), out)
         out = _ACCOUNT_WORD_RE.sub(lambda m: m.group(1) + self.digits(m.group(2)), out)
         out = _PHONE_RE.sub(lambda m: m.group(0).replace(m.group(1), self._phone(m.group(1))), out)
-        out = _REFERENCE_RE.sub(lambda m: self.reference(m.group(1)), out)
-        return out
+        out = _LABELLED_ID_RE.sub(lambda m: m.group(1) + self.identifier(m.group(2)), out)
+        out = _REFERENCE_RE.sub(lambda m: self.identifier(m.group(1)), out)
+        return self._scrub(out)
 
-    def _phone(self, original: str) -> str:
-        return self._fake("phone", original, lambda n: f"90000{n:05d}")
-
-    def _salutation(self, match: re.Match) -> str:
-        name = match.group(2)
-        if name.lower() in _GENERIC_SALUTATIONS or name == "Owner":
-            return match.group(0)
-        return f"{match.group(1)} {self.person(name)}"
+    def identifier(self, value: str) -> str:
+        """One fake per reference/id, the same wherever it appears (body or reading)."""
+        if value in self._fakes or not re.search(r"\d", value):
+            return value
+        if re.fullmatch(r"[\d\s\-]+", value):
+            return self.reference(value)
+        return self._fake("id", value, lambda n: f"ID{n:06d}")
 
     def value(self, value: Any) -> Any:
         """Apply :meth:`text` through a JSON-shaped value (the stored extraction)."""
@@ -149,8 +213,30 @@ class Anonymizer:
                 if key == "account_last4" and isinstance(item, str) and item.isdigit():
                     out[key] = self.digits(item)
                 elif key == "reference_id" and isinstance(item, str):
-                    out[key] = self.reference(item) if re.search(r"\d", item) else item
+                    out[key] = self.identifier(item.strip())
                 else:
                     out[key] = self.value(item)
             return out
         return value
+
+
+def leaks(
+    text: str, *, owner_name: str | None, owner_email: str | None, last4s: Iterable[str]
+) -> list[str]:
+    """What identifying the export still contains (kinds only, never values)."""
+    found: list[str] = []
+    lowered = text.lower()
+    for part in (owner_name or "").split():
+        if len(part) >= 3 and re.search(rf"\b{re.escape(part.lower())}\b", lowered):
+            found.append("owner_name")
+            break
+    if owner_email and owner_email.lower() in lowered:
+        found.append("owner_email")
+    without_money = text
+    for figure in sorted(money_figures(text), key=lambda f: f.start, reverse=True):
+        without_money = without_money[: figure.start] + " " + without_money[figure.end :]
+    for last4 in last4s:
+        if last4 and re.search(rf"(?<!\d){re.escape(last4)}(?!\d)", without_money):
+            found.append("account_last4")
+            break
+    return found

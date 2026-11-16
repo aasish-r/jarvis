@@ -35,7 +35,11 @@ from app.domains.finance.capture import evidence, gmail_client, processor
 from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
 from app.domains.finance.capture.gmail_query import build_query
 from app.domains.finance.capture.models import FinanceGmailConnection
-from app.domains.finance.capture.schemas import GmailBackfillStatus, GmailConnectionStatus
+from app.domains.finance.capture.schemas import (
+    GmailBackfillStatus,
+    GmailConnectionStatus,
+    GmailExtractionStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +134,7 @@ async def get_status(db: AsyncSession, user_id: str) -> GmailConnectionStatus:
             imported=conn.backfill_imported,
             window_start=conn.backfill_window_start,
         ),
+        extraction=GmailExtractionStatus(**await processor.extraction_progress(db, user_id)),
     )
 
 

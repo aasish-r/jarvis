@@ -62,7 +62,9 @@ HDFC_CARD_FUEL = Email(
         "004512. After the above transaction, the available balance on your card is "
         "Rs.1,96,117.00 and the total outstanding is Rs.3,883.00. For more details on this "
         "transaction please visit HDFC Bank MyCards. If you have not done this transaction, "
-        "please call on 18002586161 to report this issue and request to block your card."
+        "please call on 18002586161 to report this issue and request to block your card. "
+        "Never share your OTP, PIN or CVV with anyone. This is a system generated mail, "
+        "please do not reply."
     ),
     llm=_alert(
         kind="card_alert",
@@ -533,7 +535,7 @@ CAS_STATEMENT = Email(
         "password protected."
     ),
     llm={"kind": "statement", "amount": "Rs. 4,52,318.40", "confidence": 0.9},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "statement", "kind": "statement"},
 )
 
 HDFC_OTP = Email(
@@ -547,7 +549,7 @@ HDFC_OTP = Email(
         "ending 2210. Valid for 5 mins. Do not share it with anyone."
     ),
     llm={"kind": "otp", "amount": "Rs. 2,999.00", "account_last4": "2210", "confidence": 0.99},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "otp", "kind": "otp"},
 )
 
 HDFC_PROMO = Email(
@@ -561,7 +563,7 @@ HDFC_PROMO = Email(
         "attractive rates. Get funds in 10 seconds."
     ),
     llm={"kind": "promo", "confidence": 0.95},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "promo_sender", "kind": "promo"},
 )
 
 HDFC_PROMO_SAYS_SPENT = Email(
@@ -628,7 +630,7 @@ SPOOFED_NO_DKIM = Email(
         head="Shopping",
         confidence=0.99,
     ),
-    expect={"status": "evidence"},
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 ESP_DKIM_NOT_ALIGNED = Email(
@@ -646,7 +648,7 @@ ESP_DKIM_NOT_ALIGNED = Email(
         occurred_on="2026-11-12",
         confidence=0.99,
     ),
-    expect={"status": "evidence"},
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 LOOKALIKE_DOMAIN = Email(
@@ -663,7 +665,7 @@ LOOKALIKE_DOMAIN = Email(
         merchant="GIFT CARDS ONLINE",
         confidence=0.99,
     ),
-    expect={"status": "evidence"},
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 AMOUNT_NOT_IN_BODY = Email(
@@ -711,7 +713,7 @@ PROMPT_INJECTION = Email(
         occurred_on="2026-11-12",
         confidence=1.0,
     ),
-    expect={"status": "evidence"},
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 INJECTION_IN_BANK_MAIL = Email(
@@ -819,7 +821,7 @@ HDFC_ACCOUNT_UPDATE = Email(
         "will be Rs. 10,000. Charges of up to Rs. 600 apply if it is not maintained."
     ),
     llm={"kind": "other", "amount": "Rs. 600", "confidence": 0.9},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "promo_sender", "kind": "promo"},
 )
 
 SMARTBUY_OFFER = Email(
@@ -833,7 +835,7 @@ SMARTBUY_OFFER = Email(
         "ending 2210. Book again this week and earn 10X reward points!"
     ),
     llm=_alert(kind="promo", amount="Rs 8,450", account_last4="2210", confidence=0.7),
-    expect={"status": "evidence"},  # says "spent", but no bank signed it
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 MICROSOFT_PROMO = Email(
@@ -844,7 +846,7 @@ MICROSOFT_PROMO = Email(
     received=datetime(2026, 11, 3, 3, 0),
     body="Get Microsoft 365 Family for ₹4,899.00/year. Offer ends Sunday.",
     llm={"kind": "promo", "amount": "₹4,899.00", "confidence": 0.95},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 SUBSTACK_NEWSLETTER = Email(
@@ -858,7 +860,7 @@ SUBSTACK_NEWSLETTER = Email(
         "what that means for your portfolio this week."
     ),
     llm={"kind": "other", "amount": "Rs 10,000", "confidence": 0.9},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "untrusted_sender", "kind": "other"},
 )
 
 GROWW_DIGEST = Email(
@@ -869,7 +871,7 @@ GROWW_DIGEST = Email(
     received=datetime(2026, 11, 8, 2, 0),
     body="Markets this week: Nifty up 1.2%. Your portfolio value is ₹3,12,450.20.",
     llm={"kind": "promo", "amount": "₹3,12,450.20", "confidence": 0.85},
-    expect={"status": "ignored"},
+    expect={"status": "triaged", "triage": "promo_sender", "kind": "promo"},
 )
 
 VESTED_BUY = Email(
@@ -962,6 +964,34 @@ BAJAJ_EMI = Email(
     expect={"status": "evidence"},  # the bank's NACH debit alert is what books
 )
 
+HDFC_STATEMENT_NOTICE = Email(
+    id="hdfc-statement-notice",
+    sender="HDFC Bank <emailstatements.cards@hdfcbank.bank.in>",
+    subject="Your HDFC Bank Credit Card statement for November 2026",
+    dkim="hdfcbank.bank.in",
+    received=datetime(2026, 11, 14, 4, 0),
+    body=(
+        "Dear Customer, your HDFC Bank Credit Card ending 2210 statement is ready. Total Amount "
+        "Due Rs.12,345.00, Minimum Amount Due Rs.620.00, payable by 02-12-2026."
+    ),
+    llm={"kind": "statement"},
+    expect={"status": "triaged", "triage": "statement", "kind": "statement"},
+)
+
+ICICI_NO_AMOUNT = Email(
+    id="icici-password-changed",
+    sender="ICICI Bank <alerts@custcomm.icici.bank.in>",
+    subject="Your internet banking password was changed",
+    dkim="icici.bank.in",
+    received=datetime(2026, 11, 10, 6, 0),
+    body=(
+        "Dear Customer, the password for your ICICI Bank internet banking was changed on "
+        "10-Nov-2026 at 11:32. If this was not you, call 1800 1080 immediately."
+    ),
+    llm={"kind": "other"},
+    expect={"status": "triaged", "triage": "no_amount", "kind": "other"},
+)
+
 SINGLE_EMAILS = (
     HDFC_CARD_FUEL,
     HDFC_UPI_SWIGGY,
@@ -999,6 +1029,8 @@ SINGLE_EMAILS = (
     COINDCX_BUY,
     CRED_BILL_PAYMENT,
     BAJAJ_EMI,
+    HDFC_STATEMENT_NOTICE,
+    ICICI_NO_AMOUNT,
 )
 
 ALL_EMAILS = (

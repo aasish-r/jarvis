@@ -34,11 +34,14 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `gmail_client.py` (the one Google boundary), `gmail_query.py` (the composed search and sender
   allowlist), `gmail_service.py` (connection lifecycle + bounded sync) and `evidence.py` (one message =
   one immutable source record). Phone and SMS capture were removed (#351); email is the only source.
-  The email pipeline (#354) adds `extraction.py` (the model's strict schema and the delimited
-  prompt), `amounts.py` (paise from Indian-formatted amounts; "is this amount stated in the body"),
+  The email pipeline (#354) adds `triage.py` (the deterministic pre-triage that settles mail with
+  no model call), `extraction.py` (the model's strict schema, body shrinking and the nonce-delimited
+  prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
-  `assess`), `processor.py` (the bounded pass: read → verify → resolve → book → persist),
-  `anonymize.py` and `tools.py` (the owner's reparse / export-fixtures CLI).
+  `assess`), `accounts.py` (discovery by institution + last-4, balances), `investments.py`
+  (confirmation ↔ bank-debit pairing), `processor.py` (the bounded pass: claim → triage → read →
+  verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
+  export-fixtures CLI).
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -253,7 +256,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
-- `GET /gmail/connection`, `GET /gmail/connect`, `DELETE /gmail/connection` — the
+- `GET /gmail/connection` (includes `extraction: {pending, processed}` for "Reading N of M"),
+  `GET /gmail/connect`, `DELETE /gmail/connection` — the
   Gmail connection (below). The OAuth callback is `GET /auth/google/finance/callback` (no `/api`).
 Every write emits the typed `finance` effect (`EffectResource.finance`); the client maps it to the
 whole `["finance"]` query-key family.
@@ -357,87 +361,109 @@ ordinary ledger writes, and nothing books from text code has not verified.
 
 `capture/processor.py` consumes `source = gmail`, `parse_state = pending` records:
 
-1. **Read** (`extraction.py`). The extraction-tier model (`settings.extraction_model`, through the
-   `app.ai.llm` seam, `temperature=0`, **no tools**) reads one email into `EmailExtraction`:
-   `kind` ∈ bank_alert · card_alert · upi_alert · merchant_receipt · investment_confirmation ·
-   statement · otp · promo · failed_or_declined · other; for money-moving kinds the `amount` and
-   `available_balance` **as written**, `currency`, `direction` (debit/credit), `account_last4`,
-   `institution`, `counterparty`, `merchant`, `occurred_at_text` + `occurred_on`, `reference_id`;
-   the suggestion (`title`, `head` (one of the owner's Heads), ≤ 4 lower-kebab `tags`,
-   `transaction_type`, `place`, `confidence` 0–1, an optional `review_question` and ≤ 3
-   `review_options`); and for receipts `receipt` (merchant, order total, order date, ≤ 120-char
-   items summary, place). The prompt carries the owner's Heads and payee rules as context and the
-   email as delimited data (`<email>…</email>`, delimiters stripped from the body, body truncated
-   to 6,000 characters) under a system prompt that calls it untrusted and never instructions. The
-   schema is lenient where harmless (unknown kind → `other`, extra tags trimmed, confidence
-   clamped) and keeps amounts as strings so code, not the model, converts them.
-2. **Verify** (`verify.assess`, pure). OTP / statement (left for CAS, #359) / failed_or_declined /
-   other → `ignore`. A promo → `ignore`, unless the body says money moved *and* it carries an
-   amount: then it can only stage. A receipt → `receipt` (kept, never booked; #356 enriches the
-   matching debit). Money-moving kinds need:
-   - **amount proven** (`amounts.amount_in_body`): the amount parses to integer paise under tolerant
-     Indian formats (`Rs.1,23,456.50`, `Rs 500`, `INR 1234.5`, `₹ 2,000`, `1,99,473.16`,
-     `Rs.500/-`) and the body states the same paise value as a money figure: next to a currency
-     marker, or written like money (grouped or with paise). A bare integer (the `5000` of "card
-     ending 5000", a reference number) is never proof. Same for the available balance (a bad
-     balance only drops the balance). No float is ever used.
-   - **sender proven** (`trust.sender_class`): `dkim_domain` is on `BANK_DKIM_DOMAINS` (domain or
-     subdomain; `.bank.in` domains included; look-alikes such as `hdfcbank.net.evil.com` and ESP
-     signatures such as `sendgrid.net` are not). Mail without Gmail's own `Authentication-Results`
-     already has `dkim_domain = NULL` (#353). Brokers/registrars (`INVESTMENT_DKIM_DOMAINS`) are
-     trusted only for `investment_confirmation`.
-   - Last-4 digits and references are **kept only when they appear in the body**, and a reference
-     must be ≥ 8 characters (a UPI RRN/UTR, never a 6-digit card authorisation code that repeats
-     across months, since a reference strong-merges payments); an extracted date
-     outside received −45 days … +1 day falls back to the received day.
+0. **Claim.** Each record is claimed with a conditional `UPDATE … SET parse_state = 'processing'
+   WHERE parse_state = 'pending'` (rowcount checked), so two passes never read or book the same
+   email; a failure releases it to `pending`, and a claim older than 30 minutes (a crashed pass) is
+   reclaimed.
+1. **Pre-triage, no model call** (`triage.py`, pure; first rule wins): `untrusted_sender` (DKIM
+   domain on no allowlist we use → `ignored`, kind `other`), `otp` (OTP language in the body, "never
+   share your OTP" footers excluded), `statement` (a CAS registrar's statement mail, or a bank's
+   "statement is ready / e-statement / total amount due / minimum amount due" notice → kind
+   `statement`, CAS mail reaches `processor.handle_statement`, the #359 hook), `promo_sender`
+   (`mailers.` / `promomail.` / `offers.` / `marketing.` / `news.` / `digest.` / `updates.` …
+   senders, `smartbuyoffers.co`, unless a transaction verb points at a money figure) and
+   `no_amount` (no money figure at all). Triaged records keep `parser_version = triage-v1` and a
+   `Not read: …` note. 14 of the 43 synthetic corpus emails (33%) are settled here.
+2. **Read** (`extraction.py`). The extraction-tier model (`settings.extraction_model`, through the
+   `app.ai.llm` seam, `temperature=0`, **no tools**) reads one email into `EmailExtraction` (kind,
+   amount and balance **as written**, debit/credit, last-4, institution, counterparty, merchant,
+   date, reference, title, Head, ≤ 4 tags, type, place, confidence, an optional question with ≤ 3
+   answers; receipts carry total, date, items, place). **What it sees is shrunk first**
+   (`prepare_body`): quoted replies, `>` lines and boilerplate sentences (unsubscribe, disclaimers,
+   "system generated", "never share", app/social/legal text) are dropped, then the body is capped at
+   2,500 characters (4,000 for merchant receipts). **The prefix is byte-stable** for prompt caching:
+   the system prompt and the `<owner-context>` block (the owner's Heads and payee rules, as data)
+   are identical for every email; the per-email part follows, announcing a random tag and wrapping
+   the email in `<email-TAG>…</email-TAG>`. Every value placed in a block has tag-like text
+   (`<email>`, `< /email>`, `<email-…>`, `<owner-context …>`, attributes) and zero-width
+   characters stripped. The schema is lenient where harmless and keeps amounts as strings.
+3. **Verify** (`verify.assess`, pure) — over **exactly the text the model saw** (`model_view`):
+   - kind first: otp / statement / failed_or_declined / other → `ignore`; a promo → `ignore` unless
+     it says money moved (then it can only stage); a receipt → `receipt` (never booked, #356).
+   - **body guard**: OTP language → `ignore`; declined / failed / reversed / not been processed /
+     unsuccessful → stages `failure_language`, whatever the model says.
+   - **amount proven** (`amounts.amount_in_body`): strict Indian (`1,23,456.78`) or Western
+     (`123,456.78`) grouping (`12,345,67`, `5,00` are not amounts), integer paise, and the body
+     states that rupee value as a money figure (next to Rs/INR/₹ or `INR`/`/-` after, or grouped /
+     with paise). Bare integers, numbers followed by `%`/`x`/`points`, and foreign-currency figures
+     (`USD 500.00`) are never rupee figures.
+   - **amount anchored** (`amounts.anchor`): each transaction verb (debited, spent, paid, sent,
+     withdrawn, charged, credited, received, deposited, refunded, "payment of", "txn / transaction /
+     credit / debit / deposit / SIP / payment … of", and "for" only right before Rs/INR/₹) anchors
+     its **nearest** figure. With more than one distinct rupee figure in the body, an amount no verb
+     points at stages `amount_unanchored`, and verbs pointing at several figures stage
+     `amount_ambiguous`. A balance counts only when bal / balance / avl / available points at it.
+     Investment confirmations are exempt (they never book alone).
+   - **sender proven**: `dkim_domain` on `BANK_DKIM_DOMAINS` (domain or subdomain; not From
+     alignment — HSBC signs as `hsbc.com`); platforms only for `investment_confirmation`.
+   - **identity proven**: last-4 only in a masked/ending context (`XX1234`, `**1234`, `ending 1234`,
+     `A/c 1234`, `card no 1234`, `SuperCard 0618`) and not part of a longer number; a reference
+     needs ≥ 8 digits on a token boundary, not masked and not an account number.
+   - **direction from the verb**: the verbs anchoring the amount decide debit/credit and win over
+     the model; a disagreement with the model's direction or type stages `type_conflict`; no
+     direction at all stages `type_unclear`.
 
-   An unproven amount or sender → `evidence`: **no row at all**, not even one to review. Otherwise
-   the gate collects reasons (type unclear, type contradicting debit/credit, confidence < 0.75, no
-   account) and the result is `book` (none) or `stage`.
-3. **Resolve.** The account by institution (from the DKIM domain) + last-4 + kind (card_alert →
-   `credit_card`, bank/UPI → `bank`): an existing one, else a `discovered` account named "HDFC
-   Bank" / "HDFC Bank Credit Card" with `last4` stored separately; an account the owner archived is
-   never re-created (the row stages without an account). A proven available balance updates a bank
-   account's `balance_minor` + `balance_as_of` (the email's received time) unless a newer balance is
-   already stored. The payee rule (`find_payee_rule` on the counterparty, then the merchant) is
-   applied **before** the model's suggestion and wins for Head, type, tags and title (and waives
-   the confidence reason). The model's Head name maps case-insensitively onto the owner's active
-   Heads; an unknown name falls back to the deterministic keyword suggestion, and a Head is never
-   created from model output. Model review options are kept only if every key is on the review
-   allowlist, a named Head exists and the patch validates.
-4. **Book** (`pipeline.book_parsed`, the shared core). Dedupe by reference id, then account +
-   amount + day + payee (strong → merge as evidence), then the same amount/day with another payee
-   (medium → stage as a possible duplicate). **Auto-book gate:** amount proven AND sender proven AND
-   an account AND confidence ≥ 0.75 AND a type that agrees with debit/credit AND not a possible
-   duplicate AND a money-moving kind → `posted`, with title, Head, tags, counterparty and place.
-   Otherwise a `needs_review` row with `review_question` (the model's, or a deterministic one such
-   as "Is ₹640 to Rapido yours?" / "Is this ₹6,000 to UBER on 26 Oct a separate payment, not a
-   repeat?") and up to three reclassify-only `review_options`. The model's type passes through
-   (transfer/investment classification beyond it is #355). **Investments:** a platform's
-   confirmation books only by pairing with a captured bank debit of the same amount within ±3 days
-   that reads as investing (typed investment, or paid to the platform / a clearing house; never a
-   same-amount restaurant bill): the debit becomes `investment` (and is posted) and the
-   confirmation merges as its evidence. Unpaired, it stages as a `needs_review` investment that the
-   later debit completes (account set, posted).
-5. **Persist** on the record: `parse_state` (`extracted`, or `ignored` for non-material kinds),
-   `kind`, a header `summary` (institution, kind, proven amount, merchant; never a person's name
-   or body text), `parse_note`, `extraction_model`, the prompt version in `parser_version`
-   (`email-extract-v1`) and `extraction_encrypted` (the extraction + assessment JSON, Fernet). An
-   `ai_audit_logs` row records kind, action, outcome, reasons and flags (no body, no names).
+   An unproven amount or sender → `evidence`: no row at all. Otherwise the reasons collected —
+   also confidence < 0.75 and no account — make it `book` (none) or `stage`.
+4. **Resolve** (`accounts.py`). The account by institution (from the DKIM domain; names compared
+   on a normalised key, so "HDFC" matches "HDFC Bank") + last-4 + kind: an existing one, else a
+   `discovered` account ("HDFC Bank", "HDFC Bank Credit Card"; `last4` stored separately). An
+   archived account is never re-created (the row stages without one). A proven balance updates a
+   bank account unless a newer one is stored. **A row on a discovered account always waits**
+   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" (one question per account — every waiting
+   row carries the same text) with "Yes, mine" / "Not mine" (`account_answer`). Answering
+   "Yes, mine", answering any of that account's rows, or confirming the account in settings posts
+   every row that waited only for it and confirms the account; "Not mine" archives it and removes
+   those rows. When a row has another open question, that one is asked first. The payee rule
+   (`find_payee_rule`, counterparty then merchant) wins over the model for Head, type, tags and
+   title; Head names map onto existing Heads only. The model's question is shown only if it states
+   the proven amount (else replaced) and is led by the proven amount when it states none; its
+   answers are dropped when they leave the allowlist, name an unknown Head or contradict the proven
+   flow (an "income" answer on a proven debit).
+5. **Book** (`pipeline.book_parsed`). Dedupe by reference id **with the same amount**, then
+   account + amount + day + payee **by flow** (outflow = expense/transfer/investment, inflow =
+   income/refund, so a retyped row still dedupes the bank's second alert) — strong merges as
+   evidence, medium stages as a possible duplicate. **Auto-book gate:** amount proven and anchored
+   AND sender proven AND a confirmed account AND confidence ≥ 0.75 AND a type that agrees with the
+   verb AND no failure language AND not a possible duplicate AND a money-moving kind → `posted`;
+   otherwise `needs_review` with a question, and the candidate stores every open reason in
+   `review_reasons`. **Investments** (`investments.py`): a confirmation pairs with a captured bank
+   debit of the same amount within ±3 days that reads as investing (typed investment, or paid to
+   the platform / a clearing house; whole-word match, a platform name of ≥ 3 characters) and that
+   no other confirmation has claimed; pairing retypes it `investment`, sets the platform as
+   counterparty and attaches the evidence, and posts a waiting debit only when its open reasons are
+   all type-only (`type_unclear`, `type_conflict`, `low_confidence`). Unpaired, it stages and the
+   later debit completes it on the same terms (owner-local dates throughout).
+6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
+   amount and the merchant as the model read it — never the counterparty, which may be a person),
+   `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
+   `extraction_encrypted` (extraction + assessment JSON, Fernet). An `ai_audit_logs` row records
+   kind, action, outcome, reasons and flags (no body, no names). Model parse failures are logged
+   by error type and field paths only (`app.ai.llm.describe_parse_error`), never the output.
 
-**The pass.** At most `PASS_LIMIT = 40` emails per owner per pass, newest first. Pending rows are
-read and the transaction committed **before** any model call; each email is then read by the model
-(telemetry purpose `finance_email_extraction`) and its result written and committed on its own. A
-read or booking failure costs that record only: `parse_attempts` increments and the record is
-retried next pass, turning `failed` after 3. A concurrent pass for the same owner is skipped. It
-runs right after each Gmail sync for that owner (`gmail_service.sync_all_connections` and the
-connect-time kick) and as its own scheduler job `finance_email_extract` every 5 minutes
-(`*/5 * * * *`, `max_instances=1`), one owner per session.
+**The pass.** Newest first, at most `PASS_LIMIT = 150` emails or `PASS_SECONDS = 240` of wall time
+(checked between batches), with up to `CONCURRENCY = 4` model calls in flight
+(`asyncio.Semaphore`). Each batch is claimed and committed **before** any model call; telemetry is
+buffered through a sink and written afterwards; writes stay serial with one commit per email. A
+failure costs that record only (`parse_attempts`, retried next pass, `failed` after 3). It runs right
+after each Gmail sync for that owner and as its own job `finance_email_extract` every 5 minutes
+(`max_instances=1`). `GET /gmail/connection` reports `extraction: {pending, processed}`.
 
-**Staging is inline.** Every staged candidate with an amount owns a `needs_review` ledger row (the
-Money feed's "needs a look"); it counts nowhere until answered (PATCH with an option's patch +
-`status: "posted"`). `POST /review/{id}/accept` posts that same row (or merges it into a now-strong
-match and removes it); `/ignore` soft-deletes it.
+**Staging is inline.** Every staged candidate with an amount owns a `needs_review` ledger row; it
+counts nowhere until answered (PATCH with an option's patch + `status: "posted"`).
+`POST /review/{id}/accept` posts that row, applies its overrides to a row already answered inline,
+or merges it into a now-strong match; a row the owner removed is not found (the candidate stays
+staged). `/ignore` soft-deletes a waiting row.
 
 **Reparse and fixtures (owner-run, in the app container).** `capture/tools.py` prints aggregates
 only, never a body, name or account number:
@@ -449,18 +475,20 @@ python -m app.domains.finance.capture.tools export-fixtures --user-email you@exa
     --out /data/finance-fixtures.json --limit 200
 ```
 
-(On the VM, prefix each with `docker exec -it jarvis-jarvis-1`.) `reparse --dry-run` re-runs
-extraction + verification over stored evidence (newest first; every email is one model call) and
-writes nothing: counts by kind, actions (would-post / would-stage / evidence / ignore / receipt),
-reasons, proven vs unproven amounts, trusted vs untrusted senders, and bank-looking From addresses
-with no DKIM domain or a non-bank one. Without `--dry-run` it refreshes each record's stored
-reading; a record that never booked books now if it passes, and a record with a candidate is never
-booked again. `export-fixtures` writes up to N stored emails (round-robin by kind) as anonymised
-JSON (`anonymize.Anonymizer`): account digits, the owner's name, salutation names, payees without a
-merchant, phone numbers, VPAs, personal email addresses, PANs and reference ids become consistent
-fakes; amounts, merchants, dates, layout, bank addresses and toll-free helplines stay, and the
-stored extraction rides along as the recorded model answer. Copy it out of `/data`, review it, and
-add it to the test corpus.
+(On the VM, prefix each with `docker exec -it jarvis-jarvis-1`.) `reparse` runs triage first:
+`triaged_out` (by reason) cost no model call and `llm_calls` is the number that would; the rest is
+re-read and verified. `--dry-run` writes nothing and reports counts by kind, actions, reasons
+(including `amount_unanchored`, `amount_ambiguous` and `new_account`), would-post / would-stage,
+proven vs unproven amounts, trusted vs untrusted senders, and bank-looking From addresses with no
+DKIM domain or a non-bank one. Without `--dry-run` it refreshes stored readings; a record that never
+booked books now if it passes, one with a candidate is never booked again. `export-fixtures`
+writes anonymised JSON (`anonymize.Anonymizer`): account/card/Aadhaar numbers (also spaced or
+dashed), the owner's name, greeting names (replaced everywhere), payees without a merchant, phones
+(also spaced/dashed), VPAs, personal emails, PANs (any case), labelled ids (customer ID, CRN, IMPS,
+UTR/RRN, order, invoice) and every remaining run of ≥ 6 digits become consistent fakes; amounts,
+dates, merchants, bank addresses and 1800/1860 helplines stay. The file is **refused** if the
+owner's name, email or any of their account last-4s survive (`anonymize.leaks`). Copy it out of
+`/data`, review it, and add it to the test corpus.
 
 ### Shared pipeline (source-agnostic)
 
@@ -474,7 +502,7 @@ add it to the test corpus.
   and card-bill payments never count as spending; refunds subtract; income is not
   spending. EMI conversions and unrecognisable alerts are `unknown` and staged
   for a human.
-- **Match, don't duplicate.** A reference id is the strongest key; then
+- **Match, don't duplicate.** A reference id is the strongest key (same amount only); then
   account/card + amount + local day + merchant (strong); then the same amount/day
   with an uncertain merchant (medium → staged). Strong matches merge evidence into
   the existing canonical transaction; the unique `(user_id, source, external_ref)`
@@ -550,6 +578,8 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
   the callback redirect contract, with Google stubbed.
 - `backend/tests/domains/test_finance_gmail_sync.py` — evidence-only sync, idempotency, backfill
   resume and handover, history-expiry fallback, no network in a write transaction, the scheduler job.
+- `backend/tests/domains/test_finance_capture_triage.py` — pre-triage over the corpus (what never
+  reaches the model and why), strict grouping and verb/balance anchoring.
 - `backend/tests/domains/test_finance_capture_verify.py` — paise parsing of Indian formats, "stated
   in the body" (bare integers are not proof), the DKIM allowlists and look-alikes.
 - `backend/tests/domains/test_finance_capture_assess.py` — the pure gate: proven amounts/senders/

@@ -65,7 +65,18 @@ REASON_NO_AMOUNT = "no_amount"
 REASON_TYPE_UNCLEAR = "type_unclear"
 
 
-def _utcnow() -> datetime:
+# Matching is by flow, not exact type: a row the owner (or a rule) retyped from
+# expense to transfer still dedupes the bank's second alert of the same money.
+OUTFLOW = ("expense", "transfer", "investment")
+INFLOW = ("income", "refund")
+
+
+def flow_of(direction: str | None) -> tuple[str, ...]:
+    return INFLOW if direction in INFLOW else OUTFLOW
+
+
+def utcnow() -> datetime:
+    """Naive UTC now, the schema's timestamp convention (one helper for capture)."""
     return datetime.now(UTC).replace(tzinfo=None)
 
 
@@ -106,7 +117,7 @@ async def _find_source_record(
     return result.scalar_one_or_none()
 
 
-async def _candidate_for_source(
+async def candidate_for_source(
     db: AsyncSession, user_id: str, source_record_id: str
 ) -> FinanceCaptureCandidate | None:
     result = await db.execute(
@@ -277,7 +288,9 @@ async def _find_match(
     same-amount pair (e.g. an unknown candidate accepted as income) is matched;
     ``exclude_transaction_id`` keeps a staged row from matching itself.
 
-    A reference id is the strongest evidence. Without one, the same
+    A reference id is the strongest evidence, but only for the same amount (a
+    reused or mis-read reference must not merge two different payments). Without
+    one, the same
     account/card + amount + local day + merchant is strong; the same triple with
     a different/absent merchant is medium. The matcher never assumes that two
     identical amounts on one day are the same payment without merchant agreement.
@@ -297,7 +310,7 @@ async def _find_match(
             duplicate = await finance_service.get_transaction(
                 db, user_id, matched_candidate.transaction_id or ""
             )
-            if duplicate is not None:
+            if duplicate is not None and duplicate.amount_minor == candidate.amount_minor:
                 return MatchResult(
                     kind="strong",
                     transaction_id=duplicate.id,
@@ -310,7 +323,7 @@ async def _find_match(
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
-        FinanceTransaction.direction == (direction or candidate.direction or "expense"),
+        FinanceTransaction.direction.in_(flow_of(direction or candidate.direction)),
         FinanceTransaction.amount_minor == candidate.amount_minor,
         FinanceTransaction.occurred_on == candidate.occurred_on,
     )
@@ -440,7 +453,7 @@ async def ingest_parsed(
     """
     existing = await _find_source_record(db, user_id, source_name, external_message_id)
     if existing is not None:
-        candidate = await _candidate_for_source(db, user_id, existing.id)
+        candidate = await candidate_for_source(db, user_id, existing.id)
         return IngestOutcome(
             source_record_id=existing.id,
             status=candidate.status if candidate is not None else "parse_failed",
@@ -460,7 +473,7 @@ async def ingest_parsed(
         raw_body_encrypted=encrypt_body(body),
         parser_version=parsed.parser_version if parsed is not None else None,
         parse_note=parsed.note if parsed is not None else None,
-        parsed_at=_utcnow() if parsed is not None else None,
+        parsed_at=utcnow() if parsed is not None else None,
     )
     db.add(source)
     await db.flush()
@@ -498,7 +511,7 @@ async def book_parsed(
     tz = await user_tz(db, user_id)
     occurred_on = parsed.occurred_on
     if occurred_on is None:
-        received_at = source.received_at or _utcnow()
+        received_at = source.received_at or utcnow()
         occurred_on = received_at.replace(tzinfo=UTC).astimezone(tz).date()
 
     account = await _resolve_account(db, user_id, parsed)
@@ -541,7 +554,7 @@ async def book_parsed(
         candidate.status = MERGED
         candidate.transaction_id = match.transaction_id
         candidate.note = match.reason or "Matched an existing expense"
-        candidate.reviewed_at = _utcnow()
+        candidate.reviewed_at = utcnow()
         write_effect(EffectResource.finance)
         await db.flush()
         return IngestOutcome(
@@ -601,7 +614,7 @@ async def book_parsed(
 
     candidate.status = AUTO_POSTED
     candidate.transaction_id = transaction.id
-    candidate.reviewed_at = _utcnow()
+    candidate.reviewed_at = utcnow()
     await db.flush()
     return IngestOutcome(
         source_record_id=source.id,
@@ -624,7 +637,7 @@ async def _merge_into_existing_ref(
         raise ValueError("Could not book or find this capture.")
     candidate.status = MERGED
     candidate.transaction_id = transaction.id
-    candidate.reviewed_at = _utcnow()
+    candidate.reviewed_at = utcnow()
     await db.flush()
     return IngestOutcome(
         source_record_id=source.id,
@@ -655,6 +668,8 @@ async def _stage(
         candidate.note = (
             IMPORT_REVIEW_NOTE if not candidate.note else f"{IMPORT_REVIEW_NOTE} {candidate.note}"
         )
+    reasons = [reason, *(r for r in parsed.stage_reasons if r != reason)]
+    candidate.review_reasons = reasons
     transaction_id: str | None = None
     if candidate.amount_minor is not None:
         direction = candidate.direction or "expense"
@@ -705,13 +720,10 @@ _ACCEPT_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment")
 async def _staged_row(
     db: AsyncSession, user_id: str, candidate: FinanceCaptureCandidate
 ) -> FinanceTransaction | None:
-    """The ``needs_review`` row a staged candidate put in the feed, if any."""
+    """The ledger row a staged candidate put in the feed (live), if any."""
     if not candidate.transaction_id:
         return None
-    row = await finance_service.get_transaction(db, user_id, candidate.transaction_id)
-    if row is None or row.status != "needs_review":
-        return None
-    return row
+    return await finance_service.get_transaction(db, user_id, candidate.transaction_id)
 
 
 async def accept_candidate(
@@ -761,6 +773,10 @@ async def accept_candidate(
         raise ValueError("Capture evidence is missing.")
 
     staged_row = await _staged_row(db, user_id, candidate)
+    if candidate.transaction_id and staged_row is None:
+        # The owner already removed its row from the feed: nothing to accept,
+        # and the candidate stays staged rather than claiming an approval.
+        raise ValueError("Capture candidate not found.")
     # A "possible duplicate" staged earlier may now have a strong match. Merge
     # rather than book a second expense for the same real payment.
     resolved_direction = direction or candidate.direction or "expense"
@@ -772,7 +788,11 @@ async def accept_candidate(
         exclude_transaction_id=candidate.transaction_id,
         direction=resolved_direction,
     )
-    if match.kind == "strong" and match.transaction_id:
+    if (
+        match.kind == "strong"
+        and match.transaction_id
+        and (staged_row is None or staged_row.status == "needs_review")
+    ):
         existing = await finance_service.get_transaction(db, user_id, match.transaction_id)
         if existing is not None:
             if staged_row is not None:
@@ -780,12 +800,14 @@ async def accept_candidate(
             candidate.status = MERGED
             candidate.transaction_id = existing.id
             candidate.note = "Accepted as the existing expense (strong match)."
-            candidate.reviewed_at = _utcnow()
+            candidate.reviewed_at = utcnow()
             write_effect(EffectResource.finance)
             await db.flush()
             return candidate, existing
 
     if staged_row is not None:
+        # Posts a row still waiting, or applies the overrides to one the owner
+        # already answered inline; either way the accept's choices are kept.
         transaction = await finance_service.update_transaction(
             db,
             user_id,
@@ -810,7 +832,7 @@ async def accept_candidate(
                 raise
     candidate.status = CHOSEN
     candidate.transaction_id = transaction.id
-    candidate.reviewed_at = _utcnow()
+    candidate.reviewed_at = utcnow()
     write_effect(EffectResource.finance)
     await db.flush()
     return candidate, transaction
@@ -828,11 +850,11 @@ async def ignore_candidate(
     if candidate.status != STAGED:
         raise ValueError(f"Candidate is already {candidate.status}.")
     staged_row = await _staged_row(db, user_id, candidate)
-    if staged_row is not None:
+    if staged_row is not None and staged_row.status == "needs_review":
         await finance_service.soft_delete_transaction(db, staged_row)
     candidate.status = IGNORED
-    candidate.ignored_at = _utcnow()
-    candidate.reviewed_at = _utcnow()
+    candidate.ignored_at = utcnow()
+    candidate.reviewed_at = utcnow()
     write_effect(EffectResource.finance)
     await db.flush()
     return candidate

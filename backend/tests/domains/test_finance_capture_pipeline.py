@@ -316,18 +316,13 @@ async def test_same_reference_id_strong_merges_into_one_transaction(db, sample_u
     await _seed_heads(db, user_id)
     await _account(db, user_id, "2210")
 
-    first, _ = await ingest(db, user_id, parsed(reference_id="UTR-9001"))
-    # A different merchant, amount and day would defeat the amount/day matcher;
-    # only the shared reference id can identify this as the same payment.
+    first, _ = await ingest(db, user_id, parsed(reference_id="UTR-90012345"))
+    # A different merchant and day would defeat the amount/day matcher; the shared
+    # reference with the same amount identifies the same payment.
     second, _ = await ingest(
         db,
         user_id,
-        parsed(
-            reference_id="UTR-9001",
-            merchant="OTHER SHOP",
-            amount_minor=700_000,
-            occurred_on=date(2026, 10, 27),
-        ),
+        parsed(reference_id="UTR-90012345", merchant="OTHER SHOP", occurred_on=date(2026, 10, 27)),
         external_id="gmail-2",
     )
 
@@ -335,3 +330,90 @@ async def test_same_reference_id_strong_merges_into_one_transaction(db, sample_u
     assert second.status == "merged"
     assert second.transaction_id == first.transaction_id
     assert await _count(db, user_id, FinanceTransaction) == 1
+
+
+async def test_a_reused_reference_with_another_amount_never_merges(db, sample_user):
+    # Probe: an invented/mis-read reference must not swallow a different payment.
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    await _account(db, user_id, "2210")
+
+    await ingest(db, user_id, parsed(reference_id="UTR-90012345"))
+    other, _ = await ingest(
+        db,
+        user_id,
+        parsed(reference_id="UTR-90012345", amount_minor=700_000, merchant="OTHER SHOP"),
+        external_id="gmail-2",
+    )
+
+    assert other.status == "auto_posted"
+    assert await _count(db, user_id, FinanceTransaction, *POSTED) == 2
+
+
+async def test_a_retyped_row_still_dedupes_the_banks_second_alert(db, sample_user):
+    # Probe: the owner retyped the card spend as a transfer; the matcher used to
+    # compare exact types and booked the second alert again.
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    await _account(db, user_id, "2210")
+    first, _ = await ingest(db, user_id, parsed())
+    row = await finance_service.get_transaction(db, user_id, first.transaction_id)
+    await finance_service.update_transaction(db, user_id, row, {"direction": "transfer"})
+
+    again, _ = await ingest(db, user_id, parsed(), external_id="gmail-2")
+
+    assert again.status == "merged" and again.transaction_id == row.id
+    assert await _count(db, user_id, FinanceTransaction, *LIVE) == 1
+
+
+async def test_inflow_never_matches_an_outflow_of_the_same_amount(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    await _account(db, user_id, "2210")
+    await ingest(db, user_id, parsed())
+    refund, _ = await ingest(db, user_id, parsed(kind="refund"), external_id="gmail-2")
+    assert refund.status == "auto_posted"
+
+
+async def test_staged_reasons_are_stored_on_the_candidate(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    outcome, _ = await ingest(
+        db, user_id, parsed(account_last4=None, account_kind=None), external_id="gmail-r"
+    )
+    candidate = await pipeline.get_candidate(db, user_id, outcome.candidate_id)
+    assert candidate.review_reasons == ["no_account"]
+
+
+async def test_accepting_a_row_the_owner_removed_is_not_found_and_stays_staged(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    staged, _ = await ingest(
+        db, user_id, parsed(account_last4=None, account_kind=None), external_id="gmail-del"
+    )
+    row = await finance_service.get_transaction(db, user_id, staged.transaction_id)
+    await finance_service.soft_delete_transaction(db, row)
+
+    with pytest.raises(ValueError, match="not found"):
+        await pipeline.accept_candidate(db, user_id, staged.candidate_id)
+    candidate = await pipeline.get_candidate(db, user_id, staged.candidate_id)
+    assert candidate.status == "staged"
+    assert await _count(db, user_id, FinanceTransaction, *LIVE) == 0
+
+
+async def test_accepting_a_row_answered_inline_applies_the_overrides(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    staged, _ = await ingest(
+        db, user_id, parsed(account_last4=None, account_kind=None), external_id="gmail-ans"
+    )
+    row = await finance_service.get_transaction(db, user_id, staged.transaction_id)
+    await finance_service.update_transaction(db, user_id, row, {"status": "posted"})
+
+    _, accepted = await pipeline.accept_candidate(
+        db, user_id, staged.candidate_id, head_name="Car", direction="transfer"
+    )
+    assert accepted.id == row.id and accepted.direction == "transfer"
+    head = await finance_service.get_head(db, user_id, accepted.head_id)
+    assert head.name == "Car"
+    assert await _count(db, user_id, FinanceTransaction, *LIVE) == 1

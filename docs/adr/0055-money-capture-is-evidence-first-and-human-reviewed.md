@@ -265,6 +265,19 @@ amount" becomes **"the LLM proposes; code proves it from the evidence"** (#354).
   and flags, never bodies. The structured reading is stored Fernet-encrypted with the model and
   prompt version so reparse and receipt enrichment never re-read raw mail they do not need.
 
-Residual risk, named: a bank-signed alert whose merchant descriptor itself contains a money
-figure could, with a manipulated model, verify the wrong amount; the gate still requires every
-other check, and the reparse tool reports aggregates so drift is visible.
+**Hardening after security review (same ticket).** Presence is not proof when a body states
+several amounts, so the amount must also be **anchored**: each transaction verb points at its
+nearest money figure, and with more than one rupee figure in the body an amount no verb points at
+(or one of several pointed at) stages. The verb also decides debit/credit over the model. Last-4
+digits need a masked/ending context; references need ≥ 8 digits and the same amount to merge;
+matching is by money flow, not exact type; OTP and failure language in the body override the
+model. **A newly discovered account never books**: its rows wait for one per-account question
+("Is HDFC Bank ••2210 yours?"), whose answer confirms (or archives) the account and settles them.
+Investment pairing posts a waiting debit only when its open reasons are type-only.
+
+**Cost.** Deterministic pre-triage settles what code already knows with no model call: senders on
+no allowlist, OTPs, statement notices, marketing subdomains without a transaction verb, and mail
+with no money figure. What the model reads is stripped of boilerplate and capped (2,500 / 4,000
+characters), and the system prompt plus the owner-context block form a byte-stable prefix for
+provider prompt caching; only the per-email part carries the random delimiter nonce. One pass reads
+up to 150 emails or four minutes with four calls in flight, newest first.

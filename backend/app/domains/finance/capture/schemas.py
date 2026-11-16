@@ -42,6 +42,13 @@ class GmailBackfillStatus(BaseModel):
     window_start: date | None = None
 
 
+class GmailExtractionStatus(BaseModel):
+    """How far the extraction pass has read the stored mail ("Reading N of M")."""
+
+    pending: int = 0  # stored, not read yet (pending or being read)
+    processed: int = 0  # read: extracted, ignored or failed
+
+
 class GmailConnectionStatus(BaseModel):
     status: Literal["disconnected", "active", "reauth_required"]
     email: str | None = None
@@ -50,6 +57,7 @@ class GmailConnectionStatus(BaseModel):
     backfill: GmailBackfillStatus = Field(
         default_factory=lambda: GmailBackfillStatus(state="idle", imported=0)
     )
+    extraction: GmailExtractionStatus = Field(default_factory=GmailExtractionStatus)
 
 
 class GmailConnectResponse(BaseModel):
