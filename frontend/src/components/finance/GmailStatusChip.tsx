@@ -1,6 +1,7 @@
 import { Button, Chip } from "../../ui";
 import { formatRelative } from "../../lib/dates";
 import type { FinanceGmailConnection } from "../../types/finance";
+import { gmailReadingLabel } from "./ledger";
 
 interface Props {
   /** `null` when the Gmail connection isn't on this backend yet: no chip. */
@@ -42,11 +43,12 @@ export function GmailStatusChip({ connection, onConnect, connecting }: Props) {
   }
 
   const label =
-    connection.backfill?.state === "running"
+    gmailReadingLabel(connection) ??
+    (connection.backfill?.state === "running"
       ? `Importing from Gmail · ${connection.backfill.imported} so far`
       : connection.last_synced_at
         ? `Gmail synced ${formatRelative(connection.last_synced_at)}`
-        : "Gmail connected";
+        : "Gmail connected");
   return (
     <Chip data-testid="money-gmail-status" variant="neutral" size="md">
       {label}

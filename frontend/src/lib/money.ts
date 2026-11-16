@@ -33,6 +33,12 @@ function groupIndian(digits: string): string {
   return [...parts, tail].join(",");
 }
 
+/** A whole count, Indian-grouped: `129561` → `1,29,561`. */
+export function formatCount(count: number): string {
+  const whole = Math.max(0, Math.round(count));
+  return groupIndian(String(whole));
+}
+
 /** `12956100` → `₹1,29,561`; paise are shown only when present. */
 export function formatInr(minor: number): string {
   const rounded = Math.round(minor);

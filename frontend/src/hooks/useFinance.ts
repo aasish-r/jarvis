@@ -127,6 +127,16 @@ export function useFinanceAccounts() {
   });
 }
 
+/** Archived accounts, for the settings drawer's Restore list. */
+export function useArchivedAccounts() {
+  return useQuery({
+    queryKey: [...queryKeys.finance.accounts(), "archived"],
+    queryFn: async () =>
+      (await listAccounts(true)).filter((account) => account.is_archived),
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
 export function useFinanceHeads() {
   return useQuery({
     queryKey: queryKeys.finance.heads(),
@@ -167,18 +177,22 @@ export function useGmailConnection() {
     queryFn: fetchGmailConnection,
     staleTime: QUERY_STALE_MS,
     refetchOnWindowFocus: true,
-    // While the first import runs, keep its count moving.
+    // While the first import runs or mail is still being read, keep the
+    // counts moving.
     refetchInterval: (query) =>
-      gmailBackfillRunning(query.state.data) ? GMAIL_BACKFILL_POLL_MS : false,
+      gmailBusy(query.state.data) ? GMAIL_BACKFILL_POLL_MS : false,
   });
 }
 
 export const GMAIL_BACKFILL_POLL_MS = 10_000;
 
-function gmailBackfillRunning(
+function gmailBusy(
   connection: FinanceGmailConnection | null | undefined,
 ): boolean {
-  return connection?.backfill?.state === "running";
+  return (
+    connection?.backfill?.state === "running" ||
+    (connection?.extraction?.pending ?? 0) > 0
+  );
 }
 
 /** T4 consumes this; the client ships it now so the API seam is complete. */

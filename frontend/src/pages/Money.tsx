@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../lib/queryKeys";
 import { CashFlowSummary } from "../components/finance/CashFlowSummary";
 import { TransactionModal } from "../components/finance/TransactionModal";
 import { AvailableLine } from "../components/finance/AvailableLine";
@@ -111,6 +113,7 @@ function correctedRuleFields(
  */
 export function Money() {
   const toast = useToast();
+  const queryClient = useQueryClient();
   const today = todayLocalIso();
   const currentMonth = monthOf(today);
   const [month, setMonth] = useState(currentMonth);
@@ -209,6 +212,21 @@ export function Money() {
         id: transaction.id,
         body: { ...option.patch, status: "posted" },
       });
+      if (option.patch.account_answer) {
+        // An account answer changes every row waiting on it (posted, or
+        // removed with the account), not just this one.
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.finance.all(),
+        });
+      }
+      if (option.patch.account_answer === "not_mine") {
+        // The rows and the account are removed together; the other rows' ids
+        // aren't known here, so there is no honest one-tap undo.
+        toast({
+          message: "Account removed. Restore it from Money settings.",
+        });
+        return;
+      }
       undoToast({ message: "Got it.", undo: () => restoreRow(transaction) });
     } catch (err) {
       console.error("Review answer failed", err);
