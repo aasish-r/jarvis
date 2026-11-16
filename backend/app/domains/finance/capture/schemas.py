@@ -56,10 +56,6 @@ class GmailConnectResponse(BaseModel):
     auth_url: str
 
 
-class GmailSyncStarted(BaseModel):
-    status: Literal["started"] = "started"
-
-
 class AcceptCandidateRequest(BaseModel):
     head_id: str | None = Field(default=None, description="Override the suggested Head.")
     head: str | None = Field(

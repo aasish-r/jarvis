@@ -42,6 +42,7 @@ def attachments_json(email: FetchedEmail) -> str | None:
                 "filename": item.filename,
                 "size": item.size,
                 "mime": item.mime,
+                "part_id": item.part_id,
             }
             for item in email.attachments
         ]
@@ -80,3 +81,17 @@ async def store_email(db: AsyncSession, user_id: str, email: FetchedEmail) -> bo
     )
     await db.flush()
     return True
+
+
+async def store_failed_stub(db: AsyncSession, user_id: str, message_id: str) -> None:
+    """Record a message Gmail repeatedly refused to return, so it is skipped from now on."""
+    db.add(
+        FinanceSourceRecord(
+            user_id=user_id,
+            source=GMAIL_SOURCE,
+            external_message_id=message_id,
+            parse_state="failed",
+            parse_note="Gmail would not return this message.",
+        )
+    )
+    await db.flush()

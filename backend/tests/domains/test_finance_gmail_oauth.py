@@ -267,14 +267,25 @@ async def test_connect_route_returns_the_consent_url(client, auth):
     auth_url = response.json()["auth_url"]
     assert "gmail.readonly" in auth_url
     state = auth_url.split("state=")[1].split("&")[0]
-    assert gmail_service.verify_oauth_state(state) == user_id
+    cookie = response.headers["set-cookie"]
+    nonce = cookie.split("=", 1)[1].split(";", 1)[0]
+    assert cookie.startswith("finance_gmail_oauth_nonce=")
+    assert "httponly" in cookie.lower() and "samesite=lax" in cookie.lower()
+    assert "Path=/auth/google/finance/callback" in cookie
+    assert "secure" in cookie.lower()  # the redirect URI above is https
+    assert gmail_service.verify_oauth_state(state, nonce=nonce) == user_id
+    with pytest.raises(ValueError):
+        gmail_service.verify_oauth_state(state, nonce="someone-elses-browser")
+    with pytest.raises(ValueError):
+        gmail_service.verify_oauth_state(state, nonce="")
 
 
 async def test_routes_require_authentication(client):
     assert (await client.get("/api/finance/gmail/connection")).status_code == 401
     assert (await client.get("/api/finance/gmail/connect")).status_code == 401
     assert (await client.delete("/api/finance/gmail/connection")).status_code == 401
-    assert (await client.post("/api/finance/gmail/sync")).status_code == 401
+    # No parallel "sync now" control: the scheduler and connect-kick cover it.
+    assert (await client.post("/api/finance/gmail/sync")).status_code in (404, 405)
 
 
 async def test_disconnect_route_is_204_and_idempotent(client, db, auth):
@@ -287,25 +298,12 @@ async def test_disconnect_route_is_204_and_idempotent(client, db, auth):
     assert await gmail_service.get_connection(db, user_id) is None
 
 
-async def test_sync_now_runs_a_pass_in_the_background(client, db, auth, monkeypatch):
-    headers, user_id = auth
-    runner = AsyncMock()
-    monkeypatch.setattr(gmail_service, "run_user_sync", runner)
-
-    not_connected = await client.post("/api/finance/gmail/sync", headers=headers)
-    assert not_connected.status_code == 409
-    runner.assert_not_awaited()
-
-    await _connection(db, user_id)
-    started = await client.post("/api/finance/gmail/sync", headers=headers)
-    assert started.status_code == 202
-    assert started.json() == {"status": "started"}
-    runner.assert_awaited_once_with(user_id)
-
-
 async def test_callback_connects_and_redirects_to_money(client, db, sample_user, monkeypatch):
     _patch_oauth(monkeypatch)
-    state = gmail_service.make_oauth_state(sample_user.id)
+    runner = AsyncMock()
+    monkeypatch.setattr(gmail_service, "run_user_sync", runner)
+    state = gmail_service.make_oauth_state(sample_user.id, "nonce-1")
+    client.cookies.set("finance_gmail_oauth_nonce", "nonce-1")
 
     response = await client.get(
         "/auth/google/finance/callback",
@@ -316,12 +314,79 @@ async def test_callback_connects_and_redirects_to_money(client, db, sample_user,
     assert response.status_code == 302
     assert response.headers["location"] == "/money?gmail=connected"
     assert await gmail_service.get_connection(db, sample_user.id) is not None
+    runner.assert_awaited_once_with(sample_user.id)  # the backfill starts at once
+
+
+async def test_callback_requires_the_browser_nonce_cookie(client, db, sample_user, monkeypatch):
+    _patch_oauth(monkeypatch)
+    state = gmail_service.make_oauth_state(sample_user.id, "nonce-1")
+    params = {"code": "abc", "state": state}
+
+    no_cookie = await client.get(
+        "/auth/google/finance/callback", params=params, follow_redirects=False
+    )
+    client.cookies.set("finance_gmail_oauth_nonce", "attacker-nonce")
+    wrong_cookie = await client.get(
+        "/auth/google/finance/callback", params=params, follow_redirects=False
+    )
+
+    assert no_cookie.headers["location"] == "/money?gmail=error"
+    assert wrong_cookie.headers["location"] == "/money?gmail=error"
+    assert await gmail_service.get_connection(db, sample_user.id) is None
+
+
+async def test_oauth_state_is_not_a_valid_api_bearer_token(client, sample_user):
+    from app.core.auth.service import decode_token
+    from app.domains.gcal import service as gcal_service
+
+    for state in (
+        gmail_service.make_oauth_state(sample_user.id, "n"),
+        gcal_service.make_oauth_state(sample_user.id),
+    ):
+        assert decode_token(state) is None
+        response = await client.get(
+            "/api/finance/gmail/connection", headers={"Authorization": f"Bearer {state}"}
+        )
+        assert response.status_code == 401
+    # and each flow still accepts its own state
+    assert gcal_service.verify_oauth_state(gcal_service.make_oauth_state("u1")) == "u1"
+    with pytest.raises(ValueError):
+        gcal_service.verify_oauth_state(gmail_service.make_oauth_state("u1"))
+    with pytest.raises(ValueError):
+        gmail_service.verify_oauth_state(gcal_service.make_oauth_state("u1"))
+
+
+async def test_reconnecting_a_different_mailbox_restarts_the_backfill(db, sample_user, monkeypatch):
+    connection = await _connection(
+        db,
+        sample_user.id,
+        status="reauth_required",
+        history_id="777",
+        history_synced_at=datetime(2026, 11, 1),
+        backfill_state="done",
+        backfill_window_start=date(2026, 1, 1),
+        backfill_page_token="tok",
+        backfill_imported=42,
+        rescan_from=date(2026, 10, 1),
+        last_synced_at=datetime(2026, 11, 1),
+    )
+    _patch_oauth(monkeypatch, email="someone.else@example.com")
+
+    again = await gmail_service.connect(db, sample_user.id, "auth-code")
+
+    assert again.id == connection.id and again.email == "someone.else@example.com"
+    assert again.history_id is None and again.history_synced_at is None
+    assert again.backfill_page_token is None and again.rescan_from is None
+    assert again.backfill_state == "running" and again.backfill_imported == 0
+    assert again.last_synced_at is None
+    assert (datetime.now(UTC).date() - again.backfill_window_start).days in range(180, 187)
 
 
 async def test_callback_failures_redirect_quietly_and_ignore_next(
     client, db, sample_user, monkeypatch
 ):
-    state = gmail_service.make_oauth_state(sample_user.id)
+    state = gmail_service.make_oauth_state(sample_user.id, "nonce-1")
+    client.cookies.set("finance_gmail_oauth_nonce", "nonce-1")
     cases = [
         {"error": "access_denied", "state": state},
         {"state": state},  # no code

@@ -24,7 +24,7 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from email.utils import parsedate_to_datetime
+from email.utils import parseaddr, parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
 
@@ -52,11 +52,15 @@ MAX_BODY_CHARS = 32_000
 
 _BLANK_LINES_RE = re.compile(r"\n{3,}")
 _SPACES_RE = re.compile(r"[ \t\r\f\v ]+")
-_DKIM_PASS_RE = re.compile(r"\bdkim=pass\b(?P<rest>[^;]*)", re.IGNORECASE)
-_HEADER_D_RE = re.compile(r"\bheader\.d=([A-Za-z0-9.\-]+)", re.IGNORECASE)
-_HEADER_I_RE = re.compile(r"\bheader\.i=@?(?:[^@\s;]*@)?([A-Za-z0-9.\-]+)", re.IGNORECASE)
-# Only Gmail's own verdict counts; a sender can forge extra Authentication-Results.
+_RESINFO_DKIM_PASS_RE = re.compile(r"^dkim\s*=\s*pass\b", re.IGNORECASE)
+_CHARSET_RE = re.compile(r"charset\s*=\s*\"?([A-Za-z0-9_\-:.]+)", re.IGNORECASE)
+# Only Gmail's own verdict counts, and only from the topmost header (Gmail
+# prepends its own; anything below it was supplied by the sender).
 _TRUSTED_AUTHSERV = "mx.google.com"
+# Token errors that mean "the grant is gone"; anything else is transient.
+_FATAL_REFRESH_ERRORS = ("invalid_grant", "unauthorized_client", "invalid_client")
+# A text/plain part shorter than this next to a much larger HTML part is a stub.
+_PLAIN_STUB_CHARS = 200
 
 
 class GmailCaptureError(Exception):
@@ -65,6 +69,10 @@ class GmailCaptureError(Exception):
 
 class GmailReauthRequired(Exception):  # noqa: N818 - mirrors the gcal seam name
     """Refresh failed or Gmail returned 401; the connection needs re-consent."""
+
+
+class GmailInvalidPageTokenError(GmailCaptureError):
+    """Gmail rejected a saved ``messages.list`` page token (HTTP 400)."""
 
 
 class GmailNotFound(GmailCaptureError):  # noqa: N818 - a signal, not a failure
@@ -79,6 +87,7 @@ class AttachmentMeta:
     filename: str
     size: int
     mime: str
+    part_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -108,7 +117,9 @@ class FetchResult:
     history_id: str | None = None
     backfill_done: bool = False
     history_expired: bool = False
+    history_drained: bool = False
     listed: int = 0
+    failed_ids: tuple[str, ...] = ()
 
 
 # --- OAuth --------------------------------------------------------------------
@@ -174,16 +185,21 @@ def _build_service(creds: Credentials):
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
-def _execute(request, what: str):
+def _execute(request, what: str, *, page_token: str | None = None):
     """Run one Gmail request, translating failures into the typed errors."""
     try:
         return request.execute()
     except RefreshError as exc:
-        raise GmailReauthRequired(str(exc)) from exc
+        text = str(exc).lower()
+        if any(code in text for code in _FATAL_REFRESH_ERRORS):
+            raise GmailReauthRequired(str(exc)) from exc
+        raise GmailCaptureError(f"{what} token refresh failed (transient)") from exc
     except HttpError as exc:
         status = getattr(exc.resp, "status", None)
         if status == 401:
             raise GmailReauthRequired(f"HTTP 401 from {what}") from exc
+        if status == 400 and page_token:
+            raise GmailInvalidPageTokenError(f"{what} rejected the page token") from exc
         if status == 404:
             raise GmailNotFound(f"{what} returned 404") from exc
         raise GmailCaptureError(f"{what} failed: HTTP {status}") from exc
@@ -217,7 +233,10 @@ class _TextExtractor(HTMLParser):
         self._skip_depth = 0
 
     def handle_starttag(self, tag, attrs):  # noqa: ARG002
-        if tag in self._SKIP:
+        if tag == "body":
+            # An omitted </head> must not swallow the whole document.
+            self._skip_depth = 0
+        elif tag in self._SKIP:
             self._skip_depth += 1
         elif tag in self._BLOCK:
             self._chunks.append("\n")
@@ -254,18 +273,35 @@ def html_to_text(value: str) -> str:
     return _collapse(unescape(text))
 
 
-def _decode_part_data(data: str | None) -> str:
+def _part_charset(part: dict) -> str:
+    for header in part.get("headers", []) or []:
+        if header.get("name", "").lower() == "content-type":
+            match = _CHARSET_RE.search(header.get("value", ""))
+            if match:
+                return match.group(1)
+    return "utf-8"
+
+
+def _decode_part_data(data: str | None, charset: str = "utf-8") -> str:
     if not data:
         return ""
     padded = data + "=" * (-len(data) % 4)
     try:
-        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8", errors="replace")
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
     except (ValueError, UnicodeDecodeError):
         return ""
+    try:
+        return raw.decode(charset, errors="replace")
+    except LookupError:
+        return raw.decode("utf-8", errors="replace")
 
 
 def payload_text(payload: dict) -> str:
-    """Prefer text/plain anywhere in the MIME tree; fall back to stripped HTML."""
+    """Prefer text/plain anywhere in the MIME tree; fall back to stripped HTML.
+
+    A tiny text/plain stub ("view this email in your browser") next to a real
+    HTML body loses to the HTML. Parts decode with their declared charset.
+    """
     plain: list[str] = []
     html: list[str] = []
 
@@ -274,16 +310,17 @@ def payload_text(payload: dict) -> str:
         body = part.get("body") if isinstance(part.get("body"), dict) else {}
         if not part.get("filename"):
             if mime_type == "text/plain":
-                plain.append(_decode_part_data(body.get("data")))
+                plain.append(_decode_part_data(body.get("data"), _part_charset(part)))
             elif mime_type == "text/html":
-                html.append(_decode_part_data(body.get("data")))
+                html.append(_decode_part_data(body.get("data"), _part_charset(part)))
         for child in part.get("parts", []) or []:
             walk(child)
 
     walk(payload)
     text = _collapse("\n".join(part for part in plain if part.strip()))
-    if not text:
-        text = html_to_text("\n".join(part for part in html if part.strip()))
+    html_text = html_to_text("\n".join(part for part in html if part.strip())) if html else ""
+    if not text or (len(text) < _PLAIN_STUB_CHARS and len(html_text) > 4 * len(text)):
+        text = html_text or text
     return text[:MAX_BODY_CHARS]
 
 
@@ -304,6 +341,7 @@ def pdf_attachments(payload: dict) -> tuple[AttachmentMeta, ...]:
                     filename=filename[:255],
                     size=int(body.get("size") or 0),
                     mime=mime or "application/pdf",
+                    part_id=str(part.get("partId") or ""),
                 )
             )
         for child in part.get("parts", []) or []:
@@ -321,27 +359,96 @@ def _header(headers: list[dict], name: str) -> str:
     return ""
 
 
+def _strip_comments_and_quotes(value: str) -> str:
+    """Drop RFC 8601 ``(comments)`` (nested) and ``"quoted strings"``.
+
+    Sender-controlled text (a MAIL FROM local part inside Gmail's spf comment)
+    can contain ``dkim=pass header.d=...``; it must never be parsed as a result.
+    """
+    out: list[str] = []
+    depth = 0
+    in_quote = False
+    escaped = False
+    for char in value:
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and (in_quote or depth):
+            escaped = True
+            continue
+        if in_quote:
+            if char == '"':
+                in_quote = False
+            continue
+        if char == '"' and not depth:
+            in_quote = True
+            out.append(" ")
+        elif char == "(":
+            depth += 1
+            out.append(" ")
+        elif char == ")" and depth:
+            depth -= 1
+        elif not depth:
+            out.append(char)
+    return "".join(out)
+
+
+def _domain_of(address: str) -> str:
+    return parseaddr(address)[1].rpartition("@")[2].lower().strip(".")
+
+
+def _aligned(signing: str, from_domain: str) -> bool:
+    if not from_domain:
+        return False
+    return (
+        signing == from_domain
+        or signing.endswith("." + from_domain)
+        or from_domain.endswith("." + signing)
+    )
+
+
 def dkim_signing_domain(headers: list[dict]) -> str | None:
     """The DKIM-authenticated signing domain per Gmail's Authentication-Results.
 
-    Only ``dkim=pass`` from Gmail's own authserv-id (``mx.google.com``) counts;
-    a sender-forged extra header, a ``dkim=fail`` or a missing header yields
-    ``None``. ``header.d`` wins over ``header.i`` (the signing identity).
+    Only the TOPMOST ``Authentication-Results`` header is read (Gmail prepends
+    its own; lower ones are sender-supplied) and only when its authserv-id is
+    ``mx.google.com``; if it is not, or it has no ``dkim=pass``, the answer is
+    ``None`` whatever sits further down. Comments and quoted strings are
+    stripped and results split on ``;`` so injected text cannot count. With
+    several passes the one aligned with the From domain wins (an ESP signature
+    must not outrank the bank's), else the first.
     """
-    wanted = "authentication-results"
-    for header in headers:
-        if header.get("name", "").lower() != wanted:
+    top = next((h for h in headers if h.get("name", "").lower() == "authentication-results"), None)
+    if top is None:
+        return None
+    parts = _strip_comments_and_quotes(top.get("value", "")).split(";")
+    authserv = parts[0].split()[0].lower() if parts[0].split() else ""
+    if authserv != _TRUSTED_AUTHSERV:
+        return None
+    candidates: list[str] = []
+    for resinfo in parts[1:]:
+        resinfo = resinfo.strip()
+        if not resinfo.lower().startswith("dkim"):
+            # Gmail lists every dkim result before spf/dmarc; anything after the
+            # first non-dkim method is where sender-controlled text can sit.
+            break
+        if not _RESINFO_DKIM_PASS_RE.match(resinfo):
             continue
-        value = header.get("value", "")
-        authserv = value.split(";", 1)[0].strip().lower()
-        if authserv != _TRUSTED_AUTHSERV:
-            continue
-        for match in _DKIM_PASS_RE.finditer(value):
-            rest = match.group("rest")
-            domain = _HEADER_D_RE.search(rest) or _HEADER_I_RE.search(rest)
-            if domain:
-                return domain.group(1).lower().strip(".")[:255]
-    return None
+        props: dict[str, str] = {}
+        for token in resinfo.split()[1:]:
+            key, _, val = token.partition("=")
+            props.setdefault(key.lower(), val)
+        domain = props.get("header.d") or props.get("header.i", "").rpartition("@")[2]
+        domain = (domain or "").lower().strip(".")
+        if domain and re.fullmatch(r"[a-z0-9.\-]+", domain):
+            candidates.append(domain[:255])
+    if not candidates:
+        return None
+    from_domain = _domain_of(_header(headers, "From"))
+    for domain in candidates:
+        if _aligned(domain, from_domain):
+            return domain
+    return candidates[0]
 
 
 def _received_at(message: dict, headers: list[dict]) -> datetime:
@@ -397,6 +504,7 @@ def _list_page(service, query: str, page_token: str | None) -> tuple[list[str], 
         .messages()
         .list(userId="me", q=query, maxResults=_PAGE_SIZE, pageToken=page_token),
         "messages.list",
+        page_token=page_token,
     )
     ids = [item["id"] for item in response.get("messages", []) or [] if item.get("id")]
     return ids, response.get("nextPageToken")
@@ -409,7 +517,14 @@ def _backfill_ids(
     ids: list[str] = []
     token = page_token
     while len(ids) < max_messages:
-        page_ids, token = _list_page(service, query, token)
+        try:
+            page_ids, token = _list_page(service, query, token)
+        except GmailInvalidPageTokenError:
+            # A rejected saved token must not wedge the backfill: restart from
+            # the newest page (stored ids are skipped, so this is cheap).
+            logger.warning("finance gmail page token rejected; restarting the listing")
+            ids, token = [], None
+            continue
         ids.extend(page_ids)
         if not token:
             break
@@ -418,8 +533,10 @@ def _backfill_ids(
 
 def _history_added_ids(
     service, start_history_id: str, current_history: str | None, max_messages: int
-) -> tuple[list[str], str | None]:
+) -> tuple[list[str], str | None, bool]:
     """Added-message ids after the watermark, capped, plus the next watermark.
+
+    The third value is ``True`` only when the history was read to its end.
 
     A capped pass advances at a history-record boundary and returns the whole
     record, so a resumed pass never re-reads the same first ids (no livelock).
@@ -448,19 +565,26 @@ def _history_added_ids(
                     ids.append(message_id)
             record_watermark = str(record.get("id", watermark))
             if len(ids) >= max_messages:
-                return ids, record_watermark
+                return ids, record_watermark, False
             watermark = record_watermark
         page_token = response.get("nextPageToken")
         if not page_token:
-            return ids, current_history or watermark
+            return ids, current_history or watermark, True
 
 
-def _matching_ids(service, since: date, max_messages: int) -> set[str]:
-    """Ids of the recent mailbox that satisfy the finance query (bounded pages)."""
+_MAX_MATCH_PAGES = 100
+
+
+def _matching_ids(service, since: date) -> set[str]:
+    """Every id in the mailbox since ``since`` that satisfies the finance query.
+
+    Paged until exhausted (a capped listing could hide a history add and lose
+    it for good); bounded by the date window and a page ceiling.
+    """
     query = f"{after_clause(since)} {content_query()}"
     matched: set[str] = set()
     token: str | None = None
-    while len(matched) < max_messages:
+    for _ in range(_MAX_MATCH_PAGES):
         page_ids, token = _list_page(service, query, token)
         matched.update(page_ids)
         if not token:
@@ -491,10 +615,11 @@ def fetch_pass(
     page_out: str | None = None
     backfill_done = False
     history_out = history_id or current_history
+    drained = False
 
     if mode == "incremental" and history_id:
         try:
-            ids, history_out = _history_added_ids(
+            ids, history_out, drained = _history_added_ids(
                 service, history_id, current_history, max_messages
             )
         except GmailNotFound:
@@ -502,7 +627,7 @@ def fetch_pass(
                 emails=[], history_id=current_history, history_expired=True, listed=0
             )
         if ids:
-            matching = _matching_ids(service, since, max_messages)
+            matching = _matching_ids(service, since)
             ids = [message_id for message_id in ids if message_id in matching]
     else:
         ids, page_out = _backfill_ids(service, query, page_token, max_messages)
@@ -510,17 +635,32 @@ def fetch_pass(
 
     known = set(known_ids)
     emails: list[FetchedEmail] = []
+    failed: list[str] = []
     for message_id in ids:
         if message_id in known:
             continue
-        email = _fetch_message(service, message_id)
+        try:
+            email = _fetch_message(service, message_id)
+        except GmailCaptureError:
+            # One flaky message must not discard the pass; the service retries
+            # it next pass (bounded) while keeping every message that did load.
+            failed.append(message_id)
+            continue
         if email is not None:
             emails.append(email)
-    logger.info("finance gmail fetch mode=%s listed=%d fetched=%d", mode, len(ids), len(emails))
+    logger.info(
+        "finance gmail fetch mode=%s listed=%d fetched=%d failed=%d",
+        mode,
+        len(ids),
+        len(emails),
+        len(failed),
+    )
     return FetchResult(
         emails=emails,
         page_token=page_out,
         history_id=history_out,
         backfill_done=backfill_done,
+        history_drained=drained,
         listed=len(ids),
+        failed_ids=tuple(failed),
     )
