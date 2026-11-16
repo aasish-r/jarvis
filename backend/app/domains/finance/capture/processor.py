@@ -51,6 +51,7 @@ from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.models import LLMCall
 from app.core.time import user_tz
+from app.domains.finance import places
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture import (
     accounts,
@@ -476,6 +477,7 @@ async def apply_extraction(
     ``book=False`` refreshes the stored reading only (a reparse of a record that
     already has a candidate): a record never books twice.
     """
+    extraction = places.ground_place(extraction, body)  # a place the email never states is dropped
     assessment = verify.assess(
         extraction, body=body, dkim_domain=record.dkim_domain, received_at=record.received_at
     )
@@ -723,6 +725,7 @@ async def _process_pending(
     seen: set[str] = set()
     await _release_stale(db, user_id)
     await receipts.backfill(db, user_id)
+    await finance_service.retrip_owner(db, user_id)  # idempotent trip backfill (#361)
     await db.commit()
     model_reads = 0  # only model reads spend the per-pass cap; triage is nearly free
     settled_cap = limit * SETTLED_PER_READ

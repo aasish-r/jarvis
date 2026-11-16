@@ -32,7 +32,7 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
-from app.domains.finance import windows
+from app.domains.finance import places, trips, windows
 from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
@@ -449,10 +449,26 @@ async def update_settings(db: AsyncSession, user_id: str, data: dict) -> Finance
     for field in ("payday_day", "buffer_minor", "currency"):
         if data.get(field) is not None:
             setattr(settings, field, data[field])
+    home_changed = data.get("home_city") is not None
+    if home_changed:
+        # "" clears the override; a name is stored as the gazetteer city when known.
+        text = " ".join(str(data["home_city"]).split())
+        settings.home_city = (places.canonical_city(text) or text.title())[:120] if text else None
     await db.flush()
     await db.refresh(settings)
+    if home_changed:
+        await retrip_owner(db, user_id)
     _effect()
     return settings
+
+
+async def inferred_home_city(db: AsyncSession, user_id: str) -> str | None:
+    return await trips.inferred_home_city(db, user_id, await today(db, user_id))
+
+
+async def retrip_owner(db: AsyncSession, user_id: str) -> int:
+    """Re-derive the owner's trip tags (idempotent; see ``trips.recompute``)."""
+    return await trips.recompute(db, user_id, await today(db, user_id))
 
 
 # --- Bills --------------------------------------------------------------------
@@ -1119,8 +1135,12 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         review_options=review_options,
         user_edited=bool(data.get("user_edited", False)),
     )
+    # A trip tag the caller wrote is theirs: the derived trip leaves the row alone.
+    transaction.trip_opt_out = any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
     db.add(transaction)
     await db.flush()
+    if transaction.place or trips.is_travel(transaction):
+        await retrip_owner(db, user_id)
     _effect()
     return transaction
 
@@ -1145,6 +1165,7 @@ async def update_transaction(
     data: dict,
     *,
     owner_edit: bool = True,
+    retrip: bool = True,
 ) -> FinanceTransaction:
     """Correct an Expense, preserving everything the caller did not mention.
 
@@ -1197,6 +1218,7 @@ async def update_transaction(
         else None
     )
     before = _claim_snapshot(transaction)
+    had_trip_tag = any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
     for field in _TRANSACTION_NON_NULLABLE:
         if field in data and data[field] is None:
             raise ValueError(f"A transaction's {field.replace('_', ' ')} cannot be blank.")
@@ -1288,6 +1310,13 @@ async def update_transaction(
         transaction.user_edited = True
     if (
         owner_edit
+        and "tags" in data
+        and had_trip_tag
+        and not any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
+    ):
+        transaction.trip_opt_out = True  # the owner took the trip off this row
+    if (
+        owner_edit
         and asks_about_account
         and before_status == "needs_review"
         and transaction.status == "posted"
@@ -1296,9 +1325,14 @@ async def update_transaction(
         # that account) says the account is theirs.
         await _confirm_account(db, user_id, account)
     await db.flush()
+    if retrip and _TRIP_FIELDS & set(data):
+        await retrip_owner(db, user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
+
+
+_TRIP_FIELDS = {"place", "occurred_on", "status", "direction", "merchant", "title", "tags"}
 
 
 async def soft_delete_transaction(
@@ -1306,6 +1340,7 @@ async def soft_delete_transaction(
 ) -> FinanceTransaction:
     transaction.deleted_at = _utcnow()
     await db.flush()
+    await retrip_owner(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
@@ -1316,6 +1351,7 @@ async def restore_transaction(
 ) -> FinanceTransaction:
     transaction.deleted_at = None
     await db.flush()
+    await retrip_owner(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
