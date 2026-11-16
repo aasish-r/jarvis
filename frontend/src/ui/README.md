@@ -12,9 +12,9 @@ See the live reference at `/design-system` (dev only).
    covers: `Button`, `Card`, `Input`/`Textarea`/`Select`/`InlineInput`, `Chip`,
    `Text`, `Heading`, `SectionLabel`, `Modal`, `Drawer`, `Popover`/`MenuItem`,
    `Banner`, `EmptyState`, `LoadingText`, `ProgressBar`, `Spinner`, `Divider`,
-   `IconButton`.
+   `IconButton`, `ExternalLink` (new-tab link).
 2. **Reach for a primitive, not the raw element.** No intrinsic `<button>`,
-   `<input>`, `<select>`, `<textarea>` or `<a>`; use `Button`, `IconButton`,
+   `<input>`, `<select>`, `<textarea>` or `<a>`; use `Button`, `IconButton`, `ExternalLink`,
    `Input`, `Textarea`, `Select`, `InlineInput`. No native `alert`/`confirm`
    either — `useConfirm()` returns a promise-backed dialog and `useToast()`
    reports non-blocking errors.
