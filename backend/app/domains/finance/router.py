@@ -26,10 +26,15 @@ from app.domains.finance.schemas import (
     BillCreate,
     BillResponse,
     BillUpdate,
+    EvidenceResponse,
     HeadCreate,
     HeadResponse,
     HeadUpdate,
+    MonthResponse,
     OverviewResponse,
+    PayeeRuleCreate,
+    PayeeRuleResponse,
+    PayeeRuleUpdate,
     SettingsResponse,
     SettingsUpdate,
     TaskBudgetPut,
@@ -37,17 +42,21 @@ from app.domains.finance.schemas import (
     TransactionCreate,
     TransactionListResponse,
     TransactionResponse,
+    TransactionStatus,
     TransactionUpdate,
     TrendsResponse,
     serialize_account,
     serialize_bill,
     serialize_head,
+    serialize_payee_rule,
     serialize_settings,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
+
+_MONTH_PATTERN = r"^\d{4}-\d{2}$"
 
 
 def _bad_request(exc: ValueError) -> HTTPException:
@@ -170,11 +179,22 @@ async def update_head_route(
 async def list_transactions_route(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
-    head_id: str | None = Query(default=None),
+    month: str | None = Query(
+        default=None,
+        pattern=_MONTH_PATTERN,
+        description="YYYY-MM; sugar for date_from/date_to (an explicit bound wins).",
+    ),
+    head_id: str | None = Query(default=None, description="A Head id, or 'none' for no Head."),
     account_id: str | None = Query(default=None),
     one_off: bool | None = Query(default=None),
-    direction: str | None = Query(default=None),
-    status: str | None = Query(default=None),
+    direction: str | None = Query(
+        default=None, description="One type or a comma-separated list (expense,refund)."
+    ),
+    status: TransactionStatus | None = Query(default=None),
+    needs_review: bool | None = Query(
+        default=None, description="true is an alias of status=needs_review."
+    ),
+    tag: str | None = Query(default=None, description="Exact tag (normalised)."),
     task_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
@@ -182,6 +202,16 @@ async def list_transactions_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    try:
+        directions = service.parse_directions(direction)
+        if month is not None:
+            month_from, month_to = service.month_bounds(month)
+            date_from = date_from or month_from
+            date_to = date_to or month_to
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    if needs_review:
+        status = "needs_review"
     return await service.transaction_list_response(
         db,
         current_user.id,
@@ -190,10 +220,11 @@ async def list_transactions_route(
         head_id=head_id,
         account_id=account_id,
         one_off=one_off,
-        direction=direction,
+        direction=directions,
         status=status,
         task_id=task_id,
         query=q,
+        tag=tag,
         limit=limit,
         offset=offset,
     )
@@ -225,6 +256,18 @@ async def get_transaction_route(
     if transaction is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
     return (await service.serialize_transactions(db, current_user.id, [transaction]))[0]
+
+
+@router.get("/transactions/{transaction_id}/evidence", response_model=list[EvidenceResponse])
+async def transaction_evidence_route(
+    transaction_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    return await service.transaction_evidence(db, current_user.id, transaction)
 
 
 @router.patch("/transactions/{transaction_id}", response_model=TransactionResponse)
@@ -275,6 +318,85 @@ async def restore_transaction_route(
     restored = await service.restore_transaction(db, transaction)
     await db.commit()
     return (await service.serialize_transactions(db, current_user.id, [restored]))[0]
+
+
+# --- Month cash flow ----------------------------------------------------------
+
+
+@router.get("/month", response_model=MonthResponse)
+async def month_route(
+    month: str | None = Query(
+        default=None,
+        pattern=_MONTH_PATTERN,
+        description="YYYY-MM; defaults to the owner-local current month.",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await service.month_cash_flow(db, current_user.id, month=month)
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+
+
+# --- Payee rules --------------------------------------------------------------
+
+
+@router.get("/rules", response_model=list[PayeeRuleResponse])
+async def list_rules_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rules = await service.list_payee_rules(db, current_user.id)
+    return [serialize_payee_rule(rule) for rule in rules]
+
+
+@router.post("/rules", response_model=PayeeRuleResponse)
+async def create_rule_route(
+    req: PayeeRuleCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        rule = await service.create_payee_rule(db, current_user.id, req.model_dump())
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return serialize_payee_rule(rule)
+
+
+@router.patch("/rules/{rule_id}", response_model=PayeeRuleResponse)
+async def update_rule_route(
+    rule_id: str,
+    req: PayeeRuleUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rule = await service.get_payee_rule(db, current_user.id, rule_id)
+    if rule is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rule not found")
+    try:
+        updated = await service.update_payee_rule(
+            db, current_user.id, rule, req.model_dump(exclude_unset=True)
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return serialize_payee_rule(updated)
+
+
+@router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_rule_route(
+    rule_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rule = await service.get_payee_rule(db, current_user.id, rule_id)
+    if rule is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rule not found")
+    await service.delete_payee_rule(db, rule)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # --- Trends -------------------------------------------------------------------
