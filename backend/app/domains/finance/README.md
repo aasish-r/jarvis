@@ -34,6 +34,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `gmail_client.py` (the one Google boundary), `gmail_query.py` (the composed search and sender
   allowlist), `gmail_service.py` (connection lifecycle + bounded sync) and `evidence.py` (one message =
   one immutable source record). Phone and SMS capture were removed (#351); email is the only source.
+  The email pipeline (#354) adds `extraction.py` (the model's strict schema and the delimited
+  prompt), `amounts.py` (paise from Indian-formatted amounts; "is this amount stated in the body"),
+  `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
+  `assess`), `processor.py` (the bounded pass: read → verify → resolve → book → persist),
+  `anonymize.py` and `tools.py` (the owner's reparse / export-fixtures CLI).
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -103,8 +108,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `PVT LT`, `PTE`; ordinary words like "Company" stay) and a trailing city/country. A string that
   is only noise (a bare or phone-number VPA, a handle, a city, an aggregator stub like "Paytm" or
   "PhonePe QR", fewer than three characters) has no key and is rejected. A racing duplicate is a
-  400, not a 500. Applying rules on
-  ingest and re-applying them to past rows are T4/T7; this domain owns the table, the key and CRUD.
+  400, not a 500. The email pipeline applies a rule on ingest before the model's suggestion
+  (#354, below); re-applying rules to past rows is T7; this domain owns the table, the key and CRUD.
 
 ## Available
 
@@ -203,9 +208,11 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   carry `title`, `tags`, `counterparty`, `counter_account_id`, `place`, `review_question`,
   `review_options`, `user_edited` and `evidence_count`; POST/PATCH accept the editable ones.
 - `GET /transactions/{id}/evidence` — the source records behind a row:
-  `{id, source, kind, sender, subject, received_at, summary}`, never the raw body. `kind` is
-  `bank_alert`/`card_alert`/`investment` from the candidate's account, else `other`, until the email
-  pipeline stores an extraction kind (`merchant_receipt`/`statement`); `summary` is the parse note.
+  `{id, source, kind, sender, subject, received_at, summary}`, never the raw body. `kind` comes
+  from the extraction kind stored on the record (`bank_alert`/`upi_alert` → `bank_alert`,
+  `card_alert`, `merchant_receipt`, `investment_confirmation` → `investment`, `statement`, else
+  `other`); older records without one fall back to the candidate's account kind. `summary` is the
+  record's header line ("HDFC Bank card alert · ₹3,883 · Sri Sita Rama Fuels"), else the parse note.
 - `GET /month?month=YYYY-MM` (default: owner-local current month) — Spent (expense My share − refunds),
   Invested, Came in (income), Moved (transfers) — all posted rows only — the month's
   `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
@@ -282,10 +289,10 @@ whole `["finance"]` query-key family.
 
 ## Gmail capture (ADR-0055, #353)
 
-Money reads the owner's Gmail as **evidence only**: this ticket stores mail; it
-never books, stages or parses anything from email (the LLM extraction pipeline,
-#354, consumes the stored evidence). Manual and Assistant capture remain the
-canonical write path, and the server never books from untrusted text.
+Money reads the owner's Gmail in two steps: the sync (#353) stores each message as immutable
+evidence and never books anything; the email pipeline (#354, below) reads that evidence with the
+extraction model and lets **code** decide what may book. Manual and Assistant capture remain
+ordinary ledger writes, and nothing books from text code has not verified.
 
 - **Separate connection.** A finance Google grant on the existing OAuth client requesting only
   `gmail.readonly`, with its own redirect (`GOOGLE_FINANCE_OAUTH_REDIRECT_URI`, derived from the
@@ -324,17 +331,125 @@ canonical write path, and the server never books from untrusted text.
   or from a foreign authserv-id), subject, received time, the text body (HTML stripped, whitespace
   collapsed, capped at 32k characters) Fernet-encrypted, and PDF attachment metadata
   (`attachments_json`: attachment id, filename, size, mime; bytes are fetched on demand later for
-  CAS). `parse_state` starts `pending` and moves to `extracted` / `ignored` / `failed` in #354.
+  CAS). `parse_state` starts `pending` and moves to `extracted` / `ignored` / `failed` (#354).
   Bodies are never logged.
+
+### Email pipeline: AI reads, code verifies (#354, ADR-0055 Addendum #5)
+
+`capture/processor.py` consumes `source = gmail`, `parse_state = pending` records:
+
+1. **Read** (`extraction.py`). The extraction-tier model (`settings.extraction_model`, through the
+   `app.ai.llm` seam, `temperature=0`, **no tools**) reads one email into `EmailExtraction`:
+   `kind` ∈ bank_alert · card_alert · upi_alert · merchant_receipt · investment_confirmation ·
+   statement · otp · promo · failed_or_declined · other; for money-moving kinds the `amount` and
+   `available_balance` **as written**, `currency`, `direction` (debit/credit), `account_last4`,
+   `institution`, `counterparty`, `merchant`, `occurred_at_text` + `occurred_on`, `reference_id`;
+   the suggestion (`title`, `head` (one of the owner's Heads), ≤ 4 lower-kebab `tags`,
+   `transaction_type`, `place`, `confidence` 0–1, an optional `review_question` and ≤ 3
+   `review_options`); and for receipts `receipt` (merchant, order total, order date, ≤ 120-char
+   items summary, place). The prompt carries the owner's Heads and payee rules as context and the
+   email as delimited data (`<email>…</email>`, delimiters stripped from the body, body truncated
+   to 6,000 characters) under a system prompt that calls it untrusted and never instructions. The
+   schema is lenient where harmless (unknown kind → `other`, extra tags trimmed, confidence
+   clamped) and keeps amounts as strings so code, not the model, converts them.
+2. **Verify** (`verify.assess`, pure). OTP / statement (left for CAS, #359) / failed_or_declined /
+   other → `ignore`. A promo → `ignore`, unless the body says money moved *and* it carries an
+   amount: then it can only stage. A receipt → `receipt` (kept, never booked; #356 enriches the
+   matching debit). Money-moving kinds need:
+   - **amount proven** (`amounts.amount_in_body`): the amount parses to integer paise under tolerant
+     Indian formats (`Rs.1,23,456.50`, `Rs 500`, `INR 1234.5`, `₹ 2,000`, `1,99,473.16`,
+     `Rs.500/-`) and the body states the same paise value as a money figure: next to a currency
+     marker, or written like money (grouped or with paise). A bare integer (the `5000` of "card
+     ending 5000", a reference number) is never proof. Same for the available balance (a bad
+     balance only drops the balance). No float is ever used.
+   - **sender proven** (`trust.sender_class`): `dkim_domain` is on `BANK_DKIM_DOMAINS` (domain or
+     subdomain; `.bank.in` domains included; look-alikes such as `hdfcbank.net.evil.com` and ESP
+     signatures such as `sendgrid.net` are not). Mail without Gmail's own `Authentication-Results`
+     already has `dkim_domain = NULL` (#353). Brokers/registrars (`INVESTMENT_DKIM_DOMAINS`) are
+     trusted only for `investment_confirmation`.
+   - Last-4 digits and references are **kept only when they appear in the body**, and a reference
+     must be ≥ 8 characters (a UPI RRN/UTR, never a 6-digit card authorisation code that repeats
+     across months, since a reference strong-merges payments); an extracted date
+     outside received −45 days … +1 day falls back to the received day.
+
+   An unproven amount or sender → `evidence`: **no row at all**, not even one to review. Otherwise
+   the gate collects reasons (type unclear, type contradicting debit/credit, confidence < 0.75, no
+   account) and the result is `book` (none) or `stage`.
+3. **Resolve.** The account by institution (from the DKIM domain) + last-4 + kind (card_alert →
+   `credit_card`, bank/UPI → `bank`): an existing one, else a `discovered` account named "HDFC
+   Bank" / "HDFC Bank Credit Card" with `last4` stored separately; an account the owner archived is
+   never re-created (the row stages without an account). A proven available balance updates a bank
+   account's `balance_minor` + `balance_as_of` (the email's received time) unless a newer balance is
+   already stored. The payee rule (`find_payee_rule` on the counterparty, then the merchant) is
+   applied **before** the model's suggestion and wins for Head, type, tags and title (and waives
+   the confidence reason). The model's Head name maps case-insensitively onto the owner's active
+   Heads; an unknown name falls back to the deterministic keyword suggestion, and a Head is never
+   created from model output. Model review options are kept only if every key is on the review
+   allowlist, a named Head exists and the patch validates.
+4. **Book** (`pipeline.book_parsed`, the shared core). Dedupe by reference id, then account +
+   amount + day + payee (strong → merge as evidence), then the same amount/day with another payee
+   (medium → stage as a possible duplicate). **Auto-book gate:** amount proven AND sender proven AND
+   an account AND confidence ≥ 0.75 AND a type that agrees with debit/credit AND not a possible
+   duplicate AND a money-moving kind → `posted`, with title, Head, tags, counterparty and place.
+   Otherwise a `needs_review` row with `review_question` (the model's, or a deterministic one such
+   as "Is ₹640 to Rapido yours?" / "Is this ₹6,000 to UBER on 26 Oct a separate payment, not a
+   repeat?") and up to three reclassify-only `review_options`. The model's type passes through
+   (transfer/investment classification beyond it is #355). **Investments:** a platform's
+   confirmation books only by pairing with a captured bank debit of the same amount within ±3 days
+   that reads as investing (typed investment, or paid to the platform / a clearing house; never a
+   same-amount restaurant bill): the debit becomes `investment` (and is posted) and the
+   confirmation merges as its evidence. Unpaired, it stages as a `needs_review` investment that the
+   later debit completes (account set, posted).
+5. **Persist** on the record: `parse_state` (`extracted`, or `ignored` for non-material kinds),
+   `kind`, a header `summary` (institution, kind, proven amount, merchant; never a person's name
+   or body text), `parse_note`, `extraction_model`, the prompt version in `parser_version`
+   (`email-extract-v1`) and `extraction_encrypted` (the extraction + assessment JSON, Fernet). An
+   `ai_audit_logs` row records kind, action, outcome, reasons and flags (no body, no names).
+
+**The pass.** At most `PASS_LIMIT = 40` emails per owner per pass, newest first. Pending rows are
+read and the transaction committed **before** any model call; each email is then read by the model
+(telemetry purpose `finance_email_extraction`) and its result written and committed on its own. A
+read or booking failure costs that record only: `parse_attempts` increments and the record is
+retried next pass, turning `failed` after 3. A concurrent pass for the same owner is skipped. It
+runs right after each Gmail sync for that owner (`gmail_service.sync_all_connections` and the
+connect-time kick) and as its own scheduler job `finance_email_extract` every 5 minutes
+(`*/5 * * * *`, `max_instances=1`), one owner per session.
+
+**Staging is inline.** Every staged candidate with an amount owns a `needs_review` ledger row (the
+Money feed's "needs a look"); it counts nowhere until answered (PATCH with an option's patch +
+`status: "posted"`). `POST /review/{id}/accept` posts that same row (or merges it into a now-strong
+match and removes it); `/ignore` soft-deletes it.
+
+**Reparse and fixtures (owner-run, in the app container).** `capture/tools.py` prints aggregates
+only, never a body, name or account number:
+
+```
+python -m app.domains.finance.capture.tools reparse --user-email you@example.com --dry-run [--limit 200]
+python -m app.domains.finance.capture.tools reparse --user-email you@example.com [--limit 200]
+python -m app.domains.finance.capture.tools export-fixtures --user-email you@example.com \
+    --out /data/finance-fixtures.json --limit 200
+```
+
+(On the VM, prefix each with `docker exec -it jarvis-jarvis-1`.) `reparse --dry-run` re-runs
+extraction + verification over stored evidence (newest first; every email is one model call) and
+writes nothing: counts by kind, actions (would-post / would-stage / evidence / ignore / receipt),
+reasons, proven vs unproven amounts, trusted vs untrusted senders, and bank-looking From addresses
+with no DKIM domain or a non-bank one. Without `--dry-run` it refreshes each record's stored
+reading; a record that never booked books now if it passes, and a record with a candidate is never
+booked again. `export-fixtures` writes up to N stored emails (round-robin by kind) as anonymised
+JSON (`anonymize.Anonymizer`): account digits, the owner's name, salutation names, payees without a
+merchant, phone numbers, VPAs, personal email addresses, PANs and reference ids become consistent
+fakes; amounts, merchants, dates, layout, bank addresses and toll-free helplines stay, and the
+stored extraction rides along as the recorded model answer. Copy it out of `/data`, review it, and
+add it to the test corpus.
 
 ### Shared pipeline (source-agnostic)
 
-The pieces below predate Gmail capture and are unchanged; #354 decides how email feeds them.
-
 - **Typed candidates, verified in code.** A source adapter hands the pipeline a
   `ParsedCandidate` (amount, direction, account/card last4, merchant, reference,
-  date). A message cannot invent an amount; how email extraction is verified is
-  decided in #354.
+  date, plus the suggestion: title, tags, counterparty, place, Head, a resolved
+  account, a `stage_reason` and the review question/options). `ingest_parsed`
+  stores evidence then books; `book_parsed` books against evidence already stored.
 - **Classify before counting.** OTP, failed/declined, payment-request and promo
   messages are evidence only. Transfers
   and card-bill payments never count as spending; refunds subtract; income is not
@@ -349,25 +464,25 @@ The pieces below predate Gmail capture and are unchanged; #354 decides how email
   strong match exists by then it merges into that row instead of booking a second
   expense.
 - **Trusted parses post; everything else stages.** Auto-book requires a
-  trusted source, an amount, a direction, a card/account hint and a
-  non-medium dedupe result. Staged candidates appear in `GET /api/finance/review`
-  and are accepted (optionally overriding the Head, or setting the direction for
-  a staged `unknown`) or ignored; acceptance materialises through the finance
-  service, so it is an ordinary audited Expense write. The REST accept itself is
+  trusted source, an amount, a direction, a card/account hint, no source
+  `stage_reason` and a non-medium dedupe result. A staged candidate with an
+  amount becomes a `needs_review` row with a question (above) and also appears in
+  `GET /api/finance/review`; accept (optionally overriding the Head or direction)
+  posts that row, ignore soft-deletes it. Acceptance materialises through the
+  finance service, so it is an ordinary audited write. The REST accept itself is
   not a trust-spine `UndoSpec` action: to correct it, edit or delete the expense
   from the ledger (which the workspace offers with its normal undo).
 - **Imported history.** `ingest_parsed(imported_history=True)` marks a history import but is **not
   a weaker gate**: an imported item auto-books exactly when a live one would; only lower-confidence
   items stage, with an "Imported from your message history" note.
 
-### Evidence lifecycle (follow-up, not yet implemented)
+### Evidence lifecycle
 
 Raw bodies are encrypted evidence and are retained until the capture state is
-deleted. The intended lifecycle — a reparse-from-source tool that re-runs
-improved extraction against retained bodies, plus a retention purge/tombstone policy
-for evidence-only (never-booked) bodies — is **not implemented yet** and is
-tracked as a follow-up; the pipeline retains evidence rather than silently
-claiming a TTL it does not enforce.
+deleted. Reparse-from-source exists (`tools reparse`, above). A retention
+purge/tombstone policy for evidence-only (never-booked) bodies is **not
+implemented yet** and is tracked as a follow-up; the pipeline retains evidence
+rather than silently claiming a TTL it does not enforce.
 
 ## Frontend
 
@@ -401,7 +516,8 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
 - `backend/tests/domains/test_finance_capture_candidate.py` — deterministic Head suggestion and the
   merchant matching key.
 - `backend/tests/domains/test_finance_capture_pipeline.py` — driven by hand-built `gmail` candidates
-  (`finance_capture_fixtures.py`): auto-post/stage, evidence encryption,
+  (`finance_capture_fixtures.py`): auto-post/stage (a staged candidate owns a `needs_review`
+  row with a question), evidence encryption,
   idempotent replay, strong/medium dedupe, reference-id strong merge (same reference id, different amount/merchant/day),
   review accept/ignore, and the spending reads for non-expense kinds (transfer and income contribute 0,
   a refund subtracts).
@@ -415,3 +531,21 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
   the callback redirect contract, with Google stubbed.
 - `backend/tests/domains/test_finance_gmail_sync.py` — evidence-only sync, idempotency, backfill
   resume and handover, history-expiry fallback, no network in a write transaction, the scheduler job.
+- `backend/tests/domains/test_finance_capture_verify.py` — paise parsing of Indian formats, "stated
+  in the body" (bare integers are not proof), the DKIM allowlists and look-alikes.
+- `backend/tests/domains/test_finance_capture_assess.py` — the pure gate: proven amounts/senders/
+  digits/references, kind overrides, promo-says-spent, confidence and type conflicts, receipts, the
+  lenient schema and the delimited, truncated prompt.
+- `backend/tests/domains/test_finance_email_pipeline.py` — end to end at the highest seam (stored
+  Gmail evidence → processor with a recorded model → posted / staged / merged / receipt / evidence /
+  ignored), adversarial cases (spoofed From without DKIM, ESP signature, look-alike domain, amount
+  not in the body, prompt injection, OTP, promo, decline), duplicate merge, account discovery and
+  balances, payee rules over the model, investment pairing both ways, retries, caps, no model call
+  inside a write transaction, no body in logs/audit, the scheduler job and the post-sync hook.
+- `backend/tests/domains/finance_email_corpus.py` — the **synthetic** email corpus with recorded
+  model answers behind those tests. It is invented (modelled on real HDFC/ICICI/Axis/SBI/Kotak/
+  Utkarsh/IPPB alerts, Swiggy/Zepto/Agoda receipts, Zerodha/Groww SIPs, CAS, OTP, promo and decline
+  formats); real anonymised emails from `tools export-fixtures` replace and extend it.
+- `backend/tests/domains/test_finance_capture_tools.py` — anonymisation (consistent fakes, money
+  survives, verification unchanged), reparse dry-run stats and write mode, fixture export.
+- `backend/tests/domains/test_finance_email_extraction_migration.py` — the #354 migration up/down.

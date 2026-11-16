@@ -345,6 +345,24 @@ own: unmatched receipts wait for their debit. Domain:
 _Avoid_: Receipt import, order booking, second expense, merge (that is dedupe of
 two alerts of one payment).
 
+**Verified alert**:
+A bank, card or UPI email whose money facts code has proven: the amount (and any
+available balance) is stated in the body as the same paise value the model read,
+and Gmail's DKIM check says an allowlisted bank signed it. Only a verified alert
+can become a ledger row; it books as posted when its account, type and payee are
+also clear, and otherwise asks one question in the feed. The model reads an
+email; it never makes one verified. Domain: `backend/app/domains/finance/capture/`
+(`verify.assess`).
+_Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
+
+**Discovered account**:
+A bank account or card Jarvis created from a verified alert's institution and
+last-4 digits, named after the bank ("HDFC Bank", "HDFC Bank Credit Card") with
+the digits stored separately, and marked discovered until the owner confirms or
+renames it. An account the owner archived is never re-discovered. Domain:
+`backend/app/domains/finance/capture/processor.py`.
+_Avoid_: Auto account, detected card, linked account.
+
 **Bill**:
 A known upcoming outgoing the owner declares (a subscription, EMI or insurance)
 so Available can set it aside before it is charged. A Bill is not an Expense

@@ -233,3 +233,38 @@ now backfills six months (this supersedes the no-backfill rule above), paged new
 per scheduler pass, then switches to `history.list` from a stored watermark with a capped query
 re-scan when Gmail's history expires. Each message is stored as immutable evidence with its
 DKIM-authenticated signing domain and PDF attachment metadata (#353).
+
+## Addendum #5 (2026-11-16): AI reads, code verifies
+
+Deterministic templates are no longer the extraction path; the rule "the LLM never supplies an
+amount" becomes **"the LLM proposes; code proves it from the evidence"** (#354).
+
+- **Read.** The extraction-tier model reads one stored email (no tools, delimited and truncated
+  to 6k characters, with a system prompt that calls it untrusted data) into a strict schema:
+  kind, amount and balance *as written*, debit/credit, last-4 + institution, counterparty,
+  merchant, date, reference, and the suggestion (title, Head, tags, type, place, confidence, an
+  optional question with ≤ 3 reclassify-only answers). Receipts carry their total and items.
+- **Verify (code).** The amount and any available balance must be stated in the body as the same
+  integer-paise value under tolerant Indian formatting, next to a currency marker or written like
+  money — a bare integer (last-4, a reference) is never proof. Money-moving mail needs a DKIM
+  domain on the single bank allowlist (`capture/trust.py`; subdomains match, look-alikes and ESP
+  signatures do not; mail without Gmail's own `Authentication-Results` has no DKIM domain).
+  Platforms are trusted only for their investment confirmations, which book only when they pair
+  with a captured bank debit that reads as investing. Last-4 digits and references are kept only
+  when they appear in the body. OTPs, statements (left for CAS), declines, promos and `other` are
+  evidence only; a promo that says "spent" can only stage.
+- **Book.** Unproven amount or sender → evidence only: no row, not even one to review. Proven →
+  the shared pipeline: payee rule before the model's suggestion, Head names mapped onto existing
+  Heads (never created), account discovered by institution + last-4, dedupe by reference → account
+  + amount + day → fuzzy (medium stages). **Posted** only when proven + trusted + an account +
+  confidence ≥ 0.75 + a type that agrees with debit/credit + no possible duplicate; otherwise a
+  `needs_review` row with one question (the model's, else a deterministic one) that counts nowhere
+  until answered. This replaces the separate review queue as the place staged items live.
+- **Contained.** The model call is never inside a write transaction, each record commits on its
+  own, a failing record retries three passes then turns `failed`, and audit/telemetry carry kinds
+  and flags, never bodies. The structured reading is stored Fernet-encrypted with the model and
+  prompt version so reparse and receipt enrichment never re-read raw mail they do not need.
+
+Residual risk, named: a bank-signed alert whose merchant descriptor itself contains a money
+figure could, with a manipulated model, verify the wrong amount; the gate still requires every
+other check, and the reparse tool reports aggregates so drift is visible.
