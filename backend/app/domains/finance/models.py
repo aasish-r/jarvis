@@ -38,7 +38,7 @@ DEFAULT_CURRENCY = "INR"
 DEFAULT_PAYDAY_DAY = 29
 DEFAULT_BUFFER_MINOR = 1_000_000  # ₹10,000
 
-ACCOUNT_KINDS = ("bank", "credit_card", "investment")
+ACCOUNT_KINDS = ("bank", "credit_card", "investment", "wallet")
 TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment")
 # Spending, trends, month spend and a task's Actual cost count only these two
 # (refunds subtract); transfers, investments and income never count.
@@ -78,7 +78,8 @@ class FinanceAccount(OwnedBase, TimestampMixin):
     For a ``bank`` row ``balance_minor`` is money the owner has. For a
     ``credit_card`` row it is the amount owed, so both kinds are positive
     numbers in their own direction and Available subtracts card dues. An
-    ``investment`` row is never part of Available. ``discovered`` marks a row
+    ``investment`` row is never part of Available, nor is a ``wallet`` (a FASTag,
+    identified by the vehicle's last four digits, #354). ``discovered`` marks a row
     Jarvis created from evidence until the owner confirms it (any owner PATCH);
     ``balance_as_of`` is when the balance was last stated.
     """
@@ -86,7 +87,8 @@ class FinanceAccount(OwnedBase, TimestampMixin):
     __tablename__ = "finance_accounts"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('bank', 'credit_card', 'investment')", name="ck_finance_accounts_kind"
+            "kind IN ('bank', 'credit_card', 'investment', 'wallet')",
+            name="ck_finance_accounts_kind",
         ),
         Index("ix_finance_accounts_user_kind", "user_id", "kind"),
     )
