@@ -68,8 +68,7 @@ class SummaryOutput(OverviewResponse):
     window_label: str
     """The payday window in prose, e.g. "30 Oct → 29 Nov"."""
     month_spend_label: str
-    """Indian-grouped net spend for the current local month."""
-    spent_label: str
+    """Indian-grouped Spent for the current local month (the cash flow's Spent)."""
     invested_label: str
     income_label: str
     moved_label: str
@@ -91,7 +90,6 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
             "available_label": _money(overview.available_minor),
             "window_label": (f"{overview.window.start:%d %b} → {overview.window.end:%d %b}"),
             "month_spend_label": _money(overview.month.total_minor),
-            "spent_label": _money(cash_flow.spent_minor),
             "invested_label": _money(cash_flow.invested_minor),
             "income_label": _money(cash_flow.income_minor),
             "moved_label": _money(cash_flow.moved_minor),
@@ -109,9 +107,9 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
 finance_summary_capability = Capability(
     name="finance.summary",
     description=(
-        "Show the itemised amount available before payday, this month's spent, "
-        "invested, income and moved, and spending by month and Head. Salary and "
-        "money coming back are not added."
+        "Show the amount available before payday (expected salary and money "
+        "coming back are not added), this month's spent, invested, income received "
+        "and moved, and spending by month and Head."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,
@@ -207,7 +205,6 @@ class LogExpenseInput(BaseModel):
     merchant: str | None = None
     title: str | None = None
     tags: list[str] = Field(default_factory=list)
-    place: str | None = None
     direction: TransactionDirection = "expense"
     note: str | None = None
     occurred_on: date | None = None
@@ -238,7 +235,6 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
         "merchant": params.merchant,
         "title": params.title,
         "tags": params.tags,
-        "place": params.place,
         "note": params.note,
         "one_off": params.one_off,
         "account_id": params.account_id,
@@ -300,7 +296,6 @@ class UpdateExpenseInput(BaseModel):
     merchant: str | None = None
     title: str | None = None
     tags: list[str] = Field(default_factory=list)
-    place: str | None = None
     direction: TransactionDirection | None = None
     note: str | None = None
     occurred_on: date | None = None
@@ -331,7 +326,6 @@ async def _run_update_expense(
         "merchant",
         "title",
         "tags",
-        "place",
         "direction",
         "note",
         "occurred_on",
@@ -359,7 +353,7 @@ async def _run_update_expense(
         # Lowering the total can clamp My share, and a non-spending type takes
         # the whole amount; restore the split too so undo puts it back exactly.
         undo["my_share"] = _rupees(transaction.my_share_minor)
-    for field in ("title", "place", "direction"):
+    for field in ("title", "direction"):
         if field in data:
             undo[field] = getattr(transaction, field)
     if "tags" in data:

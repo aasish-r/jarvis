@@ -10,6 +10,7 @@ key ("swiggy") and a rule written from either applies to both.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 
 from app.domains.finance.models import MAX_TAG_LENGTH, MAX_TAGS
@@ -17,10 +18,38 @@ from app.domains.finance.models import MAX_TAG_LENGTH, MAX_TAGS
 # Payment-gateway prefixes that wrap the real merchant ("RAZ*Swiggy").
 _GATEWAY_PREFIX = re.compile(
     r"^\s*(?:raz|razorpay|rzp|pyu|payu|ccav|ccavenue|cf|cashfree|bd|billdesk|paytm|"
-    r"phonepe|gpay|jp|juspay|ipay|sq)\s*\*\s*"
+    r"phonepe|gpay|jp|juspay|ipay|sq|rsp|am|ind)\s*\*\s*"
 )
 # UPI handles and e-mail-like suffixes ("@okhdfc", "@ybl").
 _HANDLE = re.compile(r"@[a-z0-9.\-]*")
+# A string that is only a VPA ("paytm.d92533186@pty"): its local part is the
+# merchant's identity, digits and all.
+_LONE_VPA = re.compile(r"^([a-z0-9][a-z0-9._\-]*)@[a-z][a-z0-9.\-]*$")
+_LOCAL_SEPARATORS = re.compile(r"[._\-]+")
+# Aggregator and channel words that name no merchant on their own ("Paytm",
+# "PhonePe QR", "BharatPe merchant"); a key made only of these (or of single
+# letters) identifies nobody.
+_STUB_TOKENS = frozenset(
+    {
+        "paytm",
+        "paytmqr",
+        "qr",
+        "bharatpe",
+        "phonepe",
+        "gpay",
+        "googlepay",
+        "google",
+        "pay",
+        "bhim",
+        "mobikwik",
+        "razorpay",
+        "cashfree",
+        "payu",
+        "billdesk",
+        "merchant",
+    }
+)
+_MIN_KEY_LENGTH = 3
 # Rail/channel prefixes glued to the payee ("UPI/", "UPI-").
 _RAIL_PREFIX = re.compile(r"^\s*(?:upi|imps|neft|rtgs|pos|ecom|vpa)\s*[/\-:]\s*")
 # Ids, phone numbers and reference digits: any run of three or more digits.
@@ -46,13 +75,20 @@ _NOISE_TOKENS = frozenset(
         "ach",
     }
 )
-# Trailing corporate suffixes and the country.
+# Trailing legal-form suffixes (including the truncations alerts cut them to:
+# "PRIV", "PRIVATE LIMIT", "PVT LT") and the country. Ordinary words such as
+# "Company" are part of the name and stay.
 _TRAILING_TOKENS = frozenset(
     {
         "pvt",
+        "priv",
         "private",
         "ltd",
+        "lt",
+        "limit",
+        "limite",
         "limited",
+        "pte",
         "llp",
         "inc",
         "corp",
@@ -131,34 +167,74 @@ def _strip_trailing(tokens: list[str]) -> list[str]:
 def payee_match_key(value: str | None) -> str | None:
     """The normalised key a payee rule matches on, or ``None`` when nothing is left.
 
-    Lowercases; drops gateway prefixes (``RAZ*``, ``PYU*``), rail prefixes
-    (``UPI/``), UPI handles (``@okhdfc``), digit runs of three or more (ids,
-    phone numbers, references), channel noise words, and trailing corporate
-    suffixes, country and city. Separators (``_ . * / , -``) become single
-    spaces. A string that is only noise — a bare phone number, a handle, a
-    city — has no identity and returns ``None`` rather than a key that would
-    make unrelated payments share a rule.
+    Two shapes:
+
+    - **A lone VPA** (``paytm.d92533186@pty``, ``VPA rajesh.k123@ybl``): the
+      whole local part is the merchant's identity, **digits included**, so two
+      QR merchants on one aggregator never share a rule. Its separators become
+      spaces (``paytm d92533186``); a local part with no letters (a phone-number
+      VPA) has no identity.
+    - **A name** (anything else): lowercased; gateway prefixes (``RAZ*``,
+      ``PYU*``, ``RSP*``), rail prefixes (``UPI/``), UPI handles, digit runs of
+      three or more (ids, phone numbers, references), channel noise words, and
+      trailing legal-form suffixes (also truncated: ``PRIV``, ``PVT LT``,
+      ``PTE``), country and city are dropped; separators become single spaces.
+      Only legal forms are stripped — "Agoda Company PTE LTD" is
+      ``agoda company``.
+
+    Either way, a result that is only noise — a bare phone number, a handle, a
+    city, an aggregator stub ("Paytm", "PhonePe QR", "paytm d") or fewer than
+    three characters — has no identity and returns ``None`` rather than a key
+    that would make unrelated payments share a rule.
     """
     if not value:
         return None
-    text = value.lower()
-    text = _HANDLE.sub(" ", text)
+    text = value.lower().strip()
     for _ in range(2):  # "UPI/RAZ*Swiggy" carries both wrappers.
         text = _RAIL_PREFIX.sub("", text)
         text = _GATEWAY_PREFIX.sub("", text)
+    words = text.split()
+    while words and words[0] in _NOISE_TOKENS:
+        words = words[1:]
+    if len(words) == 1 and (vpa := _LONE_VPA.match(words[0])):
+        local = vpa.group(1)
+        if not any(char.isalpha() for char in local):
+            return None
+        return _identifying(part for part in _LOCAL_SEPARATORS.split(local) if part)
+    text = _HANDLE.sub(" ", text)
     text = _DIGIT_RUN.sub(" ", text)
     tokens = [token for token in _SEPARATORS.split(text) if token]
     tokens = [token for token in tokens if token not in _NOISE_TOKENS]
-    tokens = _strip_trailing(tokens)
+    return _identifying(_strip_trailing(tokens))
+
+
+def _identifying(tokens: Iterable[str]) -> str | None:
+    """The joined key, or ``None`` when it names no one (stubs, single letters)."""
+    tokens = list(tokens)
     key = " ".join(tokens)
-    return key or None
+    if len(key) < _MIN_KEY_LENGTH:
+        return None
+    if all(token in _STUB_TOKENS or len(token) <= 1 for token in tokens):
+        return None
+    return key
+
+
+def _tag_char(char: str) -> str:
+    # Letters, digits and combining marks (Telugu/Hindi vowel signs) survive;
+    # everything else is a word break.
+    return char if unicodedata.category(char)[0] in "LNM" else "-"
 
 
 def normalize_tag(value: str | None) -> str | None:
-    """One tag in lower-kebab form (``"Vizag Trip"`` → ``"vizag-trip"``), ≤ 40 chars."""
+    """One tag in lower-kebab form (``"Vizag Trip"`` → ``"vizag-trip"``), ≤ 40 chars.
+
+    Unicode-aware: "Café run" is ``café-run`` and a Telugu or Hindi tag keeps
+    its script; only punctuation, symbols and spaces become dashes.
+    """
     if not value:
         return None
-    tag = _SEPARATORS.sub("-", value.lower()).strip("-")
+    lowered = unicodedata.normalize("NFC", value).lower()
+    tag = re.sub(r"-+", "-", "".join(_tag_char(char) for char in lowered)).strip("-")
     tag = tag[:MAX_TAG_LENGTH].rstrip("-")
     return tag or None
 
