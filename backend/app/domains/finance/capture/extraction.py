@@ -24,6 +24,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.ai.llm import LLMClient
+from app.domains.finance.capture.amounts import normalize_text
 from app.domains.finance.capture.models import EMAIL_KINDS
 
 PROMPT_VERSION = "email-extract-v1"
@@ -284,7 +285,7 @@ def prepare_body(body: str | None, sender_class: str | None = None) -> str:
 
     Deterministic, so verification reads exactly what the model read.
     """
-    text = _ZERO_WIDTH_RE.sub("", body or "")
+    text = _ZERO_WIDTH_RE.sub("", normalize_text(body))
     reply = _QUOTED_REPLY_RE.search(text)
     if reply:
         text = text[: reply.start()]

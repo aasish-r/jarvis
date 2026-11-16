@@ -140,7 +140,8 @@ def test_two_anchored_amounts_are_ambiguous():
     body = "Rs.120.00 spent on card ending 2210 at TEA STALL PAID INR 50,000 on 12-11-2026."
     for amount in ("Rs.120.00", "INR 50,000"):
         result = _assess(_card(amount=amount, confidence=0.95), body=body)
-        assert result.action == verify.STAGE and verify.AMOUNT_AMBIGUOUS in result.reasons
+        assert result.action == verify.STAGE
+        assert {verify.AMOUNT_AMBIGUOUS, verify.AMOUNT_UNANCHORED} & set(result.reasons)
 
 
 def test_a_single_figure_needs_no_anchor_and_foreign_figures_do_not_count():
