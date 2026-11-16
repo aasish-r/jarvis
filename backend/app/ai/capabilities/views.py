@@ -219,6 +219,31 @@ class FinanceTrendsParams(BaseModel):
     current_month_one_off_minor: int
 
 
+class FinanceReviewTransaction(BaseModel):
+    """The row a Money question is about (the ``TransactionResponse`` wire shape)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    amount_minor: int
+    occurred_on: str
+    status: str
+
+
+class FinanceReviewParams(BaseModel):
+    """`finance.review`: one Money question — the row, its evidence and answers.
+
+    ``options`` are the row's stored ``review_options`` while it still waits
+    (empty once ``answered``); the Pane taps one through the ``answer`` action.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    transaction: FinanceReviewTransaction
+    options: list[dict[str, Any]]
+    answered: bool
+
+
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
     ViewComponentSpec(
         id="tasks.list",
@@ -451,6 +476,19 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         ),
         form="pane",
         params_schema=FinanceTrendsParams,
+    ),
+    ViewComponentSpec(
+        id="finance.review",
+        title="Needs a look",
+        description=(
+            "One Money question the owner opened from the bell or the Money feed: the "
+            "payment, the email evidence behind it and the answers to tap."
+        ),
+        form="pane",
+        params_schema=FinanceReviewParams,
+        # Not ambient: a tap leaves the answer (with Undo) in the thread and the
+        # Pane moves on to the next open question the capability renders.
+        actions={"answer": ViewComponentAction("finance.update_expense", "Answer")},
     ),
 )
 

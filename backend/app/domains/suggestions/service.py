@@ -42,6 +42,7 @@ from app.domains.learnings.models import Learning
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.suggestions import coaching as coaching_suggestions
+from app.domains.suggestions import finance_review
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.schemas import SuggestionFieldsEdit
 from app.domains.tasks import creation
@@ -1234,6 +1235,18 @@ async def _materialize_coaching_check_back(
     raise ValueError("A check-back is opened from the bell, not approved")
 
 
+async def _materialize_finance_review(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    raise ValueError("A Money question is opened from the bell and answered, not approved")
+
+
+def _validate_finance_review(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not parsed.get("ref_type") or not parsed.get("ref_id"):
+        raise ValueError("A Money question needs the row or account it asks about")
+
+
 async def _materialize_coaching_offer(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
@@ -1308,6 +1321,9 @@ REGISTRY: dict[str, Materializer] = {
     ),
     coaching_suggestions.COACHING_OFFER: Materializer(
         "messages", _validate_coaching_offer, _materialize_coaching_offer
+    ),
+    finance_review.FINANCE_REVIEW: Materializer(
+        "finance_transactions", _validate_finance_review, _materialize_finance_review
     ),
 }
 

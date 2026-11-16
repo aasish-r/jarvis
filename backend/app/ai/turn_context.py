@@ -223,14 +223,15 @@ async def build_active_review(
     nothing to edit). The row is re-read from the database so a user edit made
     in the Pane is visible to the very next turn.
     """
+    money = await build_active_money_review(db, user_id, messages)
     suggestion_id = _review_suggestion_id(messages)
     if suggestion_id is None:
-        return ""
+        return money
     from app.domains.suggestions import service as suggestions_service
 
     suggestion = await suggestions_service.get_suggestion(db, user_id, suggestion_id)
     if suggestion is None or suggestion.status != "pending":
-        return ""
+        return money
     lines = [
         REVIEW_HEADER,
         f"- suggestion id: {suggestion.id}",
@@ -238,7 +239,97 @@ async def build_active_review(
         f"- current state: {_suggestion_state(suggestion)}",
         REVIEW_GUIDANCE,
     ]
-    return "\n".join(lines)[:REVIEW_MAX_CHARS]
+    block = "\n".join(lines)[:REVIEW_MAX_CHARS]
+    return "\n\n".join(part for part in (block, money) if part)
+
+
+# --- The open Money question (finance.review) --------------------------------
+#
+# A Money question (a bell item or a "Needs a look" row) opens the
+# `finance.review` Pane. As with the suggestion review, the model never sees the
+# View Reference, so this block names the payment, its current classification,
+# the question and its answers, re-read from the ledger every turn. It names no
+# tool: the finance tools are discoverable, not core (ADR-0043).
+MONEY_REVIEW_COMPONENT_ID = "finance.review"
+MONEY_REVIEW_HEADER = (
+    "MONEY QUESTION OPEN — the user opened a payment that needs a look in the side "
+    "panel and is probably answering it:"
+)
+MONEY_REVIEW_GUIDANCE = (
+    'The user may say "this", "it" or "that payment" meaning this one, and may answer '
+    "by naming one of the answers above or in their own words. The expense tools are "
+    'not offered by default: call assistant__search_tools with a query like "update '
+    'expense" and call the tool it returns. To pick one of the answers (including '
+    '"yes it\'s mine" or "not my card"), pass it as the answer; to say what it is in '
+    "other words (a title, Head, tags, type or who was paid), set those fields with "
+    'status "posted" so it stops waiting. Leave the id out to mean this payment. Each '
+    "answer returns the next open question: offer it. This state is re-read every "
+    "turn — trust it over anything said earlier."
+)
+MONEY_REVIEW_MAX_CHARS = 1200
+
+
+def _money_review_transaction_id(messages: Sequence[Any]) -> str | None:
+    from app.domains.conversation.service import active_view_references
+
+    for reference in reversed(active_view_references(messages)):
+        if reference.get("component_id") != MONEY_REVIEW_COMPONENT_ID:
+            continue
+        params = reference.get("params")
+        row = params.get("transaction") if isinstance(params, dict) else None
+        transaction_id = row.get("id") if isinstance(row, dict) else None
+        if isinstance(transaction_id, str) and transaction_id:
+            return transaction_id
+    return None
+
+
+async def build_active_money_review(
+    db: AsyncSession,
+    user_id: str,
+    messages: Sequence[Any],
+) -> str:
+    """The per-turn block for the Money question the side panel shows, if still open."""
+    transaction_id = _money_review_transaction_id(messages)
+    if transaction_id is None:
+        return ""
+    from app.domains.finance import review_queue
+    from app.domains.finance import service as finance_service
+    from app.domains.finance.money import format_inr
+
+    question = await review_queue.question_for_transaction(db, user_id, transaction_id)
+    if question is None:
+        return ""
+    row = await finance_service.get_transaction(db, user_id, transaction_id)
+    if row is None:
+        return ""
+    (serialized,) = await finance_service.serialize_transactions(db, user_id, [row])
+    payee = row.counterparty or row.merchant
+    payment = [
+        format_inr(row.amount_minor),
+        f"{row.occurred_on:%d %b %Y}",
+        serialized.account_name or _EMPTY,
+        f'payee "{_one_line(payee, REVIEW_TITLE_LIMIT)}"' if payee else "payee —",
+    ]
+    tags = ", ".join(row.tags or []) or _EMPTY
+    state = (
+        f'title "{_one_line(row.title or row.merchant or "", REVIEW_TITLE_LIMIT)}"; '
+        f"Head {serialized.head_name or _EMPTY}; type {row.direction}; tags {tags}"
+    )
+    answers = " | ".join(
+        f'"{option.get("label")}"' for option in (row.review_options or []) if option.get("label")
+    )
+    lines = [
+        MONEY_REVIEW_HEADER,
+        f"- transaction id: {row.id}",
+        f"- payment: {' · '.join(payment)}",
+        f"- now: {state}",
+        f'- question: "{_one_line(question.question or "What is this payment?", 300)}"',
+        f"- answers: {answers or _EMPTY}",
+    ]
+    if question.kind == "account":
+        lines.append(f"- {question.waiting_count} payment(s) on this account wait on the answer.")
+    lines.append(MONEY_REVIEW_GUIDANCE)
+    return "\n".join(lines)[:MONEY_REVIEW_MAX_CHARS]
 
 
 __all__ = [
@@ -248,5 +339,6 @@ __all__ = [
     "REVIEW_HEADER",
     "REVIEW_MAX_CHARS",
     "build",
+    "build_active_money_review",
     "build_active_review",
 ]

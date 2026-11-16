@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
+from app.domains.suggestions import finance_review
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
@@ -75,11 +76,32 @@ def is_coaching(suggestion_type: str | None) -> bool:
     return suggestion_type in COACHING_TYPES
 
 
+#: Bell items that are opened into a Conversation and answered there, never
+#: approved: a check-back and a Money question (``finance_review``).
+OPENED_NOT_APPROVED_TYPES: tuple[str, ...] = (COACHING_CHECK_BACK, finance_review.FINANCE_REVIEW)
+
+
+def is_opened_not_approved(suggestion_type: str | None) -> bool:
+    return suggestion_type in OPENED_NOT_APPROVED_TYPES
+
+
 def bell_rank(suggestion_type: str | None) -> int:
     """The bell rank for a suggestion type; non-coaching sorts after coaching."""
     if suggestion_type is None:
         return DEFAULT_RANK
     return _RANKS.get(suggestion_type, DEFAULT_RANK)
+
+
+def suggestion_bell_rank(suggestion: Suggestion) -> int:
+    """The bell rank of one item; Money questions rank by their kind.
+
+    Money items (``finance_review``) sort after everything else, account
+    questions before row questions, so the coaching agenda keeps the top of
+    the bell and a Money backlog sits together at its foot.
+    """
+    if finance_review.is_finance_review(suggestion.type):
+        return finance_review.bell_rank(suggestion.parsed_data)
+    return bell_rank(suggestion.type)
 
 
 def sort_bell_order(suggestions: list[Suggestion]) -> list[Suggestion]:
@@ -93,7 +115,7 @@ def sort_bell_order(suggestions: list[Suggestion]) -> list[Suggestion]:
         key=lambda suggestion: suggestion.created_at or datetime.min,
         reverse=True,
     )
-    return sorted(newest_first, key=lambda suggestion: bell_rank(suggestion.type))
+    return sorted(newest_first, key=suggestion_bell_rank)
 
 
 def parse_date(value: Any) -> date | None:

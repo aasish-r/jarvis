@@ -60,6 +60,16 @@ VALID_PAYLOADS = {
         "current_month_total_minor": 4822600,
         "current_month_one_off_minor": 529900,
     },
+    "finance.review": {
+        "transaction": {
+            "id": "t1",
+            "amount_minor": 388300,
+            "occurred_on": "2026-11-12",
+            "status": "needs_review",
+        },
+        "options": [{"label": "Fuel", "patch": {"head": "Fuel"}}],
+        "answered": False,
+    },
     "suggestions.review": {
         "suggestion": {
             "id": "s1",

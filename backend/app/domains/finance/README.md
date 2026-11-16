@@ -23,6 +23,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   every boundary is unit-tested on its own.
 - `money.py` — the one rupee ⇄ paise conversion (integer minor units) and Indian-grouped formatting for
   Assistant prose.
+- `review_queue.py` — the open **Money questions**, derived from the ledger (no stored state): one
+  per Discovered account its waiting rows ask about, one per other `needs_review` row, in review
+  order. Every consumer (the bell, the Conversation's Money review, "what's next") reads this.
+- `review_bell.py` — mirrors those questions into a few `finance_review` bell suggestions after
+  every ledger write (see "Money questions in the bell and the Conversation").
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
   capability layer accepts rupees and converts once).
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
@@ -207,9 +212,21 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `title`, `tags`, the type (`direction`, default `expense`; `investment` books Invested with
   the merchant as the platform), date, One-off, account and optional task link; re-renders Available;
   undo soft-deletes the row.
-- `finance.update_expense` (write) — correct any of those fields (a changed title/Head/tags/type/
-  amount marks the row `user_edited`);
-  undo restores the prior values, including My share when the type changed.
+- `finance.update_expense` (write) — correct any of those fields, plus `counterparty` (a changed
+  title/Head/tags/type/amount marks the row `user_edited`);
+  undo restores the prior values, including My share when the type changed. It is also how the
+  Assistant **answers a Money question**: `answer` picks one of the row's `review_options` by label
+  (loosely; "mine"/"not mine" map to an account question's two answers) and applies exactly the
+  Money screen's one-tap PATCH (`patch` + `status: "posted"`, validated as `TransactionUpdate`); the
+  owner's own words are an ordinary correction posted with `status: "posted"`. With no `expense_id`
+  it acts on the row of the `finance.review` Pane open in the side panel (resolved server-side from
+  the active Panel Set). On a row that was waiting, the result renders `finance.review` for the next
+  open question (or the row settled) and carries `next_question`/`open_count` so the reply can offer
+  it, and the undo is the hidden `finance.restore_review` — a whole-row snapshot (plus every row
+  waiting on the account and the account itself when the answer settles an account question), so
+  undoing "Yes, mine" puts the account back to discovered and its rows back to waiting, and undoing
+  "Not mine" un-archives it and restores its rows. No new visible tool: the tool surface stays at
+  its ADR-0042 budget.
 - Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
   payee", #357), not a second write the model chooses.
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
@@ -220,6 +237,58 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   rupees** and converted once through `money.rupees_to_minor` (grouping separators tolerated); storage,
   REST and the ledger are integer paise. Every read the model might quote carries a pre-formatted
   Indian-grouped label, so paise never leak into prose.
+
+## Money questions in the bell and the Conversation
+
+A row the code cannot settle asks a **Money question** — its `review_question`, or, for rows
+waiting only on a Discovered account, one question for the account. `review_queue.open_questions`
+derives the open set from the ledger; nothing else stores it. Question wording and options are
+capture's (`capture/`), consumed here as data, so a new option (or a new type such as `family`)
+needs nothing from this flow.
+
+- **The bell carries a few** (`review_bell.sync_review_bell`). After every ledger write that can
+  stage, answer, remove or re-key a question — `create_transaction` (when it stages),
+  `update_transaction` (incl. the account answers), `soft_delete_transaction`,
+  `restore_transaction`, `update_account` (confirm/archive), `apply_rule_from_transaction` and
+  `undo_rule_application` — the service calls `_sync_bell`, which reconciles `finance_review`
+  suggestions with the open set. Every capture path (staging, accept/ignore, investments pairing,
+  own-money pairing, receipts) goes through those service functions, so capture needs no bell call.
+  - One item per question, keyed `(ref_type, ref_id)` — the account for an account question
+    ("Is HDFC Bank ••9556 yours? 44 payments wait on this."), the row otherwise (its question).
+    Re-running never duplicates; a stray duplicate is resolved. A question that comes back (an undone
+    answer, a restored row) re-opens the item the system resolved for it.
+  - **Anti-flood**: at most `MAX_MONEY_ITEMS = 3` pending. Account questions are always raised
+    (few, and each unblocks every row on the account); row questions fill the remaining slots in
+    review order (newest first). A raised item keeps its slot until it resolves (no churn). Every
+    item carries `queue_remaining` (open questions not in the bell) for the bell's single
+    "N more on Money ›" row, which opens Money's "Needs a look". Money items sort after everything
+    else in the bell, account questions first, so the coaching agenda keeps the top and the coaching
+    cap (`MAX_PENDING_COACHING`, coaching types only) is untouched.
+  - An item whose question is gone is resolved by the system (`approved` when answered,
+    `dismissed` when its row or account went away; `parsed_data.resolved_by = "system"`). An item
+    the owner dismissed ("not now") is not raised again for that key; the question stays on Money.
+    Rows waiting on an **archived** discovered account's question are not open questions.
+  - Items are opened, never approved (`409 opened_not_approved`).
+- **Opening is a Conversation** (the bell only pulls). The bell item (`POST
+  /api/conversation/suggestions/{id}/open`) and a Money "Needs a look" row (`POST
+  /api/conversation/finance/transactions/{id}/review`) seed the same assistant message — quoting the
+  question, naming the payment, inviting a tap or the owner's own words — with the `finance.review`
+  Pane: the row (amount, date, account, payee, title, Head, type, tags, place), its account, the
+  question with its options as one-tap chips, how many rows wait (account questions) and the
+  evidence headers with "Open in Gmail". Idempotent while that question's Pane is on screen.
+- **Answering** lands on `update_transaction` exactly like the Money PATCH, so `user_edited`, payee
+  rules (rows the owner edited are never overwritten by a rule re-apply), totals, the account
+  confirm/disown and the bell's resolution behave identically. A tap is the Pane's `answer`
+  action; a sentence is the Assistant's `finance.update_expense` (above). Each answer moves the Pane
+  to the next open question. The turn context names the open question every turn
+  (`MONEY QUESTION OPEN`, `app/ai/turn_context.py`), so "this", "that's fuel at HP, put it under
+  Travel", "this is my mom" or "not my card" resolve against the right row. Trust: the owner
+  editing their own ledger in a conversation they opened is a `write` (auto-applies, undoable);
+  "Not mine" is undoable through `finance.restore_review`.
+- **Money keeps no parallel answering UI.** A "Needs a look" row shows its question with
+  "Answer ›", which opens the review; the row itself still opens the drawer (the row's detail,
+  evidence, every field, delete). Saving a waiting row in the drawer still posts it — it is the
+  row's editor, not a second question UI.
 
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
@@ -758,6 +827,10 @@ one-off split is data from this read, not a second query. The effect token and q
 in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`. Under the Invested tile a "Holdings · ₹X as of <date>" line (#359) opens the holdings list
 (`HoldingsDrawer`, grouped by kind); the settings drawer carries the two write-only CAS passwords (NSDL/CDSL and
 CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`).
+"Needs a look" rows open their question in the Conversation (`useConversation.startMoneyReview`,
+then `conversationReveal` shows the rail); the Pane is `viewComponents/FinanceReviewView.tsx`, and
+the evidence list is one component (`components/finance/EvidenceItems.tsx`) shared with the drawer.
+`/money?filter=review` opens on Needs a look (the bell's "N more on Money").
 
 ## Tests
 
@@ -766,6 +839,14 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
 - `backend/tests/test_capabilities_finance.py` — registry/scopes, the itemised View, log/update/set-cost
   undo round-trips, filters and validation through the trust-routed capability seam.
+- `backend/tests/domains/test_finance_review_bell.py` — Money questions in the bell: one item per
+  question, no duplicates on re-run, the cap and `queue_remaining`, self-resolution on every path
+  (Money PATCH, delete/restore, account confirm/archive, not mine, pairing-style soft delete, rule
+  re-apply), the owner's dismissal sticking, opened-not-approved, bell order, owner scoping and the
+  capture path raising items.
+- `backend/tests/test_conversation_finance_review.py` — the seed routes, the Pane's answer, chat
+  answers' parity with the Money PATCH (option, own words, mine, not mine) and their undo, and the
+  per-turn Money block.
 - `backend/tests/domains/test_finance_router.py` — REST owner scoping, effects headers, status codes,
   settings/bills/task-budget surfaces and the `as_of` override.
 - `backend/tests/domains/test_finance_migration.py` — up/down on a scratch DB, partial unique index and

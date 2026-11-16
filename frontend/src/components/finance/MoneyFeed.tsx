@@ -11,11 +11,7 @@ import {
   type TextTone,
 } from "../../ui";
 import { formatFeedDay, transactionTitle } from "../../lib/money";
-import type {
-  FinanceAccount,
-  FinanceReviewOption,
-  FinanceTransaction,
-} from "../../types/finance";
+import type { FinanceAccount, FinanceTransaction } from "../../types/finance";
 import { ReadErrorCard } from "./ReadErrorCard";
 import {
   accountLabel,
@@ -45,7 +41,12 @@ interface Props {
   loadingMore: boolean;
   onLoadMore(): void;
   onOpen(transaction: FinanceTransaction): void;
-  onAnswer(transaction: FinanceTransaction, option: FinanceReviewOption): void;
+  /**
+   * Opens a "Needs a look" row's question in the Conversation, where the owner
+   * taps an answer or says it in words (the one review surface).
+   */
+  onReview(transaction: FinanceTransaction): void;
+  /** The row whose review is being opened, so its question shows progress. */
   busyId: string | null;
   /** What to show when the month has no rows under the active filters. */
   empty: ReactNode;
@@ -67,8 +68,9 @@ const AMOUNT_TONE: Record<AmountTone, TextTone> = {
 
 /**
  * The one ledger: every transaction of the month, newest first, grouped by
- * day. A row that needs a look asks its question inline and answers in a tap;
- * tapping the row itself opens the detail drawer.
+ * day. A row that needs a look shows its question; tapping the question opens
+ * it in the Conversation (the bell's Money review, with the one-tap answers and
+ * the evidence), and tapping the row itself opens the detail drawer.
  */
 export function MoneyFeed(props: Props) {
   const {
@@ -146,7 +148,7 @@ function FeedBody({
   loadingMore,
   onLoadMore,
   onOpen,
-  onAnswer,
+  onReview,
   busyId,
   empty,
 }: Props) {
@@ -182,7 +184,7 @@ function FeedBody({
                   row={row}
                   accountsById={accountsById}
                   onOpen={onOpen}
-                  onAnswer={onAnswer}
+                  onReview={onReview}
                   busy={busyId === row.id}
                 />
               ))}
@@ -210,13 +212,13 @@ function FeedRow({
   row,
   accountsById,
   onOpen,
-  onAnswer,
+  onReview,
   busy,
 }: {
   row: FinanceTransaction;
   accountsById: Map<string, FinanceAccount>;
   onOpen(transaction: FinanceTransaction): void;
-  onAnswer(transaction: FinanceTransaction, option: FinanceReviewOption): void;
+  onReview(transaction: FinanceTransaction): void;
   busy: boolean;
 }) {
   const needsLook = row.status === "needs_review";
@@ -227,7 +229,6 @@ function FeedRow({
     ? accountsById.get(row.counter_account_id)
     : undefined;
   const tags = row.tags ?? [];
-  const options = (row.review_options ?? []).slice(0, 3);
 
   const subParts: string[] = [];
   if (account) subParts.push(accountLabel(account));
@@ -283,28 +284,21 @@ function FeedRow({
           </Text>
         </span>
       </OptionRow>
-      {needsLook && (row.review_question || options.length > 0) ? (
-        <div className="pr-2 pl-13">
-          {row.review_question ? (
-            <Text variant="body" tone="secondary" className="block">
-              {row.review_question}
+      {needsLook ? (
+        <div className="pr-2 pl-11">
+          <OptionRow
+            variant="flush"
+            disabled={busy}
+            aria-label={`Answer: ${row.review_question ?? "this needs a look"}`}
+            onClick={() => onReview(row)}
+          >
+            <Text variant="body" tone="secondary">
+              {row.review_question ?? "This needs a look."}{" "}
+              <Text as="span" variant="body" tone="gold">
+                {busy ? "Opening…" : "Answer ›"}
+              </Text>
             </Text>
-          ) : null}
-          {options.length > 0 ? (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {options.map((option) => (
-                <Button
-                  key={option.label}
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => onAnswer(row, option)}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
+          </OptionRow>
         </div>
       ) : null}
     </li>
