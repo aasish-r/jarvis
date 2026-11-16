@@ -129,7 +129,7 @@ function DrawerBody({
     >
       <div className="space-y-5">
         {error ? (
-          <Text variant="muted" role="alert" className="block text-accent-red">
+          <Text variant="muted" role="alert" tone="danger" className="block">
             {error}
           </Text>
         ) : null}

@@ -10,7 +10,6 @@ import {
   useToast,
 } from "../../ui";
 import {
-  useConnectGmail,
   useCreateAccount,
   useCreateBill,
   useCreateRule,
@@ -27,6 +26,10 @@ import {
   useUpdateBill,
   useUpdateFinanceSettings,
 } from "../../hooks/useFinance";
+import {
+  useGmailConnectAction,
+  useUndoToast,
+} from "../../hooks/useMoneyActions";
 import { formatRelative } from "../../lib/dates";
 import { formatShortDate } from "../../lib/money";
 import type {
@@ -72,17 +75,10 @@ export function MoneySettingsDrawer({ open, onClose }: Props) {
 
 function GmailSection() {
   const connection = useGmailConnection();
-  const connect = useConnectGmail();
+  const { connect: handleConnect, connecting } = useGmailConnectAction();
   const disconnect = useDisconnectGmail();
   const confirm = useConfirm();
   const toast = useToast();
-
-  function handleConnect() {
-    connect.mutate(undefined, {
-      onError: () =>
-        toast({ message: "Gmail didn't open. Try again.", tone: "danger" }),
-    });
-  }
 
   async function handleDisconnect() {
     const ok = await confirm({
@@ -121,7 +117,7 @@ function GmailSection() {
           <GmailState
             connection={connection.data}
             onConnect={handleConnect}
-            connecting={connect.isPending}
+            connecting={connecting}
             onDisconnect={() => void handleDisconnect()}
             disconnecting={disconnect.isPending}
           />
@@ -168,7 +164,7 @@ function GmailState({
           </Text>
         ) : null}
         {connection.status === "reauth_required" ? (
-          <Text variant="muted" role="alert" className="block text-accent-red">
+          <Text variant="muted" role="alert" tone="danger" className="block">
             Gmail needs re-consent — new mail isn&apos;t being read.
           </Text>
         ) : (
@@ -205,6 +201,7 @@ function GmailState({
 
 function AccountsSection() {
   const toast = useToast();
+  const undoToast = useUndoToast();
   const accountsQuery = useFinanceAccounts();
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
@@ -225,13 +222,13 @@ function AccountsSection() {
       accounts={accountsQuery.data ?? []}
       onCreate={async (body) => {
         const account = await createAccount.mutateAsync(body);
-        toast({
+        undoToast({
           // An account cannot be deleted; the reversible action is archiving
           // it, so the toast says what the action does.
           message: "Account added.",
           actionLabel: "Archive",
-          onAction: () =>
-            void updateAccount.mutateAsync({
+          undo: () =>
+            updateAccount.mutateAsync({
               id: account.id,
               body: { is_archived: true },
             }),
@@ -254,18 +251,19 @@ function AccountsSection() {
           : body.discovered === false && Object.keys(body).length === 1
             ? "Account confirmed."
             : "Account updated.";
-        toast({
+        undoToast({
           message,
-          actionLabel: "Undo",
-          onAction: () =>
-            void updateAccount.mutateAsync({
+          undo: () =>
+            updateAccount.mutateAsync({
               id,
               body: {
                 name: prior.name,
                 kind: prior.kind,
+                institution: prior.institution,
                 balance_minor: prior.balance_minor,
                 last4: prior.last4,
                 is_archived: prior.is_archived,
+                discovered: prior.discovered,
               },
             }),
         });
@@ -275,7 +273,7 @@ function AccountsSection() {
 }
 
 function BillsSection() {
-  const toast = useToast();
+  const undoToast = useUndoToast();
   const billsQuery = useFinanceBills();
   const createBill = useCreateBill();
   const updateBill = useUpdateBill();
@@ -297,21 +295,19 @@ function BillsSection() {
       bills={billsQuery.data ?? []}
       onCreate={async (body) => {
         const bill = await createBill.mutateAsync(body);
-        toast({
+        undoToast({
           message: "Bill added.",
-          actionLabel: "Undo",
-          onAction: () => void deleteBill.mutateAsync(bill.id),
+          undo: () => deleteBill.mutateAsync(bill.id),
         });
       }}
       onUpdate={async (id, body) => {
         const prior = (billsQuery.data ?? []).find((bill) => bill.id === id);
         await updateBill.mutateAsync({ id, body });
         if (prior) {
-          toast({
+          undoToast({
             message: "Bill updated.",
-            actionLabel: "Undo",
-            onAction: () =>
-              void updateBill.mutateAsync({
+            undo: () =>
+              updateBill.mutateAsync({
                 id,
                 body: {
                   name: prior.name,
@@ -330,11 +326,10 @@ function BillsSection() {
         const prior = (billsQuery.data ?? []).find((bill) => bill.id === id);
         await deleteBill.mutateAsync(id);
         if (prior) {
-          toast({
+          undoToast({
             message: "Bill removed.",
-            actionLabel: "Undo",
-            onAction: () =>
-              void createBill.mutateAsync({
+            undo: () =>
+              createBill.mutateAsync({
                 name: prior.name,
                 amount_minor: prior.amount_minor,
                 due_on: prior.due_on,
@@ -351,7 +346,7 @@ function BillsSection() {
 }
 
 function PaydaySection() {
-  const toast = useToast();
+  const undoToast = useUndoToast();
   const settingsQuery = useFinanceSettings();
   const updateSettings = useUpdateFinanceSettings();
 
@@ -374,11 +369,10 @@ function PaydaySection() {
         const prior = settingsQuery.data;
         await updateSettings.mutateAsync(body);
         if (prior) {
-          toast({
+          undoToast({
             message: "Money settings saved.",
-            actionLabel: "Undo",
-            onAction: () =>
-              void updateSettings.mutateAsync({
+            undo: () =>
+              updateSettings.mutateAsync({
                 payday_day: prior.payday_day,
                 buffer_minor: prior.buffer_minor,
               }),
@@ -404,6 +398,7 @@ function ruleSummary(rule: FinancePayeeRule, heads: FinanceHead[]): string {
 
 function RulesSection() {
   const toast = useToast();
+  const undoToast = useUndoToast();
   const rulesQuery = usePayeeRules();
   const headsQuery = useFinanceHeads();
   const deleteRule = useDeleteRule();
@@ -432,11 +427,10 @@ function RulesSection() {
       toast({ message: "That rule didn't delete.", tone: "danger" });
       return;
     }
-    toast({
+    undoToast({
       message: `Rule for ${rule.label} removed.`,
-      actionLabel: "Undo",
-      onAction: () =>
-        void createRule.mutateAsync({
+      undo: () =>
+        createRule.mutateAsync({
           match_key: rule.match_key,
           label: rule.label,
           head_id: rule.head_id,

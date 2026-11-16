@@ -20,6 +20,7 @@ export {
   Heading,
   SectionLabel,
   type TextVariant,
+  type TextTone,
   type HeadingVariant,
 } from "./Text";
 export { Divider } from "./Divider";

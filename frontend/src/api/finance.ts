@@ -10,7 +10,6 @@ import type {
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
-  FinanceHeadCreate,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -23,7 +22,6 @@ import type {
   FinanceTransactionFilters,
   FinanceTransactionList,
   FinanceTransactionUpdate,
-  FinanceTrends,
 } from "../types/finance";
 import api from "./client";
 
@@ -78,20 +76,18 @@ export async function listHeads(): Promise<FinanceHead[]> {
   return res.data;
 }
 
-export async function createHead(
-  body: FinanceHeadCreate,
-): Promise<FinanceHead> {
-  const res = await api.post<FinanceHead>("/finance/heads", body);
-  return res.data;
-}
-
 // --- Expenses -----------------------------------------------------------------
 
 export async function listTransactions(
   filters: FinanceTransactionFilters = {},
 ): Promise<FinanceTransactionList> {
+  const { direction, ...rest } = filters;
   const res = await api.get<FinanceTransactionList>("/finance/transactions", {
-    params: withDefined(filters),
+    params: withDefined({
+      ...rest,
+      // Several directions travel as one comma list (`expense,refund`).
+      direction: Array.isArray(direction) ? direction.join(",") : direction,
+    }),
   });
   return res.data;
 }
@@ -127,15 +123,6 @@ export async function restoreTransaction(
   const res = await api.post<FinanceTransaction>(
     `/finance/transactions/${id}/restore`,
   );
-  return res.data;
-}
-
-// --- Trends -------------------------------------------------------------------
-
-export async function fetchTrends(months = 6): Promise<FinanceTrends> {
-  const res = await api.get<FinanceTrends>("/finance/trends", {
-    params: { months },
-  });
   return res.data;
 }
 

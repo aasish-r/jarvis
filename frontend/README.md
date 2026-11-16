@@ -41,9 +41,9 @@ Money follows the same rule. The `finance.trends` Pane
 `components/finance/SpendingTrendsCard.tsx`, built from the shared chart
 renderers in `src/components/charts/` (`MonthlySpendingChart`,
 `SpendingByHeadList`, shaped by `spendingTrends.ts`). The `finance.overview`
-Pane and the Money page's "Free to spend" line share one itemised breakdown,
+Pane and the Money page's "Available" line share one itemised breakdown,
 `AvailableBreakdown` in `components/finance/AvailableCard.tsx`. Adding a
-transaction (`ExpenseModal`) and correcting one (`TransactionDrawer`) render the
+transaction (`TransactionModal`) and correcting one (`TransactionDrawer`) render the
 same `TransactionFields`. Add behaviour to the shared renderer, never to one
 host.
 

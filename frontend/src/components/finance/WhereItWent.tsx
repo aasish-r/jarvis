@@ -9,6 +9,7 @@ import {
 } from "../../ui";
 import { formatInr, formatShortDate } from "../../lib/money";
 import type { FinanceMonth } from "../../types/finance";
+import { NO_HEAD } from "./ledger";
 
 interface Props {
   month: FinanceMonth;
@@ -47,42 +48,31 @@ export function WhereItWent({
       ) : (
         <ul className="mt-2 space-y-0.5">
           {heads.map((head) => {
-            const bar = (
-              <>
-                <span className="flex w-full items-baseline justify-between gap-3">
-                  <Text variant={head.head_id === null ? "dim" : "body"}>
-                    {head.name}
-                  </Text>
-                  <Text variant="body" className="tabular-nums">
-                    {formatInr(head.spent_minor)}
-                  </Text>
-                </span>
-                <ProgressBar
-                  value={(Math.abs(head.spent_minor) / maxValue) * 100}
-                  label={`${head.name} share`}
-                  className="mt-1"
-                />
-              </>
-            );
+            // "Not sorted yet" filters to rows with no Head (`head_id=none`).
+            const filterId = head.head_id ?? NO_HEAD;
+            const selected = selectedHeadId === filterId;
             return (
-              <li key={head.head_id ?? "unsorted"}>
-                {head.head_id === null ? (
-                  // "Not sorted yet" is a remainder, not a Head to drill into.
-                  <div className="px-2 py-1.5">{bar}</div>
-                ) : (
-                  <OptionRow
-                    variant="flush"
-                    selected={selectedHeadId === head.head_id}
-                    aria-pressed={selectedHeadId === head.head_id}
-                    onClick={() =>
-                      onSelectHead(
-                        selectedHeadId === head.head_id ? null : head.head_id,
-                      )
-                    }
-                  >
-                    {bar}
-                  </OptionRow>
-                )}
+              <li key={filterId}>
+                <OptionRow
+                  variant="flush"
+                  selected={selected}
+                  aria-pressed={selected}
+                  onClick={() => onSelectHead(selected ? null : filterId)}
+                >
+                  <span className="flex w-full items-baseline justify-between gap-3">
+                    <Text variant={head.head_id === null ? "dim" : "body"}>
+                      {head.name}
+                    </Text>
+                    <Text variant="body" className="tabular-nums">
+                      {formatInr(head.spent_minor)}
+                    </Text>
+                  </span>
+                  <ProgressBar
+                    value={(Math.abs(head.spent_minor) / maxValue) * 100}
+                    label={`${head.name} share`}
+                    className="mt-1"
+                  />
+                </OptionRow>
               </li>
             );
           })}

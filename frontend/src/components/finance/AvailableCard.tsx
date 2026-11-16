@@ -21,7 +21,7 @@ function canRenderAvailable(overview: FinanceOverview): boolean {
 
 /**
  * The itemised Available number. One renderer for the `finance.overview` Pane;
- * the Money page shows the same breakdown inside its one "Free to spend" line,
+ * the Money page shows the same breakdown inside its one "Available" line,
  * so the Assistant and the page can never disagree about what it is made of.
  */
 export function AvailableCard({
