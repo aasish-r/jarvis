@@ -209,12 +209,15 @@ async def update_account(
         account.balance_as_of = data["balance_as_of"]
     elif data.get("balance_minor") is not None:
         account.balance_as_of = _utcnow()
+    was_discovered = account.discovered
     if data.get("discovered") is not None:
         account.discovered = bool(data["discovered"])
     elif owner_edit and set(data) - {"is_archived"}:
         # Any owner correction confirms a discovered account; archiving one
         # ("not mine / not used") is not a confirmation.
         account.discovered = False
+    if owner_edit and was_discovered and not account.discovered and not account.is_archived:
+        await _confirm_account(db, user_id, account)
     await db.flush()
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
@@ -961,8 +964,64 @@ REVIEW_PATCH_FIELDS = frozenset(
         "counter_account_id",
         "place",
         "one_off",
+        "account_answer",
     }
 )
+
+# --- The per-account question (#354) --------------------------------------------
+#
+# The first rows capture books on an account it just discovered ask one question
+# for the account, not one per row: "Is HDFC Bank ••2210 yours?". Every such row
+# carries the same text. "Yes, mine" (or confirming the account in settings)
+# confirms it and posts every row that
+# waited only for it; "Not mine" archives the account (so it is never
+# re-discovered) and removes those rows. Answering a row staged for another
+# reason never confirms the account.
+ACCOUNT_ANSWERS = ("mine", "not_mine")
+
+
+def account_review_question(account: FinanceAccount) -> str:
+    who = account.institution or account.name
+    return f"Is {who} ••{account.last4} yours?" if account.last4 else f"Is {who} yours?"
+
+
+def account_review_options() -> list[dict]:
+    return [
+        {"label": "Yes, mine", "patch": {"account_answer": "mine"}},
+        {"label": "Not mine", "patch": {"account_answer": "not_mine"}},
+    ]
+
+
+async def _rows_waiting_on_account(
+    db: AsyncSession, user_id: str, account: FinanceAccount
+) -> list[FinanceTransaction]:
+    result = await db.execute(
+        select(FinanceTransaction).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.account_id == account.id,
+            FinanceTransaction.status == "needs_review",
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.review_question == account_review_question(account),
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
+    """The owner owns this account: confirm it and post rows that waited only for it."""
+    for row in await _rows_waiting_on_account(db, user_id, account):
+        row.status = "posted"
+    account.discovered = False
+    await db.flush()
+
+
+async def _disown_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
+    """Not the owner's: archive it (never re-discovered) and drop its waiting rows."""
+    now = _utcnow()
+    for row in await _rows_waiting_on_account(db, user_id, account):
+        row.deleted_at = now
+    account.is_archived = True
+    await db.flush()
 
 
 async def _review_options(db: AsyncSession, user_id: str, options: list | None) -> list[dict]:
@@ -1104,6 +1163,34 @@ async def update_transaction(
     the row back exactly. Automated callers pass ``owner_edit=False``.
     """
     # --- validate everything first -----------------------------------------
+    data = dict(data)
+    account_answer = data.pop("account_answer", None)
+    if account_answer is not None and account_answer not in ACCOUNT_ANSWERS:
+        raise ValueError(f"Unsupported account answer: {account_answer}")
+    account = (
+        await get_account(db, user_id, transaction.account_id) if transaction.account_id else None
+    )
+    asks_about_account = (
+        account is not None
+        and account.discovered
+        and transaction.status == "needs_review"
+        and transaction.review_question == account_review_question(account)
+    )
+    if account_answer is not None and not asks_about_account:
+        # Only a row still asking "Is <bank> ••1234 yours?" can answer it: a
+        # stray "not_mine" must never archive a confirmed account or remove rows.
+        raise ValueError("This row is not asking whether its account is yours.")
+    if account_answer == "not_mine":
+        transaction.deleted_at = _utcnow()
+        if account is not None:
+            await _disown_account(db, user_id, account)
+        await db.flush()
+        await db.refresh(transaction)
+        _effect()
+        return transaction
+    if account_answer == "mine":
+        data.setdefault("status", "posted")
+    before_status = transaction.status
     review_options = (
         await _review_options(db, user_id, data["review_options"])
         if "review_options" in data
@@ -1199,6 +1286,15 @@ async def update_transaction(
     transaction.my_share_minor = share
     if owner_edit and _claim_snapshot(transaction) != before:
         transaction.user_edited = True
+    if (
+        owner_edit
+        and asks_about_account
+        and before_status == "needs_review"
+        and transaction.status == "posted"
+    ):
+        # Answering the account question (not some other question on a row of
+        # that account) says the account is theirs.
+        await _confirm_account(db, user_id, account)
     await db.flush()
     await db.refresh(transaction)
     _effect()

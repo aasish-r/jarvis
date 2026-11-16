@@ -82,6 +82,18 @@ MAX_LLM_ATTEMPTS = 2
 RETRY_BACKOFF_SECONDS = 1.0
 
 
+def describe_parse_error(exc: Exception) -> str:
+    """An error's type and, for validation errors, its field paths — never values.
+
+    Model output can echo whatever it read (an email, a journal entry), and a
+    pydantic message embeds ``input_value``; logs carry neither.
+    """
+    if isinstance(exc, ValidationError):
+        paths = sorted({".".join(str(part) for part in error["loc"]) for error in exc.errors()})
+        return f"ValidationError fields={','.join(paths)[:300]}"
+    return type(exc).__name__
+
+
 def _strip_json_fences(text: str) -> str:
     m = _FENCE_RE.search(text)
     return m.group(1).strip() if m else text.strip()
@@ -216,10 +228,10 @@ class LiteLLMClient:
                     return response_model.model_validate(parsed)
                 except (json.JSONDecodeError, ValidationError) as exc:
                     logger.error(
-                        "LLM response parse failed model=%s error=%s content=%.200s",
+                        "LLM response parse failed model=%s error=%s content_len=%d",
                         self.model,
-                        exc,
-                        content,
+                        describe_parse_error(exc),
+                        len(content or ""),
                     )
                     repair_messages = [
                         *messages,
@@ -309,16 +321,16 @@ class LiteLLMClient:
                 arguments = json.loads(raw_arguments)
             except json.JSONDecodeError:
                 logger.warning(
-                    "LLM tool call arguments were not JSON name=%s raw=%.200s",
+                    "LLM tool call arguments were not JSON name=%s raw_len=%d",
                     name,
-                    raw_arguments,
+                    len(raw_arguments),
                 )
                 return None
             if not isinstance(arguments, dict):
                 logger.warning(
-                    "LLM tool call arguments were not an object name=%s raw=%.200s",
+                    "LLM tool call arguments were not an object name=%s type=%s",
                     name,
-                    raw_arguments,
+                    type(arguments).__name__,
                 )
                 return None
             return ToolCall(id=getattr(call, "id", "") or "", name=name, arguments=arguments)
@@ -441,9 +453,9 @@ class LiteLLMClient:
                     arguments = json.loads(raw_arguments) if raw_arguments else {}
                 except json.JSONDecodeError:
                     logger.warning(
-                        "LLM tool call arguments were not JSON name=%s raw=%.200s",
+                        "LLM tool call arguments were not JSON name=%s raw_len=%d",
                         slot["name"],
-                        raw_arguments,
+                        len(raw_arguments or ""),
                     )
                     arguments = {}
                 yield ChatChunk(

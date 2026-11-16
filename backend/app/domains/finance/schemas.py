@@ -196,6 +196,10 @@ class TransactionUpdate(BaseModel):
     # question; it never marks the row user_edited.
     review_question: str | None = Field(default=None, max_length=500)
     review_options: list[ReviewOption] | None = Field(default=None, max_length=3)
+    # The answer to a per-account question ("Is HDFC Bank ••2210 yours?", #354):
+    # ``mine`` confirms the account and posts its waiting rows; ``not_mine``
+    # archives it and removes them. Never stored on the row.
+    account_answer: Literal["mine", "not_mine"] | None = None
 
 
 class TransactionResponse(BaseModel):

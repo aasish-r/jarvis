@@ -150,6 +150,11 @@ export interface FinanceTransactionUpdate {
   /** Restored by the undo of a one-tap review answer. */
   review_question?: string | null;
   review_options?: FinanceReviewOption[];
+  /**
+   * Answers "Is HDFC Bank ••2210 yours?": `mine` confirms the account and
+   * posts its waiting rows; `not_mine` archives it and removes them.
+   */
+  account_answer?: "mine" | "not_mine";
 }
 
 export interface FinanceTransactionList {
@@ -470,4 +475,6 @@ export interface FinanceGmailConnection {
     imported: number;
     window_start: string | null;
   };
+  /** Mail waiting to be read vs read; absent on an older backend. */
+  extraction?: { pending: number; processed: number };
 }

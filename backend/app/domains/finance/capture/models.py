@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -45,8 +46,9 @@ CONNECTION_STATUSES = ("active", "reauth_required")
 BACKFILL_STATES = ("idle", "running", "done")
 
 # Where a piece of evidence is in the extraction pipeline (#354 consumes
-# ``pending``): ``pending`` -> ``extracted`` | ``ignored`` | ``failed``.
-PARSE_STATES = ("pending", "extracted", "ignored", "failed")
+# ``pending``): ``pending`` -> ``processing`` (claimed by one pass) ->
+# ``extracted`` | ``ignored`` | ``failed`` (or back to ``pending`` to retry).
+PARSE_STATES = ("pending", "processing", "extracted", "ignored", "failed")
 
 # Where one CAS statement is in the holdings import (#359). ``needs_password``
 # and ``wrong_password`` go back to ``pending`` when the owner saves a password;
@@ -183,7 +185,7 @@ class FinanceSourceRecord(OwnedBase, TimestampMixin):
             name="ck_finance_source_records_source",
         ),
         CheckConstraint(
-            "parse_state IN ('pending', 'extracted', 'ignored', 'failed')",
+            "parse_state IN ('pending', 'processing', 'extracted', 'ignored', 'failed')",
             name="ck_finance_source_records_parse_state",
         ),
     )
@@ -275,6 +277,9 @@ class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
         ForeignKey("finance_transactions.id"), nullable=True
     )
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Why it staged (JSON list of verify reasons): investment pairing posts a
+    # staged debit only when every open reason is one a confirmation answers.
+    review_reasons: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ignored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

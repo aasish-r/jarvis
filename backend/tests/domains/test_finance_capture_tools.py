@@ -7,11 +7,12 @@ exported email still verifies exactly as the original did.
 
 import json
 
+import pytest
 from sqlalchemy import select
 
 from app.domains.finance.capture import tools, verify
 from app.domains.finance.capture.amounts import body_amounts
-from app.domains.finance.capture.anonymize import Anonymizer
+from app.domains.finance.capture.anonymize import Anonymizer, leaks
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import FinanceSourceRecord
 from app.domains.finance.models import FinanceTransaction
@@ -50,6 +51,44 @@ def test_identifiers_become_consistent_fakes_and_money_survives():
     fake = anon.digits("4321")
     assert out.count(fake) == 2 and len(fake) == 4
     assert "Person A" in out and "@okhdfcbank" in out
+
+
+@pytest.mark.parametrize(
+    ("secret", "body"),
+    [
+        ("4111 1111 1111 1234", "Card 4111 1111 1111 1234 was used for Rs.500.00."),
+        ("1234-5678-9012", "Aadhaar 1234-5678-9012 linked."),
+        ("98765 43210", "Call 98765 43210 for help with Rs.500.00."),
+        ("987-654-3210", "Call 987-654-3210 now."),
+        ("abcde1234f", "PAN abcde1234f on file."),  # pragma: allowlist secret
+        ("6316 1234 5678", "UPI ref 6316 1234 5678 for Rs.450.00."),
+        ("7766554", "Customer ID 7766554 debited Rs.450.00."),
+        ("88123456", "CRN: 88123456. IMPS ref 51234567."),
+        ("ZPT-88123", "Invoice ZPT-88123 total Rs.2,000.00."),
+        ("RAJESH KUMAR SHARMA", "Dear Rajesh Kumar Sharma, paid. RAJESH KUMAR SHARMA ok."),
+    ],
+)
+def test_harder_identifiers_are_replaced_and_money_stays(secret, body):
+    anon = Anonymizer()
+    out = anon.text(body)
+    assert secret.lower() not in out.lower(), out
+    assert body_amounts(out) == body_amounts(body)
+
+
+def test_dates_and_helplines_survive_the_final_digit_scrub():
+    body = "On 12-11-2026 and 2026-11-12, call 1800 258 6161 or 18002586161. Rs.1,23,456.50"
+    assert Anonymizer().text(body) == body
+
+
+def test_leaks_names_what_survived_never_the_values():
+    found = leaks(
+        "Dear Aasish, card 2210 Rs.2,210.00 mail aasish@x.com",
+        owner_name="Aasish Rampalli",
+        owner_email="aasish@x.com",
+        last4s={"2210"},
+    )
+    assert found == ["owner_name", "owner_email", "account_last4"]
+    assert leaks("Rs.2,210.00 spent", owner_name="A B", owner_email=None, last4s={"2210"}) == []
 
 
 def test_the_stored_extraction_is_anonymised_with_the_same_mapping():
@@ -102,14 +141,20 @@ async def test_reparse_dry_run_reports_aggregates_and_writes_nothing(db, sample_
     )
     await _store(db, sample_user.id, *emails)
 
-    stats = await tools.reparse(db, sample_user.id, dry_run=True, llm=corpus.RecordedLLM())
+    llm = corpus.RecordedLLM()
+    stats = await tools.reparse(db, sample_user.id, dry_run=True, llm=llm)
 
     assert stats["emails"] == 5 and stats["failed"] == 0
-    assert stats["by_kind"] == {"card_alert": 3, "otp": 1, "upi_alert": 1}
-    assert stats["would_post"] == 1 and stats["would_stage"] == 1
-    assert stats["actions"] == {"book": 1, "evidence": 2, "ignore": 1, "stage": 1}
-    assert stats["amount"] == {"verified": 3, "unverified": 1}
-    assert stats["sender"] == {"trusted": 3, "untrusted": 1}
+    # Code settles the spoofed mail and the OTP: three model calls, not five.
+    assert stats["triaged_out"] == {"untrusted_sender": 1, "otp": 1}
+    assert stats["llm_calls"] == 3 and len(llm.prompts) == 3
+    assert stats["by_kind"] == {"card_alert": 2, "otp": 1, "other": 1, "upi_alert": 1}
+    # The fuel alert is proven, but its card is not the owner's yet: it would ask.
+    assert stats["would_post"] == 0 and stats["would_stage"] == 2
+    assert stats["reasons"] == {"new_account": 1, "amount_unverified": 1, "no_account": 1}
+    assert stats["actions"] == {"book": 1, "evidence": 1, "stage": 1}
+    assert stats["amount"] == {"verified": 2, "unverified": 1}
+    assert stats["sender"] == {"trusted": 3}
     assert stats["bank_from_without_dkim"] == 1
     assert "RAJESH" not in json.dumps(stats) and "Rs." not in json.dumps(stats)
     records = (await db.execute(select(FinanceSourceRecord))).scalars().all()
@@ -127,7 +172,7 @@ async def test_reparse_refreshes_readings_and_never_books_twice(db, sample_user)
         ]
     )
     stats = await tools.reparse(db, sample_user.id, dry_run=False, llm=better)
-    assert stats["outcomes"] == {"refreshed": 1, "ignored": 1}
+    assert stats["outcomes"] == {"refreshed": 1, "triaged": 1}
     rows = (await db.execute(select(FinanceTransaction))).scalars().all()
     assert len(rows) == 1
     spoofed = (
@@ -178,3 +223,15 @@ def test_the_cli_parses_both_commands():
     assert (args.command, args.dry_run, args.limit) == ("reparse", True, 5)
     args = parser.parse_args(["export-fixtures", "--user-email", "a@b.c", "--out", "/tmp/x.json"])
     assert (args.command, args.limit) == ("export-fixtures", 200)
+
+
+async def test_export_refuses_to_write_when_an_account_last4_survives(
+    db, sample_user, tmp_path, monkeypatch
+):
+    await _run(db, sample_user.id, corpus.HDFC_CARD_FUEL)
+    # Simulate an anonymiser gap: nothing is replaced.
+    monkeypatch.setattr(Anonymizer, "text", lambda self, value: value)
+    out = tmp_path / "fixtures.json"
+    with pytest.raises(SystemExit, match="account_last4"):
+        await tools.export_fixtures(db, sample_user, out=out, limit=5)
+    assert not out.exists()

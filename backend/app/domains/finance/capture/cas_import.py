@@ -3,11 +3,12 @@
 The pass runs right after the email-extraction pass (``processor.run_after_sync``)
 and again whenever the owner saves a CAS password:
 
-1. **Discover.** Gmail evidence whose DKIM domain is on ``cas.CAS_DKIM_DOMAINS``,
-   that carries a PDF, and that the model read as a statement — or whose subject
-   or attachment name says CAS, so discovery does not wait on extraction — gets
-   one ``finance_cas_statements`` row (``pending``). One row per evidence
-   record: the import is idempotent.
+1. **Queue.** Gmail evidence whose DKIM domain is on ``cas.CAS_DKIM_DOMAINS``,
+   that carries a PDF, and that triage or the model read as a statement gets
+   one ``finance_cas_statements`` row (``pending``) from the email pass's
+   statement hook (``processor.handle_statement`` → :func:`register`). The pass
+   also discovers CAS mail not yet routed (subject or attachment name says CAS),
+   so it never waits on extraction. One row per evidence record: idempotent.
 2. **Read, then commit.** Pending rows, the Gmail credential and the stored
    passwords are read and the transaction committed *before* any network call.
 3. **Fetch** each PDF attachment (``gmail_client.fetch_attachment``, in a
@@ -252,16 +253,47 @@ def pdf_attachments(record: FinanceSourceRecord) -> tuple[dict, ...]:
     )
 
 
-def is_cas_record(record: FinanceSourceRecord) -> bool:
+def is_cas_record(record: FinanceSourceRecord, *, kind: str | None = None) -> bool:
     attachments = pdf_attachments(record)
     if not attachments or cas_kind_for_domain(record.dkim_domain) is None:
         return False
     names = tuple(str(item.get("filename") or "") for item in attachments)
-    return looks_like_cas(record.kind, record.subject, names)
+    return looks_like_cas(kind or record.kind, record.subject, names)
+
+
+async def register(
+    db: AsyncSession, user_id: str, record: FinanceSourceRecord, *, kind: str | None = None
+) -> bool:
+    """Queue one evidence record as a ``pending`` statement if it is a trusted CAS.
+
+    Called by the email pass's statement hook (``processor.handle_statement``,
+    inside its write transaction: no network here) and by :func:`discover`.
+    Idempotent per record.
+    """
+    if record.user_id != user_id or record.source != GMAIL_SOURCE:
+        return False
+    if not is_cas_record(record, kind=kind):
+        return False
+    existing = await db.execute(
+        select(FinanceCasStatement.id).where(FinanceCasStatement.source_record_id == record.id)
+    )
+    if existing.scalar_one_or_none() is not None:
+        return False
+    db.add(
+        FinanceCasStatement(
+            user_id=user_id,
+            source_record_id=record.id,
+            cas_kind=cas_kind_for_domain(record.dkim_domain),
+            status="pending",
+            received_at=record.received_at,
+        )
+    )
+    await db.flush()
+    return True
 
 
 async def discover(db: AsyncSession, user_id: str) -> int:
-    """Create a ``pending`` statement row for each new CAS email; returns how many."""
+    """Queue every CAS email not yet queued (the statement hook's backstop)."""
     known = select(FinanceCasStatement.source_record_id).where(
         FinanceCasStatement.user_id == user_id
     )
@@ -276,20 +308,7 @@ async def discover(db: AsyncSession, user_id: str) -> int:
     )
     created = 0
     for record in result.scalars().all():
-        if not is_cas_record(record):
-            continue
-        db.add(
-            FinanceCasStatement(
-                user_id=user_id,
-                source_record_id=record.id,
-                cas_kind=cas_kind_for_domain(record.dkim_domain),
-                status="pending",
-                received_at=record.received_at,
-            )
-        )
-        created += 1
-    if created:
-        await db.flush()
+        created += int(await register(db, user_id, record))
     return created
 
 

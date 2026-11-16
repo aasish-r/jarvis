@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1296,5 +1297,181 @@ describe("Assistant Panes", () => {
   it("registers the finance.overview and finance.trends View Components", () => {
     expect(getViewComponent("finance.overview")).toBeTruthy();
     expect(getViewComponent("finance.trends")).toBeTruthy();
+  });
+});
+
+describe("Money: reading progress and account questions (#354)", () => {
+  const ACCOUNT_ROW = transaction({
+    id: "t-acct",
+    status: "needs_review",
+    title: "Spent at Swiggy",
+    review_question: "Is HDFC Bank ••2210 yours?",
+    review_options: [
+      { label: "Yes, mine", patch: { account_answer: "mine" } },
+      { label: "Not mine", patch: { account_answer: "not_mine" } },
+    ],
+  });
+
+  async function openDrawer() {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Money settings" }),
+    );
+    return screen.findByTestId("money-settings-drawer");
+  }
+
+  it("shows Indian-grouped reading progress while mail is unread", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ extraction: { processed: 1200, pending: 118_800 } }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Reading 1,200 of 1,20,000",
+    );
+  });
+
+  it("shows reading progress while the backfill runs, then goes back to synced", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({
+        backfill: { state: "running", imported: 5, window_start: null },
+        extraction: { processed: 40, pending: 0 },
+      }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Reading 40 of 40",
+    );
+    cleanup();
+
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ extraction: { processed: 40, pending: 0 } }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Gmail synced 4m ago",
+    );
+  });
+
+  it("copes with a backend that sends no extraction field", async () => {
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Gmail synced 4m ago",
+    );
+    cleanup();
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({
+        backfill: { state: "running", imported: 7, window_start: null },
+      }),
+    );
+    renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Importing from Gmail · 7 so far",
+    );
+  });
+
+  it("shows reading progress in the settings drawer too", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ extraction: { processed: 10, pending: 90 } }),
+    );
+    renderMoney();
+    const drawer = await openDrawer();
+    expect(await within(drawer).findByTestId("money-gmail")).toHaveTextContent(
+      "Reading 10 of 100",
+    );
+  });
+
+  it("answers 'Yes, mine' and refreshes every dependent read", async () => {
+    mockFeed([ACCOUNT_ROW]);
+    renderMoney();
+    const row = await findRow("t-acct");
+    const feedCalls = vi.mocked(listTransactions).mock.calls.length;
+    const monthCalls = vi.mocked(fetchMonth).mock.calls.length;
+    const accountCalls = vi.mocked(listAccounts).mock.calls.length;
+
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
+        account_answer: "mine",
+        status: "posted",
+      }),
+    );
+    await waitFor(() => {
+      expect(vi.mocked(listTransactions).mock.calls.length).toBeGreaterThan(
+        feedCalls,
+      );
+      expect(vi.mocked(fetchMonth).mock.calls.length).toBeGreaterThan(
+        monthCalls,
+      );
+      expect(vi.mocked(listAccounts).mock.calls.length).toBeGreaterThan(
+        accountCalls,
+      );
+    });
+  });
+
+  it("confirms the account with a count and no row-level Undo", async () => {
+    const sibling = transaction({
+      ...ACCOUNT_ROW,
+      id: "t-acct-2",
+      title: "Fuel at Sri Sita Rama Fuels",
+    });
+    mockFeed([ACCOUNT_ROW, sibling]);
+    renderMoney();
+    const row = await findRow("t-acct");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
+
+    expect(
+      await screen.findByText("HDFC Bank ••2210 confirmed · 2 added"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByText("Got it.")).toBeNull();
+  });
+
+  it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
+    mockFeed([ACCOUNT_ROW]);
+    vi.mocked(updateTransaction).mockImplementation(async (id) => {
+      mockFeed([]);
+      return { ...transaction({ id }), deleted_at: "2026-10-02T00:00:00Z" };
+    });
+    vi.mocked(listAccounts).mockImplementation(async (includeArchived) =>
+      includeArchived
+        ? [
+            ...ACCOUNTS,
+            account({ id: "a-gone", name: "HDFC ••2210", is_archived: true }),
+          ]
+        : ACCOUNTS,
+    );
+    renderMoney();
+    const row = await findRow("t-acct");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Not mine" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
+        account_answer: "not_mine",
+        status: "posted",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("money-row-t-acct")).not.toBeInTheDocument(),
+    );
+    expect(
+      await screen.findByText(
+        "Account removed. Restore it from Money settings.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+    const drawer = await openDrawer();
+    fireEvent.click(
+      await within(drawer).findByRole("button", {
+        name: "Restore HDFC ••2210",
+      }),
+    );
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith("a-gone", {
+        is_archived: false,
+      }),
+    );
   });
 });

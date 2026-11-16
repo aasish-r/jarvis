@@ -70,12 +70,35 @@ def test_email_extraction_migration_up_and_down(tmp_path):
                 "VALUES ('c2', 'u1', 'gmail', 's2', 'staged', 'investment', 1)"
             )
         )
+        conn.execute(
+            text(
+                "UPDATE finance_capture_candidates SET review_reasons = '[\"new_account\"]' "
+                "WHERE id = 'c2'"
+            )
+        )
+        conn.execute(
+            text("UPDATE finance_source_records SET parse_state = 'processing' WHERE id = 's2'")
+        )
+    candidate_columns = {
+        c["name"] for c in inspect(engine).get_columns("finance_capture_candidates")
+    }
+    assert "review_reasons" in candidate_columns
     with pytest.raises(IntegrityError), engine.begin() as conn:
         conn.execute(text("UPDATE finance_capture_candidates SET kind = 'bogus' WHERE id = 'c1'"))
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE finance_source_records SET parse_state = 'bogus'"))
 
     command.downgrade(config, PARENT_REVISION)
     columns = {c["name"] for c in inspect(engine).get_columns("finance_source_records")}
     assert SOURCE_COLUMNS.isdisjoint(columns)
     with engine.connect() as conn:
         kinds = dict(conn.execute(text("SELECT id, kind FROM finance_capture_candidates")).all())
+        states = dict(
+            conn.execute(text("SELECT id, parse_state FROM finance_source_records")).all()
+        )
     assert kinds == {"c1": "expense", "c2": "unknown"}
+    assert states == {"s1": "pending", "s2": "pending"}  # a claim returns to the queue
+    candidate_columns = {
+        c["name"] for c in inspect(engine).get_columns("finance_capture_candidates")
+    }
+    assert "review_reasons" not in candidate_columns

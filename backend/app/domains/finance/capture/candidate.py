@@ -53,6 +53,9 @@ class ParsedCandidate:
     head_id: str | None = None
     account_id: str | None = None
     stage_reason: str | None = None
+    # Every reason this candidate needs a look (``stage_reason`` is the first);
+    # stored on the candidate so a later pass knows what is still open.
+    stage_reasons: tuple[str, ...] = ()
     review_question: str | None = None
     review_options: tuple[dict, ...] = ()
 
