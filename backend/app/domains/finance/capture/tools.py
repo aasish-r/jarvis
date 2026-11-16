@@ -108,6 +108,8 @@ async def _account_unconfirmed(
         last4=assessment.account_last4,
         kind=assessment.account_kind,
     )
+    if assessment.account_owned:
+        return False  # confirmed by the alert itself, no question
     return not archived and (account is None or account.discovered)
 
 
@@ -190,7 +192,11 @@ async def reparse(
             continue
         record = await db.get(FinanceSourceRecord, record_id)
         assessment = verify.assess(
-            extraction, body=body, dkim_domain=record.dkim_domain, received_at=received_at
+            extraction,
+            body=body,
+            dkim_domain=record.dkim_domain,
+            received_at=received_at,
+            subject=record.subject,
         )
         stats["by_kind"][extraction.kind] += 1
         stats["actions"][assessment.action] += 1

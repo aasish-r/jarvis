@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_11_16_finance_family"
-down_revision: str | Sequence[str] | None = "2026_11_16_finance_wallet_accounts"
+down_revision: str | Sequence[str] | None = "2026_11_16_finance_account_archived_at"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
