@@ -41,14 +41,35 @@ def same_institution(left: str | None, right: str | None) -> bool:
     return a == b or a.startswith(b + " ") or b.startswith(a + " ")
 
 
-def account_name(institution: str, kind: str) -> str:
-    if kind == "wallet":
-        return fastag.wallet_name(institution)  # "ICICI FASTag"
+def account_name(institution: str, kind: str, *, vehicle: str | None = None) -> str:
+    if kind == "wallet":  # "ICICI FASTag TG08BG5569": two cars may end alike
+        return (
+            f"{fastag.wallet_name(institution)} {vehicle}"
+            if vehicle
+            else fastag.wallet_name(institution)
+        )
     return f"{institution} Credit Card" if kind == "credit_card" else institution
 
 
+def _same_vehicle(rows: list[FinanceAccount], vehicle: str) -> list[FinanceAccount]:
+    """Wallets for this vehicle: one that names it, else one that names no vehicle
+    (owner-made or older); a wallet naming another car never matches."""
+
+    def plates(row: FinanceAccount) -> set[str]:
+        return fastag.vehicles_in(row.name or "")
+
+    named = [row for row in rows if vehicle in plates(row)]
+    return named or [row for row in rows if not plates(row)]
+
+
 async def find_account(
-    db: AsyncSession, user_id: str, *, institution: str, last4: str, kind: str
+    db: AsyncSession,
+    user_id: str,
+    *,
+    institution: str,
+    last4: str,
+    kind: str,
+    vehicle: str | None = None,
 ) -> tuple[FinanceAccount | None, bool]:
     """``(account, archived_match)``: a live account, or whether one was archived."""
     result = await db.execute(
@@ -61,19 +82,27 @@ async def find_account(
         .order_by(FinanceAccount.created_at)
     )
     rows = [row for row in result.scalars().all() if same_institution(row.institution, institution)]
+    if kind == "wallet" and vehicle:
+        rows = _same_vehicle(rows, vehicle)
     live = next((row for row in rows if not row.is_archived), None)
     return live, live is None and bool(rows)
 
 
 async def discover_account(
-    db: AsyncSession, user_id: str, *, institution: str, last4: str, kind: str
+    db: AsyncSession,
+    user_id: str,
+    *,
+    institution: str,
+    last4: str,
+    kind: str,
+    vehicle: str | None = None,
 ) -> FinanceAccount | None:
     """The owner's account for institution + last-4, created ``discovered`` if new.
 
     ``None`` when the owner archived that account: the row then stages without one.
     """
     account, archived = await find_account(
-        db, user_id, institution=institution, last4=last4, kind=kind
+        db, user_id, institution=institution, last4=last4, kind=kind, vehicle=vehicle
     )
     if account is not None or archived:
         return account
@@ -81,7 +110,7 @@ async def discover_account(
         db,
         user_id,
         {
-            "name": account_name(institution, kind),
+            "name": account_name(institution, kind, vehicle=vehicle),
             "kind": kind,
             "institution": institution,
             "last4": last4,

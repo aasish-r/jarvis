@@ -233,7 +233,7 @@ async def test_tolls_book_on_one_icici_fastag_with_travel_toll_and_the_plaza(db,
     (wallet,) = await finance_service.list_accounts(db, user_id)
     wallet_id = wallet.id
     assert (wallet.name, wallet.kind, wallet.last4, wallet.institution) == (
-        "ICICI FASTag",
+        "ICICI FASTag TG08BG5569",
         "wallet",
         "5569",
         "ICICI Bank",
@@ -335,12 +335,23 @@ async def test_a_proven_card_spend_posts_with_the_models_head(db, sample_user):
     assert head.name == "Shopping"
 
 
-async def test_a_proven_upi_spend_with_no_head_posts_without_one(db, sample_user):
+async def test_a_proven_card_spend_with_no_head_posts_without_one(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("2210", "credit_card"))
+    headless = corpus.Email(**{**LIFESTYLE.__dict__, "llm": {**LIFESTYLE.llm, "head": None}})
+    await _run(db, user_id, headless, llm=_llm(headless), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "posted" and row.head_id is None
+
+
+async def test_a_doubtful_upi_debit_waits_on_its_type_on_the_account_code_read(db, sample_user):
+    # A debit verb proves the direction, not the type (a UPI debit may be a move).
     user_id = sample_user.id
     await _own_hdfc(db, user_id, ("9556", "bank"))
     await _run(db, user_id, UPI_SMALL, llm=_llm(UPI_SMALL), own=False)
     (row,) = await _rows(db, user_id)
-    assert row.status == "posted" and row.head_id is None
+    assert row.status == "needs_review"
+    assert row.review_question == "₹20 to RAMU TEA — spending or money moved?"
     # E: "from account 9556" is the owner's account even though the model missed it.
     (account,) = await finance_service.list_accounts(db, user_id)
     assert row.account_id == account.id
@@ -397,7 +408,7 @@ async def test_which_account_paid_offers_the_owners_accounts_and_answering_posts
             "subject": "You have done a UPI txn. Check details! (no digits)",
             "body": "Dear Customer, Rs.20.00 has been debited to VPA tea.stall@okaxis RAMU TEA "
             "on 12-11-26. Your UPI transaction reference number is 631712345679.",
-            "llm": {**UPI_SMALL.llm, "reference_id": "631712345679"},
+            "llm": {**UPI_SMALL.llm, "reference_id": "631712345679", "confidence": 0.9},
         }
     )
     await _run(db, user_id, unknown, llm=_llm(unknown), own=False)
@@ -452,7 +463,7 @@ def test_code_reads_the_owners_own_account_when_the_model_missed_it(body, expect
 # --- F. Rows already booked are re-applied once, in place ----------------------
 
 
-async def _legacy(db, user_id, email, *, reasons, merchant=..., question=RAMBLING):
+async def _legacy(db, user_id, email, *, reasons, merchant=..., question=RAMBLING, kind="expense"):
     """A row as v0.3.9 booked it: no account, the model's Head and question."""
     await _store(db, user_id, email)
     record = await _record(db, user_id, email.id)
@@ -464,7 +475,7 @@ async def _legacy(db, user_id, email, *, reasons, merchant=..., question=RAMBLIN
     parsed = ParsedCandidate(
         parser_id="gmail-llm",
         parser_version=PROMPT_VERSION,
-        kind="expense",
+        kind=kind,
         amount_minor=verify.parse_amount_minor(email.llm["amount"]),
         merchant=email.llm.get("merchant") if merchant is ... else merchant,
         occurred_on=date.fromisoformat(email.llm["occurred_on"]),
@@ -611,7 +622,9 @@ async def test_the_requeue_finds_the_hdfc_account_the_model_missed(db, sample_us
     user_id = sample_user.id
     db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
     await _own_hdfc(db, user_id, ("9556", "bank"))
-    legacy = corpus.Email(**{**UPI_SMALL.__dict__, "llm": {**UPI_SMALL.llm, "direction": None}})
+    legacy = corpus.Email(
+        **{**UPI_SMALL.__dict__, "llm": {**UPI_SMALL.llm, "direction": None, "confidence": 0.9}}
+    )
     row_id = await _legacy(db, user_id, legacy, reasons=["type_unclear", "no_account"])
     await requeue.requeue_once(db, user_id)
     row = await finance_service.get_transaction(db, user_id, row_id)

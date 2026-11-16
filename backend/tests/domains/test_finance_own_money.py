@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import own_money, pipeline, processor
+from app.domains.finance.capture import own_money, pipeline, processor, requeue
 from app.domains.finance.capture.models import FinanceImportCursor
 from app.domains.finance.models import FinanceTransaction
 from tests.domains import finance_email_corpus as corpus
@@ -592,6 +592,7 @@ async def test_rows_booked_before_the_rules_are_fixed_once(db, owner, monkeypatc
     with monkeypatch.context() as patch:
         patch.setattr(own_money, "book", before_355)
         patch.setattr(own_money, "backfill_once", no_backfill)
+        patch.setattr(requeue, "requeue_once", no_backfill)  # #354's re-read is later
         await _pass(
             db,
             owner.id,

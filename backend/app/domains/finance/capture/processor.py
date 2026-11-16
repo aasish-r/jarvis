@@ -342,6 +342,7 @@ async def resolve(
             institution=assessment.institution,
             last4=account_last4,
             kind=assessment.account_kind,
+            vehicle=assessment.extras.get("toll_vehicle"),
         )
         if account is None:
             account_last4 = None  # an archived ("not mine") account: ask, never book
@@ -389,7 +390,7 @@ async def resolve(
         # Head is Travel, and the toll's own key is its dedupe identity.
         plaza = assessment.extras.get("toll_plaza")
         pretty = fastag.pretty_plaza(plaza)
-        reference_id = assessment.extras.get("toll_key") or f"{fastag.KEY_PREFIX}rec:{record.id}"
+        reference_id = assessment.extras.get("toll_key") or f"{fastag.KEYLESS_PREFIX}{record.id}"
         merchant = pretty or merchant
         place = plaza or place
         if rule is None:

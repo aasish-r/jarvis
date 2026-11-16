@@ -73,6 +73,7 @@ EXACT_PLATFORMS: dict[str, str] = {"dhan": "Dhan", "fd": "Fixed deposit"}
 _SIP_CONTEXT = frozenset(
     {"ach", "nach", "mandate", "mf", "fund", "funds", "instalment", "installment", "amc"}
 )
+_MANDATE_WORDS = frozenset({"ach", "nach", "mandate", "sip"})
 
 
 def _has_word(haystack: str, needle: str) -> bool:
@@ -91,6 +92,9 @@ def platform_for(payees: list[str | None]) -> tuple[bool, str | None]:
             if any(_has_word(lowered, phrase) for phrase in phrases):
                 return True, display
         if _has_word(lowered, "sip") and _SIP_CONTEXT & set(lowered.split()):
+            return True, None
+        # A mutual-fund mandate: "NACH HDFC MF", "ACH D- AXIS MF".
+        if _has_word(lowered, "mf") and _MANDATE_WORDS & set(lowered.split()):
             return True, None
     return False, None
 

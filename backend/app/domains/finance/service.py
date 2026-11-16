@@ -1290,12 +1290,39 @@ async def update_transaction(
         reasons = (candidate.review_reasons or []) if candidate is not None else []
         if duplicate_answer != "same" or not reasons or reasons[0] != "possible_duplicate":
             raise ValueError("This row is not asking whether it is a repeat.")
+        from app.domains.finance.capture import pipeline  # lazy: capture builds on this
+
+        match = await pipeline._find_match(
+            db,
+            user_id,
+            candidate,
+            exclude_candidate_id=candidate.id,
+            exclude_transaction_id=transaction.id,
+            direction=transaction.direction,
+        )
+        if match.kind == "none":
+            # Never remove the last copy of a payment: the original is gone.
+            raise ValueError("The payment this row would repeat is gone; it is not a repeat.")
         # "No, same one": the repeat leaves the feed (restorable like a delete).
         transaction.deleted_at = _utcnow()
         await db.flush()
         await db.refresh(transaction)
         _effect()
         return transaction
+    # "Which account paid ₹X?" answered: the row takes the account; when it also
+    # waits on something else it asks that next instead of posting past it.
+    next_reasons: list[str] | None = None
+    answered = (
+        await _staged_candidate_of(db, user_id, transaction.id)
+        if data.get("account_id") and transaction.status == "needs_review"
+        else None
+    )
+    if answered is not None and (answered.review_reasons or [None])[0] == "no_account":
+        next_reasons = list(answered.review_reasons[1:])
+        answered.review_reasons = next_reasons
+        answered.account_id = data["account_id"]
+        if next_reasons:
+            data.pop("status", None)
     before_status = transaction.status
     review_options = (
         await _review_options(db, user_id, data["review_options"])
@@ -1409,6 +1436,20 @@ async def update_transaction(
         # Answering the account question (not some other question on a row of
         # that account) says the account is theirs.
         await _confirm_account(db, user_id, account)
+    if next_reasons:
+        from app.domains.finance.capture import own_money  # lazy: capture builds on this
+
+        question, options = own_money.question_for(
+            next_reasons[0],
+            side="credit" if transaction.direction in ("income", "refund") else "debit",
+            amount_minor=transaction.amount_minor,
+            payee=transaction.merchant or transaction.counterparty,
+            booking_type=transaction.direction,
+            day=transaction.occurred_on,
+            account=await get_account(db, user_id, transaction.account_id),
+        )
+        transaction.review_question = question
+        transaction.review_options = await _review_options(db, user_id, options)
     await db.flush()
     if retrip and _TRIP_FIELDS & set(data):
         await retrip_owner(db, user_id)

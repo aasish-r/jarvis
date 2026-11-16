@@ -155,6 +155,12 @@ _ISSUERS: tuple[tuple[str, str], ...] = tuple(
         key=lambda pair: -len(pair[0]),
     )
 )
+# A card issuer's short name glued to "card(s)": the card desk a biller pays
+# ("BILLDESK*HDFCCARDS", "SBICARD PAYMENT"). Curated: "post cards" is a shop.
+_CARD_BILLER_RE = re.compile(
+    r"\b(hdfc|icici|sbi|axis|kotak|amex|rbl|hsbc|indusind|idfc|yes|citi|bob|federal|au)"
+    r"\s?cards?\b"
+)
 
 
 def names_last4(text: str | None, last4: str | None) -> bool:
@@ -198,8 +204,14 @@ def _card_bill(normalized: str, body: str, others: list[FinanceAccount]) -> Flow
         return None
     via_cred = bool(_CRED_RE.search(normalized))
     issuer = _issuer(normalized)
-    worded = bool(_CARD_WORDS_RE.search(normalized)) or bool(
-        issuer and (_CARDS_RE.search(normalized) or _CARD_NOUN_RE.search(normalized))
+    # A biller's name for the issuer's card desk: "BILLDESK*HDFCCARDS", "SBICARD".
+    biller = _CARD_BILLER_RE.search(normalized)
+    if biller is not None:
+        issuer = _issuer(f"{biller.group(1)} card") or issuer
+    worded = (
+        bool(_CARD_WORDS_RE.search(normalized))
+        or biller is not None
+        or bool(issuer and (_CARDS_RE.search(normalized) or _CARD_NOUN_RE.search(normalized)))
     )
     if not (via_cred or worded):
         return None

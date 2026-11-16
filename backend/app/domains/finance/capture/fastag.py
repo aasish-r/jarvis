@@ -5,19 +5,25 @@ TG08BG5569") names no bank account: the money leaves the tag's wallet, and the t
 is identified by the vehicle it is stuck on. :func:`read` (pure, over the text the
 model saw) finds that identity and the toll's facts by code, never from the model:
 
-- **Toll wording** (``toll plaza`` / ``TollPlaza`` / ``toll transaction`` / ``plaza`` /
-  ``parking``) **and** an Indian registration number (``TG08BG5569``: a state code,
-  1–2 digits, up to 3 letters, 4 digits; spaces or hyphens allowed) or a numbered tag
-  id. Without both it is not a toll.
+- **Toll wording by the amount** (``toll plaza`` / ``TollPlaza`` / ``toll transaction``
+  within reach of the amount; a bare ``plaza`` / ``parking`` only in FASTag mail; never
+  ``toll plazas`` marketing) **and** an Indian registration number (``TG08BG5569``: a
+  state code, 1–2 digits, a 1–3 letter series, 4 digits; spaces or hyphens allowed —
+  no series only right after a vehicle cue, so a PIN code "MH 400013" is not a car) or
+  a numbered tag id. A recharge / top-up / load / credit / reversal / refund is never a
+  toll. Without all of it, it is not a toll.
 - **Identity**: the vehicle number (``last4`` = its last four digits) on a ``wallet``
-  account named "<Issuer> FASTag".
+  account named "<Issuer> FASTag <vehicle>".
 - **Plaza**: the name after "at" (preferring one with toll/plaza wording), else the
   model's merchant when the text states it. :func:`pretty_plaza` turns
   ``DukkavanipalemTollPlaza`` into ``Dukkavanipalem toll plaza``.
 - **Dedupe key**: a return trip pays the same plaza the same amount the same day, so
   amount + day never says "duplicate" for a toll. The key is the toll's own
-  transaction reference (≥ 8 digits), else the vehicle + date + time of day the alert
-  states; :data:`KEY_PREFIX` marks it so the matcher compares tolls by key only.
+  transaction reference (≥ 8 digits), else the vehicle + date + the time of day of the
+  toll's own sentence (or the model's time when the body states it); :data:`KEY_PREFIX`
+  marks it so the matcher compares tolls by key only. A toll with no key
+  (:data:`KEYLESS_PREFIX`) is only ever a *possible* repeat of the same tag, plaza,
+  amount and day — asked, never merged.
 """
 
 from __future__ import annotations
@@ -25,6 +31,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
+
+from app.domains.finance.capture.amounts import money_figures
 
 KEY_PREFIX = "toll:"
 TOLL_TAGS = ("car", "toll")
@@ -35,17 +43,40 @@ _STATES = (
     "AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB"
     "|PY|RJ|SK|TG|TN|TR|TS|UK|UA|UP|WB"
 )
-_VEHICLE_RE = re.compile(
-    rf"(?<![A-Za-z0-9])(?P<state>{_STATES})[\s\-]?(?P<district>\d{{1,2}})[\s\-]?"
-    r"(?P<series>[A-Z]{0,3})[\s\-]?(?P<number>\d{4})(?![A-Za-z0-9])"
+
+
+def _plate(series: str) -> str:
+    return (
+        rf"(?P<state>{_STATES})[\s\-]?(?P<district>\d{{1,2}})[\s\-]?"
+        rf"(?P<series>[A-Z]{{{series}}})[\s\-]?(?P<number>\d{{4}})(?![A-Za-z0-9])"
+    )
+
+
+# A registration number has a 1-3 letter series ("TG08BG5569"); without one
+# ("MH 400013" is a PIN code) it counts only right after a vehicle cue.
+_VEHICLE_RE = re.compile(r"(?<![A-Za-z0-9])" + _plate("1,3"))
+_CUED_VEHICLE_RE = re.compile(
+    r"(?i:\b(?:for|vehicle|veh|reg(?:istration)?)(?:\s+(?:no\.?|number|vehicle))?)\s*[:.#]?\s*"
+    + _plate("0,3")
 )
 _TAG_ID_RE = re.compile(
     r"\b(?:fastag|tag)\s*(?:id|no\.?|number)\s*[:#\-]?\s*(?P<tag>[0-9A-Z]{8,24})\b", re.IGNORECASE
 )
+# Toll wording: a toll plaza (never "toll plazas", which is marketing), a toll
+# transaction / charge. A bare plaza or parking counts only in FASTag mail.
 _TOLL_RE = re.compile(
-    r"toll\s*plaza|toll\s*(?:txn|transaction|charge|fee|payment)|\bplaza\b|\bparking\b",
+    r"toll\s*plaza\b|tollplaza\b|\btoll\s*(?:txn|transaction|charge|fee|deduction)\b",
     re.IGNORECASE,
 )
+_WEAK_TOLL_RE = re.compile(r"\bplaza\b|\bparking\b", re.IGNORECASE)
+_FASTAG_RE = re.compile(r"\bfastag\b|\bfas\s?tag\b", re.IGNORECASE)
+# Money into the tag (a recharge / top-up) or back from a toll is never a toll.
+_NOT_TOLL_RE = re.compile(
+    r"recharg|top[\s\-]?up|\bload(?:ed)?\b|\bcredited\b|revers|refund", re.IGNORECASE
+)
+# The toll wording must sit by the amount, in the alert's own sentence.
+_NEAR_AMOUNT = 120
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])|\n+")
 _PLAZA_WORD_RE = re.compile(r"toll|plaza|parking", re.IGNORECASE)
 _AT_RE = re.compile(
     r"\bat\s+(?P<name>[A-Za-z][A-Za-z0-9&'.\- ]{1,80}?)"
@@ -119,10 +150,57 @@ def pretty_plaza(plaza: str | None) -> str | None:
 
 def _vehicle(body: str) -> str | None:
     found = {
-        "".join(match.group("state", "district", "series", "number"))
-        for match in _VEHICLE_RE.finditer(body)
+        "".join(match.group("state", "district", "series", "number")).upper()
+        for pattern in (_VEHICLE_RE, _CUED_VEHICLE_RE)
+        for match in pattern.finditer(body)
     }
     return found.pop() if len(found) == 1 else None
+
+
+def _toll_spans(body: str) -> list[tuple[int, int]]:
+    spans = [(m.start(), m.end()) for m in _TOLL_RE.finditer(body)]
+    if _FASTAG_RE.search(body):
+        spans += [(m.start(), m.end()) for m in _WEAK_TOLL_RE.finditer(body)]
+    return spans
+
+
+def _near_amount(body: str, spans: list[tuple[int, int]], amount_minor: int | None) -> bool:
+    figures = [
+        figure
+        for figure in money_figures(body)
+        if not figure.foreign and (amount_minor is None or figure.value == amount_minor)
+    ]
+    return any(
+        abs(figure.start - start) <= _NEAR_AMOUNT or abs(end - figure.end) <= _NEAR_AMOUNT
+        for figure in figures
+        for start, end in spans
+    )
+
+
+def _time_of_day(body: str, spans: list[tuple[int, int]], stated: str | None) -> str | None:
+    """The toll's time: the one the model read when the body states it, else a time
+    in the toll's own sentence (never a footer's "Call us 09:00 to 18:00")."""
+    stated_match = _TIME_RE.search(stated or "")
+    if stated_match and stated_match.group(0) in body:
+        return stated_match.group(0)
+    start = 0
+    for sentence in _SENTENCE_RE.split(body):
+        begin = body.find(sentence, start)
+        end = begin + len(sentence)
+        start = end
+        if any(begin <= span_start < end for span_start, _ in spans):
+            match = _TIME_RE.search(sentence)
+            if match:
+                return match.group(0)
+    return None
+
+
+def vehicles_in(text: str) -> set[str]:
+    """Every registration number (with a series) a text names, run together."""
+    return {
+        "".join(match.group("state", "district", "series", "number"))
+        for match in _VEHICLE_RE.finditer(text)
+    }
 
 
 def _tag_digits(body: str) -> str | None:
@@ -154,23 +232,40 @@ def _reference(body: str) -> str | None:
     return None
 
 
-def read(body: str, *, model_names: list[str | None] | None = None) -> Toll | None:
+def read(
+    body: str,
+    *,
+    amount_minor: int | None = None,
+    stated_time: str | None = None,
+    model_names: list[str | None] | None = None,
+) -> Toll | None:
     """The toll a FASTag alert describes, or ``None`` when it is not one."""
-    if not body or not _TOLL_RE.search(body):
+    if not body or _NOT_TOLL_RE.search(body):
+        return None
+    spans = _toll_spans(body)
+    if not spans or not _near_amount(body, spans, amount_minor):
         return None
     vehicle = _vehicle(body)
     last4 = vehicle[-4:] if vehicle else _tag_digits(body)
     if not last4:
         return None
-    time_match = _TIME_RE.search(body)
     return Toll(
         vehicle=vehicle,
         last4=last4,
         plaza=_plaza(body, model_names or []),
         reference=_reference(body),
-        time_of_day=time_match.group(0) if time_match else None,
+        time_of_day=_time_of_day(body, spans, stated_time),
     )
+
+
+# A toll with no key of its own: matched only as a possible repeat (same tag,
+# plaza, amount and day), never merged.
+KEYLESS_PREFIX = f"{KEY_PREFIX}rec:"
 
 
 def is_toll_key(reference: str | None) -> bool:
     return bool(reference) and reference.startswith(KEY_PREFIX)
+
+
+def is_keyless(reference: str | None) -> bool:
+    return bool(reference) and reference.startswith(KEYLESS_PREFIX)
