@@ -279,14 +279,21 @@ async def test_heads_seed_lazily_once_and_resolve_by_name(db, sample_user):
         "Fuel",
         "Groceries",
         "Dining",
-        "Rent",
-        "Utilities",
+        "Travel",
         "Shopping",
+        "Bills",
+        "Rent",
         "Subscriptions",
-        "Car service",
+        "Car",
+        "Health",
+        "Entertainment",
+        "Home",
+        "Gifts",
+        "Education",
+        "Personal care",
     ]
     # A second read does not seed a second set.
-    assert len(await service.list_heads(db, user_id)) == 8
+    assert len(await service.list_heads(db, user_id)) == 15
 
     transaction = await _expense(db, user_id, head="Taxes")
     head = await service.get_head(db, user_id, transaction.head_id)

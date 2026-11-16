@@ -63,7 +63,7 @@ async def test_money_flow_through_rest(client, auth):
     assert {bank["kind"], card["kind"]} == {"bank", "credit_card"}
 
     heads = (await client.get("/api/finance/heads", headers=headers)).json()
-    assert len(heads) == 8
+    assert len(heads) == 15
     dining = next(head for head in heads if head["name"] == "Dining")
 
     created = await _log(client, headers)
@@ -332,7 +332,7 @@ async def test_patch_that_does_not_mention_amounts_preserves_my_share(client, au
 async def test_head_list_ids_are_usable_and_new_heads_append(client, auth):
     headers, _ = auth
     heads = (await client.get("/api/finance/heads", headers=headers)).json()
-    assert len(heads) == 8
+    assert len(heads) == 15
 
     created = await _log(client, headers, head_id=heads[0]["id"], head=None)
     assert created.status_code == 200, created.text

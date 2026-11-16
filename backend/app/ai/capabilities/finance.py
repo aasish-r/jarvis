@@ -25,6 +25,7 @@ from app.ai.capabilities.views import render
 from app.domains.finance import service
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
+    MonthResponse,
     OverviewResponse,
     TransactionDirection,
     TransactionListResponse,
@@ -60,27 +61,40 @@ class SummaryOutput(OverviewResponse):
     """
 
     trends: TrendsResponse
+    cash_flow: MonthResponse
+    """The month's Spent · Invested · Came in · Moved between yours (#352)."""
     available_label: str
     """Indian-grouped Available, e.g. "₹1,29,561" (negative shown honestly)."""
     window_label: str
     """The payday window in prose, e.g. "30 Oct → 29 Nov"."""
     month_spend_label: str
     """Indian-grouped net spend for the current local month."""
+    spent_label: str
+    invested_label: str
+    income_label: str
+    moved_label: str
 
 
 @typed_runner(SummaryInput)
 async def _run_summary(context: CapabilityContext, params: SummaryInput) -> CapabilityResult:
+    day = params.as_of or context.today
     overview = await _overview_payload(context, params.as_of)
-    trends = await service.trends(context.db, context.user_id, as_of=params.as_of or context.today)
+    trends = await service.trends(context.db, context.user_id, as_of=day)
+    cash_flow = await service.month_cash_flow(context.db, context.user_id, as_of=day)
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
     output = SummaryOutput.model_validate(
         {
             **overview_payload,
             "trends": trends_payload,
+            "cash_flow": cash_flow.model_dump(mode="json"),
             "available_label": _money(overview.available_minor),
             "window_label": (f"{overview.window.start:%d %b} → {overview.window.end:%d %b}"),
             "month_spend_label": _money(overview.month.total_minor),
+            "spent_label": _money(cash_flow.spent_minor),
+            "invested_label": _money(cash_flow.invested_minor),
+            "income_label": _money(cash_flow.income_minor),
+            "moved_label": _money(cash_flow.moved_minor),
         }
     )
     return CapabilityResult(
@@ -95,9 +109,9 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
 finance_summary_capability = Capability(
     name="finance.summary",
     description=(
-        "Show the itemised amount available before payday, this month's spend, "
-        "and recent spending by month and Head. Salary and money coming back "
-        "are not added."
+        "Show the itemised amount available before payday, this month's spent, "
+        "invested, income and moved, and spending by month and Head. Salary and "
+        "money coming back are not added."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,
@@ -117,6 +131,7 @@ class ListTransactionsInput(BaseModel):
     task_id: str | None = None
     one_off: bool | None = None
     direction: TransactionDirection | None = None
+    tag: str | None = None
     query: str | None = None
     limit: int = Field(default=25, ge=1, le=100)
 
@@ -150,6 +165,7 @@ async def _run_list_transactions(
         task_id=params.task_id,
         one_off=params.one_off,
         direction=params.direction,
+        tag=params.tag,
         query=params.query,
         limit=params.limit,
     )
@@ -161,8 +177,8 @@ async def _run_list_transactions(
 finance_list_transactions_capability = Capability(
     name="finance.list_transactions",
     description=(
-        "List or search expenses by date, Head, account, one-off flag or text; "
-        "returns rows and the net total."
+        "List or search expenses by date, Head, tag, type, account, one-off or "
+        "text; returns rows and the net total."
     ),
     input_schema=ListTransactionsInput,
     output_schema=ListTransactionsOutput,
@@ -173,6 +189,14 @@ finance_list_transactions_capability = Capability(
 
 # --- Log an expense -----------------------------------------------------------
 
+# How the confirmation names a non-expense row; an expense needs no word.
+_DIRECTION_COPY = {
+    "refund": " refund",
+    "income": " income",
+    "transfer": " moved between your accounts",
+    "investment": " invested",
+}
+
 
 class LogExpenseInput(BaseModel):
     amount: float = Field(gt=0, description="Total paid, in rupees.")
@@ -181,6 +205,10 @@ class LogExpenseInput(BaseModel):
     )
     head: str | None = None
     merchant: str | None = None
+    title: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    place: str | None = None
+    direction: TransactionDirection = "expense"
     note: str | None = None
     occurred_on: date | None = None
     one_off: bool = False
@@ -208,23 +236,27 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
         "occurred_on": params.occurred_on or context.today,
         "head": params.head,
         "merchant": params.merchant,
+        "title": params.title,
+        "tags": params.tags,
+        "place": params.place,
         "note": params.note,
         "one_off": params.one_off,
         "account_id": params.account_id,
         "task_id": params.task_id,
-        "direction": "expense",
+        "direction": params.direction,
     }
     transaction = await service.create_transaction(context.db, context.user_id, data)
     overview = await _overview_payload(context)
     where = f" at {params.merchant}" if params.merchant else ""
     head_copy = f" under {params.head}" if params.head else ""
+    kind_copy = _DIRECTION_COPY.get(params.direction, "")
     share_copy = (
         f" (my share {_money(transaction.my_share_minor)} of {_money(transaction.amount_minor)})"
         if transaction.my_share_minor != transaction.amount_minor
         else ""
     )
     summary = (
-        f"Logged {_money(transaction.amount_minor)}{where}{head_copy}{share_copy}. "
+        f"Logged {_money(transaction.amount_minor)}{kind_copy}{where}{head_copy}{share_copy}. "
         f"{_money(overview.available_minor)} available until {overview.window.end:%d %b}."
     )
     output = LogExpenseOutput(
@@ -246,9 +278,9 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
 finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
-        "Record an expense: total paid plus My share when paying for others, "
-        "Head, merchant, date, one-off and optional task link. Shows the updated "
-        "Available. Applies immediately; undoable."
+        "Record an expense or investment: total paid plus My share when paying "
+        "for others, Head, merchant, title, tags, date, one-off and optional task "
+        "link. Applies immediately; undoable."
     ),
     input_schema=LogExpenseInput,
     output_schema=LogExpenseOutput,
@@ -266,6 +298,10 @@ class UpdateExpenseInput(BaseModel):
     my_share: float | None = Field(default=None, ge=0, description="New My share, in rupees.")
     head: str | None = None
     merchant: str | None = None
+    title: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    place: str | None = None
+    direction: TransactionDirection | None = None
     note: str | None = None
     occurred_on: date | None = None
     one_off: bool | None = None
@@ -293,6 +329,10 @@ async def _run_update_expense(
     data: dict = {}
     for field in (
         "merchant",
+        "title",
+        "tags",
+        "place",
+        "direction",
         "note",
         "occurred_on",
         "one_off",
@@ -315,10 +355,15 @@ async def _run_update_expense(
         undo["amount"] = _rupees(transaction.amount_minor)
     if "my_share_minor" in data:
         undo["my_share"] = _rupees(transaction.my_share_minor)
-    elif "amount_minor" in data:
-        # Lowering the total can clamp My share; restore that too so undo puts
-        # the split back exactly as it was.
+    elif "amount_minor" in data or "direction" in data:
+        # Lowering the total can clamp My share, and a non-spending type takes
+        # the whole amount; restore the split too so undo puts it back exactly.
         undo["my_share"] = _rupees(transaction.my_share_minor)
+    for field in ("title", "place", "direction"):
+        if field in data:
+            undo[field] = getattr(transaction, field)
+    if "tags" in data:
+        undo["tags"] = list(transaction.tags or [])
     if "head" in data:
         old_head = (
             await service.get_head(context.db, context.user_id, transaction.head_id)
@@ -359,8 +404,9 @@ async def _run_update_expense(
 finance_update_expense_capability = Capability(
     name="finance.update_expense",
     description=(
-        "Correct an expense's total, My share, Head, merchant, note, date, "
-        "one-off, account, task link or status. Applies immediately; undoable."
+        "Correct an expense's total, My share, Head, type, title, tags, merchant, "
+        "note, date, one-off, account, task link or status. Applies immediately; "
+        "undoable."
     ),
     input_schema=UpdateExpenseInput,
     output_schema=UpdateExpenseOutput,
