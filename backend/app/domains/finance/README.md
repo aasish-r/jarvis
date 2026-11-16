@@ -289,8 +289,9 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
   merchant matching key.
 - `backend/tests/domains/test_finance_capture_pipeline.py` — driven by hand-built `gmail` candidates
   (`finance_capture_fixtures.py`): auto-post/stage, evidence encryption,
-  idempotent replay, strong/medium dedupe, reference-id matching, review accept/ignore and the rule
-  that transfers/income/refunds never count as spending.
+  idempotent replay, strong/medium dedupe, reference-id strong merge (same reference id, different amount/merchant/day),
+  review accept/ignore, and the spending reads for non-expense kinds (transfer and income contribute 0,
+  a refund subtracts).
 - `backend/tests/domains/test_finance_capture_router.py` — review accept/ignore and owner scoping.
 - `backend/tests/domains/test_finance_capture_migration.py` — capture tables, evidence cascade, the
   Gmail connection/evidence-column migration and rollback on a scratch DB.

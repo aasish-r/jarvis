@@ -23,6 +23,7 @@ interface Props {
 }
 
 const SOURCE_LABELS: Record<string, string> = {
+  gmail: "Email",
   phone: "Phone",
   sms: "SMS",
 };
@@ -32,7 +33,7 @@ function sourceLabel(source: string): string {
 }
 
 /**
- * The review strip: staged phone-capture candidates and captured or unsorted
+ * The review strip: staged capture candidates and captured or unsorted
  * expenses get one row each. Accepting a candidate is one
  * action with an optional Head override; an already-sorted row keeps its Head
  * selected so Keep is enabled immediately. The row's evidence stays visible.
