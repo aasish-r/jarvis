@@ -60,10 +60,16 @@ export function WhereItWent({
                   onClick={() => onSelectHead(selected ? null : filterId)}
                 >
                   <span className="flex w-full items-baseline justify-between gap-3">
-                    <Text variant={head.head_id === null ? "dim" : "body"}>
+                    <Text
+                      variant={head.head_id === null ? "dim" : "body"}
+                      className="min-w-0 truncate"
+                    >
                       {head.name}
                     </Text>
-                    <Text variant="body" className="tabular-nums">
+                    <Text
+                      variant="body"
+                      className="shrink-0 whitespace-nowrap tabular-nums"
+                    >
                       {formatInr(head.spent_minor)}
                     </Text>
                   </span>
