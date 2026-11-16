@@ -1,8 +1,9 @@
 /** Feed shaping for the Money page (#350). Framework-free; the components draw. */
 
-import { formatInr } from "../../lib/money";
+import { formatCount, formatInr } from "../../lib/money";
 import type {
   FinanceAccount,
+  FinanceGmailConnection,
   FinanceTransaction,
   FinanceTransactionDirection,
   FinanceTransactionUpdate,
@@ -152,4 +153,21 @@ export function payeeOf(transaction: FinanceTransaction): string | null {
   return (
     transaction.counterparty?.trim() || transaction.merchant?.trim() || null
   );
+}
+
+/**
+ * "Reading 40 of 1,20,000" while Gmail is importing or mail is still waiting
+ * to be read; `null` once everything is read (or on a backend without the
+ * `extraction` field).
+ */
+export function gmailReadingLabel(
+  connection: FinanceGmailConnection,
+): string | null {
+  const extraction = connection.extraction;
+  if (!extraction) return null;
+  const total = extraction.processed + extraction.pending;
+  const busy =
+    connection.backfill?.state === "running" || extraction.pending > 0;
+  if (!busy || total <= 0) return null;
+  return `Reading ${formatCount(extraction.processed)} of ${formatCount(total)}`;
 }

@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../lib/queryKeys";
 import {
   Button,
   Card,
@@ -10,6 +12,7 @@ import {
   useToast,
 } from "../../ui";
 import {
+  useArchivedAccounts,
   useCreateAccount,
   useCreateBill,
   useCreateRule,
@@ -34,6 +37,7 @@ import {
 import { formatRelative } from "../../lib/dates";
 import { formatShortDate } from "../../lib/money";
 import type {
+  FinanceAccount,
   FinanceGmailConnection,
   FinanceHead,
   FinancePayeeRule,
@@ -42,7 +46,7 @@ import { AccountsCard } from "./AccountsCard";
 import { BillsCard } from "./BillsCard";
 import { CasPasswordCard } from "./CasPasswordCard";
 import { FinanceSettingsCard } from "./FinanceSettingsCard";
-import { DIRECTION_LABELS } from "./ledger";
+import { DIRECTION_LABELS, gmailReadingLabel } from "./ledger";
 import { ReadErrorCard } from "./ReadErrorCard";
 
 interface Props {
@@ -159,6 +163,7 @@ function GmailState({
   }
 
   const backfill = connection.backfill;
+  const reading = gmailReadingLabel(connection);
   return (
     <div className="space-y-3">
       <div>
@@ -176,11 +181,13 @@ function GmailState({
             {connection.last_synced_at
               ? `Synced ${formatRelative(connection.last_synced_at)}`
               : "Waiting for the first sync"}
-            {backfill?.state === "running"
-              ? ` · importing, ${backfill.imported} so far`
-              : backfill?.state === "done" && backfill.window_start
-                ? ` · history from ${formatShortDate(backfill.window_start)}`
-                : ""}
+            {reading
+              ? ` · ${reading}`
+              : backfill?.state === "running"
+                ? ` · importing, ${backfill.imported} so far`
+                : backfill?.state === "done" && backfill.window_start
+                  ? ` · history from ${formatShortDate(backfill.window_start)}`
+                  : ""}
           </Text>
         )}
       </div>
@@ -228,6 +235,24 @@ function AccountsSection() {
   const accountsQuery = useFinanceAccounts();
   const createAccount = useCreateAccount();
   const updateAccount = useUpdateAccount();
+  const archivedQuery = useArchivedAccounts();
+  const queryClient = useQueryClient();
+  const archived = archivedQuery.data ?? [];
+
+  async function restoreAccount(account: FinanceAccount) {
+    try {
+      await updateAccount.mutateAsync({
+        id: account.id,
+        body: { is_archived: false },
+      });
+    } catch (err) {
+      console.error("Account restore failed", err);
+      toast({ message: "That account didn't restore.", tone: "danger" });
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.finance.all() });
+    toast({ message: `${account.name} restored.` });
+  }
 
   if (accountsQuery.isError) {
     return (
@@ -241,57 +266,84 @@ function AccountsSection() {
   }
 
   return (
-    <AccountsCard
-      accounts={accountsQuery.data ?? []}
-      onCreate={async (body) => {
-        const account = await createAccount.mutateAsync(body);
-        undoToast({
-          // An account cannot be deleted; the reversible action is archiving
-          // it, so the toast says what the action does.
-          message: "Account added.",
-          actionLabel: "Archive",
-          undo: () =>
-            updateAccount.mutateAsync({
-              id: account.id,
-              body: { is_archived: true },
-            }),
-        });
-      }}
-      onUpdate={async (id, body) => {
-        const prior = (accountsQuery.data ?? []).find(
-          (account) => account.id === id,
-        );
-        try {
-          await updateAccount.mutateAsync({ id, body });
-        } catch (err) {
-          console.error("Account update failed", err);
-          toast({ message: "That account didn't save.", tone: "danger" });
-          throw err;
-        }
-        if (!prior) return;
-        const message = body.is_archived
-          ? "Account archived."
-          : body.discovered === false && Object.keys(body).length === 1
-            ? "Account confirmed."
-            : "Account updated.";
-        undoToast({
-          message,
-          undo: () =>
-            updateAccount.mutateAsync({
-              id,
-              body: {
-                name: prior.name,
-                kind: prior.kind,
-                institution: prior.institution,
-                balance_minor: prior.balance_minor,
-                last4: prior.last4,
-                is_archived: prior.is_archived,
-                discovered: prior.discovered,
-              },
-            }),
-        });
-      }}
-    />
+    <>
+      <AccountsCard
+        accounts={accountsQuery.data ?? []}
+        onCreate={async (body) => {
+          const account = await createAccount.mutateAsync(body);
+          undoToast({
+            // An account cannot be deleted; the reversible action is archiving
+            // it, so the toast says what the action does.
+            message: "Account added.",
+            actionLabel: "Archive",
+            undo: () =>
+              updateAccount.mutateAsync({
+                id: account.id,
+                body: { is_archived: true },
+              }),
+          });
+        }}
+        onUpdate={async (id, body) => {
+          const prior = (accountsQuery.data ?? []).find(
+            (account) => account.id === id,
+          );
+          try {
+            await updateAccount.mutateAsync({ id, body });
+          } catch (err) {
+            console.error("Account update failed", err);
+            toast({ message: "That account didn't save.", tone: "danger" });
+            throw err;
+          }
+          if (!prior) return;
+          const message = body.is_archived
+            ? "Account archived."
+            : body.discovered === false && Object.keys(body).length === 1
+              ? "Account confirmed."
+              : "Account updated.";
+          undoToast({
+            message,
+            undo: () =>
+              updateAccount.mutateAsync({
+                id,
+                body: {
+                  name: prior.name,
+                  kind: prior.kind,
+                  institution: prior.institution,
+                  balance_minor: prior.balance_minor,
+                  last4: prior.last4,
+                  is_archived: prior.is_archived,
+                  discovered: prior.discovered,
+                },
+              }),
+          });
+        }}
+      />
+      {archived.length > 0 ? (
+        <Card data-testid="finance-archived-accounts" padding="md">
+          <SectionLabel>Archived accounts</SectionLabel>
+          <ul className="mt-2 space-y-2">
+            {archived.map((account) => (
+              <li
+                key={account.id}
+                className="flex items-center justify-between gap-3"
+              >
+                <Text variant="body" className="min-w-0 break-words">
+                  {account.name}
+                </Text>
+                <Button
+                  variant="text"
+                  size="sm"
+                  aria-label={`Restore ${account.name}`}
+                  onClick={() => void restoreAccount(account)}
+                >
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+    </>
   );
 }
 

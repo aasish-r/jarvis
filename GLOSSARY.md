@@ -351,10 +351,11 @@ two alerts of one payment).
 
 **Verified alert**:
 A bank, card or UPI email whose money facts code has proven: the amount (and any
-available balance) is stated in the body as the same paise value the model read,
+available balance) is stated in the body as the same paise value the model read
+and is the figure a transaction verb points at ("debited", "spent", "for ₹…"),
 and Gmail's DKIM check says an allowlisted bank signed it. Only a verified alert
-can become a ledger row; it books as posted when its account, type and payee are
-also clear, and otherwise asks one question in the feed. The model reads an
+can become a ledger row; it books as posted when its account is confirmed and its
+type and payee are clear, and otherwise asks one question in the feed. The model reads an
 email; it never makes one verified. Domain: `backend/app/domains/finance/capture/`
 (`verify.assess`).
 _Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
@@ -363,9 +364,19 @@ _Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
 A bank account or card Jarvis created from a verified alert's institution and
 last-4 digits, named after the bank ("HDFC Bank", "HDFC Bank Credit Card") with
 the digits stored separately, and marked discovered until the owner confirms or
-renames it. An account the owner archived is never re-discovered. Domain:
-`backend/app/domains/finance/capture/processor.py`.
+renames it. Nothing books on it until then: its rows wait for one question per
+account ("Is HDFC Bank ••2210 yours?"); "Yes, mine" confirms it and posts them,
+"Not mine" archives it. An account the owner archived is never re-discovered.
+Domain: `backend/app/domains/finance/capture/accounts.py`.
 _Avoid_: Auto account, detected card, linked account.
+
+**Pre-triage**:
+The deterministic step that settles an email before any model call when code
+already knows the answer: a sender on no allowlist, an OTP, a statement notice, a
+marketing sender with no transaction in it, or mail with no money figure. It
+never books; it only spares the model. Domain:
+`backend/app/domains/finance/capture/triage.py`.
+_Avoid_: Spam filter, Gmail filter, label rule.
 
 **Bill**:
 A known upcoming outgoing the owner declares (a subscription, EMI or insurance)

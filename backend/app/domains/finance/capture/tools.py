@@ -7,11 +7,16 @@ Run inside the app container (it uses the app's database and model settings)::
     python -m app.domains.finance.capture.tools export-fixtures \\
         --user-email you@example.com --out /data/finance-fixtures.json --limit 200
 
-``reparse`` re-runs extraction + verification over the stored Gmail evidence.
-With ``--dry-run`` nothing is written: it prints counts by kind, proven vs
-unproven amounts, trusted vs untrusted senders, would-post / would-stage /
-evidence / ignored / receipt, and bank-looking senders whose mail has no DKIM
-domain (the spoofing signal, or a bank that does not sign). Without
+``reparse`` re-runs pre-triage, extraction + verification over the stored Gmail
+evidence. Triage settles what code already understands with no model call; the
+stats show ``triaged_out`` (by reason) beside ``llm_calls`` (the emails that
+would reach the model).
+With ``--dry-run`` nothing is written: it prints counts by kind, actions,
+reasons (including ``amount_unanchored``, ``amount_ambiguous`` and
+``new_account`` — a row that would wait for "Is <bank> ••1234 yours?"), proven
+vs unproven amounts, trusted vs untrusted senders, would-post / would-stage, and
+bank-looking senders whose mail has no DKIM domain (the spoofing signal, or a
+bank that does not sign). Without
 ``--dry-run`` it refreshes each record's stored reading; a record that never
 booked is booked now if it passes, and a record that already has a candidate is
 never booked again. ``--limit`` caps the number of emails read (newest first) —
@@ -49,12 +54,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.models import User
-from app.domains.finance.capture import cas_tools, pipeline, processor, verify
-from app.domains.finance.capture.anonymize import Anonymizer
+from app.domains.finance.capture import accounts, cas_tools, pipeline, processor, verify
+from app.domains.finance.capture.anonymize import Anonymizer, leaks
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import extract_email
 from app.domains.finance.capture.models import FinanceSourceRecord
 from app.domains.finance.capture.trust import sender_class
+from app.domains.finance.models import FinanceAccount
 
 GMAIL = "gmail"
 
@@ -89,6 +95,22 @@ def _from_domain(sender: str | None) -> str:
     return parseaddr(sender or "")[1].rpartition("@")[2].lower()
 
 
+async def _account_unconfirmed(
+    db: AsyncSession, user_id: str, assessment: verify.Assessment
+) -> bool:
+    """Would this row wait for "Is <bank> ••1234 yours?" (read-only check)."""
+    if not (assessment.account_last4 and assessment.account_kind and assessment.institution):
+        return False
+    account, archived = await accounts.find_account(
+        db,
+        user_id,
+        institution=assessment.institution,
+        last4=assessment.account_last4,
+        kind=assessment.account_kind,
+    )
+    return not archived and (account is None or account.discovered)
+
+
 def _is_money_kind(kind: str) -> bool:
     return kind in ("bank_alert", "card_alert", "upi_alert", "investment_confirmation", "promo")
 
@@ -117,6 +139,10 @@ async def reparse(
         "bank_from_with_foreign_dkim": 0,
         "failed": 0,
         "outcomes": Counter(),
+        "would_post": 0,
+        "would_stage": 0,
+        "triaged_out": Counter(),
+        "llm_calls": 0,
     }
     for record in records:
         try:
@@ -124,16 +150,27 @@ async def reparse(
         except Exception:  # noqa: BLE001
             stats["failed"] += 1
             continue
-        pending.append((record.id, record.sender, record.subject, record.received_at, body))
         if sender_class(_from_domain(record.sender)) == "bank":
             if record.dkim_domain is None:
                 stats["bank_from_without_dkim"] += 1
             elif sender_class(record.dkim_domain) != "bank":
                 stats["bank_from_with_foreign_dkim"] += 1
+        settled = processor.triage_record(record, body)
+        if settled is not None:
+            # Code settles it: zero model calls.
+            stats["triaged_out"][settled.reason] += 1
+            stats["by_kind"][settled.kind] += 1
+            if not dry_run and await pipeline.candidate_for_source(db, user_id, record.id) is None:
+                await processor.apply_triage(db, user_id, record, settled)
+                stats["outcomes"]["triaged"] += 1
+            continue
+        pending.append((record.id, record.sender, record.subject, record.received_at, body))
+    stats["llm_calls"] = len(pending)
     await db.commit()  # never hold a write transaction across the model calls
 
-    llm = llm or get_llm_client(settings.extraction_model)
-    model = processor._model_name(llm)
+    if pending:
+        llm = llm or get_llm_client(settings.extraction_model)
+    model = processor.model_name(llm) if llm is not None else ""
     for record_id, sender, subject, received_at, body in pending:
         try:
             extraction = await extract_email(
@@ -144,6 +181,9 @@ async def reparse(
                 body=body,
                 heads=context.head_names,
                 rules=context.rules,
+                sender_class=sender_class(
+                    (await db.get(FinanceSourceRecord, record_id)).dkim_domain
+                ),
             )
         except Exception:  # noqa: BLE001
             stats["failed"] += 1
@@ -154,8 +194,17 @@ async def reparse(
         )
         stats["by_kind"][extraction.kind] += 1
         stats["actions"][assessment.action] += 1
-        for reason in assessment.reasons:
+        reasons = list(assessment.reasons)
+        if assessment.action in (verify.BOOK, verify.STAGE) and await _account_unconfirmed(
+            db, user_id, assessment
+        ):
+            reasons.append(verify.NEW_ACCOUNT)
+        for reason in reasons:
             stats["reasons"][reason] += 1
+        if assessment.action == verify.BOOK and not reasons:
+            stats["would_post"] += 1
+        elif assessment.action in (verify.BOOK, verify.STAGE):
+            stats["would_stage"] += 1
         if _is_money_kind(extraction.kind) and extraction.amount:
             stats["amount"]["verified" if assessment.amount_verified else "unverified"] += 1
         if _is_money_kind(extraction.kind):
@@ -164,7 +213,7 @@ async def reparse(
             continue
         try:
             has_candidate = (
-                await pipeline._candidate_for_source(db, user_id, record.id)
+                await pipeline.candidate_for_source(db, user_id, record.id)
             ) is not None
             outcome = await processor.apply_extraction(
                 db,
@@ -184,8 +233,6 @@ async def reparse(
     stats = {
         key: dict(value) if isinstance(value, Counter) else value for key, value in stats.items()
     }
-    stats["would_post"] = stats["actions"].get(verify.BOOK, 0)
-    stats["would_stage"] = stats["actions"].get(verify.STAGE, 0)
     return stats
 
 
@@ -221,7 +268,11 @@ async def export_fixtures(db: AsyncSession, user: User, *, out: Path, limit: int
             people.add(payee)  # a payee with no merchant may be a person
         loaded.append((record, body, stored))
 
-    anonymizer = Anonymizer(owner_names=[user.name or ""], person_names=people)
+    owned = await db.execute(select(FinanceAccount.last4).where(FinanceAccount.user_id == user.id))
+    last4s = {last4 for last4 in owned.scalars().all() if last4}
+    anonymizer = Anonymizer(owner_names=[user.name or ""], person_names=people, avoid_digits=last4s)
+    for _record, body, _stored in loaded:
+        anonymizer.learn_names(body)  # a greeting name is replaced in every email
     fixtures = []
     for record, body, stored in loaded:
         fixtures.append(
@@ -236,18 +287,21 @@ async def export_fixtures(db: AsyncSession, user: User, *, out: Path, limit: int
                 "llm": anonymizer.value((stored or {}).get("extraction")),
             }
         )
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
-        json.dumps(
-            {
-                "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "note": "Anonymised real emails; review before committing as test corpus.",
-                "emails": fixtures,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
+    payload = json.dumps(
+        {
+            "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "note": "Anonymised real emails; review before committing as test corpus.",
+            "emails": fixtures,
+        },
+        ensure_ascii=False,
+        indent=2,
     )
+    survived = leaks(payload, owner_name=user.name, owner_email=user.email, last4s=last4s)
+    if survived:
+        # Never write a file that still identifies the owner; say what, not the value.
+        raise SystemExit(f"Refusing to write fixtures: {', '.join(survived)} survived.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(payload)
     return {
         "written": len(fixtures),
         "kinds": dict(Counter(f["kind"] or "unread" for f in fixtures)),

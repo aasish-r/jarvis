@@ -659,6 +659,17 @@ async def test_the_attachment_that_reads_as_a_cas_wins(db, client, owner):
     }
 
 
+async def test_the_email_pass_statement_hook_queues_a_cas(db, client, owner):
+    # #354's pass (triage or the model) routes the statement to
+    # processor.handle_statement, which queues it without any network call.
+    await _arrive(db, owner.id, _email("hooked"))
+    statement = await _statement(db, owner.id, "hooked")
+    assert (statement.status, statement.cas_kind) == ("pending", "nsdl")
+    # A second routing of the same record never queues it twice.
+    record = await db.get(FinanceSourceRecord, statement.source_record_id)
+    assert not await cas_import.register(db, owner.id, record, kind="statement")
+
+
 async def test_discovery_does_not_wait_for_the_extraction_pass(db, client, owner):
     await evidence.store_email(db, owner.id, _email("unread"))
     await db.commit()  # still parse_state=pending: the model has not read it
