@@ -8,9 +8,11 @@ import type {
   FinanceBill,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceCasState,
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
+  FinanceHoldings,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -139,6 +141,26 @@ export async function updateSettings(
 ): Promise<FinanceSettings> {
   const res = await api.put<FinanceSettings>("/finance/settings", body);
   return res.data;
+}
+
+/** Store the CAS PDF password (write-only); `null` clears it (#359). */
+export async function putCasPassword(
+  password: string | null,
+): Promise<FinanceCasState> {
+  const res = await api.put<FinanceCasState>("/finance/cas-password", {
+    password,
+  });
+  return res.data;
+}
+
+// --- Holdings (#359) -----------------------------------------------------------
+
+/** Holdings from the last CAS statements; null when the read isn't shipped. */
+export function fetchHoldings(): Promise<FinanceHoldings | null> {
+  return orNullOn404(async () => {
+    const res = await api.get<FinanceHoldings>("/finance/holdings");
+    return res.data;
+  });
 }
 
 // --- Bills --------------------------------------------------------------------

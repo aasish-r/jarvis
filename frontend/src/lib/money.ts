@@ -69,6 +69,11 @@ export function formatShortDate(iso: string | null): string {
   return `${day} ${name}`;
 }
 
+/** "2026-10-31" → "31 Oct 2026" (a statement date); tolerant of a null date. */
+export function formatStatementDate(iso: string | null): string {
+  return iso ? `${formatShortDate(iso)} ${iso.slice(0, 4)}` : "—";
+}
+
 /** "2026-10" → "Oct"; a January bucket carries its year (e.g. "Jan 27"). */
 export function formatMonthLabel(month: string): string {
   const [year, monthNumber] = month.split("-").map(Number);

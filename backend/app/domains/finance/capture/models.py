@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -46,6 +47,19 @@ BACKFILL_STATES = ("idle", "running", "done")
 # Where a piece of evidence is in the extraction pipeline (#354 consumes
 # ``pending``): ``pending`` -> ``extracted`` | ``ignored`` | ``failed``.
 PARSE_STATES = ("pending", "extracted", "ignored", "failed")
+
+# Where one CAS statement is in the holdings import (#359). ``needs_password``
+# and ``wrong_password`` go back to ``pending`` when the owner saves a password.
+CAS_STATEMENT_STATUSES = (
+    "pending",
+    "needs_password",
+    "wrong_password",
+    "ok",
+    "superseded",
+    "unreadable",
+    "not_cas",
+    "failed",
+)
 
 CANDIDATE_STATUSES = ("staged", "auto_posted", "approved", "ignored", "merged")
 
@@ -261,3 +275,49 @@ class FinanceCaptureCandidate(OwnedBase, TimestampMixin):
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ignored_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class FinanceCasStatement(OwnedBase, TimestampMixin):
+    """One CAS email's journey through the holdings import (#359).
+
+    One row per evidence record (unique), so the import is idempotent per
+    message: ``ok`` statements own the holdings of their scope until a newer
+    one supersedes them; ``needs_password`` / ``wrong_password`` are the
+    owner-facing prompts and return to ``pending`` when a password is saved.
+    The PDF itself is never stored — only this state and the parsed holdings.
+    """
+
+    __tablename__ = "finance_cas_statements"
+    __table_args__ = (
+        UniqueConstraint("source_record_id", name="uq_finance_cas_statements_source_record"),
+        CheckConstraint(
+            "status IN ('pending', 'needs_password', 'wrong_password', 'ok', 'superseded', "
+            "'unreadable', 'not_cas', 'failed')",
+            name="ck_finance_cas_statements_status",
+        ),
+        CheckConstraint(
+            "cas_kind IN ('nsdl', 'cdsl', 'cams', 'kfintech')",
+            name="ck_finance_cas_statements_cas_kind",
+        ),
+        Index("ix_finance_cas_statements_user_status", "user_id", "status"),
+    )
+
+    source_record_id: Mapped[str] = mapped_column(
+        ForeignKey("finance_source_records.id", ondelete="CASCADE"), nullable=False
+    )
+    cas_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    holdings_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    unparsed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    total_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

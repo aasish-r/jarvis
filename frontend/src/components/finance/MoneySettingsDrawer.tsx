@@ -22,6 +22,7 @@ import {
   useFinanceSettings,
   useGmailConnection,
   usePayeeRules,
+  useSetCasPassword,
   useUpdateAccount,
   useUpdateBill,
   useUpdateFinanceSettings,
@@ -39,6 +40,7 @@ import type {
 } from "../../types/finance";
 import { AccountsCard } from "./AccountsCard";
 import { BillsCard } from "./BillsCard";
+import { CasPasswordCard } from "./CasPasswordCard";
 import { FinanceSettingsCard } from "./FinanceSettingsCard";
 import { DIRECTION_LABELS } from "./ledger";
 import { ReadErrorCard } from "./ReadErrorCard";
@@ -50,7 +52,8 @@ interface Props {
 
 /**
  * Everything that configures Money rather than being Money: the Gmail
- * connection, discovered accounts, Bills, payday and buffer, and payee rules.
+ * connection, the CAS statement password, discovered accounts, Bills, payday
+ * and buffer, and payee rules.
  * The main screen stays about the money itself.
  */
 export function MoneySettingsDrawer({ open, onClose }: Props) {
@@ -64,6 +67,7 @@ export function MoneySettingsDrawer({ open, onClose }: Props) {
     >
       <div className="space-y-5">
         <GmailSection />
+        <CasSection />
         <AccountsSection />
         <BillsSection />
         <PaydaySection />
@@ -196,6 +200,29 @@ function GmailState({
         </Button>
       </div>
     </div>
+  );
+}
+
+function CasSection() {
+  const toast = useToast();
+  const settingsQuery = useFinanceSettings();
+  const setPassword = useSetCasPassword();
+  const settings = settingsQuery.data;
+  // An older backend has no CAS fields: no section at all, not a broken one.
+  if (!settings || settings.cas_password_set === undefined) return null;
+
+  return (
+    <CasPasswordCard
+      state={{
+        cas_password_set: settings.cas_password_set,
+        cas_status: settings.cas_status ?? "none",
+        cas_statement_date: settings.cas_statement_date ?? null,
+      }}
+      onSave={async (password) => {
+        await setPassword.mutateAsync(password);
+        if (password === null) toast({ message: "CAS password removed." });
+      }}
+    />
   );
 }
 

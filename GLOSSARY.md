@@ -306,10 +306,13 @@ _Avoid_: Saving (the habit, not the row), expense, transfer, Holding (what the
 owner holds, not what they put in).
 
 **Holding**:
-What the owner holds on an investment platform — instrument, units and value as
-of the last statement (a monthly CAS). It is read from the statement, never
-priced live, and is separate from Investment rows, which record money put in.
-Domain: `backend/app/domains/finance/`.
+What the owner holds — one instrument (share, ETF, fund, bond) in one demat
+account or folio, with its units and value as of the last CAS (Consolidated
+Account Statement) of its scope: depository (NSDL/CDSL) or registrar
+(CAMS/KFintech). A newer statement of the same scope replaces the scope's
+holdings; an older one changes nothing. Read from the statement and proven by
+units × price = value, never priced live, and separate from Investment rows,
+which record money put in. Domain: `backend/app/domains/finance/` (#359).
 _Avoid_: Portfolio value, net worth, live price, investment (the money-in row).
 
 **Tag**:

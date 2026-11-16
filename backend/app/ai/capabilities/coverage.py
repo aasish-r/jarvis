@@ -220,7 +220,9 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # filters by tag and type, and log/update take title, tags, place and
         # the investment type. Payee rules have no Assistant tool by design —
         # they are taught from a correction ("always for this payee", #357) on
-        # the REST surface, not a second write the model must choose.
+        # the REST surface, not a second write the model must choose. Holdings
+        # from CAS statements (#359) ride on finance.summary too; the CAS
+        # password is a settings-drawer secret with no Assistant tool by design.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

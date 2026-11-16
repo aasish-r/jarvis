@@ -268,3 +268,22 @@ amount" becomes **"the LLM proposes; code proves it from the evidence"** (#354).
 Residual risk, named: a bank-signed alert whose merchant descriptor itself contains a money
 figure could, with a manipulated model, verify the wrong amount; the gate still requires every
 other check, and the reparse tool reports aggregates so drift is visible.
+
+## Addendum #6 (2026-11-16): CAS statements become holdings, not ledger rows
+
+Monthly CAS emails (#359) are the one place Jarvis opens an attachment.
+
+- **Trust.** A CAS is believed only when its DKIM domain is on a separate CAS allowlist
+  (`capture/cas.py`: NSDL, CDSL, CAMS, KFintech, MF Central). It is not added to, and does not
+  widen, the bank allowlist in `trust.py`: a CAS can never move money in the ledger, it only
+  replaces the owner's holdings snapshot.
+- **The PDF is transient.** Attachment bytes are fetched on demand through `gmail_client` (still
+  the only Google boundary), outside any write transaction, decrypted and read in memory with
+  pypdf, and discarded. Only the parsed holdings and a per-statement state row are stored.
+- **The password is a write-only secret.** Stored Fernet-encrypted through the capture seam; reads
+  say only whether one is set. A missing or wrong password is a visible state the owner fixes in
+  the settings drawer; saving a password retries those statements.
+- **Code proves every number.** Holdings come from a deterministic parser; a row is kept only when
+  its ISIN check digit is valid and units × price = value from adjacent columns. No model supplies
+  a holding; a row that cannot prove itself is counted and dropped, and a statement with no
+  provable rows never replaces the snapshot.

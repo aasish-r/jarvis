@@ -11,14 +11,15 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import service, windows
+from app.domains.finance import holdings, service, windows
+from app.domains.finance.capture import cas_import
 from app.domains.finance.schemas import (
     AccountCreate,
     AccountResponse,
@@ -28,10 +29,13 @@ from app.domains.finance.schemas import (
     BillCreate,
     BillResponse,
     BillUpdate,
+    CasPasswordUpdate,
+    CasState,
     EvidenceResponse,
     HeadCreate,
     HeadResponse,
     HeadUpdate,
+    HoldingsResponse,
     MonthResponse,
     OverviewResponse,
     PayeeRuleCreate,
@@ -461,7 +465,7 @@ async def get_settings_route(
     db: AsyncSession = Depends(get_db),
 ):
     settings = await service.get_settings(db, current_user.id)
-    return serialize_settings(settings)
+    return serialize_settings(settings, await cas_import.cas_state(db, current_user.id))
 
 
 @router.put("/settings", response_model=SettingsResponse)
@@ -474,7 +478,38 @@ async def update_settings_route(
         db, current_user.id, req.model_dump(exclude_unset=True, exclude_none=True)
     )
     await db.commit()
-    return serialize_settings(settings)
+    return serialize_settings(settings, await cas_import.cas_state(db, current_user.id))
+
+
+@router.put("/cas-password", response_model=CasState)
+async def put_cas_password_route(
+    req: CasPasswordUpdate,
+    background: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Store (or clear, with null/"") the CAS PDF password. Write-only (#359).
+
+    The response says only whether a password is set. Saving one re-queues the
+    statements that were waiting for it and starts an import right away.
+    """
+    password_set = await cas_import.set_password(db, current_user.id, req.password)
+    await db.commit()
+    if password_set:
+        background.add_task(cas_import.run_user_import, current_user.id)
+    return await cas_import.cas_state(db, current_user.id)
+
+
+# --- Holdings -----------------------------------------------------------------
+
+
+@router.get("/holdings", response_model=HoldingsResponse)
+async def holdings_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """What the owner holds per the latest CAS statements (no live prices)."""
+    return await holdings.holdings_response(db, current_user.id)
 
 
 # --- Bills --------------------------------------------------------------------

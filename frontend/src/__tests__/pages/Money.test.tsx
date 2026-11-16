@@ -20,6 +20,7 @@ import {
   deleteTransaction,
   disconnectGmail,
   fetchGmailConnection,
+  fetchHoldings,
   fetchMonth,
   fetchOverview,
   fetchSettings,
@@ -30,6 +31,7 @@ import {
   listRules,
   listTransactionEvidence,
   listTransactions,
+  putCasPassword,
   restoreTransaction,
   updateAccount,
   updateSettings,
@@ -45,6 +47,7 @@ import type {
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
+  FinanceHoldings,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -341,6 +344,7 @@ function mockReads() {
   vi.mocked(listRules).mockResolvedValue([RULE]);
   vi.mocked(fetchGmailConnection).mockResolvedValue(gmail());
   vi.mocked(listTransactionEvidence).mockResolvedValue(EVIDENCE);
+  vi.mocked(fetchHoldings).mockResolvedValue(null);
 }
 
 let queryClient: QueryClient;
@@ -1080,6 +1084,162 @@ describe("Settings drawer", () => {
       await within(drawer).findByText("Gmail connection isn't available yet."),
     ).toBeInTheDocument();
     expect(within(drawer).queryByText("Payee rules")).not.toBeInTheDocument();
+  });
+});
+
+// A synthetic PAN-shaped CAS password.
+const CAS_PASSWORD = "ABCDE1234F"; // pragma: allowlist secret
+
+const HOLDINGS: FinanceHoldings = {
+  as_of: "2026-10-31",
+  total_value_minor: 72783375,
+  sources: [{ kind: "nsdl", as_of: "2026-10-31" }],
+  holdings: [
+    {
+      id: "hd-1",
+      name: "RELIANCE INDUSTRIES LIMITED",
+      isin: "INE002A01018",
+      kind: "equity",
+      units: "25",
+      value_minor: 7126250,
+      as_of: "2026-10-31",
+      source_kind: "nsdl",
+    },
+    {
+      id: "hd-2",
+      name: "HDFC FLEXI CAP FUND - DIRECT PLAN - GROWTH",
+      isin: "INF179K01VC4",
+      kind: "mutual_fund",
+      units: "102.702",
+      value_minor: 19002278,
+      as_of: "2026-10-31",
+      source_kind: "nsdl",
+    },
+  ],
+};
+
+describe("Holdings (#359)", () => {
+  it("shows the holdings line under Invested and opens the list", async () => {
+    vi.mocked(fetchHoldings).mockResolvedValue(HOLDINGS);
+    renderMoney();
+    const line = await screen.findByTestId("money-holdings-line");
+    expect(line).toHaveTextContent("Holdings · ₹7,27,833.75 as of 31 Oct");
+    // Holdings are what is held: the Invested figure is still this month's.
+    expect(screen.getByTestId("money-invested")).toHaveTextContent("₹10,000");
+
+    fireEvent.click(line);
+    const drawer = await screen.findByTestId("money-holdings-drawer");
+    expect(
+      within(drawer).getByTestId("money-holdings-total"),
+    ).toHaveTextContent("₹7,27,833.75");
+    expect(drawer).toHaveTextContent("NSDL 31 Oct 2026");
+    const shares = within(drawer).getByTestId("holdings-equity");
+    expect(shares).toHaveTextContent("Shares");
+    expect(shares).toHaveTextContent("RELIANCE INDUSTRIES LIMITED");
+    expect(shares).toHaveTextContent("25 units");
+    const funds = within(drawer).getByTestId("holdings-mutual_fund");
+    expect(funds).toHaveTextContent("102.702 units");
+    expect(funds).toHaveTextContent("₹1,90,022.78");
+  });
+
+  it("shows no holdings line before a statement was read", async () => {
+    renderMoney();
+    await screen.findByTestId("money-invested");
+    expect(screen.queryByTestId("money-holdings-line")).not.toBeInTheDocument();
+  });
+});
+
+describe("CAS password (#359)", () => {
+  async function openSettings() {
+    renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Money settings" }));
+    return screen.findByTestId("money-settings-drawer");
+  }
+
+  it("asks for the password a locked statement needs, and saves it write-only", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas_password_set: false,
+      cas_status: "needs_password",
+      cas_statement_date: "2026-11-10",
+    });
+    vi.mocked(putCasPassword).mockResolvedValue({
+      cas_password_set: true,
+      cas_status: "pending",
+      cas_statement_date: "2026-11-10",
+    });
+    const drawer = await openSettings();
+    const card = await within(drawer).findByTestId("money-cas");
+    expect(card).toHaveTextContent(
+      "Your statement from 10 Nov 2026 is locked.",
+    );
+    const input = within(card).getByLabelText("CAS password");
+    expect(input).toHaveAttribute("type", "password");
+    fireEvent.change(input, { target: { value: CAS_PASSWORD } });
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas_password_set: true,
+      cas_status: "pending",
+      cas_statement_date: "2026-11-10",
+    });
+    fireEvent.click(
+      within(card).getByRole("button", { name: "Save password" }),
+    );
+    await waitFor(() =>
+      expect(putCasPassword).toHaveBeenCalledWith(CAS_PASSWORD),
+    );
+    expect(
+      await within(card).findByTestId("money-cas-saved"),
+    ).toHaveTextContent("Saved");
+    expect(
+      within(card).queryByLabelText("CAS password"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says when the saved password is wrong and offers the field again", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas_password_set: true,
+      cas_status: "wrong_password",
+      cas_statement_date: "2026-10-31",
+    });
+    const drawer = await openSettings();
+    const card = await within(drawer).findByTestId("money-cas");
+    expect(within(card).getByRole("alert")).toHaveTextContent(
+      "The saved password didn't open your statement from 31 Oct 2026.",
+    );
+    expect(within(card).getByLabelText("CAS password")).toHaveValue("");
+  });
+
+  it("removes a saved password", async () => {
+    vi.mocked(fetchSettings).mockResolvedValue({
+      ...SETTINGS,
+      cas_password_set: true,
+      cas_status: "ok",
+      cas_statement_date: "2026-10-31",
+    });
+    vi.mocked(putCasPassword).mockResolvedValue({
+      cas_password_set: false,
+      cas_status: "ok",
+      cas_statement_date: "2026-10-31",
+    });
+    const drawer = await openSettings();
+    const card = await within(drawer).findByTestId("money-cas");
+    expect(card).toHaveTextContent(
+      "Holdings read from your statement of 31 Oct 2026.",
+    );
+    expect(within(card).getByTestId("money-cas-saved")).toHaveTextContent(
+      "Password saved",
+    );
+    fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(putCasPassword).toHaveBeenCalledWith(null));
+  });
+
+  it("hides the section on a backend without CAS support", async () => {
+    const drawer = await openSettings();
+    await within(drawer).findByLabelText("Payday day");
+    expect(within(drawer).queryByTestId("money-cas")).not.toBeInTheDocument();
   });
 });
 
