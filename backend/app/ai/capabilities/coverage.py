@@ -213,7 +213,17 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         reads=("notes.comments",),
     ),
     "fitness": Covered(primary_write="fitness.log_workout"),
-    "finance": Covered(primary_write="finance.log_expense"),
+    "finance": Covered(
+        # The richer ledger (#352) rides on the existing surface rather than
+        # new tools: finance.summary carries the month's Spent / Invested /
+        # Came in / Moved, finance.list_transactions returns titles and tags and
+        # filters by tag and type, and log/update take title, tags, place and
+        # the investment type. Payee rules have no Assistant tool by design —
+        # they are taught from a correction ("always for this payee", #357) on
+        # the REST surface, not a second write the model must choose.
+        primary_write="finance.log_expense",
+        reads=("finance.summary", "finance.list_transactions"),
+    ),
     "goals": Covered(primary_write="goals.create"),
     "guidelines": Covered(primary_write="guidelines.create"),
     "learnings": Covered(primary_write="learnings.create"),

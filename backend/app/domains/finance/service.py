@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, exists, func, literal_column, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -30,29 +31,46 @@ from app.core.cross_domain_reads import (
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
 from app.domains.finance import windows
+from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
     DEFAULT_CURRENCY,
     DEFAULT_HEADS,
     DEFAULT_PAYDAY_DAY,
+    SPENDING_DIRECTIONS,
+    TRANSACTION_DIRECTIONS,
     FinanceAccount,
     FinanceBill,
     FinanceHead,
+    FinancePayeeRule,
     FinanceSettings,
     FinanceTaskBudget,
     FinanceTransaction,
 )
+from app.domains.finance.normalize import (
+    normalize_place,
+    normalize_tag,
+    normalize_tags,
+    payee_match_key,
+)
 from app.domains.finance.schemas import (
     BillDueResponse,
     BillResponse,
+    EvidenceResponse,
     LinkedExpense,
+    MonthHead,
+    MonthPlatform,
+    MonthResponse,
     MonthSpend,
+    MonthTag,
     OverviewComponents,
     OverviewResponse,
     PlannedTaskResponse,
+    ReviewOption,
     TaskBudgetResponse,
     TransactionListResponse,
     TransactionResponse,
+    TransactionUpdate,
     TrendHead,
     TrendMonth,
     TrendsResponse,
@@ -64,7 +82,28 @@ from app.domains.finance.schemas import (
 
 logger = logging.getLogger(__name__)
 
-_SPENDING_DIRECTIONS = ("expense", "refund")
+_SPENDING_DIRECTIONS = SPENDING_DIRECTIONS
+_TOP_TAGS = 10
+NO_HEAD = "none"
+"""The ``head_id`` filter value that selects rows with no Head."""
+
+
+def parse_directions(value: str | None) -> list[str] | None:
+    """A comma-separated ``direction`` filter → its validated types.
+
+    ``"expense,refund"`` is the Spending chip; one value is still a list of one.
+    An unknown type is a ValueError rather than a silently empty result.
+    """
+    if value is None:
+        return None
+    directions = [part.strip() for part in value.split(",") if part.strip()]
+    unknown = [part for part in directions if part not in TRANSACTION_DIRECTIONS]
+    if unknown or not directions:
+        allowed = ", ".join(TRANSACTION_DIRECTIONS)
+        raise ValueError(f"Unknown type '{','.join(unknown) or value}'; use one of {allowed}.")
+    return directions
+
+
 _TRANSACTION_NON_NULLABLE = (
     "amount_minor",
     "my_share_minor",
@@ -119,6 +158,10 @@ async def create_account(db: AsyncSession, user_id: str, data: dict) -> FinanceA
         last4=(data.get("last4") or None),
         balance_minor=int(data.get("balance_minor", 0)),
         currency=data.get("currency") or "INR",
+        # Only an automated caller (evidence discovery) passes ``discovered``;
+        # an account the owner creates is confirmed by construction.
+        discovered=bool(data.get("discovered", False)),
+        balance_as_of=data.get("balance_as_of"),
     )
     db.add(account)
     await db.flush()
@@ -130,8 +173,20 @@ _ACCOUNT_NON_NULLABLE = ("name", "kind", "balance_minor", "is_archived")
 
 
 async def update_account(
-    db: AsyncSession, user_id: str, account: FinanceAccount, data: dict
+    db: AsyncSession,
+    user_id: str,
+    account: FinanceAccount,
+    data: dict,
+    *,
+    owner_edit: bool = True,
 ) -> FinanceAccount:
+    """Correct an account. Any owner edit confirms a discovered account.
+
+    A stated balance carries its ``balance_as_of``; when the owner types a new
+    balance without one, it is as of now. Automated callers (an "available
+    balance" line in an alert) pass ``owner_edit=False`` and their own
+    ``balance_as_of`` so the account stays ``discovered`` until confirmed.
+    """
     for field in ("name", "kind", "institution", "last4", "balance_minor", "is_archived"):
         if field not in data:
             continue
@@ -145,6 +200,14 @@ async def update_account(
         if field == "institution":
             value = _clean_name(value) or None
         setattr(account, field, value)
+    if "balance_as_of" in data:
+        account.balance_as_of = data["balance_as_of"]
+    elif data.get("balance_minor") is not None:
+        account.balance_as_of = _utcnow()
+    if owner_edit:
+        account.discovered = False
+    elif data.get("discovered") is not None:
+        account.discovered = bool(data["discovered"])
     await db.flush()
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
@@ -463,11 +526,17 @@ def _validate_transaction_amounts(
     share = amount_minor if my_share_minor is None else int(my_share_minor)
     if share < 0 or share > amount_minor:
         raise ValueError("My share must be between zero and the total paid.")
-    if direction not in ("expense", "refund"):
-        # Income and transfers are recorded so balances/reconciliations can use
-        # them later, but they are never split: My share is the whole amount.
+    if direction not in _SPENDING_DIRECTIONS:
+        # Income, transfers and investments are recorded for the month's cash
+        # flow, but they are never split: My share is the whole amount.
         share = amount_minor
     return share
+
+
+def _tag_condition(tag: str) -> ColumnElement[bool]:
+    """``tag`` is one of the row's tags (exact, after normalisation)."""
+    each = func.json_each(FinanceTransaction.tags).table_valued("value")
+    return exists(select(literal_column("1")).select_from(each).where(each.c.value == tag))
 
 
 def _transaction_conditions(
@@ -478,11 +547,14 @@ def _transaction_conditions(
     head_id: str | None = None,
     account_id: str | None = None,
     one_off: bool | None = None,
-    direction: str | None = None,
+    direction: str | Sequence[str] | None = None,
     status: str | None = None,
     task_id: str | None = None,
     query: str | None = None,
+    tag: str | None = None,
 ) -> list[ColumnElement[bool]]:
+    """The list filter. ``head_id="none"`` selects rows with no Head (the "Not
+    sorted yet" bar); ``direction`` is one type or several (``expense,refund``)."""
     conditions: list[ColumnElement[bool]] = [
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
@@ -491,24 +563,41 @@ def _transaction_conditions(
         conditions.append(FinanceTransaction.occurred_on >= date_from)
     if date_to is not None:
         conditions.append(FinanceTransaction.occurred_on <= date_to)
-    if head_id is not None:
+    if head_id == NO_HEAD:
+        conditions.append(FinanceTransaction.head_id.is_(None))
+    elif head_id is not None:
         conditions.append(FinanceTransaction.head_id == head_id)
     if account_id is not None:
         conditions.append(FinanceTransaction.account_id == account_id)
     if one_off is not None:
         conditions.append(FinanceTransaction.one_off.is_(one_off))
-    if direction is not None:
+    if isinstance(direction, str):
         conditions.append(FinanceTransaction.direction == direction)
+    elif direction is not None:
+        conditions.append(FinanceTransaction.direction.in_(list(direction)))
     if status is not None:
         conditions.append(FinanceTransaction.status == status)
     if task_id is not None:
         conditions.append(FinanceTransaction.task_id == task_id)
+    if tag is not None:
+        normalized = normalize_tag(tag)
+        # A tag that normalises to nothing can match no row.
+        conditions.append(
+            _tag_condition(normalized) if normalized else FinanceTransaction.id.is_(None)
+        )
     if query:
         needle = f"%{query.strip().lower()}%"
         conditions.append(
             or_(
-                func.lower(func.coalesce(FinanceTransaction.merchant, "")).like(needle),
-                func.lower(func.coalesce(FinanceTransaction.note, "")).like(needle),
+                *(
+                    func.lower(func.coalesce(column, "")).like(needle)
+                    for column in (
+                        FinanceTransaction.title,
+                        FinanceTransaction.merchant,
+                        FinanceTransaction.counterparty,
+                        FinanceTransaction.note,
+                    )
+                )
             )
         )
     return conditions
@@ -532,10 +621,11 @@ async def list_transactions(
     head_id: str | None = None,
     account_id: str | None = None,
     one_off: bool | None = None,
-    direction: str | None = None,
+    direction: str | Sequence[str] | None = None,
     status: str | None = None,
     task_id: str | None = None,
     query: str | None = None,
+    tag: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[FinanceTransaction]:
@@ -550,6 +640,7 @@ async def list_transactions(
         status=status,
         task_id=task_id,
         query=query,
+        tag=tag,
     )
     statement = (
         select(FinanceTransaction)
@@ -557,7 +648,10 @@ async def list_transactions(
         .order_by(
             FinanceTransaction.occurred_on.desc(),
             FinanceTransaction.created_at.desc(),
-            FinanceTransaction.id,
+            # ``created_at`` is a second-resolution server stamp, so rows booked
+            # in one second (a backfill, a batch) used to tie and fall back to a
+            # random uuid order. SQLite's rowid is insertion order: newest first.
+            literal_column("finance_transactions.rowid").desc(),
         )
         .limit(min(max(limit, 0), 500))
         .offset(max(offset, 0))
@@ -615,17 +709,122 @@ async def _transaction_names(
     return heads, accounts
 
 
+async def _evidence_record_ids(
+    db: AsyncSession, user_id: str, transactions: list[FinanceTransaction]
+) -> dict[str, set[str]]:
+    """Source-record ids behind each transaction, owner-scoped.
+
+    A record is behind a row when a capture candidate booked or merged into it
+    (``candidate.transaction_id``), or when it is the message the row's
+    ``external_ref`` names on the same source. Both links are unioned, so a row
+    that was booked from one message and merged a second counts two.
+    """
+    by_transaction: dict[str, set[str]] = {row.id: set() for row in transactions}
+    if not transactions:
+        return by_transaction
+    candidates = await db.execute(
+        select(FinanceCaptureCandidate.transaction_id, FinanceCaptureCandidate.source_record_id)
+        .join(
+            FinanceSourceRecord,
+            FinanceSourceRecord.id == FinanceCaptureCandidate.source_record_id,
+        )
+        .where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceSourceRecord.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id.in_(list(by_transaction)),
+        )
+    )
+    for transaction_id, record_id in candidates.all():
+        by_transaction[transaction_id].add(record_id)
+    refs = {(row.source, row.external_ref): row.id for row in transactions if row.external_ref}
+    if refs:
+        records = await db.execute(
+            select(
+                FinanceSourceRecord.id,
+                FinanceSourceRecord.source,
+                FinanceSourceRecord.external_message_id,
+            ).where(
+                FinanceSourceRecord.user_id == user_id,
+                tuple_(FinanceSourceRecord.source, FinanceSourceRecord.external_message_id).in_(
+                    list(refs)
+                ),
+            )
+        )
+        for record_id, source, message_id in records.all():
+            by_transaction[refs[(source, message_id)]].add(record_id)
+    return by_transaction
+
+
 async def serialize_transactions(
     db: AsyncSession, user_id: str, transactions: list[FinanceTransaction]
 ) -> list[TransactionResponse]:
     heads, accounts = await _transaction_names(db, user_id, transactions)
+    evidence = await _evidence_record_ids(db, user_id, transactions)
     return [
         serialize_transaction(
             row,
             head_name=heads.get(row.head_id) if row.head_id else None,
             account_name=accounts.get(row.account_id) if row.account_id else None,
+            evidence_count=len(evidence.get(row.id, ())),
         )
         for row in transactions
+    ]
+
+
+def _evidence_kind(account_kind: str | None) -> str:
+    """The evidence kind the drawer labels, from what capture recorded.
+
+    Source records do not yet store an extraction kind (the email pipeline adds
+    one); until then an alert tied to a known account is a bank or card alert
+    and everything else is ``other``.
+    """
+    if account_kind == "bank":
+        return "bank_alert"
+    if account_kind == "credit_card":
+        return "card_alert"
+    if account_kind == "investment":
+        return "investment"
+    return "other"
+
+
+async def transaction_evidence(
+    db: AsyncSession, user_id: str, transaction: FinanceTransaction
+) -> list[EvidenceResponse]:
+    """The source records behind one row: headers only, never the raw body."""
+    ids = (await _evidence_record_ids(db, user_id, [transaction]))[transaction.id]
+    if not ids:
+        return []
+    records = await db.execute(
+        select(FinanceSourceRecord)
+        .where(FinanceSourceRecord.user_id == user_id, FinanceSourceRecord.id.in_(ids))
+        .order_by(FinanceSourceRecord.received_at, FinanceSourceRecord.created_at)
+    )
+    candidate_rows = await db.execute(
+        select(FinanceCaptureCandidate.source_record_id, FinanceAccount.kind)
+        .outerjoin(
+            FinanceAccount,
+            (FinanceAccount.id == FinanceCaptureCandidate.account_id)
+            & (FinanceAccount.user_id == user_id),
+        )
+        .where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.source_record_id.in_(ids),
+        )
+    )
+    kinds = {
+        record_id: _evidence_kind(account_kind) for record_id, account_kind in candidate_rows.all()
+    }
+    return [
+        EvidenceResponse(
+            id=record.id,
+            source=record.source,
+            kind=kinds.get(record.id, "other"),  # type: ignore[arg-type]
+            sender=record.sender,
+            subject=record.subject,
+            received_at=record.received_at,
+            summary=record.parse_note,
+        )
+        for record in records.scalars().all()
     ]
 
 
@@ -651,6 +850,7 @@ async def _validate_transaction_links(
     account_id = data.get("account_id")
     if account_id and await get_account(db, user_id, account_id) is None:
         raise ValueError(f"Account '{account_id}' was not found.")
+    await _validate_counter_account(db, user_id, data.get("counter_account_id"), account_id)
     task_id = data.get("task_id")
     if task_id and await get_owned_task(db, user_id, task_id) is None:
         raise ValueError(f"Task '{task_id}' was not found.")
@@ -662,6 +862,39 @@ async def _validate_transaction_links(
         create=True,
     )
     return head, account_id, task_id
+
+
+async def _validate_counter_account(
+    db: AsyncSession, user_id: str, counter_account_id: str | None, account_id: str | None
+) -> None:
+    if not counter_account_id:
+        return
+    if await get_account(db, user_id, counter_account_id) is None:
+        raise ValueError(f"Account '{counter_account_id}' was not found.")
+    if counter_account_id == account_id:
+        raise ValueError("A transfer's other account must differ from its account.")
+
+
+def _review_options(options: list | None) -> list[dict]:
+    """Stored review options: ≤ 3, each patch reduced to the keys it sets.
+
+    Each patch is validated as a ``TransactionUpdate`` so a one-tap answer can
+    never carry a field the PATCH would reject.
+    """
+    stored: list[dict] = []
+    for option in options or []:
+        parsed = option if isinstance(option, ReviewOption) else ReviewOption.model_validate(option)
+        patch = TransactionUpdate.model_validate(parsed.patch).model_dump(
+            mode="json", exclude_unset=True
+        )
+        stored.append({"label": parsed.label.strip(), "patch": patch})
+    if len(stored) > 3:
+        raise ValueError("A review question offers at most three answers.")
+    return stored
+
+
+def _clean_optional(value: str | None) -> str | None:
+    return _clean_name(value) or None
 
 
 async def _check_external_ref(
@@ -696,6 +929,7 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     # Validate every input before the first write: a duplicate external_ref must
     # not leave a newly created Head behind, and the ledger must own the
     # default Heads from the first Expense that ever reaches it.
+    review_options = _review_options(data.get("review_options"))
     await _check_external_ref(db, user_id, source, data.get("external_ref"))
     await ensure_default_heads(db, user_id)
     head, account_id, task_id = await _validate_transaction_links(db, user_id, data)
@@ -715,6 +949,14 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         source=source,
         status=data.get("status") or "posted",
         external_ref=data.get("external_ref"),
+        title=_clean_optional(data.get("title")),
+        tags=normalize_tags(data.get("tags")),
+        counterparty=_clean_optional(data.get("counterparty")),
+        counter_account_id=data.get("counter_account_id") or None,
+        place=normalize_place(data.get("place")),
+        review_question=_clean_optional(data.get("review_question")),
+        review_options=review_options,
+        user_edited=bool(data.get("user_edited", False)),
     )
     db.add(transaction)
     await db.flush()
@@ -722,8 +964,16 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     return transaction
 
 
+_REVIEW_ONLY_FIELDS = frozenset({"status"})
+
+
 async def update_transaction(
-    db: AsyncSession, user_id: str, transaction: FinanceTransaction, data: dict
+    db: AsyncSession,
+    user_id: str,
+    transaction: FinanceTransaction,
+    data: dict,
+    *,
+    owner_edit: bool = True,
 ) -> FinanceTransaction:
     """Correct an Expense, preserving everything the caller did not mention.
 
@@ -732,6 +982,12 @@ async def update_transaction(
     a split back to the full amount. Every reference and the idempotency key are
     validated before the row (or a Head) is mutated, so a rejected update leaves
     no partial write behind.
+
+    An owner edit (REST PATCH, ``finance.update_expense``) that changes anything
+    beyond ``status`` sets ``user_edited``, which every automated pass honours;
+    accepting a guess as-is (a status-only PATCH) confirms without claiming the
+    row. Posting a row clears its review question and options. Automated callers
+    pass ``owner_edit=False``.
     """
     # --- validate everything first -----------------------------------------
     for field in _TRANSACTION_NON_NULLABLE:
@@ -763,6 +1019,9 @@ async def update_transaction(
     account_id = data.get("account_id", transaction.account_id)
     if account_id is not None and await get_account(db, user_id, account_id) is None:
         raise ValueError(f"Account '{account_id}' was not found.")
+    counter_account_id = data.get("counter_account_id", transaction.counter_account_id)
+    if "counter_account_id" in data or "account_id" in data:
+        await _validate_counter_account(db, user_id, counter_account_id, account_id)
     if "task_id" in data:
         task_id = data["task_id"]
         if task_id is not None and await get_owned_task(db, user_id, task_id) is None:
@@ -802,8 +1061,23 @@ async def update_transaction(
         transaction.note = _clean_name(data["note"]) or None
     if "external_ref" in data:
         transaction.external_ref = data.get("external_ref")
+    if "title" in data:
+        transaction.title = _clean_optional(data["title"])
+    if "tags" in data:
+        transaction.tags = normalize_tags(data["tags"])
+    if "counterparty" in data:
+        transaction.counterparty = _clean_optional(data["counterparty"])
+    if "counter_account_id" in data:
+        transaction.counter_account_id = counter_account_id or None
+    if "place" in data:
+        transaction.place = normalize_place(data["place"])
+    if transaction.status == "posted":
+        transaction.review_question = None
+        transaction.review_options = []
     transaction.amount_minor = amount_minor
     transaction.my_share_minor = share
+    if owner_edit and set(data) - _REVIEW_ONLY_FIELDS:
+        transaction.user_edited = True
     await db.flush()
     await db.refresh(transaction)
     _effect()
@@ -951,6 +1225,244 @@ async def trends(
         current_month_total_minor=current["total"],
         current_month_one_off_minor=current["one_off"],
     )
+
+
+# --- Month cash flow ----------------------------------------------------------
+
+
+def parse_month(value: str) -> date:
+    """``YYYY-MM`` → the first day of that month; a clear ValueError otherwise."""
+    try:
+        year_text, month_text = value.split("-")
+        start = date(int(year_text), int(month_text), 1)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"'{value}' is not a month (YYYY-MM).") from exc
+    if len(year_text) != 4 or len(month_text) != 2:
+        raise ValueError(f"'{value}' is not a month (YYYY-MM).")
+    return start
+
+
+def month_bounds(value: str) -> tuple[date, date]:
+    """``YYYY-MM`` → its inclusive ``(first day, last day)``, for list filters."""
+    start = parse_month(value)
+    end = windows.month_end_exclusive(start)
+    return start, date.fromordinal(end.toordinal() - 1)
+
+
+async def month_cash_flow(
+    db: AsyncSession, user_id: str, *, month: str | None = None, as_of: date | None = None
+) -> MonthResponse:
+    """One local month: Spent · Invested · Came in · Moved between yours.
+
+    Spent is Expense My share minus refunds (the same rule as trends and
+    Available's month spend); investments, income and transfers each have their
+    own figure and never touch Spent. ``by_head`` and ``top_tags`` are spending
+    only; ``invested_by_platform`` groups investments by counterparty, falling
+    back to the merchant, then the account name.
+    """
+    start = parse_month(month) if month else windows.month_start(as_of or await today(db, user_id))
+    end = windows.month_end_exclusive(start)
+    settings = await get_settings(db, user_id)
+    result = await db.execute(
+        select(FinanceTransaction).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.occurred_on >= start,
+            FinanceTransaction.occurred_on < end,
+        )
+    )
+    rows = list(result.scalars().all())
+    account_names: dict[str, str] = {}
+    account_ids = {row.account_id for row in rows if row.account_id}
+    if account_ids:
+        accounts = await db.execute(
+            select(FinanceAccount.id, FinanceAccount.name).where(
+                FinanceAccount.user_id == user_id, FinanceAccount.id.in_(account_ids)
+            )
+        )
+        account_names = {row[0]: row[1] for row in accounts.all()}
+
+    spent = invested = income = moved = needs_review = 0
+    by_head: dict[str | None, int] = {}
+    platforms: dict[str, int] = {}
+    tags: dict[str, dict] = {}
+    for row in rows:
+        if row.status == "needs_review":
+            needs_review += 1
+        if row.direction in _SPENDING_DIRECTIONS:
+            amount = _net_spend(row.direction, row.my_share_minor)
+            spent += amount
+            by_head[row.head_id] = by_head.get(row.head_id, 0) + amount
+            for tag in row.tags or []:
+                bucket = tags.setdefault(
+                    tag, {"spent": 0, "first": row.occurred_on, "last": row.occurred_on}
+                )
+                bucket["spent"] += amount
+                bucket["first"] = min(bucket["first"], row.occurred_on)
+                bucket["last"] = max(bucket["last"], row.occurred_on)
+        elif row.direction == "investment":
+            invested += row.amount_minor
+            platform = (
+                row.counterparty
+                or row.merchant
+                or (account_names.get(row.account_id) if row.account_id else None)
+                or "Other"
+            )
+            platforms[platform] = platforms.get(platform, 0) + row.amount_minor
+        elif row.direction == "income":
+            income += row.amount_minor
+        elif row.direction == "transfer":
+            moved += row.amount_minor
+
+    head_names: dict[str, str] = {}
+    head_ids = {head_id for head_id in by_head if head_id}
+    if head_ids:
+        heads = await db.execute(
+            select(FinanceHead.id, FinanceHead.name).where(
+                FinanceHead.user_id == user_id, FinanceHead.id.in_(head_ids)
+            )
+        )
+        head_names = {row[0]: row[1] for row in heads.all()}
+    head_rows = [
+        MonthHead(
+            head_id=head_id,
+            name=head_names.get(head_id, "Unknown Head") if head_id else "Not sorted yet",
+            spent_minor=total,
+        )
+        for head_id, total in by_head.items()
+    ]
+    head_rows.sort(key=lambda row: (-row.spent_minor, row.name.lower()))
+    platform_rows = sorted(
+        (MonthPlatform(platform=name, amount_minor=total) for name, total in platforms.items()),
+        key=lambda row: (-row.amount_minor, row.platform.lower()),
+    )
+    tag_rows = sorted(
+        (
+            MonthTag(tag=tag, spent_minor=b["spent"], first_on=b["first"], last_on=b["last"])
+            for tag, b in tags.items()
+        ),
+        key=lambda row: (-row.spent_minor, row.tag),
+    )[:_TOP_TAGS]
+    return MonthResponse(
+        month=f"{start.year:04d}-{start.month:02d}",
+        currency=settings.currency,
+        spent_minor=spent,
+        invested_minor=invested,
+        income_minor=income,
+        moved_minor=moved,
+        needs_review_count=needs_review,
+        by_head=head_rows,
+        invested_by_platform=platform_rows,
+        top_tags=tag_rows,
+    )
+
+
+# --- Payee rules --------------------------------------------------------------
+
+
+async def list_payee_rules(db: AsyncSession, user_id: str) -> list[FinancePayeeRule]:
+    result = await db.execute(
+        select(FinancePayeeRule)
+        .where(FinancePayeeRule.user_id == user_id)
+        .order_by(FinancePayeeRule.label, FinancePayeeRule.match_key)
+    )
+    return list(result.scalars().all())
+
+
+async def get_payee_rule(db: AsyncSession, user_id: str, rule_id: str) -> FinancePayeeRule | None:
+    result = await db.execute(
+        select(FinancePayeeRule).where(
+            FinancePayeeRule.user_id == user_id, FinancePayeeRule.id == rule_id
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def find_payee_rule(
+    db: AsyncSession, user_id: str, payee: str | None
+) -> FinancePayeeRule | None:
+    """The owner's rule for a raw payee string, matched on its normalised key."""
+    key = payee_match_key(payee)
+    if key is None:
+        return None
+    result = await db.execute(
+        select(FinancePayeeRule).where(
+            FinancePayeeRule.user_id == user_id, FinancePayeeRule.match_key == key
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def _rule_key(
+    db: AsyncSession, user_id: str, raw: str, *, exclude_id: str | None = None
+) -> str:
+    key = payee_match_key(raw)
+    if key is None:
+        raise ValueError("That payee has nothing identifying left to match on.")
+    statement = select(FinancePayeeRule.id).where(
+        FinancePayeeRule.user_id == user_id, FinancePayeeRule.match_key == key
+    )
+    if exclude_id is not None:
+        statement = statement.where(FinancePayeeRule.id != exclude_id)
+    if (await db.execute(statement)).scalar_one_or_none() is not None:
+        raise ValueError(f"A rule for '{key}' already exists.")
+    return key
+
+
+async def create_payee_rule(db: AsyncSession, user_id: str, data: dict) -> FinancePayeeRule:
+    raw = _clean_name(data.get("match_key"))
+    key = await _rule_key(db, user_id, raw)
+    head_id = data.get("head_id")
+    if head_id and await get_head(db, user_id, head_id) is None:
+        raise ValueError(f"Head '{head_id}' was not found.")
+    tags = data.get("tags")
+    rule = FinancePayeeRule(
+        user_id=user_id,
+        match_key=key,
+        label=_clean_name(data.get("label")) or raw,
+        head_id=head_id or None,
+        direction=data.get("direction"),
+        tags=normalize_tags(tags) if tags is not None else None,
+        title=_clean_optional(data.get("title")),
+    )
+    db.add(rule)
+    await db.flush()
+    await db.refresh(rule)
+    _effect()
+    return rule
+
+
+async def update_payee_rule(
+    db: AsyncSession, user_id: str, rule: FinancePayeeRule, data: dict
+) -> FinancePayeeRule:
+    if "label" in data and not _clean_name(data["label"]):
+        raise ValueError("A rule needs a label.")
+    key = rule.match_key
+    if data.get("match_key") is not None:
+        key = await _rule_key(db, user_id, _clean_name(data["match_key"]), exclude_id=rule.id)
+    if data.get("head_id") and await get_head(db, user_id, data["head_id"]) is None:
+        raise ValueError(f"Head '{data['head_id']}' was not found.")
+    rule.match_key = key
+    if "label" in data:
+        rule.label = _clean_name(data["label"])
+    if "head_id" in data:
+        rule.head_id = data["head_id"] or None
+    if "direction" in data:
+        rule.direction = data["direction"]
+    if "tags" in data:
+        rule.tags = normalize_tags(data["tags"]) if data["tags"] is not None else None
+    if "title" in data:
+        rule.title = _clean_optional(data["title"])
+    await db.flush()
+    await db.refresh(rule)
+    _effect()
+    return rule
+
+
+async def delete_payee_rule(db: AsyncSession, rule: FinancePayeeRule) -> None:
+    await db.delete(rule)
+    await db.flush()
+    _effect()
 
 
 # --- Available ----------------------------------------------------------------
