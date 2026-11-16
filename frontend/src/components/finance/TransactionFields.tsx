@@ -2,7 +2,7 @@ import { Button, Chip, Field, Input, Select, Text, Toggle } from "../../ui";
 import { parseTagInput } from "../../lib/money";
 import type { FinanceAccount, FinanceHead } from "../../types/finance";
 import { DirectionPicker } from "./DirectionPicker";
-import { accountLabel } from "./ledger";
+import { accountLabel, familyFlowFrom } from "./ledger";
 import {
   hasShare,
   NEW_HEAD,
@@ -49,7 +49,17 @@ export function TransactionFields({
     <div className="space-y-4">
       <DirectionPicker
         value={draft.direction}
-        onChange={(direction) => set("direction", direction)}
+        onChange={(direction) =>
+          // Family keeps the side of the type it replaces (sent or received).
+          onChange({
+            ...draft,
+            direction,
+            flow:
+              direction === "family"
+                ? familyFlowFrom(draft.direction, draft.flow)
+                : null,
+          })
+        }
       />
 
       <Field label={optional("Title")} htmlFor={id("title")}>

@@ -298,6 +298,19 @@ read, not a stored number. Both sides of one move (the debit and the
 other account's credit) are one row, so a move counts once. Domain: `backend/app/domains/finance/`.
 _Avoid_: Transfers out, outflow, spent, internal spend.
 
+**Family** (money):
+A ledger row type for money sent to or received from family — support to parents,
+a sibling paying back — that is neither spending nor income. It never counts in
+Spent or Came in; the month shows it as one quiet line, **sent** and **received**
+side by side (never netted, so money both ways stays visible). A family row keeps
+which way it went (`flow`); marking a row Family keeps the side of the type it had.
+Marking one payment from a payee as Family can teach a payee rule that makes that
+payee's later payments either way Family too, but never a refund or an
+investment. Family is about the other person, not the owner's own accounts: a
+relative is never a Moved-between-yours transfer. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Gift (a spending Head), transfer, loan, receivable.
+
 **Investment**:
 A ledger row type for money the owner puts into a platform they still own it on
 — a SIP, a broker top-up, a PPF/NPS deposit, an FD. It is tracked as the month's

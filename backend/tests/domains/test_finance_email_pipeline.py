@@ -313,11 +313,12 @@ async def test_a_type_doubt_asks_a_short_question_in_codes_words(db, sample_user
     (row,) = await _rows(db, sample_user.id)
     assert row.status == "needs_review"
     # Never the model's text: one short question, the amount formatted by code.
-    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending or money moved?"
-    assert row.review_options == [
-        {"label": "Spending", "patch": {"direction": "expense"}},
-        {"label": "Moved to my account", "patch": {"direction": "transfer"}},
-        {"label": "Investment", "patch": {"direction": "investment"}},
+    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
+    # A person may be family; the booked type is offered first.
+    assert [option["patch"]["direction"] for option in row.review_options] == [
+        "transfer",
+        "expense",
+        "family",
     ]
     assert row.counterparty == "RAJESH KUMAR"
 
@@ -358,7 +359,8 @@ async def test_answering_a_staged_row_posts_it(db, client):
     user_id = body["user"]["id"]
     await _run(db, user_id, corpus.HDFC_NEFT_LOW_CONFIDENCE)
     (row,) = await _rows(db, user_id)
-    patch = {**row.review_options[1]["patch"], "status": "posted"}
+    moved = next(o for o in row.review_options if o["patch"].get("direction") == "transfer")
+    patch = {**moved["patch"], "status": "posted"}
     response = await client.patch(
         f"/api/finance/transactions/{row.id}", json=patch, headers=headers
     )
@@ -810,7 +812,7 @@ async def test_the_account_question_is_asked_first_then_the_rows_own(db, sample_
     (account,) = await finance_service.list_accounts(db, sample_user.id)
     assert not account.discovered
     assert row.status == "needs_review"
-    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending or money moved?"
+    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
     await db.refresh(candidate)
     assert candidate.review_reasons == ["low_confidence"]
     # Answering that one posts it.

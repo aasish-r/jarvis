@@ -25,7 +25,9 @@ interface Props {
  * neither spending nor income. Rows still waiting on the owner count in none
  * of these; Spent says quietly how much is waiting, one tap from answering.
  * Invested carries one line for what is held as of the last CAS statement,
- * which opens the holdings list — it is not money moved this month.
+ * which opens the holdings list — it is not money moved this month. Family
+ * money (neither spending nor income) is one quiet full-width line under the
+ * tiles, sent and received side by side, and only in a month that has any.
  */
 export function CashFlowSummary({
   month,
@@ -35,6 +37,8 @@ export function CashFlowSummary({
 }: Props) {
   const platforms = month.invested_by_platform ?? [];
   const waitingMinor = month.needs_review_minor ?? 0;
+  const familySent = month.family_sent_minor ?? 0;
+  const familyReceived = month.family_received_minor ?? 0;
   const tiles: {
     testId: string;
     label: string;
@@ -118,6 +122,18 @@ export function CashFlowSummary({
           ) : null}
         </Card>
       ))}
+      {familySent > 0 || familyReceived > 0 ? (
+        <div
+          data-testid="money-family"
+          className="col-span-2 flex flex-wrap items-baseline gap-x-2 px-1 md:col-span-4"
+        >
+          <SectionLabel as="span">Family</SectionLabel>
+          <Text variant="body-strong" tone="secondary" className="tabular-nums">
+            {`${formatInr(familySent)} sent · ${formatInr(familyReceived)} received`}
+          </Text>
+          <Text variant="dim">not spending or income</Text>
+        </div>
+      ) : null}
     </div>
   );
 }

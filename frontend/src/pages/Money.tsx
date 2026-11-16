@@ -65,6 +65,7 @@ const FILTER_PARAMS: Record<FeedFilter, Partial<FinanceTransactionFilters>> = {
   spending: { direction: ["expense", "refund"] },
   invested: { direction: "investment" },
   moved: { direction: "transfer" },
+  family: { direction: "family" },
   review: { needs_review: true },
 };
 
