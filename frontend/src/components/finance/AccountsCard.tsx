@@ -16,13 +16,21 @@ import type {
   FinanceAccount,
   FinanceAccountCreate,
   FinanceAccountKind,
+  FinanceAccountUpdate,
 } from "../../types/finance";
 
 interface Props {
   accounts: FinanceAccount[];
   onCreate(body: FinanceAccountCreate): Promise<void>;
-  onUpdate(id: string, body: Partial<FinanceAccountCreate>): Promise<void>;
+  /** Any patch confirms a discovered account (the backend clears `discovered`). */
+  onUpdate(id: string, body: FinanceAccountUpdate): Promise<void>;
 }
+
+const KIND_LABEL: Record<FinanceAccountKind, string> = {
+  bank: "Bank",
+  credit_card: "Card",
+  investment: "Investing",
+};
 
 interface Draft {
   id?: string;
@@ -39,7 +47,11 @@ const EMPTY_DRAFT: Draft = {
   last4: "",
 };
 
-/** Bank accounts (money on hand) and credit cards (dues). */
+/**
+ * Bank accounts (money on hand), credit cards (dues) and investment platforms.
+ * Jarvis discovers most of them from bank mail; the owner confirms or renames
+ * a found one once, or archives it.
+ */
 export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -105,7 +117,7 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
       </div>
       {accounts.length === 0 ? (
         <EmptyState className="mt-3">
-          Add a bank account so money on hand is real.
+          Accounts appear here as Jarvis finds them in your bank mail.
         </EmptyState>
       ) : (
         <ul className="mt-3 space-y-2">
@@ -120,17 +132,34 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
                     {account.name}
                   </Text>
                   <Chip variant="outline" micro>
-                    {account.kind === "bank" ? "Bank" : "Card"}
+                    {KIND_LABEL[account.kind] ?? account.kind}
                   </Chip>
+                  {account.discovered ? (
+                    <Chip variant="gold" micro>
+                      Found
+                    </Chip>
+                  ) : null}
                 </div>
                 {account.last4 ? (
                   <Text variant="dim">···· {account.last4}</Text>
                 ) : null}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-x-2">
                 <Text variant="body" className="tabular-nums">
                   {formatInr(account.balance_minor)}
                 </Text>
+                {account.discovered ? (
+                  <Button
+                    variant="text"
+                    size="sm"
+                    onClick={() =>
+                      void onUpdate(account.id, { discovered: false })
+                    }
+                    aria-label={`Confirm ${account.name}`}
+                  >
+                    Confirm
+                  </Button>
+                ) : null}
                 <Button
                   variant="text"
                   size="sm"
@@ -138,6 +167,16 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
                   aria-label={`Edit ${account.name}`}
                 >
                   Edit
+                </Button>
+                <Button
+                  variant="text"
+                  size="sm"
+                  onClick={() =>
+                    void onUpdate(account.id, { is_archived: true })
+                  }
+                  aria-label={`Archive ${account.name}`}
+                >
+                  Archive
                 </Button>
               </div>
             </li>
@@ -189,10 +228,11 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
               >
                 <option value="bank">Bank (money on hand)</option>
                 <option value="credit_card">Credit card (dues)</option>
+                <option value="investment">Investment platform</option>
               </Select>
             </Field>
             <Field
-              label={draft.kind === "bank" ? "Balance" : "Outstanding"}
+              label={draft.kind === "credit_card" ? "Outstanding" : "Balance"}
               hint="In rupees."
               htmlFor="finance-account-balance"
             >

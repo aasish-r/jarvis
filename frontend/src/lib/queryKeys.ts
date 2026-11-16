@@ -90,12 +90,24 @@ export const queryKeys = {
       taskId
         ? (["finance", "task-budget", taskId] as const)
         : (["finance", "task-budget"] as const),
-    // Capture (#330) also lives under the bare `finance` family: accept/ignore/
-    // connect/disconnect all declare the finance effect, so one token reconciles
-    // the review strip and the connection card with the ledger.
-    review: (): QueryKey => ["finance", "review"] as const,
-    reviewTransactions: (): QueryKey =>
-      ["finance", "transactions", "review"] as const,
+    // The email revamp (#350) keeps every read under the bare `finance` family,
+    // so the one finance effect reconciles the feed, the month, evidence,
+    // payee rules and the Gmail connection with the ledger.
+    month: (month?: string): QueryKey =>
+      month
+        ? (["finance", "month", month] as const)
+        : (["finance", "month"] as const),
+    // The paged feed caches pages, so it never shares a key with a plain list.
+    feed: (filters?: Record<string, unknown>): QueryKey =>
+      filters
+        ? (["finance", "transactions", "feed", filters] as const)
+        : (["finance", "transactions", "feed"] as const),
+    evidence: (transactionId?: string): QueryKey =>
+      transactionId
+        ? (["finance", "evidence", transactionId] as const)
+        : (["finance", "evidence"] as const),
+    rules: (): QueryKey => ["finance", "rules"] as const,
+    gmail: (): QueryKey => ["finance", "gmail"] as const,
   },
 
   notes: {

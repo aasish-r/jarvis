@@ -1,22 +1,78 @@
 import { useState } from "react";
 import { Button, Card, Chip, Divider, SectionLabel, Text } from "../../ui";
 import { formatInr, formatShortDate, windowLabel } from "../../lib/money";
-import type { FinanceOverview } from "../../types/finance";
+import type { FinanceAccountKind, FinanceOverview } from "../../types/finance";
 
 interface Props {
   overview: FinanceOverview;
   testId?: string;
 }
 
+const ACCOUNT_ROLE: Record<FinanceAccountKind, string> = {
+  bank: "money in bank",
+  credit_card: "card outstanding",
+  investment: "invested",
+};
+
+/** True when a (possibly older, persisted) payload carries enough to render. */
+function canRenderAvailable(overview: FinanceOverview): boolean {
+  return Boolean(overview.window && overview.components);
+}
+
 /**
- * The itemised Available number. One renderer for the Money workspace and the
- * `finance.overview` Pane, so the Assistant and the page can never disagree
- * about what the number is made of.
+ * The itemised Available number. One renderer for the `finance.overview` Pane;
+ * the Money page shows the same breakdown inside its one "Free to spend" line,
+ * so the Assistant and the page can never disagree about what it is made of.
  */
 export function AvailableCard({
   overview,
   testId = "finance-available",
 }: Props) {
+  if (!canRenderAvailable(overview)) return null;
+  const month = overview.month;
+  const negative = overview.available_minor < 0;
+
+  return (
+    <Card data-testid={testId} padding="lg">
+      <SectionLabel className="text-accent-gold">
+        Available {windowLabel(overview.window)}
+      </SectionLabel>
+      <div
+        data-testid="finance-available-value"
+        className={`mt-1 font-serif text-display tracking-display tabular-nums ${
+          negative ? "text-accent-red" : "text-text-primary"
+        }`}
+      >
+        {formatInr(overview.available_minor)}
+      </div>
+      <Text variant="muted" className="mt-2">
+        Money in hand, minus everything already spoken for.
+      </Text>
+
+      <AvailableBreakdown overview={overview} className="mt-5" />
+
+      {month ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <Chip variant="gold">{`${formatInr(month.total_minor)} this month`}</Chip>
+          {month.one_off_minor > 0 ? (
+            <Chip variant="outline">
+              {`${formatInr(month.one_off_minor)} one-off`}
+            </Chip>
+          ) : null}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+/** The rows behind Available, the payday window, and the "why" detail. */
+export function AvailableBreakdown({
+  overview,
+  className,
+}: {
+  overview: FinanceOverview;
+  className?: string;
+}) {
   const [showWhy, setShowWhy] = useState(false);
   // A Pane payload can be an older persisted reference; read the collections
   // defensively so a partial payload renders the number instead of crashing.
@@ -25,8 +81,6 @@ export function AvailableCard({
   const accounts = overview.accounts ?? [];
   const bills = overview.bills ?? [];
   const plannedTasks = overview.planned_tasks ?? [];
-  const month = overview.month;
-  const negative = overview.available_minor < 0;
   const bankAccounts = accounts.filter((a) => a.kind === "bank");
   const cards = accounts.filter((a) => a.kind === "credit_card");
   const rows = [
@@ -35,7 +89,7 @@ export function AvailableCard({
       value: components.money_on_hand_minor,
       sign: "+" as const,
       detail:
-        bankAccounts.map((a) => a.name).join(" · ") || "Add a bank account",
+        bankAccounts.map((a) => a.name).join(" · ") || "No bank account yet",
     },
     {
       label: "Card dues",
@@ -65,23 +119,8 @@ export function AvailableCard({
   ];
 
   return (
-    <Card data-testid={testId} padding="lg">
-      <SectionLabel className="text-accent-gold">
-        Available {windowLabel(overview.window)}
-      </SectionLabel>
-      <div
-        data-testid="finance-available-value"
-        className={`mt-1 font-serif text-display tracking-display tabular-nums ${
-          negative ? "text-accent-red" : "text-text-primary"
-        }`}
-      >
-        {formatInr(overview.available_minor)}
-      </div>
-      <Text variant="muted" className="mt-2">
-        Money in hand, minus everything already spoken for.
-      </Text>
-
-      <ul className="mt-5 space-y-3">
+    <div data-testid="finance-available-breakdown" className={className}>
+      <ul className="space-y-3">
         {rows.map((row) => (
           <li
             key={row.label}
@@ -124,8 +163,7 @@ export function AvailableCard({
         <div data-testid="finance-why" className="mt-3 space-y-2">
           {accounts.map((account) => (
             <Text key={account.id} variant="muted" className="block">
-              {account.name} ·{" "}
-              {account.kind === "bank" ? "money in bank" : "card outstanding"}{" "}
+              {account.name} · {ACCOUNT_ROLE[account.kind]}{" "}
               {formatInr(account.balance_minor)}
             </Text>
           ))}
@@ -148,17 +186,6 @@ export function AvailableCard({
           </Text>
         </div>
       ) : null}
-
-      {month ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Chip variant="gold">{`${formatInr(month.total_minor)} this month`}</Chip>
-          {month.one_off_minor > 0 ? (
-            <Chip variant="outline">
-              {`${formatInr(month.one_off_minor)} one-off`}
-            </Chip>
-          ) : null}
-        </div>
-      ) : null}
-    </Card>
+    </div>
   );
 }

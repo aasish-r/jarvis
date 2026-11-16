@@ -1,0 +1,335 @@
+import type { ReactNode } from "react";
+import {
+  Button,
+  Card,
+  Chip,
+  LoadingText,
+  OptionRow,
+  SectionLabel,
+  Text,
+  cn,
+} from "../../ui";
+import { formatFeedDay, transactionTitle } from "../../lib/money";
+import type {
+  FinanceAccount,
+  FinanceReviewOption,
+  FinanceTransaction,
+} from "../../types/finance";
+import { ReadErrorCard } from "./ReadErrorCard";
+import {
+  accountLabel,
+  feedAmount,
+  groupByDay,
+  type AmountTone,
+} from "./ledger";
+
+export type FeedFilter = "all" | "spending" | "invested" | "moved" | "review";
+
+interface Props {
+  rows: FinanceTransaction[];
+  accounts: FinanceAccount[];
+  today: string;
+  filter: FeedFilter;
+  onFilterChange(next: FeedFilter): void;
+  needsReviewCount: number;
+  /** Active Head / tag filters from "Where it went", each clearable here. */
+  headFilter: { id: string; name: string } | null;
+  tagFilter: string | null;
+  onClearHead(): void;
+  onClearTag(): void;
+  loading: boolean;
+  error: boolean;
+  onRetry(): void;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore(): void;
+  onOpen(transaction: FinanceTransaction): void;
+  onAnswer(transaction: FinanceTransaction, option: FinanceReviewOption): void;
+  busyId: string | null;
+  /** What to show when the month has no rows under the active filters. */
+  empty: ReactNode;
+}
+
+const FILTERS: { id: Exclude<FeedFilter, "review">; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "spending", label: "Spending" },
+  { id: "invested", label: "Invested" },
+  { id: "moved", label: "Moved" },
+];
+
+const AMOUNT_TONE: Record<AmountTone, string> = {
+  spend: "text-text-primary",
+  credit: "text-text-primary",
+  invested: "text-accent-gold-dark",
+  moved: "text-text-dim",
+};
+
+/**
+ * The one ledger: every transaction of the month, newest first, grouped by
+ * day. A row that needs a look asks its question inline and answers in a tap;
+ * tapping the row itself opens the detail drawer.
+ */
+export function MoneyFeed(props: Props) {
+  const {
+    rows,
+    filter,
+    onFilterChange,
+    needsReviewCount,
+    headFilter,
+    tagFilter,
+    onClearHead,
+    onClearTag,
+  } = props;
+
+  return (
+    <section data-testid="money-feed" className="space-y-3">
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        role="group"
+        aria-label="Feed filter"
+      >
+        {FILTERS.map((option) => (
+          <Button
+            key={option.id}
+            size="sm"
+            variant={filter === option.id ? "primary" : "ghost"}
+            aria-pressed={filter === option.id}
+            onClick={() => onFilterChange(option.id)}
+          >
+            {option.label}
+          </Button>
+        ))}
+        <Button
+          size="sm"
+          variant={filter === "review" ? "primary" : "ghost"}
+          aria-pressed={filter === "review"}
+          onClick={() => onFilterChange("review")}
+        >
+          {`Needs a look (${needsReviewCount})`}
+        </Button>
+        {headFilter ? (
+          <Button
+            size="sm"
+            variant="gold-outline"
+            aria-label={`Clear ${headFilter.name} filter`}
+            onClick={onClearHead}
+          >
+            {headFilter.name} ✕
+          </Button>
+        ) : null}
+        {tagFilter ? (
+          <Button
+            size="sm"
+            variant="gold-outline"
+            aria-label={`Clear #${tagFilter} filter`}
+            onClick={onClearTag}
+          >
+            #{tagFilter} ✕
+          </Button>
+        ) : null}
+      </div>
+
+      <FeedBody {...props} rows={rows} />
+    </section>
+  );
+}
+
+function FeedBody({
+  rows,
+  accounts,
+  today,
+  loading,
+  error,
+  onRetry,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  onOpen,
+  onAnswer,
+  busyId,
+  empty,
+}: Props) {
+  if (loading) return <LoadingText>Loading transactions…</LoadingText>;
+  if (error) {
+    return (
+      <ReadErrorCard
+        testId="money-feed-error"
+        label="Transactions"
+        message="Transactions didn't load."
+        onRetry={onRetry}
+      />
+    );
+  }
+  if (rows.length === 0) return <>{empty}</>;
+
+  const accountsById = new Map(
+    accounts.map((account) => [account.id, account]),
+  );
+
+  return (
+    <Card padding="sm">
+      <div className="space-y-4">
+        {groupByDay(rows).map((day) => (
+          <div key={day.date}>
+            <SectionLabel className="px-2">
+              {formatFeedDay(day.date, today)}
+            </SectionLabel>
+            <ul className="mt-1 space-y-0.5">
+              {day.rows.map((row) => (
+                <FeedRow
+                  key={row.id}
+                  row={row}
+                  accountsById={accountsById}
+                  onOpen={onOpen}
+                  onAnswer={onAnswer}
+                  busy={busyId === row.id}
+                />
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      {hasMore ? (
+        <div className="mt-3 flex justify-center">
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={loadingMore}
+            onClick={onLoadMore}
+          >
+            Show more
+          </Button>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+function FeedRow({
+  row,
+  accountsById,
+  onOpen,
+  onAnswer,
+  busy,
+}: {
+  row: FinanceTransaction;
+  accountsById: Map<string, FinanceAccount>;
+  onOpen(transaction: FinanceTransaction): void;
+  onAnswer(transaction: FinanceTransaction, option: FinanceReviewOption): void;
+  busy: boolean;
+}) {
+  const needsLook = row.status === "needs_review";
+  const title = transactionTitle(row);
+  const amount = feedAmount(row);
+  const account = row.account_id ? accountsById.get(row.account_id) : undefined;
+  const counter = row.counter_account_id
+    ? accountsById.get(row.counter_account_id)
+    : undefined;
+  const tags = row.tags ?? [];
+  const options = (row.review_options ?? []).slice(0, 3);
+
+  const subParts: string[] = [];
+  if (account) subParts.push(accountLabel(account));
+  else if (row.account_name) subParts.push(row.account_name);
+  if (row.direction === "transfer" && counter) {
+    subParts.push(`→ ${accountLabel(counter)}`);
+  }
+  if (row.direction === "investment") {
+    subParts.push(
+      row.counterparty ? `Invested · ${row.counterparty}` : "Invested",
+    );
+  }
+  if (row.place) subParts.push(row.place);
+
+  return (
+    <li
+      data-testid={`money-row-${row.id}`}
+      className={cn(needsLook && "rounded-md bg-note-cream pb-2")}
+    >
+      <OptionRow variant="flush" onClick={() => onOpen(row)}>
+        <span className="flex w-full items-center gap-3">
+          <RowMark row={row} />
+          <span className="min-w-0 flex-1">
+            <Text
+              variant="body"
+              className={cn(
+                "block truncate",
+                row.direction === "transfer" && "text-text-muted",
+              )}
+            >
+              {title}
+            </Text>
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              {subParts.length > 0 ? (
+                <Text variant="muted">{subParts.join(" · ")}</Text>
+              ) : null}
+              {row.head_name ? (
+                <Chip variant="neutral">{row.head_name}</Chip>
+              ) : null}
+              {tags.map((tag) => (
+                <Chip key={tag} variant="outline">
+                  #{tag}
+                </Chip>
+              ))}
+            </span>
+          </span>
+          <span
+            className={cn(
+              "whitespace-nowrap text-sm tabular-nums",
+              AMOUNT_TONE[amount.tone],
+            )}
+          >
+            {amount.text}
+          </span>
+        </span>
+      </OptionRow>
+      {needsLook && (row.review_question || options.length > 0) ? (
+        <div className="pr-2 pl-13">
+          {row.review_question ? (
+            <Text variant="body" className="block text-text-secondary">
+              {row.review_question}
+            </Text>
+          ) : null}
+          {options.length > 0 ? (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {options.map((option) => (
+                <Button
+                  key={option.label}
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => onAnswer(row, option)}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** The row's leading mark: the Head's initial, or the shape of the movement. */
+function RowMark({ row }: { row: FinanceTransaction }) {
+  const glyph =
+    row.direction === "transfer"
+      ? "⇄"
+      : row.direction === "investment"
+        ? "↗"
+        : (row.head_name ?? transactionTitle(row)).charAt(0).toUpperCase();
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-label font-medium",
+        row.direction === "investment"
+          ? "bg-accent-gold-pale text-accent-gold-dark"
+          : "bg-bg-chip text-text-muted",
+      )}
+    >
+      {glyph}
+    </span>
+  );
+}
