@@ -1,5 +1,6 @@
 export { cn, type ClassValue } from "./cn";
 export { Button, type ButtonVariant, type ButtonSize } from "./Button";
+export { ExternalLink } from "./ExternalLink";
 export { IconButton, type IconButtonSize } from "./IconButton";
 export { Card, type CardVariant, type CardPadding } from "./Card";
 export {

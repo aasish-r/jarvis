@@ -23,7 +23,7 @@ from app.domains.finance.models import (
     FinanceTransaction,
 )
 
-AccountKind = Literal["bank", "credit_card", "investment"]
+AccountKind = Literal["bank", "credit_card", "investment", "wallet"]
 TransactionDirection = Literal["expense", "refund", "income", "transfer", "investment"]
 TransactionSource = Literal["manual", "gmail", "phone", "sms", "import"]
 TransactionStatus = Literal["posted", "needs_review"]
@@ -200,6 +200,9 @@ class TransactionUpdate(BaseModel):
     # ``mine`` confirms the account and posts its waiting rows; ``not_mine``
     # archives it and removes them. Never stored on the row.
     account_answer: Literal["mine", "not_mine"] | None = None
+    # The answer to "₹X to Y again on 10 Nov — a separate payment?" (#354):
+    # ``same`` removes this row as a repeat (restorable). Never stored on the row.
+    duplicate_answer: Literal["same"] | None = None
 
 
 class TransactionResponse(BaseModel):
@@ -298,6 +301,8 @@ class EvidenceResponse(BaseModel):
     subject: str | None = None
     received_at: datetime | None = None
     summary: str | None = None
+    url: str | None = None
+    """Opens this exact email in Gmail; null for non-Gmail sources or without a connection."""
 
 
 # --- Month cash flow ----------------------------------------------------------
@@ -470,6 +475,8 @@ class SettingsUpdate(BaseModel):
     payday_day: int | None = Field(default=None, ge=1, le=31)
     buffer_minor: int | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
+    # "" clears the override; the home city is then inferred from spending (#361).
+    home_city: str | None = Field(default=None, max_length=120)
 
 
 CasStatus = Literal["none", "pending", "needs_password", "wrong_password", "unreadable", "ok"]
@@ -513,17 +520,23 @@ class SettingsResponse(BaseModel):
     payday_day: int
     buffer_minor: int
     currency: str
+    home_city: str | None = None  # the owner's override
+    inferred_home_city: str | None = None  # what spending says, shown as the placeholder
     # Absent until the owner first saves settings; the defaults are still real.
     created_at: datetime | None = None
     updated_at: datetime | None = None
     cas: CasState = Field(default_factory=CasState)
 
 
-def serialize_settings(settings: FinanceSettings, cas: CasState | None = None) -> SettingsResponse:
+def serialize_settings(
+    settings: FinanceSettings, cas: CasState | None = None, inferred_home_city: str | None = None
+) -> SettingsResponse:
     return SettingsResponse(
         payday_day=settings.payday_day,
         buffer_minor=settings.buffer_minor,
         currency=settings.currency,
+        home_city=settings.home_city,
+        inferred_home_city=inferred_home_city,
         created_at=settings.created_at,
         updated_at=settings.updated_at,
         cas=cas or CasState(),

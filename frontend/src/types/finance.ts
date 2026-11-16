@@ -1,6 +1,10 @@
 /** Money (#327, #350): wire types mirroring the `/api/finance` schemas. */
 
-export type FinanceAccountKind = "bank" | "credit_card" | "investment";
+export type FinanceAccountKind =
+  | "bank"
+  | "credit_card"
+  | "investment"
+  | "wallet";
 export type FinanceTransactionDirection =
   | "expense"
   | "refund"
@@ -155,6 +159,11 @@ export interface FinanceTransactionUpdate {
    * posts its waiting rows; `not_mine` archives it and removes them.
    */
   account_answer?: "mine" | "not_mine";
+  /**
+   * Answers "₹X to Y again on 10 Nov — a separate payment?": `same` removes
+   * the row as a repeat (restorable).
+   */
+  duplicate_answer?: "same";
 }
 
 export interface FinanceTransactionList {
@@ -289,6 +298,10 @@ export interface FinanceSettings {
   payday_day: number;
   buffer_minor: number;
   currency: string;
+  /** The owner's override; null means inferred from spending (#361). */
+  home_city?: string | null;
+  /** What spending says, shown as the field's placeholder (#361). */
+  inferred_home_city?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -326,6 +339,8 @@ export interface FinanceSettingsUpdate {
   payday_day?: number;
   buffer_minor?: number;
   currency?: string;
+  /** "" clears the override. */
+  home_city?: string;
 }
 
 export interface FinanceBill {
@@ -428,6 +443,8 @@ export interface FinanceEvidence {
   subject: string | null;
   received_at: string | null;
   summary: string | null;
+  /** Opens this exact email in Gmail; null when there is no link to give. */
+  url: string | null;
 }
 
 // --- Payee rules (#350) -------------------------------------------------------

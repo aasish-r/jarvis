@@ -308,6 +308,17 @@ const EVIDENCE: FinanceEvidence[] = [
     subject: "You've spent Rs 2,400 on your HDFC card",
     received_at: `${TODAY}T09:01:00Z`,
     summary: null,
+    url: "https://mail.google.com/mail/?authuser=owner%40example.com#all/18c0ffee",
+  },
+  {
+    id: "e-2",
+    source: "gmail",
+    kind: "merchant_receipt",
+    sender: "noreply@fuel.example",
+    subject: "Your fuel receipt",
+    received_at: `${TODAY}T09:05:00Z`,
+    summary: null,
+    url: null,
   },
 ];
 
@@ -518,7 +529,11 @@ describe("Where it went", () => {
       screen.queryByRole("button", { name: "Clear Fuel filter" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(where).getByRole("button", { name: /#vizag-trip/ }));
+    fireEvent.click(
+      within(where).getByRole("button", {
+        name: /Vizag trip · 11–15 Nov · ₹12,000/,
+      }),
+    );
     await waitFor(() => expect(lastFeedFilters().tag).toBe("vizag-trip"));
   });
 
@@ -758,6 +773,20 @@ describe("Transaction drawer", () => {
     expect(drawer).toHaveTextContent("alerts@hdfcbank.net");
     expect(drawer).toHaveTextContent("Card alert");
     expect(listTransactionEvidence).toHaveBeenCalledWith("t-fuel");
+  });
+
+  it("links each Gmail evidence item to its exact email, and none without a url", async () => {
+    const drawer = await openFuel();
+    const links = await within(drawer).findAllByRole("link", {
+      name: "Open in Gmail",
+    });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/?authuser=owner%40example.com#all/18c0ffee",
+    );
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   it("says evidence isn't available when the read isn't shipped", async () => {
@@ -1061,6 +1090,21 @@ describe("Settings drawer", () => {
       within(confirm).getByRole("button", { name: "Disconnect" }),
     );
     await waitFor(() => expect(disconnectGmail).toHaveBeenCalled());
+  });
+
+  it("saves a home city override", async () => {
+    const drawer = await openSettings();
+    fireEvent.change(await within(drawer).findByLabelText("Home city"), {
+      target: { value: "Vizag" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: /save settings/i }),
+    );
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ home_city: "Vizag" }),
+      ),
+    );
   });
 
   it("saves payday and buffer", async () => {
@@ -1425,6 +1469,45 @@ describe("Money: reading progress and account questions (#354)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.queryByText("Got it.")).toBeNull();
+  });
+
+  it("answers 'No, same one': the repeat leaves the feed with an undo", async () => {
+    const repeat = transaction({
+      id: "t-repeat",
+      status: "needs_review",
+      title: "Spent at Swiggy",
+      review_question: "₹420 to Swiggy again on 12 Nov — a separate payment?",
+      review_options: [
+        { label: "Yes, separate", patch: {} },
+        { label: "No, same one", patch: { duplicate_answer: "same" } },
+      ],
+    });
+    mockFeed([repeat]);
+    vi.mocked(updateTransaction).mockImplementation(async (id) => {
+      mockFeed([]);
+      return { ...transaction({ id }), deleted_at: "2026-11-12T00:00:00Z" };
+    });
+    renderMoney();
+    const row = await findRow("t-repeat");
+
+    fireEvent.click(within(row).getByRole("button", { name: "No, same one" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith("t-repeat", {
+        duplicate_answer: "same",
+        status: "posted",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("money-row-t-repeat"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(await screen.findByText("Removed the repeat.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(restoreTransaction).toHaveBeenCalledWith("t-repeat"),
+    );
   });
 
   it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {

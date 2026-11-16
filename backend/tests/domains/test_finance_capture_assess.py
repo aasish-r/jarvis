@@ -89,7 +89,16 @@ def test_a_plain_promo_is_ignored_but_one_that_says_spent_stages():
 
 
 def test_low_confidence_conflicting_or_unclear_types_stage():
-    assert _assess(_card(confidence=0.6)).reasons == (verify.LOW_CONFIDENCE,)
+    # Code proved the amount, the sender and the debit: the model's doubt about a
+    # plain spend (its Head) never holds it; a doubt about the TYPE still does.
+    spend = _assess(_card(confidence=0.6))
+    assert spend.reasons == () and spend.action == verify.BOOK
+    assert _assess(_card(confidence=0.6, transaction_type="transfer")).reasons == (
+        verify.LOW_CONFIDENCE,
+    )
+    assert _assess(_card(confidence=0.6, transaction_type="investment")).reasons == (
+        verify.LOW_CONFIDENCE,
+    )
     assert verify.TYPE_CONFLICT in _assess(_card(transaction_type="income")).reasons
     # No verb says which way the money went, and neither does the model.
     neutral = "Your HDFC Bank Credit Card ending 2210: Rs.3,883.00 at SRI SITA RAMA FUELS."
