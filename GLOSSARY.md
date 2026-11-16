@@ -332,8 +332,9 @@ _Avoid_: Location, address, trip.
 What the owner taught Jarvis about one payee: a normalised payee key ("swiggy",
 matching "RAZ*Swiggy Bangalore" and "swiggy@okhdfc" alike) mapped to an optional
 Head, type, Tags and title. It is created from a correction ("always for this
-payee"), applied to new capture before any AI guess, and never overwrites a row
-the owner edited. Domain: `backend/app/domains/finance/` (`normalize.payee_match_key`).
+payee"), applied to new capture before any AI guess and re-applied once (with
+undo) to past rows from that payee, and never overwrites a row the owner edited.
+Deleting a rule never touches past rows. Domain: `backend/app/domains/finance/` (`normalize.payee_match_key`).
 _Avoid_: Filter, mail rule, category rule, automation.
 
 **Receipt enrichment**:

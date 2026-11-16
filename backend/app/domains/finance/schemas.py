@@ -374,6 +374,18 @@ class PayeeRuleResponse(BaseModel):
     updated_at: datetime
 
 
+class ApplyRuleRequest(BaseModel):
+    """Optional body of "always for this payee": also teach the title."""
+
+    include_title: bool = False
+
+
+class ApplyRuleResponse(BaseModel):
+    rule: PayeeRuleResponse
+    applied_count: int
+    undo_token: str
+
+
 def serialize_payee_rule(rule: FinancePayeeRule) -> PayeeRuleResponse:
     return PayeeRuleResponse(
         id=rule.id,
