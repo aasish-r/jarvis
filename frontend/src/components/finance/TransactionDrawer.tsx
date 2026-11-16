@@ -4,6 +4,7 @@ import {
   Divider,
   Drawer,
   EmptyState,
+  ExternalLink,
   LoadingText,
   SectionLabel,
   Text,
@@ -224,6 +225,9 @@ function EvidenceList({ transactionId }: { transactionId: string }) {
                   <Text variant="dim" className="block">
                     {item.summary}
                   </Text>
+                ) : null}
+                {item.url ? (
+                  <ExternalLink href={item.url}>Open in Gmail</ExternalLink>
                 ) : null}
               </li>
             ))}
