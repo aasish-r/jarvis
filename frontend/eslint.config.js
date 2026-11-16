@@ -52,6 +52,18 @@ export default defineConfig([
       'src/components/NoteDetailModal.tsx',
       'src/components/CommentComposer.tsx',
       'src/components/CommentThread.tsx',
+      // The Money revamp (#358) is built entirely from src/ui primitives.
+      'src/pages/Money.tsx',
+      'src/components/finance/CashFlowSummary.tsx',
+      'src/components/finance/DirectionPicker.tsx',
+      'src/components/finance/TransactionModal.tsx',
+      'src/components/finance/AvailableLine.tsx',
+      'src/components/finance/GmailStatusChip.tsx',
+      'src/components/finance/MoneyFeed.tsx',
+      'src/components/finance/MoneySettingsDrawer.tsx',
+      'src/components/finance/TransactionDrawer.tsx',
+      'src/components/finance/TransactionFields.tsx',
+      'src/components/finance/WhereItWent.tsx',
     ],
     plugins: { 'design-system': designSystem },
     rules: {

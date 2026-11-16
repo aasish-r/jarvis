@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -11,39 +12,53 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../api/finance");
 
 import {
-  acceptReviewCandidate,
+  applyPayeeRule,
+  createRule,
   createTransaction,
+  deleteRule,
   deleteTransaction,
+  disconnectGmail,
+  fetchGmailConnection,
+  fetchMonth,
   fetchOverview,
   fetchSettings,
-  fetchTrends,
-  ignoreReviewCandidate,
+  getGmailConnectUrl,
   listAccounts,
   listBills,
   listHeads,
-  listReviewCandidates,
+  listRules,
+  listTransactionEvidence,
   listTransactions,
+  restoreTransaction,
+  updateAccount,
   updateSettings,
   updateTransaction,
 } from "../../api/finance";
+import { todayLocalIso } from "../../lib/dates";
+import { monthOf, shiftMonth } from "../../lib/money";
 import { Money } from "../../pages/Money";
-import { ToastProvider } from "../../ui";
+import { ConfirmProvider, ToastProvider } from "../../ui";
 import type {
   FinanceAccount,
   FinanceBill,
+  FinanceEvidence,
+  FinanceGmailConnection,
   FinanceHead,
+  FinanceMonth,
   FinanceOverview,
+  FinancePayeeRule,
   FinanceSettings,
-  FinanceReviewCandidate,
   FinanceTransaction,
-  FinanceTransactionList,
-  FinanceTrends,
+  FinanceTransactionFilters,
 } from "../../types/finance";
 import { getViewComponent } from "../../viewComponents";
 import {
   FinanceOverviewView,
   type FinanceOverviewPayload,
 } from "../../viewComponents/FinanceOverviewView";
+
+const THIS_MONTH = monthOf(todayLocalIso());
+const TODAY = todayLocalIso();
 
 const HEADS: FinanceHead[] = [
   {
@@ -66,42 +81,158 @@ const HEADS: FinanceHead[] = [
 
 function account(overrides: Partial<FinanceAccount> = {}): FinanceAccount {
   return {
-    id: "a-bank",
+    id: "a-hdfc",
     name: "HDFC",
     kind: "bank",
-    institution: null,
-    last4: null,
+    institution: "HDFC Bank",
+    last4: "2210",
     balance_minor: 16230000,
     currency: "INR",
     is_archived: false,
+    discovered: false,
+    balance_as_of: null,
     created_at: "2026-10-01T00:00:00Z",
     updated_at: "2026-10-01T00:00:00Z",
     ...overrides,
   };
 }
 
+const ACCOUNTS: FinanceAccount[] = [
+  account(),
+  account({
+    id: "a-icici",
+    name: "ICICI",
+    last4: "7781",
+    institution: "ICICI Bank",
+    discovered: true,
+  }),
+];
+
 function transaction(
   overrides: Partial<FinanceTransaction> = {},
 ): FinanceTransaction {
   return {
-    id: "t-unsorted",
-    occurred_on: "2026-10-30",
-    amount_minor: 64000,
-    my_share_minor: 64000,
+    id: "t-fuel",
+    occurred_on: TODAY,
+    amount_minor: 240000,
+    my_share_minor: 240000,
     currency: "INR",
     direction: "expense",
     one_off: false,
-    head_id: null,
-    head_name: null,
-    account_id: null,
-    account_name: null,
-    merchant: "Swiggy",
+    head_id: "h-fuel",
+    head_name: "Fuel",
+    account_id: "a-hdfc",
+    account_name: "HDFC",
+    merchant: "SRI SITA RAMA FUELS",
     note: null,
     task_id: null,
-    source: "phone",
+    source: "gmail",
     status: "posted",
-    created_at: "2026-10-30T09:00:00Z",
-    updated_at: "2026-10-30T09:00:00Z",
+    title: "Fuel at Sri Sita Rama Fuels",
+    tags: ["car"],
+    counterparty: "Sri Sita Rama Fuels",
+    counter_account_id: null,
+    place: "Visakhapatnam",
+    review_question: null,
+    review_options: [],
+    user_edited: false,
+    evidence_count: 1,
+    created_at: `${TODAY}T09:00:00Z`,
+    updated_at: `${TODAY}T09:00:00Z`,
+    ...overrides,
+  };
+}
+
+const FUEL = transaction();
+const UNNAMED = transaction({
+  id: "t-unnamed",
+  title: null,
+  merchant: null,
+  head_id: null,
+  head_name: null,
+  tags: [],
+  place: null,
+  amount_minor: 9900,
+  my_share_minor: 9900,
+});
+const TRANSFER = transaction({
+  id: "t-transfer",
+  occurred_on: shiftDay(TODAY, -1),
+  direction: "transfer",
+  title: "Moved to ICICI",
+  head_id: null,
+  head_name: null,
+  tags: [],
+  place: null,
+  amount_minor: 5000000,
+  my_share_minor: 5000000,
+  counter_account_id: "a-icici",
+});
+const SIP = transaction({
+  id: "t-sip",
+  occurred_on: shiftDay(TODAY, -1),
+  direction: "investment",
+  title: "SIP · Parag Parikh Flexi Cap",
+  counterparty: "Zerodha",
+  head_id: null,
+  head_name: null,
+  tags: [],
+  place: null,
+  amount_minor: 1000000,
+  my_share_minor: 1000000,
+});
+const REVIEW = transaction({
+  id: "t-review",
+  occurred_on: shiftDay(TODAY, -1),
+  direction: "expense",
+  status: "needs_review",
+  title: "Payment to Rajesh K",
+  head_id: null,
+  head_name: null,
+  tags: ["rent-maybe"],
+  place: null,
+  amount_minor: 8000000,
+  my_share_minor: 4000000,
+  review_question: "Is ₹80,000 to Rajesh K yours?",
+  review_options: [
+    { label: "Yes, a transfer to me", patch: { direction: "transfer" } },
+    { label: "No, it's rent", patch: { head: "Rent" } },
+  ],
+});
+
+const FEED_ROWS = [FUEL, UNNAMED, REVIEW, TRANSFER, SIP];
+
+function shiftDay(iso: string, days: number): string {
+  const date = new Date(`${iso}T12:00:00`);
+  date.setDate(date.getDate() + days);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function month(overrides: Partial<FinanceMonth> = {}): FinanceMonth {
+  return {
+    month: THIS_MONTH,
+    currency: "INR",
+    spent_minor: 4822600,
+    invested_minor: 1000000,
+    income_minor: 15000000,
+    moved_minor: 5000000,
+    needs_review_count: 1,
+    needs_review_minor: 8000000,
+    by_head: [
+      { head_id: "h-fuel", name: "Fuel", spent_minor: 240000 },
+      { head_id: "h-dining", name: "Dining", spent_minor: 120000 },
+      { head_id: null, name: "Not sorted yet", spent_minor: 9900 },
+    ],
+    invested_by_platform: [{ platform: "Zerodha", amount_minor: 1000000 }],
+    top_tags: [
+      {
+        tag: "vizag-trip",
+        spent_minor: 1200000,
+        first_on: "2026-11-11",
+        last_on: "2026-11-15",
+      },
+    ],
     ...overrides,
   };
 }
@@ -120,48 +251,8 @@ function overview(overrides: Partial<FinanceOverview> = {}): FinanceOverview {
     },
     accounts: [account()],
     bills: [],
-    planned_tasks: [
-      {
-        task_id: "task-1",
-        title: "Car servicing",
-        planned_minor: 200000,
-        due_on: "2026-11-02",
-        head_id: null,
-      },
-    ],
-    month: { month: "2026-10", total_minor: 4822600, one_off_minor: 529900 },
-    ...overrides,
-  };
-}
-
-function trends(overrides: Partial<FinanceTrends> = {}): FinanceTrends {
-  return {
-    total: [
-      { month: "2026-05", total_minor: 6198000, one_off_minor: 0 },
-      { month: "2026-06", total_minor: 5412000, one_off_minor: 250000 },
-      { month: "2026-07", total_minor: 6345000, one_off_minor: 180000 },
-      { month: "2026-08", total_minor: 6789000, one_off_minor: 220000 },
-      { month: "2026-09", total_minor: 5930000, one_off_minor: 1850000 },
-      { month: "2026-10", total_minor: 4822600, one_off_minor: 529900 },
-    ],
-    // Sums to current_month_total_minor (₹48,226), the documented
-    // relationship between the two halves of one response.
-    by_head: [
-      {
-        head_id: "h-dining",
-        name: "Dining",
-        total_minor: 4210000,
-        one_off_minor: 0,
-      },
-      {
-        head_id: null,
-        name: "Not sorted yet",
-        total_minor: 612600,
-        one_off_minor: 100000,
-      },
-    ],
-    current_month_total_minor: 4822600,
-    current_month_one_off_minor: 529900,
+    planned_tasks: [],
+    month: { month: "2026-11", total_minor: 4822600, one_off_minor: 0 },
     ...overrides,
   };
 }
@@ -189,622 +280,724 @@ const BILL: FinanceBill = {
   updated_at: "2026-10-01T00:00:00Z",
 };
 
-const CAPTURE_CANDIDATE: FinanceReviewCandidate = {
-  id: "cap-1",
-  source: "phone",
-  status: "staged",
-  kind: "expense",
-  amount_minor: 600_000,
+const RULE: FinancePayeeRule = {
+  id: "r-1",
+  match_key: "sri sita rama fuels",
+  label: "Sri Sita Rama Fuels",
+  head_id: "h-fuel",
   direction: "expense",
-  merchant: "CAR SERVICE",
-  occurred_on: "2026-10-26",
-  account_last4: "2210",
-  reference_id: null,
-  parser_version: "hdfc-card-v1",
-  suggested_head_id: "h-car",
-  suggested_head_name: "Car service",
-  sender: "alerts@hdfcbank.com",
-  subject: "HDFC Bank: Rs 6,000.00 spent on your Infinia card",
-  received_at: "2026-10-26T19:42:00Z",
-  note: null,
-  created_at: "2026-10-26T19:42:00Z",
+  tags: ["car"],
+  title: null,
+  created_at: "2026-11-01T00:00:00Z",
+  updated_at: "2026-11-01T00:00:00Z",
 };
 
-const REVIEW_TRANSACTION = transaction({
-  id: "t-review",
-  merchant: "Swiggy",
-  amount_minor: 64000,
-  my_share_minor: 64000,
-  status: "needs_review",
-  source: "phone",
-});
+const EVIDENCE: FinanceEvidence[] = [
+  {
+    id: "e-1",
+    source: "gmail",
+    kind: "card_alert",
+    sender: "alerts@hdfcbank.net",
+    subject: "You've spent Rs 2,400 on your HDFC card",
+    received_at: `${TODAY}T09:01:00Z`,
+    summary: null,
+  },
+];
 
-const LIST: FinanceTransactionList = {
-  transactions: [
-    transaction(),
-    transaction({
-      id: "t-fuel",
-      merchant: "HP Petrol",
-      head_id: "h-fuel",
-      head_name: "Fuel",
-      amount_minor: 240000,
-      my_share_minor: 240000,
-    }),
-  ],
-  count: 2,
-  total_minor: 304000,
-};
+function gmail(
+  overrides: Partial<FinanceGmailConnection> = {},
+): FinanceGmailConnection {
+  return {
+    status: "active",
+    email: "owner@example.com",
+    last_synced_at: new Date(Date.now() - 4 * 60_000).toISOString(),
+    backfill: { state: "done", imported: 312, window_start: "2026-05-16" },
+    ...overrides,
+  };
+}
+
+function mockFeed(rows: FinanceTransaction[]) {
+  vi.mocked(listTransactions).mockImplementation(async () => ({
+    transactions: rows,
+    count: rows.length,
+    total_minor: 0,
+  }));
+}
+
+function lastFeedFilters(): FinanceTransactionFilters {
+  const calls = vi.mocked(listTransactions).mock.calls;
+  return calls[calls.length - 1]?.[0] ?? {};
+}
+
+function mockReads() {
+  vi.mocked(fetchMonth).mockResolvedValue(month());
+  vi.mocked(fetchOverview).mockResolvedValue(overview());
+  vi.mocked(listHeads).mockResolvedValue(HEADS);
+  mockFeed(FEED_ROWS);
+  vi.mocked(listAccounts).mockResolvedValue(ACCOUNTS);
+  vi.mocked(listBills).mockResolvedValue([BILL]);
+  vi.mocked(fetchSettings).mockResolvedValue(SETTINGS);
+  vi.mocked(listRules).mockResolvedValue([RULE]);
+  vi.mocked(fetchGmailConnection).mockResolvedValue(gmail());
+  vi.mocked(listTransactionEvidence).mockResolvedValue(EVIDENCE);
+}
+
+let queryClient: QueryClient;
 
 function renderMoney() {
-  const queryClient = new QueryClient({
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <Money />
+        <ConfirmProvider>
+          <Money />
+        </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>,
   );
 }
 
-function sumMinor(rows: FinanceTransaction[]): number {
-  return rows.reduce((sum, row) => sum + row.my_share_minor, 0);
-}
-
-/** Override both transaction reads: the page list and the dedicated review read. */
-function mockMainTransactions(
-  rows: FinanceTransaction[],
-  reviewRows: FinanceTransaction[] = [],
-) {
-  vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
-    filters.status === "needs_review"
-      ? {
-          transactions: reviewRows,
-          count: reviewRows.length,
-          total_minor: sumMinor(reviewRows),
-        }
-      : { transactions: rows, count: rows.length, total_minor: sumMinor(rows) },
-  );
-}
-
-function mockReads() {
-  vi.mocked(fetchOverview).mockResolvedValue(overview());
-  vi.mocked(listHeads).mockResolvedValue(HEADS);
-  vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
-    filters.status === "needs_review"
-      ? {
-          transactions: [REVIEW_TRANSACTION],
-          count: 1,
-          total_minor: 64000,
-        }
-      : LIST,
-  );
-  vi.mocked(fetchTrends).mockResolvedValue(trends());
-  vi.mocked(listAccounts).mockResolvedValue([account()]);
-  vi.mocked(listBills).mockResolvedValue([BILL]);
-  vi.mocked(fetchSettings).mockResolvedValue(SETTINGS);
-  vi.mocked(listReviewCandidates).mockResolvedValue([]);
+async function findRow(id: string) {
+  return screen.findByTestId(`money-row-${id}`);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   mockReads();
-  vi.mocked(updateTransaction).mockResolvedValue(
-    transaction({ head_id: "h-fuel" }),
-  );
+  vi.mocked(updateTransaction).mockImplementation(async (id, body) => ({
+    ...transaction({ id }),
+    ...(body as Partial<FinanceTransaction>),
+  }));
   vi.mocked(createTransaction).mockResolvedValue(
-    transaction({
-      id: "t-new",
-      merchant: "Toit",
-      amount_minor: 600000,
-      my_share_minor: 200000,
-    }),
+    transaction({ id: "t-new", amount_minor: 500000, my_share_minor: 500000 }),
   );
   vi.mocked(deleteTransaction).mockResolvedValue(undefined);
+  vi.mocked(restoreTransaction).mockResolvedValue(FUEL);
   vi.mocked(updateSettings).mockResolvedValue(SETTINGS);
-  vi.mocked(acceptReviewCandidate).mockResolvedValue({
-    candidate: { ...CAPTURE_CANDIDATE, status: "chosen" },
-    transaction: null,
-  });
-  vi.mocked(ignoreReviewCandidate).mockResolvedValue({
-    ...CAPTURE_CANDIDATE,
-    status: "ignored",
+  vi.mocked(updateAccount).mockResolvedValue(ACCOUNTS[1]);
+  vi.mocked(deleteRule).mockResolvedValue(undefined);
+  vi.mocked(createRule).mockResolvedValue(RULE);
+  vi.mocked(disconnectGmail).mockResolvedValue(undefined);
+  vi.mocked(getGmailConnectUrl).mockResolvedValue("#gmail-consent");
+  vi.mocked(applyPayeeRule).mockResolvedValue({
+    rule: RULE,
+    applied_count: 4,
+    undo_token: "u-1",
   });
 });
 
-describe("Money workspace", () => {
-  it("renders the itemised Available and explains the number", async () => {
+describe("Money header and month", () => {
+  it("shows the month, the Gmail status and the cash-flow summary", async () => {
     renderMoney();
 
     expect(
-      await screen.findByTestId("finance-available-value"),
-    ).toHaveTextContent("₹1,29,561");
+      await screen.findByRole("heading", { name: "Money" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("money-month-label")).toHaveTextContent(
+      /\w+ \d{4}/,
+    );
+    expect(await screen.findByTestId("money-spent")).toHaveTextContent(
+      "₹48,226",
+    );
+    expect(screen.getByTestId("money-invested")).toHaveTextContent("₹10,000");
+    expect(screen.getByTestId("money-came-in")).toHaveTextContent("₹1,50,000");
+    expect(screen.getByTestId("money-moved")).toHaveTextContent("₹50,000");
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Gmail synced 4m ago",
+    );
+    expect(fetchMonth).toHaveBeenCalledWith(THIS_MONTH);
+  });
+
+  it("steps to the previous month and back", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+
+    expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+
+    const previous = shiftMonth(THIS_MONTH, -1);
+    await waitFor(() => expect(fetchMonth).toHaveBeenCalledWith(previous));
+    await waitFor(() => expect(lastFeedFilters().month).toBe(previous));
+    expect(screen.getByRole("button", { name: "Next month" })).toBeEnabled();
+  });
+
+  it("says Gmail needs re-consent and hides the chip when Gmail isn't shipped", async () => {
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ status: "reauth_required" }),
+    );
+    const { unmount } = renderMoney();
+    expect(await screen.findByTestId("money-gmail-status")).toHaveTextContent(
+      "Gmail needs re-consent",
+    );
+    unmount();
+
+    vi.mocked(fetchGmailConnection).mockResolvedValue(null);
+    renderMoney();
+    await findRow("t-fuel");
+    expect(screen.queryByTestId("money-gmail-status")).not.toBeInTheDocument();
+  });
+
+  it("says what is waiting on the owner under Spent, and opens it in one tap", async () => {
+    renderMoney();
+    const spent = await screen.findByTestId("money-spent");
+    const waiting = within(spent).getByRole("button", {
+      name: "+ ₹80,000 waiting on you",
+    });
+    await findRow("t-fuel");
+
+    fireEvent.click(waiting);
+    await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
+    expect(
+      screen.getByRole("button", { name: "Needs a look (1)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("hides the waiting line when nothing is waiting", async () => {
+    vi.mocked(fetchMonth).mockResolvedValue(
+      month({ needs_review_count: 0, needs_review_minor: 0 }),
+    );
+    renderMoney();
+    const spent = await screen.findByTestId("money-spent");
+    expect(within(spent).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("shows a quiet error when the month read fails", async () => {
+    vi.mocked(fetchMonth).mockRejectedValue(new Error("boom"));
+    renderMoney();
+
+    expect(await screen.findByTestId("money-month-error")).toHaveTextContent(
+      "This month didn't load.",
+    );
+    // The feed still renders under a failed summary.
+    expect(await findRow("t-fuel")).toBeInTheDocument();
+  });
+});
+
+describe("Available", () => {
+  it("is one line that expands into the itemised breakdown", async () => {
+    renderMoney();
+
+    const line = await screen.findByTestId("money-available");
+    expect(line).toHaveTextContent("Available until 29 Nov");
+    expect(line).toHaveTextContent("₹1,29,561");
+    expect(screen.queryByText("Money in bank")).not.toBeInTheDocument();
+
+    fireEvent.click(within(line).getByRole("button", { expanded: false }));
     expect(screen.getByText("Money in bank")).toBeInTheDocument();
     expect(screen.getByText("Card dues")).toBeInTheDocument();
-    expect(screen.getByText("Bills due")).toBeInTheDocument();
-    expect(screen.getByText("Planned task costs")).toBeInTheDocument();
     expect(screen.getByText("Buffer")).toBeInTheDocument();
-    expect(screen.getByText(/until 29 Nov/)).toBeInTheDocument();
+  });
+});
 
-    fireEvent.click(screen.getByRole("button", { name: "Why this number" }));
-    expect(await screen.findByTestId("finance-why")).toHaveTextContent(
-      "Not counted: expected salary",
+describe("Where it went", () => {
+  it("filters the feed by Head and by tag", async () => {
+    renderMoney();
+    const where = await screen.findByTestId("money-where");
+
+    fireEvent.click(within(where).getByRole("button", { name: /Fuel/ }));
+    await waitFor(() => expect(lastFeedFilters().head_id).toBe("h-fuel"));
+
+    fireEvent.click(within(where).getByRole("button", { name: /Fuel/ }));
+    // A second tap clears it (the unfiltered page is already cached).
+    expect(within(where).getByRole("button", { name: /Fuel/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
     );
+    expect(
+      screen.queryByRole("button", { name: "Clear Fuel filter" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(within(where).getByRole("button", { name: /#vizag-trip/ }));
+    await waitFor(() => expect(lastFeedFilters().tag).toBe("vizag-trip"));
   });
 
-  it("renders a negative Available honestly", async () => {
-    vi.mocked(fetchOverview).mockResolvedValue(
-      overview({ available_minor: -7000000 }),
+  it("filters to rows with no Head from the Not sorted yet bar", async () => {
+    renderMoney();
+    const where = await screen.findByTestId("money-where");
+    fireEvent.click(
+      within(where).getByRole("button", { name: /Not sorted yet/ }),
     );
+    await waitFor(() => expect(lastFeedFilters().head_id).toBe("none"));
+    expect(
+      screen.getByRole("button", { name: "Clear Not sorted yet filter" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Feed", () => {
+  it("groups rows by day with titles, account, place, Head and tags", async () => {
     renderMoney();
 
-    const value = await screen.findByTestId("finance-available-value");
-    expect(value).toHaveTextContent("−₹70,000");
-    expect(value.className).toContain("text-accent-red");
+    const feed = await screen.findByTestId("money-feed");
+    await findRow("t-fuel");
+    expect(within(feed).getByText("Today")).toBeInTheDocument();
+    expect(within(feed).getByText("Yesterday")).toBeInTheDocument();
+
+    const fuel = screen.getByTestId("money-row-t-fuel");
+    expect(fuel).toHaveTextContent("Fuel at Sri Sita Rama Fuels");
+    expect(fuel).toHaveTextContent("HDFC ••2210");
+    expect(fuel).toHaveTextContent("Visakhapatnam");
+    expect(fuel).toHaveTextContent("Fuel");
+    expect(fuel).toHaveTextContent("#car");
+    expect(fuel).toHaveTextContent("−₹2,400");
+
+    expect(screen.getByTestId("money-row-t-unnamed")).toHaveTextContent(
+      "Unnamed",
+    );
+
+    const transfer = screen.getByTestId("money-row-t-transfer");
+    expect(transfer).toHaveTextContent("→ ICICI ••7781");
+    expect(transfer).toHaveTextContent("₹50,000");
+    expect(transfer).not.toHaveTextContent("−₹50,000");
+
+    const sip = screen.getByTestId("money-row-t-sip");
+    expect(sip).toHaveTextContent("Invested");
+    expect(sip).toHaveTextContent("₹10,000");
   });
 
-  it("assigns a Head from the review strip", async () => {
+  it("reads the current month by default and filters by type", async () => {
     renderMoney();
+    await findRow("t-fuel");
+    expect(lastFeedFilters()).toMatchObject({ month: THIS_MONTH, offset: 0 });
 
-    const strip = await screen.findByTestId("finance-review");
-    fireEvent.change(within(strip).getByLabelText("Head for Swiggy"), {
-      target: { value: "h-fuel" },
-    });
-    fireEvent.click(within(strip).getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invested" }));
+    await waitFor(() => expect(lastFeedFilters().direction).toBe("investment"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Spending" }));
+    await waitFor(() =>
+      expect(lastFeedFilters().direction).toEqual(["expense", "refund"]),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Moved" }));
+    await waitFor(() => expect(lastFeedFilters().direction).toBe("transfer"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs a look (1)" }));
+    await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
+    expect(lastFeedFilters().direction).toBeUndefined();
+  });
+
+  it("pages the feed while pages come back full", async () => {
+    const page = Array.from({ length: 50 }, (_, index) =>
+      transaction({ id: `t-${index}`, title: `Row ${index}` }),
+    );
+    mockFeed(page);
+    renderMoney();
+    await findRow("t-0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await waitFor(() => expect(lastFeedFilters().offset).toBe(50));
+  });
+
+  it("answers a needs-a-look question in one tap, with undo", async () => {
+    renderMoney();
+    const row = await findRow("t-review");
+    expect(row).toHaveTextContent("Is ₹80,000 to Rajesh K yours?");
+
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Yes, a transfer to me" }),
+    );
 
     await waitFor(() =>
       expect(updateTransaction).toHaveBeenCalledWith("t-review", {
-        head_id: "h-fuel",
+        direction: "transfer",
         status: "posted",
-        my_share_minor: 64000,
       }),
+    );
+    // Undo restores the whole row — the split, the tags and the question —
+    // not just the keys the answer touched (the backend resets My share when
+    // the type changes, so a partial revert would lose the split).
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenLastCalledWith(
+        "t-review",
+        expect.objectContaining({
+          direction: "expense",
+          amount_minor: 8000000,
+          my_share_minor: 4000000,
+          tags: ["rent-maybe"],
+          status: "needs_review",
+          review_question: "Is ₹80,000 to Rajesh K yours?",
+          review_options: REVIEW.review_options,
+        }),
+      ),
     );
   });
 
-  it("keeps an already-sorted review row's Head selected so Keep is one action", async () => {
-    vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
-      filters.status === "needs_review"
-        ? {
-            transactions: [
-              transaction({
-                id: "t-sorted",
-                merchant: "Toit",
-                amount_minor: 300000,
-                my_share_minor: 300000,
-                head_id: "h-dining",
-                head_name: "Dining",
-                status: "needs_review",
-              }),
-            ],
-            count: 1,
-            total_minor: 300000,
-          }
-        : LIST,
+  it("reports an undo that fails", async () => {
+    renderMoney();
+    const row = await findRow("t-review");
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Yes, a transfer to me" }),
+    );
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    vi.mocked(updateTransaction).mockRejectedValue(new Error("boom"));
+    fireEvent.click(undo);
+    expect(
+      await screen.findByText("Undo didn't go through."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows each row once when a new row shifts the next page", async () => {
+    const page = Array.from({ length: 50 }, (_, index) =>
+      transaction({ id: `t-${index}`, title: `Row ${index}` }),
+    );
+    vi.mocked(listTransactions).mockImplementation(async (filters = {}) => ({
+      // The second read starts one row early: a new row landed meanwhile.
+      transactions: filters.offset
+        ? [page[49], transaction({ id: "t-50", title: "Row 50" })]
+        : page,
+      count: 50,
+      total_minor: 0,
+    }));
+    renderMoney();
+    await findRow("t-0");
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await findRow("t-50");
+    expect(screen.getAllByTestId("money-row-t-49")).toHaveLength(1);
+  });
+
+  it("mutes a transfer's title", async () => {
+    renderMoney();
+    const transfer = await findRow("t-transfer");
+    const title = within(transfer).getByText("Moved to ICICI");
+    expect(title.className).toContain("text-text-muted");
+    expect(title.className).not.toContain("text-text-primary");
+  });
+
+  it("invites connecting Gmail when nothing has arrived yet", async () => {
+    mockFeed([]);
+    vi.mocked(fetchGmailConnection).mockResolvedValue(
+      gmail({ status: "disconnected", last_synced_at: null }),
     );
     renderMoney();
 
-    const strip = await screen.findByTestId("finance-review");
-    const select = within(strip).getByLabelText("Head for Toit");
-    expect(select).toHaveValue("h-dining");
-    const keep = within(strip).getByRole("button", { name: "Keep" });
-    expect(keep).toBeEnabled();
+    const empty = await screen.findByTestId("money-feed-empty");
+    expect(empty).toHaveTextContent(/Connect Gmail/);
+    fireEvent.click(
+      within(empty).getByRole("button", { name: "Connect Gmail" }),
+    );
+    await waitFor(() => expect(getGmailConnectUrl).toHaveBeenCalled());
+  });
 
-    fireEvent.click(keep);
+  it("shows a quiet empty state when Gmail is connected but the month is empty", async () => {
+    mockFeed([]);
+    renderMoney();
+    expect(await screen.findByTestId("money-feed-empty")).toHaveTextContent(
+      "Nothing this month yet.",
+    );
+  });
+
+  it("shows a feed error with a retry", async () => {
+    vi.mocked(listTransactions).mockRejectedValue(new Error("boom"));
+    renderMoney();
+    const error = await screen.findByTestId("money-feed-error");
+    vi.mocked(listTransactions).mockResolvedValue({
+      transactions: [FUEL],
+      count: 1,
+      total_minor: 0,
+    });
+    fireEvent.click(within(error).getByRole("button", { name: "Try again" }));
+    expect(await findRow("t-fuel")).toBeInTheDocument();
+  });
+});
+
+describe("Transaction drawer", () => {
+  async function openFuel() {
+    renderMoney();
+    const row = await findRow("t-fuel");
+    fireEvent.click(within(row).getByRole("button", { name: /Fuel at Sri/ }));
+    return screen.findByTestId("money-transaction-drawer");
+  }
+
+  it("shows the evidence behind the row", async () => {
+    const drawer = await openFuel();
+    expect(
+      await within(drawer).findByText(
+        "You've spent Rs 2,400 on your HDFC card",
+      ),
+    ).toBeInTheDocument();
+    expect(drawer).toHaveTextContent("alerts@hdfcbank.net");
+    expect(drawer).toHaveTextContent("Card alert");
+    expect(listTransactionEvidence).toHaveBeenCalledWith("t-fuel");
+  });
+
+  it("says evidence isn't available when the read isn't shipped", async () => {
+    vi.mocked(listTransactionEvidence).mockResolvedValue(null);
+    const drawer = await openFuel();
+    expect(
+      await within(drawer).findByText("Evidence isn't available yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("saves an edited title, type and tags with undo", async () => {
+    const drawer = await openFuel();
+
+    fireEvent.change(within(drawer).getByLabelText("Title"), {
+      target: { value: "Fuel for the Vizag trip" },
+    });
+    fireEvent.change(within(drawer).getByLabelText("Tags"), {
+      target: { value: "car, Vizag Trip" },
+    });
+    fireEvent.click(within(drawer).getByRole("radio", { name: "Refund" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-sorted", {
-        head_id: "h-dining",
-        status: "posted",
-        my_share_minor: 300000,
-      }),
+      expect(updateTransaction).toHaveBeenCalledWith(
+        "t-fuel",
+        expect.objectContaining({
+          title: "Fuel for the Vizag trip",
+          tags: ["car", "vizag-trip"],
+          direction: "refund",
+          my_share_minor: 240000,
+        }),
+      ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenLastCalledWith(
+        "t-fuel",
+        expect.objectContaining({
+          title: "Fuel at Sri Sita Rama Fuels",
+          tags: ["car"],
+          direction: "expense",
+        }),
+      ),
     );
   });
 
-  it("creates a shared expense with My share from the modal", async () => {
-    renderMoney();
-    await screen.findByTestId("finance-available-value");
-
-    fireEvent.click(screen.getByRole("button", { name: "Add expense" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("You paid"), {
-      target: { value: "6000" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("My share (optional)"), {
-      target: { value: "2000" },
-    });
-    fireEvent.change(within(dialog).getByLabelText("Head"), {
+  it("applies the change to this payee when asked", async () => {
+    const drawer = await openFuel();
+    fireEvent.change(within(drawer).getByLabelText("Head"), {
       target: { value: "h-dining" },
     });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Add expense" }),
+      within(drawer).getByRole("switch", {
+        name: "Always for Sri Sita Rama Fuels",
+      }),
     );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(applyPayeeRule).toHaveBeenCalledWith("t-fuel"));
+    expect(
+      await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i),
+    ).toBeInTheDocument();
+
+    // The save itself stays undoable even when a rule rode on it.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenLastCalledWith(
+        "t-fuel",
+        expect.objectContaining({ head_id: "h-fuel", direction: "expense" }),
+      ),
+    );
+  });
+
+  it("keeps the drawer open when a refetch drops its row from the feed", async () => {
+    const drawer = await openFuel();
+    fireEvent.change(within(drawer).getByLabelText("Title"), {
+      target: { value: "Half-typed" },
+    });
+    mockFeed([UNNAMED]);
+    await act(() => queryClient.invalidateQueries());
+    await findRow("t-unnamed");
+    await waitFor(() =>
+      expect(screen.queryByTestId("money-row-t-fuel")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("money-transaction-drawer")).toBeInTheDocument();
+    expect(screen.getByLabelText("Title")).toHaveValue("Half-typed");
+  });
+
+  it("hides the payee rule once the backend says it isn't there", async () => {
+    vi.mocked(applyPayeeRule).mockResolvedValue(null);
+    const drawer = await openFuel();
+    fireEvent.click(
+      within(drawer).getByRole("switch", {
+        name: "Always for Sri Sita Rama Fuels",
+      }),
+    );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(/payee rules aren't available yet/i),
+    ).toBeInTheDocument();
+    const row = await findRow("t-fuel");
+    fireEvent.click(within(row).getByRole("button", { name: /Fuel at Sri/ }));
+    const reopened = await screen.findByTestId("money-transaction-drawer");
+    expect(
+      within(reopened).queryByRole("switch", { name: /Always for/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("deletes with undo", async () => {
+    const drawer = await openFuel();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(deleteTransaction).toHaveBeenCalledWith("t-fuel"),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(restoreTransaction).toHaveBeenCalledWith("t-fuel"),
+    );
+  });
+});
+
+describe("Add", () => {
+  it("adds an investment with a title, tags and a place", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Investment" }));
+    fireEvent.change(within(dialog).getByLabelText("Amount"), {
+      target: { value: "5000" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Title (optional)"), {
+      target: { value: "Gold ETF" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Tags (optional)"), {
+      target: { value: "gold" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Place (optional)"), {
+      target: { value: "Hyderabad" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
     await waitFor(() =>
       expect(createTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
-          amount_minor: 600000,
-          my_share_minor: 200000,
-          head_id: "h-dining",
+          amount_minor: 500000,
+          direction: "investment",
+          title: "Gold ETF",
+          tags: ["gold"],
+          place: "Hyderabad",
         }),
       ),
     );
-    expect(await screen.findByText(/Expense added/)).toBeInTheDocument();
-  });
-
-  it("lists expenses with a total and hides the review strip when empty", async () => {
-    vi.mocked(listTransactions).mockResolvedValue({
-      transactions: [
-        transaction({
-          id: "t-1",
-          merchant: "HP Petrol",
-          head_id: "h-fuel",
-          head_name: "Fuel",
-        }),
-      ],
-      count: 1,
-      total_minor: 64000,
-    });
-    renderMoney();
-
-    expect(await screen.findByText("HP Petrol")).toBeInTheDocument();
-    expect(screen.queryByTestId("finance-review")).toBeNull();
-  });
-
-  it("shows the empty state when there are no expenses", async () => {
-    vi.mocked(listTransactions).mockResolvedValue({
-      transactions: [],
-      count: 0,
-      total_minor: 0,
-    });
-    renderMoney();
-
-    expect(await screen.findByText("No expenses yet.")).toBeInTheDocument();
-  });
-
-  it("saves payday and buffer settings", async () => {
-    renderMoney();
-    await screen.findByTestId("finance-settings");
-
-    fireEvent.change(screen.getByLabelText("Payday day"), {
-      target: { value: "5" },
-    });
-    fireEvent.change(screen.getByLabelText("Buffer (₹)"), {
-      target: { value: "20000" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-
-    await waitFor(() =>
-      expect(updateSettings).toHaveBeenCalledWith({
-        payday_day: 5,
-        buffer_minor: 2000000,
-      }),
-    );
-  });
-
-  it("shows a quiet error state when Available fails", async () => {
-    vi.mocked(fetchOverview).mockRejectedValue(new Error("offline"));
-    renderMoney();
-
-    expect(await screen.findByText(/Money didn't load/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Try again" }),
-    ).toBeInTheDocument();
-  });
-
-  it("filters the chart and the by-Head list together", async () => {
-    renderMoney();
-    const trendsCard = await screen.findByTestId("finance-trends");
-    const byHead = within(trendsCard).getByTestId("finance-by-head");
-    await within(byHead).findByText("₹48,226 total");
-
-    // All: the current month, both Heads, descending.
-    expect(within(trendsCard).getAllByText("₹48,226").length).toBeGreaterThan(
-      0,
-    );
-    expect(within(byHead).getByText("Dining")).toBeInTheDocument();
-
-    fireEvent.click(
-      within(trendsCard).getByRole("button", { name: "One-off" }),
-    );
-
-    expect(
-      within(trendsCard).getByRole("img", { name: /one-off/i }),
-    ).toBeInTheDocument();
-    expect(within(trendsCard).getAllByText("₹5,299").length).toBeGreaterThan(0);
-    expect(within(byHead).getByText("₹1,000 total")).toBeInTheDocument();
-    expect(within(byHead).queryByText("Dining")).toBeNull();
-    expect(within(byHead).getByText("Not sorted yet")).toBeInTheDocument();
-
-    fireEvent.click(
-      within(trendsCard).getByRole("button", { name: "Regular" }),
-    );
-
-    expect(within(trendsCard).getAllByText("₹42,927").length).toBeGreaterThan(
-      0,
-    );
-    expect(within(byHead).getByText("₹47,226 total")).toBeInTheDocument();
-    expect(within(byHead).getByText("Dining")).toBeInTheDocument();
-    expect(within(byHead).getByText("Not sorted yet")).toBeInTheDocument();
-  });
-
-  it("shows an honest empty state when there is no spending yet", async () => {
-    vi.mocked(fetchTrends).mockResolvedValue({
-      total: [],
-      by_head: [],
-      current_month_total_minor: 0,
-      current_month_one_off_minor: 0,
-    });
-    renderMoney();
-
-    expect(
-      await screen.findByText("No spending recorded yet."),
-    ).toBeInTheDocument();
-  });
-
-  it("shows an explicit trends error with a retry", async () => {
-    vi.mocked(fetchTrends).mockRejectedValue(new Error("offline"));
-    renderMoney();
-
-    const trendsCard = await screen.findByTestId("finance-trends");
-    expect(
-      await within(trendsCard).findByText("Trends didn't load."),
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      within(trendsCard).getByRole("button", { name: "Try again" }),
-    );
-    await waitFor(() => expect(fetchTrends).toHaveBeenCalledTimes(2));
-  });
-
-  it("shows a staged capture with evidence and accepts its suggested Head", async () => {
-    vi.mocked(listReviewCandidates).mockResolvedValue([CAPTURE_CANDIDATE]);
-    renderMoney();
-
-    const row = await screen.findByTestId("finance-review-candidate-cap-1");
-    expect(within(row).getByText("Phone")).toBeInTheDocument();
-    expect(within(row).getByText("Suggested: Car service")).toBeInTheDocument();
-    expect(within(row).getByText(/alerts@hdfcbank\.com/)).toBeInTheDocument();
-
-    fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
-    await waitFor(() =>
-      expect(acceptReviewCandidate).toHaveBeenCalledWith("cap-1", {
-        head_id: "h-car",
-      }),
-    );
-  });
-
-  it("accepts a capture with a Head override from the strip", async () => {
-    vi.mocked(listReviewCandidates).mockResolvedValue([CAPTURE_CANDIDATE]);
-    renderMoney();
-
-    const row = await screen.findByTestId("finance-review-candidate-cap-1");
-    fireEvent.change(within(row).getByLabelText("Head for CAR SERVICE"), {
-      target: { value: "h-fuel" },
-    });
-    fireEvent.click(within(row).getByRole("button", { name: "Accept" }));
-
-    await waitFor(() =>
-      expect(acceptReviewCandidate).toHaveBeenCalledWith("cap-1", {
-        head_id: "h-fuel",
-      }),
-    );
-  });
-
-  it("ignores a staged capture", async () => {
-    vi.mocked(listReviewCandidates).mockResolvedValue([CAPTURE_CANDIDATE]);
-    renderMoney();
-
-    const row = await screen.findByTestId("finance-review-candidate-cap-1");
-    fireEvent.click(within(row).getByRole("button", { name: "Ignore" }));
-
-    await waitFor(() =>
-      expect(ignoreReviewCandidate).toHaveBeenCalledWith("cap-1"),
-    );
-  });
-
-  it("shows the page header and the add-expense affordance", async () => {
-    renderMoney();
-    expect(
-      await screen.findByRole("heading", { name: "Money" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Add expense" }),
-    ).toBeInTheDocument();
-  });
-
-  it("sends expense search to the backend as q", async () => {
-    renderMoney();
-    await screen.findByTestId("finance-expenses");
-
-    fireEvent.change(screen.getByLabelText("Search expenses"), {
-      target: { value: "Swiggy" },
-    });
-
-    await waitFor(() =>
-      expect(listTransactions).toHaveBeenCalledWith(
-        expect.objectContaining({ q: "Swiggy", limit: 50 }),
-      ),
-    );
-  });
-
-  it("sends the Head filter as head_id", async () => {
-    renderMoney();
-    await screen.findByTestId("finance-expenses");
-
-    fireEvent.change(screen.getByLabelText("Filter by Head"), {
-      target: { value: "h-fuel" },
-    });
-
-    await waitFor(() =>
-      expect(listTransactions).toHaveBeenCalledWith(
-        expect.objectContaining({ head_id: "h-fuel" }),
-      ),
-    );
-  });
-
-  it("keeps My share equal to the new total when a non-split total is edited up", async () => {
-    mockMainTransactions([
-      transaction({
-        id: "t-toit",
-        merchant: "Toit",
-        amount_minor: 200000,
-        my_share_minor: 200000,
-        head_id: "h-dining",
-        head_name: "Dining",
-      }),
-    ]);
-    renderMoney();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Toit" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("You paid"), {
-      target: { value: "6000" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Save changes" }),
-    );
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith(
-        "t-toit",
-        expect.objectContaining({
-          amount_minor: 600000,
-          my_share_minor: 600000,
-        }),
-      ),
-    );
-  });
-
-  it("keeps a split expense's My share when only the merchant is edited", async () => {
-    mockMainTransactions([
-      transaction({
-        id: "t-split",
-        merchant: "Toit",
-        amount_minor: 600000,
-        my_share_minor: 200000,
-        head_id: "h-dining",
-        head_name: "Dining",
-      }),
-    ]);
-    renderMoney();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Toit" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Paid to (optional)"), {
-      target: { value: "Toit Indiranagar" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Save changes" }),
-    );
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith(
-        "t-split",
-        expect.objectContaining({
-          merchant: "Toit Indiranagar",
-          my_share_minor: 200000,
-        }),
-      ),
-    );
-  });
-
-  it("offers an undo that removes a just-created expense", async () => {
-    renderMoney();
-    await screen.findByTestId("finance-available-value");
-
-    fireEvent.click(screen.getByRole("button", { name: "Add expense" }));
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("You paid"), {
-      target: { value: "6000" },
-    });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Add expense" }),
-    );
-
-    expect(await screen.findByText(/Expense added/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() =>
       expect(deleteTransaction).toHaveBeenCalledWith("t-new"),
     );
   });
+});
 
-  it("shows quiet inline errors for failed accounts, bills and settings reads", async () => {
-    vi.mocked(listAccounts).mockRejectedValue(new Error("offline"));
-    vi.mocked(listBills).mockRejectedValue(new Error("offline"));
-    vi.mocked(fetchSettings).mockRejectedValue(new Error("offline"));
+describe("Settings drawer", () => {
+  async function openSettings() {
     renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Money settings" }));
+    return screen.findByTestId("money-settings-drawer");
+  }
 
+  it("holds Gmail, accounts, Bills, payday and payee rules", async () => {
+    const drawer = await openSettings();
+    expect(await within(drawer).findByText("owner@example.com")).toBeVisible();
+    expect(within(drawer).getByText("Netflix")).toBeInTheDocument();
+    expect(within(drawer).getByLabelText("Payday day")).toHaveValue("29");
     expect(
-      await screen.findByText("Accounts didn't load."),
+      await within(drawer).findByText("Sri Sita Rama Fuels"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Bills didn't load.")).toBeInTheDocument();
-    expect(screen.getByText("Money settings didn't load.")).toBeInTheDocument();
   });
 
-  it("retries an accounts read from its inline error", async () => {
-    vi.mocked(listAccounts).mockRejectedValue(new Error("offline"));
-    renderMoney();
+  it("confirms a discovered account", async () => {
+    const drawer = await openSettings();
+    fireEvent.click(
+      await within(drawer).findByRole("button", { name: "Confirm ICICI" }),
+    );
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith("a-icici", {
+        discovered: false,
+      }),
+    );
 
-    const card = await screen.findByTestId("finance-accounts-error");
-    fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenLastCalledWith(
+        "a-icici",
+        expect.objectContaining({
+          name: "ICICI",
+          institution: "ICICI Bank",
+          discovered: true,
+          is_archived: false,
+        }),
+      ),
+    );
   });
 
-  it("shows an explicit review read error without hiding the page", async () => {
-    vi.mocked(listTransactions).mockImplementation(async (filters = {}) => {
-      if (filters.status === "needs_review") throw new Error("offline");
-      return LIST;
+  it("deletes a payee rule with undo", async () => {
+    const drawer = await openSettings();
+    fireEvent.click(
+      await within(drawer).findByRole("button", {
+        name: "Delete rule for Sri Sita Rama Fuels",
+      }),
+    );
+    await waitFor(() => expect(deleteRule).toHaveBeenCalledWith("r-1"));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(createRule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          match_key: "sri sita rama fuels",
+          head_id: "h-fuel",
+        }),
+      ),
+    );
+  });
+
+  it("disconnects Gmail after a confirm", async () => {
+    const drawer = await openSettings();
+    fireEvent.click(
+      await within(drawer).findByRole("button", { name: "Disconnect" }),
+    );
+    const confirm = await screen.findByRole("dialog", {
+      name: "Disconnect Gmail?",
     });
-    renderMoney();
-
-    expect(await screen.findByText("Review didn't load.")).toBeInTheDocument();
-    expect(screen.getByTestId("finance-available-value")).toBeInTheDocument();
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Disconnect" }),
+    );
+    await waitFor(() => expect(disconnectGmail).toHaveBeenCalled());
   });
 
-  it("renders a partial Available payload without crashing", () => {
-    const partial = {
-      available_minor: 1000,
-      currency: "INR",
-      window: { start: "2026-10-30", end: "2026-11-29" },
-      components: {
-        money_on_hand_minor: 1000,
-        card_dues_minor: 0,
-        bills_due_minor: 0,
-        planned_task_costs_minor: 0,
-        buffer_minor: 0,
-      },
-      accounts: [],
-    } as unknown as FinanceOverviewPayload;
-    render(<FinanceOverviewView payload={partial} />);
-
-    expect(screen.getByTestId("finance-available-value")).toHaveTextContent(
-      "₹10",
+  it("saves payday and buffer", async () => {
+    const drawer = await openSettings();
+    fireEvent.change(await within(drawer).findByLabelText("Payday day"), {
+      target: { value: "1" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: "Save settings" }),
+    );
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith({
+        payday_day: 1,
+        buffer_minor: 1000000,
+      }),
     );
   });
 
+  it("hides sections whose endpoints aren't shipped", async () => {
+    vi.mocked(listRules).mockResolvedValue(null);
+    vi.mocked(fetchGmailConnection).mockResolvedValue(null);
+    const drawer = await openSettings();
+    expect(
+      await within(drawer).findByText("Gmail connection isn't available yet."),
+    ).toBeInTheDocument();
+    expect(within(drawer).queryByText("Payee rules")).not.toBeInTheDocument();
+  });
+});
+
+describe("Assistant Panes", () => {
   it("renders the finance.overview payload in the Pane form", () => {
-    render(
-      <FinanceOverviewView
-        payload={overview() as unknown as FinanceOverviewPayload}
-      />,
-    );
-
-    expect(screen.getByTestId("finance-overview-view")).toBeInTheDocument();
-    expect(screen.getByTestId("finance-available-value")).toHaveTextContent(
+    const payload = overview() as FinanceOverviewPayload;
+    render(<FinanceOverviewView payload={payload} />);
+    expect(screen.getByTestId("finance-overview-card")).toHaveTextContent(
       "₹1,29,561",
     );
   });
 
-  it("registers the finance.overview View Component", () => {
+  it("registers the finance.overview and finance.trends View Components", () => {
     expect(getViewComponent("finance.overview")).toBeTruthy();
-  });
-
-  it("registers the finance.trends View Component for the Pane", () => {
-    expect(getViewComponent("finance.trends")).toMatchObject({
-      id: "finance.trends",
-      title: "Spending trends",
-      form: "pane",
-    });
+    expect(getViewComponent("finance.trends")).toBeTruthy();
   });
 });
