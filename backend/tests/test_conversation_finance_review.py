@@ -198,7 +198,7 @@ async def test_an_account_item_opens_its_newest_waiting_row(client, db, sample_u
     assert params["waiting_count"] == 2
     assert params["ref"] == {"type": "account", "id": card.id}
     assert params["transaction"]["id"] in {newest.id, item.parsed_data["transaction_id"]}
-    assert [option["label"] for option in params["options"]] == ["Yes, mine", "Not mine"]
+    assert [option["label"] for option in params["options"]] == ["Yes, mine"]
     (message,) = await _messages(client, sample_user.id)
     assert "is it yours? 2 payments wait on it" in message["content"]
 
@@ -503,50 +503,19 @@ async def test_mine_confirms_the_account_and_posts_every_waiting_row(client, db,
     assert (await _item_for(db, sample_user.id, "account", card.id)).status == "pending"
 
 
-async def test_not_mine_archives_the_account_and_undo_brings_it_back(db, sample_user):
-    card = await _card(db, sample_user.id)
-    rows = [await _waiting_on(db, sample_user.id, card) for _ in range(2)]
-    assert (await _item_for(db, sample_user.id, "account", card.id)).status == "pending"
-
-    # Only the owner's tap in the panel removes an account (the Pane's action).
-    result = await _run(
-        db,
-        sample_user,
-        "finance.answer_review",
-        {"expense_id": rows[1].id, "answer": "Not mine"},
-    )
-
-    await db.refresh(card)
-    assert card.is_archived is True
-    for row in rows:
-        await db.refresh(row)
-        assert row.deleted_at is not None
-    assert (await _item_for(db, sample_user.id, "account", card.id)).status == "dismissed"
-    assert result.views[0].params["removed"] is True
-
-    await _undo(db, sample_user, result)
-    await db.refresh(card)
-    assert (card.is_archived, card.discovered) == (False, True)
-    for row in rows:
-        await db.refresh(row)
-        assert row.deleted_at is None and row.status == "needs_review"
-    assert (await _item_for(db, sample_user.id, "account", card.id)).status == "pending"
-
-
 async def test_not_mine_from_chat_is_never_applied_without_the_owners_tap(db, sample_user):
     card = await _card(db, sample_user.id)
     rows = [await _waiting_on(db, sample_user.id, card) for _ in range(2)]
 
+    # "Not mine" is no longer an answer: disowning is Archive in settings.
     for answer in ("Not mine", "not_mine", "no"):
-        result = await _run(
-            db, sample_user, "finance.update_expense", {"expense_id": rows[0].id, "answer": answer}
-        )
-        assert result.output["needs_clarification"] is True
-        assert result.undo is None
-        assert "tap “Not mine” in the panel" in result.output["summary"]
-        # The Pane comes back with the chip to tap.
-        (view,) = result.views
-        assert [o["label"] for o in view.params["options"]] == ["Yes, mine", "Not mine"]
+        with pytest.raises(ValueError):
+            await _run(
+                db,
+                sample_user,
+                "finance.update_expense",
+                {"expense_id": rows[0].id, "answer": answer},
+            )
 
     await db.refresh(card)
     assert (card.is_archived, card.discovered) == (False, True)
@@ -680,7 +649,7 @@ async def test_the_turn_context_names_the_open_money_question(client, db, sample
     assert block.startswith(MONEY_REVIEW_HEADER)
     assert f"transaction id: {row.id}" in block
     assert "question: Is HDFC Bank ••9556 yours?" in block
-    assert '"Yes, mine" | "Not mine"' in block
+    assert '"Yes, mine"' in block and "Not mine" not in block
     assert "1 payment(s) on this account wait" in block
 
     # Once answered, the block goes quiet.
@@ -891,33 +860,6 @@ async def test_undo_leaves_an_account_confirmed_later_in_settings(db, sample_use
     await db.refresh(row)
     assert card.discovered is False and card.name == "My HDFC card"
     assert row.status == "posted"
-
-
-async def test_an_automated_balance_update_does_not_block_undoing_not_mine(db, sample_user):
-    card = await _card(db, sample_user.id)
-    rows = [await _waiting_on(db, sample_user.id, card) for _ in range(2)]
-    result = await _run(
-        db, sample_user, "finance.answer_review", {"expense_id": rows[0].id, "answer": "Not mine"}
-    )
-    # An alert's balance line lands later (not the owner acting).
-    await db.refresh(card)
-    await service.update_account(
-        db, sample_user.id, card, {"balance_minor": 50000}, owner_edit=False
-    )
-
-    undone = await _undo(db, sample_user, result)
-
-    assert undone.output == {
-        "restored": True,
-        "rows_restored": 2,
-        "rows_kept": 0,
-        "account_restored": True,
-    }
-    await db.refresh(card)
-    assert (card.is_archived, card.discovered) == (False, True)
-    for row in rows:
-        await db.refresh(row)
-        assert row.deleted_at is None and row.status == "needs_review"
 
 
 async def test_an_undo_with_nothing_left_to_restore_says_so(db, sample_user):

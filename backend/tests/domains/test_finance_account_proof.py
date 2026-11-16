@@ -391,7 +391,10 @@ async def test_requeue_v2_confirms_proven_accounts_and_posts_what_waited_on_them
     assert rows[corpus.UNKNOWN_HEAD.id].status == "posted"
     # The NEFT row waited on its type too: it asks that next.
     assert rows[neft.id].status == "needs_review"
-    assert rows[neft.id].review_question == "₹25,000 to RAJESH KUMAR — spending or money moved?"
+    assert (
+        rows[neft.id].review_question
+        == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
+    )
     addon = rows[ADD_ON.id]
     assert addon.review_question == "Is HDFC Bank ••7777 yours?"
     assert addon.review_options == [{"label": "Yes, mine", "patch": {"account_answer": "mine"}}]
