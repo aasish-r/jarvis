@@ -3,7 +3,7 @@
 # shadows the rebound `app` FastAPI instance used in the client fixture.
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.core.models  # noqa: F401
 import app.domains.assistant_actions.models  # noqa: F401
@@ -43,14 +43,14 @@ import app.domains.tasks.models  # noqa: F401
 import app.domains.timetable.models  # noqa: F401
 import app.domains.weekly_summaries.models  # noqa: F401
 import app.domains.wellbeing.models  # noqa: F401
-from app.core.db import get_db
+from app.core.db import JarvisSession, get_db
 from app.core.models import Base
 from app.main import app
 
 TEST_DATABASE_URL = "sqlite+aiosqlite://"
 
 engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-test_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+test_session = async_sessionmaker(engine, class_=JarvisSession, expire_on_commit=False)
 
 # The schema is created once per worker process instead of once per test; recreating 60
 # tables for every test dominated the suite runtime. Between tests we delete rows in

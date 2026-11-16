@@ -3,9 +3,11 @@
 A verified alert names an institution (taken from its DKIM domain, never from
 the model) and the last-4 digits code found in the body. That pair finds the
 owner's account, or creates a ``discovered`` one named after the bank ("HDFC
-Bank", "HDFC Bank Credit Card") with the digits stored separately. Rows on a
-discovered account wait for the owner's one answer to "Is HDFC Bank ••2210
-yours?" (``finance_service.account_review_question``) before anything posts.
+Bank", "HDFC Bank Credit Card") with the digits stored separately. When the
+bank's own alert says the digits are the owner's (``Assessment.account_owned``)
+the account is confirmed at once (:func:`confirm_owned`); otherwise rows on it
+wait for the owner's one answer to "Is HDFC Bank ••2210 yours?"
+(``finance_service.account_review_question``) before anything posts.
 
 Institution names are compared on a normalised key, so an account the owner
 created as "HDFC" matches alerts from "HDFC Bank". An account the owner archived
@@ -62,16 +64,35 @@ def _same_vehicle(rows: list[FinanceAccount], vehicle: str) -> list[FinanceAccou
     return named or [row for row in rows if not plates(row)]
 
 
+async def _issuer_wallets(db: AsyncSession, user_id: str, institution: str) -> list[FinanceAccount]:
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(FinanceAccount.user_id == user_id, FinanceAccount.kind == "wallet")
+        .order_by(FinanceAccount.created_at)
+    )
+    return [row for row in result.scalars().all() if same_institution(row.institution, institution)]
+
+
 async def find_account(
     db: AsyncSession,
     user_id: str,
     *,
     institution: str,
-    last4: str,
+    last4: str | None,
     kind: str,
     vehicle: str | None = None,
 ) -> tuple[FinanceAccount | None, bool]:
-    """``(account, archived_match)``: a live account, or whether one was archived."""
+    """``(account, archived_match)``: a live account, or whether one was archived.
+
+    A toll that names no vehicle (``last4`` None) is on the issuer's tag: the
+    "ICICI FASTag" wallet, else the owner's only wallet from that issuer.
+    """
+    if kind == "wallet" and last4 is None:
+        wallets = await _issuer_wallets(db, user_id, institution)
+        keyed = [row for row in wallets if row.last4 is None]
+        rows = keyed or (wallets if len(wallets) == 1 else [])
+        live = next((row for row in rows if not row.is_archived), None)
+        return live, live is None and bool(rows)
     result = await db.execute(
         select(FinanceAccount)
         .where(
@@ -88,18 +109,41 @@ async def find_account(
     return live, live is None and bool(rows)
 
 
+async def conflicts(db: AsyncSession, user_id: str, account: FinanceAccount) -> bool:
+    """Another of the owner's accounts has these digits as a different kind or bank.
+
+    Then the digits could belong to either, so the owner is asked; a FASTag's
+    digits are a vehicle's, never compared with a bank's.
+    """
+    if account.kind == "wallet" or not account.last4:
+        return False
+    result = await db.execute(
+        select(FinanceAccount).where(
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.last4 == account.last4,
+            FinanceAccount.id != account.id,
+            FinanceAccount.kind != "wallet",
+        )
+    )
+    return any(
+        other.kind != account.kind or not same_institution(other.institution, account.institution)
+        for other in result.scalars().all()
+    )
+
+
 async def discover_account(
     db: AsyncSession,
     user_id: str,
     *,
     institution: str,
-    last4: str,
+    last4: str | None,
     kind: str,
     vehicle: str | None = None,
 ) -> FinanceAccount | None:
     """The owner's account for institution + last-4, created ``discovered`` if new.
 
     ``None`` when the owner archived that account: the row then stages without one.
+    The caller confirms it when the alert proves it is the owner's (``confirm_owned``).
     """
     account, archived = await find_account(
         db, user_id, institution=institution, last4=last4, kind=kind, vehicle=vehicle
@@ -117,6 +161,19 @@ async def discover_account(
             "discovered": True,
         },
     )
+
+
+async def confirm_owned(db: AsyncSession, user_id: str, account: FinanceAccount) -> bool:
+    """Confirm a discovered account the bank's own alert proved is the owner's.
+
+    The same path as the owner's "Yes, mine": every row that waited only on the
+    account posts. Not when another account has these digits as a different kind
+    or bank (the owner is asked then). ``True`` when it confirmed.
+    """
+    if not account.discovered or account.is_archived or await conflicts(db, user_id, account):
+        return False
+    await finance_service._confirm_account(db, user_id, account)
+    return True
 
 
 async def update_balance(

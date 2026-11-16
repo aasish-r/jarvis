@@ -191,14 +191,15 @@ async def approve_suggestion_route(
                 "message": f"Suggestion is already {suggestion.status}",
             },
         )
-    if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
-        # Opening a check-back seeds the conversation; it is never approved. The
-        # Android bell's generic Approve affordance is replaced in #190.
+    if coaching_suggestions.is_opened_not_approved(suggestion.type):
+        # Opening a check-back or a Money question seeds the conversation; it is
+        # never approved. The Android bell's generic Approve affordance is
+        # replaced in #190.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "error": "opened_not_approved",
-                "message": "Open the check-back to answer it; it is not approved.",
+                "message": "Open it to answer it; it is not approved.",
             },
         )
     try:

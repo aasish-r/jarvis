@@ -6,10 +6,15 @@ import type { InAppNotification } from "../api/notifications";
 import { useNotificationInbox } from "../hooks/useNotificationInbox";
 import { useSuggestions } from "../hooks/useSuggestions";
 import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
-import { bellRank, COACHING_CHECK_BACK } from "../lib/coachingBell";
+import {
+  bellRank,
+  COACHING_CHECK_BACK,
+  moneyQueueRemaining,
+  suggestionBellRank,
+} from "../lib/coachingBell";
 import { applyEffects } from "../lib/effects";
 import type { Suggestion } from "../types/api";
-import { Popover } from "../ui";
+import { OptionRow, Popover, Text } from "../ui";
 import { BellCard } from "./BellCard";
 import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
 import { useConversationSpine } from "./useConversationSpine";
@@ -25,7 +30,7 @@ type BellFeedItem =
 
 function feedRank(item: BellFeedItem): number {
   return item.kind === "suggestion"
-    ? bellRank(item.suggestion.type)
+    ? suggestionBellRank(item.suggestion)
     : bellRank(null);
 }
 
@@ -62,6 +67,9 @@ export function BellDropdown({ onOpenConversation }: Props) {
   const bellRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const totalCount = count + unreadCount;
+  // The bell shows a few Money questions; the rest wait on Money's "Needs a
+  // look", one line away, instead of flooding the bell after a backfill.
+  const moreOnMoney = moneyQueueRemaining(suggestions);
   const feed: BellFeedItem[] = [
     ...suggestions.map((suggestion) => ({
       kind: "suggestion" as const,
@@ -208,6 +216,22 @@ export function BellDropdown({ onOpenConversation }: Props) {
               />
             ),
           )
+        )}
+        {moreOnMoney > 0 && (
+          <OptionRow
+            variant="flush"
+            className="rounded-none px-4 py-3"
+            onClick={() => {
+              setOpen(false);
+              navigate("/money?filter=review");
+            }}
+          >
+            <Text variant="muted">
+              {moreOnMoney === 1
+                ? "1 more on Money ›"
+                : `${moreOnMoney} more on Money ›`}
+            </Text>
+          </OptionRow>
         )}
       </Popover>
 

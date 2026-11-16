@@ -319,7 +319,10 @@ async def _execute_capability(
     raised. ``trust_result`` is None when the call could not be resolved.
     """
     capability = registry.resolve_tool(call.name)
-    if capability is None:
+    if capability is None or capability.hidden:
+        # Hidden Capabilities (undo adapters, a Pane's own tap) are reachable only
+        # through their own path — the undo route, ``/actions/invoke`` — never as
+        # a tool the model names, even when it guesses the name.
         logger.warning("Assistant called unknown capability name=%s", call.name)
         return None, f"Unknown capability '{call.name}'."
     try:

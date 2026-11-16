@@ -6,6 +6,8 @@
 
 export const COACHING_CHECK_BACK = "coaching_check_back";
 export const COACHING_OFFER = "coaching_offer";
+/** A Money question mirrored into the bell by the finance domain. */
+export const FINANCE_REVIEW = "finance_review";
 
 const COACHING_TYPES = new Set([COACHING_CHECK_BACK, COACHING_OFFER]);
 
@@ -17,6 +19,13 @@ const COACHING_TYPES = new Set([COACHING_CHECK_BACK, COACHING_OFFER]);
 export const CHECK_BACK_RANK = 0;
 export const OFFER_RANK = 1;
 export const DEFAULT_RANK = 2;
+/**
+ * Money questions sit at the foot of the bell, account questions ("Is HDFC
+ * Bank ••9556 yours?") before row questions — the backend's
+ * `finance_review.bell_rank`.
+ */
+export const MONEY_ACCOUNT_RANK = 3;
+export const MONEY_ROW_RANK = 4;
 
 const RANKS: Record<string, number> = {
   [COACHING_CHECK_BACK]: CHECK_BACK_RANK,
@@ -32,6 +41,34 @@ export function bellRank(type: string | null | undefined): number {
   return RANKS[type] ?? DEFAULT_RANK;
 }
 
+/** The rank of one bell suggestion; a Money question ranks by its kind. */
+export function suggestionBellRank(suggestion: {
+  type: string;
+  parsed_data: Record<string, unknown>;
+}): number {
+  if (suggestion.type === FINANCE_REVIEW) {
+    return suggestion.parsed_data["ref_type"] === "account"
+      ? MONEY_ACCOUNT_RANK
+      : MONEY_ROW_RANK;
+  }
+  return bellRank(suggestion.type);
+}
+
+/**
+ * How many more Money questions wait on Money beyond the bell's own items (the
+ * "N more on Money" line). Every Money item carries the same count.
+ */
+export function moneyQueueRemaining(
+  suggestions: readonly {
+    type: string;
+    parsed_data: Record<string, unknown>;
+  }[],
+): number {
+  const money = suggestions.find((s) => s.type === FINANCE_REVIEW);
+  const value = money?.parsed_data["queue_remaining"];
+  return typeof value === "number" && value > 0 ? value : 0;
+}
+
 /** Display label; non-coaching suggestions keep their raw type string. */
 export function suggestionTypeLabel(type: string): string {
   switch (type) {
@@ -39,6 +76,8 @@ export function suggestionTypeLabel(type: string): string {
       return "Check-back";
     case COACHING_OFFER:
       return "Plan offer";
+    case FINANCE_REVIEW:
+      return "Money";
     default:
       return type;
   }
@@ -50,6 +89,7 @@ export function suggestionProvenance(
   inputSourceId: string | null,
 ): string | null {
   if (type === COACHING_CHECK_BACK) return "from your tasks";
+  if (type === FINANCE_REVIEW) return "needs a look";
   if (inputSourceId) return "from journal";
   return null;
 }

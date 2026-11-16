@@ -19,7 +19,7 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import case, exists, func, literal_column, or_, select, tuple_
+from sqlalchemy import and_, case, exists, func, literal_column, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +45,8 @@ from app.domains.finance.models import (
     DEFAULT_CURRENCY,
     DEFAULT_HEADS,
     DEFAULT_PAYDAY_DAY,
+    FAMILY,
+    FAMILY_FLOWS,
     SPENDING_DIRECTIONS,
     TRANSACTION_DIRECTIONS,
     FinanceAccount,
@@ -113,6 +115,38 @@ def parse_directions(value: str | None) -> list[str] | None:
     return directions
 
 
+# The types that say money came in; every other non-family type says it went out.
+_INFLOW_DIRECTIONS = frozenset({"refund", "income"})
+# The types a family payee rule may retype: never a refund (a merchant's money
+# back) or an investment (a platform), whoever the payee is.
+_FAMILY_RETYPABLE = frozenset({"expense", "income", "transfer", FAMILY})
+
+
+def side_of_direction(direction: str, flow: str | None = None) -> str:
+    """``in`` or ``out``: which way a row's money went (family carries its own)."""
+    if direction == FAMILY:
+        return flow if flow in FAMILY_FLOWS else "out"
+    return "in" if direction in _INFLOW_DIRECTIONS else "out"
+
+
+async def _family_flow(db: AsyncSession, user_id: str, transaction: FinanceTransaction) -> str:
+    """The side a row keeps when it becomes family: the side of the type it had.
+
+    Income and refunds came in; expenses and investments went out. A transfer
+    does not say, so its email evidence decides (a credit leg came in); a
+    transfer with no evidence is taken as sent.
+    """
+    if transaction.direction == FAMILY:
+        return side_of_direction(FAMILY, transaction.flow)
+    if transaction.direction == "transfer":
+        from app.domains.finance.capture import own_money  # capture imports this module
+
+        side = await own_money.side_of(db, user_id, transaction)
+        if side in ("debit", "credit"):
+            return "in" if side == "credit" else "out"
+    return side_of_direction(transaction.direction)
+
+
 _TRANSACTION_NON_NULLABLE = (
     "amount_minor",
     "my_share_minor",
@@ -134,6 +168,20 @@ def _clean_name(value: str | None) -> str:
 
 def _effect() -> None:
     write_effect(EffectResource.finance)
+
+
+async def _sync_bell(db: AsyncSession, user_id: str) -> None:
+    """Mark the owner's Money bell stale; it is reconciled once, before commit.
+
+    Every write that can stage, answer, remove or re-key a question ends here,
+    whichever path called it (Money, the Assistant, capture, a rule re-apply,
+    pairing), so a bell item raises and resolves itself without each caller
+    knowing about the bell (``review_bell``). Marking is a dict write: a capture
+    pass staging hundreds of rows in one transaction pays for one reconcile.
+    """
+    from app.domains.finance.review_bell import mark_review_bell_stale
+
+    mark_review_bell_stale(db, user_id)
 
 
 # --- Accounts -----------------------------------------------------------------
@@ -197,7 +245,12 @@ async def update_account(
     balance without one, it is as of now. Automated callers (an "available
     balance" line in an alert) pass ``owner_edit=False`` and their own
     ``balance_as_of`` so the account stays ``discovered`` until confirmed.
+
+    The owner archiving an account ("not mine / not used") takes the rows Jarvis
+    captured on it out of every total (:func:`_archive_rows`); restoring it brings
+    exactly those back.
     """
+    was_archived = account.is_archived
     for field in ("name", "kind", "institution", "last4", "balance_minor", "is_archived"):
         if field not in data:
             continue
@@ -224,7 +277,10 @@ async def update_account(
         account.discovered = False
     if owner_edit and was_discovered and not account.discovered and not account.is_archived:
         await _confirm_account(db, user_id, account)
+    if owner_edit and account.is_archived != was_archived:
+        await _archive_rows(db, user_id, account)
     await db.flush()
+    await _sync_bell(db, user_id)
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
     await db.refresh(account)
@@ -996,19 +1052,62 @@ REVIEW_PATCH_FIELDS = frozenset(
         # "Which account paid ₹X to Y?" (#354): one of the owner's own accounts.
         "account_id",
         "duplicate_answer",
+        # Which way family money went; only beside ``direction: family``.
+        "flow",
     }
 )
 
+# A payment to or from a person is spending/income, family, or the owner's own
+# money moving. Question text is the capture's; these are its one-tap answers,
+# leading with the type the row already has so a tap on it only posts the row.
+_PERSON_ANSWERS = {
+    "debit": (
+        {"label": "Spending", "patch": {"direction": "expense"}},
+        {"label": "Family", "patch": {"direction": FAMILY}},
+        {"label": "Moved to my account", "patch": {"direction": "transfer"}},
+    ),
+    "credit": (
+        {"label": "Came in", "patch": {"direction": "income"}},
+        {"label": "Family", "patch": {"direction": FAMILY}},
+        {"label": "Moved from my account", "patch": {"direction": "transfer"}},
+    ),
+    # No proven side: the answer has to say which way the money went.
+    None: (
+        {"label": "Family — sent", "patch": {"direction": FAMILY, "flow": "out"}},
+        {"label": "Family — received", "patch": {"direction": FAMILY, "flow": "in"}},
+        {"label": "Spending", "patch": {"direction": "expense"}},
+    ),
+}
+
+
+def person_payee_review_options(side: str | None, current: str | None = None) -> list[dict]:
+    """The one-tap answers for "spending, family or money moved?" about a person.
+
+    ``side`` is the proven flow (``debit``/``credit``). With no proven side the
+    answers are "Family — sent" / "Family — received" (each sets ``flow``) and
+    Spending. ``current`` (the row's booked type) is moved first when it is one
+    of the answers. Every patch is reclassify-only and passes
+    ``REVIEW_PATCH_FIELDS``; on a proven side ``family`` keeps the row's side.
+    """
+    answers = [
+        {"label": option["label"], "patch": dict(option["patch"])}
+        for option in _PERSON_ANSWERS[side if side in ("debit", "credit") else None]
+    ]
+    answers.sort(key=lambda option: option["patch"]["direction"] != current)
+    return answers
+
+
 # --- The per-account question (#354) --------------------------------------------
 #
-# The first rows capture books on an account it just discovered ask one question
-# for the account, not one per row: "Is HDFC Bank ••2210 yours?". Every such row
-# carries the same text. "Yes, mine" (or confirming the account in settings)
-# confirms it and posts every row that
-# waited only for it; "Not mine" archives the account (so it is never
-# re-discovered) and removes those rows. Answering a row staged for another
-# reason never confirms the account.
-ACCOUNT_ANSWERS = ("mine", "not_mine")
+# Capture confirms an account itself when the bank's own alert says the digits are
+# the owner's ("debited from your A/c XX9556"). Only digits that could be someone
+# else's ask one question for the account, not one per row: "Is HDFC Bank ••2210
+# yours?". Every such row carries the same text. "Yes, mine" (or confirming the
+# account in settings) confirms it and posts every row that waited only for it.
+# An account that is not the owner's is archived from Money settings, which takes
+# its captured rows out of the totals (undoable). Answering a row staged for
+# another reason never confirms the account.
+ACCOUNT_ANSWERS = ("mine",)
 
 
 def account_review_question(account: FinanceAccount) -> str:
@@ -1019,13 +1118,10 @@ def account_review_question(account: FinanceAccount) -> str:
 
 
 def account_review_options() -> list[dict]:
-    return [
-        {"label": "Yes, mine", "patch": {"account_answer": "mine"}},
-        {"label": "Not mine", "patch": {"account_answer": "not_mine"}},
-    ]
+    return [{"label": "Yes, mine", "patch": {"account_answer": "mine"}}]
 
 
-async def _rows_waiting_on_account(
+async def rows_waiting_on_account(
     db: AsyncSession, user_id: str, account: FinanceAccount
 ) -> list[FinanceTransaction]:
     result = await db.execute(
@@ -1065,7 +1161,7 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
     # Lazy: the capture package builds on this service.
     from app.domains.finance.capture import own_money
 
-    for row in await _rows_waiting_on_account(db, user_id, account):
+    for row in await rows_waiting_on_account(db, user_id, account):
         candidate = await _staged_candidate_of(db, user_id, row.id)
         remaining = [
             reason
@@ -1093,13 +1189,49 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
     await db.flush()
 
 
-async def _disown_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
-    """Not the owner's: archive it (never re-discovered) and drop its waiting rows."""
-    now = _utcnow()
-    for row in await _rows_waiting_on_account(db, user_id, account):
-        row.deleted_at = now
-    account.is_archived = True
+async def _archive_rows(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
+    """Archiving takes the account's captured rows out of every total; restoring
+    brings exactly those back.
+
+    Archived: every waiting row on it, and every captured row the owner never
+    edited, leaves the ledger (soft, stamped with the archive moment); a manual or
+    owner-edited row is the owner's own record and stays. The account is never
+    re-discovered while archived. Restored: the rows stamped with that moment
+    return.
+    """
+    if account.is_archived:
+        now = _utcnow()
+        result = await db.execute(
+            select(FinanceTransaction).where(
+                FinanceTransaction.user_id == user_id,
+                FinanceTransaction.account_id == account.id,
+                FinanceTransaction.deleted_at.is_(None),
+                or_(
+                    FinanceTransaction.status == "needs_review",
+                    and_(
+                        FinanceTransaction.source != "manual",
+                        FinanceTransaction.user_edited.is_(False),
+                    ),
+                ),
+            )
+        )
+        for row in result.scalars().all():
+            row.deleted_at = now
+        account.archived_at = now
+    else:
+        if account.archived_at is not None:
+            result = await db.execute(
+                select(FinanceTransaction).where(
+                    FinanceTransaction.user_id == user_id,
+                    FinanceTransaction.account_id == account.id,
+                    FinanceTransaction.deleted_at == account.archived_at,
+                )
+            )
+            for row in result.scalars().all():
+                row.deleted_at = None
+        account.archived_at = None
     await db.flush()
+    await retrip_owner(db, user_id)
 
 
 async def _review_options(db: AsyncSession, user_id: str, options: list | None) -> list[dict]:
@@ -1116,6 +1248,8 @@ async def _review_options(db: AsyncSession, user_id: str, options: list | None) 
         disallowed = sorted(set(parsed.patch) - REVIEW_PATCH_FIELDS)
         if disallowed:
             raise ValueError(f"A review answer cannot set {', '.join(disallowed)}.")
+        if "flow" in parsed.patch and parsed.patch.get("direction") != FAMILY:
+            raise ValueError("Only a family answer can say which way the money went.")
         patch = TransactionUpdate.model_validate(parsed.patch).model_dump(
             mode="json", exclude_unset=True
         )
@@ -1173,6 +1307,11 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     await ensure_default_heads(db, user_id)
     review_options = await _review_options(db, user_id, data.get("review_options"))
     head, account_id, task_id = await _validate_transaction_links(db, user_id, data)
+    flow = None
+    if direction == FAMILY:
+        flow = data.get("flow") or "out"
+        if flow not in FAMILY_FLOWS:
+            raise ValueError("A family row's flow is out (sent) or in (received).")
     transaction = FinanceTransaction(
         user_id=user_id,
         occurred_on=day,
@@ -1180,6 +1319,7 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         my_share_minor=my_share_minor,
         currency=data.get("currency") or "INR",
         direction=direction,
+        flow=flow,
         one_off=bool(data.get("one_off", False)),
         head_id=head.id if head is not None else None,
         account_id=account_id,
@@ -1204,6 +1344,8 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     await db.flush()
     if transaction.place or trips.is_travel(transaction):
         await retrip_owner(db, user_id)
+    if transaction.status == "needs_review":
+        await _sync_bell(db, user_id)
     _effect()
     return transaction
 
@@ -1211,7 +1353,15 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
 # The fields whose *changed value* claims a row for the owner. Review state, a
 # task link, a note or a place never does; nor does re-sending a current value
 # (answering with the type the row already has).
-_CLAIMING_FIELDS = ("title", "head_id", "tags", "direction", "amount_minor", "my_share_minor")
+_CLAIMING_FIELDS = (
+    "title",
+    "head_id",
+    "tags",
+    "direction",
+    "flow",
+    "amount_minor",
+    "my_share_minor",
+)
 
 
 def _claim_snapshot(transaction: FinanceTransaction) -> tuple:
@@ -1261,22 +1411,14 @@ async def update_transaction(
         and transaction.review_question == account_review_question(account)
     )
     if account_answer is not None and not asks_about_account:
-        # Only a row still asking "Is <bank> ••1234 yours?" can answer it: a
-        # stray "not_mine" must never archive a confirmed account or remove rows.
+        # Only a row still asking "Is <bank> ••1234 yours?" can answer it.
         raise ValueError("This row is not asking whether its account is yours.")
-    if account_answer == "not_mine":
-        transaction.deleted_at = _utcnow()
-        if account is not None:
-            await _disown_account(db, user_id, account)
-        await db.flush()
-        await db.refresh(transaction)
-        _effect()
-        return transaction
     if account_answer == "mine":
         # Confirms the account: every row waiting only on it posts (this one
         # too); a row with another open question asks that one next.
         await _confirm_account(db, user_id, account)
         await db.flush()
+        await _sync_bell(db, user_id)
         await db.refresh(transaction)
         _effect()
         return transaction
@@ -1306,6 +1448,7 @@ async def update_transaction(
         # "No, same one": the repeat leaves the feed (restorable like a delete).
         transaction.deleted_at = _utcnow()
         await db.flush()
+        await _sync_bell(db, user_id)
         await db.refresh(transaction)
         _effect()
         return transaction
@@ -1358,6 +1501,13 @@ async def update_transaction(
     else:
         share_input = transaction.my_share_minor
     share = _validate_transaction_amounts(amount_minor, share_input, direction)
+    flow: str | None = None
+    if direction == FAMILY:
+        # Becoming family keeps the side of the type the row had; an explicit
+        # flow (the owner says which way) wins.
+        flow = data.get("flow") or await _family_flow(db, user_id, transaction)
+        if flow not in FAMILY_FLOWS:
+            raise ValueError("A family row's flow is out (sent) or in (received).")
 
     account_id = data.get("account_id", transaction.account_id)
     if account_id is not None and await get_account(db, user_id, account_id) is None:
@@ -1394,6 +1544,7 @@ async def update_transaction(
     if data.get("occurred_on") is not None:
         transaction.occurred_on = data["occurred_on"]
     transaction.direction = direction
+    transaction.flow = flow
     if data.get("status") is not None:
         transaction.status = data["status"]
     if data.get("one_off") is not None:
@@ -1455,9 +1606,26 @@ async def update_transaction(
     await db.flush()
     if retrip and _TRIP_FIELDS & set(data):
         await retrip_owner(db, user_id)
+    if (before_status == "needs_review" or transaction.status == "needs_review") and (
+        _QUESTION_FIELDS & set(data)
+    ):
+        # Only a write that can stage, answer or re-key a question (or change
+        # what its bell line says) touches the bell; a note never does.
+        await _sync_bell(db, user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
+
+
+# The fields whose change can open, close, re-key or reword a Money question.
+_QUESTION_FIELDS = {
+    "status",
+    "account_id",
+    "review_question",
+    "review_options",
+    "amount_minor",
+    "occurred_on",
+}
 
 
 _TRIP_FIELDS = {"place", "occurred_on", "status", "direction", "merchant", "title", "tags"}
@@ -1469,6 +1637,7 @@ async def soft_delete_transaction(
     transaction.deleted_at = _utcnow()
     await db.flush()
     await retrip_owner(db, transaction.user_id)
+    await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
@@ -1480,7 +1649,29 @@ async def restore_transaction(
     transaction.deleted_at = None
     await db.flush()
     await retrip_owner(db, transaction.user_id)
+    await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
+    _effect()
+    return transaction
+
+
+async def restore_owner_flags(
+    db: AsyncSession,
+    transaction: FinanceTransaction,
+    *,
+    user_edited: bool | None = None,
+    trip_opt_out: bool | None = None,
+) -> FinanceTransaction:
+    """Put back the two flags an owner edit sets, for an undo that restores the edit.
+
+    ``update_transaction`` only ever sets them (an owner change claims the row);
+    undoing that change is the one caller allowed to clear them again.
+    """
+    if user_edited is not None:
+        transaction.user_edited = user_edited
+    if trip_opt_out is not None:
+        transaction.trip_opt_out = trip_opt_out
+    await db.flush()
     _effect()
     return transaction
 
@@ -1636,14 +1827,16 @@ def month_bounds(value: str) -> tuple[date, date]:
 async def month_cash_flow(
     db: AsyncSession, user_id: str, *, month: str | None = None, as_of: date | None = None
 ) -> MonthResponse:
-    """One local month: Spent · Invested · Came in · Moved between yours.
+    """One local month: Spent · Invested · Came in · Moved between yours · Family.
 
     Spent is Expense My share minus refunds (the same rule as trends and
     Available's month spend); investments, income and transfers each have their
-    own figure and never touch Spent. ``by_head`` and ``top_tags`` are spending
-    only; ``invested_by_platform`` groups investments by counterparty, falling
-    back to the merchant, then the account name. A ``needs_review`` row counts in
-    none of them until answered; its total amount is ``needs_review_minor``.
+    own figure and never touch Spent. Family money is never Spent or Came in: it
+    is two figures, sent and received, kept apart rather than netted.
+    ``by_head`` and ``top_tags`` are spending only; ``invested_by_platform``
+    groups investments by counterparty, falling back to the merchant, then the
+    account name. A ``needs_review`` row counts in none of them until answered;
+    its total amount is ``needs_review_minor``.
     """
     start = parse_month(month) if month else windows.month_start(as_of or await today(db, user_id))
     end = windows.month_end_exclusive(start)
@@ -1668,6 +1861,7 @@ async def month_cash_flow(
         account_names = {row[0]: row[1] for row in accounts.all()}
 
     spent = invested = income = moved = needs_review = needs_review_minor = 0
+    family_sent = family_received = 0
     by_head: dict[str | None, int] = {}
     platforms: dict[str, dict] = {}
     tags: dict[str, dict] = {}
@@ -1707,6 +1901,11 @@ async def month_cash_flow(
             income += row.amount_minor
         elif row.direction == "transfer":
             moved += row.amount_minor
+        elif row.direction == FAMILY:
+            if side_of_direction(FAMILY, row.flow) == "in":
+                family_received += row.amount_minor
+            else:
+                family_sent += row.amount_minor
 
     head_names: dict[str, str] = {}
     head_ids = {head_id for head_id in by_head if head_id}
@@ -1750,6 +1949,8 @@ async def month_cash_flow(
         invested_minor=invested,
         income_minor=income,
         moved_minor=moved,
+        family_sent_minor=family_sent,
+        family_received_minor=family_received,
         needs_review_count=needs_review,
         needs_review_minor=needs_review_minor,
         by_head=head_rows,
@@ -1891,10 +2092,6 @@ async def delete_payee_rule(db: AsyncSession, rule: FinancePayeeRule) -> None:
 
 RULE_UNDO_TTL = timedelta(hours=24)
 RULE_FIELDS = ("head_id", "direction", "tags", "title")
-# A rule's type is only re-applied within the same side of the money flow: a
-# refund or income row never becomes spending (or the reverse) because a payee's
-# other rows were corrected.
-_INFLOW_DIRECTIONS = frozenset({"refund", "income"})
 _RULE_STATE_FIELDS = ("match_key", "label", "head_id", "direction", "tags", "title")
 
 
@@ -1907,8 +2104,18 @@ def _row_payee(transaction: FinanceTransaction) -> tuple[str, str] | None:
     return None
 
 
-def _same_flow(a: str, b: str) -> bool:
-    return (a in _INFLOW_DIRECTIONS) == (b in _INFLOW_DIRECTIONS)
+def rule_retypes(rule_direction: str, row: FinanceTransaction) -> bool:
+    """Whether a payee rule's type may be re-applied to ``row``.
+
+    A type stays on its side of the money flow: a refund or income row never
+    becomes spending (or the reverse) because a payee's other rows were
+    corrected, and a family row's side is its ``flow``. Family is both sides by
+    nature, so a family rule retypes the payee's expenses, income and transfers
+    either way, but never a refund (a merchant's money back) or an investment.
+    """
+    if rule_direction == FAMILY:
+        return row.direction in _FAMILY_RETYPABLE
+    return side_of_direction(rule_direction) == side_of_direction(row.direction, row.flow)
 
 
 def _values_of(obj, fields) -> dict:
@@ -1933,9 +2140,10 @@ async def apply_rule_from_transaction(
     already knows with an empty value. It is then re-applied, all time, to the
     owner's other live, not-``user_edited`` rows of the same payee without
     claiming them. A row's type is never moved across the inflow/outflow
-    boundary and its status is never changed: a row that was asking a question
-    keeps asking, with the fields filled in. Returns ``(rule, applied_count,
-    undo_token)``.
+    boundary (a family rule retypes either side but never a refund or an
+    investment, see :func:`rule_retypes`) and its status is never changed: a
+    row that was asking a question keeps asking, with the fields filled in.
+    Returns ``(rule, applied_count, undo_token)``.
     """
     payee = _row_payee(transaction)
     if payee is None:
@@ -2001,8 +2209,12 @@ async def apply_rule_from_transaction(
         wanted: dict = {}
         if rule.head_id is not None:
             wanted["head_id"] = rule.head_id
-        if rule.direction is not None and _same_flow(rule.direction, row.direction):
+        if rule.direction is not None and rule_retypes(rule.direction, row):
             wanted["direction"] = rule.direction
+            # A row that becomes family keeps its side; any other type has none.
+            wanted["flow"] = (
+                await _family_flow(db, user_id, row) if rule.direction == FAMILY else None
+            )
             if rule.direction not in _SPENDING_DIRECTIONS:
                 wanted["my_share_minor"] = row.amount_minor
         if rule.tags is not None:
@@ -2033,6 +2245,7 @@ async def apply_rule_from_transaction(
     )
     db.add(undo)
     await db.flush()
+    await _sync_bell(db, user_id)
     _effect()
     return rule, len(snapshots), undo.id
 
@@ -2086,11 +2299,21 @@ async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> b
         row = await get_transaction(db, user_id, snap["id"])
         if row is None or row.user_edited:
             continue
+        restored: set[str] = set()
         for field, old in snap["before"].items():
+            if field == "flow":
+                continue  # a side goes back only with its type, below
             current = getattr(row, field)
             current = list(current) if isinstance(current, list) else current
             if current == snap["after"][field]:
                 setattr(row, field, old)
+                restored.add(field)
+        if "direction" in restored and "flow" in snap["before"]:
+            row.flow = snap["before"]["flow"]
+        if row.direction != FAMILY:
+            row.flow = None
+        elif row.flow not in FAMILY_FLOWS:
+            row.flow = "out"
 
     rule = await get_payee_rule(db, user_id, rule_id)
     before, after = rule_states.get("before"), rule_states.get("after") or {}
@@ -2104,6 +2327,7 @@ async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> b
                 if now[field] == after.get(field):
                     setattr(rule, field, old)
     await db.flush()
+    await _sync_bell(db, user_id)
     _effect()
     return True
 

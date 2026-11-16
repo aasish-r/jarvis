@@ -250,8 +250,9 @@ order_date (YYYY-MM-DD), items_summary (at most 120 characters), place}.
 """
 
 # Any tag-like text that could open or close a data block: ``<email>``, ``< /email>``,
-# ``<email-3f9a1c>``, ``<owner-context x=1>`` — with attributes and odd spacing.
-_DELIMITER_RE = re.compile(r"<\s*/?\s*(?:email|owner-context)[^>]{0,80}>", re.IGNORECASE)
+# ``<email-3f9a1c>``, ``<owner-context x=1>`` — with attributes and odd spacing. A
+# tag with a long run before its ``>`` (or no ``>`` at all) still loses its opener.
+_DELIMITER_RE = re.compile(r"<\s*/?\s*(?:email|owner-context)(?:[^>]{0,500}>)?", re.IGNORECASE)
 _ZERO_WIDTH_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 
