@@ -190,3 +190,163 @@ def make_pdf(text: str, *, password: str | None = None, lines_per_page: int = 60
     out = BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+# --- Real-statement shapes (#359 review probes) ---------------------------------
+#
+# SYNTHETIC, but in the messy shape real pypdf text has: headings that lost
+# their spaces, a demat account id glued together, a row whose cells each sit
+# on their own line, a folio-table row whose NAV and value wrapped onto the next
+# line (so its first line alone "proves" units x average cost = total cost), a
+# fund in loss with a negative P/L and a glued rupee sign, a bracketed P/L with
+# an NA return, spaced folios ("12345678 / 12") and a stock-symbol column.
+
+NSDL_MESSY = """\
+ConsolidatedAccountStatement
+SYNTHETIC SAMPLE - NOT A REAL STATEMENT
+Statement for the period from 01-Oct-2026 to 31-Oct-2026
+PAN : ABCDE1234F
+Summary of value of holdings as on 31-Oct-2026
+NSDL Demat Account
+ZERODHA BROKING LIMITED
+DPID:IN303028ClientID:12345678
+Equities(E)
+ISIN
+Security
+Current Bal.
+Safekeep Bal.
+Pledged Bal.
+Free Bal.
+Market Price
+Value in ₹
+INE002A01018
+RELIANCE INDUSTRIES
+LIMITED
+25
+0
+0
+25
+2,850.50
+71,262.50
+SubTotal
+71,262.50
+Page 1 of 3
+CDSL Demat Account
+GROWW INVEST TECH PRIVATE LIMITED
+BO ID :
+1208160000000001
+Equities
+ISIN Stock Symbol Company Name Face Value No. of Shares Market Price Value
+INE040A01034 HDFCBANK HDFC BANK LIMITED 1.00 30 1,712.40 ₹51,372.00
+SubTotal 51,372.00
+MutualFundFolios(F)
+ISIN UCC Description Folio No. No. of Units Average
+Cost Per Units (₹) Total Cost (₹) NAV (₹) Current Value (₹) Unrealised Profit/(Loss) (₹) Annualised Return (%)
+INF179K01VC4 MFHDFC0123 HDFC FLEXI CAP FUND - DIRECT PLAN - GROWTH 12345678 / 12 102.702 1,752.6143 1,79,996.99
+1,850.2345 1,90,022.78 10,025.79 8.12
+INF846K01EW2 MFAXIS0456 AXIS BLUECHIP FUND - DIRECT PLAN - GROWTH 9123456789 2,931.112 53.2100 ₹1,55,964.47 46.0475 ₹1,34,970.38 -20,994.09 -6.30
+INF879O01027 MFPPFS0789 PARAG PARIKH FLEXI CAP FUND - DIRECT PLAN - GROWTH 55501234 / 01 500.000 80.0000 40,000.00 75.50 37,750.00 (2,250.00) NA
+Page 2 of 3
+INF769K01010
+MFMIRA0111
+MIRAE ASSET LARGE CAP FUND -
+DIRECT PLAN - GROWTH
+7788990011 / 0
+1,000.500
+90.0000
+90,045.00
+100.0000
+1,00,050.00
+10,005.00
+11.11
+Total 4,62,793.16
+GrandTotal 5,85,427.66
+"""
+
+NSDL_MESSY_EXPECTED = [
+    ("RELIANCE INDUSTRIES LIMITED", "INE002A01018", "equity", "25", 7_126_250, "IN303028-12345678"),
+    ("HDFC BANK LIMITED", "INE040A01034", "equity", "30", 5_137_200, "1208160000000001"),
+    (
+        "HDFC FLEXI CAP FUND - DIRECT PLAN - GROWTH",
+        "INF179K01VC4",
+        "mutual_fund",
+        "102.702",
+        19_002_278,
+        "12345678/12",
+    ),
+    (
+        "AXIS BLUECHIP FUND - DIRECT PLAN - GROWTH",
+        "INF846K01EW2",
+        "mutual_fund",
+        "2931.112",
+        13_497_038,
+        "9123456789",
+    ),
+    (
+        "PARAG PARIKH FLEXI CAP FUND - DIRECT PLAN - GROWTH",
+        "INF879O01027",
+        "mutual_fund",
+        "500.000",
+        3_775_000,
+        "55501234/01",
+    ),
+    (
+        "MIRAE ASSET LARGE CAP FUND - DIRECT PLAN - GROWTH",
+        "INF769K01010",
+        "mutual_fund",
+        "1000.500",
+        10_005_000,
+        "7788990011/0",
+    ),
+]
+NSDL_MESSY_TOTAL = 58_542_766
+
+CAMS_MESSY = """\
+ConsolidatedAccountStatement
+SYNTHETIC SAMPLE - NOT A REAL STATEMENT
+01-Apr-2026 To 31-Oct-2026
+PORTFOLIO SUMMARY
+Mutual Fund Cost Value Market Value
+Total 3,14,967.37 3,45,987.25
+HDFC Mutual Fund
+Folio No: 12345678 / 12 PAN: ABCDE1234F KYC: OK
+B92Z-HDFC Flexi Cap Fund - Direct Plan - Growth (Non-Demat) -
+ISIN: INF179K01VC4(Advisor: DIRECT) Registrar : CAMS
+Opening Unit Balance: 100.000
+Closing Unit Balance:
+102.702
+NAV on 31-Oct-2026:
+INR1,850.2345
+Total Cost Value: 1,79,996.99
+Market Value on 31-Oct-2026: ₹1,90,022.78
+Axis Mutual Fund
+Folio No:
+9123456789 PAN: ABCDE1234F KYC: OK
+128EGDGG-Axis Bluechip Fund - Direct Growth - ISIN:INF846K01EW2(Advisor: DIRECT)
+ClosingUnitBalance: 2,931.112 NAV on 31-Oct-2026: INR 53.21 Total Cost Value: 1,34,970.38
+Market Value on 31-Oct-2026: INR 1,55,964.47
+Franklin Templeton Mutual Fund
+Folio No: 55501234 PAN: ABCDE1234F
+F023-Franklin India Liquid Fund - Direct Growth - ISIN: INF090I01JR0
+Closing Unit Balance: 0.000 NAV on 31-Oct-2026: NA Market Value on 31-Oct-2026: NA
+"""
+
+CAMS_MESSY_EXPECTED = [
+    (
+        "HDFC Flexi Cap Fund - Direct Plan - Growth",
+        "INF179K01VC4",
+        "mutual_fund",
+        "102.702",
+        19_002_278,
+        "12345678/12",
+    ),
+    (
+        "Axis Bluechip Fund - Direct Growth",
+        "INF846K01EW2",
+        "mutual_fund",
+        "2931.112",
+        15_596_447,
+        "9123456789",
+    ),
+]
+CAMS_MESSY_TOTAL = 34_598_725

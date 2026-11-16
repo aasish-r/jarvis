@@ -25,7 +25,7 @@ from app.ai.capabilities.views import render
 from app.domains.finance import holdings, service
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
-    HoldingsResponse,
+    HoldingsSummary,
     MonthResponse,
     OverviewResponse,
     TransactionDirection,
@@ -73,8 +73,9 @@ class SummaryOutput(OverviewResponse):
     invested_label: str
     income_label: str
     moved_label: str
-    holdings: HoldingsResponse
-    """What the owner holds per the last CAS statements (#359); never priced live."""
+    holdings: HoldingsSummary
+    """What the owner holds per the last CAS statements (#359): totals by kind and
+    the five largest; never priced live."""
     holdings_label: str | None = None
     """E.g. "₹7,27,833.75 as of 31 Oct 2026"; null before any CAS was read."""
 
@@ -85,7 +86,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
     overview = await _overview_payload(context, params.as_of)
     trends = await service.trends(context.db, context.user_id, as_of=day)
     cash_flow = await service.month_cash_flow(context.db, context.user_id, as_of=day)
-    snapshot = await holdings.holdings_response(context.db, context.user_id)
+    snapshot = await holdings.holdings_summary(context.db, context.user_id)
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
     output = SummaryOutput.model_validate(

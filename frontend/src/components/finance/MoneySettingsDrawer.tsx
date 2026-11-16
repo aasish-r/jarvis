@@ -209,17 +209,13 @@ function CasSection() {
   const setPassword = useSetCasPassword();
   const settings = settingsQuery.data;
   // An older backend has no CAS fields: no section at all, not a broken one.
-  if (!settings || settings.cas_password_set === undefined) return null;
+  if (!settings?.cas) return null;
 
   return (
     <CasPasswordCard
-      state={{
-        cas_password_set: settings.cas_password_set,
-        cas_status: settings.cas_status ?? "none",
-        cas_statement_date: settings.cas_statement_date ?? null,
-      }}
-      onSave={async (password) => {
-        await setPassword.mutateAsync(password);
+      state={settings.cas}
+      onSave={async (scope, password) => {
+        await setPassword.mutateAsync({ scope, password });
         if (password === null) toast({ message: "CAS password removed." });
       }}
     />

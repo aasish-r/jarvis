@@ -469,34 +469,50 @@ class SettingsUpdate(BaseModel):
 
 
 CasStatus = Literal["none", "pending", "needs_password", "wrong_password", "unreadable", "ok"]
+CasScope = Literal["depository", "rta"]
+# The longest CAS password accepted; longer is a 400 that never echoes it.
+CAS_PASSWORD_MAX = 128
+
+
+class CasScopeState(BaseModel):
+    """One scope's CAS import as the settings drawer shows it (#359).
+
+    ``password_set`` is all a read ever says about the password; the value is
+    write-only. ``status`` is the newest statement's state for this scope and
+    ``statement_date`` its valuation date (or the day it arrived).
+    """
+
+    password_set: bool = False
+    status: CasStatus = "none"
+    statement_date: date | None = None
 
 
 class CasState(BaseModel):
-    """The CAS import as the settings drawer shows it (#359).
+    """Depository (NSDL/CDSL, usually the PAN) and registrar (CAMS/KFintech)."""
 
-    ``cas_password_set`` is all a read ever says about the password; the value
-    itself is write-only. ``cas_status`` is the newest statement's state and
-    ``cas_statement_date`` its valuation date (or the day it arrived).
-    """
-
-    cas_password_set: bool = False
-    cas_status: CasStatus = "none"
-    cas_statement_date: date | None = None
+    depository: CasScopeState = Field(default_factory=CasScopeState)
+    rta: CasScopeState = Field(default_factory=CasScopeState)
 
 
 class CasPasswordUpdate(BaseModel):
-    """Set the CAS PDF password; ``null`` or ``""`` clears it."""
+    """Set one scope's CAS PDF password; ``null`` or ``""`` clears it.
 
-    password: str | None = Field(default=None, max_length=128)
+    Unbounded here on purpose: the route rejects an over-long value with a 400
+    that never echoes it (a validation error would).
+    """
+
+    scope: CasScope
+    password: str | None = None
 
 
-class SettingsResponse(CasState):
+class SettingsResponse(BaseModel):
     payday_day: int
     buffer_minor: int
     currency: str
     # Absent until the owner first saves settings; the defaults are still real.
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    cas: CasState = Field(default_factory=CasState)
 
 
 def serialize_settings(settings: FinanceSettings, cas: CasState | None = None) -> SettingsResponse:
@@ -506,7 +522,7 @@ def serialize_settings(settings: FinanceSettings, cas: CasState | None = None) -
         currency=settings.currency,
         created_at=settings.created_at,
         updated_at=settings.updated_at,
-        **(cas or CasState()).model_dump(),
+        cas=cas or CasState(),
     )
 
 
@@ -540,6 +556,23 @@ class HoldingsResponse(BaseModel):
     total_value_minor: int = 0
     sources: list[HoldingSource] = Field(default_factory=list)
     holdings: list[HoldingResponse] = Field(default_factory=list)
+
+
+class HoldingKindTotal(BaseModel):
+    kind: HoldingKind
+    value_minor: int
+    count: int
+
+
+class HoldingsSummary(BaseModel):
+    """The Assistant's holdings view: totals by kind and the five largest."""
+
+    as_of: date | None = None
+    total_value_minor: int = 0
+    count: int = 0
+    sources: list[HoldingSource] = Field(default_factory=list)
+    by_kind: list[HoldingKindTotal] = Field(default_factory=list)
+    top: list[HoldingResponse] = Field(default_factory=list)
 
 
 # --- Available -----------------------------------------------------------------
@@ -675,10 +708,13 @@ __all__ = [
     "PlannedTaskResponse",
     "ReviewOption",
     "CasPasswordUpdate",
+    "CasScopeState",
     "CasState",
+    "HoldingKindTotal",
     "HoldingResponse",
     "HoldingSource",
     "HoldingsResponse",
+    "HoldingsSummary",
     "SettingsResponse",
     "SettingsUpdate",
     "TaskBudgetPut",

@@ -24,7 +24,11 @@ merchant names, dates and layout stay. The stored extraction rides along so it
 can become the recorded model answer. Copy the file out of the container and
 review it before committing it as corpus.
 
-Neither command prints a body, a name or an account number.
+``cas-check`` and ``cas-requeue`` (#359) live in ``cas_tools``: a read-only,
+counts-only check of the CAS holdings import against the owner's real
+statements, and a reset that lets a parser fix re-apply.
+
+No command prints a body, a name or an account number.
 """
 
 from __future__ import annotations
@@ -45,7 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.models import User
-from app.domains.finance.capture import pipeline, processor, verify
+from app.domains.finance.capture import cas_tools, pipeline, processor, verify
 from app.domains.finance.capture.anonymize import Anonymizer
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import extract_email
@@ -261,6 +265,14 @@ def _parser() -> argparse.ArgumentParser:
     export.add_argument("--user-email", required=True)
     export.add_argument("--out", required=True, type=Path)
     export.add_argument("--limit", type=int, default=200)
+    check = commands.add_parser(
+        "cas-check", help="read-only, counts-only check of CAS statements (#359)"
+    )
+    check.add_argument("--user-email", required=True)
+    check.add_argument("--limit", type=int, default=6, help="newest N statements")
+    check.add_argument("--shape", action="store_true", help="token-class row skeletons")
+    requeue = commands.add_parser("cas-requeue", help="reset read CAS statements to pending (#359)")
+    requeue.add_argument("--user-email", required=True)
     return parser
 
 
@@ -272,6 +284,10 @@ async def _main(argv: Sequence[str]) -> dict:
         user = await find_user(db, args.user_email)
         if args.command == "reparse":
             return await reparse(db, user.id, dry_run=args.dry_run, limit=args.limit)
+        if args.command == "cas-check":
+            return await cas_tools.cas_check(db, user.id, limit=args.limit, shape=args.shape)
+        if args.command == "cas-requeue":
+            return await cas_tools.cas_requeue(db, user.id)
         return await export_fixtures(db, user, out=args.out, limit=args.limit)
 
 

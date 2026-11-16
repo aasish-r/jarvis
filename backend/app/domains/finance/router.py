@@ -21,6 +21,7 @@ from app.core.time import today as clock_today
 from app.domains.finance import holdings, service, windows
 from app.domains.finance.capture import cas_import
 from app.domains.finance.schemas import (
+    CAS_PASSWORD_MAX,
     AccountCreate,
     AccountResponse,
     AccountUpdate,
@@ -488,12 +489,17 @@ async def put_cas_password_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Store (or clear, with null/"") the CAS PDF password. Write-only (#359).
+    """Store (or clear, with null/"") one scope's CAS PDF password. Write-only (#359).
 
-    The response says only whether a password is set. Saving one re-queues the
-    statements that were waiting for it and starts an import right away.
+    ``scope`` is ``depository`` (NSDL/CDSL, usually the PAN) or ``rta``
+    (CAMS/KFintech). The response says only whether each password is set.
+    Saving one re-queues the statements that were waiting for a password and
+    starts an import right away.
     """
-    password_set = await cas_import.set_password(db, current_user.id, req.password)
+    if req.password is not None and len(req.password) > CAS_PASSWORD_MAX:
+        # Never echo the value back (a validation error would).
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password is too long.")
+    password_set = await cas_import.set_password(db, current_user.id, req.scope, req.password)
     await db.commit()
     if password_set:
         background.add_task(cas_import.run_user_import, current_user.id)

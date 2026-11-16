@@ -44,6 +44,8 @@ import type {
   FinanceAccountUpdate,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceCasScope,
+  FinanceCasState,
   FinanceGmailConnection,
   FinancePayeeRuleCreate,
   FinanceRuleField,
@@ -155,14 +157,17 @@ export const CAS_IMPORT_POLL_MS = 5_000;
 const CAS_IMPORT_WATCH_MS = 120_000;
 let casImportWatchUntil = 0;
 
+function casPending(cas: FinanceCasState | undefined): boolean {
+  return cas?.depository.status === "pending" || cas?.rta.status === "pending";
+}
+
 export function useFinanceSettings() {
   return useQuery({
     queryKey: queryKeys.finance.settings(),
     queryFn: fetchSettings,
     staleTime: 5 * 60_000,
     refetchInterval: (query) =>
-      query.state.data?.cas_status === "pending" &&
-      Date.now() < casImportWatchUntil
+      casPending(query.state.data?.cas) && Date.now() < casImportWatchUntil
         ? CAS_IMPORT_POLL_MS
         : false,
   });
@@ -173,7 +178,7 @@ export function useFinanceHoldings() {
   const queryClient = useQueryClient();
   const settings = useFinanceSettings();
   const casMark = settings.data
-    ? `${settings.data.cas_status ?? ""}:${settings.data.cas_statement_date ?? ""}`
+    ? JSON.stringify(settings.data.cas ?? null)
     : null;
   const seenMark = useRef<string | null>(null);
   // A statement that finished importing changes the CAS state: re-read.
@@ -353,9 +358,15 @@ export function useDeleteBill() {
 export function useSetCasPassword() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (password: string | null) => putCasPassword(password),
-    onSuccess: (state) => {
-      if (state.cas_password_set) {
+    mutationFn: ({
+      scope,
+      password,
+    }: {
+      scope: FinanceCasScope;
+      password: string | null;
+    }) => putCasPassword(scope, password),
+    onSuccess: (state, { scope }) => {
+      if (state[scope].password_set) {
         casImportWatchUntil = Date.now() + CAS_IMPORT_WATCH_MS;
       }
       return queryClient.invalidateQueries({
