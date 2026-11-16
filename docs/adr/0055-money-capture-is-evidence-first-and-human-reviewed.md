@@ -225,3 +225,11 @@ first, the trusted-and-complete auto-book gate, human review) still stand. Email
 automated source (spec #350). The evidence store, candidates, import cursors and review surface are
 kept, and `phone`/`sms` stay valid source values so existing rows remain legal. How an LLM extracts
 fields from email while code verifies them is decided in #354.
+
+The Gmail search is composed by Jarvis, not by a label contract (this supersedes Addendum #1's
+`Jarvis/Finance` label): the window plus `from:` a curated bank/card/merchant/investment allowlist OR
+finance keywords. The allowlist only decides what is read, never what is trusted. The first connect
+now backfills six months (this supersedes the no-backfill rule above), paged newest first and capped
+per scheduler pass, then switches to `history.list` from a stored watermark with a capped query
+re-scan when Gmail's history expires. Each message is stored as immutable evidence with its
+DKIM-authenticated signing domain and PDF attachment metadata (#353).

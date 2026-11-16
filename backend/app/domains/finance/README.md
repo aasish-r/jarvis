@@ -27,8 +27,10 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   immutable source record, review candidate), `crypto.py` (Fernet/HKDF for raw bodies),
   `candidate.py` (the typed `ParsedCandidate`, deterministic Head suggestion, merchant key),
   `pipeline.py` (store → match → auto-post/stage via `ingest_parsed`; review accept/ignore),
-  `service.py` (review read surface) and `router.py` (`/api/finance/review`). Phone and SMS capture
-  were removed (#351); email (Gmail, spec #350) is the only automated source and is not built yet.
+  `service.py` (review read surface) and `router.py` (review + Gmail routes). Gmail (#353) adds
+  `gmail_client.py` (the one Google boundary), `gmail_query.py` (the composed search and sender
+  allowlist), `gmail_service.py` (connection lifecycle + bounded sync) and `evidence.py` (one message =
+  one immutable source record). Phone and SMS capture were removed (#351); email is the only source.
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -133,6 +135,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
+- `GET /gmail/connection`, `GET /gmail/connect`, `DELETE /gmail/connection`, `POST /gmail/sync` — the
+  Gmail connection (below). The OAuth callback is `GET /auth/google/finance/callback` (no `/api`).
 Every write emits the typed `finance` effect (`EffectResource.finance`); the client maps it to the
 whole `["finance"]` query-key family.
 
@@ -177,18 +181,53 @@ whole `["finance"]` query-key family.
 - Review rows keep raw bodies off the wire: the evidence header (sender, subject, received time) is all
   a reviewer sees, and the encrypted body stays server-side.
 
-## Capture (ADR-0055)
+## Gmail capture (ADR-0055, #353)
 
-Automated capture is an evidence-first pipeline; manual and Assistant capture
-remain the canonical write path. **Phone and SMS capture were removed (#351):**
-Money will read Gmail instead (spec #350, ticket #353), so email is the only
-automated source. The core below is source-agnostic and survives unchanged for
-it; the server never books from untrusted text.
+Money reads the owner's Gmail as **evidence only**: this ticket stores mail; it
+never books, stages or parses anything from email (the LLM extraction pipeline,
+#354, consumes the stored evidence). Manual and Assistant capture remain the
+canonical write path, and the server never books from untrusted text.
 
-- **Evidence first.** Every eligible message becomes an immutable
-  `finance_source_record`: source (`gmail`; legacy `phone`/`sms` values stay valid in the enum),
-  message id, sender, subject, received time, parser version and the raw body Fernet-encrypted. Bodies are
-  never logged and never enter a prompt; raw evidence is never read by a report.
+- **Separate connection.** A finance Google grant on the existing OAuth client requesting only
+  `gmail.readonly`, with its own redirect (`GOOGLE_FINANCE_OAUTH_REDIRECT_URI`, derived from the
+  Calendar redirect by swapping the path to `/auth/google/finance/callback` when unset), a signed
+  state JWT, and a Fernet-encrypted refresh token (`finance_gmail_connections`, one row per owner).
+  Calendar's connection is never touched. `invalid_grant` / a 401 / an undecryptable token flips the
+  row to `reauth_required` (the UI banner); a reconnect swaps the credential in place and keeps the
+  sync position. **Disconnect deletes the credential row; stored evidence stays** (wipe it separately).
+  The callback 302s to `/money?gmail=connected` or `/money?gmail=error` on the SPA origin and never
+  honours a `next` parameter.
+- **No label contract.** Jarvis composes the search (`gmail_query.build_query`):
+  `after:YYYY/MM/DD (from:(<sender allowlist>) OR (<finance keywords>))`. The allowlist is one grouped
+  constant (`SENDER_ALLOWLIST`: banks/cards, merchants, investments); keywords are `FINANCE_KEYWORDS`
+  (debited, credited, "transaction alert", spent, "payment received", receipt, invoice,
+  "order confirmed", SIP, "consolidated account statement"). The allowlist only decides what is
+  *read*; trust comes from the DKIM domain stored on the evidence, never from the From header.
+- **Six-month backfill, then incremental.** The first connect starts a backfill (window = 183 days):
+  pages of `messages.list` over the query, newest first, **at most 200 messages listed per pass**; the
+  page token is persisted on the connection (`backfill_page_token`, `backfill_imported`,
+  `backfill_window_start`) and the history id is seeded on the first pass. When the listing is
+  exhausted the state becomes `done` and later passes read `users.history.list` from `history_id`,
+  keeping only added messages that match the same query. A 404 (expired history) re-scans the query
+  from two days before the last good sync through the same bounded backfill machinery.
+- **Scheduler.** `finance_gmail_sync` runs every 10 minutes (`*/10 * * * *`, `max_instances=1`) over
+  every `active` connection; one user per session and commit, a user's failure is logged and
+  swallowed, and the Google read runs in a thread **after the read transaction is committed**, so no
+  network call is ever inside a write transaction. `POST /api/finance/gmail/sync` ("sync now") runs
+  one such pass in the background; concurrent passes for one owner are skipped.
+- **Evidence.** Each message becomes ONE immutable `finance_source_record` (`source = gmail`, the
+  Gmail message id as the idempotency key): From, the **DKIM-authenticated signing domain** parsed from
+  Gmail's own `Authentication-Results` (`dkim=pass header.d=` / `header.i=`; null when absent, failed
+  or from a foreign authserv-id), subject, received time, the text body (HTML stripped, whitespace
+  collapsed, capped at 32k characters) Fernet-encrypted, and PDF attachment metadata
+  (`attachments_json`: attachment id, filename, size, mime; bytes are fetched on demand later for
+  CAS). `parse_state` starts `pending` and moves to `extracted` / `ignored` / `failed` in #354.
+  Bodies are never logged.
+
+### Shared pipeline (source-agnostic)
+
+The pieces below predate Gmail capture and are unchanged; #354 decides how email feeds them.
+
 - **Typed candidates, verified in code.** A source adapter hands the pipeline a
   `ParsedCandidate` (amount, direction, account/card last4, merchant, reference,
   date). A message cannot invent an amount; how email extraction is verified is
@@ -253,5 +292,12 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
   idempotent replay, strong/medium dedupe, reference-id matching, review accept/ignore and the rule
   that transfers/income/refunds never count as spending.
 - `backend/tests/domains/test_finance_capture_router.py` — review accept/ignore and owner scoping.
-- `backend/tests/domains/test_finance_capture_migration.py` — capture tables, evidence cascade and
-  rollback on a scratch DB.
+- `backend/tests/domains/test_finance_capture_migration.py` — capture tables, evidence cascade, the
+  Gmail connection/evidence-column migration and rollback on a scratch DB.
+- `backend/tests/domains/test_finance_gmail_query.py` — the composed search shape and bounds.
+- `backend/tests/domains/test_finance_gmail_client.py` — DKIM parsing, HTML/PDF normalization and the
+  bounded backfill/incremental reads over a fake Gmail service.
+- `backend/tests/domains/test_finance_gmail_oauth.py` — connect/reconnect/disconnect/reauth, REST and
+  the callback redirect contract, with Google stubbed.
+- `backend/tests/domains/test_finance_gmail_sync.py` — evidence-only sync, idempotency, backfill
+  resume and handover, history-expiry fallback, no network in a write transaction, the scheduler job.
