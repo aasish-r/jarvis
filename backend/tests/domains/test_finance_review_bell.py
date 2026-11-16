@@ -306,14 +306,14 @@ async def test_archiving_the_account_resolves_its_item(client, db, sample_user):
     assert await _items(db, sample_user.id) == []
 
 
-async def test_not_mine_resolves_the_item_and_raises_nothing_for_its_rows(db, sample_user):
+async def test_archiving_resolves_the_item_and_raises_nothing_for_its_rows(db, sample_user):
     card = await _discovered_card(db, sample_user.id)
-    row = await _waiting_on_account(db, sample_user.id, card)
+    await _waiting_on_account(db, sample_user.id, card)
     assert len(await _items(db, sample_user.id)) == 1
 
-    await service.update_transaction(
-        db, sample_user.id, row, {"account_answer": "not_mine", "status": "posted"}
-    )
+    # Disowning is Archive in settings now; it takes the rows with it.
+    await service.update_account(db, sample_user.id, card, {"is_archived": True})
+    await db.commit()
     assert (await _resolved(db, sample_user.id, ("account", card.id))).status == "dismissed"
     assert await _items(db, sample_user.id) == []
 
@@ -438,7 +438,7 @@ async def test_capture_staging_a_new_account_raises_its_bell_item(db, client):
         json={"email": "bell@example.com", "password": PASSWORD, "name": "Money"},
     )
     user_id = response.json()["user"]["id"]
-    await _run(db, user_id, corpus.HDFC_CARD_FUEL, corpus.UNKNOWN_HEAD, own=False)
+    await _run(db, user_id, corpus.HDFC_NEFT_LOW_CONFIDENCE, own=False)
 
     waiting = list(
         (

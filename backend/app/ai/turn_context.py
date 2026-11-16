@@ -275,9 +275,9 @@ MONEY_REVIEW_GUIDANCE = (
     '"yes it\'s mine"), pass it as the answer; to say what it is in other words (a '
     "title, Head, tags, type or who was paid), set those fields with status "
     '"posted" so it stops waiting. Leave the id out to mean this payment, and pass the '
-    'id for any other one. Removing an account ("not my card") only happens when the '
-    "user taps Not mine in the panel. Each answer returns the next open question: offer "
-    "it. This state is re-read every turn — trust it over anything said earlier."
+    'id for any other one. An account that is not theirs ("not my card") is archived by '
+    "the user in Money settings, never from chat. Each answer returns the next open "
+    "question: offer it. This state is re-read every turn — trust it over anything said earlier."
 )
 MONEY_REVIEW_DATA_MAX_CHARS = 700
 _MONEY_VALUE_LIMIT = 120
