@@ -49,25 +49,35 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
   out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
   answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
-  The list's `total_minor` stays filter-scoped and a task's Actual cost still counts linked rows.
+  The list's `total_minor` leaves them out too unless the filter asks for them (`needs_review=true` /
+  `status=needs_review`), so the list, the month and `finance.summary` agree; `total_count` still
+  counts every matching row. A task's Actual cost still counts linked rows.
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
 - **Titles, tags, places.** `title` is the human line the feed shows (the UI falls back to `merchant`).
   `tags` is a JSON list normalised to lower-kebab, de-duplicated, at most 8 tags of at most 40 chars;
-  normalisation trims rather than rejects, the same way for the owner, the Assistant and capture. A
-  trip is just a tag (`vizag-trip`), not a separate record. `place` is a normalised city/locality.
+  normalisation is Unicode-aware (letters, digits and combining marks in any script survive, so
+  `café-run` and Telugu/Hindi tags keep their script) and trims rather than rejects, the same way for
+  the owner, the Assistant and capture. A trip is just a tag (`vizag-trip`), not a separate record.
+  `place` is a normalised city/locality, set by capture or REST (the Assistant's write tools do not
+  take it, ADR-0042 addendum #11).
 - **`counterparty`** is the payee/payer (for an investment, the platform). **`counter_account_id`** is
   the other own account of a transfer; it must be the owner's and differ from `account_id`.
 - **Inline review.** A `needs_review` row may carry `review_question` and up to three
-  `review_options` (`{label, patch}`); each patch is validated as a `TransactionUpdate` and stored
-  with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
+  `review_options` (`{label, patch}`). A one-tap answer may only reclassify the row: a patch may carry
+  `direction`, `head_id`, `head`, `title`, `tags`, `counterparty`, `counter_account_id`, `place` and
+  `one_off` — never money, the date, the account, the source identity, a task link, a note, the
+  merchant or review state. It is validated as a `TransactionUpdate`, every reference must already
+  be the owner's, and a Head named by `head` must already exist (a tap never creates a Head). It is
+  stored with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
   **keeps** the question and options stored (the UI shows them only while the row needs review), and
   PATCH accepts `review_question`/`review_options`, so undoing an answer re-sends the prior status,
   fields and review state and restores the row exactly.
-- **`user_edited`** is set by any owner edit (REST PATCH or `finance.update_expense`) that changes
-  anything beyond the review state (`status`, `review_question`, `review_options`); accepting a guess
-  as-is, or an undo that only puts the question back, does not claim the row (an undo that restores
-  fields may leave it `user_edited`). Automated passes (receipt enrichment, rule re-apply, re-import) must never overwrite a
-  `user_edited` row; automated callers pass `owner_edit=False` to `update_transaction`. A manual
+- **`user_edited`** is set when an owner edit (REST PATCH or `finance.update_expense`) actually
+  **changes** the title, Head, tags, type, total or My share. Re-sending a current value (answering
+  with the type the row already has), accepting a guess, review state, a note, a place, a
+  counterparty or a task link never claims the row; an undo that restores those fields may leave it
+  `user_edited`. Automated passes (receipt enrichment, rule re-apply, re-import) must never
+  overwrite a `user_edited` row; automated callers pass `owner_edit=False` to `update_transaction`. A manual
   (`source=manual`) row is owner-authored by construction, so automated passes skip it too.
 - **Deletion is soft** (`deleted_at`); soft-deleted rows leave every read and can be restored.
 - **Amounts are integer minor units (paise)**; dates are the owner's local dates (`core/time.py`,
@@ -78,13 +88,20 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   (`candidate.transaction_id`, booked or merged) or named by its `external_ref` on the same source;
   `evidence_count` on every row is that set's size. Only headers reach the wire, never bodies.
 - **Accounts** may be `bank`, `credit_card` or `investment` (a platform; never part of Available).
-  `discovered` marks an account Jarvis created from evidence; any owner PATCH (or
-  `{discovered: false}`) confirms it. `balance_as_of` is when the balance was last stated: an owner
-  PATCH of the balance stamps now unless it says otherwise.
+  `discovered` marks an account Jarvis created from evidence; any owner PATCH other than archiving
+  (or `{discovered: false}`) confirms it — archiving a discovered account is not a confirmation.
+  `balance_as_of` is when the balance was last stated: creating an account with a balance, or an
+  owner PATCH of the balance, stamps now unless the caller says otherwise.
 - **Payee rules** (`finance_payee_rules`) map a normalised payee key to an optional Head, type, tags
   and title. `match_key` is always stored through `normalize.payee_match_key` and is unique per
-  owner, so "RAZ*Swiggy Bangalore" and "swiggy@okhdfc" are the same rule (`swiggy`); a string that is
-  only noise (a bare phone number, a handle, a city) has no key and is rejected. Applying rules on
+  owner, so "RAZ*Swiggy Bangalore" and "swiggy@okhdfc" are the same rule (`swiggy`). A lone VPA keys
+  on its whole local part, digits included (`paytm.d92533186@pty` → `paytm d92533186`), so QR
+  merchants on one aggregator never share a rule; a name drops gateway/rail prefixes (`RAZ*`, `RSP*`,
+  `UPI/`), handles, digit noise, trailing legal forms (including truncations such as `PRIV`,
+  `PVT LT`, `PTE`; ordinary words like "Company" stay) and a trailing city/country. A string that
+  is only noise (a bare or phone-number VPA, a handle, a city, an aggregator stub like "Paytm" or
+  "PhonePe QR", fewer than three characters) has no key and is rejected. A racing duplicate is a
+  400, not a 500. Applying rules on
   ingest and re-applying them to past rows are T4/T7; this domain owns the table, the key and CRUD.
 
 ## Available
@@ -138,18 +155,20 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   catalog stays small (ADR-0042/0043). An explicit `as_of` freezes both the
   Available window and the trends current month. Adds `available_label`, `window_label` and
   `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise. It also carries
-  the month cash flow (`cash_flow`, the same read as `GET /month`) with `spent_label`,
-  `invested_label`, `income_label` and `moved_label`, so "how much did I invest" and "how much did I
-  spend" come from the same ledger as the screen.
+  the month cash flow (`cash_flow`, the same read as `GET /month`) with `invested_label`,
+  `income_label` and `moved_label` (Spent is quoted once, as `month_spend_label`), so "how much did I
+  invest" and "how much did I spend" come from the same ledger as the screen. Available never adds
+  expected salary; the cash flow's income is money already received.
 - `finance.list_transactions` (read) — filtered rows (by date, Head, `tag`, type incl. `investment`,
   account, one-off, text over title/merchant/counterparty/note) with `count` (page), `total_count`
   and `total_minor` across the filter, plus a formatted `total_label`. Rows carry `title`, `tags`,
   `place` and `counterparty` for the model to quote.
 - `finance.log_expense` (write) — total paid, My share, Head (created inline when new), merchant,
-  `title`, `tags`, `place`, the type (`direction`, default `expense`; `investment` books Invested with
+  `title`, `tags`, the type (`direction`, default `expense`; `investment` books Invested with
   the merchant as the platform), date, One-off, account and optional task link; re-renders Available;
   undo soft-deletes the row.
-- `finance.update_expense` (write) — correct any of those fields (it marks the row `user_edited`);
+- `finance.update_expense` (write) — correct any of those fields (a changed title/Head/tags/type/
+  amount marks the row `user_edited`);
   undo restores the prior values, including My share when the type changed.
 - Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
   payee", #357), not a second write the model chooses.
@@ -188,8 +207,12 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 - `GET /month?month=YYYY-MM` (default: owner-local current month) — Spent (expense My share − refunds),
   Invested, Came in (income), Moved (transfers) — all posted rows only — the month's
   `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
-  (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name) and the
-  top ten spending `top_tags` with their first/last day.
+  (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name, grouped
+  on the payee key so "Zerodha Broking" and "ZERODHA BROKING LTD" are one platform shown under its
+  most common spelling) and the top ten spending `top_tags` with their first/last day.
+  **`moved_minor` sums transfer rows as they are**: a self-transfer seen from both sides must be one
+  row (debit side, with `counter_account_id`) or it is counted twice — the transfer-pairing pass (T5)
+  merges both legs into one row rather than booking two.
 - `GET|POST /rules`, `PATCH|DELETE /rules/{id}` — payee rules
   `{id, match_key, label, head_id, direction, tags, title, created_at, updated_at}`; `match_key` is
   normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a

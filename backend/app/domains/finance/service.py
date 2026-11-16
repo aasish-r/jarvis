@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
 from sqlalchemy import case, exists, func, literal_column, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -161,7 +163,9 @@ async def create_account(db: AsyncSession, user_id: str, data: dict) -> FinanceA
         # Only an automated caller (evidence discovery) passes ``discovered``;
         # an account the owner creates is confirmed by construction.
         discovered=bool(data.get("discovered", False)),
-        balance_as_of=data.get("balance_as_of"),
+        # A stated balance is as of now unless the caller says when it was.
+        balance_as_of=data.get("balance_as_of")
+        or (_utcnow() if data.get("balance_minor") is not None else None),
     )
     db.add(account)
     await db.flush()
@@ -180,7 +184,7 @@ async def update_account(
     *,
     owner_edit: bool = True,
 ) -> FinanceAccount:
-    """Correct an account. Any owner edit confirms a discovered account.
+    """Correct an account. Any owner edit but archiving confirms a discovered account.
 
     A stated balance carries its ``balance_as_of``; when the owner types a new
     balance without one, it is as of now. Automated callers (an "available
@@ -204,10 +208,12 @@ async def update_account(
         account.balance_as_of = data["balance_as_of"]
     elif data.get("balance_minor") is not None:
         account.balance_as_of = _utcnow()
-    if owner_edit:
-        account.discovered = False
-    elif data.get("discovered") is not None:
+    if data.get("discovered") is not None:
         account.discovered = bool(data["discovered"])
+    elif owner_edit and set(data) - {"is_archived"}:
+        # Any owner correction confirms a discovered account; archiving one
+        # ("not mine / not used") is not a confirmation.
+        account.discovered = False
     await db.flush()
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
@@ -661,13 +667,21 @@ async def list_transactions(
 
 
 async def transaction_summary(db: AsyncSession, user_id: str, **filters) -> tuple[int, int]:
-    """``(matching rows, net spend)`` over the **whole filter**, not one page."""
+    """``(matching rows, net spend)`` over the **whole filter**, not one page.
+
+    The count covers every matching row; the net spend leaves out unanswered
+    (``needs_review``) rows exactly as Spent, by-Head and trends do, unless the
+    filter asks for them, so the list total, the month and chat agree.
+    """
     filters.pop("limit", None)
     filters.pop("offset", None)
     conditions = _transaction_conditions(user_id, **filters)
     count = await db.scalar(select(func.count()).select_from(FinanceTransaction).where(*conditions))
+    spend_conditions = list(conditions)
+    if filters.get("status") != "needs_review":
+        spend_conditions.append(FinanceTransaction.status != "needs_review")
     total = await db.scalar(
-        select(func.coalesce(func.sum(_spend_expression()), 0)).where(*conditions)
+        select(func.coalesce(func.sum(_spend_expression()), 0)).where(*spend_conditions)
     )
     return int(count or 0), int(total or 0)
 
@@ -875,18 +889,47 @@ async def _validate_counter_account(
         raise ValueError("A transfer's other account must differ from its account.")
 
 
-def _review_options(options: list | None) -> list[dict]:
+# What a one-tap answer may change: the row's classification, never its money,
+# date, account, source identity, task link or review state.
+REVIEW_PATCH_FIELDS = frozenset(
+    {
+        "direction",
+        "head_id",
+        "head",
+        "title",
+        "tags",
+        "counterparty",
+        "counter_account_id",
+        "place",
+        "one_off",
+    }
+)
+
+
+async def _review_options(db: AsyncSession, user_id: str, options: list | None) -> list[dict]:
     """Stored review options: ≤ 3, each patch reduced to the keys it sets.
 
-    Each patch is validated as a ``TransactionUpdate`` so a one-tap answer can
-    never carry a field the PATCH would reject.
+    A patch may only carry ``REVIEW_PATCH_FIELDS``, is validated as a
+    ``TransactionUpdate``, and every reference must already exist and be the
+    owner's: a Head named by ``head`` is resolved, never created, so tapping an
+    answer can never invent a Head.
     """
     stored: list[dict] = []
     for option in options or []:
         parsed = option if isinstance(option, ReviewOption) else ReviewOption.model_validate(option)
+        disallowed = sorted(set(parsed.patch) - REVIEW_PATCH_FIELDS)
+        if disallowed:
+            raise ValueError(f"A review answer cannot set {', '.join(disallowed)}.")
         patch = TransactionUpdate.model_validate(parsed.patch).model_dump(
             mode="json", exclude_unset=True
         )
+        if patch.get("head_id") and await get_head(db, user_id, patch["head_id"]) is None:
+            raise ValueError(f"Head '{patch['head_id']}' was not found.")
+        if patch.get("head") and await _find_head_by_name(db, user_id, patch["head"]) is None:
+            raise ValueError(f"Head '{patch['head']}' was not found.")
+        counter = patch.get("counter_account_id")
+        if counter and await get_account(db, user_id, counter) is None:
+            raise ValueError(f"Account '{counter}' was not found.")
         stored.append({"label": parsed.label.strip(), "patch": patch})
     if len(stored) > 3:
         raise ValueError("A review question offers at most three answers.")
@@ -929,9 +972,9 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     # Validate every input before the first write: a duplicate external_ref must
     # not leave a newly created Head behind, and the ledger must own the
     # default Heads from the first Expense that ever reaches it.
-    review_options = _review_options(data.get("review_options"))
     await _check_external_ref(db, user_id, source, data.get("external_ref"))
     await ensure_default_heads(db, user_id)
+    review_options = await _review_options(db, user_id, data.get("review_options"))
     head, account_id, task_id = await _validate_transaction_links(db, user_id, data)
     transaction = FinanceTransaction(
         user_id=user_id,
@@ -964,9 +1007,17 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     return transaction
 
 
-# Review state alone never claims a row: accepting a guess, or an undo that puts
-# the question back, is not an owner edit of the row's content.
-_REVIEW_ONLY_FIELDS = frozenset({"status", "review_question", "review_options"})
+# The fields whose *changed value* claims a row for the owner. Review state, a
+# task link, a note or a place never does; nor does re-sending a current value
+# (answering with the type the row already has).
+_CLAIMING_FIELDS = ("title", "head_id", "tags", "direction", "amount_minor", "my_share_minor")
+
+
+def _claim_snapshot(transaction: FinanceTransaction) -> tuple:
+    return tuple(
+        list(getattr(transaction, field) or []) if field == "tags" else getattr(transaction, field)
+        for field in _CLAIMING_FIELDS
+    )
 
 
 async def update_transaction(
@@ -985,16 +1036,21 @@ async def update_transaction(
     validated before the row (or a Head) is mutated, so a rejected update leaves
     no partial write behind.
 
-    An owner edit (REST PATCH, ``finance.update_expense``) that changes anything
-    beyond the review state (``status``, ``review_question``, ``review_options``)
-    sets ``user_edited``, which every automated pass honours; accepting a guess
-    as-is confirms without claiming the row. Posting a row keeps its review
-    question and options in storage (the UI shows them only while the row needs
-    review), so undoing an answer can put the row back exactly. Automated callers
-    pass ``owner_edit=False``.
+    An owner edit (REST PATCH, ``finance.update_expense``) that actually changes
+    the title, Head, tags, type, total or My share sets ``user_edited``, which
+    every automated pass honours. Accepting a guess as-is, answering with the
+    value the row already has, linking a task or editing a note does not claim
+    the row. Posting a row keeps its review question and options in storage (the
+    UI shows them only while the row needs review), so undoing an answer can put
+    the row back exactly. Automated callers pass ``owner_edit=False``.
     """
     # --- validate everything first -----------------------------------------
-    review_options = _review_options(data["review_options"]) if "review_options" in data else None
+    review_options = (
+        await _review_options(db, user_id, data["review_options"])
+        if "review_options" in data
+        else None
+    )
+    before = _claim_snapshot(transaction)
     for field in _TRANSACTION_NON_NULLABLE:
         if field in data and data[field] is None:
             raise ValueError(f"A transaction's {field.replace('_', ' ')} cannot be blank.")
@@ -1082,7 +1138,7 @@ async def update_transaction(
         transaction.review_options = review_options
     transaction.amount_minor = amount_minor
     transaction.my_share_minor = share
-    if owner_edit and set(data) - _REVIEW_ONLY_FIELDS:
+    if owner_edit and _claim_snapshot(transaction) != before:
         transaction.user_edited = True
     await db.flush()
     await db.refresh(transaction)
@@ -1294,7 +1350,7 @@ async def month_cash_flow(
 
     spent = invested = income = moved = needs_review = needs_review_minor = 0
     by_head: dict[str | None, int] = {}
-    platforms: dict[str, int] = {}
+    platforms: dict[str, dict] = {}
     tags: dict[str, dict] = {}
     for row in rows:
         if row.status == "needs_review":
@@ -1322,7 +1378,12 @@ async def month_cash_flow(
                 or (account_names.get(row.account_id) if row.account_id else None)
                 or "Other"
             )
-            platforms[platform] = platforms.get(platform, 0) + row.amount_minor
+            # Group spellings of one platform ("Zerodha", "ZERODHA BROKING LTD"
+            # vs "Zerodha Broking") on the payee key; show its most common name.
+            key = payee_match_key(platform) or platform.strip().lower()
+            bucket = platforms.setdefault(key, {"amount": 0, "names": Counter()})
+            bucket["amount"] += row.amount_minor
+            bucket["names"][platform] += 1
         elif row.direction == "income":
             income += row.amount_minor
         elif row.direction == "transfer":
@@ -1347,7 +1408,13 @@ async def month_cash_flow(
     ]
     head_rows.sort(key=lambda row: (-row.spent_minor, row.name.lower()))
     platform_rows = sorted(
-        (MonthPlatform(platform=name, amount_minor=total) for name, total in platforms.items()),
+        (
+            # Counter.most_common keeps first-seen order on ties.
+            MonthPlatform(
+                platform=bucket["names"].most_common(1)[0][0], amount_minor=bucket["amount"]
+            )
+            for bucket in platforms.values()
+        ),
         key=lambda row: (-row.amount_minor, row.platform.lower()),
     )
     tag_rows = sorted(
@@ -1424,6 +1491,27 @@ async def _rule_key(
     return key
 
 
+async def _write_rule(
+    db: AsyncSession, rule: FinancePayeeRule, key: str, values: dict, *, add: bool = False
+) -> None:
+    """Apply ``values`` and flush inside a savepoint, so a racing writer of the
+    same key is a 400 and the session stays usable.
+
+    The pre-check in ``_rule_key`` gives the friendly message; the unique
+    constraint is the guarantee when two requests race past it. The values are
+    set *inside* the savepoint because opening one flushes pending changes.
+    """
+    try:
+        async with db.begin_nested():
+            for field, value in values.items():
+                setattr(rule, field, value)
+            if add:
+                db.add(rule)
+            await db.flush()
+    except IntegrityError as exc:
+        raise ValueError(f"A rule for '{key}' already exists.") from exc
+
+
 async def create_payee_rule(db: AsyncSession, user_id: str, data: dict) -> FinancePayeeRule:
     raw = _clean_name(data.get("match_key"))
     key = await _rule_key(db, user_id, raw)
@@ -1440,8 +1528,7 @@ async def create_payee_rule(db: AsyncSession, user_id: str, data: dict) -> Finan
         tags=normalize_tags(tags) if tags is not None else None,
         title=_clean_optional(data.get("title")),
     )
-    db.add(rule)
-    await db.flush()
+    await _write_rule(db, rule, key, {}, add=True)
     await db.refresh(rule)
     _effect()
     return rule
@@ -1457,18 +1544,18 @@ async def update_payee_rule(
         key = await _rule_key(db, user_id, _clean_name(data["match_key"]), exclude_id=rule.id)
     if data.get("head_id") and await get_head(db, user_id, data["head_id"]) is None:
         raise ValueError(f"Head '{data['head_id']}' was not found.")
-    rule.match_key = key
+    values: dict = {"match_key": key}
     if "label" in data:
-        rule.label = _clean_name(data["label"])
+        values["label"] = _clean_name(data["label"])
     if "head_id" in data:
-        rule.head_id = data["head_id"] or None
+        values["head_id"] = data["head_id"] or None
     if "direction" in data:
-        rule.direction = data["direction"]
+        values["direction"] = data["direction"]
     if "tags" in data:
-        rule.tags = normalize_tags(data["tags"]) if data["tags"] is not None else None
+        values["tags"] = normalize_tags(data["tags"]) if data["tags"] is not None else None
     if "title" in data:
-        rule.title = _clean_optional(data["title"])
-    await db.flush()
+        values["title"] = _clean_optional(data["title"])
+    await _write_rule(db, rule, key, values)
     await db.refresh(rule)
     _effect()
     return rule
