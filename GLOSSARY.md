@@ -320,16 +320,28 @@ A short lower-kebab label on a ledger row (`car`, `vizag-trip`) that cuts across
 Heads; a row has one Head and at most eight Tags. Tags are normalised the same
 way wherever they come from (the owner, the Assistant, capture), and the month
 shows the top spending tags with their first and last day. A trip is a derived
-Tag, not a record: the Vizag trip is every row tagged `vizag-trip`. Domain:
+Tag, not a record (see **Trip**): the Vizag trip is every row tagged `vizag-trip`. Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Head, category, label, trip object, Note tag (the Notes domain's own
 free-form label).
 
 **Place**:
-The normalised city or locality a payment happened in ("Visakhapatnam"), stored
-on the row as a plain string. It informs titles and trip tags; it is not a
-location record, a map pin or a trip. Domain: `backend/app/domains/finance/`.
+The city a payment happened in ("Visakhapatnam"), stored on the row as a plain
+string and normalised through a curated gazetteer (Vizag -> Visakhapatnam; a
+FASTag toll plaza -> its nearest city, or its own name when unlisted). It comes
+only from the email's own text, never from a guess or the phone's location, and is
+dropped when the email does not state it. It informs titles and trips; it is not
+a location record or a map pin. Domain: `backend/app/domains/finance/`.
 _Avoid_: Location, address, trip.
+
+**Trip**:
+A run of at least two days (or a hotel night) of spending away from the home city,
+derived from places and shown as a Tag named `<city>-trip` (`vizag-trip`) on the
+rows inside it. The home city is the owner's setting, else where most of the last
+90 days' expenses happened. A trip is recomputed as rows arrive and never
+overrides a row the owner edited or a trip tag they removed. Domain:
+`backend/app/domains/finance/trips.py`.
+_Avoid_: Trip record, itinerary, journey.
 
 **Payee rule**:
 What the owner taught Jarvis about one payee: a normalised payee key ("swiggy",

@@ -444,3 +444,27 @@ async def test_transaction_partial_patch_null_columns_are_400(client, auth):
         json={"is_archived": None},
     )
     assert response.status_code == 400
+
+
+async def test_settings_home_city_override_and_inferred_placeholder(client, auth):
+    headers, _ = auth
+    for day in range(1, 5):
+        created = await client.post(
+            "/api/finance/transactions",
+            headers=headers,
+            json={
+                "occurred_on": f"2026-11-0{day}",
+                "amount_minor": 10_000,
+                "direction": "expense",
+                "merchant": "Cafe",
+                "place": "Secunderabad",
+            },
+        )
+        assert created.status_code in (200, 201)
+    settings = (await client.get("/api/finance/settings", headers=headers)).json()
+    assert settings["home_city"] is None
+    assert settings["inferred_home_city"] == "Hyderabad"
+    saved = await client.put("/api/finance/settings", headers=headers, json={"home_city": "Vizag"})
+    assert saved.json()["home_city"] == "Visakhapatnam"
+    cleared = await client.put("/api/finance/settings", headers=headers, json={"home_city": ""})
+    assert cleared.json()["home_city"] is None

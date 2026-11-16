@@ -518,7 +518,11 @@ describe("Where it went", () => {
       screen.queryByRole("button", { name: "Clear Fuel filter" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(within(where).getByRole("button", { name: /#vizag-trip/ }));
+    fireEvent.click(
+      within(where).getByRole("button", {
+        name: /Vizag trip · 11–15 Nov · ₹12,000/,
+      }),
+    );
     await waitFor(() => expect(lastFeedFilters().tag).toBe("vizag-trip"));
   });
 
@@ -1061,6 +1065,21 @@ describe("Settings drawer", () => {
       within(confirm).getByRole("button", { name: "Disconnect" }),
     );
     await waitFor(() => expect(disconnectGmail).toHaveBeenCalled());
+  });
+
+  it("saves a home city override", async () => {
+    const drawer = await openSettings();
+    fireEvent.change(await within(drawer).findByLabelText("Home city"), {
+      target: { value: "Vizag" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("button", { name: /save settings/i }),
+    );
+    await waitFor(() =>
+      expect(updateSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ home_city: "Vizag" }),
+      ),
+    );
   });
 
   it("saves payday and buffer", async () => {

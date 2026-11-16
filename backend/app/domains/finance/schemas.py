@@ -470,6 +470,8 @@ class SettingsUpdate(BaseModel):
     payday_day: int | None = Field(default=None, ge=1, le=31)
     buffer_minor: int | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
+    # "" clears the override; the home city is then inferred from spending (#361).
+    home_city: str | None = Field(default=None, max_length=120)
 
 
 CasStatus = Literal["none", "pending", "needs_password", "wrong_password", "unreadable", "ok"]
@@ -513,17 +515,23 @@ class SettingsResponse(BaseModel):
     payday_day: int
     buffer_minor: int
     currency: str
+    home_city: str | None = None  # the owner's override
+    inferred_home_city: str | None = None  # what spending says, shown as the placeholder
     # Absent until the owner first saves settings; the defaults are still real.
     created_at: datetime | None = None
     updated_at: datetime | None = None
     cas: CasState = Field(default_factory=CasState)
 
 
-def serialize_settings(settings: FinanceSettings, cas: CasState | None = None) -> SettingsResponse:
+def serialize_settings(
+    settings: FinanceSettings, cas: CasState | None = None, inferred_home_city: str | None = None
+) -> SettingsResponse:
     return SettingsResponse(
         payday_day=settings.payday_day,
         buffer_minor=settings.buffer_minor,
         currency=settings.currency,
+        home_city=settings.home_city,
+        inferred_home_city=inferred_home_city,
         created_at=settings.created_at,
         updated_at=settings.updated_at,
         cas=cas or CasState(),
