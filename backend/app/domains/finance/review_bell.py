@@ -64,6 +64,10 @@ def mark_review_bell_stale(db: AsyncSession, user_id: str) -> None:
     """
 
     async def _reconcile(session: AsyncSession) -> None:
+        # Flush the ledger's own pending writes first, outside the guard: a
+        # failing ledger flush must surface as itself, not be logged as a bell
+        # failure and resurface as a PendingRollbackError at commit.
+        await session.flush()
         try:
             async with session.begin_nested():
                 await sync_review_bell(session, user_id)

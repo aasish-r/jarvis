@@ -9,6 +9,7 @@ View so the Conversation answers with the number that just changed.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -350,10 +351,22 @@ _REVIEW_FLAGS = ("user_edited", "trip_opt_out")
 _TURN_WRITES = "finance_review_turn_writes"
 
 
+# Anything that could spell a tag: angle brackets (ASCII, fullwidth, small and
+# the math/CJK look-alikes) and their HTML entities. Money values never need them.
+_ANGLE_RE = re.compile(
+    r"[<>＜＞﹤﹥‹›⟨⟩〈〉]"
+    r"|&(?:lt|gt|#0*6[02]|#x0*3[ce]);?",
+    re.IGNORECASE,
+)
+
+
 def untrusted(text: object, limit: int) -> str:
     """Email-derived text made safe to show the model as data: one line, capped,
-    and unable to open or close a data block (the capture prompt's sanitizer)."""
-    return _sanitize(" ".join(str(text or "").split()), limit)
+    and unable to open or close a data block — the capture prompt's sanitizer,
+    then every angle bracket (and look-alike or entity) replaced by a space."""
+    cleaned = _sanitize(" ".join(str(text or "").split()), 4 * limit)
+    cleaned = _ANGLE_RE.sub(" ", cleaned)
+    return " ".join(cleaned.split())[:limit]
 
 
 async def _account_payload(db: AsyncSession, user_id: str, account_id: str | None):
@@ -590,8 +603,10 @@ def _row_state(row: FinanceTransaction) -> dict[str, Any]:
 
 
 async def _account_state(db: AsyncSession, account) -> dict[str, Any]:
-    # Everything an owner edit in settings can change: any difference from what
-    # the answer left means the owner has acted on the account since.
+    # The two fields an account answer writes, plus the ones only the owner
+    # edits (settings): a difference means the owner acted on the account since.
+    # Balance and its timestamps are left out on purpose — an alert's automated
+    # balance update is not the owner acting, and must not block the undo.
     await db.refresh(account)
     return {
         "discovered": bool(account.discovered),
@@ -600,9 +615,10 @@ async def _account_state(db: AsyncSession, account) -> dict[str, Any]:
         "institution": account.institution,
         "last4": account.last4,
         "kind": account.kind,
-        "balance_minor": account.balance_minor,
-        "updated_at": account.updated_at.isoformat() if account.updated_at else None,
     }
+
+
+_ACCOUNT_STATE_KEYS = ("discovered", "is_archived", "name", "institution", "last4", "kind")
 
 
 class _AnswerSnapshot:
@@ -775,7 +791,13 @@ class RestoreReviewInput(BaseModel):
 
 
 class RestoreReviewOutput(BaseModel):
-    restored: int
+    restored: bool
+    """Whether anything was put back (the undo route says "Couldn't undo" otherwise)."""
+    rows_restored: int = 0
+    rows_kept: int = 0
+    """Rows left as they are: edited since, or waiting on an account the owner touched since."""
+    account_restored: bool | None = None
+    """None when the answer settled no account."""
 
 
 @typed_runner(RestoreReviewInput)
@@ -791,11 +813,15 @@ async def _run_restore_review(
     """
     db, user_id = context.db, context.user_id
     account_untouched = True
+    account_restored: bool | None = None
     if params.account is not None:
         account = await service.get_account(db, user_id, params.account.id)
-        if account is None or (await _account_state(db, account)) != params.account.after:
+        after = {key: params.account.after.get(key) for key in _ACCOUNT_STATE_KEYS}
+        if account is None or (await _account_state(db, account)) != after:
             account_untouched = False
+            account_restored = False
         else:
+            account_restored = True
             before = params.account.before
             await service.update_account(
                 db,
@@ -804,10 +830,11 @@ async def _run_restore_review(
                 {"discovered": before["discovered"], "is_archived": before["is_archived"]},
                 owner_edit=False,
             )
-    restored = 0
+    restored = kept = 0
     for change in params.rows:
         row = await service.get_transaction(db, user_id, change.id, include_deleted=True)
         if row is None:
+            kept += 1
             continue
         current = _row_state(row)
         reverts = {
@@ -818,6 +845,7 @@ async def _run_restore_review(
         if not account_untouched:
             reverts -= {"status", "deleted"}
         if not reverts:
+            kept += 1
             continue
         if "deleted" in reverts and not change.before["deleted"]:
             row = await service.restore_transaction(db, row)
@@ -836,7 +864,13 @@ async def _run_restore_review(
         if flags:
             await service.restore_owner_flags(db, row, **flags)
         restored += 1
-    return CapabilityResult(output=RestoreReviewOutput(restored=restored).model_dump())
+    output = RestoreReviewOutput(
+        restored=bool(restored or account_restored),
+        rows_restored=restored,
+        rows_kept=kept,
+        account_restored=account_restored,
+    )
+    return CapabilityResult(output=output.model_dump())
 
 
 finance_restore_review_capability = Capability(

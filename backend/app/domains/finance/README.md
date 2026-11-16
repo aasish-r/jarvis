@@ -237,8 +237,12 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
     answer (every PATCH field, deleted, `user_edited`, `trip_opt_out`), plus every row waiting on
     the account and the account itself when the answer settles an account question. A field is put
     back only while it still holds what the answer wrote, so a later edit survives; an account the
-    owner touched since (renamed, confirmed, re-archived in settings) is left alone, and so is its
-    rows' waiting state. No new visible tool: the tool surface stays at its ADR-0042 budget.
+    owner touched since (its discovered/archived state or a settings field — name, institution,
+    last-4, kind — differs from what the answer left) is left alone, and so is its rows' waiting
+    state. An automated balance update is not the owner acting and never blocks the undo. The undo
+    reports `restored` (anything put back; the thread says "Couldn't undo" otherwise),
+    `rows_restored`, `rows_kept` and `account_restored`. No new visible tool: the tool surface stays
+    at its ADR-0042 budget.
 - Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
   payee", #357), not a second write the model chooses.
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
@@ -301,9 +305,12 @@ answers keep their empty patch.
   (persisted as the assistant's words and replayed every turn) is deterministic: only the proven
   amount, the date and the count. The per-turn `MONEY QUESTION OPEN` block
   (`app/ai/turn_context.py`) puts code's facts (ids, amount, date, type, count) and the guidance
-  outside an `<email-data>` fence, and the email values inside it, each run through capture's
-  delimiter-safe sanitiser and capped; the fence is announced as untrusted, and only the data is
-  ever truncated. Tool results quote email text only as capped, sanitised data fields.
+  outside an `<email-data-<nonce>>` fence (a fresh tag every turn), and the email values inside
+  it, each run through `capabilities.finance.untrusted`: capture's delimiter-safe sanitiser, then
+  every angle bracket — ASCII, fullwidth and look-alikes — and `&lt;`/`&gt;`/numeric entities
+  replaced, then capped. The fence is announced as untrusted, and only the data is ever truncated.
+  Capture's shared sanitiser also strips a delimiter tag with a long run before its `>` or none at
+  all. Tool results quote email text only through `untrusted` too.
 - **Answering** lands on `update_transaction` exactly like the Money PATCH, so `user_edited`, payee
   rules (rows the owner edited are never overwritten by a rule re-apply), totals, the account
   confirm/disown and the bell's resolution behave identically. A tap is the Pane's `answer` action
