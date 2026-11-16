@@ -7,10 +7,10 @@ body is encrypted evidence for the pipeline, not a UI payload.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.domains.finance.schemas import TransactionResponse
 
@@ -58,6 +58,12 @@ class GmailConnectionStatus(BaseModel):
         default_factory=lambda: GmailBackfillStatus(state="idle", imported=0)
     )
     extraction: GmailExtractionStatus = Field(default_factory=GmailExtractionStatus)
+
+    @field_validator("last_synced_at")
+    @classmethod
+    def _stored_utc(cls, value: datetime | None) -> datetime | None:
+        """SQLite keeps naive UTC; say so, or a browser reads it as local time."""
+        return value.replace(tzinfo=UTC) if value is not None and value.tzinfo is None else value
 
 
 class GmailConnectResponse(BaseModel):
