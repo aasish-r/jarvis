@@ -27,11 +27,25 @@ export const DIRECTION_LABELS: Record<FinanceTransactionDirection, string> = {
   investment: "Investment",
 };
 
-/** "HDFC ••2210"; the name alone when the last four aren't known. */
+/**
+ * True when the name already carries the last four: a run of 3+ digits that
+ * is the tail of `last4` ("••947" for 0947) or ends with it ("x0947").
+ */
+function nameCarriesLast4(name: string, last4: string): boolean {
+  const runs = name.match(/\d{3,}/g) ?? [];
+  return runs.some((run) => last4.endsWith(run) || run.endsWith(last4));
+}
+
+/**
+ * "HDFC ••2210"; the name alone when the last four aren't known or the name
+ * already says them (discovered accounts are often named "HDFC Bank ••2210").
+ */
 export function accountLabel(
   account: Pick<FinanceAccount, "name" | "last4">,
 ): string {
-  return account.last4 ? `${account.name} ••${account.last4}` : account.name;
+  const { name, last4 } = account;
+  if (!last4 || nameCarriesLast4(name, last4)) return name;
+  return `${name} ••${last4}`;
 }
 
 export type AmountTone = "spend" | "credit" | "invested" | "moved";

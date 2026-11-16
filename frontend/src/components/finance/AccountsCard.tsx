@@ -12,6 +12,7 @@ import {
   Text,
 } from "../../ui";
 import { formatInr, minorToRupeeInput, parseRupeeInput } from "../../lib/money";
+import { accountLabel } from "./ledger";
 import type {
   FinanceAccount,
   FinanceAccountCreate,
@@ -120,64 +121,66 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
           Accounts appear here as Jarvis finds them in your bank mail.
         </EmptyState>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul className="mt-3 divide-y divide-border-subtle">
           {accounts.map((account) => (
-            <li
-              key={account.id}
-              className="flex items-center justify-between gap-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <Text variant="body-strong" className="truncate">
-                    {account.name}
-                  </Text>
-                  <Chip variant="outline" micro>
-                    {KIND_LABEL[account.kind] ?? account.kind}
+            // Three lines so a long discovered name ("ICICI Amazon Pay card
+            // ••947") reads in full at drawer width: the name alone, then what
+            // it is, then the balance and what to do with it.
+            <li key={account.id} className="py-2 first:pt-0 last:pb-0">
+              <div>
+                <Text variant="body-strong" className="block break-words">
+                  {account.name}
+                </Text>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Chip variant="outline" micro>
+                  {KIND_LABEL[account.kind] ?? account.kind}
+                </Chip>
+                {account.discovered ? (
+                  <Chip variant="gold" micro>
+                    Found
                   </Chip>
-                  {account.discovered ? (
-                    <Chip variant="gold" micro>
-                      Found
-                    </Chip>
-                  ) : null}
-                </div>
-                {account.last4 ? (
-                  <Text variant="dim">···· {account.last4}</Text>
+                ) : null}
+                {account.last4 && accountLabel(account) !== account.name ? (
+                  <Text variant="dim">••{account.last4}</Text>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-x-2">
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
                 <Text variant="body" className="tabular-nums">
                   {formatInr(account.balance_minor)}
                 </Text>
-                {account.discovered ? (
+                <div className="flex flex-wrap items-center gap-x-3">
+                  {account.discovered ? (
+                    <Button
+                      variant="text"
+                      size="sm"
+                      onClick={() =>
+                        void onUpdate(account.id, { discovered: false })
+                      }
+                      aria-label={`Confirm ${account.name}`}
+                    >
+                      Confirm
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="text"
+                    size="sm"
+                    onClick={() => openEdit(account)}
+                    aria-label={`Edit ${account.name}`}
+                  >
+                    Edit
+                  </Button>
                   <Button
                     variant="text"
                     size="sm"
                     onClick={() =>
-                      void onUpdate(account.id, { discovered: false })
+                      void onUpdate(account.id, { is_archived: true })
                     }
-                    aria-label={`Confirm ${account.name}`}
+                    aria-label={`Archive ${account.name}`}
                   >
-                    Confirm
+                    Archive
                   </Button>
-                ) : null}
-                <Button
-                  variant="text"
-                  size="sm"
-                  onClick={() => openEdit(account)}
-                  aria-label={`Edit ${account.name}`}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="text"
-                  size="sm"
-                  onClick={() =>
-                    void onUpdate(account.id, { is_archived: true })
-                  }
-                  aria-label={`Archive ${account.name}`}
-                >
-                  Archive
-                </Button>
+                </div>
               </div>
             </li>
           ))}

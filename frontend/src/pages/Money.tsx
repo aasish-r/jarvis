@@ -320,7 +320,7 @@ export function Money() {
             </IconButton>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <GmailStatusChip
             connection={gmailQuery.data}
             onConnect={handleConnectGmail}
@@ -365,8 +365,16 @@ export function Money() {
         ) : null}
       </div>
 
-      <div className="mt-5 grid gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]">
-        <div>
+      {/* `grid-cols-1` is `minmax(0,1fr)`: an implicit track would grow to
+          its widest row and push the page past a phone's viewport. */}
+      <div
+        data-testid="money-columns"
+        className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]"
+      >
+        <div
+          data-testid="money-where-column"
+          className="min-w-0 md:sticky md:top-4 md:self-start"
+        >
           {monthData ? (
             <WhereItWent
               month={monthData}
