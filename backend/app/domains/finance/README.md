@@ -7,11 +7,14 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 
 ## Files
 
-- `models.py` — `FinanceAccount` (bank money on hand or credit-card dues), `FinanceHead` (an
-  owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the only ledger row),
-  `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known upcoming charge) and
-  `FinanceSettings` (payday day + buffer). Constants for the allowed vocabularies and the eight default
-  Heads live here too.
+- `models.py` — `FinanceAccount` (bank money on hand, credit-card dues or an investment platform),
+  `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
+  only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
+  upcoming charge), `FinanceSettings` (payday day + buffer) and `FinancePayeeRule` (what the owner
+  taught Jarvis about one payee). Constants for the allowed vocabularies, the spending directions, the
+  tag limits and the fifteen default Heads live here too.
+- `normalize.py` — pure text normalisers: `payee_match_key` (the **one** payee-rule key; the email
+  pipeline and "always for this payee" reuse it), `normalize_tags` and `normalize_place`.
 - `windows.py` — pure date arithmetic: the payday window (strictly after the user-local today, clamped
   to month length), month spans and a Bill's one occurrence inside the window. No DB and no clock, so
   every boundary is unit-tested on its own.
@@ -41,14 +44,50 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `my_share_minor` is the owner's part and defaults to it. Spending, trends and Actual cost aggregate
   **My share only** — paying ₹6,000 for a ₹2,000 dinner counts ₹2,000. There is no receivable, person,
   group or settlement record: the amount coming back is a plain note.
-- **Refunds reduce spending** (`direction=refund` contributes negatively); **income and transfers
-  never count** as spending but are recorded so future reconciliation can use them.
+- **A row has one type** (`direction`): `expense`, `refund`, `income`, `transfer` (Moved between
+  yours) or `investment`. **Only expenses and refunds are spending** — refunds subtract; income,
+  transfers and investments never count in spending, trends, month spend or a task's Actual cost, and
+  are never split (My share is the whole amount). Each has its own month figure instead.
+- **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
+  out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
+  answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
+  The list's `total_minor` stays filter-scoped and a task's Actual cost still counts linked rows.
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
+- **Titles, tags, places.** `title` is the human line the feed shows (the UI falls back to `merchant`).
+  `tags` is a JSON list normalised to lower-kebab, de-duplicated, at most 8 tags of at most 40 chars;
+  normalisation trims rather than rejects, the same way for the owner, the Assistant and capture. A
+  trip is just a tag (`vizag-trip`), not a separate record. `place` is a normalised city/locality.
+- **`counterparty`** is the payee/payer (for an investment, the platform). **`counter_account_id`** is
+  the other own account of a transfer; it must be the owner's and differ from `account_id`.
+- **Inline review.** A `needs_review` row may carry `review_question` and up to three
+  `review_options` (`{label, patch}`); each patch is validated as a `TransactionUpdate` and stored
+  with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
+  **keeps** the question and options stored (the UI shows them only while the row needs review), and
+  PATCH accepts `review_question`/`review_options`, so undoing an answer re-sends the prior status,
+  fields and review state and restores the row exactly.
+- **`user_edited`** is set by any owner edit (REST PATCH or `finance.update_expense`) that changes
+  anything beyond the review state (`status`, `review_question`, `review_options`); accepting a guess
+  as-is, or an undo that only puts the question back, does not claim the row (an undo that restores
+  fields may leave it `user_edited`). Automated passes (receipt enrichment, rule re-apply, re-import) must never overwrite a
+  `user_edited` row; automated callers pass `owner_edit=False` to `update_transaction`. A manual
+  (`source=manual`) row is owner-authored by construction, so automated passes skip it too.
 - **Deletion is soft** (`deleted_at`); soft-deleted rows leave every read and can be restored.
 - **Amounts are integer minor units (paise)**; dates are the owner's local dates (`core/time.py`,
   ADR-0008). No floating point enters the ledger.
 - **`external_ref` is the capture idempotency key**, unique per owner + source when present; manual
   rows leave it NULL.
+- **Evidence.** A row's evidence is the source records linked to it by a capture candidate
+  (`candidate.transaction_id`, booked or merged) or named by its `external_ref` on the same source;
+  `evidence_count` on every row is that set's size. Only headers reach the wire, never bodies.
+- **Accounts** may be `bank`, `credit_card` or `investment` (a platform; never part of Available).
+  `discovered` marks an account Jarvis created from evidence; any owner PATCH (or
+  `{discovered: false}`) confirms it. `balance_as_of` is when the balance was last stated: an owner
+  PATCH of the balance stamps now unless it says otherwise.
+- **Payee rules** (`finance_payee_rules`) map a normalised payee key to an optional Head, type, tags
+  and title. `match_key` is always stored through `normalize.payee_match_key` and is unique per
+  owner, so "RAZ*Swiggy Bangalore" and "swiggy@okhdfc" are the same rule (`swiggy`); a string that is
+  only noise (a bare phone number, a handle, a city) has no key and is rejected. Applying rules on
+  ingest and re-applying them to past rows are T4/T7; this domain owns the table, the key and CRUD.
 
 ## Available
 
@@ -100,12 +139,22 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   the same ledger read, the `finance.trends` View (#328). Trends rides on the summary so the tool
   catalog stays small (ADR-0042/0043). An explicit `as_of` freezes both the
   Available window and the trends current month. Adds `available_label`, `window_label` and
-  `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise.
-- `finance.list_transactions` (read) — filtered Expenses/refunds/transfers with `count` (page),
-  `total_count` and `total_minor` across the filter, plus a formatted `total_label`.
-- `finance.log_expense` (write) — total paid, My share, Head (created inline when new), merchant, date,
-  One-off, account and optional task link; re-renders Available; undo soft-deletes the row.
-- `finance.update_expense` (write) — correct any of those fields; undo restores the prior values.
+  `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise. It also carries
+  the month cash flow (`cash_flow`, the same read as `GET /month`) with `spent_label`,
+  `invested_label`, `income_label` and `moved_label`, so "how much did I invest" and "how much did I
+  spend" come from the same ledger as the screen.
+- `finance.list_transactions` (read) — filtered rows (by date, Head, `tag`, type incl. `investment`,
+  account, one-off, text over title/merchant/counterparty/note) with `count` (page), `total_count`
+  and `total_minor` across the filter, plus a formatted `total_label`. Rows carry `title`, `tags`,
+  `place` and `counterparty` for the model to quote.
+- `finance.log_expense` (write) — total paid, My share, Head (created inline when new), merchant,
+  `title`, `tags`, `place`, the type (`direction`, default `expense`; `investment` books Invested with
+  the merchant as the platform), date, One-off, account and optional task link; re-renders Available;
+  undo soft-deletes the row.
+- `finance.update_expense` (write) — correct any of those fields (it marks the row `user_edited`);
+  undo restores the prior values, including My share when the type changed.
+- Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
+  payee", #357), not a second write the model chooses.
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
   restores the previous plan.
 - Hidden undo adapters: `finance.delete_expense` and `finance.restore_expense` (never on the model's
@@ -118,15 +167,35 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
 - `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend.
-- `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card balances; archive rather than delete.
-- `GET|POST /heads`, `PATCH /heads/{id}` — list (lazily seeds the eight defaults), rename, reorder,
+- `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment balances with
+  `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than delete.
+- `GET|POST /heads`, `PATCH /heads/{id}` — list (lazily seeds the fifteen defaults), rename, reorder,
   archive. Names are unique per owner, case-insensitively.
-- `GET /transactions` — filters: `date_from`, `date_to`, `head_id`, `account_id`, `task_id`, `one_off`,
-  `direction`, `status` (`posted` / `needs_review`), `q`, `limit`, `offset`. Returns one page of rows
-  plus `count` (this page),
-  `total_count` (the whole filter) and `total_minor` (net spend across the whole filter at My share) —
-  the totals are a separate aggregate query, never a sum of the fetched page.
-- `POST|GET|PATCH /transactions/{id}`, `DELETE /transactions/{id}` (soft), `POST .../restore`.
+- `GET /transactions` — filters: `date_from`, `date_to`, `month=YYYY-MM` (sugar for the two; an explicit
+  bound wins), `head_id` (`none` = rows with no Head, the "Not sorted yet" bar), `account_id`,
+  `task_id`, `one_off`, `direction` (one type or a comma-separated list, e.g. `expense,refund`; an
+  unknown type is a 400), `status` (`posted` / `needs_review`), `needs_review=true` (alias of
+  `status=needs_review`), `tag` (exact, normalised), `q` (title/merchant/counterparty/note), `limit`,
+  `offset`. Ordered `occurred_on DESC, created_at DESC`, then insertion order newest first (SQLite
+  `rowid`), so rows booked in the same second keep a stable order. Returns one page of rows plus
+  `count` (this page), `total_count` (the whole filter) and `total_minor` (net spend across the whole
+  filter at My share) — the totals are a separate aggregate query, never a sum of the fetched page.
+- `POST|GET|PATCH /transactions/{id}`, `DELETE /transactions/{id}` (soft), `POST .../restore`. Rows
+  carry `title`, `tags`, `counterparty`, `counter_account_id`, `place`, `review_question`,
+  `review_options`, `user_edited` and `evidence_count`; POST/PATCH accept the editable ones.
+- `GET /transactions/{id}/evidence` — the source records behind a row:
+  `{id, source, kind, sender, subject, received_at, summary}`, never the raw body. `kind` is
+  `bank_alert`/`card_alert`/`investment` from the candidate's account, else `other`, until the email
+  pipeline stores an extraction kind (`merchant_receipt`/`statement`); `summary` is the parse note.
+- `GET /month?month=YYYY-MM` (default: owner-local current month) — Spent (expense My share − refunds),
+  Invested, Came in (income), Moved (transfers) — all posted rows only — the month's
+  `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
+  (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name) and the
+  top ten spending `top_tags` with their first/last day.
+- `GET|POST /rules`, `PATCH|DELETE /rules/{id}` — payee rules
+  `{id, match_key, label, head_id, direction, tags, title, created_at, updated_at}`; `match_key` is
+  normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a
+  400); `label` defaults to the raw string given.
 - `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (each
   Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
   per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.
@@ -142,9 +211,11 @@ whole `["finance"]` query-key family.
 
 ## Behaviour and gotchas
 
-- Default Heads (Fuel, Groceries, Dining, Rent, Utilities, Shopping, Subscriptions, Car service) seed
-  lazily on the first *write* (`finance.log_expense`/any Expense create) and on a first read. Seeding
-  emits no effect token (the triggering read already returns the fresh list).
+- Default Heads (Fuel, Groceries, Dining, Travel, Shopping, Bills, Rent, Subscriptions, Car, Health,
+  Entertainment, Home, Gifts, Education, Personal care) seed lazily on the first *write*
+  (`finance.log_expense`/any Expense create) and on a first read. Seeding emits no effect token (the
+  triggering read already returns the fresh list). An owner seeded with the earlier eight keeps them:
+  the seed never runs again once any Head exists.
 - Seeded Head ids are **deterministic** (`uuid5` of owner + name) and the seed is an idempotent
   `INSERT ... ON CONFLICT DO NOTHING`, so two concurrent first uses cannot 500 and an id returned by a
   read resolves in a later write even when the read's transaction rolled back.
@@ -289,6 +360,16 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
   settings/bills/task-budget surfaces and the `as_of` override.
 - `backend/tests/domains/test_finance_migration.py` — up/down on a scratch DB, partial unique index and
   the no-FK task reference.
+- `backend/tests/domains/test_finance_ledger_v2_router.py` — the richer-ledger REST contract (#352):
+  titles/tags/places/review options, `user_edited`, tag/no-Head/type-list/needs-review/month filters,
+  same-second ordering, the month cash flow (Spent excludes transfer/investment/income, refunds
+  subtract), evidence headers and owner scoping, investment and discovered accounts, payee-rule CRUD
+  and the fifteen default Heads.
+- `backend/tests/domains/test_finance_ledger_v2_migration.py` — the richer-ledger migration up/down on
+  a scratch DB with an old-shape row, the widened CHECKs, the partial index staying partial and the
+  downgrade's vocabulary mapping.
+- `backend/tests/domains/test_finance_normalize.py` — payee match keys (gateway/rail prefixes, UPI
+  handles, digit noise, corporate suffixes, trailing city/country), tag and place normalisation.
 - `backend/tests/domains/test_finance_capture_candidate.py` — deterministic Head suggestion and the
   merchant matching key.
 - `backend/tests/domains/test_finance_capture_pipeline.py` — driven by hand-built `gmail` candidates

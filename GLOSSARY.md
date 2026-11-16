@@ -254,9 +254,9 @@ worth, total cash.
 One real-world payment recorded in Money: the total paid, the owner's My share,
 the date, the account, the Head, an optional One-off flag and a plain note. Only
 My share counts in spending, trends and a task's Actual cost. Any non-spending
-ledger row is a Transfer, a refund or income, never an Expense.
-_Avoid_: Transaction (the ledger row that also covers transfers, refunds and
-income), purchase, spend, bill.
+ledger row is a Transfer, an Investment, a refund or income, never an Expense.
+_Avoid_: Transaction (the ledger row that also covers transfers, investments,
+refunds and income), purchase, spend, bill.
 
 **My share**:
 The part of an Expense that is actually the owner's when other people will pay
@@ -267,11 +267,12 @@ there is no receivable, person, group or settlement ledger. Domain:
 _Avoid_: Split, receivable, owed, debt, settlement, reimbursement.
 
 **Head**:
-The owner's expense category — Fuel, Groceries, Dining, Rent, Car service — owned
-per user, seeded with defaults and editable; spending and trends group by Head,
-and the Assistant suggests one and learns from corrections. Domain:
-`backend/app/domains/finance/`.
-_Avoid_: Category, tag (a Note's free-form label), label, budget, account.
+The owner's expense category — Fuel, Groceries, Dining, Rent, Car — owned per
+user, seeded with defaults and editable; an Expense has exactly one, spending and
+trends group by Head, and the Assistant suggests one and learns from corrections.
+Domain: `backend/app/domains/finance/`.
+_Avoid_: Category, Tag (the cross-Head label; an Expense has one Head and a few
+Tags), label, budget, account.
 
 **One-off**:
 A boolean property of an Expense marking an irregular spend (a car service, a
@@ -282,8 +283,67 @@ _Avoid_: Exceptional, non-recurring, extra, miscellaneous.
 **Transfer**:
 Money moving between the owner's own places — a credit-card bill payment or a
 bank-to-bank move — recorded in Money but never counted as spending or income.
-Cash is not a tracked place. Domain: `backend/app/domains/finance/`.
+The row may name the other own account it went to. Cash is not a tracked place.
+The month shows transfers as **Moved between yours**. Domain:
+`backend/app/domains/finance/`.
 _Avoid_: Payment, expense, income, wallet load.
+
+**Moved between yours**:
+The month's total of Transfers — money that only changed which of the owner's
+own accounts or cards holds it. It is shown beside Spent, Invested and Came in so
+a large self-transfer or card-bill payment is visible but never alarming; it is a
+read, not a stored number. Domain: `backend/app/domains/finance/`.
+_Avoid_: Transfers out, outflow, spent, internal spend.
+
+**Investment**:
+A ledger row type for money the owner puts into a platform they still own it on
+— a SIP, a broker top-up, a PPF/NPS deposit, an FD. It is tracked as the month's
+**Invested** (by platform, from the row's counterparty) and never counted as
+spending or income. An investment platform may also be an account of kind
+`investment`, which is never part of Available. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Saving (the habit, not the row), expense, transfer, Holding (what the
+owner holds, not what they put in).
+
+**Holding**:
+What the owner holds on an investment platform — instrument, units and value as
+of the last statement (a monthly CAS). It is read from the statement, never
+priced live, and is separate from Investment rows, which record money put in.
+Domain: `backend/app/domains/finance/`.
+_Avoid_: Portfolio value, net worth, live price, investment (the money-in row).
+
+**Tag**:
+A short lower-kebab label on a ledger row (`car`, `vizag-trip`) that cuts across
+Heads; a row has one Head and at most eight Tags. Tags are normalised the same
+way wherever they come from (the owner, the Assistant, capture), and the month
+shows the top spending tags with their first and last day. A trip is a derived
+Tag, not a record: the Vizag trip is every row tagged `vizag-trip`. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Head, category, label, trip object, Note tag (the Notes domain's own
+free-form label).
+
+**Place**:
+The normalised city or locality a payment happened in ("Visakhapatnam"), stored
+on the row as a plain string. It informs titles and trip tags; it is not a
+location record, a map pin or a trip. Domain: `backend/app/domains/finance/`.
+_Avoid_: Location, address, trip.
+
+**Payee rule**:
+What the owner taught Jarvis about one payee: a normalised payee key ("swiggy",
+matching "RAZ*Swiggy Bangalore" and "swiggy@okhdfc" alike) mapped to an optional
+Head, type, Tags and title. It is created from a correction ("always for this
+payee"), applied to new capture before any AI guess, and never overwrites a row
+the owner edited. Domain: `backend/app/domains/finance/` (`normalize.payee_match_key`).
+_Avoid_: Filter, mail rule, category rule, automation.
+
+**Receipt enrichment**:
+Attaching a verified merchant receipt (Swiggy, Zepto, Agoda, Uber, Amazon) to
+the matching bank or card debit as evidence, improving its title, items and
+Tags unless the owner edited the row. A receipt never books a transaction on its
+own: unmatched receipts wait for their debit. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Receipt import, order booking, second expense, merge (that is dedupe of
+two alerts of one payment).
 
 **Bill**:
 A known upcoming outgoing the owner declares (a subscription, EMI or insurance)
