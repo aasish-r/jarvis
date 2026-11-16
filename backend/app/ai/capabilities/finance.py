@@ -966,8 +966,8 @@ async def _not_mine_needs_a_tap(
     output = UpdateExpenseOutput(
         expense_id=row.id,
         summary=(
-            "Not applied: removing an account and its waiting payments needs the owner's "
-            "own tap. Ask them to tap “Not mine” in the panel to confirm."
+            "Not applied: an account that is not the owner's is archived by them in "
+            "Money settings, never from chat."
         ),
         needs_clarification=True,
     )
