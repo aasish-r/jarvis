@@ -238,7 +238,7 @@ async def test_tolls_book_on_one_icici_fastag_with_travel_toll_and_the_plaza(db,
         "5569",
         "ICICI Bank",
     )
-    assert wallet.discovered
+    assert not wallet.discovered  # the tag the issuer charged: nobody is asked
     rows = await _rows(db, user_id)
     assert len(rows) == 3
     travel = (await finance_service.resolve_head(db, user_id, name="Travel", create=False)).id
@@ -252,22 +252,12 @@ async def test_tolls_book_on_one_icici_fastag_with_travel_toll_and_the_plaza(db,
         assert row.account_id == wallet.id and row.direction == "expense"
         assert row.head_id == travel  # never the model's "Fuel"
         assert row.tags[:2] == ["car", "toll"]
-        # One question for the tag; never the model's rambling text.
-        assert row.status == "needs_review"
-        assert row.review_question == "Is ICICI FASTag ••5569 yours?"
+        # A toll is a proven spend on the owner's tag: it posts, no question.
+        assert row.status == "posted"
     assert by_title["Toll at Chillakallu toll plaza"].place == "Vijayawada"  # the plaza table
     assert by_title["Toll at Dukkavanipalem toll plaza"].place == "Dukkavanipalem"
 
-    # One "Yes, mine" posts every toll.
-    first = rows[0]
-    await finance_service.update_transaction(
-        db, user_id, first, {"account_answer": "mine", "status": "posted"}
-    )
-    db.expire_all()
-    assert {row.status for row in await _rows(db, user_id)} == {"posted"}
-
-    # A confirmed wallet's later tolls post on their own; its balance is never
-    # money on hand.
+    # The wallet's balance is never money on hand.
     wallet = await finance_service.get_account(db, user_id, wallet_id)
     await finance_service.update_account(db, user_id, wallet, {"balance_minor": 50_000})
     overview = await finance_service.get_overview(db, user_id, as_of=date(2026, 11, 16))
@@ -318,7 +308,7 @@ async def test_tolls_without_a_reference_are_told_apart_by_their_time(db, sample
     report = await _run(
         db, sample_user.id, morning, evening, repeat, llm=_llm(morning, evening, repeat)
     )
-    assert report.by_status == {"staged": 2, "merged": 1}  # the repeat alert is the same toll
+    assert report.by_status == {"posted": 2, "merged": 1}  # the repeat alert is the same toll
     assert len(await _rows(db, sample_user.id)) == 2
 
 
@@ -536,19 +526,14 @@ async def test_the_requeue_rebooks_v039_rows_in_place_once(db, sample_user):
         row = rows[row_id]
         assert row.account_id == wallet.id and row.head_id == travel
         assert row.tags[:2] == ["car", "toll"]
-        assert row.review_question == "Is ICICI FASTag ••5569 yours?"
+        # The tag the issuer charged is the owner's: every re-booked toll posts.
+        assert row.status == "posted"
+    assert not wallet.discovered
     assert rows[out].title == "Toll at Pedda Amberpet toll plaza"
     await db.refresh(candidate)
-    assert candidate.review_reasons == ["new_account"]  # the return trip is not a repeat
+    assert not candidate.review_reasons  # the return trip is not a repeat
     # The owner's edit stands: the requeue never touches an edited row.
     assert rows[edited].title == "My toll" and rows[edited].account_id is None
-
-    # One answer posts every re-booked toll.
-    await finance_service.update_transaction(
-        db, user_id, rows[dukka], {"account_answer": "mine", "status": "posted"}
-    )
-    db.expire_all()
-    assert {row.status for row in await _rows(db, user_id) if row.id != edited} == {"posted"}
 
     # Once only.
     marker = (
@@ -556,8 +541,9 @@ async def test_the_requeue_rebooks_v039_rows_in_place_once(db, sample_user):
             select(FinanceImportCursor).where(FinanceImportCursor.source == "capture-requeue")
         )
     ).scalar_one()
-    assert marker.watermark == "requeue-v1"
+    assert marker.watermark == "requeue-v2"
     assert await requeue.requeue_existing(db, user_id) == 0  # idempotent if re-run
+    assert await requeue.requeue_v2(db, user_id) == 0
 
 
 async def test_the_requeue_posts_a_proven_spend_that_waited_on_confidence(db, sample_user):

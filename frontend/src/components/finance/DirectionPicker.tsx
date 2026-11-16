@@ -18,7 +18,8 @@ const STEP: Record<string, number> = {
 
 /**
  * The one transaction-type control: Expense · Refund · Income · Transfer ·
- * Investment. A radio group with a roving tab stop — Tab lands on the chosen
+ * Investment · Family. Family is money to or from family, on either side: it
+ * keeps the side of the type it replaces. A radio group with a roving tab stop — Tab lands on the chosen
  * type, arrow keys move (and choose) within the group.
  */
 export function DirectionPicker({ value, onChange, label = "Type" }: Props) {

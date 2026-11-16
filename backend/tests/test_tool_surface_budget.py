@@ -134,6 +134,24 @@ from app.ai.capabilities import build_default_registry
 # 0.22% below the 76,079 pre-hardening surface, so the floor is restated as "no
 # larger than the pre-hardening surface" (factor 1.0, 76,079 — 166 chars of
 # headroom) and BUDGET_CHARS moves to 76,079 with it; both guards bind at one number.
+#
+# 2026-11-16 (family money): `family` joins the type enum on the three Money tools
+# and `finance.log_expense` takes `flow` (default out; "in" when received). The
+# update tool's `flow` is schema-hidden (setting family keeps the row's side; only
+# its undo sends one) and "optional" was trimmed from log_expense's description to
+# pay for the rest. Measured: 75,942 -> 76,074 chars / 93 visible tools (+132);
+# 5 chars of headroom under the unchanged 76,079.
+# 2026-11-16 (Money questions in the bell): answering a "Needs a look" row from the
+# Conversation rides on `finance.update_expense` instead of a new tool — an
+# optional `expense_id` (the open Pane's row), an `answer` label and the
+# `counterparty` field — and the hidden `finance.restore_review` undo is off the
+# surface. The prose of `finance.summary`, `finance.list_transactions`,
+# `finance.log_expense` and `finance.update_expense` was trimmed to pay for it:
+# measured 75,942 -> 76,078 chars, no tool added. Budget unchanged.
+# 2026-11-16 (v0.3.11 merge of the two above): together they measured 76,219. Paid
+# for by trimming finance.summary/log_expense/list_transactions prose and taking
+# `account_id` off update_expense's model schema ("Which account paid?" is answered
+# by its label; a model-invented id never moves a row): 76,075. Budget unchanged.
 BUDGET_CHARS = 76_079
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).
@@ -163,10 +181,10 @@ def test_tool_surface_keeps_its_hardening_win():
     # the #320 suggestion-review writes (+3.6k), the ADR-0053 note-comment
     # tools (+1.6k), the #326 Money surface (+3.8k) and #335's focus-session
     # task links (+106), #352's richer-ledger fields (+611) and #359's holdings
-    # clause on finance.summary (+29), so the promise is restated as "no larger
-    # than the pre-hardening surface". The measured surface is 75,942, so this
-    # 1.0 floor (76,079) is 137 chars above it; any further visible surface must
-    # trim equivalent prose elsewhere.
+    # clause on finance.summary (+29) and family money (+132), so the promise is
+    # restated as "no larger than the pre-hardening surface". The measured
+    # surface is 76,074, so this 1.0 floor (76,079) is 5 chars above it; any
+    # further visible surface must trim equivalent prose elsewhere.
     serialized = _serialized_surface()
 
     assert len(serialized) <= PRE_HARDENING_CHARS, (

@@ -38,6 +38,12 @@ import {
   updateSettings,
   updateTransaction,
 } from "../../api/finance";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { ConversationRevealContext } from "../../components/conversationReveal";
+import {
+  ConversationSpineContext,
+  type ConversationState,
+} from "../../components/useConversationSpine";
 import { todayLocalIso } from "../../lib/dates";
 import { monthOf, shiftMonth } from "../../lib/money";
 import { Money } from "../../pages/Money";
@@ -342,8 +348,15 @@ function mockFeed(rows: FinanceTransaction[]) {
   }));
 }
 
+/** The page's all-months "Needs a look" count read (one row, total only). */
+function isWaitingCount(filters: FinanceTransactionFilters | undefined) {
+  return filters?.needs_review === true && filters.limit === 1;
+}
+
 function lastFeedFilters(): FinanceTransactionFilters {
-  const calls = vi.mocked(listTransactions).mock.calls;
+  const calls = vi
+    .mocked(listTransactions)
+    .mock.calls.filter(([filters]) => !isWaitingCount(filters));
   return calls[calls.length - 1]?.[0] ?? {};
 }
 
@@ -363,18 +376,45 @@ function mockReads() {
 
 let queryClient: QueryClient;
 
-function renderMoney() {
+// The Conversation spine Money opens a "Needs a look" row into. Only the seed
+// is used; the review itself is the `finance.review` Pane's own test.
+const startMoneyReview = vi.fn();
+const revealConversation = vi.fn();
+
+/** Where the router is, plus a Back button, so a test can follow navigation. */
+function LocationProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <p data-testid="location">{location.pathname + location.search}</p>
+      <button type="button" onClick={() => navigate(-1)}>
+        Back
+      </button>
+    </>
+  );
+}
+
+function renderMoney(initialEntries: string[] = ["/money"]) {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const spine = { startMoneyReview } as unknown as ConversationState;
   return render(
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <ConfirmProvider>
-          <Money />
-        </ConfirmProvider>
-      </ToastProvider>
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={initialEntries}>
+      <LocationProbe />
+      <ConversationSpineContext.Provider value={spine}>
+        <ConversationRevealContext.Provider value={revealConversation}>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <ConfirmProvider>
+                <Money />
+              </ConfirmProvider>
+            </ToastProvider>
+          </QueryClientProvider>
+        </ConversationRevealContext.Provider>
+      </ConversationSpineContext.Provider>
+    </MemoryRouter>,
   );
 }
 
@@ -385,6 +425,7 @@ async function findRow(id: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockReads();
+  startMoneyReview.mockResolvedValue({ status: "executed", views: [] });
   vi.mocked(updateTransaction).mockImplementation(async (id, body) => ({
     ...transaction({ id }),
     ...(body as Partial<FinanceTransaction>),
@@ -472,6 +513,25 @@ describe("Money header and month", () => {
     expect(
       screen.getByRole("button", { name: "Needs a look (1)" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows family money as one quiet line, sent and received apart", async () => {
+    vi.mocked(fetchMonth).mockResolvedValue(
+      month({ family_sent_minor: 2000000, family_received_minor: 500000 }),
+    );
+    renderMoney();
+    const family = await screen.findByTestId("money-family");
+    expect(family).toHaveTextContent("Family");
+    expect(family).toHaveTextContent("₹20,000 sent · ₹5,000 received");
+    // Never folded into Spent or Came in.
+    expect(screen.getByTestId("money-spent")).toHaveTextContent("₹48,226");
+    expect(screen.getByTestId("money-came-in")).toHaveTextContent("₹1,50,000");
+  });
+
+  it("shows no family line in a month without family money", async () => {
+    renderMoney();
+    await screen.findByTestId("money-spent");
+    expect(screen.queryByTestId("money-family")).not.toBeInTheDocument();
   });
 
   it("hides the waiting line when nothing is waiting", async () => {
@@ -597,6 +657,9 @@ describe("Feed", () => {
     fireEvent.click(screen.getByRole("button", { name: "Moved" }));
     await waitFor(() => expect(lastFeedFilters().direction).toBe("transfer"));
 
+    fireEvent.click(screen.getByRole("button", { name: "Family" }));
+    await waitFor(() => expect(lastFeedFilters().direction).toBe("family"));
+
     fireEvent.click(screen.getByRole("button", { name: "Needs a look (1)" }));
     await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
     expect(lastFeedFilters().direction).toBeUndefined();
@@ -614,53 +677,114 @@ describe("Feed", () => {
     await waitFor(() => expect(lastFeedFilters().offset).toBe(50));
   });
 
-  it("answers a needs-a-look question in one tap, with undo", async () => {
+  it("opens a needs-a-look question in the Conversation, the one review surface", async () => {
     renderMoney();
     const row = await findRow("t-review");
     expect(row).toHaveTextContent("Is ₹80,000 to Rajesh K yours?");
+    // The one-tap answers live in the Conversation's Pane, not on the row.
+    expect(
+      within(row).queryByRole("button", { name: "Yes, a transfer to me" }),
+    ).toBeNull();
 
     fireEvent.click(
-      within(row).getByRole("button", { name: "Yes, a transfer to me" }),
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
+      }),
     );
 
     await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-review", {
-        direction: "transfer",
-        status: "posted",
+      expect(startMoneyReview).toHaveBeenCalledWith("t-review"),
+    );
+    expect(revealConversation).toHaveBeenCalled();
+    // Opening asks nothing of the ledger; the answer is the Pane's write.
+    expect(updateTransaction).not.toHaveBeenCalled();
+    // Tapping the question is not the drawer's tap.
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says so when the question was answered elsewhere since the page loaded", async () => {
+    startMoneyReview.mockRejectedValue({
+      response: { status: 409, data: { error: "not_waiting" } },
+    });
+    renderMoney();
+    const row = await findRow("t-review");
+    const feedCalls = vi.mocked(listTransactions).mock.calls.length;
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
       }),
     );
-    // Undo restores the whole row — the split, the tags and the question —
-    // not just the keys the answer touched (the backend resets My share when
-    // the type changes, so a partial revert would lose the split).
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    expect(
+      await screen.findByText("That one no longer needs a look."),
+    ).toBeInTheDocument();
+    expect(revealConversation).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(updateTransaction).toHaveBeenLastCalledWith(
-        "t-review",
-        expect.objectContaining({
-          direction: "expense",
-          amount_minor: 8000000,
-          my_share_minor: 4000000,
-          tags: ["rent-maybe"],
-          status: "needs_review",
-          review_question: "Is ₹80,000 to Rajesh K yours?",
-          review_options: REVIEW.review_options,
-        }),
+      expect(vi.mocked(listTransactions).mock.calls.length).toBeGreaterThan(
+        feedCalls,
       ),
     );
   });
 
-  it("reports an undo that fails", async () => {
+  it("says a failed open didn't open, not that the row is answered", async () => {
+    startMoneyReview.mockRejectedValue({
+      response: { status: 500, data: { detail: "Internal server error" } },
+    });
     renderMoney();
     const row = await findRow("t-review");
+
     fireEvent.click(
-      within(row).getByRole("button", { name: "Yes, a transfer to me" }),
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
+      }),
     );
-    const undo = await screen.findByRole("button", { name: "Undo" });
-    vi.mocked(updateTransaction).mockRejectedValue(new Error("boom"));
-    fireEvent.click(undo);
+
     expect(
-      await screen.findByText("Undo didn't go through."),
+      await screen.findByText("That question didn't open. Try again."),
     ).toBeInTheDocument();
+    expect(screen.queryByText("That one no longer needs a look.")).toBeNull();
+  });
+
+  it("keeps the month and filter in history before opening the review", async () => {
+    renderMoney();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Needs a look (1)" }),
+    );
+    const row = await findRow("t-review");
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Answer: Is ₹80,000 to Rajesh K yours?",
+      }),
+    );
+
+    await waitFor(() => expect(revealConversation).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/),
+    );
+    // Back lands on the same month and filter the owner left.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        `/money?month=${THIS_MONTH}&filter=review`,
+      ),
+    );
+  });
+
+  it("lists every waiting row, not one month's, and counts them all", async () => {
+    vi.mocked(listTransactions).mockImplementation(async (filters = {}) =>
+      isWaitingCount(filters)
+        ? { transactions: [REVIEW], count: 1, total_count: 7, total_minor: 0 }
+        : { transactions: [REVIEW], count: 1, total_minor: 0 },
+    );
+    renderMoney(["/money?filter=review"]);
+
+    expect(
+      await screen.findByRole("button", { name: "Needs a look (7)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
+    expect(lastFeedFilters().month).toBeUndefined();
   });
 
   it("shows each row once when a new row shifts the next page", async () => {
@@ -833,6 +957,19 @@ describe("Transaction drawer", () => {
     );
   });
 
+  it("marks a row as Family from the type picker, keeping its side", async () => {
+    const drawer = await openFuel();
+    fireEvent.click(within(drawer).getByRole("radio", { name: "Family" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenCalledWith(
+        "t-fuel",
+        expect.objectContaining({ direction: "family", flow: "out" }),
+      ),
+    );
+  });
+
   it("applies the change to this payee when asked", async () => {
     const drawer = await openFuel();
     fireEvent.change(within(drawer).getByLabelText("Head"), {
@@ -957,6 +1094,55 @@ describe("Transaction drawer", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() =>
       expect(restoreTransaction).toHaveBeenCalledWith("t-fuel"),
+    );
+  });
+});
+
+describe("Family rows", () => {
+  it("reads which way family money went, in its own tone", async () => {
+    mockFeed([
+      transaction({
+        id: "t-amma",
+        title: "IMPS to Amma",
+        direction: "family",
+        flow: "out",
+        amount_minor: 1000000,
+        my_share_minor: 1000000,
+      }),
+      transaction({
+        id: "t-anna",
+        title: "IMPS from Anna",
+        direction: "family",
+        flow: "in",
+        amount_minor: 300000,
+        my_share_minor: 300000,
+      }),
+    ]);
+    renderMoney();
+    const sent = await findRow("t-amma");
+    expect(sent).toHaveTextContent("To family");
+    expect(sent).toHaveTextContent("₹10,000");
+    expect(sent).not.toHaveTextContent("+₹10,000");
+    const received = await findRow("t-anna");
+    expect(received).toHaveTextContent("From family");
+    expect(received).toHaveTextContent("+₹3,000");
+  });
+
+  it("adds money received from family by picking Income, then Family", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Income" }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Family" }));
+    fireEvent.change(within(dialog).getByLabelText("Amount"), {
+      target: { value: "2000" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(createTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ direction: "family", flow: "in" }),
+      ),
     );
   });
 });
@@ -1350,10 +1536,7 @@ describe("Money: reading progress and account questions (#354)", () => {
     status: "needs_review",
     title: "Spent at Swiggy",
     review_question: "Is HDFC Bank ••2210 yours?",
-    review_options: [
-      { label: "Yes, mine", patch: { account_answer: "mine" } },
-      { label: "Not mine", patch: { account_answer: "not_mine" } },
-    ],
+    review_options: [{ label: "Yes, mine", patch: { account_answer: "mine" } }],
   });
 
   async function openDrawer() {
@@ -1423,36 +1606,7 @@ describe("Money: reading progress and account questions (#354)", () => {
     );
   });
 
-  it("answers 'Yes, mine' and refreshes every dependent read", async () => {
-    mockFeed([ACCOUNT_ROW]);
-    renderMoney();
-    const row = await findRow("t-acct");
-    const feedCalls = vi.mocked(listTransactions).mock.calls.length;
-    const monthCalls = vi.mocked(fetchMonth).mock.calls.length;
-    const accountCalls = vi.mocked(listAccounts).mock.calls.length;
-
-    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
-        account_answer: "mine",
-        status: "posted",
-      }),
-    );
-    await waitFor(() => {
-      expect(vi.mocked(listTransactions).mock.calls.length).toBeGreaterThan(
-        feedCalls,
-      );
-      expect(vi.mocked(fetchMonth).mock.calls.length).toBeGreaterThan(
-        monthCalls,
-      );
-      expect(vi.mocked(listAccounts).mock.calls.length).toBeGreaterThan(
-        accountCalls,
-      );
-    });
-  });
-
-  it("confirms the account with a count and no row-level Undo", async () => {
+  it("opens an account question in the Conversation from any waiting row", async () => {
     const sibling = transaction({
       ...ACCOUNT_ROW,
       id: "t-acct-2",
@@ -1460,62 +1614,23 @@ describe("Money: reading progress and account questions (#354)", () => {
     });
     mockFeed([ACCOUNT_ROW, sibling]);
     renderMoney();
-    const row = await findRow("t-acct");
+    const row = await findRow("t-acct-2");
+    // "Yes, mine" / "Not mine" are the Pane's answers, not the row's.
+    expect(within(row).queryByRole("button", { name: "Yes, mine" })).toBeNull();
 
-    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
-
-    expect(
-      await screen.findByText("HDFC Bank ••2210 confirmed · 2 added"),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    expect(screen.queryByText("Got it.")).toBeNull();
-  });
-
-  it("answers 'No, same one': the repeat leaves the feed with an undo", async () => {
-    const repeat = transaction({
-      id: "t-repeat",
-      status: "needs_review",
-      title: "Spent at Swiggy",
-      review_question: "₹420 to Swiggy again on 12 Nov — a separate payment?",
-      review_options: [
-        { label: "Yes, separate", patch: {} },
-        { label: "No, same one", patch: { duplicate_answer: "same" } },
-      ],
-    });
-    mockFeed([repeat]);
-    vi.mocked(updateTransaction).mockImplementation(async (id) => {
-      mockFeed([]);
-      return { ...transaction({ id }), deleted_at: "2026-11-12T00:00:00Z" };
-    });
-    renderMoney();
-    const row = await findRow("t-repeat");
-
-    fireEvent.click(within(row).getByRole("button", { name: "No, same one" }));
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-repeat", {
-        duplicate_answer: "same",
-        status: "posted",
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: "Answer: Is HDFC Bank ••2210 yours?",
       }),
     );
+
     await waitFor(() =>
-      expect(
-        screen.queryByTestId("money-row-t-repeat"),
-      ).not.toBeInTheDocument(),
+      expect(startMoneyReview).toHaveBeenCalledWith("t-acct-2"),
     );
-    expect(await screen.findByText("Removed the repeat.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() =>
-      expect(restoreTransaction).toHaveBeenCalledWith("t-repeat"),
-    );
+    expect(updateTransaction).not.toHaveBeenCalled();
   });
 
-  it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
-    mockFeed([ACCOUNT_ROW]);
-    vi.mocked(updateTransaction).mockImplementation(async (id) => {
-      mockFeed([]);
-      return { ...transaction({ id }), deleted_at: "2026-10-02T00:00:00Z" };
-    });
+  it("restores an account that was answered 'Not mine' from settings", async () => {
     vi.mocked(listAccounts).mockImplementation(async (includeArchived) =>
       includeArchived
         ? [
@@ -1525,27 +1640,24 @@ describe("Money: reading progress and account questions (#354)", () => {
         : ACCOUNTS,
     );
     renderMoney();
-    const row = await findRow("t-acct");
-
-    fireEvent.click(within(row).getByRole("button", { name: "Not mine" }));
-
-    await waitFor(() =>
-      expect(updateTransaction).toHaveBeenCalledWith("t-acct", {
-        account_answer: "not_mine",
-        status: "posted",
-      }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByTestId("money-row-t-acct")).not.toBeInTheDocument(),
-    );
-    expect(
-      await screen.findByText(
-        "Account removed. Restore it from Money settings.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 
     const drawer = await openDrawer();
+    fireEvent.click(
+      await within(drawer).findByRole("button", { name: "Archive ICICI" }),
+    );
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith("a-icici", {
+        is_archived: true,
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenLastCalledWith(
+        "a-icici",
+        expect.objectContaining({ is_archived: false }),
+      ),
+    );
+
     fireEvent.click(
       await within(drawer).findByRole("button", {
         name: "Restore HDFC ••2210",

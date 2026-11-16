@@ -423,3 +423,103 @@ describe("coaching bell items (#179)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+describe("Money questions in the bell (finance_review)", () => {
+  function money(over: Partial<Suggestion>): Suggestion {
+    return make({
+      type: "finance_review",
+      input_source_id: null,
+      parsed_data: {
+        ref_type: "row",
+        ref_id: "t1",
+        transaction_id: "t1",
+        queue_remaining: 0,
+      },
+      ...over,
+    });
+  }
+
+  it("sits after every other item, account questions before row questions", () => {
+    hooks.suggestions = [
+      money({
+        id: "row-1",
+        body_text: "₹3,883 at Sri Sita Rama Fuels — fuel or travel?",
+        created_at: "2026-08-02T17:30:00Z",
+      }),
+      make({
+        id: "task-1",
+        type: "task",
+        body_text: "plain task suggestion",
+        created_at: "2026-08-02T16:00:00Z",
+        parsed_data: {},
+      }),
+      money({
+        id: "acct-1",
+        body_text: "Is HDFC Bank ••9556 yours? 44 payments wait on this.",
+        created_at: "2026-08-02T15:00:00Z",
+        parsed_data: { ref_type: "account", ref_id: "a1", queue_remaining: 0 },
+      }),
+    ];
+
+    renderBell();
+    openBell();
+
+    const labels = screen
+      .getAllByRole("button")
+      .map((element) => element.getAttribute("aria-label"))
+      .filter(
+        (label): label is string =>
+          label !== null && /^(Money|task):/.test(label),
+      );
+    expect(labels).toEqual([
+      "task: plain task suggestion",
+      "Money: Is HDFC Bank ••9556 yours? 44 payments wait on this.",
+      "Money: ₹3,883 at Sri Sita Rama Fuels — fuel or travel?",
+    ]);
+  });
+
+  it("opens a Money question in the Conversation like any other review", async () => {
+    hooks.suggestions = [
+      money({ id: "money-1", body_text: "₹3,883 at HP — fuel or travel?" }),
+    ];
+
+    const onOpenConversation = renderBell(["/money"]);
+    openBell();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Money: ₹3,883 at HP — fuel or travel?",
+      }),
+    );
+
+    await waitFor(() => expect(seedReview).toHaveBeenCalledWith("money-1"));
+    await waitFor(() => expect(screen.getByText("/")).toBeInTheDocument());
+    expect(onOpenConversation).toHaveBeenCalledOnce();
+    expect(seedCheckBack).not.toHaveBeenCalled();
+  });
+
+  it("says how many more wait on Money instead of listing them", async () => {
+    hooks.suggestions = [
+      money({
+        id: "money-1",
+        parsed_data: { ref_type: "row", ref_id: "t1", queue_remaining: 41 },
+      }),
+    ];
+
+    renderBell();
+    openBell();
+    fireEvent.click(screen.getByText("41 more on Money ›"));
+
+    await waitFor(() =>
+      expect(screen.getByText("/money?filter=review")).toBeInTheDocument(),
+    );
+  });
+
+  it("shows no more-on-Money line when the bell holds every question", () => {
+    hooks.suggestions = [money({ id: "money-1" })];
+
+    renderBell();
+    openBell();
+
+    expect(screen.queryByText(/more on Money/)).not.toBeInTheDocument();
+  });
+});

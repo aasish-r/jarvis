@@ -24,6 +24,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   every boundary is unit-tested on its own.
 - `money.py` — the one rupee ⇄ paise conversion (integer minor units) and Indian-grouped formatting for
   Assistant prose.
+- `review_queue.py` — the open **Money questions**, derived from the ledger (no stored state): one
+  per Discovered account its waiting rows ask about, one per other `needs_review` row, in review
+  order. Every consumer (the bell, the Conversation's Money review, "what's next") reads this.
+- `review_bell.py` — mirrors those questions into a few `finance_review` bell suggestions after
+  every ledger write (see "Money questions in the bell and the Conversation").
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
   capability layer accepts rupees and converts once).
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
@@ -44,7 +49,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   no model call), `extraction.py` (the model's strict schema, body shrinking and the nonce-delimited
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
-  `assess`), `accounts.py` (discovery by institution + last-4, balances), `investments.py`
+  `assess`), `accounts.py` (discovery by institution + last-4, confirmation when the alert proves it, balances), `investments.py`
   (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
@@ -62,9 +67,17 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   **My share only** — paying ₹6,000 for a ₹2,000 dinner counts ₹2,000. There is no receivable, person,
   group or settlement record: the amount coming back is a plain note.
 - **A row has one type** (`direction`): `expense`, `refund`, `income`, `transfer` (Moved between
-  yours) or `investment`. **Only expenses and refunds are spending** — refunds subtract; income,
-  transfers and investments never count in spending, trends, month spend or a task's Actual cost, and
-  are never split (My share is the whole amount). Each has its own month figure instead.
+  yours), `investment` or `family`. **Only expenses and refunds are spending** — refunds subtract;
+  income, transfers, investments and family never count in spending, trends, month spend or a task's
+  Actual cost, and are never split (My share is the whole amount). Each has its own month figure
+  instead.
+- **Family money** (`family`) is money sent to or received from family: never Spent and never Came
+  in. It is the one type that does not say which way the money went, so a family row also stores
+  `flow` (`out` sent, `in` received; NULL on every other type, and cleared when a row leaves
+  family). **Becoming family keeps the side of the type the row had**: income and refunds came in,
+  expenses and investments went out, and a transfer takes its side from its email evidence (a
+  credit leg came in; no evidence → sent). An explicit `flow` (POST/PATCH, or the Assistant's log)
+  wins; a new family row defaults to sent. A changed `flow` claims the row like a changed type. The DB CHECK `ck_finance_transactions_flow` keeps them together: a family row always has a flow and no other row has one.
 - **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
   out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
   answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
@@ -85,7 +98,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `review_options` (`{label, patch}`). A one-tap answer may only reclassify the row: a patch may carry
   `direction`, `head_id`, `head`, `title`, `tags`, `counterparty`, `counter_account_id`, `place` and
   `one_off` — never money, the date, the account, the source identity, a task link, a note, the
-  merchant or review state. It is validated as a `TransactionUpdate`, every reference must already
+  merchant or review state. `direction` may be `family` (the row keeps its side, so one answer
+  works on a debit or a credit); `service.person_payee_review_options(side, current)` is the
+  "spending, family or money moved?" answer set for a payment to or from a person (debit:
+  Spending / Family / Moved to my account; credit: Came in / Family / Moved from my account; the
+  booked type first; with no proven side: Family — sent / Family — received / Spending, the first two setting `flow`). A patch may carry `flow` only beside `direction: family`. Question text stays with capture. It is validated as a `TransactionUpdate`, every reference must already
   be the owner's, and a Head named by `head` must already exist (a tap never creates a Head). It is
   stored with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
   **keeps** the question and options stored (the UI shows them only while the row needs review), and
@@ -107,8 +124,13 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   (`candidate.transaction_id`, booked or merged) or named by its `external_ref` on the same source;
   `evidence_count` on every row is that set's size. Only headers reach the wire, never bodies.
 - **Accounts** may be `bank`, `credit_card` or `investment` (a platform; never part of Available).
-  `discovered` marks an account Jarvis created from evidence; any owner PATCH other than archiving
-  (or `{discovered: false}`) confirms it — archiving a discovered account is not a confirmation.
+  `discovered` marks an account Jarvis created from evidence and has not confirmed; any owner PATCH
+  other than archiving (or `{discovered: false}`) confirms it — archiving a discovered account is
+  not a confirmation. **Archiving is "not mine / not used"**: an owner PATCH `is_archived: true`
+  takes the account's waiting rows and every captured row the owner never edited out of the ledger
+  (soft-deleted, stamped with `archived_at`), so they leave every total; manual and owner-edited
+  rows stay. `is_archived: false` (Restore, or the archive toast's Undo) brings back exactly the
+  rows stamped with that moment.
   `balance_as_of` is when the balance was last stated: creating an account with a balance, or an
   owner PATCH of the balance, stamps now unless the caller says otherwise.
 - **Payee rules** (`finance_payee_rules`) map a normalised payee key to an optional Head, type, tags
@@ -131,8 +153,12 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   rule from the row's *current* values for those fields (an empty value never wipes what the rule
   knows), then re-applies the rule, all time, to the owner's other live rows of the same key that
   are not `user_edited`, without claiming them. A row's type is never moved across the
-  inflow/outflow boundary (refund/income vs expense/investment/transfer; head and tags still apply),
-  My share follows a type that is not expense/refund, and status is never changed: a row that was
+  inflow/outflow boundary (refund/income vs expense/investment/transfer, a family row by its
+  `flow`; head and tags still apply). **Family is both sides by nature**: a `family` rule retypes
+  the payee's expenses, income and transfers either way (each keeping its side), but never a
+  refund (a merchant's money back) or an investment (`service.rule_retypes`). A non-family rule
+  retypes a family row only on the same side, and clears its `flow`. Undo restores `flow` only together with the
+  type. My share follows a type that is not expense/refund, and status is never changed: a row that was
   asking a question keeps asking, now with the fields filled in. Returns
   `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row holding, per changed
   row and for the rule, the before and applied values; `POST /rules/undo/{token}` (204) reverts each
@@ -193,7 +219,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   Available window and the trends current month. Adds `available_label`, `window_label` and
   `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise. It also carries
   the month cash flow (`cash_flow`, the same read as `GET /month`) with `invested_label`,
-  `income_label` and `moved_label` (Spent is quoted once, as `month_spend_label`), so "how much did I
+  `income_label`, `moved_label` and `family_label` ("₹20,000 sent · ₹5,000 received") (Spent is
+  quoted once, as `month_spend_label`), so "how much did I
   invest" and "how much did I spend" come from the same ledger as the screen. Available never adds
   expected salary; the cash flow's income is money already received. It also carries `holdings`
   — a summary of the same read as `GET /holdings`: `as_of`, `total_value_minor`, `count`,
@@ -206,11 +233,46 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `place` and `counterparty` for the model to quote.
 - `finance.log_expense` (write) — total paid, My share, Head (created inline when new), merchant,
   `title`, `tags`, the type (`direction`, default `expense`; `investment` books Invested with
+  the merchant as the platform; `family` with `flow` `out` (default) or `in` for money received),
+  date, One-off, account and optional task link; re-renders Available; undo soft-deletes the row.
+- `finance.update_expense` (write) — correct any of those fields (a changed title/Head/tags/type/
+  amount marks the row `user_edited`); setting `family` keeps the row's side. Its `flow` is
+  schema-hidden (only its undo sends one, tool surface budget);
+  undo restores the prior values, including My share when the type changed and a family row's side.
+
   the merchant as the platform), date, One-off, account and optional task link; re-renders Available;
   undo soft-deletes the row.
-- `finance.update_expense` (write) — correct any of those fields (a changed title/Head/tags/type/
-  amount marks the row `user_edited`);
-  undo restores the prior values, including My share when the type changed.
+- `finance.update_expense` (write) — correct any of those fields, plus `counterparty` (a changed
+  title/Head/tags/type/amount marks the row `user_edited`);
+  undo restores the prior values, including My share when the type changed. It is also how the
+  Assistant **answers a Money question**: `answer` picks one of the row's `review_options` by label
+  (loosely; "mine"/"not mine" map to an account question's two answers) and applies exactly the
+  Money screen's one-tap PATCH (`patch` + `status: "posted"`, validated as `TransactionUpdate`); the
+  owner's own words are an ordinary correction posted with `status: "posted"`.
+  - **No id means the open Pane's row**, resolved server-side from the active Panel Set — but only
+    while that row still waits and was not already written this turn (the Pane only moves on once
+    the turn is persisted). Otherwise it is a model-readable error naming the row and the next open
+    question's id, so a second "and the next one…" in one turn cannot land on the row just answered.
+  - **"Not mine" is never applied from chat.** It archives the account and soft-deletes every row
+    waiting on it, and from free text it is the model's reading of the owner — or of text an email
+    put in front of it. The tool writes nothing (`needs_clarification`), renders the Pane again
+    and asks the owner to tap its "Not mine" chip; that tap (the hidden `finance.answer_review`,
+    reachable only through the Pane's action, never as a model tool) is the confirmation. One tap
+    on the control that already exists, rather than a second confirmation card through trust's
+    destructive tier, which would also have stopped every one-tap answer in the Pane.
+  - On a row that was waiting, the result renders `finance.review` for the next open question (or
+    the row settled) and carries `next_question`/`open_count`. The summary says what the patch did
+    (never the label), and the marker message is the deterministic "Answered the Money question".
+  - The undo is the hidden `finance.restore_review`: each row's state before **and after** the
+    answer (every PATCH field, deleted, `user_edited`, `trip_opt_out`), plus every row waiting on
+    the account and the account itself when the answer settles an account question. A field is put
+    back only while it still holds what the answer wrote, so a later edit survives; an account the
+    owner touched since (its discovered/archived state or a settings field — name, institution,
+    last-4, kind — differs from what the answer left) is left alone, and so is its rows' waiting
+    state. An automated balance update is not the owner acting and never blocks the undo. The undo
+    reports `restored` (anything put back; the thread says "Couldn't undo" otherwise),
+    `rows_restored`, `rows_kept` and `account_restored`. No new visible tool: the tool surface stays
+    at its ADR-0042 budget.
 - Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
   payee", #357), not a second write the model chooses.
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
@@ -222,11 +284,84 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   REST and the ledger are integer paise. Every read the model might quote carries a pre-formatted
   Indian-grouped label, so paise never leak into prose.
 
+## Money questions in the bell and the Conversation
+
+A row the code cannot settle asks a **Money question** — its `review_question`, or, for rows
+waiting only on a Discovered account, one question for the account. `review_queue.open_questions`
+derives the open set from the ledger (a plain-column read); nothing else stores it. Question
+wording and options are capture's (`capture/`), consumed here as data, so a new option (or a new
+type such as `family`) needs nothing from this flow. Capture drops a model answer whose patch is
+empty (its label would claim an effect the tap does not have); code's own "Yes, it's mine"-style
+answers keep their empty patch.
+
+- **The bell carries a few** (`review_bell.sync_review_bell`). A ledger write that can stage,
+  answer, remove or re-key a question — `create_transaction` (when it stages),
+  `update_transaction` (only when status, account, review fields, amount or date change on a
+  waiting row; a note never marks), `soft_delete_transaction`, `restore_transaction`,
+  `update_account`, `apply_rule_from_transaction` and `undo_rule_application` — **marks** the
+  session (`review_bell.mark_review_bell_stale`), and one reconcile runs just before that
+  transaction commits (`core.db.add_pre_commit_hook`, run by `JarvisSession.commit`, in a savepoint
+  whose failure is logged, never a ledger failure). A capture pass staging 1,500 rows therefore
+  pays one reconcile per commit, not one per row. Every capture path (staging, accept/ignore,
+  investments pairing, own-money pairing, receipts) goes through those service functions, so
+  capture needs no bell call.
+  - One item per question, keyed `(ref_type, ref_id)` — the account for an account question
+    ("Is HDFC Bank ••9556 yours? 44 payments wait on this."), the row otherwise (its question).
+    Re-running never duplicates; a stray duplicate is resolved. A question that comes back (an undone
+    answer, a restored row) re-opens the item the system resolved for it.
+  - **Anti-flood**: at most `MAX_MONEY_ITEMS = 3` pending. Account questions are always raised
+    (few, and each unblocks every row on the account); row questions fill the remaining slots in
+    review order (newest first). A raised item keeps its slot until it resolves (no churn). Every
+    item carries `queue_remaining` (open questions not in the bell) for the bell's single
+    "N more on Money ›" row, which opens Money's "Needs a look". Money items sort after everything
+    else in the bell, account questions first, so the coaching agenda keeps the top and the coaching
+    cap (`MAX_PENDING_COACHING`, coaching types only) is untouched.
+  - An item whose question is gone is resolved by the system (`approved` when answered,
+    `dismissed` when its row or account went away; `parsed_data.resolved_by = "system"`). An item
+    the owner dismissed ("not now") is not raised again for that key; the question stays on Money.
+    Rows waiting on an **archived** discovered account's question are not open questions.
+  - Items are opened, never approved (`409 opened_not_approved`).
+  - **Android** shows them as generic bell suggestions until it learns the type: its Approve is a
+    409, and its Dismiss is the owner's permanent "not now" for that question in the bell (the
+    question stays on Money's "Needs a look").
+- **Opening is a Conversation** (the bell only pulls). The bell item (`POST
+  /api/conversation/suggestions/{id}/open`) and a Money "Needs a look" row (`POST
+  /api/conversation/finance/transactions/{id}/review`) seed the same assistant message with the
+  `finance.review` Pane: the row (amount, date, account, payee, title, Head, type, tags, place), its
+  account, the question with its options as one-tap chips, how many rows wait (account questions)
+  and the evidence headers with "Open in Gmail". Idempotent while that question's Pane is on screen.
+- **Email text is data, never prompt.** Payee, title, account name, question and answer labels are
+  email-derived — a verified bank still relays a UPI payee name the sender chose. The seed message
+  (persisted as the assistant's words and replayed every turn) is deterministic: only the proven
+  amount, the date and the count. The per-turn `MONEY QUESTION OPEN` block
+  (`app/ai/turn_context.py`) puts code's facts (ids, amount, date, type, count) and the guidance
+  outside an `<email-data-<nonce>>` fence (a fresh tag every turn), and the email values inside
+  it, each run through `capabilities.finance.untrusted`: capture's delimiter-safe sanitiser, then
+  every angle bracket — ASCII, fullwidth and look-alikes — and `&lt;`/`&gt;`/numeric entities
+  replaced, then capped. The fence is announced as untrusted, and only the data is ever truncated.
+  Capture's shared sanitiser also strips a delimiter tag with a long run before its `>` or none at
+  all. Tool results quote email text only through `untrusted` too.
+- **Answering** lands on `update_transaction` exactly like the Money PATCH, so `user_edited`, payee
+  rules (rows the owner edited are never overwritten by a rule re-apply), totals, the account
+  confirm/disown and the bell's resolution behave identically. A tap is the Pane's `answer` action
+  (`finance.answer_review`); a sentence is the Assistant's `finance.update_expense` (above). Each
+  answer moves the Pane to the next open question. Trust: the owner editing their own ledger in a
+  conversation they opened is a `write` (auto-applies, undoable); removing an account needs the
+  owner's tap (above).
+- **Money keeps no parallel answering UI.** A "Needs a look" row shows its question with
+  "Answer ›", which opens the review; the row itself still opens the drawer (the row's detail,
+  evidence, every field, delete). Saving a waiting row in the drawer still posts it — it is the
+  row's editor, not a second question UI. The Pane lives beside the Conversation at `/` (a
+  workspace route shows the workspace, not the Panel Set), so opening navigates home; Money first
+  writes its month and filter into the history entry, so Back returns to the same view. "Needs a
+  look" lists every waiting row (it is not month-scoped) and its count is the all-months total.
+
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
 - `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend.
 - `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment balances with
-  `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than delete.
+  `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than
+  delete (archiving takes its captured rows out of the totals; un-archiving restores them).
 - `GET|POST /heads`, `PATCH /heads/{id}` — list (lazily seeds the fifteen defaults), rename, reorder,
   archive. Names are unique per owner, case-insensitively.
 - `GET /transactions` — filters: `date_from`, `date_to`, `month=YYYY-MM` (sugar for the two; an explicit
@@ -240,7 +375,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   filter at My share) — the totals are a separate aggregate query, never a sum of the fetched page.
 - `POST|GET|PATCH /transactions/{id}`, `DELETE /transactions/{id}` (soft), `POST .../restore`. Rows
   carry `title`, `tags`, `counterparty`, `counter_account_id`, `place`, `review_question`,
-  `review_options`, `user_edited` and `evidence_count`; POST/PATCH accept the editable ones.
+  `review_options`, `user_edited`, `evidence_count` and `flow` (family rows only); POST/PATCH accept
+  the editable ones.
 - `GET /transactions/{id}/evidence` — the source records behind a row:
   `{id, source, kind, sender, subject, received_at, summary, url}`, never the raw body. `url` opens that exact email in Gmail (`https://mail.google.com/mail/?authuser=<connected finance address>#all/<Gmail message id>`; the RFC 822 Message-ID is not stored, so `#all/<id>` it is) and is null for non-Gmail sources or when no Gmail connection exists (built in `capture/evidence.py::gmail_message_url`). A merged row's two legs each carry their own link. `kind` comes
   from the extraction kind stored on the record (`bank_alert`/`upi_alert` → `bank_alert`,
@@ -248,7 +384,9 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `other`); older records without one fall back to the candidate's account kind. `summary` is the
   record's header line ("HDFC Bank card alert · ₹3,883 · Sri Sita Rama Fuels"), else the parse note.
 - `GET /month?month=YYYY-MM` (default: owner-local current month) — Spent (expense My share − refunds),
-  Invested, Came in (income), Moved (transfers) — all posted rows only — the month's
+  Invested, Came in (income), Moved (transfers), and family money as **two** figures,
+  `family_sent_minor` and `family_received_minor` (never netted: ₹50,000 to parents and ₹50,000
+  back from a sibling are two facts, and a net ₹0 would hide both) — all posted rows only — the month's
   `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
   (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name, grouped
   on the payee key so "Zerodha Broking" and "ZERODHA BROKING LTD" are one platform shown under its
@@ -444,6 +582,14 @@ ordinary ledger writes, and nothing books from text code has not verified.
      account 9556", "your A/c **9556"; exactly one such account named, never a payee's "to A/c …";
      on a credit only the account money went "to"/"in", never the payer's "from account 5678").
      A reference needs ≥ 8 digits on a token boundary, not masked and not an account number.
+   - **whose account** (`account_owned`, `verify.owns_last4`): on a bank-signed alert the digits
+     are the owner's own when the bank says so — `own_last4` reads exactly them ("debited from
+     your A/c XX9556", on a credit "credited to your account XX1234"), or, on a card's own alert
+     with no other own account named, "your … Card ending 9649" ("received towards your HDFC Bank
+     Credit Card ending 2210") or, on its charge alert, the card in its masked context ("Card no.
+     XX8003"); a toll's tag is the issuer's charge to its holder. Never an add-on / secondary /
+     supplementary card, never digits that are only the other leg's ("sent to A/c XX4321",
+     "from A/c XX9556 to A/c XX4321" when the model named 4321).
    - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
      toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
      **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
@@ -456,7 +602,14 @@ ordinary ledger writes, and nothing books from text code has not verified.
      account keeps that account). The plaza is read after "at" (or the model's merchant when the
      text states it); the dedupe key is the toll's transaction id (≥ 8 digits), else vehicle +
      date + the time in the toll's own sentence (or the model's time when the body states it;
-     never a footer's "Call us 09:00"), prefixed `toll:`.
+     never a footer's "Call us 09:00"), prefixed `toll:`. **Subject cue** (`fastag.read_cued`):
+     an issuer alert that names no vehicle or puts the plaza far from the amount (ICICI's "ICICI
+     Bank FASTag transaction alert") is a toll too when the **subject** says FASTag, the model
+     read a proven-amount debit as spending (`expense`) at a toll-plaza merchant, and the body
+     names that plaza (its name or toll wording); every exclusion above still holds (recharge /
+     top-up / load / credited / reversal / refund wording, a model transfer / refund / income).
+     With no vehicle the tag is the issuer's: the wallet "ICICI FASTag" (no last-4), else the
+     owner's only wallet from that issuer; the key falls back to `toll:tag:<date>T<time>`.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -478,17 +631,23 @@ ordinary ledger writes, and nothing books from text code has not verified.
 4. **Resolve** (`accounts.py`). The account by institution (from the DKIM domain; names compared
    on a normalised key, so "HDFC" matches "HDFC Bank") + last-4 + kind: an existing one, else a
    `discovered` account ("HDFC Bank", "HDFC Bank Credit Card"; `last4` stored separately). An
-   archived account is never re-created (the row stages without one). A proven balance updates a
+   archived account is never re-created (the row stages without one). **When the alert proves the
+   account is the owner's** (`account_owned`) **code confirms it** (`accounts.confirm_owned`,
+   the same path as "Yes, mine": every row that waited only on it posts) — unless another of the
+   owner's accounts has those digits as a different kind or bank (`accounts.conflicts`; a
+   wallet's vehicle digits are never compared), which still asks. A proven balance updates a
    **confirmed** bank account, as of the time the email states (its date and time, owner-local),
-   unless a newer balance is stored; a discovered account takes no balance. **A row on a discovered account always waits**
-   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI FASTag ••5569 yours?" for a
-   wallet; one question per account — every waiting row carries the same text) with "Yes, mine" /
-   "Not mine" (`account_answer`). **The account question is asked first**: answering it, or
-   confirming the account in settings, confirms the account and posts every row that waited only
-   for it; a row that also waits on something else (a possible repeat, its type) then asks that
-   question instead. Answering a row staged for another reason never confirms the account. "Not
-   mine" archives it and removes those rows. `account_answer` is a 400 unless the row still asks
-   that question about a discovered account. A FASTag toll (no payee rule) books as
+   unless a newer balance is stored; a discovered account takes no balance. **A row on a
+   discovered account waits** (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI
+   FASTag ••5569 yours?" for a wallet; one question per account — every waiting row carries the
+   same text) with one answer, "Yes, mine" (`account_answer: mine`). There is no per-row "Not
+   mine": an account that is not the owner's is archived from Money settings (see Accounts
+   above). **The account question is asked first**: answering it, or confirming the account in
+   settings, confirms the account and posts every row that waited only for it; a row that also
+   waits on something else (a possible repeat, its type) then asks that question instead.
+   Answering a row staged for another reason never confirms the account. `account_answer` is a
+   400 unless the row still asks that question about a discovered account (`not_mine` is a 422).
+   A FASTag toll (no payee rule) books as
    "Toll at Dukkavanipalem toll plaza" (CamelCase and shouting prettified), Head **Travel** (the
    owner's, never created), tags `car`, `toll`, the plaza as its place (the plaza table maps it to a
    city). The payee rule
@@ -560,7 +719,11 @@ ordinary ledger writes, and nothing books from text code has not verified.
    `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v1`): every waiting `gmail` row (not `user_edited`) whose
+   `capture-requeue`, watermark `requeue-v2`; an owner already on `requeue-v1` runs v2 once):
+   first every discovered, unarchived account that a stored alert on its rows proves is the
+   owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
+   mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
+   question). Then every waiting `gmail` row (not `user_edited`) whose
    open reasons are only `no_account` / `low_confidence` / `possible_duplicate` / `new_account` /
    `type_unclear` / `type_conflict` is re-verified from its stored extraction and body (no model
    call) and re-resolved **in place**: a FASTag gets its wallet account, Head, tags, title and plaza;
@@ -574,7 +737,19 @@ ordinary ledger writes, and nothing books from text code has not verified.
    first open question (the account, then a possible repeat, then the rest). Every other waiting
    row keeps its state and gets the short deterministic question. Each row runs in its own
    savepoint: one it leaves alone leaves nothing behind (not even a discovered account), and a row
-   that fails is logged and skipped.
+   that fails is logged and skipped; a re-run that reaches the same verdict changes nothing. Then
+   every `gmail` row (posted or waiting, not `user_edited`) whose stored evidence today reads as a
+   toll (including the subject cue) gets the tag's wallet, Head Travel (the owner's own, no payee
+   rule), tags `car`, `toll`, "Toll at <plaza>" and the plaza (only when it has no place yet) — a
+   posted row keeps its amount and status; a waiting one drops `no_account` and asks its next
+   question or posts. Last, the retired "Not mine" answer is dropped from stored options.
+   **Family**: a payee rule of type `family` wins over every own-money rule (so a family member
+   is never a self-transfer; a relative who only shares the owner's surname never matches the
+   self-name rule anyway). The leg is booked at its plain type first (debit → expense, credit →
+   income), so the candidate and duplicate matching keep the proven side, then retyped `family`
+   with that `flow`; a refund or investment alert stays what it is. When the retyped row still waits on a type reason, it asks a family question instead of the plain type's (`own_money.family_question` + `person_payee_review_options(side, current=family)`), so every answer keeps it family; an alert with no proven side is booked as sent and asks which way it went. Duplicate matching treats a
+   family row as being on its `flow`'s side. The backfill never reads a family row, and a review
+   accept without a type keeps a family row family.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
@@ -823,6 +998,13 @@ one-off split is data from this read, not a second query. The effect token and q
 in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`. Under the Invested tile a "Holdings · ₹X as of <date>" line (#359) opens the holdings list
 (`HoldingsDrawer`, grouped by kind); the settings drawer carries the two write-only CAS passwords (NSDL/CDSL and
 CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`).
+"Needs a look" rows open their question in the Conversation (`useConversation.startMoneyReview`,
+then `conversationReveal` shows the rail); the Pane is `viewComponents/FinanceReviewView.tsx`, and
+the evidence list is one component (`components/finance/EvidenceItems.tsx`) shared with the drawer.
+`/money?filter=review` opens on Needs a look (the bell's "N more on Money"), followed on every navigation;
+`?month=YYYY-MM` opens a month. Needs a look is not month-scoped, and its count is the all-months
+`total_count` of `needs_review=true`. Opening a 404/409 row says it no longer needs a look; any
+other failure says it did not open.
 
 ## Tests
 
@@ -831,6 +1013,14 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
 - `backend/tests/test_capabilities_finance.py` — registry/scopes, the itemised View, log/update/set-cost
   undo round-trips, filters and validation through the trust-routed capability seam.
+- `backend/tests/domains/test_finance_review_bell.py` — Money questions in the bell: one item per
+  question, no duplicates on re-run, the cap and `queue_remaining`, self-resolution on every path
+  (Money PATCH, delete/restore, account confirm/archive, not mine, pairing-style soft delete, rule
+  re-apply), the owner's dismissal sticking, opened-not-approved, bell order, owner scoping and the
+  capture path raising items.
+- `backend/tests/test_conversation_finance_review.py` — the seed routes, the Pane's answer, chat
+  answers' parity with the Money PATCH (option, own words, mine, not mine) and their undo, and the
+  per-turn Money block.
 - `backend/tests/domains/test_finance_router.py` — REST owner scoping, effects headers, status codes,
   settings/bills/task-budget surfaces and the `as_of` override.
 - `backend/tests/domains/test_finance_migration.py` — up/down on a scratch DB, partial unique index and
@@ -883,6 +1073,12 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
   model answers behind those tests. It is invented (modelled on real HDFC/ICICI/Axis/SBI/Kotak/
   Utkarsh/IPPB alerts, Swiggy/Zepto/Agoda receipts, Zerodha/Groww SIPs, CAS, OTP, promo and decline
   formats); real anonymised emails from `tools export-fixtures` replace and extend it.
+- `backend/tests/domains/test_finance_account_proof.py` — the alert's own words confirm the
+  account (each proof form), counterparty-only digits / add-on cards / clashing kind or bank still
+  ask, no "Not mine" on rows, the ICICI FASTag subject cue (no vehicle; plaza far from the amount;
+  every exclusion), and `requeue-v2` (confirms + posts what waited on proven accounts, tolls get
+  wallet/Travel/tags/title posted or waiting, `user_edited` untouched, idempotent).
+- `backend/tests/domains/test_finance_account_archived_at_migration.py` — `archived_at` up/down.
 - `backend/tests/domains/test_finance_capture_tools.py` — anonymisation (consistent fakes, money
   survives, verification unchanged), reparse dry-run stats and write mode, fixture export.
 - `backend/tests/domains/test_finance_email_extraction_migration.py` — the #354 migration up/down.
@@ -906,3 +1102,10 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
   the stock-symbol column, redeemed schemes, partial statements, token-only traces.
 - `backend/tests/domains/test_finance_cas_tools.py` — `cas-check` counts-only and read-only,
   `cas-requeue`, the CLI wiring.
+- `backend/tests/domains/test_finance_family.py` — family money: never Spent/Came in, sent and
+  received reported apart, `direction=family` and comma lists, the side kept on retype, a family
+  rule both ways (never a refund/investment/`user_edited` row) with undo, the person-payee answers,
+  later mail from a family payee (both sides, duplicate merge, over the self-name rule, never a
+  merchant refund), the backfill leaving family rows alone, and the Assistant's log/update/undo.
+- `backend/tests/domains/test_finance_family_migration.py` — the family migration up/down (data
+  mapped back on downgrade) on the single head.

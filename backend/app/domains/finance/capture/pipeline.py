@@ -22,11 +22,13 @@ a report.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
@@ -44,7 +46,7 @@ from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FinanceAccount, FinanceHead, FinanceTransaction
+from app.domains.finance.models import FAMILY, FinanceAccount, FinanceHead, FinanceTransaction
 from app.domains.finance.money import format_inr
 
 logger = logging.getLogger(__name__)
@@ -74,6 +76,19 @@ INFLOW = ("income", "refund")
 
 def flow_of(direction: str | None) -> tuple[str, ...]:
     return INFLOW if direction in INFLOW else OUTFLOW
+
+
+def _same_flow_rows(direction: str | None, flow: str | None = None) -> ColumnElement[bool]:
+    """Rows on the same side of the money as ``direction`` (a family ``direction``
+    is on the side its ``flow`` says); a family row is matched by its own ``flow``."""
+    if direction == FAMILY:
+        side = finance_service.side_of_direction(FAMILY, flow)
+    else:
+        side = "in" if direction in INFLOW else "out"
+    return or_(
+        FinanceTransaction.direction.in_(INFLOW if side == "in" else OUTFLOW),
+        and_(FinanceTransaction.direction == FAMILY, FinanceTransaction.flow == side),
+    )
 
 
 def utcnow() -> datetime:
@@ -218,6 +233,32 @@ def account_label(account: FinanceAccount) -> str:
     return f"{account.name} ••{account.last4}" if account.last4 else account.name
 
 
+_BUSINESS_WORDS_RE = re.compile(
+    r"\b(?:pvt|private|ltd|limited|llp|inc|co|corp|company|store|stores|mart|shop|enterprises?"
+    r"|services?|solutions?|technologies|tech|bank|finance|financial|fuels?|petroleum|foods?"
+    r"|restaurant|cafe|hotel|hotels|traders?|trading|constructions?|industries|agency|agencies"
+    r"|centre|center|medical|pharmacy|hospital|clinic|motors|travels?|toll|plaza|amazon|flipkart"
+    r"|swiggy|zomato|google|apple|netflix|paytm|phonepe|razorpay|billdesk|cred|insurance|mf"
+    r"|fund|securities|broking|ventures|digital|online|retail|supermarket|bazaar|electricals?"
+    r"|mobiles?|telecom|airtel|jio|vodafone|electricity|water|gas|school|college|university"
+    r"|tea|coffee|stall|juice|bakery|bakers|sweets|dhaba|tiffins?|canteen|kirana|general|snacks"
+    r"|chicken|mutton|fruits?|vegetables?|dairy|milk|tailors?|salon|saloon|parlour|laundry)\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_person(payee: str | None) -> bool:
+    """A UPI handle, or a short name with no business word and no digits, may be a person."""
+    if not payee:
+        return False
+    if "@" in payee:
+        return not _BUSINESS_WORDS_RE.search(payee)
+    words = re.findall(r"[A-Za-z]+", payee)
+    if not 1 < len(words) <= 8 or re.search(r"\d", payee):
+        return False
+    return not _BUSINESS_WORDS_RE.search(payee)
+
+
 def review_prompt(
     reason: str | None,
     *,
@@ -274,6 +315,14 @@ def review_prompt(
                 {"label": "Yes, invested", "patch": {"direction": "investment"}},
                 {"label": "No, an expense", "patch": {"direction": "expense"}},
             ],
+        )
+    if looks_like_person(payee):
+        # A person may be family: "Family" is one of the answers (it keeps the side).
+        side = "credit" if incoming else "debit"
+        noun = "income" if incoming else "spending"
+        return (
+            f"{lead} — {noun}, family or money moved?",
+            finance_service.person_payee_review_options(side, current=direction),
         )
     if incoming:
         return (
@@ -341,8 +390,12 @@ async def _find_match(
     exclude_candidate_id: str,
     exclude_transaction_id: str | None = None,
     direction: str | None = None,
+    flow: str | None = None,
 ) -> MatchResult:
     """Strong = same real payment; medium = possible duplicate (must be reviewed).
+
+    ``flow`` is the side of a ``family`` ``direction`` (a family row has no
+    side in its type).
 
     ``direction`` lets an explicit accept override choose which side of a
     same-amount pair (e.g. an unknown candidate accepted as income) is matched;
@@ -388,7 +441,7 @@ async def _find_match(
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
-        FinanceTransaction.direction.in_(flow_of(direction or candidate.direction)),
+        _same_flow_rows(direction or candidate.direction, flow),
         FinanceTransaction.amount_minor == candidate.amount_minor,
         FinanceTransaction.occurred_on == candidate.occurred_on,
     )
@@ -655,7 +708,7 @@ async def book_parsed(
         reason = REASON_UNTRUSTED
     elif parsed.stage_reason:
         reason = parsed.stage_reason
-    elif parsed.account_last4 is None:
+    elif parsed.account_last4 is None and parsed.account_id is None:
         reason = REASON_NO_ACCOUNT
     if reason is not None:
         if candidate.note is None and reason in (REASON_NO_AMOUNT, REASON_NO_ACCOUNT):
@@ -897,12 +950,17 @@ async def accept_candidate(
 
     if staged_row is not None:
         # Posts a row still waiting, or applies the overrides to one the owner
-        # already answered inline; either way the accept's choices are kept.
+        # already answered inline; either way the accept's choices are kept. A
+        # family row (booked at its plain type, then retyped) stays family
+        # unless the accept names a type.
+        accepted_direction = (
+            FAMILY if direction is None and staged_row.direction == FAMILY else resolved_direction
+        )
         transaction = await finance_service.update_transaction(
             db,
             user_id,
             staged_row,
-            {"status": "posted", "direction": resolved_direction, "head_id": resolved_head_id},
+            {"status": "posted", "direction": accepted_direction, "head_id": resolved_head_id},
         )
     else:
         try:

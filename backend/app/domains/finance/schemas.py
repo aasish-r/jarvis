@@ -24,7 +24,9 @@ from app.domains.finance.models import (
 )
 
 AccountKind = Literal["bank", "credit_card", "investment", "wallet"]
-TransactionDirection = Literal["expense", "refund", "income", "transfer", "investment"]
+TransactionDirection = Literal["expense", "refund", "income", "transfer", "investment", "family"]
+FamilyFlow = Literal["out", "in"]
+"""Which way a family row's money went: ``out`` sent, ``in`` received."""
 TransactionSource = Literal["manual", "gmail", "phone", "sms", "import"]
 TransactionStatus = Literal["posted", "needs_review"]
 BillRecurrence = Literal["none", "monthly"]
@@ -150,6 +152,10 @@ class TransactionCreate(BaseModel):
     )
     currency: str = Field(default=DEFAULT_CURRENCY, min_length=3, max_length=3)
     direction: TransactionDirection = "expense"
+    flow: FamilyFlow | None = Field(
+        default=None,
+        description="Family only: out (sent, the default) or in (received).",
+    )
     one_off: bool = False
     head_id: str | None = None
     head: str | None = Field(
@@ -178,6 +184,9 @@ class TransactionUpdate(BaseModel):
     amount_minor: int | None = Field(default=None, ge=0)
     my_share_minor: int | None = Field(default=None, ge=0)
     direction: TransactionDirection | None = None
+    # Family only. Omitted, a row that becomes family keeps the side of the type
+    # it had (income/refund → in, else out); any other type clears it.
+    flow: FamilyFlow | None = None
     one_off: bool | None = None
     head_id: str | None = None
     head: str | None = Field(default=None, max_length=60)
@@ -197,9 +206,9 @@ class TransactionUpdate(BaseModel):
     review_question: str | None = Field(default=None, max_length=500)
     review_options: list[ReviewOption] | None = Field(default=None, max_length=3)
     # The answer to a per-account question ("Is HDFC Bank ••2210 yours?", #354):
-    # ``mine`` confirms the account and posts its waiting rows; ``not_mine``
-    # archives it and removes them. Never stored on the row.
-    account_answer: Literal["mine", "not_mine"] | None = None
+    # ``mine`` confirms the account and posts its waiting rows. An account that is
+    # not the owner's is archived from settings instead. Never stored on the row.
+    account_answer: Literal["mine"] | None = None
     # The answer to "₹X to Y again on 10 Nov — a separate payment?" (#354):
     # ``same`` removes this row as a repeat (restorable). Never stored on the row.
     duplicate_answer: Literal["same"] | None = None
@@ -212,6 +221,8 @@ class TransactionResponse(BaseModel):
     my_share_minor: int
     currency: str
     direction: TransactionDirection
+    flow: FamilyFlow | None = None
+    """Set on family rows only: out (sent) or in (received)."""
     one_off: bool
     head_id: str | None = None
     head_name: str | None = None
@@ -249,6 +260,7 @@ def serialize_transaction(
         my_share_minor=transaction.my_share_minor,
         currency=transaction.currency,
         direction=transaction.direction,  # type: ignore[arg-type]
+        flow=transaction.flow if transaction.direction == "family" else None,  # type: ignore[arg-type]
         one_off=transaction.one_off,
         head_id=transaction.head_id,
         head_name=head_name,
@@ -282,8 +294,8 @@ class TransactionListResponse(BaseModel):
     total_count: int
     """Rows matching the filter across every page."""
     total_minor: int
-    """Net spend across the whole filter: Expenses minus refunds; income, transfers
-    and investments count 0."""
+    """Net spend across the whole filter: Expenses minus refunds; income, transfers,
+    investments and family count 0."""
 
 
 EvidenceKind = Literal[
@@ -327,7 +339,7 @@ class MonthTag(BaseModel):
 
 
 class MonthResponse(BaseModel):
-    """One local month's cash flow: Spent · Invested · Came in · Moved."""
+    """One local month's cash flow: Spent · Invested · Came in · Moved · Family."""
 
     month: str
     currency: str
@@ -337,6 +349,11 @@ class MonthResponse(BaseModel):
     income_minor: int
     moved_minor: int
     """Transfers between the owner's own accounts."""
+    family_sent_minor: int = 0
+    """Money sent to family: never Spent."""
+    family_received_minor: int = 0
+    """Money received from family: never Came in. Kept apart from what was sent
+    (not netted) so both are visible."""
     needs_review_count: int
     needs_review_minor: int = 0
     """Total amount of the month's unanswered rows ("₹X waiting on you"); they

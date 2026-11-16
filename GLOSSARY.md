@@ -298,6 +298,19 @@ read, not a stored number. Both sides of one move (the debit and the
 other account's credit) are one row, so a move counts once. Domain: `backend/app/domains/finance/`.
 _Avoid_: Transfers out, outflow, spent, internal spend.
 
+**Family** (money):
+A ledger row type for money sent to or received from family — support to parents,
+a sibling paying back — that is neither spending nor income. It never counts in
+Spent or Came in; the month shows it as one quiet line, **sent** and **received**
+side by side (never netted, so money both ways stays visible). A family row keeps
+which way it went (`flow`); marking a row Family keeps the side of the type it had.
+Marking one payment from a payee as Family can teach a payee rule that makes that
+payee's later payments either way Family too, but never a refund or an
+investment. Family is about the other person, not the owner's own accounts: a
+relative is never a Moved-between-yours transfer. Domain:
+`backend/app/domains/finance/`.
+_Avoid_: Gift (a spending Head), transfer, loan, receivable.
+
 **Investment**:
 A ledger row type for money the owner puts into a platform they still own it on
 — a SIP, a broker top-up, a PPF/NPS deposit, an FD. It is tracked as the month's
@@ -380,12 +393,26 @@ _Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
 **Discovered account**:
 A bank account or card Jarvis created from a verified alert's institution and
 last-4 digits, named after the bank ("HDFC Bank", "HDFC Bank Credit Card") with
-the digits stored separately, and marked discovered until the owner confirms or
-renames it. Nothing books on it until then: its rows wait for one question per
-account ("Is HDFC Bank ••2210 yours?"); "Yes, mine" confirms it and posts them,
-"Not mine" archives it. An account the owner archived is never re-discovered.
+the digits stored separately. When the alert itself says the digits are the
+owner's ("debited from your A/c XX9556", "your … Credit Card ending 9649") code
+confirms it at once. Otherwise it stays discovered until the owner confirms or
+renames it, and its rows wait for one question per account ("Is HDFC Bank ••2210
+yours?"); "Yes, mine" confirms it and posts them. An account that is not the
+owner's is archived in Money settings, which takes its captured rows out of the
+totals (undoable); an archived account is never re-discovered.
 Domain: `backend/app/domains/finance/capture/accounts.py`.
 _Avoid_: Auto account, detected card, linked account.
+
+**Money question**:
+A question a ledger row asks because code could not settle it — its own
+`review_question` ("₹3,883 at HP — fuel or travel?"), or one question for every
+row waiting on a Discovered account ("Is HDFC Bank ••2210 yours?"). Derived from
+the ledger, never stored on its own; a few wait in the bell as `finance_review`
+items, the rest on Money's "Needs a look". Opening one, from either place, is a
+Conversation where the owner taps an answer or says it in words; it goes away by
+whatever path answers, removes or re-keys its rows. Domain:
+`backend/app/domains/finance/review_queue.py` (bell mirror: `review_bell.py`).
+_Avoid_: Review item, alert, task (it is not a to-do), notification.
 
 **Pre-triage**:
 The deterministic step that settles an email before any model call when code

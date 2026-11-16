@@ -10,7 +10,10 @@ export type FinanceTransactionDirection =
   | "refund"
   | "income"
   | "transfer"
-  | "investment";
+  | "investment"
+  | "family";
+/** Which way a family row's money went: `out` sent, `in` received. */
+export type FinanceFamilyFlow = "out" | "in";
 export type FinanceTransactionSource =
   | "manual"
   | "gmail"
@@ -69,6 +72,8 @@ export interface FinanceTransaction {
   my_share_minor: number;
   currency: string;
   direction: FinanceTransactionDirection;
+  /** Set on family rows only (absent on older backends). */
+  flow?: FinanceFamilyFlow | null;
   one_off: boolean;
   head_id: string | null;
   head_name: string | null;
@@ -110,6 +115,8 @@ export interface FinanceTransactionCreate {
   my_share_minor?: number | null;
   currency?: string;
   direction?: FinanceTransactionDirection;
+  /** Family only; the backend defaults a new family row to sent. */
+  flow?: FinanceFamilyFlow | null;
   one_off?: boolean;
   head_id?: string | null;
   head?: string | null;
@@ -137,6 +144,8 @@ export interface FinanceTransactionUpdate {
   amount_minor?: number;
   my_share_minor?: number | null;
   direction?: FinanceTransactionDirection;
+  /** Family only; omitted, a row becoming family keeps the side of its type. */
+  flow?: FinanceFamilyFlow | null;
   one_off?: boolean;
   head_id?: string | null;
   head?: string | null;
@@ -156,9 +165,10 @@ export interface FinanceTransactionUpdate {
   review_options?: FinanceReviewOption[];
   /**
    * Answers "Is HDFC Bank ••2210 yours?": `mine` confirms the account and
-   * posts its waiting rows; `not_mine` archives it and removes them.
+   * posts its waiting rows. An account that isn't the owner's is archived in
+   * Money settings, which takes its captured rows out of the totals.
    */
-  account_answer?: "mine" | "not_mine";
+  account_answer?: "mine";
   /**
    * Answers "₹X to Y again on 10 Nov — a separate payment?": `same` removes
    * the row as a repeat (restorable).
@@ -419,6 +429,10 @@ export interface FinanceMonth {
   invested_minor: number;
   income_minor: number;
   moved_minor: number;
+  /** Sent to family; never Spent. Absent on older backends. */
+  family_sent_minor?: number;
+  /** Received from family; never Came in. */
+  family_received_minor?: number;
   needs_review_count: number;
   /** Waiting on the owner; not included in any of the totals above. */
   needs_review_minor: number;
@@ -445,6 +459,40 @@ export interface FinanceEvidence {
   summary: string | null;
   /** Opens this exact email in Gmail; null when there is no link to give. */
   url: string | null;
+}
+
+// --- Money questions in the Conversation (`finance.review`) ---------------------
+
+/**
+ * The `finance.review` Pane payload: one Money question (a bell item or a
+ * "Needs a look" row) with the row it is about and the email behind it.
+ * Rendered from the live ledger by the backend on every open and answer.
+ */
+export interface FinanceReviewPayload extends Record<string, unknown> {
+  transaction: FinanceTransaction;
+  account: {
+    id: string;
+    name: string;
+    institution: string | null;
+    last4: string | null;
+    kind: FinanceAccountKind;
+    discovered: boolean;
+    is_archived: boolean;
+  } | null;
+  question: string | null;
+  /** The answers to tap while the row still waits; `[]` once answered. */
+  options: FinanceReviewOption[];
+  /** The question's identity: the account for an account question, else the row. */
+  ref: { type: "account" | "row"; id: string } | null;
+  asks_account: boolean;
+  /** Rows waiting on this account's answer (account questions). */
+  waiting_count: number;
+  evidence: FinanceEvidence[];
+  answered: boolean;
+  /** Removed with an account that was not the owner's. */
+  removed: boolean;
+  /** Money questions still open, including this one while it waits. */
+  open_count: number;
 }
 
 // --- Payee rules (#350) -------------------------------------------------------
