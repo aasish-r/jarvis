@@ -155,3 +155,73 @@ def test_phone_only_tombstone_drops_the_mail_connection_table(tmp_path):
     assert set(TABLES).isdisjoint(tables)
     assert "finance_mail_connections" not in tables
     assert "finance_transactions" in tables
+
+
+GMAIL_REVISION = "2026_11_16_finance_gmail_capture"
+
+GMAIL_CONNECTION_COLUMNS = {
+    "id",
+    "user_id",
+    "email",
+    "refresh_token_encrypted",
+    "scopes",
+    "status",
+    "connected_at",
+    "last_synced_at",
+    "last_sync_error",
+    "history_id",
+    "backfill_state",
+    "backfill_window_start",
+    "backfill_page_token",
+    "backfill_imported",
+    "created_at",
+    "updated_at",
+}
+
+
+def test_gmail_capture_migration_adds_the_connection_and_evidence_columns(tmp_path):
+    from sqlalchemy import text
+
+    config, url = _config(tmp_path)
+    engine = create_engine(url)
+
+    command.upgrade(config, PHONE_ONLY_REVISION)
+    assert "finance_gmail_connections" not in set(inspect(engine).get_table_names())
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, email, password_hash, name, preferences) VALUES ('u', 'e', 'x', 'n', '{}')"
+            )
+        )
+        for key, parsed_at in (("parsed", "2026-11-01 00:00:00"), ("raw", None)):
+            conn.execute(
+                text(
+                    "INSERT INTO finance_source_records "
+                    "(id, user_id, source, external_message_id, parsed_at) "
+                    "VALUES (:id, 'u', 'gmail', :id, :parsed_at)"
+                ),
+                {"id": key, "parsed_at": parsed_at},
+            )
+
+    command.upgrade(config, GMAIL_REVISION)
+    inspector = inspect(engine)
+    assert {c["name"] for c in inspector.get_columns("finance_gmail_connections")} == (
+        GMAIL_CONNECTION_COLUMNS
+    )
+    record_columns = {c["name"] for c in inspector.get_columns("finance_source_records")}
+    assert {"dkim_domain", "parse_state", "attachments_json"} <= record_columns
+    assert "uq_finance_gmail_connections_user_id" in {
+        c["name"] for c in inspector.get_unique_constraints("finance_gmail_connections")
+    }
+    with engine.begin() as conn:
+        states = dict(
+            conn.execute(text("SELECT id, parse_state FROM finance_source_records")).all()
+        )
+    assert states == {"parsed": "extracted", "raw": "pending"}
+
+    command.downgrade(config, PHONE_ONLY_REVISION)
+    inspector = inspect(engine)
+    assert "finance_gmail_connections" not in set(inspector.get_table_names())
+    record_columns = {c["name"] for c in inspector.get_columns("finance_source_records")}
+    assert record_columns.isdisjoint({"dkim_domain", "parse_state", "attachments_json"})
+    command.upgrade(config, GMAIL_REVISION)  # and it re-applies cleanly

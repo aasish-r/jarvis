@@ -36,6 +36,30 @@ class ReviewCandidateResponse(BaseModel):
     created_at: datetime
 
 
+class GmailBackfillStatus(BaseModel):
+    state: Literal["idle", "running", "done"]
+    imported: int = 0
+    window_start: date | None = None
+
+
+class GmailConnectionStatus(BaseModel):
+    status: Literal["disconnected", "active", "reauth_required"]
+    email: str | None = None
+    last_synced_at: datetime | None = None
+    last_error: str | None = None
+    backfill: GmailBackfillStatus = Field(
+        default_factory=lambda: GmailBackfillStatus(state="idle", imported=0)
+    )
+
+
+class GmailConnectResponse(BaseModel):
+    auth_url: str
+
+
+class GmailSyncStarted(BaseModel):
+    status: Literal["started"] = "started"
+
+
 class AcceptCandidateRequest(BaseModel):
     head_id: str | None = Field(default=None, description="Override the suggested Head.")
     head: str | None = Field(

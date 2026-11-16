@@ -256,6 +256,21 @@ async def _gcal_ping_job() -> None:
         logger.exception("GCal ping job failed")
 
 
+async def _finance_gmail_sync_job() -> None:
+    """Bounded Gmail evidence pass for every active finance connection (#353).
+
+    Lazy-imports the capture service so scheduler module load stays acyclic and
+    swallows/logs failures per Pitfall 10 (a bad pass must never stop the app).
+    Each user's pass commits on its own and is capped per run.
+    """
+    try:
+        from app.domains.finance.capture.gmail_service import sync_all_connections
+
+        await sync_all_connections()
+    except Exception:
+        logger.exception("Finance Gmail sync job failed")
+
+
 async def _gcal_busy_sync_job() -> None:
     """Refresh the cached calendar busy rollup for every active connection.
 
@@ -377,6 +392,14 @@ def register_jobs() -> None:
         _gcal_ping_job,
         trigger=CronTrigger.from_crontab("0 4 * * *"),
         id="gcal_ping",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _finance_gmail_sync_job,
+        trigger=CronTrigger.from_crontab("*/10 * * * *"),
+        id="finance_gmail_sync",
         replace_existing=True,
         max_instances=1,
         coalesce=True,
