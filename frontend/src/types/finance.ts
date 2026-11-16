@@ -460,6 +460,40 @@ export interface FinanceEvidence {
   url: string | null;
 }
 
+// --- Money questions in the Conversation (`finance.review`) ---------------------
+
+/**
+ * The `finance.review` Pane payload: one Money question (a bell item or a
+ * "Needs a look" row) with the row it is about and the email behind it.
+ * Rendered from the live ledger by the backend on every open and answer.
+ */
+export interface FinanceReviewPayload extends Record<string, unknown> {
+  transaction: FinanceTransaction;
+  account: {
+    id: string;
+    name: string;
+    institution: string | null;
+    last4: string | null;
+    kind: FinanceAccountKind;
+    discovered: boolean;
+    is_archived: boolean;
+  } | null;
+  question: string | null;
+  /** The answers to tap while the row still waits; `[]` once answered. */
+  options: FinanceReviewOption[];
+  /** The question's identity: the account for an account question, else the row. */
+  ref: { type: "account" | "row"; id: string } | null;
+  asks_account: boolean;
+  /** Rows waiting on this account's answer (account questions). */
+  waiting_count: number;
+  evidence: FinanceEvidence[];
+  answered: boolean;
+  /** Removed with an account that was not the owner's. */
+  removed: boolean;
+  /** Money questions still open, including this one while it waits. */
+  open_count: number;
+}
+
 // --- Payee rules (#350) -------------------------------------------------------
 
 export interface FinancePayeeRule {

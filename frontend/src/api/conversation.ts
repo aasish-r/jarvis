@@ -125,6 +125,20 @@ export async function seedSuggestionReview(
 }
 
 /**
+ * Open a Money "Needs a look" row in the Conversation: the server seeds the
+ * same `finance.review` Pane a bell Money item opens (idempotent while it is
+ * the Pane on screen). 404 when the row is gone, 409 when it no longer waits.
+ */
+export async function seedMoneyReview(
+  transactionId: string,
+): Promise<InvokeActionResult> {
+  const res = await api.post<InvokeActionResult>(
+    `/conversation/finance/transactions/${transactionId}/review`,
+  );
+  return res.data;
+}
+
+/**
  * POST a turn and consume the SSE response. `fetch` is used rather than the
  * axios client because we need to set the Authorization header while reading a
  * streamed body, which EventSource cannot do.

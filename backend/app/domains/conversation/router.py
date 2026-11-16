@@ -18,6 +18,14 @@ from app.ai.assistant import (
     stream_turn,
 )
 from app.ai.capabilities import get_capability_registry, get_view_component_spec
+from app.ai.capabilities.finance import (
+    FINANCE_REVIEW_COMPONENT_ID,
+    finance_review_view,
+    money_review_copy,
+    open_question_by_ref,
+    open_question_for_row,
+    resync_money_bell,
+)
 from app.ai.capabilities.planner import session_resolution_view
 from app.ai.capabilities.suggestions import (
     SUGGESTION_REVIEW_COMPONENT_ID,
@@ -56,6 +64,7 @@ from app.domains.conversation.service import (
 )
 from app.domains.planner.service import get_session_feedback, get_slot
 from app.domains.suggestions import coaching as coaching_suggestions
+from app.domains.suggestions import finance_review
 from app.domains.suggestions import service as suggestions_service
 from app.domains.suggestions.first_run import ensure_first_observation
 
@@ -422,6 +431,10 @@ async def open_suggestion_route(
                 "message": f"Suggestion is already {suggestion.status}.",
             },
         )
+    if finance_review.is_finance_review(suggestion.type):
+        # A Money question opens its own Pane (the payment and its answers),
+        # not the generic suggestion review.
+        return await _open_finance_review_item(db, current_user.id, suggestion)
     if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
         raise HTTPException(
             status_code=409,
@@ -470,6 +483,84 @@ async def open_suggestion_route(
     )
     await db.commit()
     return InvokeActionResponse(status="executed", message_id=message.id, views=[view.to_dict()])
+
+
+# --- Money questions (finance_review) ------------------------------------------
+
+
+async def _seed_finance_review(
+    db: AsyncSession, user_id: str, transaction_id: str, ref: dict
+) -> InvokeActionResponse:
+    """Seed (or re-show) the ``finance.review`` Pane for one open question.
+
+    Idempotent like the suggestion review: while the active Panel Set already
+    shows this question (same ``ref``), a re-tap returns a freshly rendered view
+    instead of stacking a second prompt. User-initiated by definition.
+    """
+    view = (await finance_review_view(db, user_id, transaction_id)).to_dict()
+    active = await find_active_view_reference(
+        db,
+        user_id,
+        component_id=FINANCE_REVIEW_COMPONENT_ID,
+        match=lambda params: params.get("ref") == ref,
+    )
+    if active is not None:
+        message, _reference = active
+        return InvokeActionResponse(status="executed", message_id=message.id, views=[view])
+    conversation = await get_or_create_active(db, user_id)
+    message = await append_message(
+        db, conversation.id, "assistant", money_review_copy(view), view_references=[view]
+    )
+    await db.commit()
+    return InvokeActionResponse(status="executed", message_id=message.id, views=[view])
+
+
+async def _open_finance_review_item(
+    db: AsyncSession, user_id: str, suggestion
+) -> InvokeActionResponse:
+    parsed = suggestion.parsed_data or {}
+    found = await open_question_by_ref(
+        db, user_id, str(parsed.get("ref_type") or ""), str(parsed.get("ref_id") or "")
+    )
+    if found is None:
+        # Answered elsewhere since the bell last synced: resolve the stale item
+        # now so the bell drops it, then say so.
+        await resync_money_bell(db, user_id)
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "already_resolved",
+                "message": "That Money question was already answered.",
+            },
+        )
+    transaction_id, ref = found
+    return await _seed_finance_review(db, user_id, transaction_id, ref)
+
+
+@router.post("/finance/transactions/{transaction_id}/review", response_model=InvokeActionResponse)
+async def open_finance_review_route(
+    transaction_id: str,
+    current_user: User = Depends(get_conversation_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Open a Money "Needs a look" row in the Conversation (the bell's review, too).
+
+    The Money feed's waiting rows open the same ``finance.review`` Pane a bell
+    item does, so there is one review surface. A row waiting on its account's
+    question opens that account's question (shown on the row tapped).
+    """
+    user_id = current_user.id
+    try:
+        ref = await open_question_for_row(db, user_id, transaction_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Transaction not found") from exc
+    if ref is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "not_waiting", "message": "That payment doesn't need a look."},
+        )
+    return await _seed_finance_review(db, user_id, transaction_id, ref)
 
 
 def _unknown_params(input_schema, params: dict) -> list[str]:
@@ -610,14 +701,14 @@ async def _execute_suggestion(db: AsyncSession, user_id: str, suggestion_id: str
         await suggestions_service.dismiss_suggestion(db, suggestion)
         await db.commit()
         return {"status": "rejected"}
-    if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
-        # A check-back is opened through the seed route, not approved. The
-        # Android bell's generic Approve affordance is replaced in #190.
+    if coaching_suggestions.is_opened_not_approved(suggestion.type):
+        # A check-back or a Money question is opened into the Conversation, not
+        # approved. The Android bell's generic Approve affordance is replaced in #190.
         raise HTTPException(
             status_code=409,
             detail={
                 "error": "opened_not_approved",
-                "message": "Open the check-back to answer it; it is not approved.",
+                "message": "Open it to answer it; it is not approved.",
             },
         )
     try:

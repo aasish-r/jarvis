@@ -6,6 +6,7 @@ import {
   getConversation,
   invokeAction as invokeActionRequest,
   rejectPendingAction,
+  seedMoneyReview,
   seedSessionResolution,
   seedSuggestionReview,
   streamTurn,
@@ -221,6 +222,20 @@ export function useConversation() {
     [refreshConversation],
   );
 
+  // A Money "Needs a look" row opens the same review a bell Money item does:
+  // seed the `finance.review` Pane and surface it.
+  const startMoneyReview = useCallback(
+    async (transactionId: string) => {
+      const result = await seedMoneyReview(transactionId);
+      if (result.views?.length) {
+        setLivePanelSet(dedupeByComponent(result.views));
+      }
+      await refreshConversation();
+      return result;
+    },
+    [refreshConversation],
+  );
+
   return {
     conversation,
     loading,
@@ -236,6 +251,7 @@ export function useConversation() {
     clear,
     startSessionResolution,
     startSuggestionReview,
+    startMoneyReview,
     approvePending,
     rejectPending,
     undoAction,
