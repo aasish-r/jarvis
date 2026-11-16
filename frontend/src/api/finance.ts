@@ -272,6 +272,18 @@ export function applyPayeeRule(
   });
 }
 
+/**
+ * Undo one "always for this payee" (#357): restores the rows the rule changed
+ * and the rule itself. `false` when the token is gone (used, expired).
+ */
+export async function undoPayeeRule(undoToken: string): Promise<boolean> {
+  const restored = await orNullOn404(async () => {
+    await api.post(`/finance/rules/undo/${undoToken}`);
+    return true;
+  });
+  return restored === true;
+}
+
 // --- Gmail connection (#353) --------------------------------------------------
 
 /** The finance Gmail connection; null when the connection isn't shipped. */

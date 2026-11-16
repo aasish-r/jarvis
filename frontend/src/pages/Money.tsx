@@ -16,6 +16,7 @@ import { TransactionDrawer } from "../components/finance/TransactionDrawer";
 import { WhereItWent } from "../components/finance/WhereItWent";
 import {
   useApplyPayeeRule,
+  useUndoPayeeRule,
   useCreateExpense,
   useDeleteExpense,
   useFinanceAccounts,
@@ -120,6 +121,7 @@ export function Money() {
   const deleteExpense = useDeleteExpense();
   const restoreExpense = useRestoreExpense();
   const applyRule = useApplyPayeeRule();
+  const undoRule = useUndoPayeeRule();
   const { connect: handleConnectGmail, connecting: gmailConnecting } =
     useGmailConnectAction();
   const undoToast = useUndoToast();
@@ -202,9 +204,8 @@ export function Money() {
     const patch: FinanceTransactionUpdate =
       prior.status === "needs_review" ? { ...body, status: "posted" } : body;
     await updateExpense.mutateAsync({ id: prior.id, body: patch });
-    // Undo reverts this row's edit. A rule's re-application across past rows
-    // carries an `undo_token` whose endpoint (#357) isn't defined yet; until it
-    // is, the rule itself is removed from Money settings.
+    // Undo reverts this row's edit; when a rule rode on it, the rule and its
+    // re-application across past rows are undone first (one tap undoes both).
     const undo = () => restoreRow(prior);
 
     if (!alwaysForPayee) {
@@ -222,12 +223,23 @@ export function Money() {
         });
         return;
       }
+      const undoWithRule = async () => {
+        if (result.undo_token) {
+          const restored = await undoRule.mutateAsync(result.undo_token);
+          if (!restored) {
+            toast({
+              message: `The rule for ${payee} can no longer be undone. Remove it in Money settings.`,
+            });
+          }
+        }
+        await restoreRow(prior);
+      };
       undoToast({
         message:
           result.applied_count > 0
             ? `Saved, and applied to ${result.applied_count} more from ${payee}.`
             : `Saved. New mail from ${payee} will follow this.`,
-        undo,
+        undo: undoWithRule,
       });
     } catch (err) {
       console.error("Payee rule failed", err);

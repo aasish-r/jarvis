@@ -103,8 +103,20 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `PVT LT`, `PTE`; ordinary words like "Company" stay) and a trailing city/country. A string that
   is only noise (a bare or phone-number VPA, a handle, a city, an aggregator stub like "Paytm" or
   "PhonePe QR", fewer than three characters) has no key and is rejected. A racing duplicate is a
-  400, not a 500. Applying rules on
-  ingest and re-applying them to past rows are T4/T7; this domain owns the table, the key and CRUD.
+  400, not a 500. Ingest applies rules through `find_payee_rule` (head, type, tags, title) before any
+  AI guess. **Rules are forward-looking**: deleting or editing one never touches past rows.
+- **Always for this payee** (#357): `POST /transactions/{id}/rule` (optional body
+  `{include_title}`, default false) keys the row's counterparty (fallback merchant) through
+  `payee_match_key` (400 if nothing identifying), creates or updates the owner's rule with the row's
+  *current* Head, type and tags, then re-applies it, all time, to the owner's other live rows of the
+  same key that are not `user_edited`, with `owner_edit=False` (they stay unclaimed). A row still
+  `needs_review` is posted only when the rule sets both Head and type. Returns
+  `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row (prior head, type,
+  tags, title, status and My share of each changed row, and the rule's prior values or "created");
+  `POST /rules/undo/{token}` (204) restores them once and deletes a rule the action created. It
+  skips rows the owner has edited since, never resurrects a rule the owner deleted, expires after 24
+  hours, and is a 404 when unknown, used, expired or another owner's. Both writes emit the finance
+  effect.
 
 ## Available
 
@@ -219,6 +231,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `{id, match_key, label, head_id, direction, tags, title, created_at, updated_at}`; `match_key` is
   normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a
   400); `label` defaults to the raw string given.
+- `POST /transactions/{id}/rule`, `POST /rules/undo/{token}` — see "Always for this payee".
 - `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (each
   Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
   per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.

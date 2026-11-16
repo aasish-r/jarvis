@@ -23,6 +23,8 @@ from app.domains.finance.schemas import (
     AccountCreate,
     AccountResponse,
     AccountUpdate,
+    ApplyRuleRequest,
+    ApplyRuleResponse,
     BillCreate,
     BillResponse,
     BillUpdate,
@@ -290,6 +292,32 @@ async def update_transaction_route(
     return (await service.serialize_transactions(db, current_user.id, [updated]))[0]
 
 
+@router.post("/transactions/{transaction_id}/rule", response_model=ApplyRuleResponse)
+async def apply_rule_route(
+    transaction_id: str,
+    req: ApplyRuleRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """ "Always for this payee": teach a rule from this row and re-apply it to history."""
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    try:
+        rule, applied, token = await service.apply_rule_from_transaction(
+            db,
+            current_user.id,
+            transaction,
+            include_title=bool(req and req.include_title),
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return ApplyRuleResponse(
+        rule=serialize_payee_rule(rule), applied_count=applied, undo_token=token
+    )
+
+
 @router.delete("/transactions/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_transaction_route(
     transaction_id: str,
@@ -383,6 +411,19 @@ async def update_rule_route(
         raise _bad_request(exc) from exc
     await db.commit()
     return serialize_payee_rule(updated)
+
+
+@router.post("/rules/undo/{undo_token}", status_code=status.HTTP_204_NO_CONTENT)
+async def undo_rule_route(
+    undo_token: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo one "always for this payee": restores its rows and rule, once."""
+    restored = await service.undo_rule_application(db, current_user.id, undo_token)
+    await db.commit()
+    if not restored:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nothing to undo")
 
 
 @router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -13,6 +13,7 @@ vi.mock("../../api/finance");
 
 import {
   applyPayeeRule,
+  undoPayeeRule,
   createRule,
   createTransaction,
   deleteRule,
@@ -386,6 +387,7 @@ beforeEach(() => {
     applied_count: 4,
     undo_token: "u-1",
   });
+  vi.mocked(undoPayeeRule).mockResolvedValue(true);
 });
 
 describe("Money header and month", () => {
@@ -812,12 +814,39 @@ describe("Transaction drawer", () => {
       await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i),
     ).toBeInTheDocument();
 
-    // The save itself stays undoable even when a rule rode on it.
+    // One Undo reverts the rule's re-application and the row's own edit.
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(undoPayeeRule).toHaveBeenCalledWith("u-1"));
     await waitFor(() =>
       expect(updateTransaction).toHaveBeenLastCalledWith(
         "t-fuel",
         expect.objectContaining({ head_id: "h-fuel", direction: "expense" }),
+      ),
+    );
+  });
+
+  it("says so quietly when the rule's undo has expired, and still reverts the row", async () => {
+    vi.mocked(undoPayeeRule).mockResolvedValue(false);
+    const drawer = await openFuel();
+    fireEvent.change(within(drawer).getByLabelText("Head"), {
+      target: { value: "h-dining" },
+    });
+    fireEvent.click(
+      within(drawer).getByRole("switch", {
+        name: "Always for Sri Sita Rama Fuels",
+      }),
+    );
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await screen.findByText(/applied to 4 more from Sri Sita Rama Fuels/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText(/can no longer be undone/i),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(updateTransaction).toHaveBeenLastCalledWith(
+        "t-fuel",
+        expect.objectContaining({ head_id: "h-fuel" }),
       ),
     );
   });

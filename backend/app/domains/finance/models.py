@@ -319,3 +319,22 @@ class FinancePayeeRule(OwnedBase, TimestampMixin):
     direction: Mapped[str | None] = mapped_column(String(20), nullable=True)
     tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class FinanceRuleUndo(OwnedBase):
+    """One-shot snapshot that undoes a "always for this payee" (#357).
+
+    ``id`` is the undo token. ``rows`` holds the prior head/direction/tags/title/
+    status/My share of every row the rule changed; ``rule_before`` is the rule as
+    it was (``NULL`` when the rule was created by this action). ``rule_id`` is a
+    detached string so deleting the rule in settings never breaks the snapshot.
+    Consumed on use and expired after 24 hours.
+    """
+
+    __tablename__ = "finance_rule_undos"
+    __table_args__ = (Index("ix_finance_rule_undos_user", "user_id"),)
+
+    rule_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    rule_before: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    rows: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import {
   applyPayeeRule,
+  undoPayeeRule,
   createAccount,
   createBill,
   createRule,
@@ -215,6 +216,12 @@ export function useDeleteExpense() {
 export function useRestoreExpense() {
   return useMutation({
     mutationFn: (id: string) => restoreTransaction(id),
+  });
+}
+
+export function useUndoPayeeRule() {
+  return useMutation({
+    mutationFn: (undoToken: string) => undoPayeeRule(undoToken),
   });
 }
 
