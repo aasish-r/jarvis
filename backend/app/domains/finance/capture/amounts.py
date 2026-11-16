@@ -1,28 +1,43 @@
-"""Rupee amounts as written in email, read in integer paise (#354).
+"""Rupee amounts as written in email, read in integer paise, and anchored (#354).
 
 This is half of the trust boundary: the model *proposes* an amount string, and
-code proves it from the evidence. :func:`parse_amount_minor` reads one amount
-under tolerant Indian formatting (``Rs.1,23,456.50``, ``Rs 500``, ``INR 1234.5``,
-``₹ 2,000``, ``1,99,473.16``, ``Rs.500/-``); :func:`amount_in_body` says whether
-the email body states that same paise value as a money figure. Values are
-compared as integers via :class:`~decimal.Decimal`; no float ever enters.
+code proves it from the evidence.
 
-A body token counts as a money figure when a currency marker sits next to it
-(``Rs``/``INR``/``₹`` before, ``INR``/``/-``/``rupees`` after) or when it is
-written like money (comma-grouped or with paise). A bare integer such as the
-``5000`` in "card ending 5000" or a reference number is never proof.
+* :func:`parse_amount_minor` reads one amount under strict Indian
+  (``1,23,456.78``) or Western (``123,456.78``) grouping — ``Rs.1,23,456.50``,
+  ``Rs 500``, ``INR 1234.5``, ``₹ 2,000``, ``1,99,473.16``, ``Rs.500/-`` — and
+  rejects malformed grouping (``12,345,67``, ``5,00``). Values are integers via
+  :class:`~decimal.Decimal`; no float ever enters.
+* :func:`money_figures` lists the money figures a body states: a number next to
+  a currency marker (``Rs``/``INR``/``₹`` before, ``INR``/``/-``/``rupees``
+  after) or written like money (grouped or with paise). A bare integer (the
+  ``5000`` of "card ending 5000", a reference number) is never a figure; nor is a
+  number followed by ``%``, ``x`` or ``points``. Foreign-currency figures
+  (``USD 500.00``) are flagged and never count as rupees.
+* :func:`anchor` ties each transaction verb (debited, spent, paid, credited,
+  received, "transaction of", "for ₹…", …) to its **nearest** figure, and each
+  balance word (bal, balance, avl, available) to its nearest figure. The gate
+  uses it so that an email stating several amounts only proves the one a verb
+  points at — an attacker-controlled merchant descriptor containing "INR 50000"
+  proves nothing.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
+DEBIT = "debit"
+CREDIT = "credit"
+NEUTRAL = "neutral"
+
 _CURRENCY = r"(?:rs\.?|inr|₹)"
-# A grouped number (Indian 1,23,456 or Western 1,234,567) or a plain digit run,
-# then up to two decimals. Lookarounds keep a match from starting or ending
-# inside a longer number ("5,000" inside "15,000.00").
-_NUMBER = r"(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?"
+_FOREIGN = r"(?:usd|us\$|\$|eur|€|gbp|£|aed|sgd)"
+# Strict grouping: Indian 1,23,456 (pairs then a final three) or Western
+# 123,456 (threes); else a plain digit run. Then up to two decimals.
+_GROUPED = r"(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)"
+_NUMBER = rf"(?:{_GROUPED}|\d+)(?:\.\d{{1,2}})?"
 _START = r"(?<!\d)(?<!\d,)(?<!\d\.)"
 _END = r"(?!\d)(?!,\d)(?!\.\d)"
 
@@ -31,16 +46,30 @@ _ONE_AMOUNT_RE = re.compile(
     re.IGNORECASE,
 )
 _BODY_TOKEN_RE = re.compile(
-    rf"(?P<pre>{_CURRENCY}\s*[:.]?\s*)?{_START}(?P<num>{_NUMBER}){_END}"
-    rf"(?P<post>\s*(?:/-|inr\b|rupees\b))?",
+    rf"(?:(?P<pre>{_CURRENCY}\s*[:.]?\s*)|(?P<fpre>{_FOREIGN}\s*))?{_START}(?P<num>{_NUMBER}){_END}"
+    rf"(?:(?P<post>\s*(?:/-|inr\b|rupees\b))|(?P<fpost>\s*(?:usd|eur|gbp|aed|sgd)\b))?",
     re.IGNORECASE,
 )
-_GROUPING_RE = re.compile(r"^\d{1,3}(?:,\d{2,3})+$|^\d+$")
+_NOT_MONEY_AFTER_RE = re.compile(r"\s*(?:%|x\b|points?\b|pts\b)", re.IGNORECASE)
+_WHOLE_GROUPING_RE = re.compile(rf"^(?:{_GROUPED}|\d+)$")
+
+# Each verb anchors its nearest figure within this many characters.
+_ANCHOR_REACH = 60
+_VERBS: tuple[tuple[re.Pattern, str], ...] = (
+    (re.compile(r"\b(?:debited|spent|paid|sent|withdrawn|charged)\b", re.I), DEBIT),
+    (re.compile(r"\bdebit\b[^.\n]{0,40}?\bof\b", re.I), DEBIT),
+    (re.compile(r"\b(?:credited|received|deposited|refunded)\b", re.I), CREDIT),
+    (re.compile(r"\b(?:credit|deposit)\b[^.\n]{0,40}?\bof\b", re.I), CREDIT),
+    (re.compile(r"\bpayment\s+of\b", re.I), NEUTRAL),
+    (re.compile(r"\b(?:txn|transaction|sip|payment)\b[^.\n]{0,40}?\bof\b", re.I), NEUTRAL),
+    (re.compile(rf"\bfor\b(?=\s*{_CURRENCY})", re.I), NEUTRAL),
+)
+_BALANCE_RE = re.compile(r"\b(?:bal|balance|avl|available)\b", re.I)
 
 
 def _to_minor(number: str) -> int | None:
     integer, _, fraction = number.partition(".")
-    if not _GROUPING_RE.match(integer):
+    if not _WHOLE_GROUPING_RE.match(integer):
         return None
     try:
         value = Decimal(integer.replace(",", "") + ("." + fraction if fraction else ""))
@@ -59,27 +88,94 @@ def parse_amount_minor(text: str | None) -> int | None:
     return _to_minor(match.group("num"))
 
 
-def _looks_monetary(number: str) -> bool:
-    return "," in number or "." in number
+@dataclass(frozen=True)
+class MoneyFigure:
+    value: int
+    start: int
+    end: int
+    foreign: bool = False
 
 
-def body_amounts(body: str) -> list[int]:
-    """Every money figure the body states, in paise (see the module docstring)."""
-    values: list[int] = []
-    for match in _BODY_TOKEN_RE.finditer(body or ""):
+def money_figures(body: str) -> list[MoneyFigure]:
+    """Every money figure the body states, in order (see the module docstring)."""
+    figures: list[MoneyFigure] = []
+    text = body or ""
+    for match in _BODY_TOKEN_RE.finditer(text):
         number = match.group("num")
+        if _NOT_MONEY_AFTER_RE.match(text, match.end("num")):
+            continue
+        foreign = bool(match.group("fpre")) or bool(match.group("fpost"))
         marked = bool(match.group("pre")) or bool(match.group("post"))
-        if not marked and not _looks_monetary(number):
+        if not (marked or foreign) and "," not in number and "." not in number:
             continue
         value = _to_minor(number)
         if value is not None:
-            values.append(value)
-    return values
+            figures.append(MoneyFigure(value, match.start(), match.end(), foreign))
+    return figures
+
+
+def body_amounts(body: str) -> list[int]:
+    """The rupee figures a body states, in paise (foreign figures excluded)."""
+    return [figure.value for figure in money_figures(body) if not figure.foreign]
 
 
 def amount_in_body(amount: str | None, body: str) -> bool:
-    """True when ``amount`` parses and the body states the same paise value."""
+    """True when ``amount`` parses and the body states the same rupee paise value."""
     value = parse_amount_minor(amount)
     if value is None or value <= 0:
         return False
     return value in body_amounts(body)
+
+
+@dataclass
+class Anchoring:
+    """Which figures the body's verbs and balance words point at."""
+
+    figures: set[int] = field(default_factory=set)  # distinct rupee figures
+    transaction: dict[int, set[str]] = field(default_factory=dict)  # value -> directions
+    balance: set[int] = field(default_factory=set)
+
+    def direction_of(self, value: int | None) -> str | None:
+        """``debit``/``credit`` when the verbs pointing at ``value`` agree on one."""
+        if value is None:
+            return None
+        directions = self.transaction.get(value, set()) - {NEUTRAL}
+        return next(iter(directions)) if len(directions) == 1 else None
+
+
+def _nearest(figures: list[MoneyFigure], start: int, end: int, reach: int) -> MoneyFigure | None:
+    best: tuple[int, int, MoneyFigure] | None = None
+    for figure in figures:
+        if figure.start >= end:
+            gap, side = figure.start - end, 0  # after the word wins a tie
+        elif figure.end <= start:
+            gap, side = start - figure.end, 1
+        else:
+            continue
+        if gap > reach:
+            continue
+        key = (gap, side, figure)
+        if best is None or key[:2] < best[:2]:
+            best = key
+    return best[2] if best else None
+
+
+def anchor(body: str) -> Anchoring:
+    """Anchor each transaction verb and balance word to its nearest rupee figure."""
+    rupees = [figure for figure in money_figures(body) if not figure.foreign]
+    result = Anchoring(figures={figure.value for figure in rupees})
+    for pattern, direction in _VERBS:
+        for match in pattern.finditer(body or ""):
+            figure = _nearest(rupees, match.start(), match.end(), _ANCHOR_REACH)
+            if figure is not None:
+                result.transaction.setdefault(figure.value, set()).add(direction)
+    for match in _BALANCE_RE.finditer(body or ""):
+        # "Avl Bal Rs X": a balance word points forward; only when nothing follows
+        # within reach does a figure right before it count ("X is your balance").
+        after = [figure for figure in rupees if figure.start >= match.end()]
+        figure = _nearest(after, match.start(), match.end(), 40) or _nearest(
+            rupees, match.start(), match.end(), 15
+        )
+        if figure is not None:
+            result.balance.add(figure.value)
+    return result
