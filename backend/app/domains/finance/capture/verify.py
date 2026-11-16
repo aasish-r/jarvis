@@ -94,13 +94,30 @@ TYPE_ONLY_REASONS = frozenset({TYPE_UNCLEAR, TYPE_CONFLICT, LOW_CONFIDENCE})
 _SPEND_RE = re.compile(
     r"\b(spent|debited|withdrawn|paid|purchase|txn|transaction)\b", re.IGNORECASE
 )
-# "Never share your OTP / PIN / CVV" footers are safety boilerplate, not content.
-_SAFETY_FOOTER_RE = re.compile(
-    r"\b(?:never|do not|don't|dont|not to|please do not)\s+(?:share|disclose|reveal)\b"
-    r"[^.\n]{0,80}",
+# Safety boilerplate ("Never share your OTP", "We will never call you for your
+# PIN", "Beware of fraud") is dropped sentence by sentence before the OTP check,
+# so a genuine alert carrying it is never mistaken for an OTP mail.
+_SAFETY_SENTENCE_RE = re.compile(
+    r"\bnever\s+(?:ask|call|request)s?\b|\bnever\s+give\b|\bbeware\b|\bwill\s+never\b"
+    r"|\b(?:never|do not|don't|dont|not to|please do not)\s+(?:share|disclose|reveal)\b",
     re.IGNORECASE,
 )
-_OTP_RE = re.compile(r"\bOTP\b|one[- ]time password", re.IGNORECASE)
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_OTP_RE = re.compile(r"\bOTP\b|one[- ]time (?:password|pin)", re.IGNORECASE)
+# An OTP cue next to a 4–8 digit code is an OTP mail even inside boilerplate
+# ("Do not share OTP 482913 for Rs 500"); helplines (1800/1860 …) are not codes.
+_OTP_CODE_RE = re.compile(
+    r"(?:\bOTP\b|one[- ]time (?:password|pin)|verification code|secure code|\bPIN\b)"
+    r"[^.\n\d]{0,40}(?<!\d)(?!18[06]0)\d{4,8}(?!\d)"
+    r"|(?<!\d)(?!18[06]0)\d{4,8}(?!\d)[^.\n\d]{0,30}"
+    r"(?:\bOTP\b|one[- ]time (?:password|pin)|verification code|secure code)",
+    re.IGNORECASE,
+)
+# Free-text cells an attacker controls in a bank's own alert.
+_REMARK_RE = re.compile(
+    r"\b(?:remarks?|narration|info|description|desc|particulars|note|message)\s*[:\-][^\n]{0,120}",
+    re.IGNORECASE,
+)
 _FAILURE_RE = re.compile(
     r"\bdeclined\b|\bfailed\b|\breversed\b|not been processed|\bunsuccessful\b", re.IGNORECASE
 )
@@ -145,6 +162,8 @@ class Assessment:
     reference_id: str | None = None
     occurred_on: date | None = None
     direction: str | None = None
+    # A credit verb outside sender-controlled text points at the amount.
+    credit_proven: bool = False
     booking_type: str | None = None
     confidence: float = 0.0
     extras: dict = field(default_factory=dict)
@@ -165,6 +184,7 @@ class Assessment:
             "reference_id": self.reference_id,
             "occurred_on": self.occurred_on.isoformat() if self.occurred_on else None,
             "direction": self.direction,
+            "credit_proven": self.credit_proven,
             "booking_type": self.booking_type,
             "confidence": self.confidence,
             **self.extras,
@@ -228,6 +248,19 @@ def _booking_type(extraction: EmailExtraction, kind: str, direction: str | None)
     return None
 
 
+def _attacker_spans(body: str, *names: str | None) -> list[tuple[int, int]]:
+    """Where the sender-controlled text sits: payee/merchant names and remark cells."""
+    spans = [(match.start(), match.end()) for match in _REMARK_RE.finditer(body)]
+    for name in names:
+        name = (name or "").strip()
+        if len(name) >= 3:
+            spans += [
+                (match.start(), match.end())
+                for match in re.finditer(re.escape(name), body, re.IGNORECASE)
+            ]
+    return spans
+
+
 def type_conflicts(direction: str | None, booking_type: str | None) -> bool:
     if direction == "debit":
         return booking_type in ("income", "refund")
@@ -236,9 +269,23 @@ def type_conflicts(direction: str | None, booking_type: str | None) -> bool:
     return False
 
 
+def strip_safety(body: str) -> str:
+    """The body without safety-boilerplate sentences."""
+    return " ".join(
+        sentence
+        for sentence in _SENTENCE_RE.split(body or "")
+        if not _SAFETY_SENTENCE_RE.search(sentence)
+    )
+
+
 def body_guard(body: str) -> str | None:
-    """``otp_language`` / ``failure_language`` when the body itself says so."""
-    content = _SAFETY_FOOTER_RE.sub(" ", body)
+    """``otp_language`` / ``failure_language`` when the body itself says so.
+
+    Run on the **raw** body: boilerplate stripping must not hide an OTP code.
+    """
+    if _OTP_CODE_RE.search(body or ""):
+        return OTP_LANGUAGE
+    content = strip_safety(body)
     if _OTP_RE.search(content):
         return OTP_LANGUAGE
     if _FAILURE_RE.search(content):
@@ -256,6 +303,7 @@ def assess(
     """Decide what one extraction may become. Pure; see the module docstring."""
     kind = extraction.kind
     klass = sender_class(dkim_domain)
+    raw_body = body
     body = model_view(body, klass)  # verify against exactly what the model saw
     institution = institution_for_domain(dkim_domain)
     base = {"kind": kind, "sender_class": klass, "institution": institution}
@@ -281,7 +329,7 @@ def assess(
     elif kind not in MONEY_MOVING_KINDS and kind != "investment_confirmation":
         return Assessment(**base, action=IGNORE)
 
-    guard = body_guard(body)
+    guard = body_guard(raw_body)
     if guard == OTP_LANGUAGE:
         return Assessment(**base, action=IGNORE, reasons=(OTP_LANGUAGE,))
     if guard == FAILURE_LANGUAGE:
@@ -296,6 +344,11 @@ def assess(
     anchored_kind = kind != "investment_confirmation"
     verb_direction = anchoring.direction_of(amount_minor) if anchored_kind else None
     direction = verb_direction or extraction.direction
+    # Money coming in may only book when the bank's own wording says so: a credit
+    # verb outside the merchant / counterparty / remark text the sender controls.
+    credit_proven = anchoring.credit_outside(
+        amount_minor, _attacker_spans(body, extraction.merchant, extraction.counterparty)
+    )
     balance_verified: bool | None = None
     balance_minor: int | None = None
     if extraction.available_balance:
@@ -323,6 +376,7 @@ def assess(
         "reference_id": reference,
         "occurred_on": _bounded_date(extraction.occurred_on, received_at),
         "direction": direction,
+        "credit_proven": credit_proven,
         "booking_type": booking_type,
         "confidence": extraction.confidence,
     }
@@ -337,8 +391,17 @@ def assess(
     if anchored_kind and len(anchoring.figures) > 1:
         if amount_minor not in anchoring.transaction:
             reasons.append(AMOUNT_UNANCHORED)
-        elif len(anchoring.transaction) > 1:
+        elif (anchoring.figures - {amount_minor}) - anchoring.balance:
+            # Every other figure must be explained by a balance / limit /
+            # outstanding word; anything else could be the real amount.
             reasons.append(AMOUNT_AMBIGUOUS)
+    if (
+        anchored_kind
+        and booking_type in ("income", "refund")
+        and not credit_proven
+        and TYPE_UNCLEAR not in reasons
+    ):
+        reasons.append(TYPE_UNCLEAR)
     if direction is None or booking_type is None:
         reasons.append(TYPE_UNCLEAR)
     elif (

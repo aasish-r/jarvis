@@ -972,10 +972,11 @@ REVIEW_PATCH_FIELDS = frozenset(
 #
 # The first rows capture books on an account it just discovered ask one question
 # for the account, not one per row: "Is HDFC Bank ••2210 yours?". Every such row
-# carries the same text. "Yes, mine" (or any owner answer that posts a row on the
-# account, or confirming the account itself) confirms it and posts every row that
+# carries the same text. "Yes, mine" (or confirming the account in settings)
+# confirms it and posts every row that
 # waited only for it; "Not mine" archives the account (so it is never
-# re-discovered) and removes those rows.
+# re-discovered) and removes those rows. Answering a row staged for another
+# reason never confirms the account.
 ACCOUNT_ANSWERS = ("mine", "not_mine")
 
 
@@ -1169,6 +1170,16 @@ async def update_transaction(
     account = (
         await get_account(db, user_id, transaction.account_id) if transaction.account_id else None
     )
+    asks_about_account = (
+        account is not None
+        and account.discovered
+        and transaction.status == "needs_review"
+        and transaction.review_question == account_review_question(account)
+    )
+    if account_answer is not None and not asks_about_account:
+        # Only a row still asking "Is <bank> ••1234 yours?" can answer it: a
+        # stray "not_mine" must never archive a confirmed account or remove rows.
+        raise ValueError("This row is not asking whether its account is yours.")
     if account_answer == "not_mine":
         transaction.deleted_at = _utcnow()
         if account is not None:
@@ -1277,13 +1288,12 @@ async def update_transaction(
         transaction.user_edited = True
     if (
         owner_edit
+        and asks_about_account
         and before_status == "needs_review"
         and transaction.status == "posted"
-        and account is not None
-        and account.discovered
-        and account.id == transaction.account_id
     ):
-        # Answering a row on a discovered account says the account is theirs.
+        # Answering the account question (not some other question on a row of
+        # that account) says the account is theirs.
         await _confirm_account(db, user_id, account)
     await db.flush()
     await db.refresh(transaction)

@@ -1207,6 +1207,25 @@ describe("Money: reading progress and account questions (#354)", () => {
     });
   });
 
+  it("confirms the account with a count and no row-level Undo", async () => {
+    const sibling = transaction({
+      ...ACCOUNT_ROW,
+      id: "t-acct-2",
+      title: "Fuel at Sri Sita Rama Fuels",
+    });
+    mockFeed([ACCOUNT_ROW, sibling]);
+    renderMoney();
+    const row = await findRow("t-acct");
+
+    fireEvent.click(within(row).getByRole("button", { name: "Yes, mine" }));
+
+    expect(
+      await screen.findByText("HDFC Bank ••2210 confirmed · 2 added"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByText("Got it.")).toBeNull();
+  });
+
   it("answers 'Not mine': the rows leave the feed and the account can be restored from settings", async () => {
     mockFeed([ACCOUNT_ROW]);
     vi.mocked(updateTransaction).mockImplementation(async (id) => {

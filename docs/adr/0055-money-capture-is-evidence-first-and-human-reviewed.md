@@ -274,6 +274,10 @@ matching is by money flow, not exact type; OTP and failure language in the body 
 model. **A newly discovered account never books**: its rows wait for one per-account question
 ("Is HDFC Bank ••2210 yours?"), whose answer confirms (or archives) the account and settles them.
 Investment pairing posts a waiting debit only when its open reasons are type-only.
+A re-review tightened three more points: amount labels in table layouts anchor too, and with
+several figures every figure but the amount must be explained by a balance / limit / outstanding
+word; money coming in books only on a bank credit verb outside the sender-controlled payee and
+remark text; and safety footers or statement boilerplate never triage a genuine alert away.
 
 **Cost.** Deterministic pre-triage settles what code already knows with no model call: senders on
 no allowlist, OTPs, statement notices, marketing subdomains without a transaction verb, and mail

@@ -131,7 +131,9 @@ def test_an_unanchored_amount_in_a_multi_figure_body_stages():
     assert result.amount_verified
     assert result.action == verify.STAGE and verify.AMOUNT_UNANCHORED in result.reasons
     honest = _assess(_card(amount="Rs.120.00"), body=body)
-    assert honest.action == verify.BOOK
+    # The planted figure is explained by no balance/limit word: even the honest
+    # reading waits for the owner (a descriptor must not carry money).
+    assert honest.action == verify.STAGE and honest.reasons == (verify.AMOUNT_AMBIGUOUS,)
 
 
 def test_two_anchored_amounts_are_ambiguous():

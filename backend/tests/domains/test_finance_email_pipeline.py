@@ -186,7 +186,8 @@ async def test_each_email_lands_where_verification_says(db, sample_user, email):
     if "balance" in email.expect:
         account = await finance_service.get_account(db, user_id, row.account_id)
         assert account.balance_minor == email.expect["balance"]
-        assert account.balance_as_of == email.received
+        # As of the time the email states (its day, owner-local), not when it arrived.
+        assert account.balance_as_of is not None and account.balance_as_of <= email.received
 
 
 async def test_titles_heads_and_tags_populate_posted_rows(db, sample_user):
@@ -254,7 +255,7 @@ async def test_nothing_books_that_verification_does_not_prove(db, sample_user):
     spoofed = await _record(db, sample_user.id, corpus.SPOOFED_NO_DKIM.id)
     assert spoofed.parse_note == "Not read: untrusted sender."
     # Untrusted senders, the OTP, the promo sender and the CAS mail cost no model call.
-    assert report.by_status["triaged"] == 7 and len(llm.prompts) == 4
+    assert report.by_status["triaged"] == 6 and len(llm.prompts) == 5
     misread = await _record(db, sample_user.id, corpus.AMOUNT_NOT_IN_BODY.id)
     assert misread.parse_note == "Evidence only: the amount is not stated in the email."
     assert "9,999" not in misread.summary
@@ -380,7 +381,7 @@ async def test_accounts_are_discovered_once_per_institution_and_last4(db, sample
     ]
     assert all(account.discovered for account in accounts)
     bank = next(account for account in accounts if account.kind == "bank")
-    assert bank.balance_minor == 12_345_650
+    assert bank.balance_minor == 0  # a still-discovered account takes no balance
 
 
 async def test_an_older_balance_line_never_regresses_a_newer_one(db, sample_user):
@@ -541,9 +542,13 @@ async def test_the_model_is_never_called_inside_a_write_transaction(db, sample_u
 
 
 async def test_a_pass_is_capped_and_newest_first(db, sample_user):
-    await _store(db, sample_user.id, corpus.SBI_SALARY, corpus.HDFC_CARD_FUEL, corpus.HDFC_OTP)
-    report = await processor.process_pending(db, sample_user.id, llm=corpus.RecordedLLM(), limit=2)
-    assert report.processed == 2
+    emails = (corpus.SBI_SALARY, corpus.AXIS_UPI_ZEPTO, corpus.HDFC_CARD_FUEL, corpus.HDFC_OTP)
+    await _store(db, sample_user.id, *emails)
+    llm = corpus.RecordedLLM()
+    report = await processor.process_pending(db, sample_user.id, llm=llm, limit=2)
+    # The cap counts model reads only: the triaged OTP is settled for free.
+    assert report.processed == 3 and len(llm.prompts) == 2
+    assert report.by_status["triaged"] == 1
     salary = await _record(db, sample_user.id, corpus.SBI_SALARY.id)
     assert salary.parse_state == "pending"  # the oldest waits for the next pass
 
@@ -775,12 +780,12 @@ async def test_another_open_question_is_asked_before_the_account_one(db, sample_
     assert row.review_question == "Is ₹25,000 to Rajesh Kumar yours?"
     candidate = (await db.execute(select(FinanceCaptureCandidate))).scalar_one()
     assert candidate.review_reasons == ["low_confidence", "new_account"]
-    # Answering it on the discovered account confirms the account too.
+    # Answering that other question never confirms the account by itself.
     await finance_service.update_transaction(
         db, sample_user.id, row, {"status": "posted", "direction": "transfer"}
     )
     (account,) = await finance_service.list_accounts(db, sample_user.id)
-    assert not account.discovered
+    assert account.discovered
 
 
 async def test_a_model_question_that_misstates_the_amount_is_replaced(db, sample_user):
@@ -856,6 +861,83 @@ async def test_a_claimed_record_is_never_read_by_a_second_pass(db, sample_user):
     await db.commit()
     report = await processor.process_pending(db, sample_user.id, llm=corpus.RecordedLLM())
     assert report.processed == 1
+    record = await _record(db, sample_user.id, corpus.HDFC_CARD_FUEL.id)
+    assert record.parse_attempts == 1  # the interrupted pass counted as an attempt
+
+
+async def test_a_claim_left_three_times_turns_failed(db, sample_user):
+    from sqlalchemy import update
+
+    await _store(db, sample_user.id, corpus.HDFC_CARD_FUEL)
+    await db.execute(
+        update(FinanceSourceRecord).values(
+            parse_state="processing", parse_attempts=2, updated_at=datetime(2026, 1, 1)
+        )
+    )
+    await db.commit()
+    report = await processor.process_pending(db, sample_user.id, llm=corpus.RecordedLLM())
+    assert report.processed == 0
+    record = await _record(db, sample_user.id, corpus.HDFC_CARD_FUEL.id)
+    await db.refresh(record)
+    assert record.parse_state == "failed" and record.parse_attempts == 3
+
+
+async def test_an_account_answer_is_rejected_on_a_row_not_asking_it(db, client):
+    # Probe: "not_mine" on a confirmed account's posted row archived the account.
+    headers, user_id = await _register(client, "stray@example.com")
+    await _run(db, user_id, corpus.HDFC_CARD_FUEL)  # the owner already has the card
+    (row,) = await _rows(db, user_id)
+    for answer in ("not_mine", "mine"):
+        response = await client.patch(
+            f"/api/finance/transactions/{row.id}",
+            json={"account_answer": answer, "status": "posted"},
+            headers=headers,
+        )
+        assert response.status_code == 400, response.text
+    db.expire_all()
+    (account,) = await finance_service.list_accounts(db, user_id)
+    assert not account.is_archived
+    assert len(await _rows(db, user_id)) == 1
+
+
+async def test_a_balance_uses_the_time_the_email_states(db, sample_user):
+    account = await finance_service.create_account(
+        db,
+        sample_user.id,
+        {
+            "name": "HDFC Bank",
+            "kind": "bank",
+            "institution": "HDFC Bank",
+            "last4": "4321",
+            "balance_minor": 0,
+            "balance_as_of": datetime(2026, 11, 13, 4, 0),  # 09:30 IST on the 13th
+        },
+    )
+    await db.commit()
+    stated = corpus.Email(
+        **{
+            **corpus.HDFC_NEFT_LOW_CONFIDENCE.__dict__,
+            # Received later, but the money moved at 09:00 IST — before the
+            # stored balance: it must not overwrite it.
+            "received": datetime(2026, 11, 13, 6, 0),
+            "llm": {**corpus.HDFC_NEFT_LOW_CONFIDENCE.llm, "occurred_at_text": "13-11-2026 09:00"},
+        }
+    )
+    await _run(db, sample_user.id, stated, llm=corpus.RecordedLLM([stated]), own=False)
+    await db.refresh(account)
+    assert account.balance_minor == 0
+    later = corpus.Email(
+        **{
+            **stated.__dict__,
+            "id": "neft-later",
+            "subject": "Account update later",
+            "llm": {**stated.llm, "occurred_at_text": "13-11-2026 10:15"},
+        }
+    )
+    await _run(db, sample_user.id, later, llm=corpus.RecordedLLM([later]), own=False)
+    await db.refresh(account)
+    assert account.balance_minor == 12_345_650
+    assert account.balance_as_of == datetime(2026, 11, 13, 4, 45)
 
 
 async def test_a_pass_stops_at_its_email_cap(db, sample_user):

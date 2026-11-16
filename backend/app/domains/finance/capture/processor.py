@@ -35,12 +35,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from datetime import time as dt_time
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import telemetry
@@ -70,6 +72,9 @@ GMAIL_SOURCE = "gmail"
 PASS_LIMIT = 150
 PASS_SECONDS = 240.0
 CONCURRENCY = 4
+# Triaged emails do not spend the read cap, but one pass still settles at most
+# this many records per model read allowed (a bound on the pass's DB work).
+SETTLED_PER_READ = 10
 MAX_ATTEMPTS = 3
 STALE_CLAIM = timedelta(minutes=30)
 TELEMETRY_PURPOSE = "finance_email_extraction"
@@ -250,7 +255,11 @@ async def apply_triage(
 
 def triage_record(record: FinanceSourceRecord, body: str) -> triage.Triage | None:
     return triage.triage(
-        sender=record.sender, subject=record.subject, dkim_domain=record.dkim_domain, body=body
+        sender=record.sender,
+        subject=record.subject,
+        dkim_domain=record.dkim_domain,
+        body=body,
+        has_pdf=bool(record.attachments_json),
     )
 
 
@@ -268,6 +277,24 @@ async def extraction_progress(db: AsyncSession, user_id: str) -> dict[str, int]:
 
 
 # --- Booking ------------------------------------------------------------------
+
+
+_TIME_RE = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?!\d)")
+
+
+async def _stated_at(
+    db: AsyncSession, user_id: str, assessment: verify.Assessment, extraction: EmailExtraction
+) -> datetime | None:
+    """When the email says the money moved (owner-local → naive UTC), or ``None``."""
+    if assessment.occurred_on is None:
+        return None
+    match = _TIME_RE.search(extraction.occurred_at_text or "")
+    hour, minute, second = (
+        (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)) if match else (0, 0, 0)
+    )
+    tz = await user_tz(db, user_id)
+    local = datetime.combine(assessment.occurred_on, dt_time(hour, minute, second), tzinfo=tz)
+    return local.astimezone(UTC).replace(tzinfo=None)
 
 
 async def _local_day(db: AsyncSession, user_id: str, record: FinanceSourceRecord):
@@ -297,10 +324,14 @@ async def _book(
         )
         if account is None:
             account_last4 = None  # an archived ("not mine") account: ask, never book
-        elif assessment.balance_minor is not None:
-            await accounts.update_balance(
-                db, user_id, account, assessment.balance_minor, record.received_at
-            )
+        elif assessment.balance_minor is not None and not account.discovered:
+            # Only a confirmed account takes a balance, and only as of the time
+            # the email itself states (never the received time).
+            stated_at = await _stated_at(db, user_id, assessment, extraction)
+            if stated_at is not None:
+                await accounts.update_balance(
+                    db, user_id, account, assessment.balance_minor, stated_at
+                )
 
     # The owner's payee rule wins over the model for Head, type, tags and title.
     rule = await finance_service.find_payee_rule(db, user_id, extraction.counterparty)
@@ -517,6 +548,36 @@ def _claimable():
     )
 
 
+async def _release_stale(db: AsyncSession, user_id: str) -> None:
+    """A claim a crashed pass left behind counts as a failed attempt."""
+    stale = pipeline.utcnow() - STALE_CLAIM
+    where = (
+        FinanceSourceRecord.user_id == user_id,
+        FinanceSourceRecord.parse_state == "processing",
+        FinanceSourceRecord.updated_at < stale,
+    )
+    await db.execute(
+        update(FinanceSourceRecord)
+        .where(*where)
+        .values(
+            parse_attempts=FinanceSourceRecord.parse_attempts + 1,
+            parse_state=case(
+                (FinanceSourceRecord.parse_attempts + 1 >= MAX_ATTEMPTS, "failed"),
+                else_="pending",
+            ),
+            parse_note=case(
+                (
+                    FinanceSourceRecord.parse_attempts + 1 >= MAX_ATTEMPTS,
+                    "Extraction failed (interrupted pass).",
+                ),
+                else_=FinanceSourceRecord.parse_note,
+            ),
+            updated_at=pipeline.utcnow(),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def _claim(
     db: AsyncSession, user_id: str, limit: int, *, seen: set[str] | None = None
 ) -> list[FinanceSourceRecord]:
@@ -644,10 +705,15 @@ async def _process_pending(
     client: LLMClient | None = llm
     gate = asyncio.Semaphore(concurrency)
     seen: set[str] = set()
-    while report.processed + report.failed < limit and clock() < deadline:
-        batch = await _claim(
-            db, user_id, min(concurrency, limit - report.processed - report.failed), seen=seen
-        )
+    await _release_stale(db, user_id)
+    model_reads = 0  # only model reads spend the per-pass cap; triage is nearly free
+    settled_cap = limit * SETTLED_PER_READ
+    while (
+        model_reads < limit
+        and report.processed + report.failed < settled_cap
+        and clock() < deadline
+    ):
+        batch = await _claim(db, user_id, min(concurrency, limit - model_reads), seen=seen)
         if not batch:
             await db.commit()
             break
@@ -679,6 +745,7 @@ async def _process_pending(
         await db.commit()
         if not items:
             continue
+        model_reads += len(items)
         client = client or get_llm_client(settings.extraction_model)
         calls: list = []
         reads = await asyncio.gather(
