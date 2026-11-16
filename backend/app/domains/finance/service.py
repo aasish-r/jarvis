@@ -964,7 +964,9 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     return transaction
 
 
-_REVIEW_ONLY_FIELDS = frozenset({"status"})
+# Review state alone never claims a row: accepting a guess, or an undo that puts
+# the question back, is not an owner edit of the row's content.
+_REVIEW_ONLY_FIELDS = frozenset({"status", "review_question", "review_options"})
 
 
 async def update_transaction(
@@ -984,12 +986,15 @@ async def update_transaction(
     no partial write behind.
 
     An owner edit (REST PATCH, ``finance.update_expense``) that changes anything
-    beyond ``status`` sets ``user_edited``, which every automated pass honours;
-    accepting a guess as-is (a status-only PATCH) confirms without claiming the
-    row. Posting a row clears its review question and options. Automated callers
+    beyond the review state (``status``, ``review_question``, ``review_options``)
+    sets ``user_edited``, which every automated pass honours; accepting a guess
+    as-is confirms without claiming the row. Posting a row keeps its review
+    question and options in storage (the UI shows them only while the row needs
+    review), so undoing an answer can put the row back exactly. Automated callers
     pass ``owner_edit=False``.
     """
     # --- validate everything first -----------------------------------------
+    review_options = _review_options(data["review_options"]) if "review_options" in data else None
     for field in _TRANSACTION_NON_NULLABLE:
         if field in data and data[field] is None:
             raise ValueError(f"A transaction's {field.replace('_', ' ')} cannot be blank.")
@@ -1071,9 +1076,10 @@ async def update_transaction(
         transaction.counter_account_id = counter_account_id or None
     if "place" in data:
         transaction.place = normalize_place(data["place"])
-    if transaction.status == "posted":
-        transaction.review_question = None
-        transaction.review_options = []
+    if "review_question" in data:
+        transaction.review_question = _clean_optional(data["review_question"])
+    if review_options is not None:
+        transaction.review_options = review_options
     transaction.amount_minor = amount_minor
     transaction.my_share_minor = share
     if owner_edit and set(data) - _REVIEW_ONLY_FIELDS:
@@ -1116,6 +1122,7 @@ async def month_spend(db: AsyncSession, user_id: str, day: date) -> tuple[int, i
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.deleted_at.is_(None),
             FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
+            FinanceTransaction.status != "needs_review",
             FinanceTransaction.occurred_on >= start,
             FinanceTransaction.occurred_on < end,
         )
@@ -1142,6 +1149,7 @@ async def spending_by_head(
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.deleted_at.is_(None),
             FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
+            FinanceTransaction.status != "needs_review",
             FinanceTransaction.occurred_on >= start,
             FinanceTransaction.occurred_on < end,
         )
@@ -1193,6 +1201,7 @@ async def trends(
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.deleted_at.is_(None),
             FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
+            FinanceTransaction.status != "needs_review",
             FinanceTransaction.occurred_on >= range_start,
             FinanceTransaction.occurred_on < range_end,
         )
@@ -1258,7 +1267,8 @@ async def month_cash_flow(
     Available's month spend); investments, income and transfers each have their
     own figure and never touch Spent. ``by_head`` and ``top_tags`` are spending
     only; ``invested_by_platform`` groups investments by counterparty, falling
-    back to the merchant, then the account name.
+    back to the merchant, then the account name. A ``needs_review`` row counts in
+    none of them until answered; its total amount is ``needs_review_minor``.
     """
     start = parse_month(month) if month else windows.month_start(as_of or await today(db, user_id))
     end = windows.month_end_exclusive(start)
@@ -1282,13 +1292,17 @@ async def month_cash_flow(
         )
         account_names = {row[0]: row[1] for row in accounts.all()}
 
-    spent = invested = income = moved = needs_review = 0
+    spent = invested = income = moved = needs_review = needs_review_minor = 0
     by_head: dict[str | None, int] = {}
     platforms: dict[str, int] = {}
     tags: dict[str, dict] = {}
     for row in rows:
         if row.status == "needs_review":
+            # An unanswered row's type is still a guess, so it counts in no
+            # figure until the owner answers — only in "waiting on you".
             needs_review += 1
+            needs_review_minor += row.amount_minor
+            continue
         if row.direction in _SPENDING_DIRECTIONS:
             amount = _net_spend(row.direction, row.my_share_minor)
             spent += amount
@@ -1351,6 +1365,7 @@ async def month_cash_flow(
         income_minor=income,
         moved_minor=moved,
         needs_review_count=needs_review,
+        needs_review_minor=needs_review_minor,
         by_head=head_rows,
         invested_by_platform=platform_rows,
         top_tags=tag_rows,

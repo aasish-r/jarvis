@@ -192,6 +192,10 @@ class TransactionUpdate(BaseModel):
     counterparty: str | None = Field(default=None, max_length=200)
     counter_account_id: str | None = None
     place: str | None = Field(default=None, max_length=120)
+    # Review state is writable so undoing a one-tap answer can restore the
+    # question; it never marks the row user_edited.
+    review_question: str | None = Field(default=None, max_length=500)
+    review_options: list[ReviewOption] | None = Field(default=None, max_length=3)
 
 
 class TransactionResponse(BaseModel):
@@ -325,6 +329,9 @@ class MonthResponse(BaseModel):
     moved_minor: int
     """Transfers between the owner's own accounts."""
     needs_review_count: int
+    needs_review_minor: int = 0
+    """Total amount of the month's unanswered rows ("₹X waiting on you"); they
+    count in no other figure until answered."""
     by_head: list[MonthHead]
     invested_by_platform: list[MonthPlatform]
     top_tags: list[MonthTag]

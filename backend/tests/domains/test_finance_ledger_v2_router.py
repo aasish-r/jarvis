@@ -109,7 +109,8 @@ async def test_rows_carry_title_tags_place_counterparty_and_review(client, auth)
     assert fetched["tags"] == ["car", "vizag-trip"]
 
     # Answering the question is PATCH(option.patch + status=posted): it posts the
-    # row, claims it for the owner and clears the question.
+    # row and claims it for the owner. The question stays stored (the UI shows it
+    # only while the row needs review) so an undo can restore the row exactly.
     answered = await client.patch(
         f"/api/finance/transactions/{created['id']}",
         headers=headers,
@@ -120,9 +121,77 @@ async def test_rows_carry_title_tags_place_counterparty_and_review(client, auth)
     assert body["status"] == "posted"
     assert body["head_name"] == "Car"
     assert body["user_edited"] is True
-    assert body["review_question"] is None
-    assert body["review_options"] == []
+    assert body["review_question"] == created["review_question"]
+    assert body["review_options"] == created["review_options"]
     assert "finance" in answered.headers.get("x-data-effects", "")
+
+
+async def test_answering_a_review_then_undoing_round_trips_a_split_expense(client, auth):
+    headers, _ = auth
+    question = "Is ₹6,000 to Rajesh K yours?"
+    options = [
+        {"label": "Moved to my account", "patch": {"direction": "transfer"}},
+        {"label": "Spent, my share ₹2,000", "patch": {"my_share_minor": 200_000}},
+    ]
+    created = await _post(
+        client,
+        headers,
+        amount_minor=600_000,
+        my_share_minor=200_000,
+        status="needs_review",
+        review_question=question,
+        review_options=options,
+    )
+    assert created["user_edited"] is False
+    url = f"/api/finance/transactions/{created['id']}"
+
+    answered = (
+        await client.patch(url, headers=headers, json={**options[0]["patch"], "status": "posted"})
+    ).json()
+    assert answered["status"] == "posted"
+    assert answered["direction"] == "transfer"
+    assert answered["my_share_minor"] == 600_000  # a transfer is never split
+
+    # Undo: the client re-sends the row's prior review state and fields.
+    undo = await client.patch(
+        url,
+        headers=headers,
+        json={
+            "status": created["status"],
+            "direction": created["direction"],
+            "my_share_minor": created["my_share_minor"],
+            "review_question": created["review_question"],
+            "review_options": created["review_options"],
+        },
+    )
+    assert undo.status_code == 200, undo.text
+    restored = undo.json()
+    for field in ("status", "direction", "amount_minor", "my_share_minor"):
+        assert restored[field] == created[field], field
+    assert restored["review_question"] == question
+    assert restored["review_options"] == options
+    month = (
+        await client.get("/api/finance/month", headers=headers, params={"month": "2026-11"})
+    ).json()
+    assert month["needs_review_count"] == 1
+
+    # Review state alone never claims a row.
+    fresh = await _post(client, headers, status="needs_review", review_question="Yours?")
+    reasked = (
+        await client.patch(
+            f"/api/finance/transactions/{fresh['id']}",
+            headers=headers,
+            json={"review_question": "Still yours?", "review_options": []},
+        )
+    ).json()
+    assert reasked["review_question"] == "Still yours?"
+    assert reasked["user_edited"] is False
+    bad = await client.patch(
+        f"/api/finance/transactions/{fresh['id']}",
+        headers=headers,
+        json={"review_options": [{"label": "x", "patch": {"direction": "gift"}}]},
+    )
+    assert bad.status_code == 400
 
 
 async def test_a_review_option_patch_is_validated(client, auth):
@@ -150,7 +219,7 @@ async def test_accepting_a_guess_as_is_does_not_claim_the_row(client, auth):
     ).json()
     assert accepted["status"] == "posted"
     assert accepted["user_edited"] is False
-    assert accepted["review_question"] is None
+    assert accepted["review_question"] == "Yours?"
 
     edited = (
         await client.patch(
@@ -346,8 +415,18 @@ async def test_month_cash_flow_separates_spent_invested_income_and_moved(client,
         counter_account_id=savings["id"],
         occurred_on="2026-11-03",
     )
+    # Unanswered rows count in no figure until answered, whatever their guess.
     await _post(
         client, headers, amount_minor=7_000, status="needs_review", occurred_on="2026-11-04"
+    )
+    await _post(
+        client,
+        headers,
+        amount_minor=30_000,
+        direction="investment",
+        counterparty="Zerodha",
+        status="needs_review",
+        occurred_on="2026-11-04",
     )
     # Outside the month and deleted rows never count.
     await _post(client, headers, amount_minor=999_999, occurred_on="2026-10-31")
@@ -359,18 +438,19 @@ async def test_month_cash_flow_separates_spent_invested_income_and_moved(client,
     month = response.json()
     assert month["month"] == "2026-11"
     assert month["currency"] == "INR"
-    # 2,000 (my share) + 3,000 − 500 refund + 400 + 70 (needs review) = 4,970.
-    assert month["spent_minor"] == 497_000
+    # 2,000 (my share) + 3,000 − 500 refund + 400 = 4,900.
+    assert month["spent_minor"] == 490_000
     assert month["invested_minor"] == 1_750_000
     assert month["income_minor"] == 15_000_000
     assert month["moved_minor"] == 5_000_000
-    assert month["needs_review_count"] == 1
+    assert month["needs_review_count"] == 2
+    assert month["needs_review_minor"] == 37_000
     assert month["invested_by_platform"] == [
         {"platform": "Zerodha", "amount_minor": 1_250_000},
         {"platform": "Groww", "amount_minor": 500_000},
     ]
     by_head = {row["name"]: row["spent_minor"] for row in month["by_head"]}
-    assert by_head == {"Travel": 250_000, "Dining": 200_000, "Not sorted yet": 47_000}
+    assert by_head == {"Travel": 250_000, "Dining": 200_000, "Not sorted yet": 40_000}
     assert month["by_head"][0]["name"] == "Travel"
     assert month["top_tags"] == [
         {
@@ -385,12 +465,12 @@ async def test_month_cash_flow_separates_spent_invested_income_and_moved(client,
     # Trends and the overview's month spend agree with Spent: investments,
     # income and transfers never count.
     trends = await service.trends(db, user_id, as_of=date(2026, 11, 16))
-    assert trends.current_month_total_minor == 497_000
-    assert sum(row.total_minor for row in trends.by_head) == 497_000
+    assert trends.current_month_total_minor == 490_000
+    assert sum(row.total_minor for row in trends.by_head) == 490_000
     overview = (
         await client.get("/api/finance/overview", headers=headers, params={"as_of": "2026-11-16"})
     ).json()
-    assert overview["month"]["total_minor"] == 497_000
+    assert overview["month"]["total_minor"] == 490_000
 
 
 async def test_month_defaults_to_the_owner_local_month(client, auth, monkeypatch):
