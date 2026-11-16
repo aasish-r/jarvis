@@ -44,7 +44,8 @@ describe("finance API", () => {
     await expect(fetchGmailConnection()).resolves.toBeNull();
 
     postMock.mockRejectedValue(notFound());
-    await expect(applyPayeeRule("t-1")).resolves.toBeNull();
+    // A 404 on the rule request means the row is gone: an error, not "absent".
+    await expect(applyPayeeRule("t-1")).rejects.toBeTruthy();
 
     getMock.mockRejectedValue(
       Object.assign(new Error("boom"), { response: { status: 500 } }),

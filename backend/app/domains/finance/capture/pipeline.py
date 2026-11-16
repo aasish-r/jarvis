@@ -1,15 +1,19 @@
 """The evidence-first capture pipeline: store → parse → classify → match → book/stage.
 
-One raw capture becomes exactly one immutable source record. The parser produces
-a typed candidate; the matcher decides whether it is a duplicate of an existing
-Expense (strong/medium), and only a trusted, complete, non-duplicate parse is
-auto-booked. Everything else is staged as ``needs_review`` for the Money review
-strip; review decisions materialise through the canonical finance service, so
-they emit the ``finance`` effect and stay ordinary ledger writes (ADR-0055).
+One raw capture becomes exactly one immutable source record. The parser (for
+email: the model reading plus code verification, #354) produces a typed
+candidate; the matcher decides whether it is a duplicate of an existing row
+(strong/medium), and only a trusted, complete, non-duplicate parse is
+auto-booked as ``posted``. Everything else with a proven amount is staged as a
+``needs_review`` ledger row carrying one owner-facing question and up to three
+one-tap answers — the inline review in the Money feed. A staged row counts
+nowhere until it is answered. Review decisions materialise through the
+canonical finance service, so they emit the ``finance`` effect and stay
+ordinary ledger writes (ADR-0055).
 
-The core is source-agnostic: a source adapter (email, see spec #350) hands it a
-parsed candidate plus the raw evidence, and the evidence header is stored on the
-source record.
+The core is source-agnostic: :func:`ingest_parsed` stores the evidence and books
+it; :func:`book_parsed` books a candidate against evidence that is already
+stored (the Gmail sync stores evidence first, #353).
 
 Nothing in this module calls a model, and no raw body is ever logged or read by
 a report.
@@ -19,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +44,7 @@ from app.domains.finance.capture.models import (
     FinanceSourceRecord,
 )
 from app.domains.finance.models import FinanceAccount, FinanceHead, FinanceTransaction
+from app.domains.finance.money import format_inr
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +56,27 @@ MERGED = "merged"
 STAGED = "staged"
 IGNORED = "ignored"
 
+# Why a candidate stages (the core's own reasons; a source may pass others via
+# ``ParsedCandidate.stage_reason``).
+REASON_DUPLICATE = "possible_duplicate"
+REASON_UNTRUSTED = "untrusted"
+REASON_NO_ACCOUNT = "no_account"
+REASON_NO_AMOUNT = "no_amount"
+REASON_TYPE_UNCLEAR = "type_unclear"
 
-def _utcnow() -> datetime:
+
+# Matching is by flow, not exact type: a row the owner (or a rule) retyped from
+# expense to transfer still dedupes the bank's second alert of the same money.
+OUTFLOW = ("expense", "transfer", "investment")
+INFLOW = ("income", "refund")
+
+
+def flow_of(direction: str | None) -> tuple[str, ...]:
+    return INFLOW if direction in INFLOW else OUTFLOW
+
+
+def utcnow() -> datetime:
+    """Naive UTC now, the schema's timestamp convention (one helper for capture)."""
     return datetime.now(UTC).replace(tzinfo=None)
 
 
@@ -93,7 +117,7 @@ async def _find_source_record(
     return result.scalar_one_or_none()
 
 
-async def _candidate_for_source(
+async def candidate_for_source(
     db: AsyncSession, user_id: str, source_record_id: str
 ) -> FinanceCaptureCandidate | None:
     result = await db.execute(
@@ -143,6 +167,8 @@ async def list_staged_candidates(
 async def _resolve_account(
     db: AsyncSession, user_id: str, parsed: ParsedCandidate
 ) -> FinanceAccount | None:
+    if parsed.account_id:
+        return await finance_service.get_account(db, user_id, parsed.account_id)
     if not parsed.account_last4:
         return None
     statement = select(FinanceAccount).where(
@@ -159,10 +185,78 @@ async def _resolve_account(
 async def _suggested_head(
     db: AsyncSession, user_id: str, parsed: ParsedCandidate
 ) -> FinanceHead | None:
-    name = suggest_head_name(parsed.merchant)
+    if parsed.head_id:
+        return await finance_service.get_head(db, user_id, parsed.head_id)
+    name = suggest_head_name(parsed.merchant or parsed.counterparty)
     if name is None:
         return None
     return await finance_service.resolve_head(db, user_id, name=name, create=False)
+
+
+# --- Review questions -----------------------------------------------------------
+
+_TYPE_PHRASES = {
+    "expense": "an expense",
+    "refund": "a refund",
+    "income": "income",
+    "transfer": "a move between your accounts",
+    "investment": "an investment",
+}
+_TYPE_ANSWERS = {
+    "expense": "An expense",
+    "refund": "A refund",
+    "income": "Income",
+    "transfer": "Moved between my accounts",
+    "investment": "An investment",
+}
+_OUTGOING = ("expense", "transfer", "investment")
+_INCOMING = ("income", "refund", "transfer")
+
+
+def review_prompt(
+    reason: str | None,
+    *,
+    amount_minor: int,
+    payee: str | None,
+    direction: str,
+    day: date | None,
+) -> tuple[str, list[dict]]:
+    """A deterministic question and one-tap answers for a staged row.
+
+    Used whenever the source supplied no question (or the reason is one the
+    source could not know about, such as a possible duplicate). Every patch only
+    reclassifies, so it passes the service's review-option allowlist.
+    """
+    amount = format_inr(amount_minor)
+    incoming = direction in ("income", "refund")
+    payee_part = f" {'from' if incoming else 'to'} {payee}" if payee else ""
+    if reason == REASON_DUPLICATE:
+        when = f" on {day.day} {day:%b}" if day else ""
+        return (
+            f"Is this {amount}{payee_part}{when} a separate payment, not a repeat?",
+            [{"label": "Yes, a separate payment", "patch": {}}],
+        )
+    if reason in (REASON_NO_ACCOUNT, REASON_UNTRUSTED):
+        return f"Is {amount}{payee_part} yours?", [{"label": "Yes, it's mine", "patch": {}}]
+    if reason == "promo_says_spent":
+        return (
+            f"Did you spend {amount}{payee_part}? It came in a promotional email.",
+            [{"label": "Yes, I spent it", "patch": {"direction": "expense"}}],
+        )
+    if reason == "investment_unpaired":
+        return (
+            f"Did {amount}{payee_part} go into an investment?",
+            [
+                {"label": "Yes, invested", "patch": {"direction": "investment"}},
+                {"label": "No, an expense", "patch": {"direction": "expense"}},
+            ],
+        )
+    choices = _INCOMING if incoming else _OUTGOING
+    ordered = [direction, *(choice for choice in choices if choice != direction)][:3]
+    return (
+        f"Is this {amount}{payee_part} {_TYPE_PHRASES.get(direction, 'an expense')}?",
+        [{"label": _TYPE_ANSWERS[choice], "patch": {"direction": choice}} for choice in ordered],
+    )
 
 
 # --- Matching -----------------------------------------------------------------
@@ -175,20 +269,28 @@ def _merchants_match(left: str | None, right: str | None) -> bool:
     return a == b or a in b or b in a
 
 
+def _row_matches_payee(row: FinanceTransaction, payee: str | None) -> bool:
+    return _merchants_match(row.merchant, payee) or _merchants_match(row.counterparty, payee)
+
+
 async def _find_match(
     db: AsyncSession,
     user_id: str,
     candidate: FinanceCaptureCandidate,
     *,
     exclude_candidate_id: str,
+    exclude_transaction_id: str | None = None,
     direction: str | None = None,
 ) -> MatchResult:
     """Strong = same real payment; medium = possible duplicate (must be reviewed).
 
     ``direction`` lets an explicit accept override choose which side of a
-    same-amount pair (e.g. an unknown candidate accepted as income) is matched.
+    same-amount pair (e.g. an unknown candidate accepted as income) is matched;
+    ``exclude_transaction_id`` keeps a staged row from matching itself.
 
-    A reference id is the strongest evidence. Without one, the same
+    A reference id is the strongest evidence, but only for the same amount (a
+    reused or mis-read reference must not merge two different payments). Without
+    one, the same
     account/card + amount + local day + merchant is strong; the same triple with
     a different/absent merchant is medium. The matcher never assumes that two
     identical amounts on one day are the same payment without merchant agreement.
@@ -202,12 +304,13 @@ async def _find_match(
                 FinanceCaptureCandidate.id != exclude_candidate_id,
             )
         )
-        matched_candidate = result.scalars().first()
-        if matched_candidate is not None:
+        for matched_candidate in result.scalars().all():
+            if matched_candidate.transaction_id == exclude_transaction_id:
+                continue
             duplicate = await finance_service.get_transaction(
                 db, user_id, matched_candidate.transaction_id or ""
             )
-            if duplicate is not None:
+            if duplicate is not None and duplicate.amount_minor == candidate.amount_minor:
                 return MatchResult(
                     kind="strong",
                     transaction_id=duplicate.id,
@@ -220,18 +323,20 @@ async def _find_match(
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
-        FinanceTransaction.direction == (direction or candidate.direction or "expense"),
+        FinanceTransaction.direction.in_(flow_of(direction or candidate.direction)),
         FinanceTransaction.amount_minor == candidate.amount_minor,
         FinanceTransaction.occurred_on == candidate.occurred_on,
     )
     if candidate.account_id:
         statement = statement.where(FinanceTransaction.account_id == candidate.account_id)
+    if exclude_transaction_id:
+        statement = statement.where(FinanceTransaction.id != exclude_transaction_id)
     rows = list((await db.execute(statement.order_by(FinanceTransaction.created_at))).scalars())
     if not rows:
         return MatchResult(kind="none")
 
     for row in rows:
-        if _merchants_match(row.merchant, candidate.merchant):
+        if _row_matches_payee(row, candidate.merchant):
             return MatchResult(
                 kind="strong",
                 transaction_id=row.id,
@@ -256,8 +361,15 @@ async def _create_from_candidate(
     head_id: str | None,
     direction: str,
     status: str = "posted",
+    parsed: ParsedCandidate | None = None,
+    review_question: str | None = None,
+    review_options: list[dict] | None = None,
 ) -> FinanceTransaction:
-    """Write the canonical Expense/transfer through the one finance service."""
+    """Write the canonical row through the one finance service.
+
+    A source-supplied review option that the service allowlist rejects is
+    dropped (the row still books with its question) rather than losing the row.
+    """
     data = {
         "occurred_on": candidate.occurred_on,
         "amount_minor": candidate.amount_minor,
@@ -265,12 +377,39 @@ async def _create_from_candidate(
         "direction": direction,
         "head_id": head_id,
         "account_id": candidate.account_id,
-        "merchant": candidate.merchant,
+        # The row's merchant is the source's merchant; the candidate's matching
+        # key falls back to the payee, which is not a merchant name.
+        "merchant": parsed.merchant if parsed is not None else candidate.merchant,
         "source": source.source,
         "status": status,
         "external_ref": source.external_message_id,
     }
-    return await finance_service.create_transaction(db, user_id, data)
+    if parsed is not None:
+        data.update(
+            {
+                "title": parsed.title,
+                "tags": list(parsed.tags),
+                "counterparty": parsed.counterparty,
+                "place": parsed.place,
+            }
+        )
+    if status == "needs_review":
+        data["review_question"] = review_question
+        data["review_options"] = review_options or []
+    try:
+        return await finance_service.create_transaction(db, user_id, data)
+    except ValueError:
+        if not data.get("review_options"):
+            raise
+        await _assert_ref_free(db, user_id, source)
+        data["review_options"] = []
+        return await finance_service.create_transaction(db, user_id, data)
+
+
+async def _assert_ref_free(db: AsyncSession, user_id: str, source: FinanceSourceRecord) -> None:
+    """Re-raise the idempotency collision instead of retrying without options."""
+    if await _transaction_by_external_ref(db, user_id, source.source, source.external_message_id):
+        raise ValueError("That source message is already recorded.")
 
 
 async def _transaction_by_external_ref(
@@ -314,7 +453,7 @@ async def ingest_parsed(
     """
     existing = await _find_source_record(db, user_id, source_name, external_message_id)
     if existing is not None:
-        candidate = await _candidate_for_source(db, user_id, existing.id)
+        candidate = await candidate_for_source(db, user_id, existing.id)
         return IngestOutcome(
             source_record_id=existing.id,
             status=candidate.status if candidate is not None else "parse_failed",
@@ -334,7 +473,7 @@ async def ingest_parsed(
         raw_body_encrypted=encrypt_body(body),
         parser_version=parsed.parser_version if parsed is not None else None,
         parse_note=parsed.note if parsed is not None else None,
-        parsed_at=_utcnow() if parsed is not None else None,
+        parsed_at=utcnow() if parsed is not None else None,
     )
     db.add(source)
     await db.flush()
@@ -347,7 +486,22 @@ async def ingest_parsed(
         return IngestOutcome(
             source_record_id=source.id, status="parse_failed", note=source.parse_note
         )
+    return await book_parsed(db, user_id, source, parsed, imported_history=imported_history)
 
+
+async def book_parsed(
+    db: AsyncSession,
+    user_id: str,
+    source: FinanceSourceRecord,
+    parsed: ParsedCandidate,
+    *,
+    imported_history: bool = False,
+) -> IngestOutcome:
+    """Book, merge or stage one candidate against already-stored evidence.
+
+    Exactly one candidate per source record (the unique constraint is the
+    idempotency key); callers make sure the record has none yet.
+    """
     if parsed.kind not in BOOKABLE_KINDS and parsed.kind != "unknown":
         # OTP / promo / payment request / failed / declined: evidence only.
         source.parse_note = parsed.note or parsed.kind
@@ -357,20 +511,21 @@ async def ingest_parsed(
     tz = await user_tz(db, user_id)
     occurred_on = parsed.occurred_on
     if occurred_on is None:
+        received_at = source.received_at or utcnow()
         occurred_on = received_at.replace(tzinfo=UTC).astimezone(tz).date()
 
     account = await _resolve_account(db, user_id, parsed)
     suggested_head = await _suggested_head(db, user_id, parsed)
     candidate = FinanceCaptureCandidate(
         user_id=user_id,
-        source=source_name,
+        source=source.source,
         source_record_id=source.id,
         status=STAGED,
         kind=parsed.kind if parsed.kind in CANDIDATE_KINDS else "unknown",
         trusted=parsed.trusted,
         amount_minor=parsed.amount_minor,
         direction=parsed.kind if parsed.kind in BOOKABLE_KINDS else None,
-        merchant=parsed.merchant,
+        merchant=parsed.merchant or parsed.counterparty,
         occurred_on=occurred_on,
         account_last4=parsed.account_last4,
         account_id=account.id if account is not None else None,
@@ -384,13 +539,14 @@ async def ingest_parsed(
 
     if parsed.kind not in BOOKABLE_KINDS:
         candidate.note = parsed.note or "Could not classify this alert."
-        write_effect(EffectResource.finance)
-        await db.flush()
-        return IngestOutcome(
-            source_record_id=source.id,
-            status=STAGED,
-            candidate_id=candidate.id,
-            note=candidate.note,
+        return await _stage(
+            db,
+            user_id,
+            candidate,
+            source,
+            parsed,
+            reason=parsed.stage_reason or REASON_TYPE_UNCLEAR,
+            imported_history=imported_history,
         )
 
     match = await _find_match(db, user_id, candidate, exclude_candidate_id=candidate.id)
@@ -398,7 +554,7 @@ async def ingest_parsed(
         candidate.status = MERGED
         candidate.transaction_id = match.transaction_id
         candidate.note = match.reason or "Matched an existing expense"
-        candidate.reviewed_at = _utcnow()
+        candidate.reviewed_at = utcnow()
         write_effect(EffectResource.finance)
         await db.flush()
         return IngestOutcome(
@@ -409,35 +565,37 @@ async def ingest_parsed(
             note=candidate.note,
         )
 
-    trusted_and_complete = (
-        parsed.trusted and parsed.amount_minor is not None and parsed.account_last4 is not None
-    )
-    if not trusted_and_complete or match.kind == "medium":
-        if match.kind == "medium":
-            candidate.note = (
-                "Possible duplicate — review before booking."
-                if not candidate.note
-                else f"{candidate.note} Possible duplicate."
-            )
-        elif candidate.note is None:
+    reason: str | None = None
+    if match.kind == "medium":
+        reason = REASON_DUPLICATE
+        candidate.note = (
+            "Possible duplicate — review before booking."
+            if not candidate.note
+            else f"{candidate.note} Possible duplicate."
+        )
+    elif parsed.amount_minor is None:
+        reason = REASON_NO_AMOUNT
+    elif not parsed.trusted:
+        reason = REASON_UNTRUSTED
+    elif parsed.stage_reason:
+        reason = parsed.stage_reason
+    elif parsed.account_last4 is None:
+        reason = REASON_NO_ACCOUNT
+    if reason is not None:
+        if candidate.note is None and reason in (REASON_NO_AMOUNT, REASON_NO_ACCOUNT):
             candidate.note = (
                 "Missing account/card identity or amount."
                 if parsed.amount_minor is not None
                 else "Missing amount."
             )
-        if imported_history:
-            candidate.note = (
-                IMPORT_REVIEW_NOTE
-                if not candidate.note
-                else f"{IMPORT_REVIEW_NOTE} {candidate.note}"
-            )
-        write_effect(EffectResource.finance)
-        await db.flush()
-        return IngestOutcome(
-            source_record_id=source.id,
-            status=STAGED,
-            candidate_id=candidate.id,
-            note=candidate.note,
+        return await _stage(
+            db,
+            user_id,
+            candidate,
+            source,
+            parsed,
+            reason=reason,
+            imported_history=imported_history,
         )
 
     try:
@@ -448,28 +606,15 @@ async def ingest_parsed(
             source,
             head_id=candidate.suggested_head_id,
             direction=candidate.direction or "expense",
+            parsed=parsed,
         )
     except ValueError:
         # The idempotency key fired (a concurrent/replayed pass booked it first).
-        transaction = await _transaction_by_external_ref(
-            db, user_id, source.source, source.external_message_id
-        )
-        if transaction is None:
-            raise
-        candidate.status = MERGED
-        candidate.transaction_id = transaction.id
-        candidate.reviewed_at = _utcnow()
-        await db.flush()
-        return IngestOutcome(
-            source_record_id=source.id,
-            status=MERGED,
-            candidate_id=candidate.id,
-            transaction_id=transaction.id,
-        )
+        return await _merge_into_existing_ref(db, user_id, candidate, source)
 
     candidate.status = AUTO_POSTED
     candidate.transaction_id = transaction.id
-    candidate.reviewed_at = _utcnow()
+    candidate.reviewed_at = utcnow()
     await db.flush()
     return IngestOutcome(
         source_record_id=source.id,
@@ -479,10 +624,106 @@ async def ingest_parsed(
     )
 
 
+async def _merge_into_existing_ref(
+    db: AsyncSession,
+    user_id: str,
+    candidate: FinanceCaptureCandidate,
+    source: FinanceSourceRecord,
+) -> IngestOutcome:
+    transaction = await _transaction_by_external_ref(
+        db, user_id, source.source, source.external_message_id
+    )
+    if transaction is None:
+        raise ValueError("Could not book or find this capture.")
+    candidate.status = MERGED
+    candidate.transaction_id = transaction.id
+    candidate.reviewed_at = utcnow()
+    await db.flush()
+    return IngestOutcome(
+        source_record_id=source.id,
+        status=MERGED,
+        candidate_id=candidate.id,
+        transaction_id=transaction.id,
+    )
+
+
+async def _stage(
+    db: AsyncSession,
+    user_id: str,
+    candidate: FinanceCaptureCandidate,
+    source: FinanceSourceRecord,
+    parsed: ParsedCandidate,
+    *,
+    reason: str,
+    imported_history: bool,
+) -> IngestOutcome:
+    """Stage a candidate: with a proven amount it becomes a ``needs_review`` row.
+
+    The row asks one question (the source's, unless the reason is a possible
+    duplicate the source could not know about; else a deterministic one) and
+    counts nowhere until the owner answers. Without an amount there is nothing
+    to ask about, so only the candidate is kept.
+    """
+    if imported_history:
+        candidate.note = (
+            IMPORT_REVIEW_NOTE if not candidate.note else f"{IMPORT_REVIEW_NOTE} {candidate.note}"
+        )
+    reasons = [reason, *(r for r in parsed.stage_reasons if r != reason)]
+    candidate.review_reasons = reasons
+    transaction_id: str | None = None
+    if candidate.amount_minor is not None:
+        direction = candidate.direction or "expense"
+        question, options = review_prompt(
+            reason,
+            amount_minor=candidate.amount_minor,
+            payee=parsed.merchant or parsed.counterparty,
+            direction=direction,
+            day=candidate.occurred_on,
+        )
+        if parsed.review_question and reason != REASON_DUPLICATE:
+            question = parsed.review_question
+            options = list(parsed.review_options) or options
+        try:
+            row = await _create_from_candidate(
+                db,
+                user_id,
+                candidate,
+                source,
+                head_id=candidate.suggested_head_id,
+                direction=direction,
+                status="needs_review",
+                parsed=parsed,
+                review_question=question,
+                review_options=options,
+            )
+        except ValueError:
+            return await _merge_into_existing_ref(db, user_id, candidate, source)
+        transaction_id = row.id
+        candidate.transaction_id = row.id
+    write_effect(EffectResource.finance)
+    await db.flush()
+    return IngestOutcome(
+        source_record_id=source.id,
+        status=STAGED,
+        candidate_id=candidate.id,
+        transaction_id=transaction_id,
+        note=candidate.note,
+    )
+
+
 # --- Human decisions ----------------------------------------------------------
 
 
-_ACCEPT_DIRECTIONS = ("expense", "refund", "income", "transfer")
+_ACCEPT_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment")
+
+
+async def _staged_row(
+    db: AsyncSession, user_id: str, candidate: FinanceCaptureCandidate
+) -> FinanceTransaction | None:
+    """The ledger row a staged candidate put in the feed (live), if any."""
+    if not candidate.transaction_id:
+        return None
+    return await finance_service.get_transaction(db, user_id, candidate.transaction_id)
 
 
 async def accept_candidate(
@@ -498,9 +739,11 @@ async def accept_candidate(
 
     Re-checks the dedupe matcher first: if a strongly matching transaction exists
     now (e.g. an earlier capture auto-posted it), the candidate merges into that
-    row instead of booking a duplicate. The resulting write materialises through
-    the one finance service, so it is a normal audited Expense; the review accept
-    itself is a REST decision, not a trust-spine UndoSpec write.
+    row (its own staged row is removed) instead of booking a duplicate. Otherwise
+    the staged ``needs_review`` row is posted (or, for a candidate staged without
+    one, a row is created). The write materialises through the one finance
+    service, so it is a normal audited Expense; the review accept itself is a
+    REST decision, not a trust-spine UndoSpec write.
     """
     candidate = await get_candidate(db, user_id, candidate_id)
     if candidate is None:
@@ -529,6 +772,11 @@ async def accept_candidate(
     if source is None or source.user_id != user_id:
         raise ValueError("Capture evidence is missing.")
 
+    staged_row = await _staged_row(db, user_id, candidate)
+    if candidate.transaction_id and staged_row is None:
+        # The owner already removed its row from the feed: nothing to accept,
+        # and the candidate stays staged rather than claiming an approval.
+        raise ValueError("Capture candidate not found.")
     # A "possible duplicate" staged earlier may now have a strong match. Merge
     # rather than book a second expense for the same real payment.
     resolved_direction = direction or candidate.direction or "expense"
@@ -537,37 +785,54 @@ async def accept_candidate(
         user_id,
         candidate,
         exclude_candidate_id=candidate.id,
+        exclude_transaction_id=candidate.transaction_id,
         direction=resolved_direction,
     )
-    if match.kind == "strong" and match.transaction_id:
+    if (
+        match.kind == "strong"
+        and match.transaction_id
+        and (staged_row is None or staged_row.status == "needs_review")
+    ):
         existing = await finance_service.get_transaction(db, user_id, match.transaction_id)
         if existing is not None:
+            if staged_row is not None:
+                await finance_service.soft_delete_transaction(db, staged_row)
             candidate.status = MERGED
             candidate.transaction_id = existing.id
             candidate.note = "Accepted as the existing expense (strong match)."
-            candidate.reviewed_at = _utcnow()
+            candidate.reviewed_at = utcnow()
             write_effect(EffectResource.finance)
             await db.flush()
             return candidate, existing
 
-    try:
-        transaction = await _create_from_candidate(
+    if staged_row is not None:
+        # Posts a row still waiting, or applies the overrides to one the owner
+        # already answered inline; either way the accept's choices are kept.
+        transaction = await finance_service.update_transaction(
             db,
             user_id,
-            candidate,
-            source,
-            head_id=resolved_head_id,
-            direction=resolved_direction,
+            staged_row,
+            {"status": "posted", "direction": resolved_direction, "head_id": resolved_head_id},
         )
-    except ValueError:
-        transaction = await _transaction_by_external_ref(
-            db, user_id, source.source, source.external_message_id
-        )
-        if transaction is None:
-            raise
+    else:
+        try:
+            transaction = await _create_from_candidate(
+                db,
+                user_id,
+                candidate,
+                source,
+                head_id=resolved_head_id,
+                direction=resolved_direction,
+            )
+        except ValueError:
+            transaction = await _transaction_by_external_ref(
+                db, user_id, source.source, source.external_message_id
+            )
+            if transaction is None:
+                raise
     candidate.status = CHOSEN
     candidate.transaction_id = transaction.id
-    candidate.reviewed_at = _utcnow()
+    candidate.reviewed_at = utcnow()
     write_effect(EffectResource.finance)
     await db.flush()
     return candidate, transaction
@@ -576,6 +841,7 @@ async def accept_candidate(
 async def ignore_candidate(
     db: AsyncSession, user_id: str, candidate_id: str
 ) -> FinanceCaptureCandidate:
+    """Ignore a staged candidate; its ``needs_review`` row leaves the feed (soft)."""
     candidate = await get_candidate(db, user_id, candidate_id)
     if candidate is None:
         raise ValueError("Capture candidate not found.")
@@ -583,9 +849,12 @@ async def ignore_candidate(
         return candidate
     if candidate.status != STAGED:
         raise ValueError(f"Candidate is already {candidate.status}.")
+    staged_row = await _staged_row(db, user_id, candidate)
+    if staged_row is not None and staged_row.status == "needs_review":
+        await finance_service.soft_delete_transaction(db, staged_row)
     candidate.status = IGNORED
-    candidate.ignored_at = _utcnow()
-    candidate.reviewed_at = _utcnow()
+    candidate.ignored_at = utcnow()
+    candidate.reviewed_at = utcnow()
     write_effect(EffectResource.finance)
     await db.flush()
     return candidate

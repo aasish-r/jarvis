@@ -1,4 +1,5 @@
 /** Money (#327, #350): React Query reads and writes over `/api/finance`. */
+import { useEffect, useRef } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -7,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import {
   applyPayeeRule,
+  undoPayeeRule,
   createAccount,
   createBill,
   createRule,
@@ -16,6 +18,7 @@ import {
   deleteTransaction,
   disconnectGmail,
   fetchGmailConnection,
+  fetchHoldings,
   fetchMonth,
   fetchOverview,
   fetchSettings,
@@ -27,6 +30,7 @@ import {
   listRules,
   listTransactionEvidence,
   listTransactions,
+  putCasPassword,
   putTaskBudget,
   restoreTransaction,
   updateAccount,
@@ -40,8 +44,11 @@ import type {
   FinanceAccountUpdate,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceCasScope,
+  FinanceCasState,
   FinanceGmailConnection,
   FinancePayeeRuleCreate,
+  FinanceRuleField,
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -125,6 +132,16 @@ export function useFinanceAccounts() {
   });
 }
 
+/** Archived accounts, for the settings drawer's Restore list. */
+export function useArchivedAccounts() {
+  return useQuery({
+    queryKey: [...queryKeys.finance.accounts(), "archived"],
+    queryFn: async () =>
+      (await listAccounts(true)).filter((account) => account.is_archived),
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
 export function useFinanceHeads() {
   return useQuery({
     queryKey: queryKeys.finance.heads(),
@@ -141,10 +158,52 @@ export function useFinanceBills() {
   });
 }
 
+/**
+ * A saved CAS password starts a background import the client hears nothing
+ * from, so settings poll while a statement is pending — for a short window
+ * after the save only, never forever when Gmail is not connected.
+ */
+export const CAS_IMPORT_POLL_MS = 5_000;
+const CAS_IMPORT_WATCH_MS = 120_000;
+let casImportWatchUntil = 0;
+
+function casPending(cas: FinanceCasState | undefined): boolean {
+  return cas?.depository.status === "pending" || cas?.rta.status === "pending";
+}
+
 export function useFinanceSettings() {
   return useQuery({
     queryKey: queryKeys.finance.settings(),
     queryFn: fetchSettings,
+    staleTime: 5 * 60_000,
+    refetchInterval: (query) =>
+      casPending(query.state.data?.cas) && Date.now() < casImportWatchUntil
+        ? CAS_IMPORT_POLL_MS
+        : false,
+  });
+}
+
+/** CAS holdings (#359); `data === null` means the read isn't shipped yet. */
+export function useFinanceHoldings() {
+  const queryClient = useQueryClient();
+  const settings = useFinanceSettings();
+  const casMark = settings.data
+    ? JSON.stringify(settings.data.cas ?? null)
+    : null;
+  const seenMark = useRef<string | null>(null);
+  // A statement that finished importing changes the CAS state: re-read.
+  useEffect(() => {
+    if (casMark === null) return;
+    if (seenMark.current !== null && seenMark.current !== casMark) {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.finance.holdings(),
+      });
+    }
+    seenMark.current = casMark;
+  }, [casMark, queryClient]);
+  return useQuery({
+    queryKey: queryKeys.finance.holdings(),
+    queryFn: fetchHoldings,
     staleTime: 5 * 60_000,
   });
 }
@@ -165,18 +224,22 @@ export function useGmailConnection() {
     queryFn: fetchGmailConnection,
     staleTime: QUERY_STALE_MS,
     refetchOnWindowFocus: true,
-    // While the first import runs, keep its count moving.
+    // While the first import runs or mail is still being read, keep the
+    // counts moving.
     refetchInterval: (query) =>
-      gmailBackfillRunning(query.state.data) ? GMAIL_BACKFILL_POLL_MS : false,
+      gmailBusy(query.state.data) ? GMAIL_BACKFILL_POLL_MS : false,
   });
 }
 
 export const GMAIL_BACKFILL_POLL_MS = 10_000;
 
-function gmailBackfillRunning(
+function gmailBusy(
   connection: FinanceGmailConnection | null | undefined,
 ): boolean {
-  return connection?.backfill?.state === "running";
+  return (
+    connection?.backfill?.state === "running" ||
+    (connection?.extraction?.pending ?? 0) > 0
+  );
 }
 
 /** T4 consumes this; the client ships it now so the API seam is complete. */
@@ -218,9 +281,18 @@ export function useRestoreExpense() {
   });
 }
 
+export function useUndoPayeeRule() {
+  return useMutation({
+    mutationFn: (undoToken: string) => undoPayeeRule(undoToken),
+  });
+}
+
 export function useApplyPayeeRule() {
   return useMutation({
-    mutationFn: (transactionId: string) => applyPayeeRule(transactionId),
+    mutationFn: (vars: {
+      transactionId: string;
+      fields?: FinanceRuleField[];
+    }) => applyPayeeRule(vars.transactionId, vars.fields),
   });
 }
 
@@ -293,6 +365,28 @@ export function useUpdateBill() {
 export function useDeleteBill() {
   return useMutation({
     mutationFn: (id: string) => deleteBill(id),
+  });
+}
+
+/** Save (or clear, with null) the CAS password; the drawer's state follows. */
+export function useSetCasPassword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      scope,
+      password,
+    }: {
+      scope: FinanceCasScope;
+      password: string | null;
+    }) => putCasPassword(scope, password),
+    onSuccess: (state, { scope }) => {
+      if (state[scope].password_set) {
+        casImportWatchUntil = Date.now() + CAS_IMPORT_WATCH_MS;
+      }
+      return queryClient.invalidateQueries({
+        queryKey: queryKeys.finance.settings(),
+      });
+    },
   });
 }
 

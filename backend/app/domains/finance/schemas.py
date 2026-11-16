@@ -196,6 +196,10 @@ class TransactionUpdate(BaseModel):
     # question; it never marks the row user_edited.
     review_question: str | None = Field(default=None, max_length=500)
     review_options: list[ReviewOption] | None = Field(default=None, max_length=3)
+    # The answer to a per-account question ("Is HDFC Bank ••2210 yours?", #354):
+    # ``mine`` confirms the account and posts its waiting rows; ``not_mine``
+    # archives it and removes them. Never stored on the row.
+    account_answer: Literal["mine", "not_mine"] | None = None
 
 
 class TransactionResponse(BaseModel):
@@ -374,6 +378,21 @@ class PayeeRuleResponse(BaseModel):
     updated_at: datetime
 
 
+class ApplyRuleRequest(BaseModel):
+    """Optional body of "always for this payee": which corrected fields to teach.
+
+    Omitted means Head, type and tags; the title is only learned when listed.
+    """
+
+    fields: list[Literal["head_id", "direction", "tags", "title"]] | None = None
+
+
+class ApplyRuleResponse(BaseModel):
+    rule: PayeeRuleResponse
+    applied_count: int
+    undo_token: str
+
+
 def serialize_payee_rule(rule: FinancePayeeRule) -> PayeeRuleResponse:
     return PayeeRuleResponse(
         id=rule.id,
@@ -453,6 +472,43 @@ class SettingsUpdate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=3)
 
 
+CasStatus = Literal["none", "pending", "needs_password", "wrong_password", "unreadable", "ok"]
+CasScope = Literal["depository", "rta"]
+# The longest CAS password accepted; longer is a 400 that never echoes it.
+CAS_PASSWORD_MAX = 128
+
+
+class CasScopeState(BaseModel):
+    """One scope's CAS import as the settings drawer shows it (#359).
+
+    ``password_set`` is all a read ever says about the password; the value is
+    write-only. ``status`` is the newest statement's state for this scope and
+    ``statement_date`` its valuation date (or the day it arrived).
+    """
+
+    password_set: bool = False
+    status: CasStatus = "none"
+    statement_date: date | None = None
+
+
+class CasState(BaseModel):
+    """Depository (NSDL/CDSL, usually the PAN) and registrar (CAMS/KFintech)."""
+
+    depository: CasScopeState = Field(default_factory=CasScopeState)
+    rta: CasScopeState = Field(default_factory=CasScopeState)
+
+
+class CasPasswordUpdate(BaseModel):
+    """Set one scope's CAS PDF password; ``null`` or ``""`` clears it.
+
+    Unbounded here on purpose: the route rejects an over-long value with a 400
+    that never echoes it (a validation error would).
+    """
+
+    scope: CasScope
+    password: str | None = None
+
+
 class SettingsResponse(BaseModel):
     payday_day: int
     buffer_minor: int
@@ -460,16 +516,67 @@ class SettingsResponse(BaseModel):
     # Absent until the owner first saves settings; the defaults are still real.
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    cas: CasState = Field(default_factory=CasState)
 
 
-def serialize_settings(settings: FinanceSettings) -> SettingsResponse:
+def serialize_settings(settings: FinanceSettings, cas: CasState | None = None) -> SettingsResponse:
     return SettingsResponse(
         payday_day=settings.payday_day,
         buffer_minor=settings.buffer_minor,
         currency=settings.currency,
         created_at=settings.created_at,
         updated_at=settings.updated_at,
+        cas=cas or CasState(),
     )
+
+
+# --- Holdings (#359) -----------------------------------------------------------
+
+HoldingKind = Literal["equity", "etf", "mutual_fund", "bond", "other"]
+CasKind = Literal["nsdl", "cdsl", "cams", "kfintech"]
+
+
+class HoldingResponse(BaseModel):
+    id: str
+    name: str
+    isin: str
+    kind: HoldingKind
+    units: str
+    """Decimal string as the statement states it ("102.702"); never a float."""
+    value_minor: int
+    as_of: date
+    source_kind: CasKind
+
+
+class HoldingSource(BaseModel):
+    kind: CasKind
+    as_of: date
+
+
+class HoldingsResponse(BaseModel):
+    """What the owner holds per the latest CAS of each scope; no live prices."""
+
+    as_of: date | None = None
+    total_value_minor: int = 0
+    sources: list[HoldingSource] = Field(default_factory=list)
+    holdings: list[HoldingResponse] = Field(default_factory=list)
+
+
+class HoldingKindTotal(BaseModel):
+    kind: HoldingKind
+    value_minor: int
+    count: int
+
+
+class HoldingsSummary(BaseModel):
+    """The Assistant's holdings view: totals by kind and the five largest."""
+
+    as_of: date | None = None
+    total_value_minor: int = 0
+    count: int = 0
+    sources: list[HoldingSource] = Field(default_factory=list)
+    by_kind: list[HoldingKindTotal] = Field(default_factory=list)
+    top: list[HoldingResponse] = Field(default_factory=list)
 
 
 # --- Available -----------------------------------------------------------------
@@ -604,6 +711,14 @@ __all__ = [
     "PayeeRuleUpdate",
     "PlannedTaskResponse",
     "ReviewOption",
+    "CasPasswordUpdate",
+    "CasScopeState",
+    "CasState",
+    "HoldingKindTotal",
+    "HoldingResponse",
+    "HoldingSource",
+    "HoldingsResponse",
+    "HoldingsSummary",
     "SettingsResponse",
     "SettingsUpdate",
     "TaskBudgetPut",

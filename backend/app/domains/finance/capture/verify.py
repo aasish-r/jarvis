@@ -1,0 +1,442 @@
+"""Code verifies: what an extraction is allowed to become (#354).
+
+:func:`assess` is the trust boundary between a model's reading of an email and
+the ledger. It is pure (no database, no model) so every rule is unit-tested. It
+reads the body exactly as the model saw it (``extraction.model_view``: sanitised
+and truncated), so nothing past the cut can prove anything.
+
+* **Kind first.** OTPs, statements (left for CAS, #359), failed/declined
+  attempts, ``other`` and promos are evidence only. A promo that says money was
+  spent is treated as an alert but always stages. A merchant receipt is kept for
+  enrichment (#356) and never books on its own.
+* **Body guard.** Whatever the model says, a body that talks about an OTP is
+  ignored, and one that says declined / failed / reversed / not processed /
+  unsuccessful can only stage. "Never share your OTP" footers do not count.
+* **Amount proven and anchored.** The amount must parse to paise and the body
+  must state that same rupee value (``amounts.amount_in_body``). When the body
+  states more than one distinct rupee figure, the amount must be the one a
+  transaction verb points at (``amounts.anchor``), else it stages
+  ``amount_unanchored``; if verbs point at more than one figure it stages
+  ``amount_ambiguous``. A balance counts only when a balance word points at it.
+  An unproven amount never becomes a row: the email stays evidence.
+* **Sender proven.** A money-moving email needs a DKIM-authenticated bank
+  domain (``trust.sender_class``); an investment confirmation may also come
+  from its platform. Anything else is evidence only.
+* **Identity proven.** Last-4 digits count only in a masked/ending context
+  (``XX1234``, ``**1234``, ``ending 1234``, ``A/c 1234``, ``card no 1234``). A
+  reference needs ≥ 8 digits on a token boundary, not masked and not an account
+  number, so an invented reference cannot merge two payments.
+* **Direction from the verb.** The verb anchoring the amount says debit or
+  credit; that wins over the model's direction, and a disagreement with the
+  model's type stages ``type_conflict``. No direction at all stages
+  ``type_unclear``.
+* **Then the gate.** A proven alert with an account, a clear type and
+  confidence ≥ :data:`AUTO_BOOK_CONFIDENCE` may book; otherwise it stages with
+  the reasons recorded.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+from app.domains.finance.capture.amounts import (
+    amount_in_body,
+    anchor,
+    normalize_text,
+    parse_amount_minor,
+)
+from app.domains.finance.capture.extraction import (
+    MONEY_MOVING_KINDS,
+    EmailExtraction,
+    model_view,
+)
+from app.domains.finance.capture.trust import institution_for_domain, sender_class
+from app.domains.finance.money import format_inr
+
+AUTO_BOOK_CONFIDENCE = 0.75
+# An extracted date further than this from the received time is not believed;
+# the row falls back to the received day.
+DATE_WINDOW_BEFORE = timedelta(days=45)
+DATE_WINDOW_AFTER = timedelta(days=1)
+MIN_REFERENCE_DIGITS = 8
+
+IGNORED_KINDS = frozenset({"otp", "statement", "failed_or_declined", "other"})
+
+# Outcomes of an assessment.
+BOOK = "book"
+STAGE = "stage"
+EVIDENCE = "evidence"
+IGNORE = "ignore"
+RECEIPT = "receipt"
+
+# Why a row stages or stays evidence (stored on the candidate and the extraction
+# JSON and counted by reparse; the owner-facing question comes from the first).
+NO_AMOUNT = "no_amount"
+AMOUNT_UNVERIFIED = "amount_unverified"
+AMOUNT_UNANCHORED = "amount_unanchored"
+AMOUNT_AMBIGUOUS = "amount_ambiguous"
+SENDER_UNTRUSTED = "sender_untrusted"
+PROMO_SAYS_SPENT = "promo_says_spent"
+FAILURE_LANGUAGE = "failure_language"
+OTP_LANGUAGE = "otp_language"
+TYPE_UNCLEAR = "type_unclear"
+TYPE_CONFLICT = "type_conflict"
+LOW_CONFIDENCE = "low_confidence"
+NO_ACCOUNT = "no_account"
+NEW_ACCOUNT = "new_account"
+INVESTMENT_UNPAIRED = "investment_unpaired"
+POSSIBLE_DUPLICATE = "possible_duplicate"
+
+# Reasons a platform confirmation can answer (it proves the type, nothing else).
+TYPE_ONLY_REASONS = frozenset({TYPE_UNCLEAR, TYPE_CONFLICT, LOW_CONFIDENCE})
+
+_SPEND_RE = re.compile(
+    r"\b(spent|debited|withdrawn|paid|purchase|txn|transaction)\b", re.IGNORECASE
+)
+# Safety boilerplate ("Never share your OTP", "We will never call you for your
+# PIN", "Beware of fraud") is dropped sentence by sentence before the OTP check,
+# so a genuine alert carrying it is never mistaken for an OTP mail.
+_SAFETY_SENTENCE_RE = re.compile(
+    r"\bnever\s+(?:ask|call|request)s?\b|\bnever\s+give\b|\bbeware\b|\bwill\s+never\b"
+    r"|\b(?:never|do not|don't|dont|not to|please do not)\s+(?:share|disclose|reveal)\b",
+    re.IGNORECASE,
+)
+_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_OTP_RE = re.compile(r"\bOTP\b|one[- ]time (?:password|pin)", re.IGNORECASE)
+# An OTP cue next to a 4–8 digit code is an OTP mail even inside boilerplate
+# ("Do not share OTP 482913 for Rs 500"); helplines (1800/1860 …) are not codes.
+_OTP_CODE_RE = re.compile(
+    r"(?:\bOTP\b|one[- ]time (?:password|pin)|verification code|secure code|\bPIN\b)"
+    r"[^.\n\d]{0,40}(?<!\d)(?!18[06]0)\d{4,8}(?!\d)"
+    r"|(?<!\d)(?!18[06]0)\d{4,8}(?!\d)[^.\n\d]{0,30}"
+    r"(?:\bOTP\b|one[- ]time (?:password|pin)|verification code|secure code)",
+    re.IGNORECASE,
+)
+# Free-text cells an attacker controls in a bank's own alert.
+_REMARK_RE = re.compile(
+    r"\b(?:remarks?|narration|info|description|desc|particulars|note|message)\s*[:\-][^\n]{0,120}",
+    re.IGNORECASE,
+)
+_FAILURE_RE = re.compile(
+    r"\bdeclined\b|\bfailed\b|\breversed\b|not been processed|\bunsuccessful\b", re.IGNORECASE
+)
+_LAST4_CONTEXT = (
+    r"(?:[x*•]{2}|\bending(?:\s+with)?|\ba/c|\bacct|card(?:\s*no\.?)?|\baccount(?:\s*no\.?)?)"
+)
+_ACCOUNT_BEFORE_RE = re.compile(
+    r"(?:[x*•]{2,}[\s\-]*|(?:a/c|acct|account|card|ending)\W*(?:no\.?)?\W*)$", re.IGNORECASE
+)
+_WS_RE = re.compile(r"\s+")
+
+KIND_LABELS = {
+    "bank_alert": "bank alert",
+    "card_alert": "card alert",
+    "upi_alert": "UPI alert",
+    "merchant_receipt": "receipt",
+    "investment_confirmation": "investment confirmation",
+    "statement": "statement",
+    "otp": "OTP",
+    "promo": "promo",
+    "failed_or_declined": "failed or declined",
+    "other": "other mail",
+}
+
+
+@dataclass(frozen=True)
+class Assessment:
+    """What code proved about one extraction, and what it may become."""
+
+    kind: str
+    action: str
+    reasons: tuple[str, ...] = ()
+    sender_class: str | None = None
+    sender_trusted: bool = False
+    institution: str | None = None
+    amount_minor: int | None = None
+    amount_verified: bool = False
+    balance_minor: int | None = None
+    balance_verified: bool | None = None
+    account_last4: str | None = None
+    account_kind: str | None = None
+    reference_id: str | None = None
+    occurred_on: date | None = None
+    direction: str | None = None
+    # A credit verb outside sender-controlled text points at the amount.
+    credit_proven: bool = False
+    booking_type: str | None = None
+    confidence: float = 0.0
+    extras: dict = field(default_factory=dict)
+
+    def as_json(self) -> dict:
+        return {
+            "kind": self.kind,
+            "action": self.action,
+            "reasons": list(self.reasons),
+            "sender_class": self.sender_class,
+            "sender_trusted": self.sender_trusted,
+            "amount_minor": self.amount_minor,
+            "amount_verified": self.amount_verified,
+            "balance_minor": self.balance_minor,
+            "balance_verified": self.balance_verified,
+            "account_last4": self.account_last4,
+            "account_kind": self.account_kind,
+            "reference_id": self.reference_id,
+            "occurred_on": self.occurred_on.isoformat() if self.occurred_on else None,
+            "direction": self.direction,
+            "credit_proven": self.credit_proven,
+            "booking_type": self.booking_type,
+            "confidence": self.confidence,
+            **self.extras,
+        }
+
+
+def _normalized(text: str) -> str:
+    return _WS_RE.sub(" ", text).strip().lower()
+
+
+def last4_in_body(last4: str | None, body: str) -> str | None:
+    """``last4`` only when the body shows it in a masked/ending account context."""
+    last4 = normalize_text(last4)
+    if not last4 or not last4.isdigit():
+        return None
+    pattern = rf"{_LAST4_CONTEXT}[\s:#.\-]*(?:no\.?\s*)?(?:[x*•][\s\-]*)*(?<!\d){last4}(?!\d)"
+    return last4 if re.search(pattern, body, re.IGNORECASE) else None
+
+
+def reference_in_body(reference: str | None, body: str) -> str | None:
+    """A payment reference the body states, fit to be a merge key, else ``None``.
+
+    It strong-merges payments, so it must identify one: at least
+    :data:`MIN_REFERENCE_DIGITS` digits (UPI RRNs, UTRs; never a 6-digit card
+    authorisation code that repeats), standing on a token boundary, not masked,
+    and not an account/card number.
+    """
+    if not reference:
+        return None
+    reference = normalize_text(reference).strip()
+    if re.search(r"[x*•]", reference, re.IGNORECASE):
+        return None
+    if sum(char.isdigit() for char in reference) < MIN_REFERENCE_DIGITS:
+        return None
+    match = re.search(
+        rf"(?<![A-Za-z0-9]){re.escape(reference)}(?![A-Za-z0-9])", body, re.IGNORECASE
+    )
+    if match is None:
+        return None
+    if _ACCOUNT_BEFORE_RE.search(body[max(0, match.start() - 24) : match.start()]):
+        return None  # the account/card number, not a payment reference
+    return reference
+
+
+def _bounded_date(value: date | None, received_at: datetime | None) -> date | None:
+    if value is None or received_at is None:
+        return value
+    if received_at.date() - DATE_WINDOW_BEFORE <= value <= received_at.date() + DATE_WINDOW_AFTER:
+        return value
+    return None
+
+
+def _booking_type(extraction: EmailExtraction, kind: str, direction: str | None) -> str | None:
+    if kind == "investment_confirmation":
+        return "investment"
+    if extraction.transaction_type:
+        return extraction.transaction_type
+    if direction == "debit":
+        return "expense"
+    if direction == "credit":
+        return "refund" if kind == "card_alert" else "income"
+    return None
+
+
+def _attacker_spans(body: str, *names: str | None) -> list[tuple[int, int]]:
+    """Sender-controlled text the model pointed out (payee/merchant) and remark cells.
+
+    This is on top of what ``amounts.sender_spans`` finds from the email's own
+    structure, which does not depend on the model at all.
+    """
+    spans = [(match.start(), match.end()) for match in _REMARK_RE.finditer(body)]
+    for name in names:
+        name = (name or "").strip()
+        if len(name) >= 3:
+            spans += [
+                (match.start(), match.end())
+                for match in re.finditer(re.escape(name), body, re.IGNORECASE)
+            ]
+    return spans
+
+
+def type_conflicts(direction: str | None, booking_type: str | None) -> bool:
+    if direction == "debit":
+        return booking_type in ("income", "refund")
+    if direction == "credit":
+        return booking_type in ("expense", "investment")
+    return False
+
+
+def strip_safety(body: str) -> str:
+    """The body without safety-boilerplate sentences."""
+    return " ".join(
+        sentence
+        for sentence in _SENTENCE_RE.split(body or "")
+        if not _SAFETY_SENTENCE_RE.search(sentence)
+    )
+
+
+def body_guard(body: str) -> str | None:
+    """``otp_language`` / ``failure_language`` when the body itself says so.
+
+    Run on the **raw** body: boilerplate stripping must not hide an OTP code.
+    """
+    body = normalize_text(body)
+    if _OTP_CODE_RE.search(body):
+        return OTP_LANGUAGE
+    content = strip_safety(body)
+    if _OTP_RE.search(content):
+        return OTP_LANGUAGE
+    if _FAILURE_RE.search(content):
+        return FAILURE_LANGUAGE
+    return None
+
+
+def assess(
+    extraction: EmailExtraction,
+    *,
+    body: str,
+    dkim_domain: str | None,
+    received_at: datetime | None,
+) -> Assessment:
+    """Decide what one extraction may become. Pure; see the module docstring."""
+    kind = extraction.kind
+    klass = sender_class(dkim_domain)
+    raw_body = body
+    body = model_view(body, klass)  # verify against exactly what the model saw
+    institution = institution_for_domain(dkim_domain)
+    base = {"kind": kind, "sender_class": klass, "institution": institution}
+
+    if kind == "merchant_receipt":
+        receipt = extraction.receipt
+        total = receipt.order_total if receipt and receipt.order_total else extraction.amount
+        return Assessment(
+            **base,
+            action=RECEIPT,
+            sender_trusted=klass in ("merchant", "bank"),
+            amount_minor=parse_amount_minor(total),
+            amount_verified=amount_in_body(total, body),
+        )
+    if kind in IGNORED_KINDS:
+        return Assessment(**base, action=IGNORE)
+
+    reasons: list[str] = []
+    if kind == "promo":
+        if not (extraction.amount and _SPEND_RE.search(body)):
+            return Assessment(**base, action=IGNORE)
+        reasons.append(PROMO_SAYS_SPENT)
+    elif kind not in MONEY_MOVING_KINDS and kind != "investment_confirmation":
+        return Assessment(**base, action=IGNORE)
+
+    guard = body_guard(raw_body)
+    if guard == OTP_LANGUAGE:
+        return Assessment(**base, action=IGNORE, reasons=(OTP_LANGUAGE,))
+    if guard == FAILURE_LANGUAGE:
+        reasons.append(FAILURE_LANGUAGE)
+
+    amount_minor = parse_amount_minor(extraction.amount)
+    amount_verified = amount_in_body(extraction.amount, body)
+    trusted = klass == "bank" or (kind == "investment_confirmation" and klass == "investment")
+    anchoring = anchor(body)
+    # A platform confirmation cannot book alone (it must pair with a bank debit),
+    # so it is exempt from anchoring and its direction is the model's.
+    anchored_kind = kind != "investment_confirmation"
+    verb_direction = anchoring.direction_of(amount_minor) if anchored_kind else None
+    direction = verb_direction or extraction.direction
+    # Money coming in may only book when the bank's own wording says so: a credit
+    # verb outside the merchant / counterparty / remark text the sender controls.
+    credit_proven = anchoring.credit_outside(
+        amount_minor, _attacker_spans(body, extraction.merchant, extraction.counterparty)
+    )
+    balance_verified: bool | None = None
+    balance_minor: int | None = None
+    if extraction.available_balance:
+        value = parse_amount_minor(extraction.available_balance)
+        balance_verified = value is not None and value in anchoring.balance
+        if balance_verified:
+            balance_minor = value
+    account_kind = {"card_alert": "credit_card", "bank_alert": "bank", "upi_alert": "bank"}.get(
+        kind
+    )
+    booking_type = _booking_type(extraction, kind, direction)
+    last4 = last4_in_body(extraction.account_last4, body)
+    reference = reference_in_body(extraction.reference_id, body)
+    if reference and last4 and reference.endswith(last4):
+        reference = None  # an account number posing as a reference
+    proven = {
+        **base,
+        "sender_trusted": trusted,
+        "amount_minor": amount_minor if amount_verified else None,
+        "amount_verified": amount_verified,
+        "balance_minor": balance_minor,
+        "balance_verified": balance_verified,
+        "account_last4": last4,
+        "account_kind": account_kind,
+        "reference_id": reference,
+        "occurred_on": _bounded_date(extraction.occurred_on, received_at),
+        "direction": direction,
+        "credit_proven": credit_proven,
+        "booking_type": booking_type,
+        "confidence": extraction.confidence,
+    }
+
+    if amount_minor is None or amount_minor <= 0:
+        return Assessment(**proven, action=EVIDENCE, reasons=(*reasons, NO_AMOUNT))
+    if not amount_verified:
+        return Assessment(**proven, action=EVIDENCE, reasons=(*reasons, AMOUNT_UNVERIFIED))
+    if not trusted:
+        return Assessment(**proven, action=EVIDENCE, reasons=(*reasons, SENDER_UNTRUSTED))
+
+    if anchored_kind and len(anchoring.figures) > 1:
+        if amount_minor not in anchoring.transaction:
+            reasons.append(AMOUNT_UNANCHORED)
+        elif (anchoring.figures - {amount_minor}) - (anchoring.balance - set(anchoring.verbs)):
+            # Every other figure must be explained by a balance / limit /
+            # outstanding word, and none may be pointed at by a transaction
+            # verb itself (that is a competing amount, not a balance).
+            reasons.append(AMOUNT_AMBIGUOUS)
+    if (
+        anchored_kind
+        and booking_type in ("income", "refund")
+        and not credit_proven
+        and TYPE_UNCLEAR not in reasons
+    ):
+        reasons.append(TYPE_UNCLEAR)
+    if direction is None or booking_type is None:
+        reasons.append(TYPE_UNCLEAR)
+    elif (
+        verb_direction and extraction.direction and verb_direction != extraction.direction
+    ) or type_conflicts(direction, booking_type):
+        reasons.append(TYPE_CONFLICT)
+    if extraction.confidence < AUTO_BOOK_CONFIDENCE:
+        reasons.append(LOW_CONFIDENCE)
+    if anchored_kind and last4 is None:
+        reasons.append(NO_ACCOUNT)
+    return Assessment(**proven, action=STAGE if reasons else BOOK, reasons=tuple(reasons))
+
+
+def summary_for(assessment: Assessment, merchant: str | None) -> str:
+    """A header-style line for the evidence drawer, with no body text.
+
+    ``"HDFC Bank card alert · ₹3,883 · Sri Sita Rama Fuels"``. The amount appears
+    only when it was proven. The merchant is shown as the model read it (a
+    business name); the counterparty, which may be a person, never is.
+    """
+    label = KIND_LABELS.get(assessment.kind, "mail")
+    head = f"{assessment.institution} {label}" if assessment.institution else label.capitalize()
+    if not assessment.sender_trusted and assessment.action == EVIDENCE:
+        head = f"{head} (sender not verified)"
+    parts = [head]
+    if assessment.amount_verified and assessment.amount_minor:
+        parts.append(format_inr(assessment.amount_minor))
+    if merchant:
+        parts.append(merchant.strip()[:80])
+    return " · ".join(parts)[:255]

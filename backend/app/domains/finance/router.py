@@ -11,25 +11,32 @@ from __future__ import annotations
 import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import service, windows
+from app.domains.finance import holdings, service, windows
+from app.domains.finance.capture import cas_import
 from app.domains.finance.schemas import (
+    CAS_PASSWORD_MAX,
     AccountCreate,
     AccountResponse,
     AccountUpdate,
+    ApplyRuleRequest,
+    ApplyRuleResponse,
     BillCreate,
     BillResponse,
     BillUpdate,
+    CasPasswordUpdate,
+    CasState,
     EvidenceResponse,
     HeadCreate,
     HeadResponse,
     HeadUpdate,
+    HoldingsResponse,
     MonthResponse,
     OverviewResponse,
     PayeeRuleCreate,
@@ -290,6 +297,32 @@ async def update_transaction_route(
     return (await service.serialize_transactions(db, current_user.id, [updated]))[0]
 
 
+@router.post("/transactions/{transaction_id}/rule", response_model=ApplyRuleResponse)
+async def apply_rule_route(
+    transaction_id: str,
+    req: ApplyRuleRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """ "Always for this payee": teach a rule from this row and re-apply it to history."""
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    try:
+        rule, applied, token = await service.apply_rule_from_transaction(
+            db,
+            current_user.id,
+            transaction,
+            fields=req.fields if req else None,
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return ApplyRuleResponse(
+        rule=serialize_payee_rule(rule), applied_count=applied, undo_token=token
+    )
+
+
 @router.delete("/transactions/{transaction_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_transaction_route(
     transaction_id: str,
@@ -385,6 +418,19 @@ async def update_rule_route(
     return serialize_payee_rule(updated)
 
 
+@router.post("/rules/undo/{undo_token}", status_code=status.HTTP_204_NO_CONTENT)
+async def undo_rule_route(
+    undo_token: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo one "always for this payee": restores its rows and rule, once."""
+    restored = await service.undo_rule_application(db, current_user.id, undo_token)
+    await db.commit()
+    if not restored:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nothing to undo")
+
+
 @router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_rule_route(
     rule_id: str,
@@ -420,7 +466,7 @@ async def get_settings_route(
     db: AsyncSession = Depends(get_db),
 ):
     settings = await service.get_settings(db, current_user.id)
-    return serialize_settings(settings)
+    return serialize_settings(settings, await cas_import.cas_state(db, current_user.id))
 
 
 @router.put("/settings", response_model=SettingsResponse)
@@ -433,7 +479,43 @@ async def update_settings_route(
         db, current_user.id, req.model_dump(exclude_unset=True, exclude_none=True)
     )
     await db.commit()
-    return serialize_settings(settings)
+    return serialize_settings(settings, await cas_import.cas_state(db, current_user.id))
+
+
+@router.put("/cas-password", response_model=CasState)
+async def put_cas_password_route(
+    req: CasPasswordUpdate,
+    background: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Store (or clear, with null/"") one scope's CAS PDF password. Write-only (#359).
+
+    ``scope`` is ``depository`` (NSDL/CDSL, usually the PAN) or ``rta``
+    (CAMS/KFintech). The response says only whether each password is set.
+    Saving one re-queues the statements that were waiting for a password and
+    starts an import right away.
+    """
+    if req.password is not None and len(req.password) > CAS_PASSWORD_MAX:
+        # Never echo the value back (a validation error would).
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password is too long.")
+    password_set = await cas_import.set_password(db, current_user.id, req.scope, req.password)
+    await db.commit()
+    if password_set:
+        background.add_task(cas_import.run_user_import, current_user.id)
+    return await cas_import.cas_state(db, current_user.id)
+
+
+# --- Holdings -----------------------------------------------------------------
+
+
+@router.get("/holdings", response_model=HoldingsResponse)
+async def holdings_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """What the owner holds per the latest CAS statements (no live prices)."""
+    return await holdings.holdings_response(db, current_user.id)
 
 
 # --- Bills --------------------------------------------------------------------

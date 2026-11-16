@@ -6,6 +6,7 @@ UndoSpec reverses it. No UI is involved; that is T2's job.
 """
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
@@ -20,6 +21,9 @@ from app.ai.capabilities.finance import (
     UpdateExpenseInput,
 )
 from app.domains.finance import service
+from app.domains.finance.capture.cas_parser import ParsedHolding
+from app.domains.finance.capture.models import FinanceCasStatement, FinanceSourceRecord
+from app.domains.finance.holdings import replace_snapshot
 from app.domains.finance.models import FinanceTransaction
 from app.domains.finance.money import format_inr
 from app.domains.tasks.models import Task
@@ -630,3 +634,51 @@ def test_places_are_set_by_capture_not_the_assistant():
     # headroom; the email pipeline sets it.
     assert "place" not in LogExpenseInput.model_fields
     assert "place" not in UpdateExpenseInput.model_fields
+
+
+async def test_summary_carries_the_cas_holdings_line(db, sample_user):
+    """#359: the Assistant reads the same holdings snapshot the Money page shows."""
+    context = _context(db, sample_user)
+    empty = await _capability("finance.summary").run(context, SummaryInput(as_of=DAY))
+    assert empty.output["holdings_label"] is None
+    assert empty.output["holdings"]["top"] == []
+
+    record = FinanceSourceRecord(
+        user_id=sample_user.id, source="gmail", external_message_id="cas", parse_state="ignored"
+    )
+    db.add(record)
+    await db.flush()
+    statement = FinanceCasStatement(
+        user_id=sample_user.id,
+        source_record_id=record.id,
+        cas_kind="nsdl",
+        status="pending",
+        as_of=date(2026, 10, 31),
+    )
+    db.add(statement)
+    await db.flush()
+    await replace_snapshot(
+        db,
+        sample_user.id,
+        statement,
+        [
+            ParsedHolding(
+                name="INFOSYS LIMITED",
+                isin="INE009A01021",
+                kind="equity",
+                units=Decimal("40"),
+                price=Decimal("1612.35"),
+                value_minor=6_449_400,
+            )
+        ],
+    )
+    result = await _capability("finance.summary").run(context, SummaryInput(as_of=DAY))
+    assert result.output["holdings_label"] == "₹64,494 as of 31 Oct 2026"
+    assert result.output["holdings"]["total_value_minor"] == 6_449_400
+    assert result.output["holdings"]["top"][0]["units"] == "40"
+    assert result.output["holdings"]["by_kind"] == [
+        {"kind": "equity", "value_minor": 6_449_400, "count": 1}
+    ]
+    assert "holdings" not in result.output["holdings"]  # a summary, never the whole list
+    # Holdings are what is held, never money moved this month.
+    assert result.output["cash_flow"]["invested_minor"] == 0

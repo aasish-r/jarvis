@@ -34,6 +34,29 @@ async def test_complete_with_response_model():
         assert result.greeting == "hello"
 
 
+async def test_a_parse_failure_logs_field_paths_never_model_output(caplog):
+    """Model output can echo private input (an email body); the log keeps only
+    the error type and the failing field paths, never the values (#354)."""
+    from pydantic import BaseModel
+
+    class TestModel(BaseModel):
+        amount: int
+
+    client = LiteLLMClient(model="test-model", api_key="test-key")
+    bad, good = AsyncMock(), AsyncMock()
+    bad.choices = [AsyncMock()]
+    bad.choices[0].message.content = '{"amount": "RAJESH KUMAR a/c 50100123454321"}'
+    good.choices = [AsyncMock()]
+    good.choices[0].message.content = '{"amount": 5}'
+
+    with patch("app.ai.llm.acompletion", side_effect=[bad, good]), caplog.at_level("DEBUG"):
+        result = await client.complete("x", response_model=TestModel)
+
+    assert result.amount == 5
+    assert "RAJESH" not in caplog.text and "50100123454321" not in caplog.text
+    assert "ValidationError fields=amount" in caplog.text
+
+
 async def test_complete_retries_once_on_timeout():
     """Regression: deepseek's public API occasionally read-times-out at 30s on
     short prompts (caught a "Had 400g watermelon pulp" telegram message in

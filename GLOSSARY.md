@@ -306,10 +306,13 @@ _Avoid_: Saving (the habit, not the row), expense, transfer, Holding (what the
 owner holds, not what they put in).
 
 **Holding**:
-What the owner holds on an investment platform — instrument, units and value as
-of the last statement (a monthly CAS). It is read from the statement, never
-priced live, and is separate from Investment rows, which record money put in.
-Domain: `backend/app/domains/finance/`.
+What the owner holds — one instrument (share, ETF, fund, bond) in one demat
+account or folio, with its units and value as of the last CAS (Consolidated
+Account Statement) of its scope: depository (NSDL/CDSL) or registrar
+(CAMS/KFintech). A newer statement of the same scope replaces the scope's
+holdings; an older one changes nothing. Read from the statement and proven by
+units × price = value, never priced live, and separate from Investment rows,
+which record money put in. Domain: `backend/app/domains/finance/` (#359).
 _Avoid_: Portfolio value, net worth, live price, investment (the money-in row).
 
 **Tag**:
@@ -332,8 +335,9 @@ _Avoid_: Location, address, trip.
 What the owner taught Jarvis about one payee: a normalised payee key ("swiggy",
 matching "RAZ*Swiggy Bangalore" and "swiggy@okhdfc" alike) mapped to an optional
 Head, type, Tags and title. It is created from a correction ("always for this
-payee"), applied to new capture before any AI guess, and never overwrites a row
-the owner edited. Domain: `backend/app/domains/finance/` (`normalize.payee_match_key`).
+payee"), applied to new capture before any AI guess and re-applied once (with
+undo) to past rows from that payee, and never overwrites a row the owner edited.
+Deleting a rule never touches past rows. Domain: `backend/app/domains/finance/` (`normalize.payee_match_key`).
 _Avoid_: Filter, mail rule, category rule, automation.
 
 **Receipt enrichment**:
@@ -344,6 +348,35 @@ own: unmatched receipts wait for their debit. Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Receipt import, order booking, second expense, merge (that is dedupe of
 two alerts of one payment).
+
+**Verified alert**:
+A bank, card or UPI email whose money facts code has proven: the amount (and any
+available balance) is stated in the body as the same paise value the model read
+and is the figure a transaction verb points at ("debited", "spent", "for ₹…"),
+and Gmail's DKIM check says an allowlisted bank signed it. Only a verified alert
+can become a ledger row; it books as posted when its account is confirmed and its
+type and payee are clear, and otherwise asks one question in the feed. The model reads an
+email; it never makes one verified. Domain: `backend/app/domains/finance/capture/`
+(`verify.assess`).
+_Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
+
+**Discovered account**:
+A bank account or card Jarvis created from a verified alert's institution and
+last-4 digits, named after the bank ("HDFC Bank", "HDFC Bank Credit Card") with
+the digits stored separately, and marked discovered until the owner confirms or
+renames it. Nothing books on it until then: its rows wait for one question per
+account ("Is HDFC Bank ••2210 yours?"); "Yes, mine" confirms it and posts them,
+"Not mine" archives it. An account the owner archived is never re-discovered.
+Domain: `backend/app/domains/finance/capture/accounts.py`.
+_Avoid_: Auto account, detected card, linked account.
+
+**Pre-triage**:
+The deterministic step that settles an email before any model call when code
+already knows the answer: a sender on no allowlist, an OTP, a statement notice, a
+marketing sender with no transaction in it, or mail with no money figure. It
+never books; it only spares the model. Domain:
+`backend/app/domains/finance/capture/triage.py`.
+_Avoid_: Spam filter, Gmail filter, label rule.
 
 **Bill**:
 A known upcoming outgoing the owner declares (a subscription, EMI or insurance)

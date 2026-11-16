@@ -22,9 +22,10 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.views import render
-from app.domains.finance import service
+from app.domains.finance import holdings, service
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
+    HoldingsSummary,
     MonthResponse,
     OverviewResponse,
     TransactionDirection,
@@ -72,6 +73,11 @@ class SummaryOutput(OverviewResponse):
     invested_label: str
     income_label: str
     moved_label: str
+    holdings: HoldingsSummary
+    """What the owner holds per the last CAS statements (#359): totals by kind and
+    the five largest; never priced live."""
+    holdings_label: str | None = None
+    """E.g. "₹7,27,833.75 as of 31 Oct 2026"; null before any CAS was read."""
 
 
 @typed_runner(SummaryInput)
@@ -80,6 +86,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
     overview = await _overview_payload(context, params.as_of)
     trends = await service.trends(context.db, context.user_id, as_of=day)
     cash_flow = await service.month_cash_flow(context.db, context.user_id, as_of=day)
+    snapshot = await holdings.holdings_summary(context.db, context.user_id)
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
     output = SummaryOutput.model_validate(
@@ -93,6 +100,12 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
             "invested_label": _money(cash_flow.invested_minor),
             "income_label": _money(cash_flow.income_minor),
             "moved_label": _money(cash_flow.moved_minor),
+            "holdings": snapshot.model_dump(mode="json"),
+            "holdings_label": (
+                f"{_money(snapshot.total_value_minor)} as of {snapshot.as_of:%d %b %Y}"
+                if snapshot.as_of
+                else None
+            ),
         }
     )
     return CapabilityResult(
@@ -109,7 +122,7 @@ finance_summary_capability = Capability(
     description=(
         "Show the amount available before payday (expected salary and money "
         "coming back are not added), this month's spent, invested, income received "
-        "and moved, and spending by month and Head."
+        "and moved, holdings as of the last CAS, and spending by month and Head."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,

@@ -17,7 +17,7 @@ import logging
 import uuid
 from collections import Counter
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import case, exists, func, literal_column, or_, select, tuple_
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -45,6 +45,7 @@ from app.domains.finance.models import (
     FinanceBill,
     FinanceHead,
     FinancePayeeRule,
+    FinanceRuleUndo,
     FinanceSettings,
     FinanceTaskBudget,
     FinanceTransaction,
@@ -208,12 +209,15 @@ async def update_account(
         account.balance_as_of = data["balance_as_of"]
     elif data.get("balance_minor") is not None:
         account.balance_as_of = _utcnow()
+    was_discovered = account.discovered
     if data.get("discovered") is not None:
         account.discovered = bool(data["discovered"])
     elif owner_edit and set(data) - {"is_archived"}:
         # Any owner correction confirms a discovered account; archiving one
         # ("not mine / not used") is not a confirmation.
         account.discovered = False
+    if owner_edit and was_discovered and not account.discovered and not account.is_archived:
+        await _confirm_account(db, user_id, account)
     await db.flush()
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
@@ -832,13 +836,26 @@ async def serialize_transactions(
     ]
 
 
-def _evidence_kind(account_kind: str | None) -> str:
+# The extraction kind the email pipeline stores (#354) → the drawer's label.
+_EVIDENCE_KINDS = {
+    "bank_alert": "bank_alert",
+    "upi_alert": "bank_alert",
+    "card_alert": "card_alert",
+    "merchant_receipt": "merchant_receipt",
+    "investment_confirmation": "investment",
+    "statement": "statement",
+}
+
+
+def _evidence_kind(record_kind: str | None, account_kind: str | None) -> str:
     """The evidence kind the drawer labels, from what capture recorded.
 
-    Source records do not yet store an extraction kind (the email pipeline adds
-    one); until then an alert tied to a known account is a bank or card alert
-    and everything else is ``other``.
+    The email pipeline stores the extraction kind on the source record; a
+    record without one (older evidence) falls back to its candidate's account:
+    a bank or card alert, else ``other``.
     """
+    if record_kind:
+        return _EVIDENCE_KINDS.get(record_kind, "other")
     if account_kind == "bank":
         return "bank_alert"
     if account_kind == "credit_card":
@@ -872,18 +889,16 @@ async def transaction_evidence(
             FinanceCaptureCandidate.source_record_id.in_(ids),
         )
     )
-    kinds = {
-        record_id: _evidence_kind(account_kind) for record_id, account_kind in candidate_rows.all()
-    }
+    account_kinds = dict(candidate_rows.all())
     return [
         EvidenceResponse(
             id=record.id,
             source=record.source,
-            kind=kinds.get(record.id, "other"),  # type: ignore[arg-type]
+            kind=_evidence_kind(record.kind, account_kinds.get(record.id)),  # type: ignore[arg-type]
             sender=record.sender,
             subject=record.subject,
             received_at=record.received_at,
-            summary=record.parse_note,
+            summary=record.summary or record.parse_note,
         )
         for record in records.scalars().all()
     ]
@@ -949,8 +964,64 @@ REVIEW_PATCH_FIELDS = frozenset(
         "counter_account_id",
         "place",
         "one_off",
+        "account_answer",
     }
 )
+
+# --- The per-account question (#354) --------------------------------------------
+#
+# The first rows capture books on an account it just discovered ask one question
+# for the account, not one per row: "Is HDFC Bank ••2210 yours?". Every such row
+# carries the same text. "Yes, mine" (or confirming the account in settings)
+# confirms it and posts every row that
+# waited only for it; "Not mine" archives the account (so it is never
+# re-discovered) and removes those rows. Answering a row staged for another
+# reason never confirms the account.
+ACCOUNT_ANSWERS = ("mine", "not_mine")
+
+
+def account_review_question(account: FinanceAccount) -> str:
+    who = account.institution or account.name
+    return f"Is {who} ••{account.last4} yours?" if account.last4 else f"Is {who} yours?"
+
+
+def account_review_options() -> list[dict]:
+    return [
+        {"label": "Yes, mine", "patch": {"account_answer": "mine"}},
+        {"label": "Not mine", "patch": {"account_answer": "not_mine"}},
+    ]
+
+
+async def _rows_waiting_on_account(
+    db: AsyncSession, user_id: str, account: FinanceAccount
+) -> list[FinanceTransaction]:
+    result = await db.execute(
+        select(FinanceTransaction).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.account_id == account.id,
+            FinanceTransaction.status == "needs_review",
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.review_question == account_review_question(account),
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
+    """The owner owns this account: confirm it and post rows that waited only for it."""
+    for row in await _rows_waiting_on_account(db, user_id, account):
+        row.status = "posted"
+    account.discovered = False
+    await db.flush()
+
+
+async def _disown_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
+    """Not the owner's: archive it (never re-discovered) and drop its waiting rows."""
+    now = _utcnow()
+    for row in await _rows_waiting_on_account(db, user_id, account):
+        row.deleted_at = now
+    account.is_archived = True
+    await db.flush()
 
 
 async def _review_options(db: AsyncSession, user_id: str, options: list | None) -> list[dict]:
@@ -1092,6 +1163,34 @@ async def update_transaction(
     the row back exactly. Automated callers pass ``owner_edit=False``.
     """
     # --- validate everything first -----------------------------------------
+    data = dict(data)
+    account_answer = data.pop("account_answer", None)
+    if account_answer is not None and account_answer not in ACCOUNT_ANSWERS:
+        raise ValueError(f"Unsupported account answer: {account_answer}")
+    account = (
+        await get_account(db, user_id, transaction.account_id) if transaction.account_id else None
+    )
+    asks_about_account = (
+        account is not None
+        and account.discovered
+        and transaction.status == "needs_review"
+        and transaction.review_question == account_review_question(account)
+    )
+    if account_answer is not None and not asks_about_account:
+        # Only a row still asking "Is <bank> ••1234 yours?" can answer it: a
+        # stray "not_mine" must never archive a confirmed account or remove rows.
+        raise ValueError("This row is not asking whether its account is yours.")
+    if account_answer == "not_mine":
+        transaction.deleted_at = _utcnow()
+        if account is not None:
+            await _disown_account(db, user_id, account)
+        await db.flush()
+        await db.refresh(transaction)
+        _effect()
+        return transaction
+    if account_answer == "mine":
+        data.setdefault("status", "posted")
+    before_status = transaction.status
     review_options = (
         await _review_options(db, user_id, data["review_options"])
         if "review_options" in data
@@ -1187,6 +1286,15 @@ async def update_transaction(
     transaction.my_share_minor = share
     if owner_edit and _claim_snapshot(transaction) != before:
         transaction.user_edited = True
+    if (
+        owner_edit
+        and asks_about_account
+        and before_status == "needs_review"
+        and transaction.status == "posted"
+    ):
+        # Answering the account question (not some other question on a row of
+        # that account) says the account is theirs.
+        await _confirm_account(db, user_id, account)
     await db.flush()
     await db.refresh(transaction)
     _effect()
@@ -1609,9 +1717,231 @@ async def update_payee_rule(
 
 
 async def delete_payee_rule(db: AsyncSession, rule: FinancePayeeRule) -> None:
+    """Remove a rule. Rules are forward-looking: past rows are never touched."""
     await db.delete(rule)
     await db.flush()
     _effect()
+
+
+# --- "Always for this payee" (#357) ---------------------------------------------
+
+RULE_UNDO_TTL = timedelta(hours=24)
+RULE_FIELDS = ("head_id", "direction", "tags", "title")
+# A rule's type is only re-applied within the same side of the money flow: a
+# refund or income row never becomes spending (or the reverse) because a payee's
+# other rows were corrected.
+_INFLOW_DIRECTIONS = frozenset({"refund", "income"})
+_RULE_STATE_FIELDS = ("match_key", "label", "head_id", "direction", "tags", "title")
+
+
+def _row_payee(transaction: FinanceTransaction) -> tuple[str, str] | None:
+    """``(match key, label)`` of a row: its counterparty, else its merchant."""
+    for raw in (transaction.counterparty, transaction.merchant):
+        key = payee_match_key(raw)
+        if key is not None:
+            return key, _clean_name(raw)
+    return None
+
+
+def _same_flow(a: str, b: str) -> bool:
+    return (a in _INFLOW_DIRECTIONS) == (b in _INFLOW_DIRECTIONS)
+
+
+def _values_of(obj, fields) -> dict:
+    values = {}
+    for field in fields:
+        value = getattr(obj, field)
+        values[field] = list(value) if isinstance(value, list) else value
+    return values
+
+
+async def apply_rule_from_transaction(
+    db: AsyncSession,
+    user_id: str,
+    transaction: FinanceTransaction,
+    *,
+    fields: Sequence[str] | None = None,
+) -> tuple[FinancePayeeRule, int, str]:
+    """Teach the owner's rule for this row's payee and re-apply it to history.
+
+    The rule learns only ``fields`` (default Head, type and tags; the title only
+    when asked) from the row's *current* values, and never overwrites what it
+    already knows with an empty value. It is then re-applied, all time, to the
+    owner's other live, not-``user_edited`` rows of the same payee without
+    claiming them. A row's type is never moved across the inflow/outflow
+    boundary and its status is never changed: a row that was asking a question
+    keeps asking, with the fields filled in. Returns ``(rule, applied_count,
+    undo_token)``.
+    """
+    payee = _row_payee(transaction)
+    if payee is None:
+        raise ValueError("That payee has nothing identifying left to match on.")
+    key, label = payee
+    learn = set(fields) if fields is not None else {"head_id", "direction", "tags"}
+    if not learn <= set(RULE_FIELDS):
+        raise ValueError("Unknown rule field.")
+    learned: dict = {}
+    if "head_id" in learn and transaction.head_id:
+        learned["head_id"] = transaction.head_id
+    if "direction" in learn and transaction.direction:
+        learned["direction"] = transaction.direction
+    if "tags" in learn and transaction.tags:
+        learned["tags"] = list(transaction.tags)
+    if "title" in learn and transaction.title:
+        learned["title"] = transaction.title
+
+    await _purge_expired_rule_undos(db, user_id)
+    rule = (
+        await db.execute(
+            select(FinancePayeeRule).where(
+                FinancePayeeRule.user_id == user_id, FinancePayeeRule.match_key == key
+            )
+        )
+    ).scalar_one_or_none()
+    if rule is None and not learned:
+        raise ValueError("There is nothing to teach from that expense yet.")
+    rule_before = _values_of(rule, _RULE_STATE_FIELDS) if rule is not None else None
+    # ``key`` is already normalised: it goes in as stored, never through
+    # ``payee_match_key`` again (a VPA key would not survive a second pass).
+    if rule is None:
+        rule = FinancePayeeRule(user_id=user_id, match_key=key, label=label)
+        await _write_rule(db, rule, key, learned, add=True)
+    elif learned:
+        await _write_rule(db, rule, key, learned)
+    await db.refresh(rule)
+    rule_after = _values_of(rule, _RULE_STATE_FIELDS)
+
+    candidates = (
+        (
+            await db.execute(
+                select(FinanceTransaction).where(
+                    FinanceTransaction.user_id == user_id,
+                    FinanceTransaction.id != transaction.id,
+                    FinanceTransaction.deleted_at.is_(None),
+                    FinanceTransaction.user_edited.is_(False),
+                    or_(
+                        FinanceTransaction.counterparty.is_not(None),
+                        FinanceTransaction.merchant.is_not(None),
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    snapshots: list[dict] = []
+    for row in candidates:
+        row_payee = _row_payee(row)
+        if row_payee is None or row_payee[0] != key:
+            continue
+        wanted: dict = {}
+        if rule.head_id is not None:
+            wanted["head_id"] = rule.head_id
+        if rule.direction is not None and _same_flow(rule.direction, row.direction):
+            wanted["direction"] = rule.direction
+            if rule.direction not in _SPENDING_DIRECTIONS:
+                wanted["my_share_minor"] = row.amount_minor
+        if rule.tags is not None:
+            wanted["tags"] = list(rule.tags)
+        if rule.title is not None:
+            wanted["title"] = rule.title
+        before = _values_of(row, wanted)
+        changes = {field: value for field, value in wanted.items() if before[field] != value}
+        if not changes:
+            continue
+        snapshots.append(
+            {
+                "id": row.id,
+                "before": {field: before[field] for field in changes},
+                "after": changes,
+            }
+        )
+        for field, value in changes.items():
+            setattr(row, field, value)
+    await db.flush()
+
+    undo = FinanceRuleUndo(
+        user_id=user_id,
+        rule_id=rule.id,
+        rule_before={"before": rule_before, "after": rule_after},
+        rows=snapshots,
+        expires_at=_utcnow() + RULE_UNDO_TTL,
+    )
+    db.add(undo)
+    await db.flush()
+    _effect()
+    return rule, len(snapshots), undo.id
+
+
+async def _purge_expired_rule_undos(db: AsyncSession, user_id: str) -> None:
+    expired = (
+        (
+            await db.execute(
+                select(FinanceRuleUndo).where(
+                    FinanceRuleUndo.user_id == user_id,
+                    FinanceRuleUndo.expires_at < _utcnow(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for undo in expired:
+        await db.delete(undo)
+    await db.flush()
+
+
+async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> bool:
+    """Restore what a rule application changed, once, field by field.
+
+    A field is put back only while it still holds the value the application
+    wrote, so anything the owner (or a newer rule application) changed since
+    stays. Returns ``False`` when the token is unknown, someone else's, used or
+    expired. A row the owner edited or deleted since is left alone; a rule
+    that was changed or deleted since is not deleted or resurrected.
+    """
+    undo = (
+        await db.execute(
+            select(FinanceRuleUndo).where(
+                FinanceRuleUndo.user_id == user_id, FinanceRuleUndo.id == token
+            )
+        )
+    ).scalar_one_or_none()
+    if undo is None:
+        return False
+    expired = undo.expires_at < _utcnow()
+    snapshots = list(undo.rows or [])
+    rule_states = undo.rule_before or {}
+    rule_id = undo.rule_id
+    await db.delete(undo)
+    await db.flush()
+    if expired:
+        return False
+
+    for snap in snapshots:
+        row = await get_transaction(db, user_id, snap["id"])
+        if row is None or row.user_edited:
+            continue
+        for field, old in snap["before"].items():
+            current = getattr(row, field)
+            current = list(current) if isinstance(current, list) else current
+            if current == snap["after"][field]:
+                setattr(row, field, old)
+
+    rule = await get_payee_rule(db, user_id, rule_id)
+    before, after = rule_states.get("before"), rule_states.get("after") or {}
+    if rule is not None:
+        now = _values_of(rule, _RULE_STATE_FIELDS)
+        if before is None:
+            if now == after:
+                await db.delete(rule)
+        else:
+            for field, old in before.items():
+                if now[field] == after.get(field):
+                    setattr(rule, field, old)
+    await db.flush()
+    _effect()
+    return True
 
 
 # --- Available ----------------------------------------------------------------

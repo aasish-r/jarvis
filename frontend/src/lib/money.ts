@@ -33,6 +33,12 @@ function groupIndian(digits: string): string {
   return [...parts, tail].join(",");
 }
 
+/** A whole count, Indian-grouped: `129561` → `1,29,561`. */
+export function formatCount(count: number): string {
+  const whole = Math.max(0, Math.round(count));
+  return groupIndian(String(whole));
+}
+
 /** `12956100` → `₹1,29,561`; paise are shown only when present. */
 export function formatInr(minor: number): string {
   const rounded = Math.round(minor);
@@ -67,6 +73,11 @@ export function formatShortDate(iso: string | null): string {
   const [, month, day] = iso.split("-").map(Number);
   const name = MONTHS[(month ?? 1) - 1] ?? "";
   return `${day} ${name}`;
+}
+
+/** "2026-10-31" → "31 Oct 2026" (a statement date); tolerant of a null date. */
+export function formatStatementDate(iso: string | null): string {
+  return iso ? `${formatShortDate(iso)} ${iso.slice(0, 4)}` : "—";
 }
 
 /** "2026-10" → "Oct"; a January bucket carries its year (e.g. "Jan 27"). */
