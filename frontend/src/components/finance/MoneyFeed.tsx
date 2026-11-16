@@ -83,7 +83,7 @@ export function MoneyFeed(props: Props) {
   } = props;
 
   return (
-    <section data-testid="money-feed" className="space-y-3">
+    <section data-testid="money-feed" className="min-w-0 space-y-3">
       <div
         className="flex flex-wrap items-center gap-1.5"
         role="group"
@@ -260,7 +260,9 @@ function FeedRow({
             </Text>
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
               {subParts.length > 0 ? (
-                <Text variant="muted">{subParts.join(" · ")}</Text>
+                <Text variant="muted" className="min-w-0 break-words">
+                  {subParts.join(" · ")}
+                </Text>
               ) : null}
               {row.head_name ? (
                 <Chip variant="neutral">{row.head_name}</Chip>
@@ -275,7 +277,7 @@ function FeedRow({
           <Text
             variant="body-strong"
             tone={AMOUNT_TONE[amount.tone]}
-            className="whitespace-nowrap tabular-nums"
+            className="shrink-0 whitespace-nowrap tabular-nums"
           >
             {amount.text}
           </Text>

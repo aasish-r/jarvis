@@ -658,6 +658,34 @@ describe("Feed", () => {
     expect(screen.getAllByTestId("money-row-t-49")).toHaveLength(1);
   });
 
+  it("lets text give way so amounts never clip on a narrow screen", async () => {
+    renderMoney();
+    const row = await findRow("t-fuel");
+
+    // The page grid's single mobile track can shrink below its content.
+    expect(screen.getByTestId("money-columns").className).toContain(
+      "grid-cols-1",
+    );
+    // The row's text column shrinks and the amount never does.
+    const title = within(row).getByText("Fuel at Sri Sita Rama Fuels");
+    expect(title.parentElement?.className).toContain("min-w-0");
+    const amount = within(row).getByText("−₹2,400");
+    expect(amount.className).toContain("shrink-0");
+
+    const where = screen.getByTestId("money-where");
+    const fuelAmount = within(where).getByText("₹2,400");
+    expect(fuelAmount.className).toContain("shrink-0");
+    expect(within(where).getByText("Fuel").className).toContain("min-w-0");
+  });
+
+  it("keeps Where it went in view while the feed scrolls on desktop", async () => {
+    renderMoney();
+    await screen.findByTestId("money-where");
+    expect(screen.getByTestId("money-where-column").className).toContain(
+      "md:sticky",
+    );
+  });
+
   it("mutes a transfer's title", async () => {
     renderMoney();
     const transfer = await findRow("t-transfer");
@@ -900,6 +928,21 @@ describe("Settings drawer", () => {
     expect(
       await within(drawer).findByText("Sri Sita Rama Fuels"),
     ).toBeInTheDocument();
+  });
+
+  it("gives an account's name its own line in the drawer", async () => {
+    vi.mocked(listAccounts).mockResolvedValue([
+      account({ name: "ICICI Amazon Pay card ••947", last4: "0947" }),
+    ]);
+    const drawer = await openSettings();
+    const accounts = await within(drawer).findByTestId("finance-accounts");
+    const name = within(accounts).getByText("ICICI Amazon Pay card ••947");
+    // Wraps rather than truncating, and shares its line with nothing else.
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("break-words");
+    expect(name.parentElement?.children).toHaveLength(1);
+    // The last four isn't repeated when the name already carries it.
+    expect(accounts).not.toHaveTextContent("••947 ••0947");
   });
 
   it("confirms a discovered account", async () => {

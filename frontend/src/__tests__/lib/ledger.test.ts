@@ -111,4 +111,24 @@ describe("labels", () => {
     expect(payeeOf(row({ counterparty: null }))).toBe("TOIT");
     expect(payeeOf(row({ counterparty: " ", merchant: null }))).toBeNull();
   });
+
+  it("doesn't repeat last four digits the name already carries", () => {
+    expect(accountLabel({ name: "HDFC Bank ••9556", last4: "9556" })).toBe(
+      "HDFC Bank ••9556",
+    );
+    // A shorter run in the name still counts ("••947" for last4 0947).
+    expect(
+      accountLabel({ name: "ICICI Amazon Pay card ••947", last4: "0947" }),
+    ).toBe("ICICI Amazon Pay card ••947");
+    expect(accountLabel({ name: "Card x0947", last4: "0947" })).toBe(
+      "Card x0947",
+    );
+    // Other digits in the name don't suppress the suffix.
+    expect(accountLabel({ name: "HDFC 2026", last4: "9556" })).toBe(
+      "HDFC 2026 ••9556",
+    );
+    expect(accountLabel({ name: "Plan 9", last4: "0009" })).toBe(
+      "Plan 9 ••0009",
+    );
+  });
 });
