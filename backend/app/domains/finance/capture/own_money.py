@@ -329,6 +329,17 @@ def question_for(
     )
 
 
+def family_question(amount_minor: int, payee: str | None, side: str | None) -> str:
+    """The question a family-rule row asks while its type is still open."""
+    amount = format_inr(amount_minor)
+    who = payee or "family"
+    if side == "debit":
+        return f"{amount} to {who} — family, spending or money moved?"
+    if side == "credit":
+        return f"{amount} from {who} — family, came in or money moved?"
+    return f"{amount} with {who} — family money sent or received?"
+
+
 # --- Lookups ------------------------------------------------------------------
 
 
@@ -650,9 +661,19 @@ async def book(
         return outcome, tuple(reasons)
     if family_flow is not None:
         if not row.user_edited and row.direction in ("expense", "income"):
-            await finance_service.update_transaction(
-                db, user_id, row, {"direction": FAMILY, "flow": family_flow}, owner_edit=False
-            )
+            update: dict = {"direction": FAMILY, "flow": family_flow}
+            if row.status == "needs_review" and reasons and reasons[0] in _TYPE_REASONS:
+                # The question was built for the plain type; a family row asks
+                # its own, whose every answer keeps it family on a proven side
+                # (or says which way it went when the alert never did).
+                side = assessment.direction if assessment.direction in ("debit", "credit") else None
+                update["review_question"] = family_question(
+                    row.amount_minor, parsed.merchant or parsed.counterparty, side
+                )
+                update["review_options"] = finance_service.person_payee_review_options(
+                    side, current=FAMILY
+                )
+            await finance_service.update_transaction(db, user_id, row, update, owner_edit=False)
         return outcome, tuple(reasons)
     if (
         flow is not None

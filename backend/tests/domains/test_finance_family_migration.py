@@ -59,8 +59,9 @@ def test_family_migration_up_and_down(tmp_path):
                 "VALUES ('r1', 'u1', 'amma', 'Amma', 'family')"
             )
         )
-    with pytest.raises(IntegrityError), engine.begin() as conn:
-        _insert_row(conn, "bad", "family", "sideways")
+    for direction, flow in (("family", "sideways"), ("family", None), ("expense", "out")):
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            _insert_row(conn, "bad", direction, flow)
 
     command.downgrade(config, PARENT_REVISION)
     with engine.connect() as conn:

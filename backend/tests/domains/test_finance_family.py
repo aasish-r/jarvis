@@ -12,12 +12,14 @@ from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext
 from app.domains.finance import service
-from app.domains.finance.capture import own_money, processor
-from app.domains.finance.models import FAMILY
+from app.domains.finance.capture import own_money, pipeline, processor
+from app.domains.finance.models import FAMILY, FinanceTransaction
 from tests.domains import finance_email_corpus as corpus
 from tests.domains.test_finance_email_pipeline import _own, _rows, _store
 from tests.domains.test_finance_own_money import (  # noqa: F401  (the owner fixture)
@@ -397,6 +399,143 @@ async def test_a_staged_transfer_credit_becomes_family_received(db, owner):  # n
         db, owner.id, row, {"direction": FAMILY, "status": "posted"}
     )
     assert answered.flow == "in"  # the email proved a credit
+
+
+UNSIDED = _hdfc(
+    "hdfc-imps-unsided",
+    "IMPS alert: Lakshmi Rampalli",
+    "Dear Customer, IMPS of Rs.2,000.00 on account **9556 with LAKSHMI RAMPALLI on 13-11-26.",
+    datetime(2026, 11, 13, 5, 0),
+    kind="bank_alert",
+    direction=None,
+    amount="Rs.2,000.00",
+    counterparty="LAKSHMI RAMPALLI",
+    occurred_on="2026-11-13",
+    title="IMPS Lakshmi Rampalli",
+)
+
+
+async def test_family_mail_with_no_proven_side_asks_which_way_it_went(db, owner):  # noqa: F811
+    await _accounts(db, owner.id)
+    await service.create_payee_rule(
+        db, owner.id, {"match_key": "Lakshmi Rampalli", "direction": FAMILY}
+    )
+    await db.commit()
+    await _store(db, owner.id, UNSIDED)
+    await processor.process_pending(db, owner.id, llm=corpus.RecordedLLM((UNSIDED,)))
+    (row,) = await _rows(db, owner.id)
+    assert (row.direction, row.status) == (FAMILY, "needs_review")
+    assert "LAKSHMI RAMPALLI" in row.review_question and "₹2,000" in row.review_question
+    # Every answer keeps it family: the question is only which way it went.
+    patches = [option["patch"] for option in row.review_options]
+    assert patches[:2] == [
+        {"direction": FAMILY, "flow": "out"},
+        {"direction": FAMILY, "flow": "in"},
+    ]
+    month = await service.month_cash_flow(db, owner.id, month="2026-11")
+    assert (month.spent_minor, month.family_sent_minor, month.needs_review_minor) == (
+        0,
+        0,
+        200_000,
+    )
+
+    received = row.review_options[1]
+    answered = await service.update_transaction(
+        db, owner.id, row, {**received["patch"], "status": "posted"}
+    )
+    assert (answered.direction, answered.flow, answered.status) == (FAMILY, "in", "posted")
+
+
+async def test_a_review_answer_may_set_flow_only_for_family(client, headers):
+    bad = await client.post(
+        "/api/finance/transactions",
+        headers=headers,
+        json={
+            "amount_minor": 1_000,
+            "status": "needs_review",
+            "review_question": "?",
+            "review_options": [{"label": "In", "patch": {"direction": "income", "flow": "in"}}],
+        },
+    )
+    assert bad.status_code == 400
+    sideways = await client.post(
+        "/api/finance/transactions",
+        headers=headers,
+        json={
+            "amount_minor": 1_000,
+            "status": "needs_review",
+            "review_options": [{"label": "?", "patch": {"direction": "family", "flow": "up"}}],
+        },
+    )
+    assert sideways.status_code in (400, 422)
+
+
+async def test_an_older_rule_undo_never_leaves_a_side_on_another_type(client, headers, db):
+    row = await _row(client, headers, counterparty="Anna", direction="family")
+    first = await _teach(
+        client,
+        headers,
+        (await _row(client, headers, counterparty="Anna"))["id"],
+        fields=["direction"],
+    )
+    assert (await _get(client, headers, row["id"]))["direction"] == "expense"
+    second = await _row(client, headers, counterparty="Anna", direction="transfer")
+    await _teach(client, headers, second["id"], fields=["direction"])
+    assert (await _get(client, headers, row["id"]))["direction"] == "transfer"
+
+    undone = await client.post(f"/api/finance/rules/undo/{first['undo_token']}", headers=headers)
+    assert undone.status_code == 204
+    stored = (
+        await db.execute(
+            text("SELECT direction, flow FROM finance_transactions WHERE id = :id"),
+            {"id": row["id"]},
+        )
+    ).one()
+    # The newer rule's type stands, and a side never outlives family.
+    assert tuple(stored) == ("transfer", None)
+
+
+async def test_the_database_keeps_flow_and_family_together(db, sample_user):
+    row = await service.create_transaction(
+        db, sample_user.id, {"amount_minor": 5_000, "direction": FAMILY}
+    )
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await db.execute(
+                text("UPDATE finance_transactions SET flow = NULL WHERE id = :id"), {"id": row.id}
+            )
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await db.execute(
+                text("UPDATE finance_transactions SET direction = 'expense' WHERE id = :id"),
+                {"id": row.id},
+            )
+
+
+async def test_duplicate_matching_puts_a_family_row_on_its_own_side(db, sample_user):
+    sent = await service.create_transaction(
+        db, sample_user.id, {"amount_minor": 5_000, "direction": FAMILY}
+    )
+    received = await service.create_transaction(
+        db, sample_user.id, {"amount_minor": 5_000, "direction": FAMILY, "flow": "in"}
+    )
+    income = await service.create_transaction(
+        db, sample_user.id, {"amount_minor": 5_000, "direction": "income"}
+    )
+
+    async def matching(direction, flow=None):
+        result = await db.execute(
+            select(FinanceTransaction.id).where(
+                FinanceTransaction.user_id == sample_user.id,
+                pipeline._same_flow_rows(direction, flow),
+            )
+        )
+        return set(result.scalars())
+
+    assert await matching(FAMILY, "in") == {received.id, income.id}
+    assert await matching(FAMILY, "out") == {sent.id}
+    assert await matching("income") == {received.id, income.id}
+    assert await matching("expense") == {sent.id}
 
 
 # --- The Assistant --------------------------------------------------------------------

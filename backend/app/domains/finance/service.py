@@ -1026,6 +1026,8 @@ REVIEW_PATCH_FIELDS = frozenset(
         "place",
         "one_off",
         "account_answer",
+        # Which way family money went; only beside ``direction: family``.
+        "flow",
     }
 )
 
@@ -1043,21 +1045,27 @@ _PERSON_ANSWERS = {
         {"label": "Family", "patch": {"direction": FAMILY}},
         {"label": "Moved from my account", "patch": {"direction": "transfer"}},
     ),
+    # No proven side: the answer has to say which way the money went.
+    None: (
+        {"label": "Family — sent", "patch": {"direction": FAMILY, "flow": "out"}},
+        {"label": "Family — received", "patch": {"direction": FAMILY, "flow": "in"}},
+        {"label": "Spending", "patch": {"direction": "expense"}},
+    ),
 }
 
 
 def person_payee_review_options(side: str | None, current: str | None = None) -> list[dict]:
     """The one-tap answers for "spending, family or money moved?" about a person.
 
-    ``side`` is the proven flow (``debit``/``credit``; anything else is treated
-    as a debit). ``current`` (the row's booked type) is moved first when it is
-    one of the answers. Every patch is reclassify-only and passes
-    ``REVIEW_PATCH_FIELDS``; ``family`` keeps the row's side, so the same
-    answer works on either side.
+    ``side`` is the proven flow (``debit``/``credit``). With no proven side the
+    answers are "Family — sent" / "Family — received" (each sets ``flow``) and
+    Spending. ``current`` (the row's booked type) is moved first when it is one
+    of the answers. Every patch is reclassify-only and passes
+    ``REVIEW_PATCH_FIELDS``; on a proven side ``family`` keeps the row's side.
     """
     answers = [
         {"label": option["label"], "patch": dict(option["patch"])}
-        for option in _PERSON_ANSWERS["credit" if side == "credit" else "debit"]
+        for option in _PERSON_ANSWERS[side if side in ("debit", "credit") else None]
     ]
     answers.sort(key=lambda option: option["patch"]["direction"] != current)
     return answers
@@ -1133,6 +1141,8 @@ async def _review_options(db: AsyncSession, user_id: str, options: list | None) 
         disallowed = sorted(set(parsed.patch) - REVIEW_PATCH_FIELDS)
         if disallowed:
             raise ValueError(f"A review answer cannot set {', '.join(disallowed)}.")
+        if "flow" in parsed.patch and parsed.patch.get("direction") != FAMILY:
+            raise ValueError("Only a family answer can say which way the money went.")
         patch = TransactionUpdate.model_validate(parsed.patch).model_dump(
             mode="json", exclude_unset=True
         )
@@ -2080,11 +2090,21 @@ async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> b
         row = await get_transaction(db, user_id, snap["id"])
         if row is None or row.user_edited:
             continue
+        restored: set[str] = set()
         for field, old in snap["before"].items():
+            if field == "flow":
+                continue  # a side goes back only with its type, below
             current = getattr(row, field)
             current = list(current) if isinstance(current, list) else current
             if current == snap["after"][field]:
                 setattr(row, field, old)
+                restored.add(field)
+        if "direction" in restored and "flow" in snap["before"]:
+            row.flow = snap["before"]["flow"]
+        if row.direction != FAMILY:
+            row.flow = None
+        elif row.flow not in FAMILY_FLOWS:
+            row.flow = "out"
 
     rule = await get_payee_rule(db, user_id, rule_id)
     before, after = rule_states.get("before"), rule_states.get("after") or {}

@@ -71,7 +71,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   family). **Becoming family keeps the side of the type the row had**: income and refunds came in,
   expenses and investments went out, and a transfer takes its side from its email evidence (a
   credit leg came in; no evidence → sent). An explicit `flow` (POST/PATCH, or the Assistant's log)
-  wins; a new family row defaults to sent. A changed `flow` claims the row like a changed type.
+  wins; a new family row defaults to sent. A changed `flow` claims the row like a changed type. The DB CHECK `ck_finance_transactions_flow` keeps them together: a family row always has a flow and no other row has one.
 - **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
   out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
   answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
@@ -96,7 +96,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   works on a debit or a credit); `service.person_payee_review_options(side, current)` is the
   "spending, family or money moved?" answer set for a payment to or from a person (debit:
   Spending / Family / Moved to my account; credit: Came in / Family / Moved from my account; the
-  booked type first). Question text stays with capture. It is validated as a `TransactionUpdate`, every reference must already
+  booked type first; with no proven side: Family — sent / Family — received / Spending, the first two setting `flow`). A patch may carry `flow` only beside `direction: family`. Question text stays with capture. It is validated as a `TransactionUpdate`, every reference must already
   be the owner's, and a Head named by `head` must already exist (a tap never creates a Head). It is
   stored with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
   **keeps** the question and options stored (the UI shows them only while the row needs review), and
@@ -146,7 +146,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `flow`; head and tags still apply). **Family is both sides by nature**: a `family` rule retypes
   the payee's expenses, income and transfers either way (each keeping its side), but never a
   refund (a merchant's money back) or an investment (`service.rule_retypes`). A non-family rule
-  retypes a family row only on the same side, and clears its `flow`. Undo restores `flow` with the
+  retypes a family row only on the same side, and clears its `flow`. Undo restores `flow` only together with the
   type. My share follows a type that is not expense/refund, and status is never changed: a row that was
   asking a question keeps asking, now with the fields filled in. Returns
   `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row holding, per changed
@@ -535,7 +535,7 @@ ordinary ledger writes, and nothing books from text code has not verified.
    is never a self-transfer; a relative who only shares the owner's surname never matches the
    self-name rule anyway). The leg is booked at its plain type first (debit → expense, credit →
    income), so the candidate and duplicate matching keep the proven side, then retyped `family`
-   with that `flow`; a refund or investment alert stays what it is. Duplicate matching treats a
+   with that `flow`; a refund or investment alert stays what it is. When the retyped row still waits on a type reason, it asks a family question instead of the plain type's (`own_money.family_question` + `person_payee_review_options(side, current=family)`), so every answer keeps it family; an alert with no proven side is booked as sent and asks which way it went. Duplicate matching treats a
    family row as being on its `flow`'s side. The backfill never reads a family row, and a review
    accept without a type keeps a family row family.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
