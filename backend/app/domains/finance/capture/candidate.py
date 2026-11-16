@@ -23,14 +23,6 @@ from datetime import date
 # source record for audit and never creates a candidate. ``unknown`` is staged.
 BOOKABLE_KINDS = ("expense", "refund", "income", "transfer")
 
-# The candidate direction a bookable kind maps to.
-DIRECTIONS = {
-    "expense": "expense",
-    "refund": "refund",
-    "income": "income",
-    "transfer": "transfer",
-}
-
 
 @dataclass(frozen=True)
 class ParsedCandidate:

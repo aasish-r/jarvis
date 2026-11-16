@@ -6,6 +6,9 @@ hand-built candidate from source ``gmail``. No test touches the network or a
 model.
 """
 
+from datetime import date
+
+import pytest
 from sqlalchemy import func, select
 
 from app.domains.finance import service as finance_service
@@ -251,7 +254,14 @@ async def test_accept_direction_is_applied_before_matching(db, sample_user):
     assert await _count(db, user_id, FinanceTransaction) == 2
 
 
-async def test_card_bill_transfer_never_counts_as_spending(db, sample_user):
+@pytest.mark.parametrize(
+    ("kind", "spend_contribution"),
+    [("transfer", 0), ("income", 0), ("refund", -1_840_000)],
+)
+async def test_non_expense_kinds_book_without_inflating_spending(
+    db, sample_user, kind, spend_contribution
+):
+    """A card-bill transfer and income never count as spending; a refund subtracts."""
     user_id = sample_user.id
     await _seed_heads(db, user_id)
     await _account(db, user_id, "5678", kind="bank", name="SBI")
@@ -260,7 +270,7 @@ async def test_card_bill_transfer_never_counts_as_spending(db, sample_user):
         db,
         user_id,
         parsed(
-            kind="transfer",
+            kind=kind,
             amount_minor=1_840_000,
             merchant=None,
             account_last4="5678",
@@ -272,4 +282,32 @@ async def test_card_bill_transfer_never_counts_as_spending(db, sample_user):
         await db.execute(select(FinanceTransaction).where(FinanceTransaction.user_id == user_id))
     ).scalar_one()
     assert outcome.status == "auto_posted"
-    assert row.direction == "transfer"
+    assert row.direction == kind
+    total, _one_off = await finance_service.month_spend(db, user_id, SPEND_DAY)
+    assert total == spend_contribution
+
+
+async def test_same_reference_id_strong_merges_into_one_transaction(db, sample_user):
+    user_id = sample_user.id
+    await _seed_heads(db, user_id)
+    await _account(db, user_id, "2210")
+
+    first, _ = await ingest(db, user_id, parsed(reference_id="UTR-9001"))
+    # A different merchant, amount and day would defeat the amount/day matcher;
+    # only the shared reference id can identify this as the same payment.
+    second, _ = await ingest(
+        db,
+        user_id,
+        parsed(
+            reference_id="UTR-9001",
+            merchant="OTHER SHOP",
+            amount_minor=700_000,
+            occurred_on=date(2026, 10, 27),
+        ),
+        external_id="gmail-2",
+    )
+
+    assert first.status == "auto_posted"
+    assert second.status == "merged"
+    assert second.transaction_id == first.transaction_id
+    assert await _count(db, user_id, FinanceTransaction) == 1
