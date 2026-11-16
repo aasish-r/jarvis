@@ -25,8 +25,9 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
@@ -43,7 +44,7 @@ from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FinanceAccount, FinanceHead, FinanceTransaction
+from app.domains.finance.models import FAMILY, FinanceAccount, FinanceHead, FinanceTransaction
 from app.domains.finance.money import format_inr
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,18 @@ INFLOW = ("income", "refund")
 
 def flow_of(direction: str | None) -> tuple[str, ...]:
     return INFLOW if direction in INFLOW else OUTFLOW
+
+
+def _same_flow_rows(direction: str | None) -> ColumnElement[bool]:
+    """Rows on the same side of the money as ``direction``, a family row by its ``flow``."""
+    flow = flow_of(direction)
+    return or_(
+        FinanceTransaction.direction.in_(flow),
+        and_(
+            FinanceTransaction.direction == FAMILY,
+            FinanceTransaction.flow == ("in" if flow == INFLOW else "out"),
+        ),
+    )
 
 
 def utcnow() -> datetime:
@@ -323,7 +336,7 @@ async def _find_match(
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
-        FinanceTransaction.direction.in_(flow_of(direction or candidate.direction)),
+        _same_flow_rows(direction or candidate.direction),
         FinanceTransaction.amount_minor == candidate.amount_minor,
         FinanceTransaction.occurred_on == candidate.occurred_on,
     )
@@ -807,12 +820,17 @@ async def accept_candidate(
 
     if staged_row is not None:
         # Posts a row still waiting, or applies the overrides to one the owner
-        # already answered inline; either way the accept's choices are kept.
+        # already answered inline; either way the accept's choices are kept. A
+        # family row (booked at its plain type, then retyped) stays family
+        # unless the accept names a type.
+        accepted_direction = (
+            FAMILY if direction is None and staged_row.direction == FAMILY else resolved_direction
+        )
         transaction = await finance_service.update_transaction(
             db,
             user_id,
             staged_row,
-            {"status": "posted", "direction": resolved_direction, "head_id": resolved_head_id},
+            {"status": "posted", "direction": accepted_direction, "head_id": resolved_head_id},
         )
     else:
         try:

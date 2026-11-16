@@ -62,7 +62,7 @@ from app.domains.finance.capture.models import (
     FinanceSourceRecord,
 )
 from app.domains.finance.capture.trust import BANK_DKIM_DOMAINS
-from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.finance.models import FAMILY, FinanceAccount, FinanceTransaction
 from app.domains.finance.money import format_inr
 
 logger = logging.getLogger(__name__)
@@ -396,7 +396,7 @@ async def _record_of(
     return result.scalar_one_or_none()
 
 
-async def _side_of(db: AsyncSession, user_id: str, row: FinanceTransaction) -> str | None:
+async def side_of(db: AsyncSession, user_id: str, row: FinanceTransaction) -> str | None:
     reading = _reading(await _record_of(db, user_id, row))
     return reading.direction if reading is not None else None
 
@@ -549,7 +549,7 @@ async def pair(
             continue
         if credit.counter_account_id not in (None, debit.account_id):
             continue
-        if await _side_of(db, user_id, other) != opposite:
+        if await side_of(db, user_id, other) != opposite:
             continue
         legs = await _credit_leg_accounts(db, user_id, debit)
         if legs - {credit.account_id}:
@@ -578,8 +578,21 @@ async def book(
     account: FinanceAccount | None,
     rule,
 ) -> tuple[pipeline.IngestOutcome, tuple[str, ...]]:
-    """Classify one verified leg, book it through the shared core, then pair it."""
+    """Classify one verified leg, book it through the shared core, then pair it.
+
+    A **family** payee rule wins like any rule (so a family member is never a
+    self-transfer), and the leg is booked at its plain type first — the
+    candidate and its duplicate matching keep the proven side — then the row
+    becomes family with that side. A refund or an investment never does.
+    """
     reasons = list(parsed.stage_reasons)
+    family_flow: str | None = None
+    if parsed.kind == FAMILY:
+        if assessment.booking_type in ("refund", "investment"):
+            parsed = replace(parsed, kind=assessment.booking_type)
+        else:
+            family_flow = "in" if assessment.direction == "credit" else "out"
+            parsed = replace(parsed, kind="income" if family_flow == "in" else "expense")
     flow: Flow | None = None
     if not (rule is not None and rule.direction):  # the owner's payee rule wins
         flow = classify(
@@ -634,6 +647,12 @@ async def book(
         return outcome, tuple(reasons)
     row = await finance_service.get_transaction(db, user_id, outcome.transaction_id)
     if row is None:
+        return outcome, tuple(reasons)
+    if family_flow is not None:
+        if not row.user_edited and row.direction in ("expense", "income"):
+            await finance_service.update_transaction(
+                db, user_id, row, {"direction": FAMILY, "flow": family_flow}, owner_edit=False
+            )
         return outcome, tuple(reasons)
     if (
         flow is not None

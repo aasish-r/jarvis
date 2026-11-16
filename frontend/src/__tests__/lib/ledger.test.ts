@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   accountLabel,
+  familyFlowFrom,
   feedAmount,
   flattenFeed,
   groupByDay,
@@ -130,5 +131,31 @@ describe("labels", () => {
     expect(accountLabel({ name: "Plan 9", last4: "0009" })).toBe(
       "Plan 9 ••0009",
     );
+  });
+});
+
+describe("family money", () => {
+  it("keeps the side of the type it replaces, leaving a transfer to the server", () => {
+    expect(familyFlowFrom("expense")).toBe("out");
+    expect(familyFlowFrom("investment")).toBe("out");
+    expect(familyFlowFrom("income")).toBe("in");
+    expect(familyFlowFrom("refund")).toBe("in");
+    expect(familyFlowFrom("transfer")).toBeNull();
+    expect(familyFlowFrom("family", "in")).toBe("in");
+  });
+
+  it("signs the amount by its side and restores the side on undo", () => {
+    const received = row({
+      direction: "family",
+      flow: "in",
+      my_share_minor: 600000,
+    });
+    expect(feedAmount(received)).toEqual({ text: "+₹6,000", tone: "family" });
+    expect(feedAmount({ ...received, flow: "out" }).text).not.toContain("+");
+    expect(transactionUpdateFrom(received)).toMatchObject({
+      direction: "family",
+      flow: "in",
+    });
+    expect(transactionUpdateFrom(row())).not.toHaveProperty("flow");
   });
 });

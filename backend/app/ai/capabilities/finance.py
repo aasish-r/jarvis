@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import date
 
 from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -25,6 +26,7 @@ from app.ai.capabilities.views import render
 from app.domains.finance import holdings, service
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
+    FamilyFlow,
     HoldingsSummary,
     MonthResponse,
     OverviewResponse,
@@ -73,6 +75,8 @@ class SummaryOutput(OverviewResponse):
     invested_label: str
     income_label: str
     moved_label: str
+    family_label: str
+    """Family money, never Spent or Came in: "₹20,000 sent · ₹5,000 received"."""
     holdings: HoldingsSummary
     """What the owner holds per the last CAS statements (#359): totals by kind and
     the five largest; never priced live."""
@@ -100,6 +104,10 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
             "invested_label": _money(cash_flow.invested_minor),
             "income_label": _money(cash_flow.income_minor),
             "moved_label": _money(cash_flow.moved_minor),
+            "family_label": (
+                f"{_money(cash_flow.family_sent_minor)} sent · "
+                f"{_money(cash_flow.family_received_minor)} received"
+            ),
             "holdings": snapshot.model_dump(mode="json"),
             "holdings_label": (
                 f"{_money(snapshot.total_value_minor)} as of {snapshot.as_of:%d %b %Y}"
@@ -207,6 +215,7 @@ _DIRECTION_COPY = {
     "transfer": " moved between your accounts",
     "investment": " invested",
 }
+_FAMILY_COPY = {"out": " sent to family", "in": " received from family"}
 
 
 class LogExpenseInput(BaseModel):
@@ -219,6 +228,7 @@ class LogExpenseInput(BaseModel):
     title: str | None = None
     tags: list[str] = Field(default_factory=list)
     direction: TransactionDirection = "expense"
+    flow: FamilyFlow = Field(default="out", description="Family: in if received.")
     note: str | None = None
     occurred_on: date | None = None
     one_off: bool = False
@@ -253,12 +263,17 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
         "account_id": params.account_id,
         "task_id": params.task_id,
         "direction": params.direction,
+        "flow": params.flow,
     }
     transaction = await service.create_transaction(context.db, context.user_id, data)
     overview = await _overview_payload(context)
     where = f" at {params.merchant}" if params.merchant else ""
     head_copy = f" under {params.head}" if params.head else ""
-    kind_copy = _DIRECTION_COPY.get(params.direction, "")
+    kind_copy = (
+        _FAMILY_COPY.get(transaction.flow or "out", "")
+        if params.direction == "family"
+        else _DIRECTION_COPY.get(params.direction, "")
+    )
     share_copy = (
         f" (my share {_money(transaction.my_share_minor)} of {_money(transaction.amount_minor)})"
         if transaction.my_share_minor != transaction.amount_minor
@@ -288,7 +303,7 @@ finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
         "Record an expense or investment: total paid plus My share when paying "
-        "for others, Head, merchant, title, tags, date, one-off and optional task "
+        "for others, Head, merchant, title, tags, date, one-off and task "
         "link. Applies immediately; undoable."
     ),
     input_schema=LogExpenseInput,
@@ -310,6 +325,9 @@ class UpdateExpenseInput(BaseModel):
     title: str | None = None
     tags: list[str] = Field(default_factory=list)
     direction: TransactionDirection | None = None
+    # Not on the model's schema: setting family keeps the row's side, and the
+    # undo of a type change sends it back (the tool surface is budgeted).
+    flow: SkipJsonSchema[FamilyFlow | None] = None
     note: str | None = None
     occurred_on: date | None = None
     one_off: bool | None = None
@@ -340,6 +358,7 @@ async def _run_update_expense(
         "title",
         "tags",
         "direction",
+        "flow",
         "note",
         "occurred_on",
         "one_off",
@@ -369,6 +388,10 @@ async def _run_update_expense(
     for field in ("title", "direction"):
         if field in data:
             undo[field] = getattr(transaction, field)
+    if "direction" in data or "flow" in data:
+        # A family row's side goes back with its type.
+        undo["direction"] = transaction.direction
+        undo["flow"] = transaction.flow
     if "tags" in data:
         undo["tags"] = list(transaction.tags or [])
     if "head" in data:

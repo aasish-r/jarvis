@@ -14,7 +14,7 @@ describe("DirectionPicker", () => {
     render(<Harness />);
     const expense = screen.getByRole("radio", { name: "Expense" });
     const refund = screen.getByRole("radio", { name: "Refund" });
-    const investment = screen.getByRole("radio", { name: "Investment" });
+    const family = screen.getByRole("radio", { name: "Family" });
 
     expect(expense).toHaveAttribute("tabindex", "0");
     expect(refund).toHaveAttribute("tabindex", "-1");
@@ -27,7 +27,18 @@ describe("DirectionPicker", () => {
 
     fireEvent.keyDown(refund, { key: "ArrowLeft" });
     fireEvent.keyDown(expense, { key: "ArrowLeft" });
-    expect(investment).toHaveAttribute("aria-checked", "true");
-    expect(investment).toHaveFocus();
+    expect(family).toHaveAttribute("aria-checked", "true");
+    expect(family).toHaveFocus();
+  });
+
+  it("offers Family as one more type on the same control", () => {
+    render(<Harness />);
+    const group = screen.getByRole("radiogroup", { name: "Type" });
+    expect(group.querySelectorAll('[role="radio"]')).toHaveLength(6);
+    fireEvent.click(screen.getByRole("radio", { name: "Family" }));
+    expect(screen.getByRole("radio", { name: "Family" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 });

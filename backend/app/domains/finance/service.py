@@ -44,6 +44,8 @@ from app.domains.finance.models import (
     DEFAULT_CURRENCY,
     DEFAULT_HEADS,
     DEFAULT_PAYDAY_DAY,
+    FAMILY,
+    FAMILY_FLOWS,
     SPENDING_DIRECTIONS,
     TRANSACTION_DIRECTIONS,
     FinanceAccount,
@@ -110,6 +112,38 @@ def parse_directions(value: str | None) -> list[str] | None:
         allowed = ", ".join(TRANSACTION_DIRECTIONS)
         raise ValueError(f"Unknown type '{','.join(unknown) or value}'; use one of {allowed}.")
     return directions
+
+
+# The types that say money came in; every other non-family type says it went out.
+_INFLOW_DIRECTIONS = frozenset({"refund", "income"})
+# The types a family payee rule may retype: never a refund (a merchant's money
+# back) or an investment (a platform), whoever the payee is.
+_FAMILY_RETYPABLE = frozenset({"expense", "income", "transfer", FAMILY})
+
+
+def side_of_direction(direction: str, flow: str | None = None) -> str:
+    """``in`` or ``out``: which way a row's money went (family carries its own)."""
+    if direction == FAMILY:
+        return flow if flow in FAMILY_FLOWS else "out"
+    return "in" if direction in _INFLOW_DIRECTIONS else "out"
+
+
+async def _family_flow(db: AsyncSession, user_id: str, transaction: FinanceTransaction) -> str:
+    """The side a row keeps when it becomes family: the side of the type it had.
+
+    Income and refunds came in; expenses and investments went out. A transfer
+    does not say, so its email evidence decides (a credit leg came in); a
+    transfer with no evidence is taken as sent.
+    """
+    if transaction.direction == FAMILY:
+        return side_of_direction(FAMILY, transaction.flow)
+    if transaction.direction == "transfer":
+        from app.domains.finance.capture import own_money  # capture imports this module
+
+        side = await own_money.side_of(db, user_id, transaction)
+        if side in ("debit", "credit"):
+            return "in" if side == "credit" else "out"
+    return side_of_direction(transaction.direction)
 
 
 _TRANSACTION_NON_NULLABLE = (
@@ -995,6 +1029,40 @@ REVIEW_PATCH_FIELDS = frozenset(
     }
 )
 
+# A payment to or from a person is spending/income, family, or the owner's own
+# money moving. Question text is the capture's; these are its one-tap answers,
+# leading with the type the row already has so a tap on it only posts the row.
+_PERSON_ANSWERS = {
+    "debit": (
+        {"label": "Spending", "patch": {"direction": "expense"}},
+        {"label": "Family", "patch": {"direction": FAMILY}},
+        {"label": "Moved to my account", "patch": {"direction": "transfer"}},
+    ),
+    "credit": (
+        {"label": "Came in", "patch": {"direction": "income"}},
+        {"label": "Family", "patch": {"direction": FAMILY}},
+        {"label": "Moved from my account", "patch": {"direction": "transfer"}},
+    ),
+}
+
+
+def person_payee_review_options(side: str | None, current: str | None = None) -> list[dict]:
+    """The one-tap answers for "spending, family or money moved?" about a person.
+
+    ``side`` is the proven flow (``debit``/``credit``; anything else is treated
+    as a debit). ``current`` (the row's booked type) is moved first when it is
+    one of the answers. Every patch is reclassify-only and passes
+    ``REVIEW_PATCH_FIELDS``; ``family`` keeps the row's side, so the same
+    answer works on either side.
+    """
+    answers = [
+        {"label": option["label"], "patch": dict(option["patch"])}
+        for option in _PERSON_ANSWERS["credit" if side == "credit" else "debit"]
+    ]
+    answers.sort(key=lambda option: option["patch"]["direction"] != current)
+    return answers
+
+
 # --- The per-account question (#354) --------------------------------------------
 #
 # The first rows capture books on an account it just discovered ask one question
@@ -1121,6 +1189,11 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     await ensure_default_heads(db, user_id)
     review_options = await _review_options(db, user_id, data.get("review_options"))
     head, account_id, task_id = await _validate_transaction_links(db, user_id, data)
+    flow = None
+    if direction == FAMILY:
+        flow = data.get("flow") or "out"
+        if flow not in FAMILY_FLOWS:
+            raise ValueError("A family row's flow is out (sent) or in (received).")
     transaction = FinanceTransaction(
         user_id=user_id,
         occurred_on=day,
@@ -1128,6 +1201,7 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         my_share_minor=my_share_minor,
         currency=data.get("currency") or "INR",
         direction=direction,
+        flow=flow,
         one_off=bool(data.get("one_off", False)),
         head_id=head.id if head is not None else None,
         account_id=account_id,
@@ -1159,7 +1233,15 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
 # The fields whose *changed value* claims a row for the owner. Review state, a
 # task link, a note or a place never does; nor does re-sending a current value
 # (answering with the type the row already has).
-_CLAIMING_FIELDS = ("title", "head_id", "tags", "direction", "amount_minor", "my_share_minor")
+_CLAIMING_FIELDS = (
+    "title",
+    "head_id",
+    "tags",
+    "direction",
+    "flow",
+    "amount_minor",
+    "my_share_minor",
+)
 
 
 def _claim_snapshot(transaction: FinanceTransaction) -> tuple:
@@ -1255,6 +1337,13 @@ async def update_transaction(
     else:
         share_input = transaction.my_share_minor
     share = _validate_transaction_amounts(amount_minor, share_input, direction)
+    flow: str | None = None
+    if direction == FAMILY:
+        # Becoming family keeps the side of the type the row had; an explicit
+        # flow (the owner says which way) wins.
+        flow = data.get("flow") or await _family_flow(db, user_id, transaction)
+        if flow not in FAMILY_FLOWS:
+            raise ValueError("A family row's flow is out (sent) or in (received).")
 
     account_id = data.get("account_id", transaction.account_id)
     if account_id is not None and await get_account(db, user_id, account_id) is None:
@@ -1291,6 +1380,7 @@ async def update_transaction(
     if data.get("occurred_on") is not None:
         transaction.occurred_on = data["occurred_on"]
     transaction.direction = direction
+    transaction.flow = flow
     if data.get("status") is not None:
         transaction.status = data["status"]
     if data.get("one_off") is not None:
@@ -1519,14 +1609,16 @@ def month_bounds(value: str) -> tuple[date, date]:
 async def month_cash_flow(
     db: AsyncSession, user_id: str, *, month: str | None = None, as_of: date | None = None
 ) -> MonthResponse:
-    """One local month: Spent · Invested · Came in · Moved between yours.
+    """One local month: Spent · Invested · Came in · Moved between yours · Family.
 
     Spent is Expense My share minus refunds (the same rule as trends and
     Available's month spend); investments, income and transfers each have their
-    own figure and never touch Spent. ``by_head`` and ``top_tags`` are spending
-    only; ``invested_by_platform`` groups investments by counterparty, falling
-    back to the merchant, then the account name. A ``needs_review`` row counts in
-    none of them until answered; its total amount is ``needs_review_minor``.
+    own figure and never touch Spent. Family money is never Spent or Came in: it
+    is two figures, sent and received, kept apart rather than netted.
+    ``by_head`` and ``top_tags`` are spending only; ``invested_by_platform``
+    groups investments by counterparty, falling back to the merchant, then the
+    account name. A ``needs_review`` row counts in none of them until answered;
+    its total amount is ``needs_review_minor``.
     """
     start = parse_month(month) if month else windows.month_start(as_of or await today(db, user_id))
     end = windows.month_end_exclusive(start)
@@ -1551,6 +1643,7 @@ async def month_cash_flow(
         account_names = {row[0]: row[1] for row in accounts.all()}
 
     spent = invested = income = moved = needs_review = needs_review_minor = 0
+    family_sent = family_received = 0
     by_head: dict[str | None, int] = {}
     platforms: dict[str, dict] = {}
     tags: dict[str, dict] = {}
@@ -1590,6 +1683,11 @@ async def month_cash_flow(
             income += row.amount_minor
         elif row.direction == "transfer":
             moved += row.amount_minor
+        elif row.direction == FAMILY:
+            if side_of_direction(FAMILY, row.flow) == "in":
+                family_received += row.amount_minor
+            else:
+                family_sent += row.amount_minor
 
     head_names: dict[str, str] = {}
     head_ids = {head_id for head_id in by_head if head_id}
@@ -1633,6 +1731,8 @@ async def month_cash_flow(
         invested_minor=invested,
         income_minor=income,
         moved_minor=moved,
+        family_sent_minor=family_sent,
+        family_received_minor=family_received,
         needs_review_count=needs_review,
         needs_review_minor=needs_review_minor,
         by_head=head_rows,
@@ -1774,10 +1874,6 @@ async def delete_payee_rule(db: AsyncSession, rule: FinancePayeeRule) -> None:
 
 RULE_UNDO_TTL = timedelta(hours=24)
 RULE_FIELDS = ("head_id", "direction", "tags", "title")
-# A rule's type is only re-applied within the same side of the money flow: a
-# refund or income row never becomes spending (or the reverse) because a payee's
-# other rows were corrected.
-_INFLOW_DIRECTIONS = frozenset({"refund", "income"})
 _RULE_STATE_FIELDS = ("match_key", "label", "head_id", "direction", "tags", "title")
 
 
@@ -1790,8 +1886,18 @@ def _row_payee(transaction: FinanceTransaction) -> tuple[str, str] | None:
     return None
 
 
-def _same_flow(a: str, b: str) -> bool:
-    return (a in _INFLOW_DIRECTIONS) == (b in _INFLOW_DIRECTIONS)
+def rule_retypes(rule_direction: str, row: FinanceTransaction) -> bool:
+    """Whether a payee rule's type may be re-applied to ``row``.
+
+    A type stays on its side of the money flow: a refund or income row never
+    becomes spending (or the reverse) because a payee's other rows were
+    corrected, and a family row's side is its ``flow``. Family is both sides by
+    nature, so a family rule retypes the payee's expenses, income and transfers
+    either way, but never a refund (a merchant's money back) or an investment.
+    """
+    if rule_direction == FAMILY:
+        return row.direction in _FAMILY_RETYPABLE
+    return side_of_direction(rule_direction) == side_of_direction(row.direction, row.flow)
 
 
 def _values_of(obj, fields) -> dict:
@@ -1816,9 +1922,10 @@ async def apply_rule_from_transaction(
     already knows with an empty value. It is then re-applied, all time, to the
     owner's other live, not-``user_edited`` rows of the same payee without
     claiming them. A row's type is never moved across the inflow/outflow
-    boundary and its status is never changed: a row that was asking a question
-    keeps asking, with the fields filled in. Returns ``(rule, applied_count,
-    undo_token)``.
+    boundary (a family rule retypes either side but never a refund or an
+    investment, see :func:`rule_retypes`) and its status is never changed: a
+    row that was asking a question keeps asking, with the fields filled in.
+    Returns ``(rule, applied_count, undo_token)``.
     """
     payee = _row_payee(transaction)
     if payee is None:
@@ -1884,8 +1991,12 @@ async def apply_rule_from_transaction(
         wanted: dict = {}
         if rule.head_id is not None:
             wanted["head_id"] = rule.head_id
-        if rule.direction is not None and _same_flow(rule.direction, row.direction):
+        if rule.direction is not None and rule_retypes(rule.direction, row):
             wanted["direction"] = rule.direction
+            # A row that becomes family keeps its side; any other type has none.
+            wanted["flow"] = (
+                await _family_flow(db, user_id, row) if rule.direction == FAMILY else None
+            )
             if rule.direction not in _SPENDING_DIRECTIONS:
                 wanted["my_share_minor"] = row.amount_minor
         if rule.tags is not None:

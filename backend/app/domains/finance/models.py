@@ -39,10 +39,16 @@ DEFAULT_PAYDAY_DAY = 29
 DEFAULT_BUFFER_MINOR = 1_000_000  # ₹10,000
 
 ACCOUNT_KINDS = ("bank", "credit_card", "investment")
-TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment")
+TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment", "family")
 # Spending, trends, month spend and a task's Actual cost count only these two
-# (refunds subtract); transfers, investments and income never count.
+# (refunds subtract); transfers, investments, income and family never count.
 SPENDING_DIRECTIONS = ("expense", "refund")
+# Money sent to or received from family: never Spent, never Came in. It is the
+# one type that does not say which way the money went, so a family row also
+# stores its ``flow`` (``out`` sent, ``in`` received); every other row leaves
+# ``flow`` NULL because its type already says it.
+FAMILY = "family"
+FAMILY_FLOWS = ("out", "in")
 MAX_TAGS = 8
 MAX_TAG_LENGTH = 40
 TRANSACTION_SOURCES = ("manual", "gmail", "phone", "sms", "import")
@@ -127,7 +133,7 @@ class FinanceHead(OwnedBase, TimestampMixin):
 
 
 class FinanceTransaction(OwnedBase, TimestampMixin):
-    """One recorded payment, refund, income, transfer or investment.
+    """One recorded payment, refund, income, transfer, investment or family move.
 
     ``amount_minor`` is the **total paid**; ``my_share_minor`` is the owner's
     part and defaults to the full amount. Spending reads count only My share.
@@ -142,8 +148,11 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     __tablename__ = "finance_transactions"
     __table_args__ = (
         CheckConstraint(
-            "direction IN ('expense', 'refund', 'income', 'transfer', 'investment')",
+            "direction IN ('expense', 'refund', 'income', 'transfer', 'investment', 'family')",
             name="ck_finance_transactions_direction",
+        ),
+        CheckConstraint(
+            "flow IS NULL OR flow IN ('out', 'in')", name="ck_finance_transactions_flow"
         ),
         CheckConstraint(
             "source IN ('manual', 'gmail', 'phone', 'sms', 'import')",
@@ -218,6 +227,9 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     trip_opt_out: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    # Which way a ``family`` row's money went: ``out`` (sent) or ``in``
+    # (received). NULL on every other type; the service keeps the two in step.
+    flow: Mapped[str | None] = mapped_column(String(3), nullable=True)
 
 
 class FinanceTaskBudget(OwnedBase, TimestampMixin):
@@ -327,7 +339,7 @@ class FinancePayeeRule(OwnedBase, TimestampMixin):
         UniqueConstraint("user_id", "match_key", name="uq_finance_payee_rules_user_key"),
         CheckConstraint(
             "direction IS NULL OR "
-            "direction IN ('expense', 'refund', 'income', 'transfer', 'investment')",
+            "direction IN ('expense', 'refund', 'income', 'transfer', 'investment', 'family')",
             name="ck_finance_payee_rules_direction",
         ),
     )

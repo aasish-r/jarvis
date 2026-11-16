@@ -24,7 +24,13 @@ import {
   type AmountTone,
 } from "./ledger";
 
-export type FeedFilter = "all" | "spending" | "invested" | "moved" | "review";
+export type FeedFilter =
+  | "all"
+  | "spending"
+  | "invested"
+  | "moved"
+  | "family"
+  | "review";
 
 interface Props {
   rows: FinanceTransaction[];
@@ -56,6 +62,7 @@ const FILTERS: { id: Exclude<FeedFilter, "review">; label: string }[] = [
   { id: "spending", label: "Spending" },
   { id: "invested", label: "Invested" },
   { id: "moved", label: "Moved" },
+  { id: "family", label: "Family" },
 ];
 
 const AMOUNT_TONE: Record<AmountTone, TextTone> = {
@@ -63,6 +70,7 @@ const AMOUNT_TONE: Record<AmountTone, TextTone> = {
   credit: "primary",
   invested: "gold",
   moved: "dim",
+  family: "secondary",
 };
 
 /**
@@ -239,6 +247,9 @@ function FeedRow({
     subParts.push(
       row.counterparty ? `Invested · ${row.counterparty}` : "Invested",
     );
+  }
+  if (row.direction === "family") {
+    subParts.push(row.flow === "in" ? "From family" : "To family");
   }
   if (row.place) subParts.push(row.place);
 

@@ -61,9 +61,17 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   **My share only** — paying ₹6,000 for a ₹2,000 dinner counts ₹2,000. There is no receivable, person,
   group or settlement record: the amount coming back is a plain note.
 - **A row has one type** (`direction`): `expense`, `refund`, `income`, `transfer` (Moved between
-  yours) or `investment`. **Only expenses and refunds are spending** — refunds subtract; income,
-  transfers and investments never count in spending, trends, month spend or a task's Actual cost, and
-  are never split (My share is the whole amount). Each has its own month figure instead.
+  yours), `investment` or `family`. **Only expenses and refunds are spending** — refunds subtract;
+  income, transfers, investments and family never count in spending, trends, month spend or a task's
+  Actual cost, and are never split (My share is the whole amount). Each has its own month figure
+  instead.
+- **Family money** (`family`) is money sent to or received from family: never Spent and never Came
+  in. It is the one type that does not say which way the money went, so a family row also stores
+  `flow` (`out` sent, `in` received; NULL on every other type, and cleared when a row leaves
+  family). **Becoming family keeps the side of the type the row had**: income and refunds came in,
+  expenses and investments went out, and a transfer takes its side from its email evidence (a
+  credit leg came in; no evidence → sent). An explicit `flow` (POST/PATCH, or the Assistant's log)
+  wins; a new family row defaults to sent. A changed `flow` claims the row like a changed type.
 - **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
   out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
   answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
@@ -84,7 +92,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `review_options` (`{label, patch}`). A one-tap answer may only reclassify the row: a patch may carry
   `direction`, `head_id`, `head`, `title`, `tags`, `counterparty`, `counter_account_id`, `place` and
   `one_off` — never money, the date, the account, the source identity, a task link, a note, the
-  merchant or review state. It is validated as a `TransactionUpdate`, every reference must already
+  merchant or review state. `direction` may be `family` (the row keeps its side, so one answer
+  works on a debit or a credit); `service.person_payee_review_options(side, current)` is the
+  "spending, family or money moved?" answer set for a payment to or from a person (debit:
+  Spending / Family / Moved to my account; credit: Came in / Family / Moved from my account; the
+  booked type first). Question text stays with capture. It is validated as a `TransactionUpdate`, every reference must already
   be the owner's, and a Head named by `head` must already exist (a tap never creates a Head). It is
   stored with only the keys it sets. Answering is a PATCH with that patch plus `status: "posted"`. Posting
   **keeps** the question and options stored (the UI shows them only while the row needs review), and
@@ -130,8 +142,12 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   rule from the row's *current* values for those fields (an empty value never wipes what the rule
   knows), then re-applies the rule, all time, to the owner's other live rows of the same key that
   are not `user_edited`, without claiming them. A row's type is never moved across the
-  inflow/outflow boundary (refund/income vs expense/investment/transfer; head and tags still apply),
-  My share follows a type that is not expense/refund, and status is never changed: a row that was
+  inflow/outflow boundary (refund/income vs expense/investment/transfer, a family row by its
+  `flow`; head and tags still apply). **Family is both sides by nature**: a `family` rule retypes
+  the payee's expenses, income and transfers either way (each keeping its side), but never a
+  refund (a merchant's money back) or an investment (`service.rule_retypes`). A non-family rule
+  retypes a family row only on the same side, and clears its `flow`. Undo restores `flow` with the
+  type. My share follows a type that is not expense/refund, and status is never changed: a row that was
   asking a question keeps asking, now with the fields filled in. Returns
   `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row holding, per changed
   row and for the rule, the before and applied values; `POST /rules/undo/{token}` (204) reverts each
@@ -192,7 +208,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   Available window and the trends current month. Adds `available_label`, `window_label` and
   `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise. It also carries
   the month cash flow (`cash_flow`, the same read as `GET /month`) with `invested_label`,
-  `income_label` and `moved_label` (Spent is quoted once, as `month_spend_label`), so "how much did I
+  `income_label`, `moved_label` and `family_label` ("₹20,000 sent · ₹5,000 received") (Spent is
+  quoted once, as `month_spend_label`), so "how much did I
   invest" and "how much did I spend" come from the same ledger as the screen. Available never adds
   expected salary; the cash flow's income is money already received. It also carries `holdings`
   — a summary of the same read as `GET /holdings`: `as_of`, `total_value_minor`, `count`,
@@ -205,11 +222,12 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `place` and `counterparty` for the model to quote.
 - `finance.log_expense` (write) — total paid, My share, Head (created inline when new), merchant,
   `title`, `tags`, the type (`direction`, default `expense`; `investment` books Invested with
-  the merchant as the platform), date, One-off, account and optional task link; re-renders Available;
-  undo soft-deletes the row.
+  the merchant as the platform; `family` with `flow` `out` (default) or `in` for money received),
+  date, One-off, account and optional task link; re-renders Available; undo soft-deletes the row.
 - `finance.update_expense` (write) — correct any of those fields (a changed title/Head/tags/type/
-  amount marks the row `user_edited`);
-  undo restores the prior values, including My share when the type changed.
+  amount marks the row `user_edited`); setting `family` keeps the row's side. Its `flow` is
+  schema-hidden (only its undo sends one, tool surface budget);
+  undo restores the prior values, including My share when the type changed and a family row's side.
 - Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
   payee", #357), not a second write the model chooses.
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
@@ -239,7 +257,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   filter at My share) — the totals are a separate aggregate query, never a sum of the fetched page.
 - `POST|GET|PATCH /transactions/{id}`, `DELETE /transactions/{id}` (soft), `POST .../restore`. Rows
   carry `title`, `tags`, `counterparty`, `counter_account_id`, `place`, `review_question`,
-  `review_options`, `user_edited` and `evidence_count`; POST/PATCH accept the editable ones.
+  `review_options`, `user_edited`, `evidence_count` and `flow` (family rows only); POST/PATCH accept
+  the editable ones.
 - `GET /transactions/{id}/evidence` — the source records behind a row:
   `{id, source, kind, sender, subject, received_at, summary, url}`, never the raw body. `url` opens that exact email in Gmail (`https://mail.google.com/mail/?authuser=<connected finance address>#all/<Gmail message id>`; the RFC 822 Message-ID is not stored, so `#all/<id>` it is) and is null for non-Gmail sources or when no Gmail connection exists (built in `capture/evidence.py::gmail_message_url`). A merged row's two legs each carry their own link. `kind` comes
   from the extraction kind stored on the record (`bank_alert`/`upi_alert` → `bank_alert`,
@@ -247,7 +266,9 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `other`); older records without one fall back to the candidate's account kind. `summary` is the
   record's header line ("HDFC Bank card alert · ₹3,883 · Sri Sita Rama Fuels"), else the parse note.
 - `GET /month?month=YYYY-MM` (default: owner-local current month) — Spent (expense My share − refunds),
-  Invested, Came in (income), Moved (transfers) — all posted rows only — the month's
+  Invested, Came in (income), Moved (transfers), and family money as **two** figures,
+  `family_sent_minor` and `family_received_minor` (never netted: ₹50,000 to parents and ₹50,000
+  back from a sibling are two facts, and a net ₹0 would hide both) — all posted rows only — the month's
   `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
   (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name, grouped
   on the payee key so "Zerodha Broking" and "ZERODHA BROKING LTD" are one platform shown under its
@@ -510,6 +531,13 @@ ordinary ledger writes, and nothing books from text code has not verified.
    the end of the next extraction pass (marker: a `finance_import_cursors` row, source
    `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
+   **Family**: a payee rule of type `family` wins over every own-money rule (so a family member
+   is never a self-transfer; a relative who only shares the owner's surname never matches the
+   self-name rule anyway). The leg is booked at its plain type first (debit → expense, credit →
+   income), so the candidate and duplicate matching keep the proven side, then retyped `family`
+   with that `flow`; a refund or investment alert stays what it is. Duplicate matching treats a
+   family row as being on its `flow`'s side. The backfill never reads a family row, and a review
+   accept without a type keeps a family row family.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
@@ -841,3 +869,10 @@ CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`)
   the stock-symbol column, redeemed schemes, partial statements, token-only traces.
 - `backend/tests/domains/test_finance_cas_tools.py` — `cas-check` counts-only and read-only,
   `cas-requeue`, the CLI wiring.
+- `backend/tests/domains/test_finance_family.py` — family money: never Spent/Came in, sent and
+  received reported apart, `direction=family` and comma lists, the side kept on retype, a family
+  rule both ways (never a refund/investment/`user_edited` row) with undo, the person-payee answers,
+  later mail from a family payee (both sides, duplicate merge, over the self-name rule, never a
+  merchant refund), the backfill leaving family rows alone, and the Assistant's log/update/undo.
+- `backend/tests/domains/test_finance_family_migration.py` — the family migration up/down (data
+  mapped back on downgrade) on the single head.
