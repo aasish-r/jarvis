@@ -400,6 +400,17 @@ account ("Is HDFC Bank ••2210 yours?"); "Yes, mine" confirms it and posts th
 Domain: `backend/app/domains/finance/capture/accounts.py`.
 _Avoid_: Auto account, detected card, linked account.
 
+**Money question**:
+A question a ledger row asks because code could not settle it — its own
+`review_question` ("₹3,883 at HP — fuel or travel?"), or one question for every
+row waiting on a Discovered account ("Is HDFC Bank ••2210 yours?"). Derived from
+the ledger, never stored on its own; a few wait in the bell as `finance_review`
+items, the rest on Money's "Needs a look". Opening one, from either place, is a
+Conversation where the owner taps an answer or says it in words; it goes away by
+whatever path answers, removes or re-keys its rows. Domain:
+`backend/app/domains/finance/review_queue.py` (bell mirror: `review_bell.py`).
+_Avoid_: Review item, alert, task (it is not a to-do), notification.
+
 **Pre-triage**:
 The deterministic step that settles an email before any model call when code
 already knows the answer: a sender on no allowlist, an OTP, a statement notice, a

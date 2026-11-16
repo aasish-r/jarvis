@@ -225,6 +225,12 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # password is a settings-drawer secret with no Assistant tool by design.
         # Family money rides on the same tools: the `family` type on list/log/
         # update, `flow` on log, and the month's family figures on summary.
+        # Money questions ("Needs a look", the bell's finance_review items) ride
+        # on finance.update_expense rather than a new tool: `answer` picks one of
+        # the question's answers (an account's "Yes, mine" / "Not mine" too),
+        # and the owner's own words are an ordinary correction posted with
+        # status "posted"; the open Pane's row is the default target. The
+        # hidden finance.restore_review undoes either, account included.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

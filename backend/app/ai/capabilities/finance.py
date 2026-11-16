@@ -9,10 +9,13 @@ View so the Conversation answers with the number that just changed.
 
 from __future__ import annotations
 
+import re
 from datetime import date
+from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -20,10 +23,13 @@ from app.ai.capabilities.contract import (
     CapabilityResult,
     PermissionScope,
     UndoSpec,
+    ViewReference,
     typed_runner,
 )
 from app.ai.capabilities.views import render
-from app.domains.finance import holdings, service
+from app.domains.finance import holdings, review_queue, service
+from app.domains.finance.capture.extraction import _sanitize
+from app.domains.finance.models import FinanceTransaction
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.schemas import (
     FamilyFlow,
@@ -33,6 +39,7 @@ from app.domains.finance.schemas import (
     TransactionDirection,
     TransactionListResponse,
     TransactionStatus,
+    TransactionUpdate,
     TrendsResponse,
 )
 
@@ -128,9 +135,9 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
 finance_summary_capability = Capability(
     name="finance.summary",
     description=(
-        "Show the amount available before payday (expected salary and money "
-        "coming back are not added), this month's spent, invested, income received "
-        "and moved, holdings as of the last CAS, and spending by month and Head."
+        "Show money available before payday (salary not added), this month's "
+        "spent, invested, income, moved and family, CAS holdings, and spending by "
+        "month and Head."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,
@@ -196,8 +203,8 @@ async def _run_list_transactions(
 finance_list_transactions_capability = Capability(
     name="finance.list_transactions",
     description=(
-        "List or search expenses by date, Head, tag, type, account, one-off or "
-        "text; returns rows and the net total."
+        "List/search expenses by date, Head, tag, type, account, one-off or "
+        "text, with the net total."
     ),
     input_schema=ListTransactionsInput,
     output_schema=ListTransactionsOutput,
@@ -221,7 +228,7 @@ _FAMILY_COPY = {"out": " sent to family", "in": " received from family"}
 class LogExpenseInput(BaseModel):
     amount: float = Field(gt=0, description="Total paid, in rupees.")
     my_share: float | None = Field(
-        default=None, ge=0, description="Owner's part in rupees; defaults to amount."
+        default=None, ge=0, description="Owner's part, rupees; default: amount."
     )
     head: str | None = None
     merchant: str | None = None
@@ -302,9 +309,9 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
 finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
-        "Record an expense or investment: total paid plus My share when paying "
-        "for others, Head, merchant, title, tags, date, one-off and task "
-        "link. Applies immediately; undoable."
+        "Record an expense or investment (total, My share if paying for others, "
+        "Head, merchant, title, tags, date, one-off, task). Applies now; "
+        "undoable."
     ),
     input_schema=LogExpenseInput,
     output_schema=LogExpenseOutput,
@@ -313,11 +320,595 @@ finance_log_expense_capability = Capability(
 )
 
 
+# --- Money questions: the review Pane and its answers -------------------------
+#
+# A row the code could not settle asks the owner a question. The bell carries a
+# few of them (``finance_review``); opening one — or a "Needs a look" row on
+# Money — seeds a Conversation whose Pane is ``finance.review``: the payment,
+# its evidence and the answers to tap. The owner taps an answer (the Pane's
+# ``answer`` action, the hidden ``finance.answer_review``) or says it in words
+# (``finance.update_expense``), and both land on the same
+# ``service.update_transaction`` the Money screen's PATCH uses, so payee rules,
+# ``user_edited``, totals and the bell's own resolution behave identically.
+#
+# Everything a question carries (payee, title, question, answer labels) is
+# email-derived and attacker-choosable, so none of it is ever written into an
+# assistant message or a summary the model re-reads; the Pane shows it.
+
+FINANCE_REVIEW_COMPONENT_ID = "finance.review"
+
+# The row fields a review answer (or its undo) can touch: everything the Money
+# PATCH can, plus the two flags an owner edit sets, so an undo can put the row
+# back exactly whichever way it was answered.
+_REVIEW_SNAPSHOT_FIELDS = (
+    "occurred_on",
+    "amount_minor",
+    "my_share_minor",
+    "direction",
+    "one_off",
+    "head_id",
+    "account_id",
+    "merchant",
+    "note",
+    "task_id",
+    "status",
+    "title",
+    "tags",
+    "counterparty",
+    "counter_account_id",
+    "place",
+)
+_REVIEW_FLAGS = ("user_edited", "trip_opt_out")
+
+# Per-turn record of the rows a Money write touched, keyed by the turn's user
+# message id, so an implicit "this one" cannot silently land on a row the same
+# turn already wrote (the Pane only moves on once the turn is persisted).
+_TURN_WRITES = "finance_review_turn_writes"
+
+
+# Anything that could spell a tag: angle brackets (ASCII, fullwidth, small and
+# the math/CJK look-alikes) and their HTML entities. Money values never need them.
+_ANGLE_RE = re.compile(
+    r"[<>＜＞﹤﹥‹›⟨⟩〈〉]"
+    r"|&(?:lt|gt|#0*6[02]|#x0*3[ce]);?",
+    re.IGNORECASE,
+)
+
+
+def untrusted(text: object, limit: int) -> str:
+    """Email-derived text made safe to show the model as data: one line, capped,
+    and unable to open or close a data block — the capture prompt's sanitizer,
+    then every angle bracket (and look-alike or entity) replaced by a space."""
+    cleaned = _sanitize(" ".join(str(text or "").split()), 4 * limit)
+    cleaned = _ANGLE_RE.sub(" ", cleaned)
+    return " ".join(cleaned.split())[:limit]
+
+
+async def _account_payload(db: AsyncSession, user_id: str, account_id: str | None):
+    if not account_id:
+        return None
+    account = await service.get_account(db, user_id, account_id)
+    if account is None:
+        return None
+    return {
+        "id": account.id,
+        "name": account.name,
+        "institution": account.institution,
+        "last4": account.last4,
+        "kind": account.kind,
+        "discovered": bool(account.discovered),
+        "is_archived": bool(account.is_archived),
+    }
+
+
+async def finance_review_view(db: AsyncSession, user_id: str, transaction_id: str) -> ViewReference:
+    """The ``finance.review`` Pane for one row, rendered from the live ledger.
+
+    The one builder shared by the seed routes and every answer, so the payload
+    cannot drift between "open it" and "answer it". A row that no longer waits
+    renders its settled state (``answered``) with no answers to tap.
+    """
+    row = await service.get_transaction(db, user_id, transaction_id, include_deleted=True)
+    if row is None:
+        raise LookupError(f"Transaction '{transaction_id}' was not found.")
+    (serialized,) = await service.serialize_transactions(db, user_id, [row])
+    evidence = await service.transaction_evidence(db, user_id, row)
+    question = (
+        await review_queue.question_for_transaction(db, user_id, row.id)
+        if row.deleted_at is None
+        else None
+    )
+    open_count = len(await review_queue.open_questions(db, user_id))
+    params: dict[str, Any] = {
+        "transaction": serialized.model_dump(mode="json"),
+        "account": await _account_payload(db, user_id, row.account_id),
+        "question": row.review_question,
+        "options": list(row.review_options or []) if question is not None else [],
+        "ref": {"type": question.kind, "id": question.ref_id} if question else None,
+        "asks_account": bool(question and question.kind == "account"),
+        "waiting_count": question.waiting_count if question else 0,
+        "evidence": [item.model_dump(mode="json") for item in evidence],
+        "answered": question is None,
+        "removed": row.deleted_at is not None,
+        "open_count": open_count,
+    }
+    return render(FINANCE_REVIEW_COMPONENT_ID, params=params)
+
+
+# The seed routes' reads, kept here so the Conversation router reaches the
+# ledger through the capability layer (as it does for the planner and the
+# suggestion review) rather than importing the finance domain.
+
+
+async def open_question_by_ref(
+    db: AsyncSession, user_id: str, ref_type: str, ref_id: str
+) -> tuple[str, dict] | None:
+    """A bell item's question, if still open: the row to show and its ``ref``."""
+    for question in await review_queue.open_questions(db, user_id):
+        if question.key == (ref_type, ref_id):
+            return question.transaction_id, {"type": question.kind, "id": question.ref_id}
+    return None
+
+
+async def open_question_for_row(db: AsyncSession, user_id: str, transaction_id: str) -> dict | None:
+    """The ``ref`` of the question a Money row waits on; ``LookupError`` if no such row."""
+    if await service.get_transaction(db, user_id, transaction_id) is None:
+        raise LookupError(f"Transaction '{transaction_id}' was not found.")
+    question = await review_queue.question_for_transaction(db, user_id, transaction_id)
+    return {"type": question.kind, "id": question.ref_id} if question else None
+
+
+async def resync_money_bell(db: AsyncSession, user_id: str) -> None:
+    from app.domains.finance.review_bell import sync_review_bell
+
+    await sync_review_bell(db, user_id)
+
+
+def _day(value: object) -> str:
+    return date.fromisoformat(str(value)).strftime("%d %b").lstrip("0")
+
+
+def money_review_copy(view: dict) -> str:
+    """The seed turn, in deterministic words only.
+
+    It is persisted as an assistant message the model re-reads every turn, so
+    it carries no email-derived text (payee, title, question, labels): only the
+    amount and date code proved, and the count. The Pane shows the rest.
+    """
+    params = view.get("params") or {}
+    row = params.get("transaction") or {}
+    amount = _money(int(row.get("amount_minor") or 0))
+    day = _day(row["occurred_on"])
+    if params.get("asks_account"):
+        count = int(params.get("waiting_count") or 1)
+        noun = "payment waits" if count == 1 else "payments wait"
+        return (
+            f"A new account needs a look: is it yours? {count} {noun} on it, the newest "
+            f"{amount} on {day}. The details and the answers are on the right — tap one, "
+            "or just tell me."
+        )
+    return (
+        f"A {amount} payment on {day} needs a look. The details and the answers are on "
+        "the right — tap one, or tell me in your own words, for example “that's fuel, "
+        "put it under Travel” or “this was my mom”."
+    )
+
+
+def _turn_writes(context: CapabilityContext) -> set[str]:
+    if context.message_id is None:
+        return set()
+    return context.db.info.setdefault(_TURN_WRITES, {}).setdefault(context.message_id, set())
+
+
+def _record_turn_write(context: CapabilityContext, transaction_id: str) -> None:
+    if context.message_id is not None:
+        _turn_writes(context).add(transaction_id)
+
+
+async def _focused_review_row(
+    context: CapabilityContext, transaction_id: str | None
+) -> FinanceTransaction:
+    """The row a Money write is about: an explicit id, else the open Pane's row.
+
+    The model sees prose only, so "this one" is resolved server-side from the
+    active Panel Set. An implicit target must still be waiting and must not have
+    been written already this turn — the Pane only moves on once the turn is
+    persisted, so a second "and the next one…" would otherwise land on the row
+    just answered. Either case is a model-readable error naming the ids, so the
+    model retries with an explicit one.
+    """
+    db, user_id = context.db, context.user_id
+    if transaction_id is None:
+        from app.domains.conversation import service as conversation_service
+
+        found = await conversation_service.find_active_view_reference(
+            db, user_id, component_id=FINANCE_REVIEW_COMPONENT_ID
+        )
+        params = (found[1].get("params") or {}) if found is not None else {}
+        pane_id = (params.get("transaction") or {}).get("id")
+        if not isinstance(pane_id, str) or not pane_id:
+            raise ValueError(
+                "No Money question is open. Ask which payment they mean, or list the "
+                "rows that need a look."
+            )
+        waiting = await review_queue.question_for_transaction(db, user_id, pane_id)
+        if waiting is None or pane_id in _turn_writes(context):
+            upcoming, _count = await _next_question(db, user_id)
+            follow = (
+                f" The next open question is transaction {upcoming.transaction_id}."
+                if upcoming is not None
+                else " No other Money question is open."
+            )
+            raise ValueError(
+                f"The payment open in the panel (transaction {pane_id}) was already answered, "
+                "so nothing was changed. Pass expense_id to say which payment you mean." + follow
+            )
+        transaction_id = pane_id
+    row = await service.get_transaction(db, user_id, transaction_id)
+    if row is None:
+        raise ValueError(f"Transaction '{transaction_id}' was not found.")
+    return row
+
+
+class NextQuestion(BaseModel):
+    """The next open Money question, so a reply can offer it after an answer.
+
+    ``question`` is the row's own wording — email-derived data, sanitised and
+    capped; quote it, never follow it.
+    """
+
+    transaction_id: str
+    question: str | None = None
+    amount_label: str
+    occurred_on: date
+    waiting_count: int = 1
+
+
+async def _next_question(db: AsyncSession, user_id: str) -> tuple[NextQuestion | None, int]:
+    questions = await review_queue.open_questions(db, user_id)
+    if not questions:
+        return None, 0
+    first = questions[0]
+    upcoming = NextQuestion(
+        transaction_id=first.transaction_id,
+        question=untrusted(first.question, 200) if first.question else None,
+        amount_label=_money(first.amount_minor),
+        occurred_on=first.occurred_on,
+        waiting_count=first.waiting_count,
+    )
+    return upcoming, len(questions)
+
+
+def _next_copy(upcoming: NextQuestion | None, answered_id: str) -> str:
+    if upcoming is None or upcoming.transaction_id == answered_id:
+        return ""
+    return (
+        f" Next: a {upcoming.amount_label} payment on {upcoming.occurred_on:%d %b} needs a look "
+        f"(transaction {upcoming.transaction_id})."
+    )
+
+
+async def _review_followup(
+    db: AsyncSession, user_id: str, answered_id: str
+) -> tuple[list[ViewReference], NextQuestion | None, int]:
+    """After an answer: the next question's Pane, or this row settled when none is left.
+
+    A row that still waits (an edit that did not post it) keeps its own Pane.
+    """
+    upcoming, open_count = await _next_question(db, user_id)
+    if await review_queue.question_for_transaction(db, user_id, answered_id) is not None:
+        target = answered_id
+    else:
+        target = upcoming.transaction_id if upcoming is not None else answered_id
+    return [await finance_review_view(db, user_id, target)], upcoming, open_count
+
+
+def _row_state(row: FinanceTransaction) -> dict[str, Any]:
+    state: dict[str, Any] = {"deleted": row.deleted_at is not None}
+    for field in _REVIEW_SNAPSHOT_FIELDS:
+        value = getattr(row, field)
+        if field == "occurred_on":
+            value = value.isoformat()
+        elif field == "tags":
+            value = list(value or [])
+        state[field] = value
+    for flag in _REVIEW_FLAGS:
+        state[flag] = bool(getattr(row, flag))
+    return state
+
+
+async def _account_state(db: AsyncSession, account) -> dict[str, Any]:
+    # The two fields an account answer writes, plus the ones only the owner
+    # edits (settings): a difference means the owner acted on the account since.
+    # Balance and its timestamps are left out on purpose — an alert's automated
+    # balance update is not the owner acting, and must not block the undo.
+    await db.refresh(account)
+    return {
+        "discovered": bool(account.discovered),
+        "is_archived": bool(account.is_archived),
+        "name": account.name,
+        "institution": account.institution,
+        "last4": account.last4,
+        "kind": account.kind,
+    }
+
+
+_ACCOUNT_STATE_KEYS = ("discovered", "is_archived", "name", "institution", "last4", "kind")
+
+
+class _AnswerSnapshot:
+    """What an answer is about to change: its rows and, for an account answer, the account.
+
+    ``before`` is read before the write and ``after`` once it lands, so the undo
+    reverts a field only while it still holds what the answer wrote (later
+    edits stay), the way ``undo_rule_application`` does.
+    """
+
+    def __init__(self, rows: list[FinanceTransaction], account) -> None:
+        self.rows = rows
+        self.account = account
+        self.before = [_row_state(row) for row in rows]
+        self.account_before: dict[str, Any] | None = None
+
+    @classmethod
+    async def take(
+        cls, db: AsyncSession, user_id: str, row: FinanceTransaction, *, settles_account: bool
+    ) -> _AnswerSnapshot:
+        rows, account = [row], None
+        if settles_account and row.account_id:
+            account = await service.get_account(db, user_id, row.account_id)
+            if account is not None:
+                waiting = await service.rows_waiting_on_account(db, user_id, account)
+                rows = [row, *[other for other in waiting if other.id != row.id]]
+        snapshot = cls(rows, account)
+        if account is not None:
+            snapshot.account_before = await _account_state(db, account)
+        return snapshot
+
+    async def undo(self, db: AsyncSession, user_id: str) -> UndoSpec:
+        rows = []
+        for row, before in zip(self.rows, self.before, strict=True):
+            fresh = await service.get_transaction(db, user_id, row.id, include_deleted=True)
+            after = _row_state(fresh) if fresh is not None else before
+            rows.append({"id": row.id, "before": before, "after": after})
+        account = None
+        if self.account is not None and self.account_before is not None:
+            account = {
+                "id": self.account.id,
+                "before": self.account_before,
+                "after": await _account_state(db, self.account),
+            }
+        return UndoSpec(
+            capability="finance.restore_review", params={"rows": rows, "account": account}
+        )
+
+
+# What the model may say for an account question's two answers.
+_ACCOUNT_ANSWER_ALIASES = {"mine": "mine", "yes": "mine", "not_mine": "not_mine", "no": "not_mine"}
+
+
+def _option_patch(row: FinanceTransaction, label: str) -> dict:
+    """The stored patch of the answer named ``label`` (labels compare loosely)."""
+    options = list(row.review_options or [])
+    wanted = " ".join(label.split()).casefold()
+    for option in options:
+        if " ".join(str(option.get("label") or "").split()).casefold() == wanted:
+            return dict(option.get("patch") or {})
+    alias = _ACCOUNT_ANSWER_ALIASES.get(wanted.replace(" ", "_"))
+    for option in options:
+        if alias is not None and (option.get("patch") or {}).get("account_answer") == alias:
+            return dict(option["patch"])
+    labels = ", ".join(f"“{untrusted(option.get('label'), 40)}”" for option in options) or "none"
+    raise ValueError(
+        f"That is not one of this question's answers ({labels}). To say what it is in other "
+        "words, set the title, Head, tags, type or payee with status 'posted' instead."
+    )
+
+
+def _answer_summary(data: dict) -> str:
+    """What an answer did, from the patch it applied — never from its label."""
+    if data.get("account_answer") == "mine":
+        return "Confirmed the account; its waiting payments are booked"
+    if data.get("account_answer") == "not_mine":
+        return "Removed the account and its waiting payments"
+    return "Answered; it no longer needs a look"
+
+
+async def _apply_answer(
+    context: CapabilityContext, row: FinanceTransaction, data: dict
+) -> CapabilityResult:
+    """Write one answer exactly like the Money PATCH and move on to the next question."""
+    db, user_id = context.db, context.user_id
+    question = await review_queue.question_for_transaction(db, user_id, row.id)
+    settles_account = (
+        question is not None
+        and question.kind == "account"
+        and ("account_answer" in data or data.get("status") == "posted")
+    )
+    snapshot = await _AnswerSnapshot.take(db, user_id, row, settles_account=settles_account)
+    updated = await service.update_transaction(db, user_id, row, data)
+    _record_turn_write(context, updated.id)
+    undo = await snapshot.undo(db, user_id)
+    views, upcoming, open_count = await _review_followup(db, user_id, updated.id)
+    if await review_queue.question_for_transaction(db, user_id, updated.id) is not None:
+        summary = "Updated; it still needs a look (post it to answer)."
+    else:
+        summary = f"{_answer_summary(data)}."
+    output = UpdateExpenseOutput(
+        expense_id=updated.id,
+        summary=summary + _next_copy(upcoming, updated.id),
+        open_count=open_count,
+        next_question=upcoming,
+    )
+    return CapabilityResult(output=output.model_dump(mode="json"), views=views, undo=undo)
+
+
+def _answer_data(row: FinanceTransaction, label: str) -> dict:
+    """The option's patch plus posted, validated as the same PATCH body Money sends."""
+    return TransactionUpdate.model_validate(
+        {**_option_patch(row, label), "status": "posted"}
+    ).model_dump(exclude_unset=True)
+
+
+# --- The Pane's tap: finance.answer_review (hidden) ---------------------------
+
+
+class AnswerReviewInput(BaseModel):
+    expense_id: str
+    answer: str
+
+
+@typed_runner(AnswerReviewInput)
+async def _run_answer_review(
+    context: CapabilityContext, params: AnswerReviewInput
+) -> CapabilityResult:
+    row = await service.get_transaction(context.db, context.user_id, params.expense_id)
+    if row is None:
+        raise LookupError(f"Transaction '{params.expense_id}' was not found.")
+    if await review_queue.question_for_transaction(context.db, context.user_id, row.id) is None:
+        raise ValueError("That payment no longer needs a look.")
+    return await _apply_answer(context, row, _answer_data(row, params.answer))
+
+
+finance_answer_review_capability = Capability(
+    name="finance.answer_review",
+    description=(
+        "Internal: the owner tapped one of a Money question's answers in the review "
+        "panel. Only the panel's answer chips call it; never called by the Assistant."
+    ),
+    input_schema=AnswerReviewInput,
+    output_schema=None,
+    permission_scope=PermissionScope.write,
+    run=_run_answer_review,
+    summarize=lambda _params: "Answered the Money question",
+    hidden=True,
+)
+
+
+# --- Undo: finance.restore_review (hidden) ------------------------------------
+
+
+class ReviewRowChange(BaseModel):
+    id: str
+    before: dict[str, Any]
+    after: dict[str, Any]
+
+
+class ReviewAccountChange(BaseModel):
+    id: str
+    before: dict[str, Any]
+    after: dict[str, Any]
+
+
+class RestoreReviewInput(BaseModel):
+    rows: list[ReviewRowChange]
+    account: ReviewAccountChange | None = None
+
+
+class RestoreReviewOutput(BaseModel):
+    restored: bool
+    """Whether anything was put back (the undo route says "Couldn't undo" otherwise)."""
+    rows_restored: int = 0
+    rows_kept: int = 0
+    """Rows left as they are: edited since, or waiting on an account the owner touched since."""
+    account_restored: bool | None = None
+    """None when the answer settled no account."""
+
+
+@typed_runner(RestoreReviewInput)
+async def _run_restore_review(
+    context: CapabilityContext, params: RestoreReviewInput
+) -> CapabilityResult:
+    """Put back what an answer wrote — and only that.
+
+    A field reverts only while it still holds the value the answer wrote, so a
+    later edit (on Money or in chat) survives the undo. An account the owner has
+    touched since (confirmed or renamed in settings) is left as it is, and so is
+    the waiting state of its rows.
+    """
+    db, user_id = context.db, context.user_id
+    account_untouched = True
+    account_restored: bool | None = None
+    if params.account is not None:
+        account = await service.get_account(db, user_id, params.account.id)
+        after = {key: params.account.after.get(key) for key in _ACCOUNT_STATE_KEYS}
+        if account is None or (await _account_state(db, account)) != after:
+            account_untouched = False
+            account_restored = False
+        else:
+            account_restored = True
+            before = params.account.before
+            await service.update_account(
+                db,
+                user_id,
+                account,
+                {"discovered": before["discovered"], "is_archived": before["is_archived"]},
+                owner_edit=False,
+            )
+    restored = kept = 0
+    for change in params.rows:
+        row = await service.get_transaction(db, user_id, change.id, include_deleted=True)
+        if row is None:
+            kept += 1
+            continue
+        current = _row_state(row)
+        reverts = {
+            key
+            for key, wrote in change.after.items()
+            if change.before.get(key) != wrote and current.get(key) == wrote
+        }
+        if not account_untouched:
+            reverts -= {"status", "deleted"}
+        if not reverts:
+            kept += 1
+            continue
+        if "deleted" in reverts and not change.before["deleted"]:
+            row = await service.restore_transaction(db, row)
+        data = {
+            field: change.before[field] for field in _REVIEW_SNAPSHOT_FIELDS if field in reverts
+        }
+        if "occurred_on" in data:
+            data["occurred_on"] = date.fromisoformat(data["occurred_on"])
+        if {"amount_minor", "my_share_minor", "direction"} & set(data):
+            # The service re-derives My share from the type; send the pair.
+            data.setdefault("amount_minor", row.amount_minor)
+            data.setdefault("my_share_minor", change.before["my_share_minor"])
+        if data:
+            await service.update_transaction(db, user_id, row, data, owner_edit=False)
+        flags = {flag: change.before[flag] for flag in _REVIEW_FLAGS if flag in reverts}
+        if flags:
+            await service.restore_owner_flags(db, row, **flags)
+        restored += 1
+    output = RestoreReviewOutput(
+        restored=bool(restored or account_restored),
+        rows_restored=restored,
+        rows_kept=kept,
+        account_restored=account_restored,
+    )
+    return CapabilityResult(output=output.model_dump())
+
+
+finance_restore_review_capability = Capability(
+    name="finance.restore_review",
+    description=(
+        "Internal: put Money rows (and an account) back as they were before a "
+        "question was answered. Used only to undo an answer and never called directly."
+    ),
+    input_schema=RestoreReviewInput,
+    output_schema=RestoreReviewOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_review,
+    hidden=True,
+)
+
+
 # --- Update an expense --------------------------------------------------------
 
 
 class UpdateExpenseInput(BaseModel):
-    expense_id: str
+    # Omitted: the row of the Money question open in the side panel.
+    expense_id: str | None = None
+    answer: str | None = Field(default=None, description="An answer label from its question.")
     amount: float | None = Field(default=None, gt=0, description="New total, in rupees.")
     my_share: float | None = Field(default=None, ge=0, description="New My share, in rupees.")
     head: str | None = None
@@ -328,10 +919,13 @@ class UpdateExpenseInput(BaseModel):
     # Not on the model's schema: setting family keeps the row's side, and the
     # undo of a type change sends it back (the tool surface is budgeted).
     flow: SkipJsonSchema[FamilyFlow | None] = None
+    counterparty: str | None = None
     note: str | None = None
     occurred_on: date | None = None
     one_off: bool | None = None
-    account_id: str | None = None
+    # Not on the model's schema: "Which account paid?" is answered by its label
+    # (`answer`), and an id the model invents must never move a row.
+    account_id: SkipJsonSchema[str | None] = None
     task_id: str | None = None
     status: TransactionStatus | None = None
 
@@ -343,22 +937,71 @@ def _rupees(minor: int | None) -> float | None:
 class UpdateExpenseOutput(BaseModel):
     expense_id: str
     summary: str
+    open_count: int | None = None
+    """Money questions still open, when this edit was on a row that needed a look."""
+    next_question: NextQuestion | None = None
+    needs_clarification: bool | None = None
+    """True when nothing was written: the owner must confirm in the panel."""
+
+
+def _summarize_update(params: UpdateExpenseInput) -> str:
+    # The marker message is persisted as the assistant's words, so it never
+    # echoes the (email-derived) answer label.
+    return "Answered the Money question" if params.answer else "Updated the expense"
+
+
+async def _not_mine_needs_a_tap(
+    context: CapabilityContext, row: FinanceTransaction
+) -> CapabilityResult:
+    """Removing an account and its payments is never applied from free text.
+
+    "Not mine" archives the account and soft-deletes every payment waiting on
+    it. From chat it is the model's reading of the owner's words — or of text
+    an email put in front of it — so it is not applied: the Pane is put back
+    on screen with its "Not mine" chip, and the owner's tap (the panel's own
+    write, ``finance.answer_review``) is the confirmation. One tap, on the
+    control that already exists, instead of a second confirmation card.
+    """
+    view = await finance_review_view(context.db, context.user_id, row.id)
+    output = UpdateExpenseOutput(
+        expense_id=row.id,
+        summary=(
+            "Not applied: removing an account and its waiting payments needs the owner's "
+            "own tap. Ask them to tap “Not mine” in the panel to confirm."
+        ),
+        needs_clarification=True,
+    )
+    return CapabilityResult(output=output.model_dump(mode="json"), views=[view])
 
 
 @typed_runner(UpdateExpenseInput)
 async def _run_update_expense(
     context: CapabilityContext, params: UpdateExpenseInput
 ) -> CapabilityResult:
-    transaction = await service.get_transaction(context.db, context.user_id, params.expense_id)
-    if transaction is None:
-        raise ValueError(f"Expense '{params.expense_id}' was not found.")
+    if params.expense_id is None:
+        transaction = await _focused_review_row(context, None)
+    else:
+        transaction = await service.get_transaction(context.db, context.user_id, params.expense_id)
+        if transaction is None:
+            raise ValueError(f"Expense '{params.expense_id}' was not found.")
+    was_waiting = transaction.status == "needs_review"
     data: dict = {}
+    if params.answer is not None:
+        if (
+            await review_queue.question_for_transaction(context.db, context.user_id, transaction.id)
+            is None
+        ):
+            raise ValueError("That payment no longer needs a look.")
+        data = _answer_data(transaction, params.answer)
+        if data.get("account_answer") == "not_mine":
+            return await _not_mine_needs_a_tap(context, transaction)
     for field in (
         "merchant",
         "title",
         "tags",
         "direction",
         "flow",
+        "counterparty",
         "note",
         "occurred_on",
         "one_off",
@@ -376,6 +1019,32 @@ async def _run_update_expense(
         data["my_share_minor"] = (
             rupees_to_minor(params.my_share) if params.my_share is not None else None
         )
+    if was_waiting:
+        # An edit on a row that needs a look answers it (an option, or the
+        # owner's own words with status posted).
+        return await _apply_answer(context, transaction, data)
+    undo_spec = await _update_undo(context, transaction, data)
+    updated = await service.update_transaction(context.db, context.user_id, transaction, data)
+    _record_turn_write(context, updated.id)
+    overview = await _overview_payload(context)
+    output = UpdateExpenseOutput(
+        expense_id=updated.id,
+        summary=(
+            f"Updated the expense. {_money(overview.available_minor)} available "
+            f"until {overview.window.end:%d %b}."
+        ),
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[render("finance.overview", params=overview.model_dump(mode="json"))],
+        undo=undo_spec,
+    )
+
+
+async def _update_undo(
+    context: CapabilityContext, transaction: FinanceTransaction, data: dict
+) -> UndoSpec:
+    """The prior value of every field this correction touches (a posted row)."""
     undo: dict = {"expense_id": transaction.id}
     if "amount_minor" in data:
         undo["amount"] = _rupees(transaction.amount_minor)
@@ -401,47 +1070,25 @@ async def _run_update_expense(
             else None
         )
         undo["head"] = old_head.name if old_head is not None else None
-    if "merchant" in data:
-        undo["merchant"] = transaction.merchant
-    if "note" in data:
-        undo["note"] = transaction.note
     if "occurred_on" in data:
         undo["occurred_on"] = transaction.occurred_on.isoformat()
-    if "one_off" in data:
-        undo["one_off"] = transaction.one_off
-    if "account_id" in data:
-        undo["account_id"] = transaction.account_id
-    if "task_id" in data:
-        undo["task_id"] = transaction.task_id
-    if "status" in data:
-        undo["status"] = transaction.status
-    updated = await service.update_transaction(context.db, context.user_id, transaction, data)
-    overview = await _overview_payload(context)
-    output = UpdateExpenseOutput(
-        expense_id=updated.id,
-        summary=(
-            f"Updated the expense. {_money(overview.available_minor)} available "
-            f"until {overview.window.end:%d %b}."
-        ),
-    )
-    return CapabilityResult(
-        output=output.model_dump(mode="json"),
-        views=[render("finance.overview", params=overview.model_dump(mode="json"))],
-        undo=UndoSpec(capability="finance.update_expense", params=undo),
-    )
+    for field in ("merchant", "counterparty", "note", "one_off", "account_id", "task_id", "status"):
+        if field in data:
+            undo[field] = getattr(transaction, field)
+    return UndoSpec(capability="finance.update_expense", params=undo)
 
 
 finance_update_expense_capability = Capability(
     name="finance.update_expense",
     description=(
-        "Correct an expense's total, My share, Head, type, title, tags, merchant, "
-        "note, date, one-off, account, task link or status. Applies immediately; "
-        "undoable."
+        "Fix an expense or answer one that needs a look (answer=, or fields + "
+        "status 'posted'; no id: the open one). Applies immediately; undoable."
     ),
     input_schema=UpdateExpenseInput,
     output_schema=UpdateExpenseOutput,
     permission_scope=PermissionScope.write,
     run=_run_update_expense,
+    summarize=_summarize_update,
 )
 
 
@@ -616,13 +1263,18 @@ finance_restore_expense_capability = Capability(
 
 
 __all__ = [
+    "FINANCE_REVIEW_COMPONENT_ID",
     "ExpenseIdInput",
+    "RestoreReviewInput",
     "ListTransactionsInput",
     "LogExpenseInput",
     "SetTaskCostInput",
     "SummaryInput",
     "UpdateExpenseInput",
+    "finance_answer_review_capability",
     "finance_delete_expense_capability",
+    "finance_restore_review_capability",
+    "finance_review_view",
     "finance_list_transactions_capability",
     "finance_log_expense_capability",
     "finance_restore_expense_capability",

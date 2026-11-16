@@ -141,6 +141,17 @@ from app.ai.capabilities import build_default_registry
 # its undo sends one) and "optional" was trimmed from log_expense's description to
 # pay for the rest. Measured: 75,942 -> 76,074 chars / 93 visible tools (+132);
 # 5 chars of headroom under the unchanged 76,079.
+# 2026-11-16 (Money questions in the bell): answering a "Needs a look" row from the
+# Conversation rides on `finance.update_expense` instead of a new tool — an
+# optional `expense_id` (the open Pane's row), an `answer` label and the
+# `counterparty` field — and the hidden `finance.restore_review` undo is off the
+# surface. The prose of `finance.summary`, `finance.list_transactions`,
+# `finance.log_expense` and `finance.update_expense` was trimmed to pay for it:
+# measured 75,942 -> 76,078 chars, no tool added. Budget unchanged.
+# 2026-11-16 (v0.3.11 merge of the two above): together they measured 76,219. Paid
+# for by trimming finance.summary/log_expense/list_transactions prose and taking
+# `account_id` off update_expense's model schema ("Which account paid?" is answered
+# by its label; a model-invented id never moves a row): 76,075. Budget unchanged.
 BUDGET_CHARS = 76_079
 
 # The pre-hardening surface this budget must stay clearly below (ADR-0042).

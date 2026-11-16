@@ -9,6 +9,10 @@ import {
   type FinanceOverviewPayload,
 } from "./FinanceOverviewView";
 import {
+  FinanceReviewView,
+  type FinanceReviewPayload,
+} from "./FinanceReviewView";
+import {
   FinanceTrendsView,
   type FinanceTrendsPayload,
 } from "./FinanceTrendsView";
@@ -58,6 +62,7 @@ export * from "./WeightTrendView";
 export * from "./DeficitView";
 export * from "./FinanceOverviewView";
 export * from "./FinanceTrendsView";
+export * from "./FinanceReviewView";
 export * from "./NutritionLogView";
 export * from "./PlanVsActualView";
 export * from "./SessionResolutionView";
@@ -300,6 +305,20 @@ function registerDefaultViewComponents(): void {
     title: "Spending trends",
     form: "pane",
     component: FinanceTrendsView,
+  });
+  // One Money question (a bell item or a "Needs a look" row) opened as a
+  // Conversation. A tap on an answer is the `answer` action (the panel-only
+  // `finance.answer_review`): the same ledger write the chat makes in words,
+  // and the only path that may remove an account ("Not mine"). Matches the
+  // backend spec.
+  registerViewComponent<FinanceReviewPayload>({
+    id: "finance.review",
+    title: "Needs a look",
+    form: "pane",
+    component: FinanceReviewView,
+    actions: {
+      answer: { capability: "finance.answer_review", label: "Answer" },
+    },
   });
 }
 
