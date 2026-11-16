@@ -93,11 +93,22 @@ def test_everything_else_reaches_the_model(email):
 def test_a_promo_sender_with_an_anchored_spend_still_reaches_the_model():
     assert _triage(corpus.HDFC_PROMO_SAYS_SPENT) is None
     assert triage.triage(
-        sender="HDFC <offers@mailers.hdfcbank.bank.in>",
-        subject="Offer",
-        dkim_domain="mailers.hdfcbank.bank.in",
-        body="Get a loan of up to Rs 5,00,000 today.",
+        sender="Groww Digest <digest@digest.groww.in>",
+        subject="Weekly digest",
+        dkim_domain="digest.groww.in",
+        body="Your portfolio is worth ₹3,12,450.20 this week.",
     ) == triage.Triage("promo_sender", "promo")
+    # A bank's own marketing subdomain can carry a real alert: with money in the
+    # body it always reaches the model and the gate.
+    assert (
+        triage.triage(
+            sender="HDFC <offers@mailers.hdfcbank.bank.in>",
+            subject="Offer",
+            dkim_domain="mailers.hdfcbank.bank.in",
+            body="Get a loan of up to Rs 5,00,000 today.",
+        )
+        is None
+    )
 
 
 def test_a_never_seen_sender_never_reaches_the_model():
@@ -113,5 +124,5 @@ def test_a_never_seen_sender_never_reaches_the_model():
 def test_share_of_the_corpus_triaged_out():
     settled = [_triage(email) for email in corpus.ALL_EMAILS]
     triaged = sum(1 for result in settled if result is not None)
-    # 14 of 43 synthetic emails (33%) need no model call.
-    assert (triaged, len(corpus.ALL_EMAILS)) == (14, 43)
+    # 12 of 43 synthetic emails (28%) need no model call.
+    assert (triaged, len(corpus.ALL_EMAILS)) == (12, 43)

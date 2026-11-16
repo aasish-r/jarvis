@@ -563,7 +563,8 @@ HDFC_PROMO = Email(
         "attractive rates. Get funds in 10 seconds."
     ),
     llm={"kind": "promo", "confidence": 0.95},
-    expect={"status": "triaged", "triage": "promo_sender", "kind": "promo"},
+    # A bank-signed marketing subdomain that states money reaches the model.
+    expect={"status": "ignored"},
 )
 
 HDFC_PROMO_SAYS_SPENT = Email(
@@ -821,7 +822,8 @@ HDFC_ACCOUNT_UPDATE = Email(
         "will be Rs. 10,000. Charges of up to Rs. 600 apply if it is not maintained."
     ),
     llm={"kind": "other", "amount": "Rs. 600", "confidence": 0.9},
-    expect={"status": "triaged", "triage": "promo_sender", "kind": "promo"},
+    # A bank-signed marketing subdomain that states money reaches the model.
+    expect={"status": "ignored"},
 )
 
 SMARTBUY_OFFER = Email(

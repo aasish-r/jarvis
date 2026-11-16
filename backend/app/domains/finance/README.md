@@ -363,17 +363,21 @@ ordinary ledger writes, and nothing books from text code has not verified.
 
 0. **Claim.** Each record is claimed with a conditional `UPDATE … SET parse_state = 'processing'
    WHERE parse_state = 'pending'` (rowcount checked), so two passes never read or book the same
-   email; a failure releases it to `pending`, and a claim older than 30 minutes (a crashed pass) is
-   reclaimed.
+   email; a failure releases it to `pending`, and a claim older than 30 minutes (a crashed pass)
+   counts as a failed attempt and is released (or turns `failed` on the third).
 1. **Pre-triage, no model call** (`triage.py`, pure; first rule wins): `untrusted_sender` (DKIM
-   domain on no allowlist we use → `ignored`, kind `other`), `otp` (OTP language in the body, "never
-   share your OTP" footers excluded), `statement` (a CAS registrar's statement mail, or a bank's
-   "statement is ready / e-statement / total amount due / minimum amount due" notice → kind
-   `statement`, CAS mail reaches `processor.handle_statement`, the #359 hook), `promo_sender`
-   (`mailers.` / `promomail.` / `offers.` / `marketing.` / `news.` / `digest.` / `updates.` …
-   senders, `smartbuyoffers.co`, unless a transaction verb points at a money figure) and
-   `no_amount` (no money figure at all). Triaged records keep `parser_version = triage-v1` and a
-   `Not read: …` note. 14 of the 43 synthetic corpus emails (33%) are settled here.
+   domain on no allowlist we use → `ignored`, kind `other`), `otp` (read on the **raw** body: an
+   OTP / verification / secure code / PIN cue next to a 4–8 digit code, or OTP language once safety
+   sentences — "never share / never ask / will never call / never give / beware / do not disclose"
+   — are dropped), `statement` (a CAS registrar's mail with "Consolidated Account Statement" /
+   "CAS" wording or a PDF attachment, or a bank statement notice in the **subject** — in the body
+   only when no transaction verb is there, so "register for e-statements" footers never drop a real
+   alert → kind `statement`, CAS mail reaches `processor.handle_statement`, the #359 hook),
+   `promo_sender` (`mailers.` / `promomail.` / `offers.` / `marketing.` / `news.` / `digest.` /
+   `updates.` … senders and `smartbuyoffers.co`, unless a transaction verb points at a figure; a
+   **bank-signed** marketing subdomain whose body states any rupee figure always reaches the model)
+   and `no_amount` (no money figure at all). Triaged records keep `parser_version = triage-v1` and a
+   `Not read: …` note. 12 of the 43 synthetic corpus emails (28%) are settled here.
 2. **Read** (`extraction.py`). The extraction-tier model (`settings.extraction_model`, through the
    `app.ai.llm` seam, `temperature=0`, **no tools**) reads one email into `EmailExtraction` (kind,
    amount and balance **as written**, debit/credit, last-4, institution, counterparty, merchant,
@@ -399,19 +403,26 @@ ordinary ledger writes, and nothing books from text code has not verified.
      (`USD 500.00`) are never rupee figures.
    - **amount anchored** (`amounts.anchor`): each transaction verb (debited, spent, paid, sent,
      withdrawn, charged, credited, received, deposited, refunded, "payment of", "txn / transaction /
-     credit / debit / deposit / SIP / payment … of", and "for" only right before Rs/INR/₹) anchors
-     its **nearest** figure. With more than one distinct rupee figure in the body, an amount no verb
-     points at stages `amount_unanchored`, and verbs pointing at several figures stage
-     `amount_ambiguous`. A balance counts only when bal / balance / avl / available points at it.
-     Investment confirmations are exempt (they never book alone).
+     credit / debit / deposit / SIP / payment … of", and "for" only right before Rs/INR/₹) and each
+     **amount label** (Amount, Amt, Txn/Transaction Amount, "(INR):", "Rs.:" cells) anchors its
+     **nearest** figure. With more than one distinct rupee figure in the body, the amount must be
+     anchored (else `amount_unanchored`) **and every other figure must be explained** by a balance /
+     available / limit / credit limit / outstanding / due word (else `amount_ambiguous`) — so a verb
+     planted in a remark cell next to a second figure never decides the amount. Zero figures ("Total
+     amount due is now Rs.0.00") never count. A balance counts only when a balance word points at
+     it. Investment confirmations are exempt (they never book alone).
    - **sender proven**: `dkim_domain` on `BANK_DKIM_DOMAINS` (domain or subdomain; not From
      alignment — HSBC signs as `hsbc.com`); platforms only for `investment_confirmation`.
    - **identity proven**: last-4 only in a masked/ending context (`XX1234`, `**1234`, `ending 1234`,
      `A/c 1234`, `card no 1234`, `SuperCard 0618`) and not part of a longer number; a reference
      needs ≥ 8 digits on a token boundary, not masked and not an account number.
-   - **direction from the verb**: the verbs anchoring the amount decide debit/credit and win over
-     the model; a disagreement with the model's direction or type stages `type_conflict`; no
-     direction at all stages `type_unclear`.
+   - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
+     and wins over the model; a disagreement with the model's direction or type stages
+     `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
+     refund) may book only when a credit verb **outside** the model-reported merchant /
+     counterparty and any remark / narration / info cell points at the amount (`credit_proven`);
+     otherwise `type_unclear`. A debit with no verb keeps the model's direction (an outflow cannot
+     inflate income).
 
    An unproven amount or sender → `evidence`: no row at all. Otherwise the reasons collected —
    also confidence < 0.75 and no account — make it `book` (none) or `stage`.
@@ -419,12 +430,14 @@ ordinary ledger writes, and nothing books from text code has not verified.
    on a normalised key, so "HDFC" matches "HDFC Bank") + last-4 + kind: an existing one, else a
    `discovered` account ("HDFC Bank", "HDFC Bank Credit Card"; `last4` stored separately). An
    archived account is never re-created (the row stages without one). A proven balance updates a
-   bank account unless a newer one is stored. **A row on a discovered account always waits**
+   **confirmed** bank account, as of the time the email states (its date and time, owner-local),
+   unless a newer balance is stored; a discovered account takes no balance. **A row on a discovered account always waits**
    (`new_account`): it asks "Is HDFC Bank ••2210 yours?" (one question per account — every waiting
-   row carries the same text) with "Yes, mine" / "Not mine" (`account_answer`). Answering
-   "Yes, mine", answering any of that account's rows, or confirming the account in settings posts
-   every row that waited only for it and confirms the account; "Not mine" archives it and removes
-   those rows. When a row has another open question, that one is asked first. The payee rule
+   row carries the same text) with "Yes, mine" / "Not mine" (`account_answer`). Answering the
+   account question, or confirming the account in settings, posts every row that waited only for
+   it and confirms the account; answering a row staged for another reason does not. "Not mine"
+   archives it and removes those rows. `account_answer` is a 400 unless the row still asks that
+   question about a discovered account. When a row has another open question, that one is asked first. The payee rule
    (`find_payee_rule`, counterparty then merchant) wins over the model for Head, type, tags and
    title; Head names map onto existing Heads only. The model's question is shown only if it states
    the proven amount (else replaced) and is led by the proven amount when it states none; its
@@ -451,8 +464,9 @@ ordinary ledger writes, and nothing books from text code has not verified.
    kind, action, outcome, reasons and flags (no body, no names). Model parse failures are logged
    by error type and field paths only (`app.ai.llm.describe_parse_error`), never the output.
 
-**The pass.** Newest first, at most `PASS_LIMIT = 150` emails or `PASS_SECONDS = 240` of wall time
-(checked between batches), with up to `CONCURRENCY = 4` model calls in flight
+**The pass.** Newest first, at most `PASS_LIMIT = 150` **model reads** (triaged emails are free;
+at most 10× that many records are settled) or `PASS_SECONDS = 240` of wall time (checked between
+batches), with up to `CONCURRENCY = 4` model calls in flight
 (`asyncio.Semaphore`). Each batch is claimed and committed **before** any model call; telemetry is
 buffered through a sink and written afterwards; writes stay serial with one commit per email. A
 failure costs that record only (`parse_attempts`, retried next pass, `failed` after 3). It runs right
@@ -578,6 +592,9 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`.
   the callback redirect contract, with Google stubbed.
 - `backend/tests/domains/test_finance_gmail_sync.py` — evidence-only sync, idempotency, backfill
   resume and handover, history-expiry fallback, no network in a write transaction, the scheduler job.
+- `backend/tests/domains/test_finance_capture_probes.py` — the security re-review probes: table
+  layouts with planted verbs, credits from sender-controlled text, nearest-verb direction, safety
+  footers and statement boilerplate on genuine alerts, OTPs hidden in boilerplate, CAS wording.
 - `backend/tests/domains/test_finance_capture_triage.py` — pre-triage over the corpus (what never
   reaches the model and why), strict grouping and verb/balance anchoring.
 - `backend/tests/domains/test_finance_capture_verify.py` — paise parsing of Indian formats, "stated

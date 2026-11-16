@@ -71,7 +71,9 @@ _STATEMENT_NOTICE_RE = re.compile(
     r"|minimum amount due",
     re.IGNORECASE,
 )
-_CAS_RE = re.compile(r"consolidated account statement|\bCAS\b|statement", re.IGNORECASE)
+# CAS-specific wording only: CAMS/KFintech also send per-transaction
+# confirmations that say "statement" and must reach the model.
+_CAS_RE = re.compile(r"consolidated account statement|\bCAS\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -102,23 +104,40 @@ def _promo_sender(*domains: str) -> bool:
 
 
 def triage(
-    *, sender: str | None, subject: str | None, dkim_domain: str | None, body: str
+    *,
+    sender: str | None,
+    subject: str | None,
+    dkim_domain: str | None,
+    body: str,
+    has_pdf: bool = False,
 ) -> Triage | None:
-    """The settled outcome for this email, or ``None`` to ask the model."""
+    """The settled outcome for this email, or ``None`` to ask the model.
+
+    Only cues that cannot hide a genuine alert settle it: the OTP guard reads
+    the raw body (and ignores safety footers); a bank statement notice is
+    decided by the subject, or by a body with no transaction verb in it; a bank
+    sender's marketing subdomain still reaches the model when the body states
+    money.
+    """
     klass = sender_class(dkim_domain)
     if klass is None:
         return Triage(UNTRUSTED_SENDER, "other")
-    text = prepare_body(body, klass)
-    if body_guard(text) == OTP_LANGUAGE:
+    if body_guard(body) == OTP_LANGUAGE:
         return Triage(OTP, "otp")
-    dkim = (dkim_domain or "").lower()
-    if _matches(dkim, CAS_SENDERS) and _CAS_RE.search(f"{subject or ''} {text}"):
-        return Triage(STATEMENT, "statement")
-    if klass == "bank" and _STATEMENT_NOTICE_RE.search(f"{subject or ''} {text}"):
-        return Triage(STATEMENT, "statement")
+    text = prepare_body(body, klass)
     anchoring = amounts.anchor(text)
-    if _promo_sender(_domain(sender), dkim) and not anchoring.transaction:
+    rupees = [figure for figure in amounts.money_figures(text) if not figure.foreign]
+    dkim = (dkim_domain or "").lower()
+    if _matches(dkim, CAS_SENDERS) and (has_pdf or _CAS_RE.search(f"{subject or ''} {text}")):
+        return Triage(STATEMENT, "statement")
+    if klass == "bank" and (
+        _STATEMENT_NOTICE_RE.search(subject or "")
+        or (_STATEMENT_NOTICE_RE.search(text) and not anchoring.verbs)
+    ):
+        return Triage(STATEMENT, "statement")
+    promo = _promo_sender(_domain(sender), dkim) and not anchoring.verbs
+    if promo and not (klass == "bank" and rupees):
         return Triage(PROMO_SENDER, "promo")
-    if not amounts.money_figures(text):
+    if not rupees:
         return Triage(NO_AMOUNT, "other")
     return None

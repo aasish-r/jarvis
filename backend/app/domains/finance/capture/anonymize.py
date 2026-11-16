@@ -23,7 +23,12 @@ from collections.abc import Iterable
 from typing import Any
 
 from app.domains.finance.capture.amounts import money_figures
-from app.domains.finance.capture.trust import sender_class
+from app.domains.finance.capture.trust import (
+    BANK_DKIM_DOMAINS,
+    INVESTMENT_DKIM_DOMAINS,
+    MERCHANT_DKIM_DOMAINS,
+    sender_class,
+)
 
 _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)\b")
 # A UPI VPA: handle with no dot (``@ybl``, ``@okhdfcbank``, ``@icici``).
@@ -39,8 +44,69 @@ _GROUPED_NUMBER_RE = re.compile(r"(?<![\d,.])\d{4}(?:[ \-]\d{4}){2,3}(?![\d,]|\.
 _MASKED_RE = re.compile(r"((?:[Xx*•]{2,}[\s\-]?)+)(\d{2,6})(?!\d)")
 # Digits right after an account word ("card ending 2210", "A/C no. 5566").
 _ACCOUNT_WORD_RE = re.compile(
-    r"(?i)\b((?:ending(?:\s+with)?|card(?:\s+no\.?)?|supercard|a/c(?:\s+no\.?)?|"
+    r"(?i)\b((?:ending(?:\s+(?:with|in))?|card(?:\s+no\.?)?|supercard|a/c(?:\s+no\.?)?|"
     r"account(?:\s+no\.?)?|acct(?:\s+no\.?)?)[\s:#.]*)(\d{4,6})(?!\d)"
+)
+# A single mask letter before four digits ("card x1234").
+_SINGLE_X_RE = re.compile(r"(?<![A-Za-z0-9])([xX*])(\d{4})(?!\d)")
+# Where a person's name follows in bank text: after a VPA, in a NEFT/IMPS/RTGS
+# narration, after "Beneficiary:", "Transfer(red) to" or "for".
+_NAME = r"([A-Z][A-Za-z.'&]*(?:\s+[A-Z][A-Za-z.'&]*){0,3})"
+_NAME_CUES = (
+    re.compile(r"\bVPA\s+\S+@\S+\s+" + _NAME),
+    re.compile(
+        r"\b(?:NEFT|IMPS|RTGS)\b(?:[\s\-/:]+(?:to|from|by|cr|dr)\b)?[\s\-/:]+"
+        r"(?:[A-Z]{4}0[A-Z0-9]{6}[\s\-/:]+)?" + _NAME
+    ),
+    re.compile(r"(?i:\bbeneficiary)\s*(?:name)?\s*[:\-]\s*" + _NAME),
+    re.compile(r"(?i:\btransfer(?:red)?\s+to)\s+" + _NAME),
+    re.compile(r"(?i:\bfor)\s+" + _NAME),
+)
+_NOT_NAME_WORDS = frozenset(
+    {
+        "rs",
+        "inr",
+        "your",
+        "the",
+        "a",
+        "an",
+        "bank",
+        "card",
+        "credit",
+        "debit",
+        "account",
+        "upi",
+        "neft",
+        "imps",
+        "rtgs",
+        "ref",
+        "on",
+        "at",
+        "of",
+        "to",
+        "from",
+        "by",
+        "dear",
+        "customer",
+        "using",
+        "more",
+        "any",
+        "details",
+        "help",
+        "queries",
+        "transaction",
+        "txn",
+        "payment",
+        "amount",
+        "this",
+        "our",
+        "you",
+        "a/c",
+        "info",
+        "date",
+        "cr",
+        "dr",
+    }
 )
 # Identifiers after a label: customer ID / CRN / IMPS / reference / order / txn ids.
 _LABELLED_ID_RE = re.compile(
@@ -148,11 +214,16 @@ class Anonymizer:
         return f"{fake}@{match.group(2)}"
 
     def learn_names(self, value: str | None) -> None:
-        """Remember greeting names ("Dear Aasish R,") so they are replaced everywhere."""
+        """Remember names (greetings, payees in narrations) to replace them everywhere."""
         for match in _SALUTATION_RE.finditer(value or ""):
             name = match.group(2).strip()
             if name.lower() not in _GENERIC_SALUTATIONS:
                 self._people.add(name)
+        for cue in _NAME_CUES:
+            for match in cue.finditer(value or ""):
+                name = _clean_name(match.group(1))
+                if name:
+                    self._people.add(name)
 
     def _scrub(self, text: str) -> str:
         money = [(figure.start, figure.end) for figure in money_figures(text)]
@@ -188,6 +259,7 @@ class Anonymizer:
         out = _GROUPED_NUMBER_RE.sub(lambda m: self.reference(m.group(0)), out)
         out = _MASKED_RE.sub(lambda m: m.group(1) + self.digits(m.group(2)), out)
         out = _ACCOUNT_WORD_RE.sub(lambda m: m.group(1) + self.digits(m.group(2)), out)
+        out = _SINGLE_X_RE.sub(lambda m: m.group(1) + self.digits(m.group(2)), out)
         out = _PHONE_RE.sub(lambda m: m.group(0).replace(m.group(1), self._phone(m.group(1))), out)
         out = _LABELLED_ID_RE.sub(lambda m: m.group(1) + self.identifier(m.group(2)), out)
         out = _REFERENCE_RE.sub(lambda m: self.identifier(m.group(1)), out)
@@ -218,6 +290,32 @@ class Anonymizer:
                     out[key] = self.value(item)
             return out
         return value
+
+
+def _clean_name(raw: str) -> str | None:
+    """A captured name without leading/trailing non-name words; ``None`` if none left."""
+    words = raw.split()
+    while words and words[0].lower().strip(".") in _NOT_NAME_WORDS:
+        words.pop(0)
+    while words and words[-1].lower().strip(".") in _NOT_NAME_WORDS:
+        words.pop()
+    name = " ".join(words).strip(" .")
+    if len(name) < 3 or any(word.lower().strip(".") in _NOT_NAME_WORDS for word in words):
+        return None
+    if institution_known(name):
+        return None
+    return name
+
+
+def institution_known(name: str) -> bool:
+    """A bank, platform or merchant name is not a person."""
+    lowered = name.lower()
+    tables = (BANK_DKIM_DOMAINS, INVESTMENT_DKIM_DOMAINS, MERCHANT_DKIM_DOMAINS)
+    return any(
+        institution.lower() in lowered or lowered in institution.lower()
+        for table in tables
+        for institution in table.values()
+    )
 
 
 def leaks(

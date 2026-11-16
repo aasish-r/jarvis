@@ -107,6 +107,19 @@ function correctedRuleFields(
 }
 
 /**
+ * "HDFC Bank ••2210 confirmed · 3 added": the account named by the question the
+ * owner answered ("Is HDFC Bank ••2210 yours?") and the rows that waited on it.
+ */
+function accountConfirmedMessage(
+  transaction: FinanceTransaction,
+  waiting: number,
+): string {
+  const named = /^Is (.+) yours\?$/.exec(transaction.review_question ?? "");
+  const account = named?.[1] ?? transaction.account_name ?? "Account";
+  return `${account} confirmed · ${Math.max(waiting, 1)} added`;
+}
+
+/**
  * The Money workspace: the month's cash flow over one AI-titled, day-grouped
  * feed. Every number comes from the finance service, and every write
  * reconciles the page's caches through the server-declared `finance` effect.
@@ -207,6 +220,13 @@ export function Money() {
     option: FinanceReviewOption,
   ) {
     setBusyId(transaction.id);
+    // Counted before the answer: the rows that wait on the same account question.
+    const waitingOnAccount = rows.filter(
+      (row) =>
+        row.status === "needs_review" &&
+        row.account_id === transaction.account_id &&
+        row.review_question === transaction.review_question,
+    ).length;
     try {
       await updateExpense.mutateAsync({
         id: transaction.id,
@@ -224,6 +244,14 @@ export function Money() {
         // aren't known here, so there is no honest one-tap undo.
         toast({
           message: "Account removed. Restore it from Money settings.",
+        });
+        return;
+      }
+      if (option.patch.account_answer === "mine") {
+        // Confirming posts every row that waited on this account; a row-level
+        // Undo would revert only this one, so none is offered.
+        toast({
+          message: accountConfirmedMessage(transaction, waitingOnAccount),
         });
         return;
       }

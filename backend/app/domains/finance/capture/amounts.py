@@ -64,7 +64,23 @@ _VERBS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"\b(?:txn|transaction|sip|payment)\b[^.\n]{0,40}?\bof\b", re.I), NEUTRAL),
     (re.compile(rf"\bfor\b(?=\s*{_CURRENCY})", re.I), NEUTRAL),
 )
-_BALANCE_RE = re.compile(r"\b(?:bal|balance|avl|available)\b", re.I)
+# Amount labels in table layouts ("Amount: Rs.1.00", "Txn Amt (INR): 500", "Rs.: 75")
+# point at the transaction figure too, so a verb planted in a remark cell next to a
+# second figure makes the email ambiguous instead of deciding it.
+_LABELS: tuple[re.Pattern, ...] = (
+    re.compile(
+        r"\b(?:txn\s+|transaction\s+)?(?:amount|amt)\b(?:\s*\((?:inr|rs\.?|₹)\))?\s*[:\-]?",
+        re.I,
+    ),
+    re.compile(r"\((?:inr|rs\.?|₹)\)\s*:", re.I),
+    re.compile(r"\b(?:rs|inr)\.?\s*:", re.I),
+)
+# Words that explain a figure that is not the transaction: a balance, a limit,
+# an outstanding or available amount.
+_BALANCE_RE = re.compile(
+    r"\b(?:bal|balance|avl|available|limit|outstanding|due|credit\s+limit|available\s+limit)\b",
+    re.I,
+)
 
 
 def _to_minor(number: str) -> int | None:
@@ -127,23 +143,65 @@ def amount_in_body(amount: str | None, body: str) -> bool:
     return value in body_amounts(body)
 
 
+@dataclass(frozen=True)
+class Anchor:
+    """One verb or label pointing at one figure."""
+
+    value: int
+    direction: str  # debit | credit | neutral
+    start: int
+    end: int
+    gap: int
+    label: bool = False
+
+
 @dataclass
 class Anchoring:
-    """Which figures the body's verbs and balance words point at."""
+    """Which figures the body's verbs, labels and balance words point at."""
 
     figures: set[int] = field(default_factory=set)  # distinct rupee figures
-    transaction: dict[int, set[str]] = field(default_factory=dict)  # value -> directions
-    balance: set[int] = field(default_factory=set)
+    anchors: list[Anchor] = field(default_factory=list)
+    balance: set[int] = field(default_factory=set)  # figures a balance/limit word explains
+
+    @property
+    def transaction(self) -> dict[int, set[str]]:
+        """value -> directions of every verb or label pointing at it."""
+        out: dict[int, set[str]] = {}
+        for item in self.anchors:
+            out.setdefault(item.value, set()).add(item.direction)
+        return out
+
+    @property
+    def verbs(self) -> dict[int, set[str]]:
+        """Like :attr:`transaction`, transaction verbs only (no amount labels)."""
+        out: dict[int, set[str]] = {}
+        for item in self.anchors:
+            if not item.label:
+                out.setdefault(item.value, set()).add(item.direction)
+        return out
 
     def direction_of(self, value: int | None) -> str | None:
-        """``debit``/``credit`` when the verbs pointing at ``value`` agree on one."""
+        """The direction of the **nearest** debit/credit verb pointing at ``value``."""
         if value is None:
             return None
-        directions = self.transaction.get(value, set()) - {NEUTRAL}
-        return next(iter(directions)) if len(directions) == 1 else None
+        verbs = [a for a in self.anchors if a.value == value and a.direction != NEUTRAL]
+        if not verbs:
+            return None
+        return min(verbs, key=lambda a: a.gap).direction
+
+    def credit_outside(self, value: int | None, excluded: list[tuple[int, int]]) -> bool:
+        """A credit verb outside every ``excluded`` span points at ``value``."""
+        for item in self.anchors:
+            if item.value != value or item.direction != CREDIT:
+                continue
+            if not any(item.start < end and start < item.end for start, end in excluded):
+                return True
+        return False
 
 
-def _nearest(figures: list[MoneyFigure], start: int, end: int, reach: int) -> MoneyFigure | None:
+def _nearest(
+    figures: list[MoneyFigure], start: int, end: int, reach: int
+) -> tuple[MoneyFigure, int] | None:
     best: tuple[int, int, MoneyFigure] | None = None
     for figure in figures:
         if figure.start >= end:
@@ -151,31 +209,44 @@ def _nearest(figures: list[MoneyFigure], start: int, end: int, reach: int) -> Mo
         elif figure.end <= start:
             gap, side = start - figure.end, 1
         else:
-            continue
+            gap, side = 0, 0  # the word sits inside the figure ("Rs.: 75")
         if gap > reach:
             continue
-        key = (gap, side, figure)
-        if best is None or key[:2] < best[:2]:
-            best = key
-    return best[2] if best else None
+        if best is None or (gap, side) < best[:2]:
+            best = (gap, side, figure)
+    return (best[2], best[0]) if best else None
 
 
 def anchor(body: str) -> Anchoring:
-    """Anchor each transaction verb and balance word to its nearest rupee figure."""
-    rupees = [figure for figure in money_figures(body) if not figure.foreign]
+    """Anchor each verb, amount label and balance word to its nearest rupee figure."""
+    text = body or ""
+    # A zero figure ("Total amount due is now Rs.0.00") can never be the amount.
+    rupees = [f for f in money_figures(text) if not f.foreign and f.value > 0]
     result = Anchoring(figures={figure.value for figure in rupees})
     for pattern, direction in _VERBS:
-        for match in pattern.finditer(body or ""):
-            figure = _nearest(rupees, match.start(), match.end(), _ANCHOR_REACH)
-            if figure is not None:
-                result.transaction.setdefault(figure.value, set()).add(direction)
-    for match in _BALANCE_RE.finditer(body or ""):
+        for match in pattern.finditer(text):
+            found = _nearest(rupees, match.start(), match.end(), _ANCHOR_REACH)
+            if found is not None:
+                figure, gap = found
+                result.anchors.append(
+                    Anchor(figure.value, direction, match.start(), match.end(), gap)
+                )
+    for pattern in _LABELS:
+        for match in pattern.finditer(text):
+            after = [figure for figure in rupees if figure.start >= match.start()]
+            found = _nearest(after, match.start(), match.end(), 12)
+            if found is not None:
+                figure, gap = found
+                result.anchors.append(
+                    Anchor(figure.value, NEUTRAL, match.start(), match.end(), gap, label=True)
+                )
+    for match in _BALANCE_RE.finditer(text):
         # "Avl Bal Rs X": a balance word points forward; only when nothing follows
         # within reach does a figure right before it count ("X is your balance").
         after = [figure for figure in rupees if figure.start >= match.end()]
-        figure = _nearest(after, match.start(), match.end(), 40) or _nearest(
+        found = _nearest(after, match.start(), match.end(), 40) or _nearest(
             rupees, match.start(), match.end(), 15
         )
-        if figure is not None:
-            result.balance.add(figure.value)
+        if found is not None:
+            result.balance.add(found[0].value)
     return result
