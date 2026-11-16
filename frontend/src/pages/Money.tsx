@@ -236,9 +236,9 @@ export function Money() {
         id: transaction.id,
         body: { ...option.patch, status: "posted" },
       });
-      if (option.patch.account_answer) {
+      if (option.patch.account_answer || option.patch.duplicate_answer) {
         // An account answer changes every row waiting on it (posted, or
-        // removed with the account), not just this one.
+        // removed with the account), not just this one; a repeat leaves.
         await queryClient.invalidateQueries({
           queryKey: queryKeys.finance.all(),
         });
@@ -248,6 +248,14 @@ export function Money() {
         // aren't known here, so there is no honest one-tap undo.
         toast({
           message: "Account removed. Restore it from Money settings.",
+        });
+        return;
+      }
+      if (option.patch.duplicate_answer === "same") {
+        // The repeat leaves the feed; undo restores it like any delete.
+        undoToast({
+          message: "Removed the repeat.",
+          undo: () => restoreExpense.mutateAsync(transaction.id),
         });
         return;
       }

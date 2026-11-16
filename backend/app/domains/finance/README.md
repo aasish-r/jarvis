@@ -7,13 +7,16 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 
 ## Files
 
-- `models.py` — `FinanceAccount` (bank money on hand, credit-card dues or an investment platform),
+- `models.py` — `FinanceAccount` (bank money on hand, credit-card dues, an investment platform or a
+  `wallet`: a FASTag, keyed by the vehicle's last four digits, #354),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
   upcoming charge), `FinanceSettings` (payday day + buffer + the encrypted CAS passwords),
   `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
+- `places.py` — the curated city gazetteer, FASTag plaza table and the evidence check (#361).
+- `trips.py` — home-city inference and derived trip tags (#361).
 - `normalize.py` — pure text normalisers: `payee_match_key` (the **one** payee-rule key; the email
   pipeline and "always for this payee" reuse it), `normalize_tags` and `normalize_place`.
 - `windows.py` — pure date arithmetic: the payday window (strictly after the user-local today, clamped
@@ -42,7 +45,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -144,7 +147,7 @@ One read returns the number **and** the rows that explain it:
 
 ```
 window            = start (user-local today) → next payday strictly after today
-money_on_hand     = Σ bank balances
+money_on_hand     = Σ bank balances (never a wallet / FASTag or an investment platform)
 card_dues         = Σ credit-card balances (outstanding)
 bills_due         = Σ one occurrence of each active Bill inside the window (overdue included;
                     a monthly Bill rolls to its next occurrence)
@@ -239,7 +242,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   carry `title`, `tags`, `counterparty`, `counter_account_id`, `place`, `review_question`,
   `review_options`, `user_edited` and `evidence_count`; POST/PATCH accept the editable ones.
 - `GET /transactions/{id}/evidence` — the source records behind a row:
-  `{id, source, kind, sender, subject, received_at, summary}`, never the raw body. `kind` comes
+  `{id, source, kind, sender, subject, received_at, summary, url}`, never the raw body. `url` opens that exact email in Gmail (`https://mail.google.com/mail/?authuser=<connected finance address>#all/<Gmail message id>`; the RFC 822 Message-ID is not stored, so `#all/<id>` it is) and is null for non-Gmail sources or when no Gmail connection exists (built in `capture/evidence.py::gmail_message_url`). A merged row's two legs each carry their own link. `kind` comes
   from the extraction kind stored on the record (`bank_alert`/`upi_alert` → `bank_alert`,
   `card_alert`, `merchant_receipt`, `investment_confirmation` → `investment`, `statement`, else
   `other`); older records without one fall back to the candidate's account kind. `summary` is the
@@ -252,7 +255,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   most common spelling) and the top ten spending `top_tags` with their first/last day.
   **`moved_minor` sums transfer rows as they are**: a self-transfer seen from both sides must be one
   row (debit side, with `counter_account_id`) or it is counted twice — the transfer-pairing pass (T5)
-  merges both legs into one row rather than booking two.
+  (`capture/own_money.py`, #355) merges both legs into that one row rather than booking two.
 - `GET|POST /rules`, `PATCH|DELETE /rules/{id}` — payee rules
   `{id, match_key, label, head_id, direction, tags, title, created_at, updated_at}`; `match_key` is
   normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a
@@ -435,8 +438,25 @@ ordinary ledger writes, and nothing books from text code has not verified.
    - **sender proven**: `dkim_domain` on `BANK_DKIM_DOMAINS` (domain or subdomain; not From
      alignment — HSBC signs as `hsbc.com`); platforms only for `investment_confirmation`.
    - **identity proven**: last-4 only in a masked/ending context (`XX1234`, `**1234`, `ending 1234`,
-     `A/c 1234`, `card no 1234`, `SuperCard 0618`) and not part of a longer number; a reference
-     needs ≥ 8 digits on a token boundary, not masked and not an account number.
+     `A/c 1234`, `a/c no. 1234`, `Account Number: XX1234`, `card no 1234`, `SuperCard 0618`) and not
+     part of a longer number; unmasked digits only right after an account word and only as exactly
+     four. When the model gave none, code reads the owner's own account itself (`own_last4`: "from
+     account 9556", "your A/c **9556"; exactly one such account named, never a payee's "to A/c …";
+     on a credit only the account money went "to"/"in", never the payer's "from account 5678").
+     A reference needs ≥ 8 digits on a token boundary, not masked and not an account number.
+   - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
+     toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
+     **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
+     series only right after a vehicle cue, so a PIN code "MH 400013" is not a car) or a numbered
+     tag id, on a bank-signed **debit** the model did not call a transfer / refund / income.
+     Recharge / top-up / load / credited / reversal / refund wording is never a toll (a FASTag
+     recharge is money moved into the tag). The tag is the account: kind `wallet`, named "ICICI
+     FASTag TG08BG5569" and matched by the full vehicle number (two cars ending alike are two
+     tags), last-4 = the vehicle's last four digits (a bank-linked tag whose alert names the bank
+     account keeps that account). The plaza is read after "at" (or the model's merchant when the
+     text states it); the dedupe key is the toll's transaction id (≥ 8 digits), else vehicle +
+     date + the time in the toll's own sentence (or the model's time when the body states it;
+     never a footer's "Call us 09:00"), prefixed `toll:`.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -445,31 +465,60 @@ ordinary ledger writes, and nothing books from text code has not verified.
      otherwise `type_unclear`. A debit with no verb keeps the model's direction (an outflow cannot
      inflate income).
 
+   - **confidence**: a debit verb proves the direction, not the type (a bank or UPI debit may be
+     a transfer, a card bill or an EMI), so the model's confidence < 0.75 stages `low_confidence`
+     — except when the model called the row **spending** and the evidence is a spend by nature:
+     a charge on the card itself (a card alert on the card account with a debit verb, including
+     the issuer's "Thank you for using your … Card ending 2210 for Rs.…" charge sentence; a bare
+     "Thank you for using your card" footer proves nothing, and "A refund of … processed to your
+     card" is money in) or a toll. That posts with the model's Head, or none if it named none.
+
    An unproven amount or sender → `evidence`: no row at all. Otherwise the reasons collected —
-   also confidence < 0.75 and no account — make it `book` (none) or `stage`.
+   also low confidence on a type and no account — make it `book` (none) or `stage`.
 4. **Resolve** (`accounts.py`). The account by institution (from the DKIM domain; names compared
    on a normalised key, so "HDFC" matches "HDFC Bank") + last-4 + kind: an existing one, else a
    `discovered` account ("HDFC Bank", "HDFC Bank Credit Card"; `last4` stored separately). An
    archived account is never re-created (the row stages without one). A proven balance updates a
    **confirmed** bank account, as of the time the email states (its date and time, owner-local),
    unless a newer balance is stored; a discovered account takes no balance. **A row on a discovered account always waits**
-   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" (one question per account — every waiting
-   row carries the same text) with "Yes, mine" / "Not mine" (`account_answer`). Answering the
-   account question, or confirming the account in settings, posts every row that waited only for
-   it and confirms the account; answering a row staged for another reason does not. "Not mine"
-   archives it and removes those rows. `account_answer` is a 400 unless the row still asks that
-   question about a discovered account. When a row has another open question, that one is asked first. The payee rule
+   (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI FASTag ••5569 yours?" for a
+   wallet; one question per account — every waiting row carries the same text) with "Yes, mine" /
+   "Not mine" (`account_answer`). **The account question is asked first**: answering it, or
+   confirming the account in settings, confirms the account and posts every row that waited only
+   for it; a row that also waits on something else (a possible repeat, its type) then asks that
+   question instead. Answering a row staged for another reason never confirms the account. "Not
+   mine" archives it and removes those rows. `account_answer` is a 400 unless the row still asks
+   that question about a discovered account. A FASTag toll (no payee rule) books as
+   "Toll at Dukkavanipalem toll plaza" (CamelCase and shouting prettified), Head **Travel** (the
+   owner's, never created), tags `car`, `toll`, the plaza as its place (the plaza table maps it to a
+   city). The payee rule
    (`find_payee_rule`, counterparty then merchant) wins over the model for Head, type, tags and
-   title; Head names map onto existing Heads only. The model's question is shown only if it states
-   the proven amount (else replaced) and is led by the proven amount when it states none; its
-   answers are dropped when they leave the allowlist, name an unknown Head or contradict the proven
-   flow (an "income" answer on a proven debit).
+   title; Head names map onto existing Heads only. **Questions are deterministic and short, one per
+   row, by its first reason — never the model's text** (`pipeline.review_prompt`, amounts formatted
+   by code): `new_account` "Is <Institution> ••<last4> yours?"; `type_unclear` / `type_conflict` /
+   `low_confidence` "₹X to <Payee> — spending or money moved?" (Spending / Moved to my account /
+   Investment; a credit: "₹X from <Payee> — income or money moved?", Income / Moved from my account
+   / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" (Yes,
+   separate / No, same one: `duplicate_answer: same` removes the row, restorable; a 400 on a row
+   not asking it, and when the payment it would repeat is gone — the last copy is never removed);
+   `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?"; `no_account`
+   "Which account paid ₹X to <Payee>?" offering up to three of the owner's confirmed accounts
+   (`account_id`; a row that also waits on something else then asks that instead of posting), or
+   "Is ₹X to <Payee> yours?" when they have none; `card_unknown` and
+   `self_transfer_unpaired` keep #355's wording. The model's answers may fill a free slot on a type
+   question; they are dropped when they leave the allowlist, set an id, name an unknown Head or
+   contradict the proven flow (an "income" answer on a proven debit).
 5. **Book** (`pipeline.book_parsed`). Dedupe by reference id **with the same amount**, then
    account + amount + day + payee **by flow** (outflow = expense/transfer/investment, inflow =
    income/refund, so a retyped row still dedupes the bank's second alert) — strong merges as
-   evidence, medium stages as a possible duplicate. **Auto-book gate:** amount proven and anchored
-   AND sender proven AND a confirmed account AND confidence ≥ 0.75 AND a type that agrees with the
-   verb AND no failure language AND not a possible duplicate AND a money-moving kind → `posted`;
+   evidence, medium stages as a possible duplicate. **A toll dedupes by its own key only**
+   (`toll:<txn id>` or `toll:<vehicle>:<date>T<time>`): a return trip paying the same plaza the same
+   amount the same day is two tolls, never a possible duplicate; the same alert twice merges. A
+   toll with no key (`toll:rec:<record>`) is only ever a *possible* repeat of the same tag, plaza,
+   amount and day — asked, never merged.
+   **Auto-book gate:** amount proven and anchored AND sender proven AND a confirmed account AND (a
+   proven spend, or confidence ≥ 0.75) AND a type that agrees with the verb AND no failure language
+   AND not a possible duplicate AND a money-moving kind → `posted`;
    otherwise `needs_review` with a question, and the candidate stores every open reason in
    `review_reasons`. **Investments** (`investments.py`): a confirmation pairs with a captured bank
    debit of the same amount within ±3 days that reads as investing (typed investment, or paid to
@@ -478,6 +527,54 @@ ordinary ledger writes, and nothing books from text code has not verified.
    counterparty and attaches the evidence, and posts a waiting debit only when its open reasons are
    all type-only (`type_unclear`, `type_conflict`, `low_confidence`). Unpaired, it stages and the
    later debit completes it on the same terms (owner-local dates throughout).
+   **Own money** (`own_money.py`, #355) runs on every other proven alert before it books,
+   unless the owner's payee rule sets a type; first rule wins: (1) the payee/narration shows
+   another own account's last-4 in a masked context → `transfer` with `counter_account_id`;
+   (2) a **bank** debit to CRED, to a card issuer with credit-card wording ("ICICI BANK
+   CREDIT CARD", "CC PAYMENT", "SuperCard"; never "debit card"), or to an issuer's card desk
+   through a biller ("BILLDESK*HDFCCARDS", "SBICARD PAYMENT") → `transfer`, counter = that
+   card when exactly one is known; an issuer with no card of the owner's stages `card_unknown`
+   ("Paying your <issuer> card? ₹X": Yes, my card / No, a payment); (3) a credit on a card with
+   "payment … received" wording and no refund/reversal → `transfer` (the card leg of a bill);
+   (4) a payee on `investments.INVESTMENT_PLATFORMS` (Zerodha/Coin, Groww, Vested, INDmoney,
+   CoinDCX, Upstox, Kuvera, Paytm Money, Angel One, Dhan, ICCL, NSE Clearing, BSE StAR MF, CAMS,
+   KFintech, PPF, NPS, fixed deposits, "SIP" beside a mandate/fund word, "MF" beside a
+   NACH/ACH/mandate word: "NACH HDFC MF") → a debit is
+   `investment` with the platform as counterparty; a credit from one is a **redemption**:
+   `income` tagged `redemption` (Came in, never Spent; still needs `credit_proven`); (5) the
+   owner's own name (`User.name`: full name in any order or run together, first name + an
+   initial of another name, or the first name alone among rail words; "Aasish Kumar" is not
+   "Aasish Rampalli") → `transfer` when the alert names another own account, else it stages
+   `self_transfer_unpaired` ("₹X to … — moved to your own account?": Yes, my account / No, a
+   payment). A rule replaces the model's type doubts (`low_confidence`, `type_unclear`,
+   `type_conflict`) like a payee rule does; the money checks stay. The model's type stands
+   when no rule fires. **Pairing**: a `transfer` debit on one own account and a `transfer`
+   credit of the same amount on another within 3 days (from the stored assessment's direction),
+   neither `user_edited`, no counter account pointing elsewhere, both legs' open reasons only
+   type/own/new-account ones → ONE row: the debit row is kept with `counter_account_id`, the
+   credit's candidates move onto it (merged) and the credit row is soft-deleted; the type and
+   own questions are answered (a waiting debit posts), an unconfirmed account still asks.
+   Either leg may arrive first; a repeat credit alert from the same account folds into the
+   same row. **Backfill**: rows booked before #355 get the rules and pairing once per owner at
+   the end of the next extraction pass (marker: a `finance_import_cursors` row, source
+   `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
+   `user_edited` rows and rows whose type question the owner answered are never touched.
+   **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
+   `capture-requeue`, watermark `requeue-v1`): every waiting `gmail` row (not `user_edited`) whose
+   open reasons are only `no_account` / `low_confidence` / `possible_duplicate` / `new_account` /
+   `type_unclear` / `type_conflict` is re-verified from its stored extraction and body (no model
+   call) and re-resolved **in place**: a FASTag gets its wallet account, Head, tags, title and plaza;
+   a proven spend drops `low_confidence`; the owner's own account digits are read by code; the
+   own-money rules run as on a fresh booking and a transfer leg then pairs with its other leg. The
+   row's type stands (a rule's, or the one an earlier pass gave it) and keeps every doubt the
+   evidence raises about it (`own_money.retyped`); a row the owner's payee rule would type
+   differently is left alone. It is re-matched with its new key and nothing is merged or created:
+   only a row whose match is not itself waiting on "a separate payment?" asks it, so of two rows
+   that match each other only one ever does. With nothing open it posts; otherwise it asks the
+   first open question (the account, then a possible repeat, then the rest). Every other waiting
+   row keeps its state and gets the short deterministic question. Each row runs in its own
+   savepoint: one it leaves alone leaves nothing behind (not even a discovered account), and a row
+   that fails is logged and skipped.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
@@ -524,6 +621,31 @@ UTR/RRN, order, invoice) and every remaining run of ≥ 6 digits become consiste
 dates, merchants, bank addresses and 1800/1860 helplines stay. The file is **refused** if the
 owner's name, email or any of their account last-4s survive (`anonymize.leaks`). Copy it out of
 `/data`, review it, and add it to the test corpus.
+
+### Receipt enrichment (#356)
+
+`capture/receipts.py`. A merchant receipt never books; it improves the bank or card debit it paid.
+
+- **Usable receipt.** The sender's DKIM domain is on the merchant allowlist (`trust.MERCHANT_DKIM_DOMAINS`)
+  and the order total is proven verbatim in the body by the same `verify.assess` the processor runs
+  (re-run from the stored email; integer paise via `amounts.py`). Facts (allowlisted merchant name, total,
+  order date, items summary ≤ 120 chars, place) come from the record's encrypted extraction: no new columns.
+  An order date outside −45/+1 days of the received day falls back to the received day.
+- **Match.** An owner `expense` with `source = gmail`, status `posted`/`needs_review`, the exact total, a
+  day within −1/+2 of the order date, and a similar merchant (`normalize.payee_match_key` token overlap
+  with the row's merchant/counterparty/title, or a known descriptor such as `RAZ*SWIGGY`, `BLINK COMMERCE`,
+  `AMAZON PAY`, `IND*Uber`, `Agoda Company`). One candidate enriches; several pick the closest day; a tie
+  or a row that already carries a receipt is left alone.
+- **Enrich.** Only a row that is not `user_edited`, through `update_transaction(owner_edit=False)`: title
+  `"<Merchant>: <items>"`, Head only when the row has none (the owner's own Head of the model's name,
+  never created), tags and place only when empty. Amount, My share, direction and status never change. The
+  receipt joins the row's evidence as a `merged` capture candidate and its summary becomes
+  `"Swiggy receipt · <items>"`. A receipt with no candidate is still waiting.
+- **Waiting and hooks.** `receipts.after_write` is called once at the end of `processor.apply_extraction`
+  (a receipt tries the debits; a newly posted or staged debit tries the waiting receipts), inside a
+  savepoint, never failing the booking. A receipt waits 7 days from capture; `receipts.backfill` runs at
+  the start of each processor pass, tries receipts stored before this shipped once (older unmatched ones
+  are marked evidence-only), is idempotent and never touches an edited row.
 
 ### Shared pipeline (source-agnostic)
 
@@ -656,6 +778,33 @@ negative, `X` for NA, `$` for a currency sign) so a layout the parser misses can
 a fixture without its content. `cas-requeue` resets the owner's `ok`, `suspect`, `unreadable`,
 `not_cas` and `failed` statements to `pending` so a parser fix re-applies on the next pass (their
 holdings stay visible until each is read again).
+
+### Places and trips from the evidence (#361)
+
+- **Places are never invented.** The extraction's `place` (card-alert city, FASTag plaza, hotel city,
+  ride pickup/drop) survives only if the email text states it (`places.ground_place`, called once in
+  `processor.apply_extraction`; a known alias counts, an inferred nearest city does not). Stored places
+  are normalised to a city by `places.py`: one curated `CITIES` gazetteer (Vizag, Bangalore, Gurgaon,
+  Bombay, Secunderabad -> Hyderabad ... ) and one `PLAZAS` table (FASTag plaza -> nearest city/state, an
+  approximation). An unlisted plaza keeps its own name with the region unknown. `normalize_place` uses it
+  for every writer (owner, Assistant, capture).
+- **Home city** = `finance_settings.home_city` (owner override; `""` clears; Settings drawer "Home city"
+  with the inferred value as placeholder) else the city of most posted expenses in the last 90 days
+  (toll plazas excluded). `GET/PUT /settings` return `home_city` and `inferred_home_city`.
+- **Trips** (`trips.py`) are a derived Tag, not a record. Days with a posted expense whose city is not
+  home form a trip; a gap of at most one day without away-spend does not break it, an away hotel row also
+  covers the next day (its night). A trip needs two or more days. It is named `<city>-trip` (the most
+  frequent non-toll away city; `vizag-trip`), repeats of the same name get `-<mon>-<yyyy>` (the earlier
+  trip keeps the plain name). The tag goes on every posted expense/refund inside the window that is away
+  from home, or is travel (toll, FASTag, fuel, hotel, flight/train keywords) and not placed at home.
+  Rows therefore appear in `month.top_tags` with the trip's span and in the tag filter with equal totals.
+- **Owner wins.** `trips.recompute` never touches a `user_edited` row. `trip_opt_out` records that the
+  trip tag on a row is the owner's call (they removed it, or wrote one at create); the derived trip never
+  adds, changes or strips it. Recompute writes with `owner_edit=False`, is idempotent, and runs on
+  create/update/delete of a placed or travel row, on a `home_city` change, and at the start of every
+  extraction pass (`finance_service.retrip_owner`) which is also the one-time backfill of rows booked
+  before trips existed. A trip tag in the owner's own tags on an edited row can go stale if its trip is
+  later renamed; trips are always recomputed from all of the owner's rows.
 
 ### Evidence lifecycle
 

@@ -1,0 +1,643 @@
+"""Real-data gaps from the first live mailbox run (#354, v0.3.10).
+
+Of the first 440 emails read, every ledger row waited and nothing posted. These
+SYNTHETIC fixtures are modelled on the shapes behind the real counts:
+
+- ICICI FASTag tolls (DKIM ``icici.bank.in``): "Toll transaction of Rs.45.00 … at
+  DukkavanipalemTollPlaza for TG08BG5569", "₹105 at Chillakallu toll plaza", mall
+  parking "Inorbit Mall Vizag toll plaza", and a return trip that pays PeddaAmberpet
+  ₹100 twice in one day. They had no account (``no_account``) and Head "Fuel".
+- Plain HDFC card / UPI spends the model was unsure how to categorise
+  (``low_confidence``): "LIFE STYLE INTERNATION ₹8,551.80", UPI ₹20.
+- HDFC UPI alerts whose account digits read "from account 9556" (unmasked).
+- Rambling model questions ("… is this Anthropic e-mandate registration a charge
+  you want booked now …?").
+
+Vehicle numbers, references and digits are fakes. Each case stores the mail as the
+Gmail sync does and runs the pass with the model stubbed by a recorded answer.
+"""
+
+from datetime import date, datetime
+
+import pytest
+from sqlalchemy import select
+
+from app.domains.finance import service as finance_service
+from app.domains.finance.capture import fastag, pipeline, processor, requeue, verify
+from app.domains.finance.capture.candidate import ParsedCandidate
+from app.domains.finance.capture.extraction import PROMPT_VERSION, EmailExtraction
+from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceImportCursor
+from app.domains.finance.models import FinanceAccount
+from tests.domains import finance_email_corpus as corpus
+from tests.domains.test_finance_email_pipeline import _record, _rows, _run, _store
+
+ICICI = "icici.bank.in"
+HDFC = "hdfcbank.bank.in"
+RAMBLING = (
+    "Is this toll at the plaza a charge you want booked now under Fuel, or something else to note?"
+)
+
+
+def _toll(id, subject, body, received, **llm) -> corpus.Email:
+    return corpus.Email(
+        id=id,
+        sender="ICICI Bank FASTag <fastag@icici.bank.in>",
+        subject=subject,
+        dkim=ICICI,
+        received=received,
+        body=body,
+        llm=corpus._alert(
+            kind="bank_alert",
+            institution="ICICI Bank",
+            account_last4=None,
+            head="Fuel",
+            confidence=0.6,
+            review_question=RAMBLING,
+            **llm,
+        ),
+    )
+
+
+DUKKA = _toll(
+    "icici-fastag-dukka",
+    "ICICI Bank FASTag: toll at DukkavanipalemTollPlaza",
+    "Dear Customer, Toll transaction of Rs.45.00 has been processed at "
+    "DukkavanipalemTollPlaza for TG08BG5569 on 10-11-2026 14:23:11. Transaction ID: "
+    "845512345678. Available balance in your FASTag wallet is Rs.1,234.50. - ICICI Bank",
+    datetime(2026, 11, 10, 9, 0),
+    amount="Rs.45.00",
+    merchant="DukkavanipalemTollPlaza",
+    occurred_on="2026-11-10",
+    occurred_at_text="10-11-2026 14:23:11",
+    title="Toll at DukkavanipalemTollPlaza",
+)
+CHILLAKALLU = _toll(
+    "icici-fastag-chillakallu",
+    "ICICI Bank FASTag: toll at Chillakallu",
+    "ICICI Bank FASTag: Rs.105.00 debited for toll at Chillakallu toll plaza for vehicle "
+    "TG08BG5569 on 10-Nov-26 09:12. Avl Bal Rs.1,129.50",
+    datetime(2026, 11, 10, 3, 50),
+    amount="Rs.105.00",
+    merchant="Chillakallu toll plaza",
+    occurred_on="2026-11-10",
+    title="Chillakallu toll",
+)
+INORBIT = _toll(
+    "icici-fastag-inorbit",
+    "ICICI Bank FASTag: parking at Inorbit Mall",
+    "Dear Customer, Toll transaction of Rs.40.00 has been processed at Inorbit Mall Vizag "
+    "toll plaza for TG08BG5569 on 11-11-2026 19:02:40. Transaction ID: 845512349999. "
+    "Available balance in your FASTag wallet is Rs.1,089.50.",
+    datetime(2026, 11, 11, 13, 40),
+    amount="Rs.40.00",
+    merchant="Inorbit Mall Vizag toll plaza",
+    occurred_on="2026-11-11",
+)
+
+
+def _pedda(n: int, txn: str, time: str, received: datetime) -> corpus.Email:
+    return _toll(
+        f"icici-fastag-pedda-{n}",
+        f"ICICI Bank FASTag: toll at PeddaAmberpet ({n})",
+        f"Dear Customer, Toll transaction of Rs.100.00 has been processed at "
+        f"PeddaAmberpetTollPlaza for TG08BG5569 on 12-11-2026 {time}. Transaction ID: {txn}. "
+        "Available balance in your FASTag wallet is Rs.989.50.",
+        received,
+        amount="Rs.100.00",
+        merchant="PeddaAmberpetTollPlaza",
+        occurred_on="2026-11-12",
+    )
+
+
+PEDDA_OUT = _pedda(1, "845512340001", "08:05:10", datetime(2026, 11, 12, 2, 40))
+PEDDA_BACK = _pedda(2, "845512340002", "19:42:55", datetime(2026, 11, 12, 14, 15))
+
+LIFESTYLE = corpus.Email(
+    id="hdfc-cc-lifestyle",
+    sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
+    subject="Alert : Update on your HDFC Bank Credit Card (Lifestyle)",
+    dkim=HDFC,
+    received=datetime(2026, 11, 12, 12, 40),
+    body=(
+        "Dear Card Member, Thank you for using your HDFC Bank Credit Card ending 2210 for "
+        "Rs.8,551.80 at LIFE STYLE INTERNATION on 12-11-2026 18:02:11. Authorization code:- "
+        "104512. After the above transaction, the available balance on your card is "
+        "Rs.1,87,565.20 and the total outstanding is Rs.12,434.80."
+    ),
+    llm=corpus._alert(
+        kind="card_alert",
+        amount="Rs.8,551.80",
+        account_last4="2210",
+        institution="HDFC Bank",
+        merchant="LIFE STYLE INTERNATION",
+        occurred_on="2026-11-12",
+        title="Lifestyle",
+        head="Shopping",
+        confidence=0.55,
+        review_question="Is Rs. 8551.80 to LIFE STYLE INTERNATION yours, and which head?",
+    ),
+)
+
+UPI_SMALL = corpus.Email(
+    id="hdfc-upi-20",
+    sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
+    subject="You have done a UPI txn. Check details! (20)",
+    dkim=HDFC,
+    received=datetime(2026, 11, 12, 6, 0),
+    body=(
+        "Dear Customer, Rs.20.00 has been debited from account 9556 to VPA "
+        "tea.stall@okaxis RAMU TEA on 12-11-26. Your UPI transaction reference number is "
+        "631712345678."
+    ),
+    llm=corpus._alert(
+        kind="upi_alert",
+        amount="Rs.20.00",
+        account_last4=None,  # the model missed the unmasked digits
+        institution="HDFC Bank",
+        counterparty="RAMU TEA",
+        occurred_on="2026-11-12",
+        reference_id="631712345678",
+        title="UPI to Ramu Tea",
+        head=None,
+        confidence=0.5,
+    ),
+)
+
+
+async def _own_hdfc(db, user_id, *last4s_kinds):
+    for last4, kind in last4s_kinds:
+        await finance_service.create_account(
+            db,
+            user_id,
+            {
+                "name": "HDFC Bank" if kind == "bank" else "HDFC Bank Credit Card",
+                "kind": kind,
+                "institution": "HDFC Bank",
+                "last4": last4,
+            },
+        )
+    await db.commit()
+
+
+def _llm(*emails):
+    return corpus.RecordedLLM(list(emails))
+
+
+# --- A. FASTag: the tag is the account ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("plaza", "pretty"),
+    [
+        ("DukkavanipalemTollPlaza", "Dukkavanipalem toll plaza"),
+        ("Chillakallu toll plaza", "Chillakallu toll plaza"),
+        ("PEDDA AMBERPET TOLL PLAZA", "Pedda Amberpet toll plaza"),
+        ("PeddaAmberpet", "Pedda Amberpet toll plaza"),
+        ("Inorbit Mall Vizag toll plaza", "Inorbit Mall Vizag toll plaza"),
+    ],
+)
+def test_plaza_names_read_like_a_person_wrote_them(plaza, pretty):
+    assert fastag.pretty_plaza(plaza) == pretty
+
+
+def test_a_fastag_toll_is_read_by_code():
+    toll = fastag.read(DUKKA.body)
+    assert toll.vehicle == "TG08BG5569" and toll.last4 == "5569"
+    assert toll.plaza == "DukkavanipalemTollPlaza"
+    assert toll.reference == "845512345678" and toll.time_of_day == "14:23:11"
+    assert toll.key(date(2026, 11, 10)) == "toll:845512345678"
+    spaced = fastag.read("Toll txn of Rs 60 at Pullur toll plaza for TG 08 BG 5569 on 1-11-26")
+    assert spaced.vehicle == "TG08BG5569"
+    chill = fastag.read(CHILLAKALLU.body)
+    assert chill.key(date(2026, 11, 10)) == "toll:TG08BG5569:2026-11-10T09:12"
+    # No toll wording, or no vehicle / tag: not a toll.
+    assert fastag.read("Rs.45.00 debited from account XX9556 for TG08BG5569 insurance") is None
+    assert fastag.read("Toll transaction of Rs.45.00 at Some Plaza on 10-11-2026") is None
+    assert fastag.wallet_name("ICICI Bank") == "ICICI FASTag"
+
+
+def test_verification_gives_a_toll_its_wallet_and_proves_it_a_charge():
+    extraction = EmailExtraction.model_validate(DUKKA.llm)
+    assessment = verify.assess(
+        extraction, body=DUKKA.body, dkim_domain=ICICI, received_at=DUKKA.received
+    )
+    assert assessment.action == verify.BOOK and assessment.reasons == ()
+    assert (assessment.account_last4, assessment.account_kind) == ("5569", "wallet")
+    assert (assessment.direction, assessment.booking_type) == ("debit", "expense")
+    assert assessment.extras["toll_key"] == "toll:845512345678"
+
+
+async def test_tolls_book_on_one_icici_fastag_with_travel_toll_and_the_plaza(db, sample_user):
+    user_id = sample_user.id
+    await _run(db, user_id, DUKKA, CHILLAKALLU, INORBIT, llm=_llm(DUKKA, CHILLAKALLU, INORBIT))
+    (wallet,) = await finance_service.list_accounts(db, user_id)
+    wallet_id = wallet.id
+    assert (wallet.name, wallet.kind, wallet.last4, wallet.institution) == (
+        "ICICI FASTag TG08BG5569",
+        "wallet",
+        "5569",
+        "ICICI Bank",
+    )
+    assert wallet.discovered
+    rows = await _rows(db, user_id)
+    assert len(rows) == 3
+    travel = (await finance_service.resolve_head(db, user_id, name="Travel", create=False)).id
+    by_title = {row.title: row for row in rows}
+    assert set(by_title) == {
+        "Toll at Dukkavanipalem toll plaza",
+        "Toll at Chillakallu toll plaza",
+        "Toll at Inorbit Mall Vizag toll plaza",
+    }
+    for row in rows:
+        assert row.account_id == wallet.id and row.direction == "expense"
+        assert row.head_id == travel  # never the model's "Fuel"
+        assert row.tags[:2] == ["car", "toll"]
+        # One question for the tag; never the model's rambling text.
+        assert row.status == "needs_review"
+        assert row.review_question == "Is ICICI FASTag ••5569 yours?"
+    assert by_title["Toll at Chillakallu toll plaza"].place == "Vijayawada"  # the plaza table
+    assert by_title["Toll at Dukkavanipalem toll plaza"].place == "Dukkavanipalem"
+
+    # One "Yes, mine" posts every toll.
+    first = rows[0]
+    await finance_service.update_transaction(
+        db, user_id, first, {"account_answer": "mine", "status": "posted"}
+    )
+    db.expire_all()
+    assert {row.status for row in await _rows(db, user_id)} == {"posted"}
+
+    # A confirmed wallet's later tolls post on their own; its balance is never
+    # money on hand.
+    wallet = await finance_service.get_account(db, user_id, wallet_id)
+    await finance_service.update_account(db, user_id, wallet, {"balance_minor": 50_000})
+    overview = await finance_service.get_overview(db, user_id, as_of=date(2026, 11, 16))
+    assert overview.components.money_on_hand_minor == 0
+
+
+# --- B. A return trip is two tolls --------------------------------------------
+
+
+async def test_a_return_trip_through_one_plaza_is_two_tolls(db, sample_user):
+    user_id = sample_user.id
+    await _run(db, user_id, PEDDA_OUT, PEDDA_BACK, llm=_llm(PEDDA_OUT, PEDDA_BACK))
+    rows = await _rows(db, user_id)
+    assert len(rows) == 2 and {row.amount_minor for row in rows} == {10_000}
+    candidates = (await db.execute(select(FinanceCaptureCandidate))).scalars().all()
+    assert all("possible_duplicate" not in (c.review_reasons or []) for c in candidates)
+    assert {c.reference_id for c in candidates} == {"toll:845512340001", "toll:845512340002"}
+
+
+async def test_tolls_without_a_reference_are_told_apart_by_their_time(db, sample_user):
+    morning = _toll(
+        "icici-fastag-chill-am",
+        "ICICI Bank FASTag: toll at Chillakallu (am)",
+        CHILLAKALLU.body,
+        datetime(2026, 11, 10, 3, 50),
+        amount="Rs.105.00",
+        merchant="Chillakallu toll plaza",
+        occurred_on="2026-11-10",
+    )
+    evening = _toll(
+        "icici-fastag-chill-pm",
+        "ICICI Bank FASTag: toll at Chillakallu (pm)",
+        CHILLAKALLU.body.replace("09:12", "18:47"),
+        datetime(2026, 11, 10, 13, 20),
+        amount="Rs.105.00",
+        merchant="Chillakallu toll plaza",
+        occurred_on="2026-11-10",
+    )
+    repeat = _toll(
+        "icici-fastag-chill-pm-again",
+        "ICICI Bank FASTag: toll at Chillakallu (pm, again)",
+        evening.body,
+        datetime(2026, 11, 10, 13, 21),
+        amount="Rs.105.00",
+        merchant="Chillakallu toll plaza",
+        occurred_on="2026-11-10",
+    )
+    report = await _run(
+        db, sample_user.id, morning, evening, repeat, llm=_llm(morning, evening, repeat)
+    )
+    assert report.by_status == {"staged": 2, "merged": 1}  # the repeat alert is the same toll
+    assert len(await _rows(db, sample_user.id)) == 2
+
+
+# --- C. A proven spend posts whatever the model's doubt ------------------------
+
+
+async def test_a_proven_card_spend_posts_with_the_models_head(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("2210", "credit_card"))
+    await _run(db, user_id, LIFESTYLE, llm=_llm(LIFESTYLE), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "posted" and row.direction == "expense"
+    head = await finance_service.get_head(db, user_id, row.head_id)
+    assert head.name == "Shopping"
+
+
+async def test_a_proven_card_spend_with_no_head_posts_without_one(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("2210", "credit_card"))
+    headless = corpus.Email(**{**LIFESTYLE.__dict__, "llm": {**LIFESTYLE.llm, "head": None}})
+    await _run(db, user_id, headless, llm=_llm(headless), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "posted" and row.head_id is None
+
+
+async def test_a_doubtful_upi_debit_waits_on_its_type_on_the_account_code_read(db, sample_user):
+    # A debit verb proves the direction, not the type (a UPI debit may be a move).
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("9556", "bank"))
+    await _run(db, user_id, UPI_SMALL, llm=_llm(UPI_SMALL), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "needs_review"
+    assert row.review_question == "₹20 to RAMU TEA — spending or money moved?"
+    # E: "from account 9556" is the owner's account even though the model missed it.
+    (account,) = await finance_service.list_accounts(db, user_id)
+    assert row.account_id == account.id
+
+
+# --- D. Short deterministic questions ------------------------------------------
+
+
+def test_every_question_is_short_and_code_formatted():
+    day = date(2026, 11, 12)
+
+    def ask(reason, direction="expense", payee="NEERAM CONSTRUCTIONS", accounts=None):
+        return pipeline.review_prompt(
+            reason,
+            amount_minor=251_200,
+            payee=payee,
+            direction=direction,
+            day=day,
+            accounts=accounts,
+        )
+
+    assert ask("type_unclear")[0] == "₹2,512 to NEERAM CONSTRUCTIONS — spending or money moved?"
+    assert [o["label"] for o in ask("type_conflict")[1]] == [
+        "Spending",
+        "Moved to my account",
+        "Investment",
+    ]
+    assert ask("low_confidence", "income", "ACME")[0] == "₹2,512 from ACME — income or money moved?"
+    assert ask("possible_duplicate") == (
+        "₹2,512 to NEERAM CONSTRUCTIONS again on 12 Nov — a separate payment?",
+        [
+            {"label": "Yes, separate", "patch": {}},
+            {"label": "No, same one", "patch": {"duplicate_answer": "same"}},
+        ],
+    )
+    assert ask("amount_unanchored")[0] == "Check the amount: ₹2,512 to NEERAM CONSTRUCTIONS?"
+    assert ask("amount_ambiguous")[0] == "Check the amount: ₹2,512 to NEERAM CONSTRUCTIONS?"
+    account = FinanceAccount(id="a1", name="HDFC Bank", kind="bank", last4="9556")
+    assert ask("no_account", accounts=[account]) == (
+        "Which account paid ₹2,512 to NEERAM CONSTRUCTIONS?",
+        [{"label": "HDFC Bank ••9556", "patch": {"account_id": "a1"}}],
+    )
+    # No account to offer: the owner says whether it is theirs.
+    assert ask("no_account")[0] == "Is ₹2,512 to NEERAM CONSTRUCTIONS yours?"
+
+
+async def test_which_account_paid_offers_the_owners_accounts_and_answering_posts(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("9556", "bank"), ("2210", "credit_card"))
+    unknown = corpus.Email(
+        **{
+            **UPI_SMALL.__dict__,
+            "id": "hdfc-upi-no-digits",
+            "subject": "You have done a UPI txn. Check details! (no digits)",
+            "body": "Dear Customer, Rs.20.00 has been debited to VPA tea.stall@okaxis RAMU TEA "
+            "on 12-11-26. Your UPI transaction reference number is 631712345679.",
+            "llm": {**UPI_SMALL.llm, "reference_id": "631712345679", "confidence": 0.9},
+        }
+    )
+    await _run(db, user_id, unknown, llm=_llm(unknown), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "needs_review" and row.account_id is None
+    assert row.review_question == "Which account paid ₹20 to RAMU TEA?"
+    bank = next(a for a in await finance_service.list_accounts(db, user_id) if a.kind == "bank")
+    assert row.review_options == [
+        {"label": "HDFC Bank ••9556", "patch": {"account_id": bank.id}},
+    ]
+    await finance_service.update_transaction(
+        db, user_id, row, {**row.review_options[0]["patch"], "status": "posted"}
+    )
+    assert row.status == "posted" and row.account_id == bank.id
+
+
+# --- E. Account digits in the forms banks write them ---------------------------
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Rs.2000.00 has been debited from account 9556 to VPA abc@ybl",
+        "Rs.2000.00 has been debited from your A/c 9556 to VPA abc@ybl",
+        "Rs.2000.00 has been debited from your a/c no. 9556 to VPA abc@ybl",
+        "Rs.2000.00 has been debited from your account ending 9556 to VPA abc@ybl",
+        "Rs.2000.00 has been debited from your A/c **9556 to VPA abc@ybl",
+        "Account Number: XXXXXXXX9556. Amount Debited: INR 2,000.00",
+    ],
+)
+def test_account_digits_are_read_in_every_form_banks_write(body):
+    assert verify.last4_in_body("9556", body) == "9556"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("Rs.2000.00 has been debited from account 9556 to VPA abc@ybl", "9556"),
+        ("Rs.80000.00 is credited to your A/c **9556 by VPA x@okicici", "9556"),
+        # Unmasked digits only as exactly four, right after an account word.
+        ("Rs.2000.00 has been debited from account 509556 to VPA abc@ybl", None),
+        ("Rs.2000.00 debited from 9556 to VPA abc@ybl", None),
+        # The payee's account is not the owner's; two accounts named: unknown.
+        ("Rs.500 sent to A/c XX4321 of RAVI", None),
+        ("Rs.500 debited from account 9556 to your a/c XX1002", None),
+    ],
+)
+def test_code_reads_the_owners_own_account_when_the_model_missed_it(body, expected):
+    assert verify.own_last4(body) == expected
+
+
+# --- F. Rows already booked are re-applied once, in place ----------------------
+
+
+async def _legacy(db, user_id, email, *, reasons, merchant=..., question=RAMBLING, kind="expense"):
+    """A row as v0.3.9 booked it: no account, the model's Head and question."""
+    await _store(db, user_id, email)
+    record = await _record(db, user_id, email.id)
+    extraction = EmailExtraction.model_validate(email.llm)
+    context = await processor.owner_context(db, user_id)
+    await processor.apply_extraction(
+        db, user_id, record, email.body, extraction, model="old", context=context, book=False
+    )
+    parsed = ParsedCandidate(
+        parser_id="gmail-llm",
+        parser_version=PROMPT_VERSION,
+        kind=kind,
+        amount_minor=verify.parse_amount_minor(email.llm["amount"]),
+        merchant=email.llm.get("merchant") if merchant is ... else merchant,
+        occurred_on=date.fromisoformat(email.llm["occurred_on"]),
+        account_last4=None,
+        account_kind=None,
+        reference_id=None,
+        trusted=True,
+        title=email.llm.get("title"),
+        counterparty=(email.llm.get("counterparty") or email.llm.get("merchant"))
+        if merchant is ...
+        else merchant,
+        head_id=context.heads.get("fuel"),
+        stage_reason=reasons[0],
+        stage_reasons=tuple(reasons),
+        review_question=question,
+    )
+    outcome = await pipeline.book_parsed(db, user_id, record, parsed)
+    await db.commit()
+    return outcome.transaction_id
+
+
+async def test_the_requeue_rebooks_v039_rows_in_place_once(db, sample_user):
+    user_id = sample_user.id
+    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    await db.commit()
+    dukka = await _legacy(db, user_id, DUKKA, reasons=["no_account"])
+    out = await _legacy(db, user_id, PEDDA_OUT, reasons=["no_account"])
+    back = await _legacy(db, user_id, PEDDA_BACK, reasons=["no_account"], merchant=None)
+    edited = await _legacy(db, user_id, CHILLAKALLU, reasons=["no_account"])
+    row = await finance_service.get_transaction(db, user_id, edited)
+    await finance_service.update_transaction(db, user_id, row, {"title": "My toll"})
+    await db.commit()
+    backs = await finance_service.get_transaction(db, user_id, back)
+    assert (await finance_service.get_transaction(db, user_id, dukka)).review_question == RAMBLING
+    found = (
+        (
+            await db.execute(
+                select(FinanceCaptureCandidate).where(
+                    FinanceCaptureCandidate.transaction_id == back
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    (candidate,) = found
+    assert candidate.review_reasons == ["possible_duplicate", "no_account"]  # the v0.3.9 state
+    assert backs.status == "needs_review"
+
+    await requeue.requeue_once(db, user_id)
+    db.expire_all()
+    rows = {row.id: row for row in await _rows(db, user_id)}
+    assert set(rows) == {dukka, out, back, edited}  # in place: no new row, none removed
+    (wallet,) = await finance_service.list_accounts(db, user_id)
+    assert wallet.kind == "wallet" and wallet.last4 == "5569"
+    travel = (await finance_service.resolve_head(db, user_id, name="Travel", create=False)).id
+    for row_id in (dukka, out, back):
+        row = rows[row_id]
+        assert row.account_id == wallet.id and row.head_id == travel
+        assert row.tags[:2] == ["car", "toll"]
+        assert row.review_question == "Is ICICI FASTag ••5569 yours?"
+    assert rows[out].title == "Toll at Pedda Amberpet toll plaza"
+    await db.refresh(candidate)
+    assert candidate.review_reasons == ["new_account"]  # the return trip is not a repeat
+    # The owner's edit stands: the requeue never touches an edited row.
+    assert rows[edited].title == "My toll" and rows[edited].account_id is None
+
+    # One answer posts every re-booked toll.
+    await finance_service.update_transaction(
+        db, user_id, rows[dukka], {"account_answer": "mine", "status": "posted"}
+    )
+    db.expire_all()
+    assert {row.status for row in await _rows(db, user_id) if row.id != edited} == {"posted"}
+
+    # Once only.
+    marker = (
+        await db.execute(
+            select(FinanceImportCursor).where(FinanceImportCursor.source == "capture-requeue")
+        )
+    ).scalar_one()
+    assert marker.watermark == "requeue-v1"
+    assert await requeue.requeue_existing(db, user_id) == 0  # idempotent if re-run
+
+
+async def test_the_requeue_posts_a_proven_spend_that_waited_on_confidence(db, sample_user):
+    user_id = sample_user.id
+    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    await _own_hdfc(db, user_id, ("2210", "credit_card"))
+    row_id = await _legacy(db, user_id, LIFESTYLE, reasons=["low_confidence"])
+    candidate = (await db.execute(select(FinanceCaptureCandidate))).scalar_one()
+    assert candidate.account_id is None
+    await requeue.requeue_once(db, user_id)
+    row = await finance_service.get_transaction(db, user_id, row_id)
+    (card,) = await finance_service.list_accounts(db, user_id)
+    assert row.status == "posted" and row.account_id == card.id
+
+
+async def test_the_requeue_rewrites_other_rows_questions_in_codes_words(db, sample_user):
+    user_id = sample_user.id
+    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    unclear = corpus.Email(
+        **{
+            **UPI_SMALL.__dict__,
+            "id": "hdfc-upi-unclear",
+            "subject": "You have done a UPI txn. Check details! (unclear)",
+            "body": "Dear Customer, Rs.2,000.00 to VPA shop@ybl ABC SHOP on 12-11-26.",
+            "llm": {**UPI_SMALL.llm, "amount": "Rs.2,000.00", "direction": None},
+        }
+    )
+    unclear_id = await _legacy(
+        db,
+        user_id,
+        unclear,
+        reasons=["type_unclear", "no_account"],
+        question="₹2,000 to ABC SHOP — is this a payment you made or a refund to note?",
+    )
+    anchored = corpus.Email(
+        **{
+            **unclear.__dict__,
+            "id": "hdfc-upi-unanchored",
+            "subject": "You have done a UPI txn. Check details! (unanchored)",
+            "body": "Dear Customer, Rs.3,000.00 to VPA shop@ybl ABC SHOP on 12-11-26.",
+            "llm": {**unclear.llm, "amount": "Rs.3,000.00"},
+        }
+    )
+    # A reason the requeue does not re-verify: same state, code's question.
+    other_id = await _legacy(
+        db,
+        user_id,
+        anchored,
+        reasons=["amount_unanchored", "no_account"],
+        question="Is Rs. 2000.00 to ABC SHOP yours, and which head should it go under?",
+    )
+    await requeue.requeue_once(db, user_id)
+    unclear_row = await finance_service.get_transaction(db, user_id, unclear_id)
+    assert unclear_row.status == "needs_review"
+    assert unclear_row.review_question == "₹2,000 to RAMU TEA — spending or money moved?"
+    other = await finance_service.get_transaction(db, user_id, other_id)
+    assert other.status == "needs_review"
+    assert other.review_question == "Check the amount: ₹3,000 to RAMU TEA?"
+
+
+async def test_the_requeue_finds_the_hdfc_account_the_model_missed(db, sample_user):
+    user_id = sample_user.id
+    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    await _own_hdfc(db, user_id, ("9556", "bank"))
+    legacy = corpus.Email(
+        **{**UPI_SMALL.__dict__, "llm": {**UPI_SMALL.llm, "direction": None, "confidence": 0.9}}
+    )
+    row_id = await _legacy(db, user_id, legacy, reasons=["type_unclear", "no_account"])
+    await requeue.requeue_once(db, user_id)
+    row = await finance_service.get_transaction(db, user_id, row_id)
+    (account,) = await finance_service.list_accounts(db, user_id)
+    # "debited from account 9556": the verb proves the debit, code reads the digits.
+    assert row.status == "posted" and row.account_id == account.id
+
+
+async def test_a_repeat_answer_is_rejected_on_a_row_not_asking_it(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("2210", "credit_card"))
+    await _run(db, user_id, LIFESTYLE, llm=_llm(LIFESTYLE), own=False)
+    (row,) = await _rows(db, user_id)
+    with pytest.raises(ValueError, match="repeat"):
+        await finance_service.update_transaction(db, user_id, row, {"duplicate_answer": "same"})
+    assert row.deleted_at is None

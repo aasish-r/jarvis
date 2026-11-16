@@ -75,6 +75,35 @@ export function formatShortDate(iso: string | null): string {
   return `${day} ${name}`;
 }
 
+/** "2026-11-11", "2026-11-15" → "11–15 Nov"; across months "30 Nov – 2 Dec". */
+export function formatDateSpan(first: string, last: string): string {
+  if (first === last) return formatShortDate(first);
+  const [, firstMonth, firstDay] = first.split("-").map(Number);
+  const [, lastMonth] = last.split("-").map(Number);
+  if (first.slice(0, 7) === last.slice(0, 7) || firstMonth === lastMonth) {
+    return `${firstDay}–${formatShortDate(last)}`;
+  }
+  return `${formatShortDate(first)} – ${formatShortDate(last)}`;
+}
+
+/**
+ * A trip tag reads as a trip: `vizag-trip` (or `vizag-trip-nov-2026`) →
+ * "Vizag trip · 11–15 Nov"; null for any other tag (#361).
+ */
+export function formatTripLabel(
+  tag: string,
+  first: string,
+  last: string,
+): string | null {
+  const match = /^(.+)-trip(?:-[a-z]{3}-\d{4}(?:-\d+)?)?$/.exec(tag);
+  if (!match) return null;
+  const city = match[1]
+    .split("-")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+  return `${city} trip · ${formatDateSpan(first, last)}`;
+}
+
 /** "2026-10-31" → "31 Oct 2026" (a statement date); tolerant of a null date. */
 export function formatStatementDate(iso: string | null): string {
   return iso ? `${formatShortDate(iso)} ${iso.slice(0, 4)}` : "—";

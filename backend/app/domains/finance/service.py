@@ -32,8 +32,14 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
-from app.domains.finance import windows
-from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
+from app.domains.finance import places, trips, windows
+from app.domains.finance.capture import fastag
+from app.domains.finance.capture.evidence import gmail_message_url
+from app.domains.finance.capture.models import (
+    FinanceCaptureCandidate,
+    FinanceGmailConnection,
+    FinanceSourceRecord,
+)
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
     DEFAULT_CURRENCY,
@@ -449,10 +455,26 @@ async def update_settings(db: AsyncSession, user_id: str, data: dict) -> Finance
     for field in ("payday_day", "buffer_minor", "currency"):
         if data.get(field) is not None:
             setattr(settings, field, data[field])
+    home_changed = data.get("home_city") is not None
+    if home_changed:
+        # "" clears the override; a name is stored as the gazetteer city when known.
+        text = " ".join(str(data["home_city"]).split())
+        settings.home_city = (places.canonical_city(text) or text.title())[:120] if text else None
     await db.flush()
     await db.refresh(settings)
+    if home_changed:
+        await retrip_owner(db, user_id)
     _effect()
     return settings
+
+
+async def inferred_home_city(db: AsyncSession, user_id: str) -> str | None:
+    return await trips.inferred_home_city(db, user_id, await today(db, user_id))
+
+
+async def retrip_owner(db: AsyncSession, user_id: str) -> int:
+    """Re-derive the owner's trip tags (idempotent; see ``trips.recompute``)."""
+    return await trips.recompute(db, user_id, await today(db, user_id))
 
 
 # --- Bills --------------------------------------------------------------------
@@ -890,6 +912,11 @@ async def transaction_evidence(
         )
     )
     account_kinds = dict(candidate_rows.all())
+    connected_email = (
+        await db.execute(
+            select(FinanceGmailConnection.email).where(FinanceGmailConnection.user_id == user_id)
+        )
+    ).scalar_one_or_none()
     return [
         EvidenceResponse(
             id=record.id,
@@ -899,6 +926,7 @@ async def transaction_evidence(
             subject=record.subject,
             received_at=record.received_at,
             summary=record.summary or record.parse_note,
+            url=gmail_message_url(record.source, connected_email, record.external_message_id),
         )
         for record in records.scalars().all()
     ]
@@ -965,6 +993,9 @@ REVIEW_PATCH_FIELDS = frozenset(
         "place",
         "one_off",
         "account_answer",
+        # "Which account paid ₹X to Y?" (#354): one of the owner's own accounts.
+        "account_id",
+        "duplicate_answer",
     }
 )
 
@@ -982,6 +1013,8 @@ ACCOUNT_ANSWERS = ("mine", "not_mine")
 
 def account_review_question(account: FinanceAccount) -> str:
     who = account.institution or account.name
+    if account.kind == "wallet":  # "Is ICICI FASTag ••5569 yours?" (stable across renames)
+        who = fastag.wallet_name(account.institution) if account.institution else account.name
     return f"Is {who} ••{account.last4} yours?" if account.last4 else f"Is {who} yours?"
 
 
@@ -1007,10 +1040,55 @@ async def _rows_waiting_on_account(
     return list(result.scalars().all())
 
 
+async def _staged_candidate_of(
+    db: AsyncSession, user_id: str, transaction_id: str
+) -> FinanceCaptureCandidate | None:
+    result = await db.execute(
+        select(FinanceCaptureCandidate)
+        .where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == transaction_id,
+            FinanceCaptureCandidate.status == "staged",
+        )
+        .order_by(FinanceCaptureCandidate.created_at)
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
 async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
-    """The owner owns this account: confirm it and post rows that waited only for it."""
+    """The owner owns this account: confirm it and post rows that waited only for it.
+
+    A row that also waits on something else (a possible repeat, its type) now
+    asks that question instead; nothing posts past an open question.
+    """
+    # Lazy: the capture package builds on this service.
+    from app.domains.finance.capture import own_money
+
     for row in await _rows_waiting_on_account(db, user_id, account):
-        row.status = "posted"
+        candidate = await _staged_candidate_of(db, user_id, row.id)
+        remaining = [
+            reason
+            for reason in (candidate.review_reasons or [] if candidate is not None else [])
+            if reason != "new_account"
+        ]
+        if not remaining:
+            row.status = "posted"
+            if candidate is not None:
+                candidate.review_reasons = []
+            continue
+        question, options = own_money.question_for(
+            remaining[0],
+            side="credit" if row.direction in ("income", "refund") else "debit",
+            amount_minor=row.amount_minor,
+            payee=row.merchant or row.counterparty,
+            booking_type=row.direction,
+            day=row.occurred_on,
+            account=account,
+        )
+        row.review_question = question
+        row.review_options = await _review_options(db, user_id, options)
+        candidate.review_reasons = remaining
     account.discovered = False
     await db.flush()
 
@@ -1045,9 +1123,10 @@ async def _review_options(db: AsyncSession, user_id: str, options: list | None) 
             raise ValueError(f"Head '{patch['head_id']}' was not found.")
         if patch.get("head") and await _find_head_by_name(db, user_id, patch["head"]) is None:
             raise ValueError(f"Head '{patch['head']}' was not found.")
-        counter = patch.get("counter_account_id")
-        if counter and await get_account(db, user_id, counter) is None:
-            raise ValueError(f"Account '{counter}' was not found.")
+        for key in ("counter_account_id", "account_id"):
+            linked = patch.get(key)
+            if linked and await get_account(db, user_id, linked) is None:
+                raise ValueError(f"Account '{linked}' was not found.")
         stored.append({"label": parsed.label.strip(), "patch": patch})
     if len(stored) > 3:
         raise ValueError("A review question offers at most three answers.")
@@ -1119,8 +1198,12 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         review_options=review_options,
         user_edited=bool(data.get("user_edited", False)),
     )
+    # A trip tag the caller wrote is theirs: the derived trip leaves the row alone.
+    transaction.trip_opt_out = any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
     db.add(transaction)
     await db.flush()
+    if transaction.place or trips.is_travel(transaction):
+        await retrip_owner(db, user_id)
     _effect()
     return transaction
 
@@ -1145,6 +1228,7 @@ async def update_transaction(
     data: dict,
     *,
     owner_edit: bool = True,
+    retrip: bool = True,
 ) -> FinanceTransaction:
     """Correct an Expense, preserving everything the caller did not mention.
 
@@ -1189,7 +1273,58 @@ async def update_transaction(
         _effect()
         return transaction
     if account_answer == "mine":
-        data.setdefault("status", "posted")
+        # Confirms the account: every row waiting only on it posts (this one
+        # too); a row with another open question asks that one next.
+        await _confirm_account(db, user_id, account)
+        await db.flush()
+        await db.refresh(transaction)
+        _effect()
+        return transaction
+    duplicate_answer = data.pop("duplicate_answer", None)
+    if duplicate_answer is not None:
+        candidate = (
+            await _staged_candidate_of(db, user_id, transaction.id)
+            if transaction.status == "needs_review"
+            else None
+        )
+        reasons = (candidate.review_reasons or []) if candidate is not None else []
+        if duplicate_answer != "same" or not reasons or reasons[0] != "possible_duplicate":
+            raise ValueError("This row is not asking whether it is a repeat.")
+        from app.domains.finance.capture import pipeline  # lazy: capture builds on this
+
+        match = await pipeline._find_match(
+            db,
+            user_id,
+            candidate,
+            exclude_candidate_id=candidate.id,
+            exclude_transaction_id=transaction.id,
+            direction=transaction.direction,
+        )
+        if match.kind == "none":
+            # Never remove the last copy of a payment: the original is gone.
+            raise ValueError("The payment this row would repeat is gone; it is not a repeat.")
+        # "No, same one": the repeat leaves the feed (restorable like a delete).
+        transaction.deleted_at = _utcnow()
+        await db.flush()
+        await db.refresh(transaction)
+        _effect()
+        return transaction
+    # "Which account paid ₹X?" answered: the row takes the account; when it also
+    # waits on something else it asks that next instead of posting past it.
+    next_reasons: list[str] | None = None
+    answered = (
+        await _staged_candidate_of(db, user_id, transaction.id)
+        if data.get("account_id") and transaction.status == "needs_review"
+        else None
+    )
+    if answered is not None and await get_account(db, user_id, data["account_id"]) is None:
+        raise ValueError(f"Account '{data['account_id']}' was not found.")
+    if answered is not None and (answered.review_reasons or [None])[0] == "no_account":
+        next_reasons = list(answered.review_reasons[1:])
+        answered.review_reasons = next_reasons
+        answered.account_id = data["account_id"]
+        if next_reasons:
+            data.pop("status", None)
     before_status = transaction.status
     review_options = (
         await _review_options(db, user_id, data["review_options"])
@@ -1197,6 +1332,7 @@ async def update_transaction(
         else None
     )
     before = _claim_snapshot(transaction)
+    had_trip_tag = any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
     for field in _TRANSACTION_NON_NULLABLE:
         if field in data and data[field] is None:
             raise ValueError(f"A transaction's {field.replace('_', ' ')} cannot be blank.")
@@ -1288,6 +1424,13 @@ async def update_transaction(
         transaction.user_edited = True
     if (
         owner_edit
+        and "tags" in data
+        and had_trip_tag
+        and not any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
+    ):
+        transaction.trip_opt_out = True  # the owner took the trip off this row
+    if (
+        owner_edit
         and asks_about_account
         and before_status == "needs_review"
         and transaction.status == "posted"
@@ -1295,10 +1438,29 @@ async def update_transaction(
         # Answering the account question (not some other question on a row of
         # that account) says the account is theirs.
         await _confirm_account(db, user_id, account)
+    if next_reasons:
+        from app.domains.finance.capture import own_money  # lazy: capture builds on this
+
+        question, options = own_money.question_for(
+            next_reasons[0],
+            side="credit" if transaction.direction in ("income", "refund") else "debit",
+            amount_minor=transaction.amount_minor,
+            payee=transaction.merchant or transaction.counterparty,
+            booking_type=transaction.direction,
+            day=transaction.occurred_on,
+            account=await get_account(db, user_id, transaction.account_id),
+        )
+        transaction.review_question = question
+        transaction.review_options = await _review_options(db, user_id, options)
     await db.flush()
+    if retrip and _TRIP_FIELDS & set(data):
+        await retrip_owner(db, user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
+
+
+_TRIP_FIELDS = {"place", "occurred_on", "status", "direction", "merchant", "title", "tags"}
 
 
 async def soft_delete_transaction(
@@ -1306,6 +1468,7 @@ async def soft_delete_transaction(
 ) -> FinanceTransaction:
     transaction.deleted_at = _utcnow()
     await db.flush()
+    await retrip_owner(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction
@@ -1316,6 +1479,7 @@ async def restore_transaction(
 ) -> FinanceTransaction:
     transaction.deleted_at = None
     await db.flush()
+    await retrip_owner(db, transaction.user_id)
     await db.refresh(transaction)
     _effect()
     return transaction

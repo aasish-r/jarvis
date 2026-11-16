@@ -7,7 +7,7 @@ import {
   SectionLabel,
   Text,
 } from "../../ui";
-import { formatInr, formatShortDate } from "../../lib/money";
+import { formatInr, formatShortDate, formatTripLabel } from "../../lib/money";
 import type { FinanceMonth } from "../../types/finance";
 import { NO_HEAD } from "./ledger";
 
@@ -100,7 +100,9 @@ export function WhereItWent({
                   onSelectTag(selectedTag === tag.tag ? null : tag.tag)
                 }
               >
-                #{tag.tag} · {formatInr(tag.spent_minor)}
+                {formatTripLabel(tag.tag, tag.first_on, tag.last_on) ??
+                  `#${tag.tag}`}{" "}
+                · {formatInr(tag.spent_minor)}
               </Button>
             ))}
           </div>

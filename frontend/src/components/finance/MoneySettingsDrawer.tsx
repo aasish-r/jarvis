@@ -450,6 +450,7 @@ function PaydaySection() {
               updateSettings.mutateAsync({
                 payday_day: prior.payday_day,
                 buffer_minor: prior.buffer_minor,
+                home_city: prior.home_city ?? "",
               }),
           });
         }

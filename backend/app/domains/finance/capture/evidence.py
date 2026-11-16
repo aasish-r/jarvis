@@ -10,6 +10,7 @@ the capture seam, never logged, and never mutated; the unique
 from __future__ import annotations
 
 import json
+from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,23 @@ from app.domains.finance.capture.gmail_client import FetchedEmail
 from app.domains.finance.capture.models import FinanceSourceRecord
 
 GMAIL_SOURCE = "gmail"
+
+
+def gmail_message_url(source: str, connected_email: str | None, message_id: str) -> str | None:
+    """Link that opens one stored Gmail message in Gmail web, else ``None``.
+
+    ``#all/<id>`` with the Gmail API message id (the stored ``external_message_id``): the RFC 822
+    ``Message-ID`` header is not kept (only the decoded body is stored, encrypted), and fetching
+    it would need a new Gmail call. ``authuser`` pins the connected finance mailbox for owners
+    signed in to several Google accounts. No link for non-Gmail sources, without a connection
+    (disconnect deletes it), or without an id.
+    """
+    if source != GMAIL_SOURCE or not connected_email or not message_id:
+        return None
+    return (
+        f"https://mail.google.com/mail/?authuser={quote(connected_email, safe='')}"
+        f"#all/{quote(message_id, safe='')}"
+    )
 
 
 async def stored_message_ids(db: AsyncSession, user_id: str) -> set[str]:

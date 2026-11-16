@@ -245,8 +245,10 @@ _Avoid_: Finance app, budget, wallet, money mode, net worth.
 **Money on hand**:
 The sum of the owner's tracked bank-account balances — the positive starting
 figure of Available. Credit-card outstanding is tracked separately as card dues;
-cash, savings and investments are not part of it, and a manual cash spend is
-recorded without moving it.
+cash, savings and investments are not part of it, nor is a FASTag's balance (an
+account of kind `wallet` that tolls are paid from, named "ICICI FASTag TG08BG5569"
+and keyed by the vehicle number), and a manual cash spend is recorded without
+moving it.
 _Avoid_: Balance (every account row has one, and a card's is its dues), net
 worth, total cash.
 
@@ -292,7 +294,8 @@ _Avoid_: Payment, expense, income, wallet load.
 The month's total of Transfers — money that only changed which of the owner's
 own accounts or cards holds it. It is shown beside Spent, Invested and Came in so
 a large self-transfer or card-bill payment is visible but never alarming; it is a
-read, not a stored number. Domain: `backend/app/domains/finance/`.
+read, not a stored number. Both sides of one move (the debit and the
+other account's credit) are one row, so a move counts once. Domain: `backend/app/domains/finance/`.
 _Avoid_: Transfers out, outflow, spent, internal spend.
 
 **Investment**:
@@ -300,7 +303,8 @@ A ledger row type for money the owner puts into a platform they still own it on
 — a SIP, a broker top-up, a PPF/NPS deposit, an FD. It is tracked as the month's
 **Invested** (by platform, from the row's counterparty) and never counted as
 spending or income. An investment platform may also be an account of kind
-`investment`, which is never part of Available. Domain:
+`investment`, which is never part of Available. Money credited back from a
+platform (a redemption or payout) is income tagged `redemption`, under Came in. Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Saving (the habit, not the row), expense, transfer, Holding (what the
 owner holds, not what they put in).
@@ -320,16 +324,28 @@ A short lower-kebab label on a ledger row (`car`, `vizag-trip`) that cuts across
 Heads; a row has one Head and at most eight Tags. Tags are normalised the same
 way wherever they come from (the owner, the Assistant, capture), and the month
 shows the top spending tags with their first and last day. A trip is a derived
-Tag, not a record: the Vizag trip is every row tagged `vizag-trip`. Domain:
+Tag, not a record (see **Trip**): the Vizag trip is every row tagged `vizag-trip`. Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Head, category, label, trip object, Note tag (the Notes domain's own
 free-form label).
 
 **Place**:
-The normalised city or locality a payment happened in ("Visakhapatnam"), stored
-on the row as a plain string. It informs titles and trip tags; it is not a
-location record, a map pin or a trip. Domain: `backend/app/domains/finance/`.
+The city a payment happened in ("Visakhapatnam"), stored on the row as a plain
+string and normalised through a curated gazetteer (Vizag -> Visakhapatnam; a
+FASTag toll plaza -> its nearest city, or its own name when unlisted). It comes
+only from the email's own text, never from a guess or the phone's location, and is
+dropped when the email does not state it. It informs titles and trips; it is not
+a location record or a map pin. Domain: `backend/app/domains/finance/`.
 _Avoid_: Location, address, trip.
+
+**Trip**:
+A run of at least two days (or a hotel night) of spending away from the home city,
+derived from places and shown as a Tag named `<city>-trip` (`vizag-trip`) on the
+rows inside it. The home city is the owner's setting, else where most of the last
+90 days' expenses happened. A trip is recomputed as rows arrive and never
+overrides a row the owner edited or a trip tag they removed. Domain:
+`backend/app/domains/finance/trips.py`.
+_Avoid_: Trip record, itinerary, journey.
 
 **Payee rule**:
 What the owner taught Jarvis about one payee: a normalised payee key ("swiggy",
@@ -341,11 +357,12 @@ Deleting a rule never touches past rows. Domain: `backend/app/domains/finance/` 
 _Avoid_: Filter, mail rule, category rule, automation.
 
 **Receipt enrichment**:
-Attaching a verified merchant receipt (Swiggy, Zepto, Agoda, Uber, Amazon) to
-the matching bank or card debit as evidence, improving its title, items and
-Tags unless the owner edited the row. A receipt never books a transaction on its
-own: unmatched receipts wait for their debit. Domain:
-`backend/app/domains/finance/`.
+A merchant receipt (Swiggy, Zepto, Agoda, Uber, Amazon) improving the bank or card debit it paid. It
+counts only when its sender is a DKIM-verified merchant and its order total is proven in the body; it
+matches by exact amount, order date within -1/+2 days and merchant similarity. The debit gets the
+receipt's title and items, a Head, Tags and place when it has none, and the receipt as evidence, unless
+the owner edited the row. A receipt never books a transaction on its own: unmatched receipts wait (7
+days) for their debit. Domain: `backend/app/domains/finance/capture/receipts.py`.
 _Avoid_: Receipt import, order booking, second expense, merge (that is dedupe of
 two alerts of one payment).
 
