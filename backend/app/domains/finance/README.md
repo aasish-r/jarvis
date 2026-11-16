@@ -44,7 +44,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -254,7 +254,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   most common spelling) and the top ten spending `top_tags` with their first/last day.
   **`moved_minor` sums transfer rows as they are**: a self-transfer seen from both sides must be one
   row (debit side, with `counter_account_id`) or it is counted twice — the transfer-pairing pass (T5)
-  merges both legs into one row rather than booking two.
+  (`capture/own_money.py`, #355) merges both legs into that one row rather than booking two.
 - `GET|POST /rules`, `PATCH|DELETE /rules/{id}` — payee rules
   `{id, match_key, label, head_id, direction, tags, title, created_at, updated_at}`; `match_key` is
   normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a
@@ -480,6 +480,36 @@ ordinary ledger writes, and nothing books from text code has not verified.
    counterparty and attaches the evidence, and posts a waiting debit only when its open reasons are
    all type-only (`type_unclear`, `type_conflict`, `low_confidence`). Unpaired, it stages and the
    later debit completes it on the same terms (owner-local dates throughout).
+   **Own money** (`own_money.py`, #355) runs on every other proven alert before it books,
+   unless the owner's payee rule sets a type; first rule wins: (1) the payee/narration shows
+   another own account's last-4 in a masked context → `transfer` with `counter_account_id`;
+   (2) a **bank** debit to CRED, or to a card issuer with credit-card wording ("ICICI BANK
+   CREDIT CARD", "CC PAYMENT", "SuperCard"; never "debit card") → `transfer`, counter = that
+   card when exactly one is known; an issuer with no card of the owner's stages `card_unknown`
+   ("Paying your <issuer> card? ₹X": Yes, my card / No, a payment); (3) a credit on a card with
+   "payment … received" wording and no refund/reversal → `transfer` (the card leg of a bill);
+   (4) a payee on `investments.INVESTMENT_PLATFORMS` (Zerodha/Coin, Groww, Vested, INDmoney,
+   CoinDCX, Upstox, Kuvera, Paytm Money, Angel One, Dhan, ICCL, NSE Clearing, BSE StAR MF, CAMS,
+   KFintech, PPF, NPS, fixed deposits, "SIP" beside a mandate/fund word) → a debit is
+   `investment` with the platform as counterparty; a credit from one is a **redemption**:
+   `income` tagged `redemption` (Came in, never Spent; still needs `credit_proven`); (5) the
+   owner's own name (`User.name`: full name in any order or run together, first name + an
+   initial of another name, or the first name alone among rail words; "Aasish Kumar" is not
+   "Aasish Rampalli") → `transfer` when the alert names another own account, else it stages
+   `self_transfer_unpaired` ("₹X to … — moved to your own account?": Yes, my account / No, a
+   payment). A rule replaces the model's type doubts (`low_confidence`, `type_unclear`,
+   `type_conflict`) like a payee rule does; the money checks stay. The model's type stands
+   when no rule fires. **Pairing**: a `transfer` debit on one own account and a `transfer`
+   credit of the same amount on another within 3 days (from the stored assessment's direction),
+   neither `user_edited`, no counter account pointing elsewhere, both legs' open reasons only
+   type/own/new-account ones → ONE row: the debit row is kept with `counter_account_id`, the
+   credit's candidates move onto it (merged) and the credit row is soft-deleted; the type and
+   own questions are answered (a waiting debit posts), an unconfirmed account still asks.
+   Either leg may arrive first; a repeat credit alert from the same account folds into the
+   same row. **Backfill**: rows booked before #355 get the rules and pairing once per owner at
+   the end of the next extraction pass (marker: a `finance_import_cursors` row, source
+   `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
+   `user_edited` rows and rows whose type question the owner answered are never touched.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and

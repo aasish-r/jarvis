@@ -292,7 +292,8 @@ _Avoid_: Payment, expense, income, wallet load.
 The month's total of Transfers — money that only changed which of the owner's
 own accounts or cards holds it. It is shown beside Spent, Invested and Came in so
 a large self-transfer or card-bill payment is visible but never alarming; it is a
-read, not a stored number. Domain: `backend/app/domains/finance/`.
+read, not a stored number. Both sides of one move (the debit and the
+other account's credit) are one row, so a move counts once. Domain: `backend/app/domains/finance/`.
 _Avoid_: Transfers out, outflow, spent, internal spend.
 
 **Investment**:
@@ -300,7 +301,8 @@ A ledger row type for money the owner puts into a platform they still own it on
 — a SIP, a broker top-up, a PPF/NPS deposit, an FD. It is tracked as the month's
 **Invested** (by platform, from the row's counterparty) and never counted as
 spending or income. An investment platform may also be an account of kind
-`investment`, which is never part of Available. Domain:
+`investment`, which is never part of Available. Money credited back from a
+platform (a redemption or payout) is income tagged `redemption`, under Came in. Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Saving (the habit, not the row), expense, transfer, Holding (what the
 owner holds, not what they put in).

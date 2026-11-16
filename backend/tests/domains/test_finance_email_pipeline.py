@@ -459,7 +459,9 @@ async def test_a_payee_rule_wins_over_the_models_suggestion(db, sample_user):
 async def test_a_sip_confirmation_reclassifies_its_bank_debit_as_invested(db, sample_user):
     await _run(db, sample_user.id, corpus.ZERODHA_DEBIT)
     (debit,) = await _rows(db, sample_user.id)
-    assert debit.direction == "transfer" and debit.status == "posted"
+    # The platform allowlist (#355) already calls a Zerodha debit Invested.
+    assert debit.direction == "investment" and debit.status == "posted"
+    assert debit.counterparty == "Zerodha"
 
     report = await _run(db, sample_user.id, corpus.ZERODHA_SIP)
     assert report.by_status == {"merged": 1}
@@ -689,9 +691,10 @@ async def test_process_all_pending_isolates_owners(monkeypatch):
 
 
 async def test_a_debit_and_its_sip_confirmation_in_one_pass_book_one_investment(db, sample_user):
-    # Newest first: the low-confidence debit stages, then the confirmation answers it.
+    # Newest first: the Groww debit books as Invested by rule (#355), then the
+    # confirmation attaches to it.
     report = await _run(db, sample_user.id, corpus.GROWW_SIP_FIRST, corpus.GROWW_DEBIT_LATER)
-    assert sorted(report.by_status.items()) == [("merged", 1), ("staged", 1)]
+    assert sorted(report.by_status.items()) == [("merged", 1), ("posted", 1)]
     (row,) = await _rows(db, sample_user.id)
     assert row.direction == "investment" and row.status == "posted"
     assert row.account_id is not None

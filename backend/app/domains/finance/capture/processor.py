@@ -57,6 +57,7 @@ from app.domains.finance.capture import (
     accounts,
     cas_import,
     investments,
+    own_money,
     pipeline,
     receipts,
     triage,
@@ -434,7 +435,11 @@ async def _book(
             return completed, tuple(reasons)
 
     parsed = candidate(booking_type or "unknown", reasons)
-    return await pipeline.book_parsed(db, user_id, record, parsed), tuple(reasons)
+    # Own money (#355): self-transfers, card bills and investment platforms are
+    # decided by rule before the model's type, then the two legs of a move pair.
+    return await own_money.book(
+        db, user_id, record, parsed, assessment=assessment, account=account, rule=rule
+    )
 
 
 # --- One record ---------------------------------------------------------------
@@ -777,6 +782,8 @@ async def _process_pending(
         model = model_name(client)
         for item, extraction in zip(items, reads, strict=True):
             await _write_one(db, user_id, item, extraction, model, context, report)
+    # Rows booked before #355 get the own-money rules and pairing once.
+    await own_money.backfill_once(db, user_id)
     logger.info(
         "finance email extraction user=%s processed=%d failed=%d outcomes=%s",
         user_id,
