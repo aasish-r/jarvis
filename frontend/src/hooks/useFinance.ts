@@ -43,6 +43,7 @@ import type {
   FinanceBillUpdate,
   FinanceGmailConnection,
   FinancePayeeRuleCreate,
+  FinanceRuleField,
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
@@ -227,7 +228,10 @@ export function useUndoPayeeRule() {
 
 export function useApplyPayeeRule() {
   return useMutation({
-    mutationFn: (transactionId: string) => applyPayeeRule(transactionId),
+    mutationFn: (vars: {
+      transactionId: string;
+      fields?: FinanceRuleField[];
+    }) => applyPayeeRule(vars.transactionId, vars.fields),
   });
 }
 
