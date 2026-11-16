@@ -30,14 +30,6 @@ android {
         versionCode versionCodeOverride ? versionCodeOverride.toInteger() : 1
         versionName versionNameOverride ?: '1.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        // Money capture (#331): SMS read is a personal Firebase App Distribution
-        // build only. A Play build passes -Pjarvis.smsCapture=false (and removes
-        // the SMS manifest entries); see mobile/README.md.
-        buildConfigField(
-            'boolean',
-            'SMS_CAPTURE',
-            (findProperty('jarvis.smsCapture') ?: 'true').toString(),
-        )
     }
 
     buildFeatures {

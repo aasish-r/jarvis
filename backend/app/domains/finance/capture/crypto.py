@@ -1,6 +1,6 @@
 """Fernet+HKDF encryption for raw capture evidence.
 
-Phone capture stores the raw transaction-alert body as immutable evidence. It
+Capture stores the raw transaction-alert body as immutable evidence. It
 goes through this seam, derived from ``settings.jwt_secret`` with a
 capture-specific salt so a Calendar token and a capture body can never decrypt
 each other even though they share the root key.

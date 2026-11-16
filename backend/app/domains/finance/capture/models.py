@@ -33,6 +33,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import OwnedBase, TimestampMixin
 
+# ``phone``/``sms`` are retired (phone capture removed, #351) but stay valid so
+# existing rows keep satisfying the CHECK constraint; only ``gmail`` is written.
 CAPTURE_SOURCES = ("gmail", "phone", "sms")
 
 CANDIDATE_STATUSES = ("staged", "auto_posted", "approved", "ignored", "merged")
@@ -43,7 +45,7 @@ CANDIDATE_KINDS = ("expense", "refund", "income", "transfer", "unknown")
 class FinanceImportCursor(OwnedBase, TimestampMixin):
     """The per-source watermark for an incremental capture sync.
 
-    ``watermark`` is opaque to the domain (the phone batch id today); storing it
+    ``watermark`` is opaque to the domain (a per-source sync position); storing it
     separately from the parser keeps the ingest cursor source-agnostic. ``last_error``
     keeps the last failure visible without discarding the last successful
     watermark, so a missed pass self-heals.
