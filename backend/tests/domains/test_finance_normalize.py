@@ -26,18 +26,71 @@ from app.domains.finance.normalize import normalize_place, normalize_tags, payee
         ("Sri Sita Rama Fuels Hyderabad", "sri sita rama fuels"),
         ("SRI SITA RAMA FUELS, HYDERABAD IN", "sri sita rama fuels"),
         ("Zerodha Broking Pvt Ltd", "zerodha broking"),
-        ("VPA rajesh.k123@ybl", "rajesh k"),
         ("UPI-AMAZON PAY-9215676766@apl", "amazon pay"),
         ("ref 412345678901 Uber India", "uber"),
         ("  Paradise   Biryani  ", "paradise biryani"),
         ("7-Eleven", "7 eleven"),
+        # Truncated corporate suffixes and more gateway prefixes. Only legal-form
+        # words are stripped, so "Company" stays part of the name.
+        ("RSP*BLINK COMMERCE PVT", "blink commerce"),
+        ("ZEPTO MARKETPLACE PRIV", "zepto marketplace"),
+        ("Zepto Marketplace Private Limit", "zepto marketplace"),
+        ("BLINK COMMERCE PVT LT", "blink commerce"),
+        ("Agoda Company PTE LTD", "agoda company"),
+        ("Acme Advisors LLP", "acme advisors"),
+        ("AM*Uber Trip", "uber trip"),
+        ("IND*Swiggy", "swiggy"),
     ],
 )
 def test_payee_match_key_folds_noise(raw, key):
     assert payee_match_key(raw) == key
 
 
-@pytest.mark.parametrize("raw", [None, "", "   ", "9215676766", "@ybl", "RAZ*", "Hyderabad"])
+@pytest.mark.parametrize(
+    ("raw", "key"),
+    [
+        # A lone VPA's local part *is* the merchant identity: digits included,
+        # so two QR merchants on one aggregator never share a rule.
+        ("paytm.d92533186@pty", "paytm d92533186"),
+        ("paytm.d11111111@pty", "paytm d11111111"),
+        ("Q123456789@ybl", "q123456789"),
+        ("paytmqr281005050101abc@paytm", "paytmqr281005050101abc"),
+        ("VPA rajesh.k123@ybl", "rajesh k123"),
+        ("UPI/rajesh.k123@ybl", "rajesh k123"),
+        ("swiggy@okhdfc", "swiggy"),
+    ],
+)
+def test_a_lone_vpa_keys_on_its_whole_local_part(raw, key):
+    assert payee_match_key(raw) == key
+
+
+def test_qr_merchants_on_one_aggregator_stay_distinct():
+    assert payee_match_key("paytm.d92533186@pty") != payee_match_key("paytm.d11111111@pty")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "",
+        "   ",
+        "9215676766",
+        "9215676766@ybl",
+        "91-9215676766@paytm",
+        "@ybl",
+        "RAZ*",
+        "Hyderabad",
+        # Aggregator stubs and too-short keys identify nobody.
+        "Paytm",
+        "PAYTM D",
+        "paytmqr@paytm",
+        "BharatPe",
+        "bharatpe merchant",
+        "PhonePe QR",
+        "Q",
+        "ab",
+    ],
+)
 def test_payee_match_key_is_none_when_nothing_identifying_is_left(raw):
     assert payee_match_key(raw) is None
 
@@ -45,6 +98,14 @@ def test_payee_match_key_is_none_when_nothing_identifying_is_left(raw):
 def test_distinct_payees_stay_distinct():
     assert payee_match_key("Swiggy") != payee_match_key("Swiggy Instamart")
     assert payee_match_key("Uber") != payee_match_key("Uber Eats")
+
+
+def test_tags_keep_non_ascii_letters():
+    assert normalize_tags(["Café Run", "హైదరాబాద్ ట్రిప్", "दिल्ली यात्रा", "CAFÉ_run"]) == [
+        "café-run",
+        "హైదరాబాద్-ట్రిప్",
+        "दिल्ली-यात्रा",
+    ]
 
 
 def test_normalize_tags_is_lower_kebab_deduped_and_capped():

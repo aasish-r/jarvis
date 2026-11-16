@@ -97,7 +97,7 @@ async def create_account_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    account = await service.create_account(db, current_user.id, req.model_dump())
+    account = await service.create_account(db, current_user.id, req.model_dump(exclude_unset=True))
     await db.commit()
     return serialize_account(account)
 

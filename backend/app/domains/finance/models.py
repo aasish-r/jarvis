@@ -298,7 +298,7 @@ class FinancePayeeRule(OwnedBase, TimestampMixin):
     """What the owner taught Jarvis about one payee.
 
     ``match_key`` is the normalised counterparty/merchant key from
-    ``payees.payee_match_key`` and is unique per owner; ``label`` is the
+    ``normalize.payee_match_key`` and is unique per owner; ``label`` is the
     human name the rule was made from. Every target field is optional: a rule
     may only set the Head, or only mark a payee as an investment.
     """
