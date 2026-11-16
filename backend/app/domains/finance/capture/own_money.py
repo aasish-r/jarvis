@@ -277,9 +277,9 @@ def retyped(
     if unproven_inflow and verify.TYPE_UNCLEAR not in kept:
         kept.append(verify.TYPE_UNCLEAR)
     ordered = ([own_reason] if own_reason else []) + kept
-    if verify.NEW_ACCOUNT in ordered:  # any other question is asked first
+    if verify.NEW_ACCOUNT in ordered:  # asked first: one answer posts what waits on it
         ordered.remove(verify.NEW_ACCOUNT)
-        ordered.append(verify.NEW_ACCOUNT)
+        ordered.insert(0, verify.NEW_ACCOUNT)
     return ordered
 
 

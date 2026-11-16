@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
+from app.domains.finance.capture import fastag
 from app.domains.finance.capture.candidate import (
     BOOKABLE_KINDS,
     ParsedCandidate,
@@ -195,22 +196,26 @@ async def _suggested_head(
 
 # --- Review questions -----------------------------------------------------------
 
-_TYPE_PHRASES = {
-    "expense": "an expense",
-    "refund": "a refund",
-    "income": "income",
-    "transfer": "a move between your accounts",
-    "investment": "an investment",
-}
-_TYPE_ANSWERS = {
-    "expense": "An expense",
-    "refund": "A refund",
-    "income": "Income",
-    "transfer": "Moved between my accounts",
-    "investment": "An investment",
-}
-_OUTGOING = ("expense", "transfer", "investment")
-_INCOMING = ("income", "refund", "transfer")
+REASON_NEW_ACCOUNT = "new_account"
+# Doubts about the type only: the model's options may fill a free slot.
+TYPE_REASONS = frozenset({"type_unclear", "type_conflict", "low_confidence"})
+_AMOUNT_REASONS = frozenset({"amount_unanchored", "amount_ambiguous"})
+_OUTGOING_ANSWERS = (
+    ("Spending", "expense"),
+    ("Moved to my account", "transfer"),
+    ("Investment", "investment"),
+)
+_INCOMING_ANSWERS = (
+    ("Income", "income"),
+    ("Moved from my account", "transfer"),
+    ("Refund", "refund"),
+)
+# "No, same one" removes the row (the service soft-deletes it; the feed offers undo).
+DUPLICATE_SAME = "same"
+
+
+def account_label(account: FinanceAccount) -> str:
+    return f"{account.name} ••{account.last4}" if account.last4 else account.name
 
 
 def review_prompt(
@@ -220,43 +225,98 @@ def review_prompt(
     payee: str | None,
     direction: str,
     day: date | None,
+    accounts: list[FinanceAccount] | None = None,
 ) -> tuple[str, list[dict]]:
-    """A deterministic question and one-tap answers for a staged row.
+    """The one deterministic, short question for a staged row, by its first reason.
 
-    Used whenever the source supplied no question (or the reason is one the
-    source could not know about, such as a possible duplicate). Every patch only
-    reclassifies, so it passes the service's review-option allowlist.
+    Never the model's text: amounts are formatted by code (Indian grouping, ₹).
+    The account question ("Is HDFC Bank ••2210 yours?") and the own-money ones
+    (#355) are asked by their own helpers; this covers the rest. Every patch
+    passes the service's review-option allowlist.
     """
     amount = format_inr(amount_minor)
     incoming = direction in ("income", "refund")
     payee_part = f" {'from' if incoming else 'to'} {payee}" if payee else ""
+    lead = f"{amount}{payee_part}"
     if reason == REASON_DUPLICATE:
         when = f" on {day.day} {day:%b}" if day else ""
         return (
-            f"Is this {amount}{payee_part}{when} a separate payment, not a repeat?",
-            [{"label": "Yes, a separate payment", "patch": {}}],
+            f"{lead} again{when} — a separate payment?",
+            [
+                {"label": "Yes, separate", "patch": {}},
+                {"label": "No, same one", "patch": {"duplicate_answer": DUPLICATE_SAME}},
+            ],
+        )
+    if reason == REASON_NO_ACCOUNT and accounts:
+        verb = "received" if incoming else "paid"
+        return (
+            f"Which account {verb} {lead}?",
+            [
+                {"label": account_label(account), "patch": {"account_id": account.id}}
+                for account in accounts[:3]
+            ],
         )
     if reason in (REASON_NO_ACCOUNT, REASON_UNTRUSTED):
-        return f"Is {amount}{payee_part} yours?", [{"label": "Yes, it's mine", "patch": {}}]
+        return f"Is {lead} yours?", [{"label": "Yes, it's mine", "patch": {}}]
+    if reason in _AMOUNT_REASONS:
+        return f"Check the amount: {lead}?", [{"label": "Yes, that's right", "patch": {}}]
+    if reason == "failure_language":
+        return f"{lead} — did it go through?", [{"label": "Yes, it went through", "patch": {}}]
     if reason == "promo_says_spent":
         return (
-            f"Did you spend {amount}{payee_part}? It came in a promotional email.",
+            f"Did you spend {lead}? It came in a promotional email.",
             [{"label": "Yes, I spent it", "patch": {"direction": "expense"}}],
         )
     if reason == "investment_unpaired":
         return (
-            f"Did {amount}{payee_part} go into an investment?",
+            f"Did {lead} go into an investment?",
             [
                 {"label": "Yes, invested", "patch": {"direction": "investment"}},
                 {"label": "No, an expense", "patch": {"direction": "expense"}},
             ],
         )
-    choices = _INCOMING if incoming else _OUTGOING
-    ordered = [direction, *(choice for choice in choices if choice != direction)][:3]
+    if incoming:
+        return (
+            f"{lead} — income or money moved?",
+            [{"label": label, "patch": {"direction": kind}} for label, kind in _INCOMING_ANSWERS],
+        )
     return (
-        f"Is this {amount}{payee_part} {_TYPE_PHRASES.get(direction, 'an expense')}?",
-        [{"label": _TYPE_ANSWERS[choice], "patch": {"direction": choice}} for choice in ordered],
+        f"{lead} — spending or money moved?",
+        [{"label": label, "patch": {"direction": kind}} for label, kind in _OUTGOING_ANSWERS],
     )
+
+
+def with_model_options(options: list[dict], extra: list[dict] | tuple[dict, ...]) -> list[dict]:
+    """The deterministic answers, then the model's (already allowlisted) ones in
+    any free slot, never two answers with the same patch."""
+    merged = list(options)
+    for option in extra:
+        if len(merged) >= 3:
+            break
+        if all(option.get("patch") != kept.get("patch") for kept in merged):
+            merged.append(option)
+    return merged
+
+
+async def answer_accounts(
+    db: AsyncSession, user_id: str, kind: str | None = None
+) -> list[FinanceAccount]:
+    """The owner's confirmed accounts a "Which account paid …?" may offer (≤ 3)."""
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.is_archived.is_(False),
+            FinanceAccount.discovered.is_(False),
+            FinanceAccount.kind.in_(("bank", "credit_card", "wallet")),
+        )
+        .order_by(FinanceAccount.created_at)
+    )
+    rows = list(result.scalars().all())
+    if kind and any(row.kind == kind for row in rows):
+        rows = [row for row in rows if row.kind == kind]
+    order = {"bank": 0, "credit_card": 1, "wallet": 2}
+    return sorted(rows, key=lambda row: order.get(row.kind, 3))[:3]
 
 
 # --- Matching -----------------------------------------------------------------
@@ -317,6 +377,10 @@ async def _find_match(
                     reason="same payment reference",
                 )
 
+    if fastag.is_toll_key(candidate.reference_id):
+        # A return trip pays the same plaza the same amount the same day: a toll
+        # is the same charge only by its own key, never by amount and day.
+        return MatchResult(kind="none")
     if candidate.amount_minor is None or candidate.occurred_on is None:
         return MatchResult(kind="none")
 
@@ -669,20 +733,34 @@ async def _stage(
             IMPORT_REVIEW_NOTE if not candidate.note else f"{IMPORT_REVIEW_NOTE} {candidate.note}"
         )
     reasons = [reason, *(r for r in parsed.stage_reasons if r != reason)]
+    if REASON_NEW_ACCOUNT in reasons:
+        # The account question goes first: one answer posts every row that
+        # waited only on it, and the rest then ask their own question.
+        reasons.remove(REASON_NEW_ACCOUNT)
+        reasons.insert(0, REASON_NEW_ACCOUNT)
+    first = reasons[0]
     candidate.review_reasons = reasons
     transaction_id: str | None = None
     if candidate.amount_minor is not None:
         direction = candidate.direction or "expense"
         question, options = review_prompt(
-            reason,
+            first,
             amount_minor=candidate.amount_minor,
             payee=parsed.merchant or parsed.counterparty,
             direction=direction,
             day=candidate.occurred_on,
+            accounts=(
+                await answer_accounts(db, user_id, parsed.account_kind)
+                if first == REASON_NO_ACCOUNT
+                else None
+            ),
         )
-        if parsed.review_question and reason != REASON_DUPLICATE:
+        if parsed.review_question and first == parsed.stage_reason:
+            # The source's own deterministic question (the account, own money).
             question = parsed.review_question
             options = list(parsed.review_options) or options
+        elif parsed.review_options and first in TYPE_REASONS:
+            options = with_model_options(options, parsed.review_options)
         try:
             row = await _create_from_candidate(
                 db,

@@ -1,6 +1,10 @@
 /** Money (#327, #350): wire types mirroring the `/api/finance` schemas. */
 
-export type FinanceAccountKind = "bank" | "credit_card" | "investment";
+export type FinanceAccountKind =
+  | "bank"
+  | "credit_card"
+  | "investment"
+  | "wallet";
 export type FinanceTransactionDirection =
   | "expense"
   | "refund"
@@ -155,6 +159,11 @@ export interface FinanceTransactionUpdate {
    * posts its waiting rows; `not_mine` archives it and removes them.
    */
   account_answer?: "mine" | "not_mine";
+  /**
+   * Answers "₹X to Y again on 10 Nov — a separate payment?": `same` removes
+   * the row as a repeat (restorable).
+   */
+  duplicate_answer?: "same";
 }
 
 export interface FinanceTransactionList {

@@ -31,6 +31,7 @@ const KIND_LABEL: Record<FinanceAccountKind, string> = {
   bank: "Bank",
   credit_card: "Card",
   investment: "Investing",
+  wallet: "FASTag",
 };
 
 interface Draft {
@@ -232,6 +233,7 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
                 <option value="bank">Bank (money on hand)</option>
                 <option value="credit_card">Credit card (dues)</option>
                 <option value="investment">Investment platform</option>
+                <option value="wallet">FASTag (tolls)</option>
               </Select>
             </Field>
             <Field

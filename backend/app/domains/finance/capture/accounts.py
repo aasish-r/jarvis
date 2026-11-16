@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.finance import service as finance_service
+from app.domains.finance.capture import fastag
 from app.domains.finance.models import FinanceAccount
 
 _NOISE_WORDS = frozenset(
@@ -41,6 +42,8 @@ def same_institution(left: str | None, right: str | None) -> bool:
 
 
 def account_name(institution: str, kind: str) -> str:
+    if kind == "wallet":
+        return fastag.wallet_name(institution)  # "ICICI FASTag"
     return f"{institution} Credit Card" if kind == "credit_card" else institution
 
 
