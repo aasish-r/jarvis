@@ -362,11 +362,32 @@ async def resolve(
                     db, user_id, account, assessment.balance_minor, stated_at
                 )
 
+    if (
+        account is None
+        and not identified
+        and assessment.sender_account_ok
+        and assessment.account_kind in ("bank", "credit_card")
+        and assessment.institution
+    ):
+        # The body gave no digits, but the sender is the bank: the owner's one
+        # account of that kind there is the one. Zero or several: the question stays.
+        account = await accounts.sole_account(
+            db,
+            user_id,
+            institution=assessment.institution,
+            kind=assessment.account_kind,
+            tail=assessment.account_tail,
+        )
+        if account is not None:
+            account_last4 = account.last4
+
     # The owner's payee rule wins over the model for Head, type, tags and title.
     rule = await finance_service.find_payee_rule(db, user_id, extraction.counterparty)
     if rule is None:
         rule = await finance_service.find_payee_rule(db, user_id, extraction.merchant)
     reasons = list(assessment.reasons)
+    if account is not None and assessment.account_last4 is None:
+        reasons = _without(reasons, verify.NO_ACCOUNT)  # found by the sender's bank
     booking_type = assessment.booking_type
     if rule is not None:
         reasons = _without(reasons, verify.LOW_CONFIDENCE)
@@ -463,6 +484,8 @@ def build_candidate(
         place=resolved.place,
         head_id=resolved.head_id,
         account_id=account.id if account is not None else None,
+        account_institution=assessment.institution,
+        account_tail=assessment.account_tail,
         stage_reason=stage_reason,
         stage_reasons=tuple(open_reasons),
         review_question=question,

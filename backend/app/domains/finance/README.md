@@ -669,11 +669,28 @@ ordinary ledger writes, and nothing books from text code has not verified.
    not asking it, and when the payment it would repeat is gone — the last copy is never removed);
    `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?"; `no_account`
    "Which account paid ₹X to <Payee>?" offering up to three of the owner's confirmed accounts
-   (`account_id`; a row that also waits on something else then asks that instead of posting), or
+   (the sender bank's own only, matched exactly, when it has any of that kind; `account_id`; a row
+   that also waits on something else then asks that instead of posting), or
    "Is ₹X to <Payee> yours?" when they have none; `card_unknown` and
    `self_transfer_unpaired` keep #355's wording. The model's answers may fill a free slot on a type
    question; they are dropped when they leave the allowlist, set an id, name an unknown Head or
    contradict the proven flow (an "income" answer on a proven debit).
+   When the body shows no usable last-4, a bank-verified sender pins the account only if the
+   owner has exactly one confirmed, live account of the alert's kind whose institution equals
+   the sender's (`accounts.sole_account`, applied in `processor.resolve`, so ingestion and the
+   requeue agree); `no_account` is then dropped and nothing is asked. The institution must match
+   exactly ("SBI" is not "SBI Card"), an account with no institution never counts, and an
+   unconfirmed (discovered) account of that kind at the same bank makes it ambiguous. A masked
+   three-digit tail in the body ("from your Account XX947": an account word, at least two mask
+   characters, exactly three digits, one distinct tail; `verify.account_tail`, kept on the
+   assessment, never a last-4) narrows those accounts first to the ones whose last-4 ends with
+   it; none ending with it means a different, unknown account, so the question stays, and the
+   "Which account?" options list the ones ending with it first. Never used
+   for card issuers and lenders (`trust.NON_BANK_INSTITUTIONS`), for a card alert that is not a
+   credit-card charge (a debit card or cash withdrawal), or for a bank alert about a credit-card
+   bill. Zero or several matches keep the question. Masks such as `1234XXXX9947`,
+   `XXXXXXXX9947`, `A/c no. XX9947` and "Account XX9947 has been debited" read as last-4; a
+   three-digit tail (`XX947`) never does.
 5. **Book** (`pipeline.book_parsed`). Dedupe by reference id **with the same amount**, then
    account + amount + day + payee **by flow** (outflow = expense/transfer/investment, inflow =
    income/refund, so a retyped row still dedupes the bank's second alert) — strong merges as

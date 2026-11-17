@@ -34,6 +34,7 @@ from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture import fastag
+from app.domains.finance.capture.accounts import at_institution
 from app.domains.finance.capture.candidate import (
     BOOKABLE_KINDS,
     ParsedCandidate,
@@ -348,9 +349,17 @@ def with_model_options(options: list[dict], extra: list[dict] | tuple[dict, ...]
 
 
 async def answer_accounts(
-    db: AsyncSession, user_id: str, kind: str | None = None
+    db: AsyncSession,
+    user_id: str,
+    kind: str | None = None,
+    institution: str | None = None,
+    tail: str | None = None,
 ) -> list[FinanceAccount]:
-    """The owner's confirmed accounts a "Which account paid …?" may offer (≤ 3)."""
+    """The owner's confirmed accounts a "Which account paid …?" may offer (≤ 3).
+
+    Only those at the sender's ``institution`` when it has any of that kind, those
+    ending with the body's masked ``tail`` first.
+    """
     result = await db.execute(
         select(FinanceAccount)
         .where(
@@ -359,13 +368,19 @@ async def answer_accounts(
             FinanceAccount.discovered.is_(False),
             FinanceAccount.kind.in_(("bank", "credit_card", "wallet")),
         )
-        .order_by(FinanceAccount.created_at)
+        .order_by(FinanceAccount.created_at, FinanceAccount.id)
     )
     rows = list(result.scalars().all())
     if kind and any(row.kind == kind for row in rows):
         rows = [row for row in rows if row.kind == kind]
+    if institution:
+        local = [row for row in rows if at_institution(row, institution)]
+        rows = local or rows
     order = {"bank": 0, "credit_card": 1, "wallet": 2}
-    return sorted(rows, key=lambda row: order.get(row.kind, 3))[:3]
+    return sorted(
+        rows,
+        key=lambda row: (not (tail and (row.last4 or "").endswith(tail)), order.get(row.kind, 3)),
+    )[:3]
 
 
 # --- Matching -----------------------------------------------------------------
@@ -815,7 +830,13 @@ async def _stage(
             direction=direction,
             day=candidate.occurred_on,
             accounts=(
-                await answer_accounts(db, user_id, parsed.account_kind)
+                await answer_accounts(
+                    db,
+                    user_id,
+                    parsed.account_kind,
+                    parsed.account_institution,
+                    parsed.account_tail,
+                )
                 if first == REASON_NO_ACCOUNT
                 else None
             ),
