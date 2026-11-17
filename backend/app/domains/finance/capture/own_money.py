@@ -11,16 +11,23 @@ from whom — first rule wins:
 1. **Another own account named** — the payee/narration shows one of the owner's
    other accounts' last-4 in a masked context (``A/c XX1002``) → ``transfer``
    with ``counter_account_id`` set.
-2. **Card bill** (a bank debit) — the payee names CRED, or a card issuer with
+2. **Wallet load** — a bank or card debit that recharges a FASTag ("FASTAG RECHARGE
+   PAYTM") or loads a prepaid wallet ("PAYTM WALLET ADD MONEY") the owner tracks →
+   ``transfer`` into that wallet (counter = the tag its vehicle / issuer names, else
+   their only tag). The money is spent when the wallet spends it (a toll), so the
+   load must not count too. With no live wallet of that sort the wallet's spends are
+   never seen and the load stays spending. The issuer's "your tag was recharged"
+   alert (a credit on the wallet) is the other leg.
+3. **Card bill** (a bank debit) — the payee names CRED, or a card issuer with
    credit-card wording ("ICICI BANK CREDIT CARD", "CC PAYMENT", "SuperCard") →
    ``transfer``, counter = that card when one is known. A named issuer with no
    card of the owner's stages ``card_unknown`` ("Paying your … card?").
-3. **Card payment received** (a credit on a card) — "payment … received" wording
+4. **Card payment received** (a credit on a card) — "payment … received" wording
    and no refund/reversal → ``transfer``: the other leg of a card bill.
-4. **Investment platform** — the payee is on ``investments.INVESTMENT_PLATFORMS``:
+5. **Investment platform** — the payee is on ``investments.INVESTMENT_PLATFORMS``:
    a debit is ``investment`` (counterparty = the platform), a credit from one is
    a **redemption**: ``income`` tagged ``redemption`` (Came in, never Spent).
-5. **The owner's own name** (``User.name``; first name + surname or its initial,
+6. **The owner's own name** (``User.name``; first name + surname or its initial,
    case/spacing tolerant, a stranger with the same first name does not match) →
    ``transfer`` when the alert names another own account, else it stages
    ``self_transfer_unpaired`` ("Moved to your own account?") until its other leg
@@ -52,7 +59,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import investments, pipeline, verify
+from app.domains.finance.capture import fastag, investments, pipeline, verify
 from app.domains.finance.capture.accounts import institution_key, same_institution
 from app.domains.finance.capture.candidate import ParsedCandidate, normalize_merchant
 from app.domains.finance.capture.crypto import decrypt_body
@@ -78,7 +85,9 @@ PAIRABLE = _TYPE_REASONS | OWN_REASONS | {verify.NEW_ACCOUNT}
 ANSWERED_BY_PAIR = _TYPE_REASONS | OWN_REASONS
 REDEMPTION_TAG = "redemption"
 BACKFILL_SOURCE = "flow-backfill"
-BACKFILL_VERSION = "own-money-v1"
+# Bumped when a rule is added: the next pass re-runs the rules over the ledger once.
+# v2: wallet loads (FASTag recharges) are transfers into the tag.
+BACKFILL_VERSION = "own-money-v2"
 _PAIR_NOTE = "The other side of a move between your accounts."
 
 
@@ -190,7 +199,8 @@ def says_payment_received(body: str | None) -> bool:
 class Flow:
     """What a deterministic rule says one leg is."""
 
-    rule: str  # own_account | card_bill | card_payment | investment | redemption | self_name
+    # own_account | wallet_load | card_bill | card_payment | investment | redemption | self_name
+    rule: str
     booking_type: str
     counterparty: str | None = None
     counter_account_id: str | None = None
@@ -228,6 +238,60 @@ def _card_bill(normalized: str, body: str, others: list[FinanceAccount]) -> Flow
     return Flow("card_bill", "transfer", stage_reason=CARD_UNKNOWN, issuer=issuer)
 
 
+# A prepaid wallet's load wording; a bare "recharge" is a phone bill, not a load.
+_WALLET_WORDS_RE = re.compile(r"\bwallet\b|\badd(?:ed)?\s+money\b|\btop\s?up\b|\bload(?:ed|ing)?\b")
+
+
+def _token_in(token: str, text: str) -> bool:
+    return bool(token) and re.search(rf"\b{re.escape(token)}\b", text) is not None
+
+
+def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Flow | None:
+    """A debit that loads one of the owner's tracked wallets (rule 2, see the module).
+
+    Only a wallet the owner has (live, never archived) makes a load a transfer:
+    with no such wallet its spends are never seen, so the load stays spending.
+    The payee says it ("FASTAG RECHARGE PAYTM", "PAYTM WALLET ADD MONEY"); the body
+    speaks only when the alert names no payee at all.
+    """
+    wallets = [account for account in others if account.kind == "wallet"]
+    if not wallets:
+        return None
+    raw = payee_text if payee_text.strip() else body
+    text = normalize_merchant(raw)
+    if fastag.says_recharge(raw):
+        tags = [w for w in wallets if fastag.says_fastag(w.name)]
+        if not tags:
+            return None
+        plates = fastag.vehicles_in(raw.upper()) | fastag.vehicles_in(body.upper())
+        by_vehicle = [
+            w
+            for w in tags
+            if fastag.vehicles_in(w.name or "") & plates
+            or (w.last4 and any(plate.endswith(w.last4) for plate in plates))
+        ]
+        by_issuer = [
+            w
+            for w in tags
+            if _token_in(institution_key(w.institution).split()[0] if w.institution else "", text)
+        ]
+        for narrowed in (by_vehicle, by_issuer, tags):
+            if len(narrowed) == 1:
+                return Flow("wallet_load", "transfer", counter_account_id=narrowed[0].id)
+        return Flow("wallet_load", "transfer")  # one of their tags; its alert says which
+    if not _WALLET_WORDS_RE.search(text):
+        return None
+    named = [
+        w
+        for w in wallets
+        if not fastag.says_fastag(w.name)
+        and _token_in((institution_key(w.institution or w.name).split() or [""])[0], text)
+    ]
+    if len(named) == 1:
+        return Flow("wallet_load", "transfer", counter_account_id=named[0].id)
+    return None
+
+
 def classify(
     *,
     side: str | None,
@@ -248,6 +312,11 @@ def classify(
     named = [a for a in others if names_last4(payee_text, a.last4)]
     if len(named) == 1:
         return Flow("own_account", "transfer", counter_account_id=named[0].id)
+    if side == "debit" and kind in ("bank", "credit_card"):
+        if (load := _wallet_load(payee_text, body, others)) is not None:
+            return load
+    elif side == "credit" and kind == "wallet" and fastag.says_load(body):
+        return Flow("wallet_load", "transfer")  # the tag's side of a load
     matched, platform = investments.platform_for(payees)
     if side == "debit":
         if kind == "bank" and (bill := _card_bill(normalized, body, others)) is not None:

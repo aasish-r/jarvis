@@ -283,8 +283,10 @@ is a property of the expense, not a budget, a second expense or a status.
 _Avoid_: Exceptional, non-recurring, extra, miscellaneous.
 
 **Transfer**:
-Money moving between the owner's own places — a credit-card bill payment or a
-bank-to-bank move — recorded in Money but never counted as spending or income.
+Money moving between the owner's own places — a credit-card bill payment, a
+bank-to-bank move, or a load into a wallet the owner tracks (a FASTag recharge,
+whose tolls are the spending) — recorded in Money but never counted as spending
+or income.
 The row may name the other own account it went to. Cash is not a tracked place.
 The month shows transfers as **Moved between yours**. Domain:
 `backend/app/domains/finance/`.

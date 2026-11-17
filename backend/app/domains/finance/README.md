@@ -610,6 +610,13 @@ ordinary ledger writes, and nothing books from text code has not verified.
      top-up / load / credited / reversal / refund wording, a model transfer / refund / income).
      With no vehicle the tag is the issuer's: the wallet "ICICI FASTag" (no last-4), else the
      owner's only wallet from that issuer; the key falls back to `toll:tag:<date>T<time>`.
+   - **FASTag recharges** (`fastag.read_recharge`): the issuer's own "your FASTag TG08BG5569 has
+     been recharged with Rs.1,000.00" alert (a bank sender, no bank-account digits, no debit
+     wording, FASTag + recharge / top-up / load wording in the subject or body, never a failed /
+     reversed / refunded one, the model not calling it spending) is a **credit on the tag's
+     wallet** typed `transfer`: the tag's side of the bank or card debit that paid for it, which
+     own-money pairing folds into that debit's row. "recharged / topped up / loaded with ₹X"
+     anchors the amount without saying which way it went.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -689,18 +696,25 @@ ordinary ledger writes, and nothing books from text code has not verified.
    **Own money** (`own_money.py`, #355) runs on every other proven alert before it books,
    unless the owner's payee rule sets a type; first rule wins: (1) the payee/narration shows
    another own account's last-4 in a masked context → `transfer` with `counter_account_id`;
-   (2) a **bank** debit to CRED, to a card issuer with credit-card wording ("ICICI BANK
+   (2) a **wallet load**: a bank or card debit whose payee recharges a FASTag ("FASTAG
+   RECHARGE PAYTM", "ICICI FASTag Top-up") or loads a prepaid wallet ("PAYTM WALLET ADD
+   MONEY"; a bare "recharge" is a phone bill), while the owner has a live `wallet` of that
+   sort → `transfer` into it, counter = the tag its vehicle / issuer names, else their only
+   tag (several and no clue: no counter). The money is spent when the wallet spends it (a
+   toll), so the load must not count as well; with no live wallet (none yet, or "Not mine")
+   the wallet's spends are never seen and the load stays spending. The body speaks only when
+   no payee was read; failed / reversed / refunded loads never match; (3) a **bank** debit to CRED, to a card issuer with credit-card wording ("ICICI BANK
    CREDIT CARD", "CC PAYMENT", "SuperCard"; never "debit card"), or to an issuer's card desk
    through a biller ("BILLDESK*HDFCCARDS", "SBICARD PAYMENT") → `transfer`, counter = that
    card when exactly one is known; an issuer with no card of the owner's stages `card_unknown`
-   ("Paying your <issuer> card? ₹X": Yes, my card / No, a payment); (3) a credit on a card with
+   ("Paying your <issuer> card? ₹X": Yes, my card / No, a payment); (4) a credit on a card with
    "payment … received" wording and no refund/reversal → `transfer` (the card leg of a bill);
-   (4) a payee on `investments.INVESTMENT_PLATFORMS` (Zerodha/Coin, Groww, Vested, INDmoney,
+   (5) a payee on `investments.INVESTMENT_PLATFORMS` (Zerodha/Coin, Groww, Vested, INDmoney,
    CoinDCX, Upstox, Kuvera, Paytm Money, Angel One, Dhan, ICCL, NSE Clearing, BSE StAR MF, CAMS,
    KFintech, PPF, NPS, fixed deposits, "SIP" beside a mandate/fund word, "MF" beside a
    NACH/ACH/mandate word: "NACH HDFC MF") → a debit is
    `investment` with the platform as counterparty; a credit from one is a **redemption**:
-   `income` tagged `redemption` (Came in, never Spent; still needs `credit_proven`); (5) the
+   `income` tagged `redemption` (Came in, never Spent; still needs `credit_proven`); (6) the
    owner's own name (`User.name`: full name in any order or run together, first name + an
    initial of another name, or the first name alone among rail words; "Aasish Kumar" is not
    "Aasish Rampalli") → `transfer` when the alert names another own account, else it stages
@@ -716,7 +730,8 @@ ordinary ledger writes, and nothing books from text code has not verified.
    Either leg may arrive first; a repeat credit alert from the same account folds into the
    same row. **Backfill**: rows booked before #355 get the rules and pairing once per owner at
    the end of the next extraction pass (marker: a `finance_import_cursors` row, source
-   `flow-backfill`, watermark `own-money-v1`; a failure rolls back and retries next pass);
+   `flow-backfill`, watermark `own-money-v2`; v2 added wallet loads, so an owner on
+   `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
    `capture-requeue`, watermark `requeue-v2`; an owner already on `requeue-v1` runs v2 once):

@@ -23,7 +23,7 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import fastag, pipeline, processor, requeue, verify
+from app.domains.finance.capture import fastag, own_money, pipeline, processor, requeue, verify
 from app.domains.finance.capture.candidate import ParsedCandidate
 from app.domains.finance.capture.extraction import PROMPT_VERSION, EmailExtraction
 from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceImportCursor
@@ -489,7 +489,11 @@ async def _legacy(db, user_id, email, *, reasons, merchant=..., question=RAMBLIN
 
 async def test_the_requeue_rebooks_v039_rows_in_place_once(db, sample_user):
     user_id = sample_user.id
-    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    db.add(
+        FinanceImportCursor(
+            user_id=user_id, source="flow-backfill", watermark=own_money.BACKFILL_VERSION
+        )
+    )
     await db.commit()
     dukka = await _legacy(db, user_id, DUKKA, reasons=["no_account"])
     out = await _legacy(db, user_id, PEDDA_OUT, reasons=["no_account"])
@@ -548,7 +552,11 @@ async def test_the_requeue_rebooks_v039_rows_in_place_once(db, sample_user):
 
 async def test_the_requeue_posts_a_proven_spend_that_waited_on_confidence(db, sample_user):
     user_id = sample_user.id
-    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    db.add(
+        FinanceImportCursor(
+            user_id=user_id, source="flow-backfill", watermark=own_money.BACKFILL_VERSION
+        )
+    )
     await _own_hdfc(db, user_id, ("2210", "credit_card"))
     row_id = await _legacy(db, user_id, LIFESTYLE, reasons=["low_confidence"])
     candidate = (await db.execute(select(FinanceCaptureCandidate))).scalar_one()
@@ -561,7 +569,11 @@ async def test_the_requeue_posts_a_proven_spend_that_waited_on_confidence(db, sa
 
 async def test_the_requeue_rewrites_other_rows_questions_in_codes_words(db, sample_user):
     user_id = sample_user.id
-    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    db.add(
+        FinanceImportCursor(
+            user_id=user_id, source="flow-backfill", watermark=own_money.BACKFILL_VERSION
+        )
+    )
     unclear = corpus.Email(
         **{
             **UPI_SMALL.__dict__,
@@ -606,7 +618,11 @@ async def test_the_requeue_rewrites_other_rows_questions_in_codes_words(db, samp
 
 async def test_the_requeue_finds_the_hdfc_account_the_model_missed(db, sample_user):
     user_id = sample_user.id
-    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    db.add(
+        FinanceImportCursor(
+            user_id=user_id, source="flow-backfill", watermark=own_money.BACKFILL_VERSION
+        )
+    )
     await _own_hdfc(db, user_id, ("9556", "bank"))
     legacy = corpus.Email(
         **{**UPI_SMALL.__dict__, "llm": {**UPI_SMALL.llm, "direction": None, "confidence": 0.9}}
