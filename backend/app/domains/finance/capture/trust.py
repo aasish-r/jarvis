@@ -191,6 +191,11 @@ MERCHANT_DKIM_DOMAINS: dict[str, str] = {
 }
 
 
+# Card issuers and lenders that sign mail as a "bank" here but hold no savings
+# account: a digit-less alert from them never names the owner's bank account.
+NON_BANK_INSTITUTIONS = frozenset({"SBI Card", "Bajaj Finserv"})
+
+
 def _lookup(domain: str | None, table: dict[str, str]) -> str | None:
     if not domain:
         return None

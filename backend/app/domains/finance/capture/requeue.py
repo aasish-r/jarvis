@@ -126,6 +126,8 @@ async def _question(
     account: FinanceAccount | None,
     *,
     account_kind: str | None = None,
+    institution: str | None = None,
+    tail: str | None = None,
     issuer: str | None = None,
 ) -> tuple[str | None, list[dict]]:
     if reason == verify.NO_ACCOUNT:
@@ -135,7 +137,7 @@ async def _question(
             payee=row.merchant or row.counterparty,
             direction=row.direction,
             day=row.occurred_on,
-            accounts=await pipeline.answer_accounts(db, user_id, account_kind),
+            accounts=await pipeline.answer_accounts(db, user_id, account_kind, institution, tail),
         )
     return own_money.question_for(
         reason,
@@ -292,6 +294,8 @@ async def _reassess(
             row,
             account,
             account_kind=assessment.account_kind,
+            institution=assessment.institution,
+            tail=assessment.account_tail,
             issuer=flow.issuer if flow is not None else None,
         )
         update.update({"review_question": question, "review_options": options})

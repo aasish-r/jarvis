@@ -67,13 +67,20 @@ from app.domains.finance.capture.extraction import (
     EmailExtraction,
     model_view,
 )
-from app.domains.finance.capture.trust import institution_for_domain, sender_class
+from app.domains.finance.capture.trust import (
+    NON_BANK_INSTITUTIONS,
+    institution_for_domain,
+    sender_class,
+)
 from app.domains.finance.money import format_inr
 
 _NOT_A_CARD_CHARGE_RE = re.compile(
     r"\bdebit\s*card\b|\batm\b|\bcash\s*(?:withdrawal|withdrawn|advance)\b|\bwithdrawn\b",
     re.IGNORECASE,
 )
+
+# A bank alert about a card bill is about the card, not the savings account.
+_CARD_BILL_RE = re.compile(r"\bcredit\s*card\b|\bcard\s*(?:bill|payment|dues?)\b", re.IGNORECASE)
 
 AUTO_BOOK_CONFIDENCE = 0.75
 # An extracted date further than this from the received time is not believed;
@@ -145,12 +152,16 @@ _FAILURE_RE = re.compile(
 )
 _LAST4_CONTEXT = r"(?:[x*•]{2}|\bending(?:\s+with)?|\ba/c|\bacct|\bacc\b|card|\baccount)"
 # After the account word: "no." / "number" / ":" and any mask, then the digits.
-_LAST4_TAIL = r"[\s:#.\-]*(?:(?:no|number|num)\b\.?[\s:#.\-]*)?(?:[x*•][\s\-]*)*"
+# A mask may lead with real digits ("1234XXXX9947"): they are not the tail.
+_LAST4_TAIL = (
+    r"[\s:#.\-]*(?:(?:no|number|num)\b\.?[\s:#.\-]*)?"
+    r"(?:\d{4}[\s\-]*(?=[x*•]))?(?:[x*•][\s\-]*)*"
+)
 # The owner's own account, said as such ("from account 9556", "your A/c **9556",
 # "credited to your a/c no. XX9556"): code reads it when the model gave none.
 _OWN_CONTEXT = (
     rf"(?:\ba/c|\bacct|\bacc\b|\baccount|\bcard|\bending(?:\s+with)?){_LAST4_TAIL}"
-    r"(?<!\d)(?P<last4>\d{4})(?!\d)"
+    r"(?<!\d)(?P<last4>\d{4})(?!\d)(?![x*•])"  # "1234XXXX" is a mask lead, not the tail
 )
 # Money leaves the owner's account "from" it and arrives "to" / "in" it; on a
 # credit the payer's account ("from account 5678") is never the owner's.
@@ -159,6 +170,17 @@ _OWN_DEBIT_RE = re.compile(
     + _OWN_CONTEXT,
     re.IGNORECASE,
 )
+# The net-banking phrasing leads with the account: "ICICI Bank Account XX9947 has
+# been debited". A mask is required, so a bare number there is never taken.
+_OWN_SUBJECT_RE = {
+    verb: re.compile(
+        r"(?:\ba/c|\bacct|\bacc\b|\baccount)[\s:#.\-]*(?:(?:no|number|num)\b\.?[\s:#.\-]*)?"
+        r"(?:\d{4}[\s\-]*(?=[x*•]))?(?:[x*•][\s\-]*)+(?P<last4>\d{4})(?!\d)"
+        rf"\s+(?:(?:has|have)\s+been\s+|is\s+|was\s+)?{verb}\b",
+        re.IGNORECASE,
+    )
+    for verb in ("debited", "credited")
+}
 _OWN_CREDIT_RE = re.compile(
     r"\b(?:to|your|in)\b(?:\s+(?!(?:from|by|of)\b)[A-Za-z]+){0,3}?\s*" + _OWN_CONTEXT,
     re.IGNORECASE,
@@ -211,6 +233,11 @@ class Assessment:
     confidence: float = 0.0
     # The bank's own alert says these digits are the owner's own account or card.
     account_owned: bool = False
+    # A digit-less alert may be pinned to the owner's one account at the sender's bank:
+    # a bank's own alert about money on that kind of account (see ``assess``).
+    sender_account_ok: bool = False
+    # The masked 3-digit tail the body names ("Account XX947"), never a last-4.
+    account_tail: str | None = None
     extras: dict = field(default_factory=dict)
 
     def as_json(self) -> dict:
@@ -233,6 +260,7 @@ class Assessment:
             "booking_type": self.booking_type,
             "confidence": self.confidence,
             "account_owned": self.account_owned,
+            "account_tail": self.account_tail,
             **self.extras,
         }
 
@@ -250,6 +278,25 @@ def last4_in_body(last4: str | None, body: str) -> str | None:
     return last4 if re.search(pattern, body, re.IGNORECASE) else None
 
 
+# "Account XX947": a masked three-digit tail, never a last-4 (a phone number or
+# "SMS BLOCK 947" has no account word and mask before it).
+_TAIL_RE = re.compile(
+    r"(?:\ba/c|\bacct|\bacc\b|\baccount)[\s:#.\-]*(?:(?:no|number|num)\b\.?[\s:#.\-]*)?"
+    r"[x*•]{2,}[\s\-]*(?<!\d)(?P<tail>\d{3})(?!\d)",
+    re.IGNORECASE,
+)
+
+
+def account_tail(body: str) -> str | None:
+    """The one masked 3-digit account tail the body states ("Account XX947"), else ``None``.
+
+    Two different tails leave it unknown. It narrows which of the owner's accounts
+    at the sender's bank is meant; it is never a last-4.
+    """
+    found = {match.group("tail") for match in _TAIL_RE.finditer(body)}
+    return found.pop() if len(found) == 1 else None
+
+
 def own_last4(body: str, *, direction: str | None = None) -> str | None:
     """The one own-account last-4 the body states ("from account 9556"), else ``None``.
 
@@ -258,7 +305,8 @@ def own_last4(body: str, *, direction: str | None = None) -> str | None:
     credit the owner's account is the one money went "to" / "in", never "from".
     """
     pattern = _OWN_CREDIT_RE if direction == "credit" else _OWN_DEBIT_RE
-    found = {match.group("last4") for match in pattern.finditer(body)}
+    subject = _OWN_SUBJECT_RE["credited" if direction == "credit" else "debited"]
+    found = {match.group("last4") for rx in (pattern, subject) for match in rx.finditer(body)}
     return found.pop() if len(found) == 1 else None
 
 
@@ -544,6 +592,16 @@ def assess(
         "booking_type": booking_type,
         "confidence": extraction.confidence,
         "account_owned": bool(owned and trusted),
+        "account_tail": account_tail(body),
+        "sender_account_ok": bool(
+            klass == "bank"
+            and institution not in NON_BANK_INSTITUTIONS
+            and (
+                card_charge
+                if account_kind == "credit_card"
+                else account_kind == "bank" and not _CARD_BILL_RE.search(body)
+            )
+        ),
         "extras": extras,
     }
 
