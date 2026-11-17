@@ -24,6 +24,10 @@ model saw) finds that identity and the toll's facts by code, never from the mode
   marks it so the matcher compares tolls by key only. A toll with no key
   (:data:`KEYLESS_PREFIX`) is only ever a *possible* repeat of the same tag, plaza,
   amount and day — asked, never merged.
+- **Recharges** are money moved into the tag, never a toll: :func:`read_recharge`
+  reads the issuer's "your tag was recharged" alert as a credit on the tag's wallet,
+  and :mod:`~app.domains.finance.capture.own_money` makes the paying debit a transfer
+  into the tag (:func:`says_recharge`) and pairs the two.
 """
 
 from __future__ import annotations
@@ -297,6 +301,51 @@ def read_cued(
         reference=_reference(body),
         time_of_day=_time_of_day(body, spans, stated_time),
     )
+
+
+# --- Recharges: money moved into the tag ---------------------------------------
+
+# Money put into a tag or wallet: a recharge, a top-up, a load, "add money".
+LOAD_RE = re.compile(r"recharg|top[\s\-]?up|\bload(?:ed|ing)?\b|\badd(?:ed)?\s+money\b", re.I)
+# A recharge that did not happen, or money coming back, is never a load.
+_NOT_LOAD_RE = re.compile(r"revers|refund|\bfail|unsuccessful|declined", re.IGNORECASE)
+
+
+def says_fastag(text: str | None) -> bool:
+    return bool(_FASTAG_RE.search(text or ""))
+
+
+def says_load(text: str | None) -> bool:
+    """Load wording, with no failure or money coming back."""
+    text = text or ""
+    return bool(LOAD_RE.search(text)) and not _NOT_LOAD_RE.search(text)
+
+
+def says_recharge(text: str | None) -> bool:
+    """FASTag wording and load wording (:func:`says_load`)."""
+    return says_fastag(text) and says_load(text)
+
+
+@dataclass(frozen=True)
+class Recharge:
+    """The tag a FASTag issuer's "your tag was recharged" alert names."""
+
+    vehicle: str | None
+    last4: str | None  # None: the issuer's tag, named by no vehicle or tag id
+
+
+def read_recharge(body: str, *, subject: str | None) -> Recharge | None:
+    """The tag an issuer's recharge alert credits ("Your ICICI Bank FASTag
+    TG08BG5569 has been recharged with Rs.500.00"), or ``None``.
+
+    The caller has proven a bank sender, no bank account digits and no debit
+    wording: this is the money arriving in the tag, the other side of the bank or
+    card debit that paid for it (:mod:`own_money` pairs the two).
+    """
+    if not body or not says_recharge(f"{subject or ''}\n{body}"):
+        return None
+    vehicle = _vehicle(body)
+    return Recharge(vehicle=vehicle, last4=vehicle[-4:] if vehicle else _tag_digits(body))
 
 
 # A toll with no key of its own: matched only as a possible repeat (same tag,

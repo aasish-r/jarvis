@@ -506,6 +506,23 @@ def assess(
             "toll_plaza": toll.plaza,
             "toll_key": key,
         }
+    recharge = None
+    if (
+        toll is None
+        and anchored_kind
+        and klass == "bank"
+        and last4 is None
+        and verb_direction != "debit"
+        and extraction.transaction_type in (None, "transfer", "income")
+    ):
+        # The issuer's "your FASTag was recharged" alert names no bank account:
+        # the money arriving in the tag, the other side of the debit that paid.
+        recharge = fastag.read_recharge(body, subject=subject)
+    if recharge is not None:
+        direction, booking_type = "credit", "transfer"
+        last4, account_kind = recharge.last4, "wallet"
+        extras = {"toll_vehicle": recharge.vehicle}
+    wallet_alert = (toll is not None or recharge is not None) and account_kind == "wallet"
     # A debit card or a cash withdrawal is money leaving a bank account (cash is not
     # spending yet), so only a credit card's own charge counts.
     card_charge = (
@@ -514,8 +531,8 @@ def assess(
         and verb_direction == "debit"
         and not _NOT_A_CARD_CHARGE_RE.search(body)
     )
-    if toll is not None and account_kind == "wallet":
-        owned = not _ADD_ON_RE.search(body)  # the tag the issuer charged
+    if wallet_alert:
+        owned = not _ADD_ON_RE.search(body)  # the tag the issuer charged or credited
     else:
         owned = (
             anchored_kind
@@ -582,7 +599,7 @@ def assess(
     proven_spend = extraction.transaction_type == "expense" and (card_charge or toll is not None)
     if extraction.confidence < AUTO_BOOK_CONFIDENCE and not proven_spend:
         reasons.append(LOW_CONFIDENCE)
-    if anchored_kind and last4 is None and not (toll is not None and account_kind == "wallet"):
+    if anchored_kind and last4 is None and not wallet_alert:
         reasons.append(NO_ACCOUNT)  # a tag named only by its issuer is still the tag
     return Assessment(**proven, action=STAGE if reasons else BOOK, reasons=tuple(reasons))
 
