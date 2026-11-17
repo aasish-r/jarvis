@@ -183,6 +183,16 @@ def _llm(*emails):
     return corpus.RecordedLLM(list(emails))
 
 
+# The ICICI net-banking sample as a bank may send it with no account digits at all.
+ICICI_NO_TAIL = corpus.Email(
+    **{
+        **corpus.ICICI_NETBANKING.__dict__,
+        "body": "You have made an online payment of INR 412.71 towards Amazon Pay on Oct 25, "
+        "2026 at 20:57 hours. In case you have not done this transaction, please call us.",
+    }
+)
+
+
 # --- A. FASTag: the tag is the account ----------------------------------------
 
 
@@ -390,7 +400,8 @@ def test_every_question_is_short_and_code_formatted():
 
 async def test_which_account_paid_offers_the_owners_accounts_and_answering_posts(db, sample_user):
     user_id = sample_user.id
-    await _own_hdfc(db, user_id, ("9556", "bank"), ("2210", "credit_card"))
+    # Two HDFC bank accounts: the sender's bank alone cannot say which one paid.
+    await _own_hdfc(db, user_id, ("9556", "bank"), ("7788", "bank"), ("2210", "credit_card"))
     unknown = corpus.Email(
         **{
             **UPI_SMALL.__dict__,
@@ -405,14 +416,237 @@ async def test_which_account_paid_offers_the_owners_accounts_and_answering_posts
     (row,) = await _rows(db, user_id)
     assert row.status == "needs_review" and row.account_id is None
     assert row.review_question == "Which account paid ₹20 to RAMU TEA?"
-    bank = next(a for a in await finance_service.list_accounts(db, user_id) if a.kind == "bank")
-    assert row.review_options == [
-        {"label": "HDFC Bank ••9556", "patch": {"account_id": bank.id}},
+    banks = [a for a in await finance_service.list_accounts(db, user_id) if a.kind == "bank"]
+    assert sorted(o["label"] for o in row.review_options) == [
+        "HDFC Bank ••7788",
+        "HDFC Bank ••9556",
     ]
+    assert {o["patch"]["account_id"] for o in row.review_options} == {a.id for a in banks}
+    chosen = row.review_options[0]["patch"]["account_id"]
     await finance_service.update_transaction(
         db, user_id, row, {**row.review_options[0]["patch"], "status": "posted"}
     )
-    assert row.status == "posted" and row.account_id == bank.id
+    assert row.status == "posted" and row.account_id == chosen
+
+
+# --- D2. The sender's bank is the account when the body shows no digits --------
+
+
+async def _own(db, user_id, institution, *accounts):
+    for last4, kind in accounts:
+        await finance_service.create_account(
+            db,
+            user_id,
+            {
+                "name": institution if kind == "bank" else f"{institution} Credit Card",
+                "kind": kind,
+                "institution": institution,
+                "last4": last4,
+            },
+        )
+    await db.commit()
+
+
+async def test_an_alert_with_no_digits_resolves_to_the_senders_only_account(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "HDFC Bank", ("9556", "bank"))
+    await _own(db, user_id, "ICICI Bank", ("9947", "bank"), ("9001", "credit_card"))
+    await _run(db, user_id, ICICI_NO_TAIL, llm=_llm(ICICI_NO_TAIL), own=False)
+    (row,) = await _rows(db, user_id)
+    icici = next(
+        a
+        for a in await finance_service.list_accounts(db, user_id)
+        if a.institution == "ICICI Bank" and a.kind == "bank"
+    )
+    assert row.account_id == icici.id
+    assert row.review_question is None or "Which account" not in row.review_question
+    candidate = (await db.execute(select(FinanceCaptureCandidate))).scalars().one()
+    assert verify.NO_ACCOUNT not in (candidate.review_reasons or [])
+    assert candidate.account_id == icici.id
+
+
+async def test_two_accounts_at_the_senders_bank_still_ask_and_offer_only_that_bank(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "HDFC Bank", ("9556", "bank"))
+    await _own(db, user_id, "ICICI Bank", ("9947", "bank"), ("1122", "bank"))
+    await _run(db, user_id, ICICI_NO_TAIL, llm=_llm(ICICI_NO_TAIL), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "needs_review" and row.account_id is None
+    assert row.review_question == "Which account paid ₹412.71 to Amazon Pay?"
+    assert sorted(o["label"] for o in row.review_options) == [
+        "ICICI Bank ••1122",
+        "ICICI Bank ••9947",
+    ]
+
+
+async def test_a_sender_with_no_account_of_its_own_still_offers_every_account(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "HDFC Bank", ("9556", "bank"))
+    await _run(db, user_id, ICICI_NO_TAIL, llm=_llm(ICICI_NO_TAIL), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.account_id is None
+    assert [o["label"] for o in row.review_options] == ["HDFC Bank ••9556"]
+
+
+async def test_the_requeue_resolves_a_waiting_row_the_same_way(db, sample_user):
+    user_id = sample_user.id
+    await _run(db, user_id, ICICI_NO_TAIL, llm=_llm(ICICI_NO_TAIL), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.status == "needs_review" and row.account_id is None
+    await _own(db, user_id, "ICICI Bank", ("9947", "bank"))
+    await requeue.requeue_existing(db, user_id)
+    await db.commit()
+    await db.refresh(row)
+    icici = (await finance_service.list_accounts(db, user_id))[0]
+    assert row.account_id == icici.id
+    assert row.review_question is None or "Which account" not in row.review_question
+
+
+async def test_a_masked_tail_resolves_the_one_icici_account_that_ends_with_it(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "HDFC Bank", ("9556", "bank"))
+    await _own(db, user_id, "ICICI Bank", ("0123", "bank"), ("4567", "bank"))
+    email = corpus.ICICI_NETBANKING
+    await _run(db, user_id, email, llm=_llm(email), own=False)
+    (row,) = await _rows(db, user_id)
+    account = await finance_service.get_account(db, user_id, row.account_id)
+    assert (account.institution, account.last4) == ("ICICI Bank", "0123")
+    assert row.review_question is None or "Which account" not in row.review_question
+    candidate = (await db.execute(select(FinanceCaptureCandidate))).scalars().one()
+    assert verify.NO_ACCOUNT not in (candidate.review_reasons or [])
+
+
+async def test_a_tail_no_account_at_the_bank_ends_with_keeps_the_question(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "ICICI Bank", ("4567", "bank"))  # the sole account, but not XX123
+    row = await _asked_without_account(db, user_id, corpus.ICICI_NETBANKING)
+    assert row.review_question == "Which account paid ₹412.71 to Amazon Pay?"
+    assert [o["label"] for o in row.review_options] == ["ICICI Bank ••4567"]
+
+
+async def test_two_accounts_ending_with_the_tail_ask_and_list_those_first(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "ICICI Bank", ("4567", "bank"), ("5123", "bank"), ("9123", "bank"))
+    row = await _asked_without_account(db, user_id, corpus.ICICI_NETBANKING)
+    first_two = sorted(o["label"] for o in row.review_options[:2])
+    assert first_two == ["ICICI Bank ••5123", "ICICI Bank ••9123"]
+
+
+def _variant(email, **changes):
+    llm = {**email.llm, **changes.pop("llm", {})}
+    return corpus.Email(**{**email.__dict__, **changes, "llm": llm})
+
+
+_HDFC_DEBIT_CARD = corpus.Email(
+    id="hdfc-debit-card-no-digits",
+    sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
+    subject="Alert : Update on your HDFC Bank Debit Card",
+    dkim=HDFC,
+    received=datetime(2026, 11, 12, 9, 0),
+    body="Dear Customer, Rs.640.00 spent on your HDFC Bank Debit Card at STORE on 12-11-2026.",
+    llm=corpus._alert(
+        kind="card_alert",
+        amount="Rs.640.00",
+        account_last4=None,
+        institution="HDFC Bank",
+        merchant="STORE",
+        occurred_on="2026-11-12",
+        title="Store",
+    ),
+)
+_HDFC_CARD_BILL = corpus.Email(
+    id="hdfc-card-bill-no-digits",
+    sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
+    subject="Payment received towards your HDFC Bank Credit Card",
+    dkim=HDFC,
+    received=datetime(2026, 11, 12, 9, 5),
+    body=(
+        "Dear Customer, Rs.5,000.00 was received towards your HDFC Bank Credit Card on 12-11-2026."
+    ),
+    llm=corpus._alert(
+        kind="bank_alert",
+        direction="credit",
+        transaction_type="transfer",
+        amount="Rs.5,000.00",
+        account_last4=None,
+        institution="HDFC Bank",
+        occurred_on="2026-11-12",
+        title="Card bill",
+    ),
+)
+
+
+async def _asked_without_account(db, user_id, email):
+    await _run(db, user_id, email, llm=_llm(email), own=False)
+    (row,) = await _rows(db, user_id)
+    assert row.account_id is None
+    return row
+
+
+async def test_a_debit_card_alert_never_lands_on_the_senders_credit_card(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("2210", "credit_card"))
+    await _asked_without_account(db, user_id, _HDFC_DEBIT_CARD)
+
+
+async def test_a_card_bill_payment_never_lands_on_the_senders_bank_account(db, sample_user):
+    user_id = sample_user.id
+    await _own_hdfc(db, user_id, ("9556", "bank"))
+    await _asked_without_account(db, user_id, _HDFC_CARD_BILL)
+
+
+async def test_an_account_with_no_institution_is_never_auto_picked(db, sample_user):
+    user_id = sample_user.id
+    await finance_service.create_account(
+        db, user_id, {"name": "Salary", "kind": "bank", "last4": "5555"}
+    )
+    await db.commit()
+    await _asked_without_account(db, user_id, ICICI_NO_TAIL)
+
+
+async def test_an_account_with_no_institution_is_not_offered_beside_the_banks_own(db, sample_user):
+    user_id = sample_user.id
+    await finance_service.create_account(
+        db, user_id, {"name": "Salary", "kind": "bank", "last4": "5555"}
+    )
+    await _own(db, user_id, "ICICI Bank", ("9947", "bank"), ("1122", "bank"))
+    row = await _asked_without_account(db, user_id, ICICI_NO_TAIL)
+    assert sorted(o["label"] for o in row.review_options) == [
+        "ICICI Bank ••1122",
+        "ICICI Bank ••9947",
+    ]
+
+
+async def test_a_card_issuer_sender_never_lands_on_a_same_named_savings_account(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "SBI", ("4321", "bank"))
+    sbi_card = _variant(
+        ICICI_NO_TAIL,
+        id="sbicard-no-digits",
+        sender="SBI Card <onlinesbicard@sbicard.com>",
+        subject="Transaction alert from SBI Card",
+        dkim="sbicard.com",
+        llm={"institution": "SBI Card"},
+    )
+    await _asked_without_account(db, user_id, sbi_card)
+
+
+async def test_a_discovered_account_at_the_same_bank_keeps_the_question(db, sample_user):
+    user_id = sample_user.id
+    await _own(db, user_id, "ICICI Bank", ("9947", "bank"))
+    await finance_service.create_account(
+        db,
+        user_id,
+        {
+            "name": "ICICI Bank",
+            "kind": "bank",
+            "institution": "ICICI Bank",
+            "last4": "1122",
+            "discovered": True,
+        },
+    )
+    await db.commit()
+    await _asked_without_account(db, user_id, ICICI_NO_TAIL)
 
 
 # --- E. Account digits in the forms banks write them ---------------------------

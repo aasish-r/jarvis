@@ -244,6 +244,63 @@ def test_last4_in_real_contexts(body, last4):
     assert verify.last4_in_body(last4, body) == last4
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Rs.10.00 debited from A/c 1234XXXX9947.",
+        "Rs.10.00 debited from A/c XXXXXXXX9947.",
+        "Rs.10.00 debited from A/c no. XX9947.",
+        "Rs.10.00 debited from card 1234 XXXX 9947.",
+        "ICICI Bank Account XX9947 has been debited with INR 10.00.",
+        "Your account XXX9947 is debited with INR 10.00.",
+    ],
+)
+def test_common_indian_masks_parse(body):
+    assert verify.last4_in_body("9947", body) == "9947"
+    assert verify.own_last4(body) == "9947"  # the model gave none: code still finds it
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Rs.10.00 debited from A/c XX947.",  # three digits are not a last-4
+        "Rs.10.00 debited from A/c 1234XXXX.",  # the real digits are hidden
+        "Account 9947 has been debited with INR 10.00.",  # unmasked, no "from"/"your"
+    ],
+)
+def test_a_short_or_unmasked_tail_is_not_a_last4(body):
+    assert verify.own_last4(body) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "paid from your Account XX123 on Oct 25",
+        "debited from A/c XX123.",
+        "from a/c no. XXX123 on 25-10",
+        "from Acct **123 on 25-10",
+        "from account •••123.",
+    ],
+)
+def test_a_masked_three_digit_tail_is_read(body):
+    assert verify.account_tail(body) == "123"
+    assert verify.own_last4(body) is None  # never a last-4
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "report it: SMS BLOCK 123 to 9215550000 from your registered mobile.",
+        "Call 18005550 or 1800 22 123. Transaction ID is 3141592123.",
+        "Rs.123.00 debited from account 5123 on 25-10",  # no mask
+        "from Account XX123 to Account XX456",  # two different tails
+        "from your Account XXXX9123 on 25-10",  # a last-4, not a tail
+    ],
+)
+def test_digits_outside_a_masked_account_are_not_a_tail(body):
+    assert verify.account_tail(body) is None
+
+
 def test_references_need_eight_digits_on_a_token_boundary():
     body = "Rs.450.00 debited from a/c **4321. UPI ref 631612345678. Auth code 004512."
     assert verify.reference_in_body("631612345678", body) == "631612345678"

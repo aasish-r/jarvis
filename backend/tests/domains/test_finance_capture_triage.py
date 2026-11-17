@@ -125,4 +125,4 @@ def test_share_of_the_corpus_triaged_out():
     settled = [_triage(email) for email in corpus.ALL_EMAILS]
     triaged = sum(1 for result in settled if result is not None)
     # 12 of 43 synthetic emails (28%) need no model call.
-    assert (triaged, len(corpus.ALL_EMAILS)) == (12, 43)
+    assert (triaged, len(corpus.ALL_EMAILS)) == (12, 44)

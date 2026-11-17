@@ -109,6 +109,40 @@ async def find_account(
     return live, live is None and bool(rows)
 
 
+def at_institution(row: FinanceAccount, institution: str | None) -> bool:
+    """The account names this very institution (never an unnamed one, never a prefix)."""
+    key = institution_key(row.institution)
+    return bool(key) and key == institution_key(institution)
+
+
+async def sole_account(
+    db: AsyncSession, user_id: str, *, institution: str, kind: str, tail: str | None = None
+) -> FinanceAccount | None:
+    """The owner's one confirmed, live account of ``kind`` at ``institution``, else ``None``.
+
+    With a masked ``tail`` ("Account XX947") only accounts whose last-4 ends with it
+    count, so a tail no account at that bank has is a different account: ``None``.
+
+    For an alert from the bank that shows no digits: with exactly one such
+    account there is nothing to ask; with none or several, the owner is asked. The
+    bank must match exactly ("SBI" is not "SBI Card"), an account without an
+    institution never counts, and an unconfirmed one at that bank makes it ambiguous.
+    """
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.kind == kind,
+            FinanceAccount.is_archived.is_(False),
+        )
+        .order_by(FinanceAccount.created_at, FinanceAccount.id)
+    )
+    rows = [row for row in result.scalars().all() if at_institution(row, institution)]
+    if tail:
+        rows = [row for row in rows if (row.last4 or "").endswith(tail)]
+    return rows[0] if len(rows) == 1 and not rows[0].discovered else None
+
+
 async def conflicts(db: AsyncSession, user_id: str, account: FinanceAccount) -> bool:
     """Another of the owner's accounts has these digits as a different kind or bank.
 
