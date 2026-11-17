@@ -77,6 +77,9 @@ _VERBS: tuple[tuple[re.Pattern, str], ...] = (
     # "A refund of Rs.500.00 has been processed to your card ending 2210."
     (re.compile(r"\brefund\s+of\b|\bprocessed\s+to\s+your\b", re.I), CREDIT),
     (re.compile(r"\bpayment\s+of\b", re.I), NEUTRAL),
+    # "Your FASTag has been recharged with Rs.1,000.00": which figure, never which
+    # way (a phone "recharged with ₹299" is spending).
+    (re.compile(r"\b(?:recharged|topped\s+up|loaded)\s+(?:successfully\s+)?with\b", re.I), NEUTRAL),
     (re.compile(r"\b(?:txn|transaction|sip|payment)\b[^.\n]{0,40}?\bof\b", re.I), NEUTRAL),
     (re.compile(rf"\bfor\b(?=\s*{_CURRENCY})", re.I), NEUTRAL),
 )

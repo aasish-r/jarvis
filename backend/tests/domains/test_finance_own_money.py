@@ -14,10 +14,11 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import own_money, pipeline, processor, requeue
+from app.domains.finance.capture import fastag, own_money, pipeline, processor, requeue
 from app.domains.finance.capture.models import FinanceImportCursor
 from app.domains.finance.models import FinanceTransaction
 from tests.domains import finance_email_corpus as corpus
+from tests.domains import test_finance_real_data_gaps as gaps
 from tests.domains.test_finance_email_pipeline import _rows, _store
 
 OWNER = "Aasish Rampalli"
@@ -241,7 +242,48 @@ ZERODHA_PAYOUT = _hdfc(
     title="Zerodha payout",
 )
 
+TAG_RECHARGE_DEBIT = _hdfc(
+    "hdfc-fastag-recharge",
+    "Debit alert: FASTag recharge from your HDFC Bank A/c",
+    "Dear Customer, Rs.1,000.00 has been debited from account **9556 for FASTag recharge "
+    "of vehicle TG08BG5569 on 09-11-26. UPI ref 631899990001.",
+    datetime(2026, 11, 9, 6, 0),
+    kind="bank_alert",
+    amount="Rs.1,000.00",
+    merchant="FASTag recharge",
+    occurred_on="2026-11-09",
+    reference_id="631899990001",
+    title="FASTag recharge",
+)
+
+TAG_RECHARGED = corpus.Email(
+    id="icici-fastag-recharged",
+    sender="ICICI Bank FASTag <fastag@icici.bank.in>",
+    subject="ICICI Bank FASTag: recharge successful",
+    dkim="icici.bank.in",
+    received=datetime(2026, 11, 9, 6, 5),
+    body=(
+        "Dear Customer, your ICICI Bank FASTag TG08BG5569 has been recharged with "
+        "Rs.1,000.00 on 09-11-2026. Available balance in your FASTag wallet is Rs.2,234.50."
+    ),
+    llm=corpus._alert(
+        kind="bank_alert",
+        direction="credit",
+        transaction_type="income",
+        amount="Rs.1,000.00",
+        institution="ICICI Bank",
+        account_last4=None,
+        occurred_on="2026-11-09",
+        title="FASTag recharge",
+    ),
+)
+
 EMAILS = (
+    TAG_RECHARGE_DEBIT,
+    TAG_RECHARGED,
+    corpus.UTKARSH_FASTAG,
+    gaps.DUKKA,
+    gaps.CHILLAKALLU,
     SELF_DEBIT,
     SELF_CREDIT,
     STRANGER_DEBIT,
@@ -266,7 +308,7 @@ async def owner(db, sample_user):
     return sample_user
 
 
-async def _accounts(db, user_id, *, utkarsh=True) -> dict[str, str]:
+async def _accounts(db, user_id, *, utkarsh=True, tag=False) -> dict[str, str]:
     specs = [
         ("hdfc", "HDFC Bank", "bank", "HDFC Bank", "9556"),
         ("ippb", "India Post", "bank", "India Post Payments Bank", "1002"),
@@ -276,6 +318,8 @@ async def _accounts(db, user_id, *, utkarsh=True) -> dict[str, str]:
         specs.append(
             ("utkarsh", "Utkarsh SuperCard", "credit_card", "Utkarsh Small Finance Bank", "0618")
         )
+    if tag:
+        specs.append(("tag", "ICICI FASTag TG08BG5569", "wallet", "ICICI Bank", "5569"))
     ids = {}
     for key, name, kind, institution, last4 in specs:
         account = await finance_service.create_account(
@@ -404,6 +448,142 @@ async def test_a_bill_to_a_card_jarvis_does_not_know_asks_then_pairs(db, owner):
     card = await finance_service.get_account(db, owner.id, row.counter_account_id)
     assert (card.kind, card.last4) == ("credit_card", "0618")
     assert (await _month(db, owner.id)).moved_minor == 1_200_000
+
+
+# --- Wallet loads ---------------------------------------------------------------
+
+
+async def test_a_fastag_recharge_moves_money_into_the_tag_and_only_tolls_are_spent(db, owner):
+    ids = await _accounts(db, owner.id)
+    # The tolls make the tag's wallet; the card recharge then pays into it.
+    await _pass(db, owner.id, gaps.DUKKA, gaps.CHILLAKALLU)
+    (tag,) = [a for a in await finance_service.list_accounts(db, owner.id) if a.kind == "wallet"]
+    await _pass(db, owner.id, corpus.UTKARSH_FASTAG)
+    rows = {row.external_ref: row for row in await _rows(db, owner.id)}
+    load = rows[corpus.UTKARSH_FASTAG.id]
+    assert load.direction == "transfer" and load.status == "posted"
+    assert (load.account_id, load.counter_account_id) == (ids["utkarsh"], tag.id)
+    month = await _month(db, owner.id)
+    assert month.spent_minor == 4_500 + 10_500  # the tolls, once
+    assert month.moved_minor == 452_200
+
+
+@pytest.mark.parametrize("order", ["debit_first", "credit_first"])
+async def test_a_recharge_pairs_with_the_tags_own_recharged_alert(db, owner, order):
+    ids = await _accounts(db, owner.id, tag=True)
+    first, second = (TAG_RECHARGE_DEBIT, TAG_RECHARGED)
+    if order == "credit_first":
+        first, second = second, first
+    await _pass(db, owner.id, first)
+    await _pass(db, owner.id, second)
+    (row,) = await _rows(db, owner.id)
+    assert row.external_ref == TAG_RECHARGE_DEBIT.id
+    assert (row.account_id, row.counter_account_id) == (ids["hdfc"], ids["tag"])
+    assert row.direction == "transfer" and row.status == "posted"
+    assert len(await _evidence(db, owner.id, row)) == 2
+    month = await _month(db, owner.id)
+    assert month.moved_minor == 100_000 and month.spent_minor == 0 and month.income_minor == 0
+    assert month.needs_review_count == 0
+
+
+async def test_without_a_tag_jarvis_tracks_a_recharge_stays_spending(db, owner):
+    await _accounts(db, owner.id)
+    await _pass(db, owner.id, corpus.UTKARSH_FASTAG)
+    (row,) = await _rows(db, owner.id)
+    assert row.direction == "expense"
+    assert (await _month(db, owner.id)).spent_minor == 452_200
+
+
+async def test_a_recharge_after_the_tag_is_not_mine_stays_spending(db, owner):
+    ids = await _accounts(db, owner.id, tag=True)
+    tag = await finance_service.get_account(db, owner.id, ids["tag"])
+    await finance_service.update_account(db, owner.id, tag, {"is_archived": True})
+    await db.commit()
+    await _pass(db, owner.id, corpus.UTKARSH_FASTAG)
+    (row,) = await _rows(db, owner.id)
+    assert row.direction == "expense"
+
+
+async def test_recharges_booked_as_spending_before_v2_are_moved_once(db, owner, monkeypatch):
+    ids = await _accounts(db, owner.id, tag=True)
+    db.add(
+        FinanceImportCursor(
+            user_id=owner.id, source=own_money.BACKFILL_SOURCE, watermark="own-money-v1"
+        )
+    )
+    await db.commit()
+
+    async def before_v2(db, user_id, record, parsed, **_):
+        return await pipeline.book_parsed(db, user_id, record, parsed), parsed.stage_reasons
+
+    async def skip(db, user_id):
+        return None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(own_money, "book", before_v2)
+        patch.setattr(own_money, "backfill_once", skip)
+        patch.setattr(requeue, "requeue_once", skip)
+        await _pass(db, owner.id, corpus.UTKARSH_FASTAG)
+    (row,) = await _rows(db, owner.id)
+    assert row.direction == "expense"  # the old reading: counted twice with the tolls
+
+    await processor.process_pending(db, owner.id, llm=corpus.RecordedLLM(EMAILS))
+    (row,) = await _rows(db, owner.id)
+    assert row.direction == "transfer" and row.counter_account_id == ids["tag"]
+    assert row.user_edited is False
+    month = await _month(db, owner.id)
+    assert month.spent_minor == 0 and month.moved_minor == 452_200
+    marker = (
+        await db.execute(
+            select(FinanceImportCursor).where(
+                FinanceImportCursor.user_id == owner.id,
+                FinanceImportCursor.source == own_money.BACKFILL_SOURCE,
+            )
+        )
+    ).scalar_one()
+    assert marker.watermark == own_money.BACKFILL_VERSION == "own-money-v2"
+
+
+def test_a_wallet_load_needs_load_wording_and_a_wallet_the_owner_tracks():
+    card = _owned_account("card", "credit_card", "Utkarsh Small Finance Bank", "0618")
+    tag = _owned_account("tag", "wallet", "ICICI Bank", "5569")
+    tag.name = "ICICI FASTag TG08BG5569"
+    paytm = _owned_account("paytm", "wallet", None, None)
+    paytm.name = "Paytm Wallet"
+
+    def flow(payee, owned=(card, tag, paytm), body=None):
+        return own_money.classify(
+            side="debit",
+            account=card,
+            account_kind="credit_card",
+            payees=[payee],
+            body=body or f"Rs.500 spent on card 0618 at {payee}",
+            owner_name=OWNER,
+            owned=list(owned),
+        )
+
+    for payee, counter in (
+        ("FASTAG RECHARGE PAYTM", "tag"),
+        ("ICICI FASTag Top-up", "tag"),
+        ("PAYTM WALLET ADD MONEY", "paytm"),
+        ("Add Money to Paytm Wallet", "paytm"),
+    ):
+        load = flow(payee)
+        assert load is not None and load.rule == "wallet_load", payee
+        assert load.booking_type == "transfer" and load.counter_account_id == counter, payee
+    for payee in ("PAYTM MOBILE RECHARGE", "FASTAG RECHARGE FAILED - REFUND", "AMAZON PAY"):
+        assert flow(payee) is None, payee
+    assert flow("FASTAG RECHARGE PAYTM", owned=(card, paytm)) is None  # no tag tracked
+    # No payee read: the alert's own words speak.
+    load = flow(None, body="Rs.500 debited for FASTag recharge of vehicle TG08BG5569")
+    assert load is not None and load.counter_account_id == "tag"
+
+
+def test_the_tags_own_recharged_alert_is_read_onto_the_tag():
+    recharge = fastag.read_recharge(TAG_RECHARGED.body, subject=TAG_RECHARGED.subject)
+    assert recharge == fastag.Recharge(vehicle="TG08BG5569", last4="5569")
+    assert fastag.read_recharge("Your FASTag recharge of Rs.500 failed.", subject=None) is None
+    assert fastag.read_recharge("Rs.500 credited to your account.", subject="FASTag") is None
 
 
 # --- The owner's own name -----------------------------------------------------
