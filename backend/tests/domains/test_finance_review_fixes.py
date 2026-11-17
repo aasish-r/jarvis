@@ -55,7 +55,11 @@ def _assess(body, *, kind="bank_alert", last4=None, amount=None, **llm):
 
 
 async def _marker(db, user_id):
-    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    db.add(
+        FinanceImportCursor(
+            user_id=user_id, source="flow-backfill", watermark=own_money.BACKFILL_VERSION
+        )
+    )
     await db.commit()
 
 

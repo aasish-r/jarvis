@@ -22,7 +22,15 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import accounts, fastag, pipeline, processor, requeue, verify
+from app.domains.finance.capture import (
+    accounts,
+    fastag,
+    own_money,
+    pipeline,
+    processor,
+    requeue,
+    verify,
+)
 from app.domains.finance.capture.candidate import ParsedCandidate
 from app.domains.finance.capture.extraction import PROMPT_VERSION, EmailExtraction
 from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceImportCursor
@@ -335,7 +343,11 @@ async def test_icici_fastag_tolls_with_no_vehicle_post_on_the_issuers_tag(db, sa
 
 
 async def _markers(db, user_id, requeue_version):
-    db.add(FinanceImportCursor(user_id=user_id, source="flow-backfill", watermark="own-money-v1"))
+    db.add(
+        FinanceImportCursor(
+            user_id=user_id, source="flow-backfill", watermark=own_money.BACKFILL_VERSION
+        )
+    )
     db.add(
         FinanceImportCursor(user_id=user_id, source="capture-requeue", watermark=requeue_version)
     )
