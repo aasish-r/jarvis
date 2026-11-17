@@ -58,6 +58,9 @@ class ParsedCandidate:
     stage_reasons: tuple[str, ...] = ()
     review_question: str | None = None
     review_options: tuple[dict, ...] = ()
+    # The sender's bank, so the "Which account?" question offers that bank first.
+    account_institution: str | None = None
+    account_tail: str | None = None
 
 
 # --- Suggested Head (deterministic; no model on the ingestion path) ------------

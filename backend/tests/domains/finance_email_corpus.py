@@ -764,6 +764,36 @@ NO_ACCOUNT_DIGITS = Email(
     expect={"status": "staged"},
 )
 
+ICICI_NETBANKING = Email(
+    id="icici-netbanking-amazonpay",
+    sender="ICICI Bank <customernotification@icici.bank.in>",
+    subject="Transaction alert for your ICICI Bank Net Banking",
+    dkim="icici.bank.in",
+    received=datetime(2026, 10, 25, 15, 30),
+    body=(
+        "You have made an online payment of INR 412.71 towards AMAZON PAY INDIA PRIVATET "
+        "LIMITED (PAYU INDIA) from your Account XX123 on Oct 25, 2026 at 20:57 hours. The "
+        "Transaction ID is 3141592653. In case you have not done this transaction,to report "
+        "it please call on 18005550 or SMS BLOCK 123 to 9215550000 from your registered "
+        "mobile number."
+    ),
+    llm=_alert(
+        kind="bank_alert",
+        amount="INR 412.71",
+        account_last4=None,
+        institution="ICICI Bank",
+        merchant="Amazon Pay",
+        counterparty="Amazon Pay",
+        occurred_on="2026-10-25",
+        title="Amazon Pay",
+        head="Shopping",
+        confidence=0.9,
+    ),
+    expect={
+        "status": "staged"
+    },  # a masked "XX123" tail and no owned ICICI account: the owner is asked
+)
+
 UNKNOWN_HEAD = Email(
     id="unknown-head",
     sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
@@ -1023,6 +1053,7 @@ SINGLE_EMAILS = (
     PROMPT_INJECTION,
     INJECTION_IN_BANK_MAIL,
     NO_ACCOUNT_DIGITS,
+    ICICI_NETBANKING,
     UNKNOWN_HEAD,
     HSBC_CARD,
     HDFC_ACCOUNT_UPDATE,
