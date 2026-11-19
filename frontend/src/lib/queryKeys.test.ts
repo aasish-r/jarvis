@@ -136,6 +136,13 @@ describe("queryKeys", () => {
       null,
       [],
     ]);
+
+    // One goal's notes sit under the same prefix, so the Effects refresh them.
+    expect(queryKeys.goalProgressForGoal("g1")).toEqual([
+      "goal-progress",
+      "goal",
+      "g1",
+    ]);
   });
 
   it("covers the foods search keys", () => {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { GoalDetailModal } from "../components/GoalDetailModal";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { addDays, mondayOf, todayLocalIso } from "../lib/dates";
 import type {
@@ -438,6 +439,7 @@ export function GoalListView({
     componentId,
     actions,
   );
+  const [openGoalId, setOpenGoalId] = useState<string | null>(null);
   const [statusById, setStatusById] = useState<Record<string, string>>({});
   const goals = useMemo(() => payload.goals ?? [], [payload.goals]);
   const canInvoke = Boolean(componentId && viewActions);
@@ -521,7 +523,13 @@ export function GoalListView({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm text-text-primary">{goal.name}</p>
+            <button
+              type="button"
+              className="block max-w-full text-left text-sm text-text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold"
+              onClick={() => setOpenGoalId(goal.id)}
+            >
+              {goal.name}
+            </button>
             {goal.why && (
               <p className="mt-0.5 text-xs italic text-text-muted">
                 — {goal.why}
@@ -603,9 +611,19 @@ export function GoalListView({
   }
 
   const rendered = nested ? roots : goals;
+  const openGoal = goals.find((goal) => goal.id === openGoalId);
   return (
-    <ul className="space-y-2" data-testid="goals-list-view">
-      {rendered.map(renderGoal)}
-    </ul>
+    <>
+      <ul className="space-y-2" data-testid="goals-list-view">
+        {rendered.map(renderGoal)}
+      </ul>
+      {openGoal && (
+        <GoalDetailModal
+          goal={openGoal}
+          open
+          onClose={() => setOpenGoalId(null)}
+        />
+      )}
+    </>
   );
 }
