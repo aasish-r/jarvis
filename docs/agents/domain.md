@@ -1,6 +1,6 @@
 # Domain Docs
 
-How the engineering skills should consume this repo's domain documentation when exploring the codebase.
+How skills and agents should read this repo's domain documentation when exploring the codebase. `/shape` reads it before interviewing the owner; implementers read the domain README before changing a domain.
 
 ## Before exploring, read these
 
@@ -8,11 +8,11 @@ How the engineering skills should consume this repo's domain documentation when 
 - **`GLOSSARY-MAP.md`** at the repo root if it exists: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
 - **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
+If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill creates them lazily, usually from `/shape`, when terms or decisions actually get resolved.
 
 ## Domain READMEs (living behavior records)
 
-Each `backend/app/domains/<domain>/README.md` is the durable, in-repo record of what that domain does now: its responsibilities, the contracts it exposes, its edge cases and gotchas, and links to the governing ADR, issue, and tests. Read the README of any domain you touch before changing it, and update it when behavior changes. Unlike a spec or plan — which live on the issue tracker and are point-in-time — the domain README is kept current. See `backend/app/domains/planner/README.md` for the exemplar.
+Each `backend/app/domains/<domain>/README.md` is the durable, in-repo record of what that domain does now: its responsibilities, the contracts it exposes, its edge cases and gotchas, and links to the governing ADR, issue, and tests. Read the README of any domain you touch before changing it, and update it when behavior changes. Unlike a brief or plan, which live on the feature's `loop` issue and are point-in-time, the domain README is kept current. When code and README disagree, the code wins: note the drift and fix the README. See `backend/app/domains/planner/README.md` for the exemplar.
 
 ## File structure
 

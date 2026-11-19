@@ -1,8 +1,8 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+Five canonical triage roles map to the label strings in this repo's issue tracker. They sort incoming issues and bugs.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
+| Role                       | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |
 | `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
 | `needs-info`               | `needs-info`         | Waiting on reporter for more information |
@@ -12,4 +12,6 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
-Edit the right-hand column to match whatever vocabulary you actually use.
+## `loop`
+
+`loop` is not a triage role. It marks a feature in the build loop (`docs/agents/loop.md`): `/shape` adds it when it creates the issue, and the issue stays `loop` until `/ship` closes it. A triaged request that becomes a feature goes to `/shape`, which opens its own `loop` issue or relabels this one. See `docs/agents/issue-tracker.md`.
