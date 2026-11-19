@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { InvokeActionResult } from "../types/conversation";
 import type { ViewActions } from "../viewComponents/ViewActionsContext";
@@ -1385,9 +1386,11 @@ describe("ambient board actions", () => {
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
     render(
       <QueryClientProvider client={queryClient}>
-        <ConversationSpineProvider>
-          <InvokeProbe />
-        </ConversationSpineProvider>
+        <MemoryRouter>
+          <ConversationSpineProvider>
+            <InvokeProbe />
+          </ConversationSpineProvider>
+        </MemoryRouter>
       </QueryClientProvider>,
     );
     return invalidate;

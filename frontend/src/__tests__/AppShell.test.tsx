@@ -10,6 +10,8 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
 import { ConfirmProvider, ToastProvider } from "../ui";
+import { ViewComponentHost } from "../viewComponents/ViewComponentHost";
+import "../viewComponents";
 
 const mockedConversation = vi.hoisted(() => ({
   panelSet: [] as {
@@ -17,31 +19,54 @@ const mockedConversation = vi.hoisted(() => ({
     title: string;
     params: Record<string, unknown>;
   }[],
+  invokeAction: vi.fn(),
 }));
 
-vi.mock("../hooks/useConversation", () => ({
-  useConversation: () => ({
-    conversation: { id: "conversation", status: "active", messages: [] },
-    loading: false,
-    pendingUser: null,
-    streamingText: "",
-    thinking: false,
-    error: null,
-    isStreaming: false,
-    panelSet: mockedConversation.panelSet,
-    idleViews: [
-      { component_id: "tasks.whiteboard", title: "Whiteboard", params: {} },
-    ],
-    send: vi.fn(),
-    clear: vi.fn(),
-    startSessionResolution: vi.fn(),
-    startSuggestionReview: vi.fn(),
-    approvePending: vi.fn(),
-    rejectPending: vi.fn(),
-    undoAction: vi.fn(),
-    invokeAction: vi.fn(),
-  }),
-}));
+vi.mock("../hooks/useConversation", async () => {
+  const { useState } = await import("react");
+  return {
+    useConversation: () => {
+      // Mirrors the real hook: a staged write replaces the Panel Set with the
+      // confirmation View Reference it returns.
+      const [livePanelSet, setLivePanelSet] = useState<
+        typeof mockedConversation.panelSet | null
+      >(null);
+      return {
+        conversation: { id: "conversation", status: "active", messages: [] },
+        loading: false,
+        pendingUser: null,
+        streamingText: "",
+        thinking: false,
+        error: null,
+        isStreaming: false,
+        panelSet: livePanelSet ?? mockedConversation.panelSet,
+        idleViews: [
+          { component_id: "tasks.whiteboard", title: "Whiteboard", params: {} },
+        ],
+        send: vi.fn(),
+        clear: vi.fn(),
+        startSessionResolution: vi.fn(),
+        startSuggestionReview: vi.fn(),
+        approvePending: vi.fn(),
+        rejectPending: vi.fn(),
+        undoAction: vi.fn(),
+        invokeAction: async (
+          componentId: string,
+          actionId: string,
+          params: Record<string, unknown>,
+        ) => {
+          const result = await mockedConversation.invokeAction(
+            componentId,
+            actionId,
+            params,
+          );
+          if (result?.views?.length) setLivePanelSet(result.views);
+          return result;
+        },
+      };
+    },
+  };
+});
 
 const mockedWhiteboard = vi.hoisted(() => ({
   board: {
@@ -151,6 +176,40 @@ function renderShell(initialEntry: string) {
               >
                 <Route index element={<div>Home</div>} />
                 <Route path="goals" element={<div>Goals workspace</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
+      </ConfirmProvider>
+    </QueryClientProvider>,
+  );
+}
+
+/** The Goals Workspace with a real goal card, its Conversation collapsed. */
+function renderGoalsWorkspace() {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ConfirmProvider>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/goals"]}>
+            <NavHarness />
+            <Routes>
+              <Route
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route index element={<div>Home</div>} />
+                <Route
+                  path="goals"
+                  element={
+                    <ViewComponentHost
+                      componentId="goals.list"
+                      payload={{
+                        goals: [{ id: "g1", name: "Run", status: "active" }],
+                      }}
+                    />
+                  }
+                />
               </Route>
             </Routes>
           </MemoryRouter>
@@ -298,6 +357,51 @@ describe("AppShell", () => {
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+  });
+
+  it("takes a write staged from a Workspace home to its confirmation", async () => {
+    // The Panel Set owns the confirmation and lives at `/`; a goal card's
+    // Delete on the Goals Workspace (rail collapsed) must not strand it (#531).
+    mockedConversation.invokeAction.mockResolvedValue({
+      status: "pending",
+      pending_action_id: "p1",
+      views: [
+        {
+          component_id: "assistant.confirmation",
+          title: "Confirm action",
+          params: { pending_action_id: "p1", summary: "Delete goal Run" },
+        },
+      ],
+    });
+    renderGoalsWorkspace();
+    expect(
+      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("goal-action-delete-g1"));
+
+    expect(await screen.findByTestId("confirmation-card")).toHaveTextContent(
+      "Delete goal Run",
+    );
+    expect(screen.getByTestId("loc-path")).toHaveTextContent(/^\/$/);
+    expect(mockedConversation.invokeAction).toHaveBeenCalledWith(
+      "goals.list",
+      "delete",
+      { goal_id: "g1" },
+    );
+  });
+
+  it("keeps the Workspace when a write applies without a confirmation", async () => {
+    mockedConversation.invokeAction.mockResolvedValue({
+      status: "executed",
+      views: [],
+    });
+    renderGoalsWorkspace();
+
+    fireEvent.click(screen.getByTestId("goal-action-status-g1"));
+
+    expect(await screen.findByText("Activate")).toBeInTheDocument();
+    expect(screen.getByTestId("loc-path")).toHaveTextContent("/goals");
   });
 
   it("toggles the Conversation without adding it to history", () => {
