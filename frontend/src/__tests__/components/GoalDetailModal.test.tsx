@@ -14,6 +14,7 @@ vi.mock("../../api/goals", () => ({
 
 import { listGoalProgress } from "../../api/goals";
 import { GoalDetailModal } from "../../components/GoalDetailModal";
+import { queryClient as appQueryClient } from "../../lib/queryClient";
 import type { GoalProgressResponse } from "../../types/goals";
 import {
   GoalListView,
@@ -108,6 +109,42 @@ describe("GoalDetailModal progress notes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Back on track")).toBeInTheDocument();
     expect(listGoalProgress).toHaveBeenCalledTimes(2);
+  });
+
+  it("S8/AC7: a note written outside this browser shows when the dialog reopens", async () => {
+    // One shared client with the app's own defaults (30 s staleTime), as on
+    // the page: closing the dialog keeps its cached list around.
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          ...appQueryClient.getDefaultOptions().queries,
+          retry: false,
+        },
+      },
+    });
+    const empty =
+      "No progress yet. Write about this goal in your journal and it will show up here.";
+
+    vi.mocked(listGoalProgress).mockResolvedValue([]);
+    const first = render(
+      <QueryClientProvider client={client}>
+        <GoalDetailModal goal={goal} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    first.unmount();
+
+    // Another writer (the API, a journal entry) adds a note; no Effects arrive.
+    vi.mocked(listGoalProgress).mockResolvedValue([
+      note("a", "2026-11-19", "Written elsewhere", 4),
+    ]);
+    render(
+      <QueryClientProvider client={client}>
+        <GoalDetailModal goal={goal} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Written elsewhere")).toBeInTheDocument();
+    expect(screen.queryByText(empty)).toBeNull();
   });
 
   it("refreshes when the progress family is invalidated", async () => {

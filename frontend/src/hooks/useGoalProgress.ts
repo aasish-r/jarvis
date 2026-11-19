@@ -14,6 +14,8 @@ export function useGoalProgress(goalId: string) {
           b.created_at.localeCompare(a.created_at),
       );
     },
-    staleTime: 60_000,
+    // Other writers (API, background journal extraction, another tab) send no
+    // Effects to this browser, so the dialog refetches every time it opens.
+    staleTime: 0,
   });
 }
