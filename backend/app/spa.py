@@ -77,6 +77,7 @@ def mount_spa(app: FastAPI, static_dir: str | Path) -> None:
         # Serving every route a JSON 404 is worse than failing the deploy's
         # health check; a static dir without a build is a broken image.
         raise RuntimeError(f"SPA build is missing {index_html}")
+    static_root = static_dir.resolve()
 
     app.mount(
         "/assets",
@@ -107,10 +108,29 @@ def mount_spa(app: FastAPI, static_dir: str | Path) -> None:
         # build is incomplete. Never answer a static URL with index.html.
         if full_path.startswith(("assets/", "fonts/")):
             raise HTTPException(status_code=404, detail="Not Found")
-        candidate = static_dir / full_path
-        if full_path and candidate.is_file():
+        candidate = _file_inside(static_root, full_path)
+        if candidate is not None:
             cache_control = (
                 REVALIDATE_CACHE if full_path in _REVALIDATED_FILES else STATIC_FILE_CACHE
             )
             return FileResponse(candidate, headers={"Cache-Control": cache_control})
         return FileResponse(index_html, headers={"Cache-Control": REVALIDATE_CACHE})
+
+
+def _file_inside(root: Path, request_path: str) -> Path | None:
+    """Return the regular file `request_path` names under `root`, else None.
+
+    `request_path` is the percent-decoded URL path, so it may hold dot segments,
+    an absolute path, a drive letter or backslashes. Only a path that resolves
+    (symlinks included) to a regular file inside `root` is served; anything
+    else falls through to the app shell like any other unknown route.
+    """
+    if not request_path or "\x00" in request_path or "\\" in request_path:
+        return None
+    try:
+        candidate = (root / request_path).resolve()
+    except (OSError, ValueError):
+        return None
+    if candidate == root or not candidate.is_relative_to(root):
+        return None
+    return candidate if candidate.is_file() else None
