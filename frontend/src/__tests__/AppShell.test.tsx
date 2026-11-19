@@ -232,16 +232,18 @@ describe("AppShell", () => {
       },
     ];
     render(
-      <MemoryRouter initialEntries={["/"]}>
-        <Routes>
-          <Route
-            path="/"
-            element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-          >
-            <Route index element={<div />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route
+              path="/"
+              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+            >
+              <Route index element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     expect(screen.getByTestId("view-panel")).toContainElement(
@@ -319,16 +321,18 @@ describe("AppShell", () => {
       { component_id: "goals.list", title: "Goal list", params: { goals: [] } },
     ];
     render(
-      <MemoryRouter initialEntries={["/"]}>
-        <Routes>
-          <Route
-            path="/"
-            element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-          >
-            <Route index element={<div />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route
+              path="/"
+              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+            >
+              <Route index element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
 
     const panels = screen.getAllByTestId("view-panel");
