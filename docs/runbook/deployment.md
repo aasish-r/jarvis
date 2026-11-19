@@ -138,9 +138,10 @@ jarvis/
 │   └── scripts/
 │       ├── bootstrap.sh               # one-time: enable APIs, tfstate bucket, gh repo
 │       ├── deploy.sh                  # make deploy implementation
-│       ├── ssh.sh                     # gcloud compute ssh wrapper
-│       ├── db-restore.sh              # download + swap a backup
-│       └── db-pull.sh                 # fetch latest prod DB locally
+│       ├── ssh.sh                     # ssh to production (Azure VM)
+│       ├── staging-ssh.sh             # gcloud compute ssh to the GCP (staging) VM
+│       ├── azure-db-restore.sh        # restore a GCS backup onto the Azure VM
+│       └── db-pull.sh                 # snapshot the live prod DB locally
 │
 ├── .github/workflows/
 │   ├── ci.yml                         # lint + pytest + vitest (run on PR + push)
@@ -172,10 +173,11 @@ jarvis/
 | `make deploy` | Build linux/amd64, push to AR, restart VM service |
 | `make deploy-tag TAG=abc1234` | Redeploy an earlier image tag (rollback) |
 | `make sync-vm` | Refresh VM systemd units + env loaders (no restarts) |
-| `make ssh` | SSH into the VM |
-| `make logs` | Tail container logs (journalctl -u jarvis -f) |
-| `make status` | systemctl status for caddy + jarvis + backup timer |
+| `make ssh` | SSH into the production (Azure) VM; `CMD='...'` runs one command |
+| `make logs` | Tail production unit logs (journalctl -u jarvis -f) |
+| `make status` | Production units, container, timers, disk, health |
 | `make url` | Print the public URL |
+| `make staging-ssh` · `staging-logs` · `staging-status` | Same for the GCP (staging) VM |
 
 **Data ops:**
 
@@ -183,14 +185,14 @@ jarvis/
 |---|---|
 | `make db-backup` | Force a backup now |
 | `make db-restore DATE=2026-05-05` | Restore a specific backup (prompts confirm) |
-| `make db-pull` | Download latest prod DB to `./data/prod-snapshot.db` |
+| `make db-pull` | Snapshot the live prod DB to `./data/prod-snapshot.db` |
 
 **Secrets:**
 
 | Target | Purpose |
 |---|---|
-| `make secret-set KEY=LLM_API_KEY VALUE=sk-...` | Create (if missing) or update a secret, then restart the VM |
-| `make secret-rotate-jwt` | Generate new JWT, update, restart (invalidates sessions) |
+| `make secret-set KEY=LLM_API_KEY VALUE=sk-...` | Create (if missing) or update a secret, push the prod env to Azure, restart |
+| `make secret-rotate-jwt` | Generate new JWT, update, push, restart (invalidates sessions) |
 
 ## Deploy flow (push to main → staging; tag → production)
 
@@ -315,7 +317,9 @@ make secret-set KEY=SMTP_SSL      VALUE=true
 **3. Re-provision the env scripts if they changed.** `make deploy` ships the
 container image, not VM-side files; cloud-init only writes
 `/opt/jarvis/load-env.sh` and `/opt/jarvis-staging/load-env.sh` on first boot.
-SMTP support lives in those scripts, so after deploying a change to them, run:
+Production on Azure does not use these loaders: run
+`make azure-env-push && make azure-restart` there. On the GCP (staging) VM,
+after deploying a change to them, run:
 
 ```bash
 VM_NAME=$(cd deploy/terraform && terraform output -raw vm_name)
@@ -326,20 +330,20 @@ gcloud compute scp deploy/vm/load-env.sh \
 gcloud compute scp deploy/vm/load-env-staging.sh \
   "${VM_NAME}:/tmp/load-env-staging.sh.new" --zone="${VM_ZONE}" --tunnel-through-iap
 
-deploy/scripts/ssh.sh --command='\
+deploy/scripts/staging-ssh.sh --command='\
   sudo install -m 0755 /tmp/load-env.sh.new /opt/jarvis/load-env.sh && \
   sudo install -m 0755 /tmp/load-env-staging.sh.new /opt/jarvis-staging/load-env.sh && \
   rm -f /tmp/load-env.sh.new /tmp/load-env-staging.sh.new && \
-  sudo /opt/jarvis/load-env.sh && \
   sudo /opt/jarvis-staging/load-env.sh && \
-  sudo systemctl restart jarvis.service jarvis-staging.service'
+  sudo systemctl restart jarvis-staging.service'
 ```
 
 This is the same "VM-side code does not auto-deploy" rule documented in
 `deploy/runbooks/gcal-oauth.md`.
 
-**4. Verify.** The env file should contain the seven `SMTP_*` keys, and the
-running container should see them:
+**4. Verify.** The production env file (Azure; `deploy/scripts/ssh.sh` is the
+production helper) should contain the seven `SMTP_*` keys, and the running
+container should see them:
 
 ```bash
 deploy/scripts/ssh.sh --command='sudo grep -c "^SMTP_" /etc/jarvis/.env'
