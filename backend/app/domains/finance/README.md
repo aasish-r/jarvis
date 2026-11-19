@@ -1268,7 +1268,17 @@ expense) asking, so the owner is still asked exactly when the history disagrees.
   on Expenses plus the source-record identity make a retried ingest idempotent. A
   candidate staged as a *possible* duplicate is re-matched when accepted: if a
   strong match exists by then it merges into that row instead of booking a second
-  expense.
+  expense. **Two different payment references are two payments:** when both the new alert and
+  the existing row carry a payment reference (a UPI RRN or card auth/transaction ref) and they
+  differ, the same-amount-same-day match is dropped, so no "again — a separate payment?" doubt;
+  a side with no reference keeps the old behaviour (toll keys do not count as references).
+- **Shop QR handles are merchants.** `pipeline.looks_like_merchant_handle` (one commented
+  pattern list: Paytm/BharatPe/PhonePe `Q…`/`MAB.`/`gpay-…`/`@okbiz…` handles, petrol "filling
+  station") keeps them out of `looks_like_person`, so they get "spending or money moved?", never
+  "spending, family or money moved?". Personal VPAs (names, phone numbers) still offer Family.
+- **The staged listing hides answered rows.** `GET /api/finance/review` lists a `staged` candidate
+  only while its row still waits: a candidate whose transaction is `posted` or deleted (answered in
+  the feed, which does not move the candidate off `staged`) is not shown.
 - **Trusted parses post; everything else stages.** Auto-book requires a
   trusted source, an amount, a direction, a card/account hint, no source
   `stage_reason` and a non-medium dedupe result. A staged candidate with an
