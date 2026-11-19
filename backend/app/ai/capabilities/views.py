@@ -258,6 +258,29 @@ class FinanceReviewParams(BaseModel):
     answered: bool
 
 
+class FinanceRenewalBill(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    name: str
+    amount_minor: int
+
+
+class FinanceRenewalParams(BaseModel):
+    """`finance.renewal`: one Bill's "Worth renewing?" — its value and the four answers.
+
+    ``options`` are the answers to tap while the prompt is open (empty once
+    ``answered``); the Pane taps one through the ``answer`` action.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    bill: FinanceRenewalBill
+    cycle: str
+    options: list[dict[str, Any]]
+    answered: bool
+
+
 VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
     ViewComponentSpec(
         id="tasks.list",
@@ -504,6 +527,18 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         # Not ambient: a tap leaves the answer (with Undo) in the thread and the
         # Pane moves on to the next open question the capability renders.
         actions={"answer": ViewComponentAction("finance.answer_review", "Answer")},
+    ),
+    ViewComponentSpec(
+        id="finance.renewal",
+        title="Worth renewing?",
+        description=(
+            "One Bill about to renew, opened from the bell: what it cost, what it gave "
+            "back and the answers to tap (keep, cancel, not now, don't raise again)."
+        ),
+        form="pane",
+        params_schema=FinanceRenewalParams,
+        # Not ambient: a tap leaves the answer (with Undo for cancel / never) in the thread.
+        actions={"answer": ViewComponentAction("finance.answer_renewal", "Answer")},
     ),
 )
 

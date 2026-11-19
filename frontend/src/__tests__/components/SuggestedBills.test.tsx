@@ -95,6 +95,7 @@ describe("BillsCard yearly and paid Bills", () => {
       paid_on: "2026-11-15",
       benefit_rule: null,
       value: null,
+      renewal_prompt: "on",
       created_at: "2026-10-01T00:00:00Z",
       updated_at: "2026-10-01T00:00:00Z",
     };

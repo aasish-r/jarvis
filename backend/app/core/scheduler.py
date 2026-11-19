@@ -358,6 +358,36 @@ async def _recurring_occurrences_job(now: datetime | None = None) -> None:
             logger.exception("Recurring occurrences job failed user=%s", user_id)
 
 
+async def raise_renewal_prompts_for_user(user_id: str, local_day: date) -> None:
+    """Raise one user's due renewal prompts (#521) in their own session, then commit."""
+    from app.core.db import async_session
+    from app.domains.finance.renewal import raise_due_renewals
+
+    async with async_session() as db:
+        await raise_due_renewals(db, user_id, today=local_day)
+        await db.commit()
+
+
+async def _finance_renewals_job(now: datetime | None = None) -> None:
+    """Hourly: raise "Worth renewing?" prompts in each user's local morning (#521).
+
+    The window is the owner's local ``LOCAL_HOUR`` (their timezone, not the
+    server's); the raise itself is idempotent per (Bill, cycle), so a repeated or
+    missed run is harmless. Per-user failures are logged and swallowed.
+    """
+    from app.domains.finance.renewal import LOCAL_HOUR
+
+    instant = now or datetime.now(UTC)
+    for user_id, _user_name, timezone_name in await list_user_timezones():
+        try:
+            local_now = instant.astimezone(ZoneInfo(timezone_name))
+            if local_now.hour != LOCAL_HOUR:
+                continue
+            await raise_renewal_prompts_for_user(user_id, local_now.date())
+        except Exception:
+            logger.exception("Finance renewal prompts failed user=%s", user_id)
+
+
 async def _dispatch_notifications_job() -> None:
     try:
         from app.core.db import async_session
@@ -447,6 +477,14 @@ def register_jobs() -> None:
         _recurring_occurrences_job,
         trigger=CronTrigger.from_crontab("7 * * * *"),
         id="recurring_occurrences",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _finance_renewals_job,
+        trigger=CronTrigger.from_crontab("35 * * * *"),
+        id="finance_renewals",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

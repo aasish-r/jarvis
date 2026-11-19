@@ -454,6 +454,8 @@ export interface FinanceBill {
   benefit_rule: FinanceBenefitRule | null;
   /** This cycle's value ledger; null until it paid or gave anything back. */
   value: FinanceBillValue | null;
+  /** `on`: ask "Worth renewing?" before it renews; `never`: do not (#521). */
+  renewal_prompt: FinanceRenewalPrompt;
   created_at: string;
   updated_at: string;
 }
@@ -497,6 +499,8 @@ export interface FinanceValueLinkSet {
   note?: string | null;
 }
 
+export type FinanceRenewalPrompt = "on" | "never";
+
 export interface FinanceBillCreate {
   name: string;
   amount_minor: number;
@@ -509,6 +513,7 @@ export interface FinanceBillCreate {
   payee_match_key?: string | null;
   /** null or {} clears it. */
   benefit_rule?: FinanceBenefitRule | Record<string, never> | null;
+  renewal_prompt?: FinanceRenewalPrompt;
 }
 
 /** A payee the recurring detector finds that no Bill tracks yet. */
@@ -649,6 +654,36 @@ export interface FinanceReviewPayload extends Record<string, unknown> {
   can_teach_payee: boolean;
   /** Other rows waiting on a row question from the same payee. */
   payee_waiting_count: number;
+}
+
+// --- Renewal prompts in the Conversation (`finance.renewal`) --------------------
+
+export type FinanceRenewalAnswer = "keep" | "cancel" | "not_now" | "never";
+
+/**
+ * The `finance.renewal` Pane payload: one Bill about to renew ("Worth renewing?")
+ * with its value ledger and payments. Rendered from the live ledger by the
+ * backend on every open and answer.
+ */
+export interface FinanceRenewalPayload extends Record<string, unknown> {
+  bill: {
+    id: string;
+    name: string;
+    amount_minor: number;
+    recurrence: FinanceBillRecurrence;
+    is_active: boolean;
+    renewal_prompt: FinanceRenewalPrompt;
+    account_id: string | null;
+  };
+  /** The day the Bill renews on; with the Bill, the prompt's key. */
+  cycle: string;
+  days_until: number;
+  value: FinanceBillValue | null;
+  payments: { id: string; occurred_on: string; amount_minor: number }[];
+  /** The answers to tap while the prompt is open; `[]` once answered. */
+  options: { answer: FinanceRenewalAnswer; label: string }[];
+  answered: boolean;
+  answer: FinanceRenewalAnswer | null;
 }
 
 // --- Payee rules (#350) -------------------------------------------------------

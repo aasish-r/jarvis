@@ -29,6 +29,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - `review_queue.py` — the open **Money questions**, derived from the ledger (no stored state): one
   per Discovered account its waiting rows ask about, one per other `needs_review` row, in review
   order. Every consumer (the bell, the Conversation's Money review, "what's next") reads this.
+- `renewal.py` — renewal prompts (#521): the pure gate, the daily raise (bell item + push) and the
+  four answers (see "Renewal prompts").
 - `review_bell.py` — mirrors those questions into a few `finance_review` bell suggestions after
   every ledger write (see "Money questions in the bell and the Conversation").
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
@@ -276,7 +278,49 @@ fee", `account_id` set to the card, due one year after the fee line's date, with
 suggestion so the one-tap create attaches it. A card with any yearly Bill (paused included) is
 tracked and gets no suggestion.
 
-`renewal_prompt` (`on` | `never`, #521) exists on the row for that slice; nothing reads it yet.
+`renewal_prompt` (`on` | `never`, #521) is writable through `POST/PATCH /bills`, the Money settings
+Bill row's "Ask before it renews" toggle (recurring Bills) and `finance.set_bill` (`renewal_prompt`);
+the daily renewal job reads it (see "Renewal prompts"). Stopping a Bill, setting it to `never` or
+deleting it retires its pending renewal prompt.
+
+## Renewal prompts (#521)
+
+"Worth renewing?" before a Bill renews. `renewal.py` holds the three halves.
+
+- **The gate** (`renewal_gate`, pure, table-tested). Only monthly and yearly Bills, and only from
+  7 days before the renewal (`LEAD_DAYS`) to the day itself. **Yearly Bills and card annual fees
+  always prompt**, once a cycle. **Monthly Bills** prompt at most once every 90 days
+  (`MONTHLY_COOLDOWN_DAYS`, measured from the last raise) and only when value looks doubtful: the
+  cycle's ledger shows got back below paid (`value_below_cost`; a Bill with no tracked value that
+  was paid counts), or there are no attached payments or use this cycle, but only once the Bill has
+  had at least one cycle of attached payments before this one (`no_use`, the cold-start rule: a new
+  Bill's silence means nothing), or this cycle's price (the latest attached payment, else the Bill's
+  amount) is above the previous cycle's latest payment (`price_up`). One-off Bills never prompt.
+- **The raise** (`raise_due_renewals`, called by the scheduler's `finance_renewals` job, hourly at
+  :35, acting in each owner's local `LOCAL_HOUR` = 9:00). Idempotent per (Bill, cycle): the cycle is
+  the day the Bill renews on, and any item for that key (pending or answered) stops a second raise.
+  First retires pending items whose Bill stopped, was set to `never`, or whose renewal day passed.
+- **Delivery.** The Bill's `renewal_prompt` is the owner's consent, so this is an **owner-declared
+  reminder** like a task reminder: it is not gated by the coach push ladder
+  (`settings/push.py`, `may_initiate`) and adds no `Initiation` class. It writes one
+  `finance_renewal` bell suggestion (`parsed_data`: `bill_id`, `cycle`, `bill_name`, `amount_minor`,
+  `recurrence`, `reason`, `raised_on`) and one `notifications.schedule` row (kind `finance_renewal`,
+  `ref_id` `<bill_id>:<cycle>`, deep link `/money`) that the dispatcher sends to the existing push
+  channels. Never prepended to a chat reply (Ruling 20): opening is the owner's tap.
+- **Opening** (`POST /api/conversation/suggestions/{id}/open`, like `finance_review`) seeds an
+  assistant message ("Worth renewing?", no Bill name in it) and the `finance.renewal` Pane (the Bill,
+  its value ledger, this cycle's payments, the four answers); idempotent per (Bill, cycle). 409
+  `already_resolved` when the Bill stopped or the prompt was answered. The per-turn context block
+  (`turn_context.build_active_renewal`) carries the Bill, `value_label` (#520), the payments and the
+  owner's money values (#518), with the name and values fenced as untrusted data.
+- **Answers** are the Pane's `answer` action, the hidden `finance.answer_renewal`
+  (`{bill_id, cycle, answer}`), each undoable through the hidden `finance.restore_renewal`: **Keep**
+  resolves this cycle; **Cancel** stops the Bill and reminds the owner to cancel with the provider
+  (only tracking stops); **Not now** resolves it, so it is silent until the next cycle (a monthly
+  Bill is further held by the quarter limit); **Don't raise again** sets `renewal_prompt` to `never`
+  (turn it back on in the Bill's settings). In words, the Assistant uses `finance.set_bill`
+  (`active=false`, `renewal_prompt="never"`). The item resolves `approved` (Keep, Cancel) or
+  `dismissed` (Not now, Don't raise again) with `parsed_data.answer`.
 
 ## Value links and the Bill value ledger (#520)
 
@@ -1399,6 +1443,9 @@ other failure says it did not open.
 - `backend/tests/domains/test_finance_bills.py` — yearly Bills in Available, the attached-payment
   rule, paying Expenses per cycle, suggested Bills (#519); `test_finance_bills_yearly_migration.py`
   and `backend/tests/test_capabilities_finance_bills.py` (the Bill tool and its undo).
+- `backend/tests/domains/test_finance_renewal.py` (the gate table, the raise, delivery, the four
+  answers, the scheduler window) and `backend/tests/test_conversation_finance_renewal.py` (the open
+  route, the Pane answers and undo, the context block, the Bill API) (#521).
 - `backend/tests/domains/test_finance_bill_value.py` (the pure ledger), `test_finance_value_links.py`, `test_finance_value_links_migration.py` and `backend/tests/test_capabilities_finance_value.py` (#520).
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.

@@ -19,10 +19,11 @@ from typing import Any
 
 FINANCE_REVIEW = "finance_review"
 
-# Bell order: after the coaching agenda and every other suggestion, account
-# questions before row questions (see ``coaching.sort_bell_order``).
-ACCOUNT_RANK = 3
-ROW_RANK = 4
+# Bell order: after the coaching agenda, every other suggestion and renewal
+# prompts (rank 3), account questions before row questions (see
+# ``coaching.sort_bell_order``).
+ACCOUNT_RANK = 4
+ROW_RANK = 5
 
 
 def is_finance_review(suggestion_type: str | None) -> bool:

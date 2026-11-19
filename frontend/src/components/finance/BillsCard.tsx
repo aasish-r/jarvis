@@ -10,6 +10,7 @@ import {
   SectionLabel,
   Select,
   Text,
+  Toggle,
 } from "../../ui";
 import { todayLocalIso } from "../../lib/dates";
 import {
@@ -23,8 +24,8 @@ import type {
   FinanceBillCreate,
   FinanceBillRecurrence,
   FinanceBillUpdate,
-  FinanceBillValue,
 } from "../../types/finance";
+import { valueLine } from "./billValue";
 
 interface Props {
   bills: FinanceBill[];
@@ -42,22 +43,6 @@ interface Draft {
   /** "% off" the Bill gives (10 = 10%); with `benefitPayee` it is the benefit rule. */
   benefitPercent: string;
   benefitPayee: string;
-}
-
-/** "Paid ₹2,500 · Got back ₹3,100 (saved ₹2,000, earned ₹1,100) · Net +₹600 · last used 12 Nov". */
-function valueLine(value: FinanceBillValue): string {
-  const parts = [`Paid ${formatInr(value.paid_minor)}`];
-  if (value.got_back_minor > 0) {
-    parts.push(
-      `Got back ${formatInr(value.got_back_minor)} (saved ${formatInr(value.saved_minor)}, earned ${formatInr(value.earned_minor)})`,
-    );
-    parts.push(
-      `Net ${value.net_minor < 0 ? "−" : "+"}${formatInr(Math.abs(value.net_minor))}`,
-    );
-    if (value.last_used_on)
-      parts.push(`last used ${formatShortDate(value.last_used_on)}`);
-  }
-  return parts.join(" · ");
 }
 
 /** Declared upcoming charges; they reduce Available before they arrive. */
@@ -199,6 +184,20 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
                   >
                     {valueLine(bill.value)}
                   </Text>
+                ) : null}
+                {bill.recurrence !== "none" ? (
+                  <div className="flex basis-full items-center justify-between gap-3">
+                    <Text variant="dim">Ask before it renews</Text>
+                    <Toggle
+                      checked={bill.renewal_prompt === "on"}
+                      onChange={(next) =>
+                        void onUpdate(bill.id, {
+                          renewal_prompt: next ? "on" : "never",
+                        })
+                      }
+                      label={`Ask before ${bill.name} renews`}
+                    />
+                  </div>
                 ) : null}
                 <div className="flex items-center gap-1">
                   <Button

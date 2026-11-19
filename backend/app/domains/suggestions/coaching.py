@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
-from app.domains.suggestions import finance_review
+from app.domains.suggestions import finance_renewal, finance_review
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
@@ -77,8 +77,13 @@ def is_coaching(suggestion_type: str | None) -> bool:
 
 
 #: Bell items that are opened into a Conversation and answered there, never
-#: approved: a check-back and a Money question (``finance_review``).
-OPENED_NOT_APPROVED_TYPES: tuple[str, ...] = (COACHING_CHECK_BACK, finance_review.FINANCE_REVIEW)
+#: approved: a check-back, a Money question (``finance_review``) and a renewal
+#: prompt (``finance_renewal``).
+OPENED_NOT_APPROVED_TYPES: tuple[str, ...] = (
+    COACHING_CHECK_BACK,
+    finance_review.FINANCE_REVIEW,
+    finance_renewal.FINANCE_RENEWAL,
+)
 
 
 def is_opened_not_approved(suggestion_type: str | None) -> bool:
@@ -101,6 +106,8 @@ def suggestion_bell_rank(suggestion: Suggestion) -> int:
     """
     if finance_review.is_finance_review(suggestion.type):
         return finance_review.bell_rank(suggestion.parsed_data)
+    if finance_renewal.is_finance_renewal(suggestion.type):
+        return finance_renewal.RENEWAL_RANK
     return bell_rank(suggestion.type)
 
 

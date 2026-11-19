@@ -13,6 +13,10 @@ import {
   type FinanceReviewPayload,
 } from "./FinanceReviewView";
 import {
+  FinanceRenewalView,
+  type FinanceRenewalPayload,
+} from "./FinanceRenewalView";
+import {
   FinanceTrendsView,
   type FinanceTrendsPayload,
 } from "./FinanceTrendsView";
@@ -63,6 +67,7 @@ export * from "./DeficitView";
 export * from "./FinanceOverviewView";
 export * from "./FinanceTrendsView";
 export * from "./FinanceReviewView";
+export * from "./FinanceRenewalView";
 export * from "./NutritionLogView";
 export * from "./PlanVsActualView";
 export * from "./SessionResolutionView";
@@ -318,6 +323,18 @@ function registerDefaultViewComponents(): void {
     component: FinanceReviewView,
     actions: {
       answer: { capability: "finance.answer_review", label: "Answer" },
+    },
+  });
+  // One Bill about to renew ("Worth renewing?"), opened from a bell
+  // `finance_renewal` item. A tap on an answer is the `answer` action (the
+  // panel-only `finance.answer_renewal`). Matches the backend spec.
+  registerViewComponent<FinanceRenewalPayload>({
+    id: "finance.renewal",
+    title: "Worth renewing?",
+    form: "pane",
+    component: FinanceRenewalView,
+    actions: {
+      answer: { capability: "finance.answer_renewal", label: "Answer" },
     },
   });
 }

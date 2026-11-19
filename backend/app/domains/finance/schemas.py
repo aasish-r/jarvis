@@ -468,6 +468,8 @@ class BillCreate(BaseModel):
     """The payee the paying Expenses carry; normalised on save. Blank means none."""
     benefit_rule: dict | None = None
     """What the Bill gives back: ``{"kind": "percent_off", "rate": 0.1, "payee_match_key": k}``."""
+    renewal_prompt: BillRenewalPrompt = "on"
+    """``on``: ask "Worth renewing?" before it renews; ``never``: do not (#521)."""
 
 
 class BillUpdate(BaseModel):
@@ -482,6 +484,7 @@ class BillUpdate(BaseModel):
     """Blank clears it."""
     benefit_rule: dict | None = None
     """An empty rule (or null) clears it."""
+    renewal_prompt: BillRenewalPrompt | None = None
 
 
 class BillValue(BaseModel):
