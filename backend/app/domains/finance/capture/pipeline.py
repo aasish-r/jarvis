@@ -172,9 +172,21 @@ async def list_staged_candidates(
             FinanceSourceRecord,
             FinanceSourceRecord.id == FinanceCaptureCandidate.source_record_id,
         )
+        .outerjoin(
+            FinanceTransaction, FinanceTransaction.id == FinanceCaptureCandidate.transaction_id
+        )
         .where(
             FinanceCaptureCandidate.user_id == user_id,
             FinanceCaptureCandidate.status == STAGED,
+            # A row answered in the feed leaves its candidate "staged"; once its
+            # transaction is posted or deleted the candidate is not a question.
+            or_(
+                FinanceCaptureCandidate.transaction_id.is_(None),
+                and_(
+                    FinanceTransaction.status != "posted",
+                    FinanceTransaction.deleted_at.is_(None),
+                ),
+            ),
         )
         .order_by(FinanceCaptureCandidate.created_at.desc(), FinanceCaptureCandidate.id)
         .limit(min(max(limit, 1), 200))
@@ -252,9 +264,36 @@ _BUSINESS_WORDS_RE = re.compile(
 )
 
 
+# Shop QR / acquirer handles and petrol-pump names: a merchant, never a person.
+# A personal VPA is a name or a phone number (``asha.rao@okhdfcbank``,
+# ``9876543210@ybl``) and matches none of these.
+_MERCHANT_HANDLE_RES = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"^paytmqr",  # Paytm shop QR (paytmqr2810...@paytm)
+        r"^paytm\.s\w",  # Paytm merchant handle (paytm.s1ab...@pty)
+        r"^bharatpe",  # BharatPe QR (bharatpe09...@yesbankltd)
+        r"^q\d{6,}@",  # PhonePe merchant QR (Q123456789@ybl)
+        r"^mab\.",  # Axis/Amazon-Pay style merchant acquirer (MAB.037...@axl)
+        r"^gpay-\d{6,}@",  # Google Pay for Business (gpay-1123...@okbizaxis)
+        r"@okbiz\w*$",  # Google Pay for Business bank suffixes (okbizaxis, okbizicici)
+        r"^yespay[.\w-]*@",  # Yes Bank merchant acquiring
+        r"^pos[.\-_]?\d",  # card-machine style handles
+        r"\bfilling station\b",  # a petrol pump named in full
+    )
+)
+
+
+def looks_like_merchant_handle(payee: str | None) -> bool:
+    """A shop QR, acquirer handle or petrol pump: a merchant, not someone to ask about."""
+    return bool(payee) and any(pattern.search(payee or "") for pattern in _MERCHANT_HANDLE_RES)
+
+
 def looks_like_person(payee: str | None) -> bool:
     """A UPI handle, or a short name with no business word and no digits, may be a person."""
     if not payee:
+        return False
+    if looks_like_merchant_handle(payee):
         return False
     if "@" in payee:
         return not _BUSINESS_WORDS_RE.search(payee)
@@ -401,6 +440,47 @@ def _row_matches_payee(row: FinanceTransaction, payee: str | None) -> bool:
     return _merchants_match(row.merchant, payee) or _merchants_match(row.counterparty, payee)
 
 
+_PAYMENT_REFERENCE_RE = re.compile(r"^(?=.*\d)[A-Za-z0-9]{6,}$")
+
+
+def _payment_reference(value: str | None) -> str | None:
+    """A UPI RRN / card auth or transaction reference, normalised; else None.
+
+    Toll keys and other synthetic keys (``fastag.*``) are not payment references.
+    """
+    if not value or fastag.is_toll_key(value) or fastag.is_keyless(value):
+        return None
+    cleaned = value.strip().upper()
+    return cleaned if _PAYMENT_REFERENCE_RE.match(cleaned) else None
+
+
+async def _without_distinct_reference(
+    db: AsyncSession,
+    user_id: str,
+    reference_id: str | None,
+    rows: list[FinanceTransaction],
+) -> list[FinanceTransaction]:
+    """Drop the rows that carry a payment reference different from the candidate's.
+
+    Only when both sides carry one; a side without a reference proves nothing.
+    """
+    mine = _payment_reference(reference_id)
+    if mine is None or not rows:
+        return rows
+    result = await db.execute(
+        select(FinanceCaptureCandidate.transaction_id, FinanceCaptureCandidate.reference_id).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id.in_([row.id for row in rows]),
+        )
+    )
+    theirs: dict[str, set[str]] = {}
+    for transaction_id, other in result.all():
+        ref = _payment_reference(other)
+        if ref is not None:
+            theirs.setdefault(transaction_id, set()).add(ref)
+    return [row for row in rows if not theirs.get(row.id) or mine in theirs[row.id]]
+
+
 async def _find_exact_match(
     db: AsyncSession,
     user_id: str,
@@ -490,6 +570,11 @@ async def _find_exact_match(
                 transaction_id=row.id,
                 reason="same account, amount, day and merchant",
             )
+    # Same amount and day, no merchant agreement: a repeat only when nothing
+    # proves them two payments. Two different payment references do.
+    rows = await _without_distinct_reference(db, user_id, candidate.reference_id, rows)
+    if not rows:
+        return MatchResult(kind="none")
     return MatchResult(
         kind="medium",
         transaction_id=rows[0].id,
