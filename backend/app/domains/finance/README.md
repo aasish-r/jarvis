@@ -527,9 +527,10 @@ answers keep their empty patch.
     the owner dismissed ("not now") is not raised again for that key; the question stays on Money.
     Rows waiting on an **archived** discovered account's question are not open questions.
   - Items are opened, never approved (`409 opened_not_approved`).
-  - **Android** shows them as generic bell suggestions until it learns the type: its Approve is a
-    409, and its Dismiss is the owner's permanent "not now" for that question in the bell (the
-    question stays on Money's "Needs a look").
+  - **Android** shows `finance_renewal` and `finance_review` with a readable label and an Open
+    button (no Approve, no Dismiss) that calls the open route and shows the conversation; a
+    `finance_renewal` push (url `/?suggestion=<id>`) does the same. `finance_statement_password` is
+    never listed on Android (no Money settings there; a password never goes to chat).
 - **Opening is a Conversation** (the bell only pulls). The bell item (`POST
   /api/conversation/suggestions/{id}/open`) and a Money "Needs a look" row (`POST
   /api/conversation/finance/transactions/{id}/review`) seed the same assistant message with the

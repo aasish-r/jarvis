@@ -8,7 +8,12 @@ package com.jarvis.wellbeing.data.coaching
 data class CoachingSeedRequest(
     val suggestionId: String,
     val checkBack: CoachingCheckBack?,
-)
+    /** The bell row's wire type when known; a Money type is opened, not seeded. */
+    val type: String? = null,
+) {
+    /** Money items open through the suggestion open route (#536). */
+    val opensSuggestion: Boolean get() = com.jarvis.wellbeing.data.finance.isFinanceOpenType(type)
+}
 
 /** The lifecycle of the native resolve card under the seeded message. */
 enum class DispositionPhase { Idle, Saving, Saved, Failed }

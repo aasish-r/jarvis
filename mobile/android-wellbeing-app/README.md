@@ -225,6 +225,13 @@ no coaching tab or page, and no notification posts yet (bell-only).
   seed is held ("Opening when this reply finishes") and the turn is never
   cancelled. A 409 refreshes the bell and drops the card. The app never composes
   the question itself.
+- **Money items.** `finance_renewal` ("Renewal") and `finance_review` ("Money") are
+  opened, never approved: the card shows `Open` only (a body tap does the same) and
+  calls `POST /api/conversation/suggestions/{id}/open`, then Chat reloads the thread
+  to show the seeded Pane; 409/404 drops the card. A push whose url carries
+  `?suggestion=<id>` (kind `finance_renewal`) routes to Chat and opens that item the
+  same way. `finance_statement_password` is filtered out of the bell: it is answered
+  in Money settings on the web, and a password never goes through chat.
 - **Resolve card.** Under the seeded message, `Done` / `Dropped` write
   `POST /api/coaching/resolve`. A drop may carry one of the eight reasons or
   none; the reason's one-line next step appears with `Talk it through` / `Later`.

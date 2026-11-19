@@ -145,6 +145,42 @@ class NotificationActionTest {
     }
 
     @Test
+    fun financeRenewalPushOpensThatSuggestionInChat() {
+        val action = NotificationAction.from(
+            mapOf("kind" to "finance_renewal", "url" to "/?suggestion=sugg-9"),
+        )
+        assertEquals(NotificationAction.Type.GENERIC, action.type)
+        assertEquals(NotificationAction.Destination.OPEN_SUGGESTION, action.destination())
+        assertEquals("sugg-9", action.suggestionId())
+        assertEquals(
+            NotificationAction.Destination.OPEN_SUGGESTION,
+            NotificationAction.routeDestination(
+                destinationExtra = NotificationAction.Destination.OPEN_SUGGESTION.name,
+                typeExtra = null,
+            ),
+        )
+    }
+
+    @Test
+    fun anyUrlCarryingASuggestionParamOpensIt() {
+        val action = NotificationAction.from(
+            mapOf("kind" to "finance_review", "url" to "/?suggestion=a%20b&x=1"),
+        )
+        assertEquals(NotificationAction.Destination.OPEN_SUGGESTION, action.destination())
+        assertEquals("a b", action.suggestionId())
+        assertEquals("s2", NotificationAction.suggestionIdFromUrl("/chat?x=1&suggestion=s2#top"))
+        assertEquals(null, NotificationAction.suggestionIdFromUrl("/?suggestion="))
+        assertEquals(null, NotificationAction.suggestionIdFromUrl("/tasks?task_id=1"))
+        assertEquals(null, NotificationAction.suggestionIdFromUrl(null))
+    }
+
+    @Test
+    fun aRenewalPushWithoutAnIdStillLandsOnChat() {
+        val action = NotificationAction.from(mapOf("kind" to "finance_renewal", "url" to "/"))
+        assertEquals(NotificationAction.Destination.CHAT, action.destination())
+    }
+
+    @Test
     fun coachingCheckBackRoutesToChatWithASeed() {
         val action = NotificationAction.from(
             mapOf(

@@ -90,6 +90,7 @@ fun JarvisApp(
         chatSeed = CoachingSeedRequest(
             suggestionId = id,
             checkBack = suggestion?.let(CoachingCheckBack::from),
+            type = suggestion?.type,
         )
         onSeedHandled()
     }
@@ -188,6 +189,7 @@ fun JarvisApp(
                 chatSeed = CoachingSeedRequest(
                     suggestionId = suggestion.id,
                     checkBack = CoachingCheckBack.from(suggestion),
+                    type = suggestion.type,
                 )
             },
             onResolveCoaching = { suggestion, outcome ->
