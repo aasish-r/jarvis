@@ -1,5 +1,12 @@
 {
   "projects": {
     "default": "jarvis-495510"
+  },
+  "targets": {
+    "jarvis-495510": {
+      "hosting": {
+        "docs": ["jarvis-docs"]
+      }
+    }
   }
 }
