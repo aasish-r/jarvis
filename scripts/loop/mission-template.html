@@ -348,6 +348,13 @@ dialog button { align-self: flex-end; font: 500 0.82rem var(--font-mono); backgr
         ]);
       })));
     }
+    if (has(b.mockups)) {
+      kids.push(h("div", "row", [h("span", "label", "Mock-ups")].concat(b.mockups.map(function (mk) {
+        if (!/^https?:\/\//i.test(mk.url)) return h("span", "", mk.label);
+        var a = h("a", "", mk.label); a.href = mk.url; a.target = "_blank"; a.rel = "noopener";
+        return a;
+      }))));
+    }
     if (has(b.research)) {
       kids.push(h("h3", "", "Research"));
       var rows = b.research.map(function (r) {

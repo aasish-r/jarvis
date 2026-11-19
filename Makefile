@@ -53,8 +53,8 @@ docs-check:  ## generated page is current + docs script tests
 	$(DOCS_PY) scripts/docs/gen_capabilities.py --check
 	$(DOCS_PY) -m unittest discover -s scripts/docs -p 'test_*.py'
 
-docs-drift:  ## pages whose covered code changed: make docs-drift SINCE=<sha> (default origin/main)
-	$(DOCS_PY) scripts/docs/check_drift.py --since $(or $(SINCE),origin/main) --uncovered
+docs-drift:  ## pages whose covered code changed: make docs-drift SINCE=<sha> [MISSION=<mission-dir>] (default origin/main)
+	$(DOCS_PY) scripts/docs/check_drift.py --since $(or $(SINCE),origin/main) --uncovered $(if $(MISSION),--paths-from $(MISSION)/mission.json)
 
 docs-dev:
 	$(NODE) cd docs-site && npm ci && npm run dev

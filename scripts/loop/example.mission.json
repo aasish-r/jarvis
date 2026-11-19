@@ -30,6 +30,9 @@
         "cons": ["Adds a screen that duplicates the Bill view", "Another place to keep in sync"]
       }
     ],
+    "mockups": [
+      { "label": "Both approaches side by side", "url": "https://claude.ai/artifact/example-mockups" }
+    ],
     "research": [
       { "product": "Monarch Money", "idea": "Shows a small up or down arrow with the percent change next to each recurring item.", "verdict": "steal", "url": "https://www.monarchmoney.com/features/recurring" },
       { "product": "Rocket Money", "idea": "Sends an alert for every price change, including tiny ones.", "verdict": "avoid", "url": "https://www.rocketmoney.com/" },

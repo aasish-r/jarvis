@@ -56,6 +56,19 @@
             }
           }
         },
+        "mockups": {
+          "type": "array",
+          "description": "Side-by-side mock-ups of the approaches (UI changes), shown next to them on the page.",
+          "items": {
+            "type": "object",
+            "required": ["label", "url"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string" },
+              "url": { "type": "string" }
+            }
+          }
+        },
         "research": {
           "type": "array",
           "items": {
