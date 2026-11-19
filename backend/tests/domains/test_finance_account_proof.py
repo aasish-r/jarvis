@@ -289,6 +289,31 @@ def test_a_fastag_subject_makes_a_toll_when_the_plaza_is_far_from_the_amount():
     assert (assessment.account_kind, assessment.account_last4) == ("wallet", "5569")
 
 
+# ICICI's real toll alert: its footer tells the holder how to recharge.
+ICICI_REAL = _fastag(
+    "fastag-real",
+    "Dear Customer,\n\nYour ICICI Bank FASTag linked to Vehicle No. TG08BG5569 has been "
+    "debited with 20.00 on 14-11-2026 at 10:22:05 for Toll Charges at Medchal toll plaza. "
+    "The available Balance is 1132.00.\n\nIn case you have not carried out this transaction "
+    "or for any other dispute or query, click here.\n\nIf you wish to recharge your FASTag, "
+    "click here to view the details.\n\nTo recharge your FASTag using UPI, enter UPI ID as – "
+    "netc.< Vehicle Registration Number >@icici\n\nSincerely,\n\nTeam ICICI Bank",
+    amount="20.00",
+)
+
+
+def test_the_recharge_advice_in_a_toll_alerts_footer_is_not_a_recharge():
+    assert fastag.read(ICICI_REAL.body, amount_minor=2000) is not None
+    assert fastag.read_recharge(ICICI_REAL.body, subject=ICICI_FASTAG_SUBJECT) is None
+    assessment = _assess(ICICI_REAL)
+    assert assessment.extras["toll_plaza"] == "Medchal toll plaza"
+    assert (assessment.account_kind, assessment.account_last4) == ("wallet", "5569")
+    assert verify.NO_ACCOUNT not in assessment.reasons
+    # A real recharge alert with the same footer still reads as a recharge.
+    recharged = "Your ICICI Bank FASTag TG08BG5569 has been recharged with Rs.500.00."
+    assert fastag.read_recharge(recharged, subject=None) is not None
+
+
 @pytest.mark.parametrize(
     ("body", "llm", "subject"),
     [
@@ -371,7 +396,7 @@ async def test_requeue_v2_confirms_proven_accounts_and_posts_what_waited_on_them
     db, sample_user, monkeypatch
 ):
     user_id = sample_user.id
-    await _markers(db, user_id, "requeue-v2")  # the pass itself must not run it yet
+    await _markers(db, user_id, requeue.REQUEUE_VERSION)  # the pass itself must not run it yet
 
     # The v0.3.10 state: every discovered account asked.
     async def never(*args, **kwargs):  # noqa: ARG001
@@ -416,7 +441,7 @@ async def test_requeue_v2_confirms_proven_accounts_and_posts_what_waited_on_them
             select(FinanceImportCursor).where(FinanceImportCursor.source == "capture-requeue")
         )
     ).scalar_one()
-    assert marker.watermark == "requeue-v2"
+    assert marker.watermark == requeue.REQUEUE_VERSION
     assert await requeue.confirm_proven_accounts(db, user_id) == 0
     assert await requeue.requeue_existing(db, user_id) == 0
     assert await requeue.fix_tolls(db, user_id) == 0

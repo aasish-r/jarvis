@@ -152,6 +152,23 @@ def pretty_plaza(plaza: str | None) -> str | None:
     return text[:120]
 
 
+# A sentence that only tells the holder how to act ("If you wish to recharge your
+# FASTag, click here", "To recharge your FASTag using UPI ...") says nothing about
+# this transaction, so its recharge wording never rules a toll out.
+_ADVICE_RE = re.compile(
+    r"click\s+here|\bif\s+you\s+wish\b|^\s*(?:to|please)\s+(?:recharge|top[\s\-]?up|load)\b",
+    re.IGNORECASE,
+)
+
+
+def _says_not_toll(body: str) -> bool:
+    """Recharge / credit / reversal / refund wording outside the holder's advice."""
+    return any(
+        _NOT_TOLL_RE.search(sentence) and not _ADVICE_RE.search(sentence)
+        for sentence in _SENTENCE_RE.split(body)
+    )
+
+
 def _vehicle(body: str) -> str | None:
     found = {
         "".join(match.group("state", "district", "series", "number")).upper()
@@ -244,7 +261,7 @@ def read(
     model_names: list[str | None] | None = None,
 ) -> Toll | None:
     """The toll a FASTag alert describes, or ``None`` when it is not one."""
-    if not body or _NOT_TOLL_RE.search(body):
+    if not body or _says_not_toll(body):
         return None
     spans = _toll_spans(body)
     if not spans or not _near_amount(body, spans, amount_minor):
@@ -280,7 +297,7 @@ def read_cued(
     wording). Recharge / top-up / load / credit / reversal / refund wording still
     rules it out. The wallet is then the issuer's tag unless a vehicle is read.
     """
-    if not body or not _FASTAG_RE.search(subject or "") or _NOT_TOLL_RE.search(body):
+    if not body or not _FASTAG_RE.search(subject or "") or _says_not_toll(body):
         return None
     merchant = (merchant or "").strip()
     if not (_TOLL_RE.search(merchant) or _TOLL_PLAZA_RE.search(_CAMEL_RE.sub(" ", merchant))):
@@ -342,7 +359,8 @@ def read_recharge(body: str, *, subject: str | None) -> Recharge | None:
     wording: this is the money arriving in the tag, the other side of the bank or
     card debit that paid for it (:mod:`own_money` pairs the two).
     """
-    if not body or not says_recharge(f"{subject or ''}\n{body}"):
+    said = "\n".join(s for s in _SENTENCE_RE.split(body or "") if not _ADVICE_RE.search(s))
+    if not body or not says_recharge(f"{subject or ''}\n{said}"):
         return None
     vehicle = _vehicle(body)
     return Recharge(vehicle=vehicle, last4=vehicle[-4:] if vehicle else _tag_digits(body))

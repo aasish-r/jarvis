@@ -901,7 +901,9 @@ ordinary ledger writes, and nothing books from text code has not verified.
      series only right after a vehicle cue, so a PIN code "MH 400013" is not a car) or a numbered
      tag id, on a bank-signed **debit** the model did not call a transfer / refund / income.
      Recharge / top-up / load / credited / reversal / refund wording is never a toll (a FASTag
-     recharge is money moved into the tag). The tag is the account: kind `wallet`, named "ICICI
+     recharge is money moved into the tag) — except in the holder's advice ("If you wish to
+     recharge your FASTag, click here", "To recharge your FASTag using UPI …"), which says nothing
+     about this transaction and is ignored here and by the recharge reader. The tag is the account: kind `wallet`, named "ICICI
      FASTag TG08BG5569" and matched by the full vehicle number (two cars ending alike are two
      tags), last-4 = the vehicle's last four digits (a bank-linked tag whose alert names the bank
      account keeps that account). The plaza is read after "at" (or the model's merchant when the
@@ -1058,7 +1060,8 @@ ordinary ledger writes, and nothing books from text code has not verified.
    `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v2`; an owner already on `requeue-v1` runs v2 once):
+   `capture-requeue`, watermark `requeue-v3`; an owner already on `requeue-v1` runs v2 once, and
+   `requeue-v3` runs the same pass again for tolls the footer advice had ruled out):
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
