@@ -29,12 +29,13 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.views import render
-from app.domains.finance import holdings, money_values, review_queue, service
+from app.domains.finance import holdings, money_values, review_queue, service, windows
 from app.domains.finance.capture.extraction import _sanitize
 from app.domains.finance.models import FinanceTransaction
 from app.domains.finance.money import format_inr, rupees_to_minor
 from app.domains.finance.money_values import UsualPrice
 from app.domains.finance.schemas import (
+    BillRecurrence,
     FamilyFlow,
     HoldingsSummary,
     MonthResponse,
@@ -69,6 +70,21 @@ class SummaryInput(BaseModel):
     direction: TransactionDirection | None = None
 
 
+class TrackedBill(BaseModel):
+    """A Bill as the Assistant reads it (the id is what ``finance.set_bill`` takes)."""
+
+    id: str
+    name: str
+    amount_label: str
+    recurrence: BillRecurrence
+    next_due_on: date
+    paid_on: date | None = None
+    """The latest payment attached to the current cycle; null while unpaid."""
+    account_id: str | None = None
+    payee_match_key: str | None = None
+    active: bool = True
+
+
 class SummaryOutput(OverviewResponse):
     """The Available overview, plus the spending trends rendered beside it.
 
@@ -92,6 +108,9 @@ class SummaryOutput(OverviewResponse):
     moved_label: str
     family_label: str
     """Family money, never Spent or Came in: "₹20,000 sent · ₹5,000 received"."""
+    tracked_bills: list[TrackedBill] = Field(default_factory=list)
+    """Every Bill (paused ones too), with its next due date and whether the current
+    cycle is paid. `bills` above is only what Available sets aside in this window."""
     probably_spending_label: str | None = None
     """An estimate for waiting payments that are most likely real spending, e.g.
     "probably ₹42,000 more across 3 waiting payments — an estimate, not in Spent";
@@ -155,6 +174,22 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
             **overview_payload,
             "trends": trends_payload,
             "cash_flow": cash_flow.model_dump(mode="json"),
+            "tracked_bills": [
+                {
+                    "id": bill.id,
+                    "name": bill.name,
+                    "amount_label": _money(bill.amount_minor),
+                    "recurrence": bill.recurrence,
+                    "next_due_on": bill.next_due_on.isoformat(),
+                    "paid_on": bill.paid_on.isoformat() if bill.paid_on else None,
+                    "account_id": bill.account_id,
+                    "payee_match_key": bill.payee_match_key,
+                    "active": bill.is_active,
+                }
+                for bill in await service.list_bill_responses(
+                    context.db, context.user_id, include_inactive=True
+                )
+            ],
             "available_label": _money(overview.available_minor),
             "window_label": (f"{overview.window.start:%d %b} → {overview.window.end:%d %b}"),
             "month_spend_label": _money(overview.month.total_minor),
@@ -1422,6 +1457,194 @@ finance_set_task_cost_capability = Capability(
 )
 
 
+# --- Bills --------------------------------------------------------------------
+
+
+class SetBillInput(BaseModel):
+    bill_id: str | None = Field(
+        default=None, description="Bill id; else found by name; none found: creates."
+    )
+    name: str | None = None
+    amount: float | None = Field(default=None, ge=0, description="Rupees per cycle.")
+    due_on: date | None = Field(default=None, description="Next due date.")
+    recurrence: BillRecurrence | None = Field(
+        default=None, description="none (default), monthly or yearly (annual fee)."
+    )
+    payee: str | None = Field(
+        default=None, description="Payee its payments carry, so they attach; '' clears."
+    )
+    account_id: str | None = Field(default=None, description="Card account, for its fee.")
+    active: bool | None = Field(default=None, description="false stops tracking it.")
+
+
+class SetBillOutput(BaseModel):
+    bill_id: str
+    action: str
+    """created, updated or stopped."""
+    summary: str
+    available_minor: int
+    available_label: str
+
+
+_BILL_STATE_FIELDS = (
+    "name",
+    "amount_minor",
+    "due_on",
+    "recurrence",
+    "is_active",
+    "head_id",
+    "account_id",
+    "payee_match_key",
+)
+
+
+def _bill_state(bill) -> dict[str, Any]:
+    """A Bill's writable fields as JSON, to put back on undo."""
+    state = {field: getattr(bill, field) for field in _BILL_STATE_FIELDS}
+    state["due_on"] = bill.due_on.isoformat()
+    return state
+
+
+async def _find_bill(context: CapabilityContext, params: SetBillInput):
+    if params.bill_id:
+        bill = await service.get_bill(context.db, context.user_id, params.bill_id)
+        if bill is None:
+            raise ValueError(f"Bill '{params.bill_id}' was not found.")
+        return bill
+    if not params.name:
+        raise ValueError("Say which Bill (bill_id or name), or give a name to create one.")
+    wanted = params.name.strip().lower()
+    matches = [
+        bill
+        for bill in await service.list_bills(context.db, context.user_id, include_inactive=True)
+        if bill.name.lower() == wanted
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Several Bills are named '{params.name}'; use bill_id.")
+    return matches[0] if matches else None
+
+
+@typed_runner(SetBillInput)
+async def _run_set_bill(context: CapabilityContext, params: SetBillInput) -> CapabilityResult:
+    bill = await _find_bill(context, params)
+    data: dict[str, Any] = {}
+    if params.name:
+        data["name"] = params.name
+    if params.amount is not None:
+        data["amount_minor"] = rupees_to_minor(params.amount)
+    if params.due_on is not None:
+        data["due_on"] = params.due_on
+    if params.recurrence is not None:
+        data["recurrence"] = params.recurrence
+    if params.account_id is not None:
+        data["account_id"] = params.account_id or None
+    if params.active is not None:
+        data["is_active"] = params.active
+    if params.payee is not None:
+        key = service.payee_key_of(params.payee, None) if params.payee.strip() else None
+        if params.payee.strip() and key is None:
+            raise ValueError(f"'{params.payee}' is too generic a payee to attach payments by.")
+        data["payee_match_key"] = key
+
+    if bill is None:
+        missing = [
+            label
+            for label, present in (
+                ("name", "name" in data),
+                ("amount", "amount_minor" in data),
+                ("due_on", "due_on" in data),
+            )
+            if not present
+        ]
+        if missing:
+            raise ValueError(f"A new Bill needs {', '.join(missing)}.")
+        bill = await service.create_bill(context.db, context.user_id, data)
+        action, undo = "created", UndoSpec("finance.restore_bill", {"bill_id": bill.id})
+    else:
+        before = _bill_state(bill)
+        bill = await service.update_bill(context.db, context.user_id, bill, data)
+        action = "stopped" if params.active is False else "updated"
+        undo = UndoSpec("finance.restore_bill", {"bill_id": bill.id, "state": before})
+
+    overview = await _overview_payload(context)
+    cycle = {"none": "one-off", "monthly": "monthly", "yearly": "yearly"}[bill.recurrence]
+    summary = (
+        f"{action.capitalize()} {cycle} Bill '{untrusted(bill.name, 60)}' "
+        f"({_money(bill.amount_minor)}, next "
+        f"{windows.bill_next_due(bill.due_on, bill.recurrence, context.today):%d %b %Y}). "
+        f"{_money(overview.available_minor)} available until {overview.window.end:%d %b}."
+    )
+    output = SetBillOutput(
+        bill_id=bill.id,
+        action=action,
+        summary=summary,
+        available_minor=overview.available_minor,
+        available_label=_money(overview.available_minor),
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[render("finance.overview", params=overview.model_dump(mode="json"))],
+        undo=undo,
+    )
+
+
+finance_set_bill_capability = Capability(
+    name="finance.set_bill",
+    description=(
+        "Create, change or stop a Bill: a known charge Available sets aside "
+        "(subscription, EMI, insurance, a card's annual fee). Applies now; undoable."
+    ),
+    input_schema=SetBillInput,
+    output_schema=SetBillOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_set_bill,
+)
+
+
+class RestoreBillInput(BaseModel):
+    bill_id: str
+    state: dict[str, Any] | None = None
+    """The Bill's earlier fields; null means the Bill was created and is removed."""
+
+
+class RestoreBillOutput(BaseModel):
+    restored: bool
+    bill_id: str
+
+
+@typed_runner(RestoreBillInput)
+async def _run_restore_bill(
+    context: CapabilityContext, params: RestoreBillInput
+) -> CapabilityResult:
+    bill = await service.get_bill(context.db, context.user_id, params.bill_id)
+    if bill is None:
+        raise ValueError(f"Bill '{params.bill_id}' was not found.")
+    if params.state is None:
+        await service.delete_bill(context.db, bill)
+    else:
+        state = {k: v for k, v in params.state.items() if k in _BILL_STATE_FIELDS}
+        if isinstance(state.get("due_on"), str):
+            state["due_on"] = date.fromisoformat(state["due_on"])
+        await service.update_bill(context.db, context.user_id, bill, state)
+    return CapabilityResult(
+        output=RestoreBillOutput(restored=True, bill_id=params.bill_id).model_dump()
+    )
+
+
+finance_restore_bill_capability = Capability(
+    name="finance.restore_bill",
+    description=(
+        "Internal: put a Bill back as it was, or remove one just created. Used only "
+        "to undo finance.set_bill and never called directly."
+    ),
+    input_schema=RestoreBillInput,
+    output_schema=RestoreBillOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_bill,
+    hidden=True,
+)
+
+
 # --- Hidden undo adapters -----------------------------------------------------
 
 
@@ -1501,6 +1724,7 @@ __all__ = [
     "RestoreReviewInput",
     "ListTransactionsInput",
     "LogExpenseInput",
+    "SetBillInput",
     "SetTaskCostInput",
     "SummaryInput",
     "UpdateExpenseInput",
@@ -1510,7 +1734,9 @@ __all__ = [
     "finance_review_view",
     "finance_list_transactions_capability",
     "finance_log_expense_capability",
+    "finance_restore_bill_capability",
     "finance_restore_expense_capability",
+    "finance_set_bill_capability",
     "finance_set_task_cost_capability",
     "finance_summary_capability",
     "finance_update_expense_capability",

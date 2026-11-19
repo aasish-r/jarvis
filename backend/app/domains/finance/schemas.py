@@ -29,7 +29,8 @@ FamilyFlow = Literal["out", "in"]
 """Which way a family row's money went: ``out`` sent, ``in`` received."""
 TransactionSource = Literal["manual", "gmail", "phone", "sms", "import"]
 TransactionStatus = Literal["posted", "needs_review"]
-BillRecurrence = Literal["none", "monthly"]
+BillRecurrence = Literal["none", "monthly", "yearly"]
+BillRenewalPrompt = Literal["on", "never"]
 
 
 # --- Accounts -----------------------------------------------------------------
@@ -463,6 +464,8 @@ class BillCreate(BaseModel):
     head_id: str | None = None
     account_id: str | None = None
     currency: str = Field(default=DEFAULT_CURRENCY, min_length=3, max_length=3)
+    payee_match_key: str | None = Field(default=None, max_length=200)
+    """The payee the paying Expenses carry; normalised on save. Blank means none."""
 
 
 class BillUpdate(BaseModel):
@@ -473,6 +476,8 @@ class BillUpdate(BaseModel):
     is_active: bool | None = None
     head_id: str | None = None
     account_id: str | None = None
+    payee_match_key: str | None = Field(default=None, max_length=200)
+    """Blank clears it."""
 
 
 class BillResponse(BaseModel):
@@ -486,11 +491,19 @@ class BillResponse(BaseModel):
     head_id: str | None = None
     account_id: str | None = None
     currency: str
+    payee_match_key: str | None = None
+    benefit_rule: dict | None = None
+    renewal_prompt: BillRenewalPrompt = "on"
+    paid_on: date | None = None
+    """Date of the latest Expense attached to the current cycle; null when unpaid
+    (or the Bill carries no payee key, so nothing can attach)."""
     created_at: datetime
     updated_at: datetime
 
 
-def serialize_bill(bill: FinanceBill, *, today: date, next_due_on: date) -> BillResponse:
+def serialize_bill(
+    bill: FinanceBill, *, today: date, next_due_on: date, paid_on: date | None = None
+) -> BillResponse:
     return BillResponse(
         id=bill.id,
         name=bill.name,
@@ -502,9 +515,30 @@ def serialize_bill(bill: FinanceBill, *, today: date, next_due_on: date) -> Bill
         head_id=bill.head_id,
         account_id=bill.account_id,
         currency=bill.currency,
+        payee_match_key=bill.payee_match_key,
+        benefit_rule=bill.benefit_rule,
+        renewal_prompt=bill.renewal_prompt,  # type: ignore[arg-type]
+        paid_on=paid_on,
         created_at=bill.created_at,
         updated_at=bill.updated_at,
     )
+
+
+class SuggestedBill(BaseModel):
+    """A payee the detector says charges on a cadence and no Bill tracks yet.
+
+    ``cadence`` is what was seen; ``recurrence`` and ``due_on`` are what a one-tap
+    create would use (a likely-yearly single charge becomes a ``yearly`` Bill
+    anchored one year after that charge)."""
+
+    payee_match_key: str
+    name: str
+    cadence: Literal["monthly", "yearly", "likely_yearly"]
+    recurrence: BillRecurrence
+    amount_minor: int
+    due_on: date
+    last_charged_on: date
+    head_id: str | None = None
 
 
 # --- Settings -----------------------------------------------------------------
@@ -760,6 +794,7 @@ __all__ = [
     "BillDueResponse",
     "BillResponse",
     "BillUpdate",
+    "SuggestedBill",
     "EvidenceResponse",
     "HeadCreate",
     "HeadResponse",

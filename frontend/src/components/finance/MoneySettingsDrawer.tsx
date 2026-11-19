@@ -27,6 +27,7 @@ import {
   usePayeeRules,
   useSetCasPassword,
   useUpdateAccount,
+  useSuggestedBills,
   useUpdateBill,
   useUpdateFinanceSettings,
 } from "../../hooks/useFinance";
@@ -44,6 +45,7 @@ import type {
 } from "../../types/finance";
 import { AccountsCard } from "./AccountsCard";
 import { BillsCard } from "./BillsCard";
+import { SuggestedBills } from "./SuggestedBills";
 import { CasPasswordCard } from "./CasPasswordCard";
 import { FinanceSettingsCard } from "./FinanceSettingsCard";
 import { DIRECTION_LABELS, gmailReadingLabel } from "./ledger";
@@ -350,6 +352,7 @@ function AccountsSection() {
 function BillsSection() {
   const undoToast = useUndoToast();
   const billsQuery = useFinanceBills();
+  const suggestionsQuery = useSuggestedBills();
   const createBill = useCreateBill();
   const updateBill = useUpdateBill();
   const deleteBill = useDeleteBill();
@@ -366,25 +369,63 @@ function BillsSection() {
   }
 
   return (
-    <BillsCard
-      bills={billsQuery.data ?? []}
-      onCreate={async (body) => {
-        const bill = await createBill.mutateAsync(body);
-        undoToast({
-          message: "Bill added.",
-          undo: () => deleteBill.mutateAsync(bill.id),
-        });
-      }}
-      onUpdate={async (id, body) => {
-        const prior = (billsQuery.data ?? []).find((bill) => bill.id === id);
-        await updateBill.mutateAsync({ id, body });
-        if (prior) {
+    <div className="space-y-3">
+      <SuggestedBills
+        suggestions={suggestionsQuery.data ?? []}
+        onAdd={async (suggestion) => {
+          const bill = await createBill.mutateAsync({
+            name: suggestion.name,
+            amount_minor: suggestion.amount_minor,
+            due_on: suggestion.due_on,
+            recurrence: suggestion.recurrence,
+            payee_match_key: suggestion.payee_match_key,
+            head_id: suggestion.head_id,
+          });
           undoToast({
-            message: "Bill updated.",
-            undo: () =>
-              updateBill.mutateAsync({
-                id,
-                body: {
+            message: "Bill added.",
+            undo: () => deleteBill.mutateAsync(bill.id),
+          });
+        }}
+      />
+      <BillsCard
+        bills={billsQuery.data ?? []}
+        onCreate={async (body) => {
+          const bill = await createBill.mutateAsync(body);
+          undoToast({
+            message: "Bill added.",
+            undo: () => deleteBill.mutateAsync(bill.id),
+          });
+        }}
+        onUpdate={async (id, body) => {
+          const prior = (billsQuery.data ?? []).find((bill) => bill.id === id);
+          await updateBill.mutateAsync({ id, body });
+          if (prior) {
+            undoToast({
+              message: "Bill updated.",
+              undo: () =>
+                updateBill.mutateAsync({
+                  id,
+                  body: {
+                    name: prior.name,
+                    amount_minor: prior.amount_minor,
+                    due_on: prior.due_on,
+                    recurrence: prior.recurrence,
+                    is_active: prior.is_active,
+                    head_id: prior.head_id,
+                    account_id: prior.account_id,
+                  },
+                }),
+            });
+          }
+        }}
+        onDelete={async (id) => {
+          const prior = (billsQuery.data ?? []).find((bill) => bill.id === id);
+          await deleteBill.mutateAsync(id);
+          if (prior) {
+            undoToast({
+              message: "Bill removed.",
+              undo: () =>
+                createBill.mutateAsync({
                   name: prior.name,
                   amount_minor: prior.amount_minor,
                   due_on: prior.due_on,
@@ -392,31 +433,12 @@ function BillsSection() {
                   is_active: prior.is_active,
                   head_id: prior.head_id,
                   account_id: prior.account_id,
-                },
-              }),
-          });
-        }
-      }}
-      onDelete={async (id) => {
-        const prior = (billsQuery.data ?? []).find((bill) => bill.id === id);
-        await deleteBill.mutateAsync(id);
-        if (prior) {
-          undoToast({
-            message: "Bill removed.",
-            undo: () =>
-              createBill.mutateAsync({
-                name: prior.name,
-                amount_minor: prior.amount_minor,
-                due_on: prior.due_on,
-                recurrence: prior.recurrence,
-                is_active: prior.is_active,
-                head_id: prior.head_id,
-                account_id: prior.account_id,
-              }),
-          });
-        }
-      }}
-    />
+                }),
+            });
+          }
+        }}
+      />
+    </div>
   );
 }
 

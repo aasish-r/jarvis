@@ -27,6 +27,7 @@ import {
   getTaskBudget,
   listAccounts,
   listBills,
+  listSuggestedBills,
   listHeads,
   listRules,
   listTransactionEvidence,
@@ -169,6 +170,15 @@ export function useFinanceHeads() {
     queryKey: queryKeys.finance.heads(),
     queryFn: listHeads,
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Payees the recurring detector suggests tracking as Bills (#519). */
+export function useSuggestedBills() {
+  return useQuery({
+    queryKey: queryKeys.finance.suggestedBills(),
+    queryFn: listSuggestedBills,
+    staleTime: QUERY_STALE_MS,
   });
 }
 

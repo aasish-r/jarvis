@@ -15,6 +15,8 @@ function bill(overrides: Partial<FinanceBill> = {}): FinanceBill {
     head_id: null,
     account_id: null,
     currency: "INR",
+    payee_match_key: null,
+    paid_on: null,
     created_at: "2026-10-01T00:00:00Z",
     updated_at: "2026-10-01T00:00:00Z",
     ...overrides,

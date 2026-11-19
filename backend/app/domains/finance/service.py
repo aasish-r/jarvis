@@ -80,6 +80,7 @@ from app.domains.finance.schemas import (
     PlannedTaskResponse,
     RememberedValue,
     ReviewOption,
+    SuggestedBill,
     TaskBudgetResponse,
     TransactionListResponse,
     TransactionResponse,
@@ -554,13 +555,103 @@ async def list_bill_responses(
 ) -> list[BillResponse]:
     day = await today(db, user_id)
     bills = await list_bills(db, user_id, include_inactive=include_inactive)
-    return [
-        serialize_bill(
-            bill,
-            today=day,
-            next_due_on=windows.bill_next_due(bill.due_on, bill.recurrence, day),
+    return [await bill_response(db, user_id, bill, day) for bill in bills]
+
+
+async def bill_response(
+    db: AsyncSession, user_id: str, bill: FinanceBill, day: date
+) -> BillResponse:
+    """A Bill as the wire shows it, with its current cycle's attached payment."""
+    next_due_on = windows.bill_next_due(bill.due_on, bill.recurrence, day)
+    payment = await bill_cycle_payment(db, user_id, bill, occurrence=next_due_on, through=day)
+    return serialize_bill(
+        bill,
+        today=day,
+        next_due_on=next_due_on,
+        paid_on=payment.occurred_on if payment is not None else None,
+    )
+
+
+async def bill_cycle_payments(
+    db: AsyncSession,
+    user_id: str,
+    bill: FinanceBill,
+    *,
+    occurrence: date,
+    through: date,
+) -> list[FinanceTransaction]:
+    """The Expenses that pay ``bill`` for the cycle ending at ``occurrence``.
+
+    Derived on every call, never stored or linked: a posted, undeleted Expense
+    (a refund, an unanswered ``needs_review`` row or another type never pays)
+    whose payee key (counterparty, else merchant) equals the Bill's
+    ``payee_match_key``, dated after the cycle start (one period before the
+    occurrence, exclusive) and up to ``through``. Oldest first. A Bill with no key
+    has no payments: nothing can attach.
+    """
+    if not bill.payee_match_key:
+        return []
+    start = windows.bill_cycle_start(bill.recurrence, occurrence)
+    if through <= start:
+        return []
+    result = await db.execute(
+        select(FinanceTransaction)
+        .where(
+            *_spending_conditions(user_id, start + timedelta(days=1), through, direction="expense"),
+            FinanceTransaction.status == "posted",
         )
-        for bill in bills
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    return [
+        row
+        for row in result.scalars().all()
+        if payee_key_of(row.counterparty, row.merchant) == bill.payee_match_key
+    ]
+
+
+async def bill_cycle_payment(
+    db: AsyncSession,
+    user_id: str,
+    bill: FinanceBill,
+    *,
+    occurrence: date,
+    through: date,
+) -> FinanceTransaction | None:
+    """The latest payment attached to the cycle, or ``None`` while it is unpaid."""
+    payments = await bill_cycle_payments(db, user_id, bill, occurrence=occurrence, through=through)
+    return payments[-1] if payments else None
+
+
+async def suggested_bills(
+    db: AsyncSession, user_id: str, *, as_of: date | None = None
+) -> list[SuggestedBill]:
+    """Payees the recurring detector (#524) finds that no Bill tracks yet.
+
+    Monthly and yearly payees plus the likely-yearly single charges (a membership
+    or annual fee seen once). Each carries what a one-tap create needs: a likely
+    yearly or yearly payee becomes a ``yearly`` Bill, due one cycle after its last
+    charge. A payee is "tracked" by any Bill with its key, paused ones included, so
+    pausing a Bill is also how a suggestion is turned down.
+    """
+    day = as_of or await today(db, user_id)
+    tracked = {
+        bill.payee_match_key
+        for bill in await list_bills(db, user_id, include_inactive=True)
+        if bill.payee_match_key
+    }
+    return [
+        SuggestedBill(
+            payee_match_key=payee.match_key,
+            name=payee.label,
+            cadence=payee.cadence,
+            recurrence="monthly" if payee.cadence == "monthly" else "yearly",
+            amount_minor=payee.typical_minor,
+            due_on=payee.next_expected_on,
+            last_charged_on=payee.last_charged_on,
+            head_id=payee.head_id,
+        )
+        for payee in await recurring_payees(db, user_id, as_of=day)
+        if payee.match_key not in tracked
     ]
 
 
@@ -583,11 +674,28 @@ async def _validate_bill_links(
     return head_id, account_id
 
 
+def _bill_payee_key(value: str | None) -> str | None:
+    """A Bill's payee key, stored as given (trimmed, lower-cased); blank clears it.
+
+    The key is *already* a ``payee_match_key`` (the detector's, the Assistant turns
+    words into one with ``payee_key_of``): re-normalising a stored key is not
+    idempotent for a VPA-shaped one, which would silently stop it matching. A key
+    too short to identify anything is refused rather than attaching unrelated
+    payments."""
+    key = " ".join((value or "").lower().split())
+    if not key:
+        return None
+    if len(key) < 3:
+        raise ValueError(f"'{value}' is too generic a payee to attach payments by.")
+    return key
+
+
 async def create_bill(db: AsyncSession, user_id: str, data: dict) -> FinanceBill:
     if int(data["amount_minor"]) < 0:
         raise ValueError("A Bill amount cannot be negative.")
     head_id, account_id = await _validate_bill_links(db, user_id, data)
     bill = FinanceBill(
+        payee_match_key=_bill_payee_key(data.get("payee_match_key")),
         user_id=user_id,
         name=_clean_name(data["name"]),
         amount_minor=int(data["amount_minor"]),
@@ -623,6 +731,7 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
         "is_active",
         "head_id",
         "account_id",
+        "payee_match_key",
     ):
         if field not in data:
             continue
@@ -631,6 +740,8 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
             value = _clean_name(value)
             if not value:
                 raise ValueError("A Bill needs a name.")
+        elif field == "payee_match_key":
+            value = _bill_payee_key(value)
         setattr(bill, field, value)
     await db.flush()
     await db.refresh(bill)
@@ -2647,6 +2758,11 @@ async def get_overview(
             bill.due_on, bill.recurrence, day, window_end
         )
         if occurrence is None:
+            continue
+        # A Bill whose current cycle already has an attached payment is paid:
+        # the money left the account (or sits in the card's dues), so reserving
+        # it again would count it twice.
+        if await bill_cycle_payment(db, user_id, bill, occurrence=occurrence, through=day):
             continue
         bills_due += bill.amount_minor
         bill_rows.append(

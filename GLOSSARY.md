@@ -461,9 +461,14 @@ never books; it only spares the model. Domain:
 _Avoid_: Spam filter, Gmail filter, label rule.
 
 **Bill**:
-A known upcoming outgoing the owner declares (a subscription, EMI or insurance)
-so Available can set it aside before it is charged. A Bill is not an Expense
-until it posts, and rent can instead ride a recurring task's Planned cost.
+A known upcoming outgoing the owner declares (a subscription, EMI, insurance or a
+card's annual fee), one-off, monthly or yearly, so Available can set it aside
+before it is charged. A Bill can exist for tracking only: it reserves money only
+inside the payday window and only until its current cycle has an attached payment
+(an Expense whose payee matches the Bill's payee key, derived, never linked by
+hand). A Bill is not an Expense until it posts, and rent can instead ride a
+recurring task's Planned cost. Money settings suggests Bills from the Recurring
+detector.
 Domain: `backend/app/domains/finance/`.
 _Avoid_: Commitment (that is a goal-linked recurring task), recurring task,
 budget, expense.

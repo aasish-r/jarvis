@@ -22,8 +22,10 @@ from app.ai.capabilities.finance import (
     finance_delete_expense_capability,
     finance_list_transactions_capability,
     finance_log_expense_capability,
+    finance_restore_bill_capability,
     finance_restore_expense_capability,
     finance_restore_review_capability,
+    finance_set_bill_capability,
     finance_set_task_cost_capability,
     finance_summary_capability,
     finance_update_expense_capability,
@@ -308,9 +310,11 @@ def build_default_registry() -> CapabilityRegistry:
         finance_log_expense_capability,
         finance_update_expense_capability,
         finance_set_task_cost_capability,
+        finance_set_bill_capability,
         finance_answer_review_capability,
         finance_delete_expense_capability,
         finance_restore_expense_capability,
+        finance_restore_bill_capability,
         finance_restore_review_capability,
     ]
     return CapabilityRegistry(capabilities)

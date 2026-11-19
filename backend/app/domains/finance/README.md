@@ -217,7 +217,8 @@ window            = start (user-local today) → next payday strictly after toda
 money_on_hand     = Σ bank balances (never a wallet / FASTag or an investment platform)
 card_dues         = Σ credit-card balances (outstanding)
 bills_due         = Σ one occurrence of each active Bill inside the window (overdue included;
-                    a monthly Bill rolls to its next occurrence)
+                    a monthly or yearly Bill rolls to its next occurrence), except a Bill whose
+                    current cycle already has an attached payment
 planned_task_costs= Σ Planned cost of open tasks whose scheduled/due date is at or before window end
 buffer            = owner setting (default ₹10,000)
 available         = money_on_hand − card_dues − bills_due − planned_task_costs − buffer
@@ -235,6 +236,39 @@ no per-occurrence "paid" flag, so this is the conservative-for-double-counting r
 inactive (or delete it) once it is truly gone. The anchor rule for a monthly Bill always reapplies the
 stored day-of-month (a 31st Bill is the 28th in February and the 31st again in March — never a drift
 chain), and the payday window reapplies the configured payday day the same way after a clamp.
+
+## Bills (#519)
+
+A **Bill** is a declared charge: `none` (one-off), `monthly` or `yearly` recurrence. A yearly Bill
+reapplies its anchor's month and day every year (a 29 Feb anchor is the 28th in a common year and the
+29th again in a leap year) and reserves money only when its anniversary falls inside the payday
+window. A card's annual fee is a yearly Bill whose `account_id` is that card.
+
+**Payee auto-attach (derived, no linking step).** A Bill may carry a `payee_match_key` (the
+`normalize.payee_match_key` form, stored as given: the detector's key must survive verbatim, and a key
+under three characters is refused). The Expenses that *pay* a Bill are derived on every read
+(`service.bill_cycle_payments`): posted, undeleted `expense` rows (never a refund, a `needs_review`
+row or another type) whose payee key (counterparty, else merchant) equals the Bill's key, dated in the
+Bill's **cycle**: after one period before the occurrence (a month; a year for yearly) up to today. A
+payment dated exactly on the previous occurrence paid the previous cycle. A Bill with no key has no
+payments. Nothing is stored; `BillResponse.paid_on` is the latest such payment.
+
+**Tracking-only reservation.** A Bill reserves money for Available only inside the payday window and
+only until its current cycle has an attached payment; once one attaches the Bill stops reserving (and
+leaves the Available `bills` rows), because the money has already left the account or sits in the
+card's dues. An unkeyed Bill keeps the v1 rule (a passed monthly/yearly occurrence is assumed paid; a
+passed one-off is still owed). Known limit: a payment made late for the *previous* cycle but dated
+inside the current one is read as the current cycle's.
+
+**Suggested Bills.** `GET /bills/suggestions` (`service.suggested_bills`) lists the recurring
+detector's payees (monthly, yearly and the likely-yearly single charges) that no Bill tracks (any Bill
+with the key, paused included). Each carries what a one-tap create sends: name, amount (the typical
+amount), recurrence (`monthly`, else `yearly`), `due_on` (one cycle after the last charge) and the
+payee key. Money settings shows them above the Bills card ("Looks like Netflix ₹499/mo — track it?").
+Not built: dismissing a suggestion other than by tracking or pausing a Bill.
+
+`benefit_rule` (nullable JSON, #520) and `renewal_prompt` (`on` | `never`, #521) exist on the row for
+those slices; nothing reads them yet.
 
 ## Task money (finance-owned, detached)
 
@@ -323,8 +357,14 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `finance.answer_review`, #522; see "Money questions in the bell and the Conversation").
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
   restores the previous plan.
-- Hidden undo adapters: `finance.delete_expense` and `finance.restore_expense` (never on the model's
-  tool list).
+- `finance.set_bill` (write) — create, change or stop a Bill (#519): `bill_id` or `name` finds it
+  (none found: creates, needing name, `amount` in rupees and `due_on`), plus `recurrence`
+  (`none`|`monthly`|`yearly`), `payee` (words, turned into the payee key; `""` clears), `account_id`
+  (a card, for its annual fee) and `active` (false stops it). Undo is the hidden `finance.restore_bill`
+  (removes a created Bill, or puts every field back). `finance.summary` returns `tracked_bills` (every
+  Bill, paused too, with next due date and `paid_on`) so the model has ids.
+- Hidden undo adapters: `finance.delete_expense`, `finance.restore_expense` and
+  `finance.restore_bill` (never on the model's tool list).
 - **Money units:** every money argument in a Capability schema is documented and accepted **in
   rupees** and converted once through `money.rupees_to_minor` (grouping separators tolerated); storage,
   REST and the ledger are integer paise. Every read the model might quote carries a pre-formatted
@@ -515,7 +555,9 @@ answers keep their empty patch.
   ignores nulls.
 - `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
   isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
-- `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence.
+- `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence;
+  `paid_on` is the current cycle's attached payment; `payee_match_key` is writable.
+- `GET /bills/suggestions` — Suggested Bills from the recurring detector (#519).
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
@@ -1243,6 +1285,9 @@ other failure says it did not open.
   price change, stopped, frequent, irregular, refund netting) and the DB seam (owner scoping,
   needs_review/deleted exclusion, spelling join, Head wording).
 - `backend/tests/domains/test_finance_windows.py` — payday/months/Bill-occurrence arithmetic.
+- `backend/tests/domains/test_finance_bills.py` — yearly Bills in Available, the attached-payment
+  rule, paying Expenses per cycle, suggested Bills (#519); `test_finance_bills_yearly_migration.py`
+  and `backend/tests/test_capabilities_finance_bills.py` (the Bill tool and its undo).
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
 - `backend/tests/domains/test_finance_money_values.py` — purchase comments to money values: the

@@ -18,7 +18,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, service, windows
+from app.domains.finance import holdings, service
 from app.domains.finance.capture import cas_import
 from app.domains.finance.schemas import (
     CAS_PASSWORD_MAX,
@@ -44,6 +44,7 @@ from app.domains.finance.schemas import (
     PayeeRuleUpdate,
     SettingsResponse,
     SettingsUpdate,
+    SuggestedBill,
     TaskBudgetPut,
     TaskBudgetResponse,
     TransactionCreate,
@@ -53,7 +54,6 @@ from app.domains.finance.schemas import (
     TransactionUpdate,
     TrendsResponse,
     serialize_account,
-    serialize_bill,
     serialize_head,
     serialize_payee_rule,
     serialize_settings,
@@ -573,11 +573,16 @@ async def create_bill_route(
         raise _bad_request(exc) from exc
     await db.commit()
     day = await clock_today(db, current_user.id)
-    return serialize_bill(
-        bill,
-        today=day,
-        next_due_on=windows.bill_next_due(bill.due_on, bill.recurrence, day),
-    )
+    return await service.bill_response(db, current_user.id, bill, day)
+
+
+@router.get("/bills/suggestions", response_model=list[SuggestedBill])
+async def suggested_bills_route(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Payees the recurring detector finds that no Bill tracks yet (#519)."""
+    return await service.suggested_bills(db, current_user.id)
 
 
 @router.patch("/bills/{bill_id}", response_model=BillResponse)
@@ -598,11 +603,7 @@ async def update_bill_route(
         raise _bad_request(exc) from exc
     await db.commit()
     day = await clock_today(db, current_user.id)
-    return serialize_bill(
-        updated,
-        today=day,
-        next_due_on=windows.bill_next_due(updated.due_on, updated.recurrence, day),
-    )
+    return await service.bill_response(db, current_user.id, updated, day)
 
 
 @router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)

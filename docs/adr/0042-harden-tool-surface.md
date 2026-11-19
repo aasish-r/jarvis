@@ -384,6 +384,11 @@ to trim already-trimmed descriptions to land.
   whoever lands those re-measures and records the new number;
 - `MAX_TOOL_DEFINITIONS == 40`, unchanged.
 
+**Re-measure, #519 (2026-11-19):** with `finance.set_bill` (1,202 chars) and the grown
+`finance.summary` (#517), Finance measures 6,392 chars across 6 tools. That leaves 308 against the
+6,700 allowance, short of the ~450 #520 needs, so Finance's allowance is raised to 7,100
+(6,392 + ~450 for #520, plus ~250 headroom). Whoever lands #520 re-measures again.
+
 The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
 titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
 amendments; owner decision.

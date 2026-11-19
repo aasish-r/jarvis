@@ -54,7 +54,8 @@ MAX_TAG_LENGTH = 40
 TRANSACTION_SOURCES = ("manual", "gmail", "phone", "sms", "import")
 TRANSACTION_STATUSES = ("posted", "needs_review")
 HOLDING_KINDS = ("equity", "etf", "mutual_fund", "bond", "other")
-BILL_RECURRENCES = ("none", "monthly")
+BILL_RECURRENCES = ("none", "monthly", "yearly")
+BILL_RENEWAL_PROMPTS = ("on", "never")
 
 # The Heads a fresh owner starts with; seeding is lazy on first read, so an
 # owner who never opens Money pays no write (the recurring-occurrence precedent).
@@ -274,12 +275,23 @@ class FinanceBill(OwnedBase, TimestampMixin):
     """A known upcoming charge (subscription, EMI, insurance, rent).
 
     ``due_on`` is the next/current due date; ``recurrence`` lets the Available
-    read roll a monthly bill forward without the owner editing it every month.
+    read roll a monthly or yearly bill forward without the owner editing it. A
+    card's annual fee is a yearly Bill whose ``account_id`` is that card.
+
+    ``payee_match_key`` (``normalize.payee_match_key``) is how the Expenses that pay
+    the Bill attach: derived per cycle, never linked by hand. ``benefit_rule`` (a
+    card's benefit, #520) and ``renewal_prompt`` (#521) are carried here for those
+    later slices; nothing in this slice reads them.
     """
 
     __tablename__ = "finance_bills"
     __table_args__ = (
-        CheckConstraint("recurrence IN ('none', 'monthly')", name="ck_finance_bills_recurrence"),
+        CheckConstraint(
+            "recurrence IN ('none', 'monthly', 'yearly')", name="ck_finance_bills_recurrence"
+        ),
+        CheckConstraint(
+            "renewal_prompt IN ('on', 'never')", name="ck_finance_bills_renewal_prompt"
+        ),
         CheckConstraint("amount_minor >= 0", name="ck_finance_bills_amount"),
         Index("ix_finance_bills_user_active", "user_id", "is_active"),
     )
@@ -297,6 +309,11 @@ class FinanceBill(OwnedBase, TimestampMixin):
     account_id: Mapped[str | None] = mapped_column(ForeignKey("finance_accounts.id"), nullable=True)
     currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default=DEFAULT_CURRENCY, server_default=DEFAULT_CURRENCY
+    )
+    payee_match_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    benefit_rule: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    renewal_prompt: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="on", server_default="on"
     )
 
 

@@ -238,6 +238,12 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # into a `money` Memory after commit (ADR-0048 addendum), and the three
         # reads return those values plus the owner's usual price as output
         # fields: no tool was added.
+        # Bills (#519) ride on finance.summary (its `tracked_bills`: every Bill
+        # with its next due date and whether the current cycle is paid) and have
+        # one write, finance.set_bill, that creates, changes or stops a Bill (a
+        # card's annual fee is a yearly Bill on that card). Suggested Bills are
+        # the Money settings' surface, derived from the recurring detector; the
+        # model needs no tool for them. The hidden finance.restore_bill undoes it.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

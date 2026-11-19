@@ -219,6 +219,42 @@ async def test_bills_crud_feeds_available(client, auth):
     ).json() == []
 
 
+async def test_yearly_bill_with_a_payee_key_and_the_suggestions_route(client, auth):
+    headers, _ = auth
+
+    created = await client.post(
+        "/api/finance/bills",
+        headers=headers,
+        json={
+            "name": "Prime",
+            "amount_minor": 149_900,
+            "due_on": "2030-03-01",
+            "recurrence": "yearly",
+            "payee_match_key": "Amazon Prime",
+        },
+    )
+    assert created.status_code == 200, created.text
+    bill = created.json()
+    assert (bill["recurrence"], bill["payee_match_key"], bill["paid_on"]) == (
+        "yearly",
+        "amazon prime",
+        None,
+    )
+    assert (bill["renewal_prompt"], bill["benefit_rule"]) == ("on", None)
+
+    generic = await client.post(
+        "/api/finance/bills",
+        headers=headers,
+        json={"name": "X", "amount_minor": 1, "due_on": "2030-03-01", "payee_match_key": "12"},
+    )
+    assert generic.status_code == 400
+
+    # A static path: it must not be read as a bill id.
+    suggestions = await client.get("/api/finance/bills/suggestions", headers=headers)
+    assert suggestions.status_code == 200
+    assert suggestions.json() == []
+
+
 async def test_task_budget_surface(client, db, auth):
     headers, user_id = auth
     task = Task(

@@ -128,9 +128,14 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
                 <Text variant="body-strong" className="break-words">
                   {bill.name}
                 </Text>
-                {bill.recurrence === "monthly" ? (
+                {bill.recurrence !== "none" ? (
                   <Chip variant="outline" micro>
-                    Monthly
+                    {bill.recurrence === "yearly" ? "Yearly" : "Monthly"}
+                  </Chip>
+                ) : null}
+                {bill.paid_on ? (
+                  <Chip variant="neutral" micro>
+                    Paid {formatShortDate(bill.paid_on)}
                   </Chip>
                 ) : null}
                 {!bill.is_active ? (
@@ -247,6 +252,7 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
               >
                 <option value="none">One-off</option>
                 <option value="monthly">Every month</option>
+                <option value="yearly">Every year</option>
               </Select>
             </Field>
           </div>

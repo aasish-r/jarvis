@@ -83,18 +83,43 @@ def _monthly_occurrence_on_or_after(anchor: date, today: date) -> date:
     return clamp_day(following.year, following.month, anchor.day)
 
 
+def _yearly_occurrence_on_or_after(anchor: date, today: date) -> date:
+    """The first yearly occurrence at/after ``today``, clamped from the anchor.
+
+    As for monthly: the anchor's month and day are reapplied every year, so a
+    Feb 29 anchor is the 28th in a common year and the 29th again in a leap year.
+    """
+    occurrence = clamp_day(today.year, anchor.month, anchor.day)
+    if occurrence >= today:
+        return occurrence
+    return clamp_day(today.year + 1, anchor.month, anchor.day)
+
+
 def bill_next_due(due_on: date, recurrence: str, today: date) -> date:
     """The bill's next occurrence on/after ``today``.
 
     A one-off bill keeps its stored date even when overdue (that is the whole
-    point of "including overdue"). A monthly bill rolls forward to its next
-    occurrence with the anchor's day-of-month preserved (no clamp drift).
+    point of "including overdue"). A monthly or yearly bill rolls forward to its
+    next occurrence with the anchor's day (and month) preserved (no clamp drift).
     """
     if due_on >= today:
         return due_on
-    if recurrence != "monthly":
-        return due_on
-    return _monthly_occurrence_on_or_after(due_on, today)
+    if recurrence == "monthly":
+        return _monthly_occurrence_on_or_after(due_on, today)
+    if recurrence == "yearly":
+        return _yearly_occurrence_on_or_after(due_on, today)
+    return due_on
+
+
+def bill_cycle_start(recurrence: str, occurrence: date) -> date:
+    """Where the cycle that ends at ``occurrence`` begins (exclusive).
+
+    One period before the occurrence: a month for monthly and one-off Bills, a
+    year for yearly. A payment dated after this and up to today is *attached* to
+    the cycle (see ``service.bill_cycle_payment``); one dated on this day paid
+    the previous cycle.
+    """
+    return add_months(occurrence, -12 if recurrence == "yearly" else -1)
 
 
 def bill_occurrence_in_window(
@@ -102,12 +127,14 @@ def bill_occurrence_in_window(
 ) -> date | None:
     """The one occurrence of a Bill that contributes to this Available window.
 
-    **Monthly Bills:** an occurrence that has already passed is treated as paid
-    for this cycle and only the *next* occurrence is considered; if that next
-    occurrence is beyond the window, the Bill contributes nothing. The sheet
-    cannot know whether the owner paid it, so assuming a passed monthly charge
+    **Monthly and yearly Bills:** an occurrence that has already passed is
+    treated as paid for this cycle and only the *next* occurrence is considered;
+    if that next occurrence is beyond the window, the Bill contributes nothing.
+    The sheet cannot know whether the owner paid it, so assuming a passed charge
     is already dealt with is the conservative-for-double-counting answer, while
-    the next occurrence still reserves money for the coming cycle.
+    the next occurrence still reserves money for the coming cycle. (A Bill with a
+    payee key is further released once its current cycle has an attached payment;
+    that needs the ledger, so the service applies it.)
 
     **One-off Bills:** a stored date in the past is still owed, so an overdue
     one-off counts even after its due date; only a date beyond the window is
@@ -115,7 +142,7 @@ def bill_occurrence_in_window(
     """
     if due_on > window_end:
         return None
-    if due_on < today and recurrence == "monthly":
+    if due_on < today and recurrence in ("monthly", "yearly"):
         occurrence = bill_next_due(due_on, recurrence, today)
         return occurrence if occurrence <= window_end else None
     return due_on
