@@ -52,6 +52,7 @@
         "tasks": [
           {
             "id": "T1", "title": "Trend response shape and capability signature", "model": "opus", "runner": "local",
+            "local_because": "Needs the local finance sample DB to check the shape against real ledger rows",
             "owns": ["backend/app/domains/finance/schemas.py", "backend/app/ai/capabilities/finance.py", "backend/app/ai/capabilities/coverage.py"],
             "done_when": "Shapes land on main; `make test-backend` passes", "status": "done", "branch": "task/t1-trend-contract"
           }
@@ -78,7 +79,7 @@
             "done_when": "AC1, AC2, AC4 hold; `make test-frontend` passes", "status": "done", "branch": "task/t4-trend-badge"
           },
           {
-            "id": "T5", "title": "Update finance domain README", "model": "haiku", "runner": "local", "depends": [],
+            "id": "T5", "title": "Update finance domain README", "model": "haiku", "runner": "cloud", "depends": [],
             "owns": ["backend/app/domains/finance/README.md"],
             "done_when": "README describes trends", "status": "running"
           }

@@ -62,6 +62,13 @@ test("invalid model, runner and duplicate id", () => {
   assert.ok(has(p, /duplicate task id/));
 });
 
+test("local runner needs local_because; cloud and leads do not", () => {
+  assert.ok(has(checkPlan(plan([task("T1", { runner: "local" })])), /T1: runner local needs local_because/));
+  assert.ok(has(checkPlan(plan([task("T1", { runner: "local", local_because: " " })])), /local_because/));
+  assert.deepEqual(checkPlan(plan([task("T1", { runner: "local", local_because: "needs staging SSH" })])), []);
+  assert.deepEqual(checkPlan(plan([task("T1", { runner: "lead:ui" })])), []);
+});
+
 test("dependency on a later wave", () => {
   assert.ok(has(checkPlan(plan([task("T1", { depends: ["T2"] })], [task("T2")])), /T1: depends on T2, which is in a later wave 1/));
 });
