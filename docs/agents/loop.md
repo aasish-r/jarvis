@@ -125,6 +125,7 @@ Fill `mission.json` (`stage: "plan"`, `plan`, `tests.scenarios` all `pending`), 
 - A cleanly merged branch can still break behaviour (a semantic conflict). Fix it in an integration commit rather than reopening the task.
 - After the last merge, run `/code-review` over the combined diff and fix what it finds.
 - Push `main` once per wave. Each push deploys staging, and a red `main` blocks every other session.
+- Before pushing, check the last finished CI run on main: `gh run list --workflow CI --branch main --status completed --limit 1`. Other sessions push too, and a newer push cancels the older run, so a break can surface on your commit. If main is already red, fix it or tell the owner before you push on top of it.
 
 ## 4. Verify
 

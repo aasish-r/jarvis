@@ -27,6 +27,6 @@ Mission folder: `.scratch/missions/<issue>-<slug>/`. "Republish" always means: `
    - Check the branch touched only the files its task `owns`. Send it back if not.
    - Check each task that changed a domain also updated that domain's `README.md`.
    - Fix semantic conflicts in an integration commit. Do not reopen the task.
-7. **After the wave's last merge** run `/code-review` on the combined diff and fix the findings. Then push main once. Each push deploys staging, and a red main blocks everyone. Never force-push main.
+7. **After the wave's last merge** run `/code-review` on the combined diff and fix the findings. Then check main is green (`gh run list --workflow CI --branch main --status completed --limit 1`; if red, fix it or tell the owner first) and push main once. Each push deploys staging, and a red main blocks everyone. Never force-push main.
 8. **Next wave.** Mark merged tasks `done`, republish, repeat from step 3.
 9. **Hand off.** When every wave is merged and pushed, record the pushed commit sha and the sha before Wave 0 in the `log`, set `stage: "build"`, republish and run `/verify`.
