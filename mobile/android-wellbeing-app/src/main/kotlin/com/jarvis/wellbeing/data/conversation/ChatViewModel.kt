@@ -297,6 +297,15 @@ class ChatViewModel(
         _state.update { it.copy(seedNotice = null) }
         seedJob = viewModelScope.launch {
             try {
+                if (seed.opensSuggestion) {
+                    // A Money item seeds its own Pane server-side; the thread
+                    // reload below is what shows it (#536).
+                    source.openSuggestion(seed.suggestionId)
+                    _state.update { it.copy(seedCard = null, seedNotice = null) }
+                    lastSeededId = seed.suggestionId
+                    loadThread()
+                    return@launch
+                }
                 val payload = source.seedCheckBack(seed.suggestionId)
                 val card = seedCardFor(seed.checkBack, payload.message, today())
                 _state.update { current ->
@@ -330,7 +339,13 @@ class ChatViewModel(
                 }
             } catch (_: Throwable) {
                 _state.update {
-                    it.copy(seedNotice = "Couldn't open that check-back. It's still in the bell.")
+                    it.copy(
+                        seedNotice = if (seed.opensSuggestion) {
+                            "Couldn't open that. It's still in the bell."
+                        } else {
+                            "Couldn't open that check-back. It's still in the bell."
+                        },
+                    )
                 }
             } finally {
                 activeSeedId = null

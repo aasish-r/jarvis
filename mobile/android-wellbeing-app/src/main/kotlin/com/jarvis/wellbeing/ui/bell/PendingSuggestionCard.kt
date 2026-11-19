@@ -35,8 +35,11 @@ import com.jarvis.wellbeing.data.coaching.COACHING_OFFER
 import com.jarvis.wellbeing.data.coaching.CoachingCardState
 import com.jarvis.wellbeing.data.coaching.DispositionOutcome
 import com.jarvis.wellbeing.data.coaching.coachingProvenance
+import com.jarvis.wellbeing.data.coaching.coachingTypeLabel
 import com.jarvis.wellbeing.data.conversation.PendingSuggestion
 import com.jarvis.wellbeing.data.conversation.formatTimeAgo
+import com.jarvis.wellbeing.data.finance.financeBodyText
+import com.jarvis.wellbeing.data.finance.isFinanceOpenType
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
 import com.jarvis.wellbeing.ui.theme.TextOncardDark
@@ -68,6 +71,8 @@ fun PendingSuggestionCard(
     val tokens = LocalJarvisTokens.current
     val cardShape = RoundedCornerShape(8.dp)
     val coaching = CoachingCardState.of(suggestion, today)
+    // Money items are opened in the conversation, never approved (#536).
+    val financeOpen = isFinanceOpenType(suggestion.type)
     var showOutcomes by remember(suggestion.id) { mutableStateOf(false) }
 
     Row(modifier = modifier.fillMaxWidth()) {
@@ -90,7 +95,7 @@ fun PendingSuggestionCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = coaching?.typeLabel?.uppercase() ?: suggestion.type.uppercase(),
+                    text = (coaching?.typeLabel ?: coachingTypeLabel(suggestion.type)).uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.textDim,
                 )
@@ -112,13 +117,13 @@ fun PendingSuggestionCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = suggestion.bodyText,
+                text = if (financeOpen) financeBodyText(suggestion) else suggestion.bodyText,
                 style = MaterialTheme.typography.bodyMedium,
                 color = tokens.textPrimary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (coaching?.opensConversation == true) {
+                        if (coaching?.opensConversation == true || financeOpen) {
                             Modifier
                                 .clickable(enabled = !resolving, role = Role.Button, onClick = onSeed)
                                 .testTag("suggestion_open_${suggestion.id}")
@@ -146,7 +151,17 @@ fun PendingSuggestionCard(
                 )
             }
             Spacer(Modifier.height(9.dp))
-            if (coaching == null) {
+            if (financeOpen) {
+                // The answers (Keep / Cancel / Not now ...) live in the opened
+                // conversation, so the card offers one action and no Approve.
+                BellButton(
+                    label = "Open",
+                    filled = true,
+                    enabled = !resolving,
+                    onClick = onSeed,
+                    modifier = Modifier.testTag("suggestion_resolve_${suggestion.id}"),
+                )
+            } else if (coaching == null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BellButton(
                         label = "Approve",

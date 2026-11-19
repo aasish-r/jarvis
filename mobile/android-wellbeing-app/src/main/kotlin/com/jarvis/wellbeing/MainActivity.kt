@@ -103,6 +103,15 @@ class MainActivity : ComponentActivity() {
                     ?.getStringExtra(EXTRA_CHECK_BACK_ID)
                     ?.takeIf { it.isNotEmpty() }
             }
+
+            NotificationAction.Destination.OPEN_SUGGESTION -> {
+                // Chat with the suggestion opened via the open route (#536).
+                focusSlot = null
+                initialTab = JarvisTab.Chat
+                seedCheckBackId = NotificationAction.suggestionIdFromUrl(
+                    intent?.getStringExtra(JarvisMessagingService.EXTRA_DEEP_LINK),
+                )
+            }
         }
     }
 

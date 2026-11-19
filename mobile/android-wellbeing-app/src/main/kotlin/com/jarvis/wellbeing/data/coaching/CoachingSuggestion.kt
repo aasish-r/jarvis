@@ -1,6 +1,9 @@
 package com.jarvis.wellbeing.data.coaching
 
 import com.jarvis.wellbeing.data.conversation.PendingSuggestion
+import com.jarvis.wellbeing.data.finance.financeBellRank
+import com.jarvis.wellbeing.data.finance.financeTypeLabel
+import com.jarvis.wellbeing.data.finance.isHiddenOnAndroid
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -35,7 +38,7 @@ fun coachingTypeLabel(type: String): String = when (type) {
     COACHING_CHECK_BACK -> "Check-back"
     COACHING_CANDIDATE -> "Candidate"
     COACHING_OFFER -> "Plan offer"
-    else -> type
+    else -> financeTypeLabel(type) ?: type
 }
 
 /** The provenance line, or null when there is nothing honest to say. */
@@ -51,7 +54,7 @@ fun coachingProvenance(type: String, inputSourceId: String?): String? = when (ty
  */
 fun bellOrder(suggestions: List<PendingSuggestion>): List<PendingSuggestion> {
     val newestFirst = suggestions.sortedByDescending { createdAtMillis(it) }
-    return newestFirst.sortedBy { coachingRank(it.type) }
+    return newestFirst.sortedBy { financeBellRank(it) ?: coachingRank(it.type) }
 }
 
 /**
@@ -62,9 +65,11 @@ fun bellOrder(suggestions: List<PendingSuggestion>): List<PendingSuggestion> {
 fun bellAgenda(
     suggestions: List<PendingSuggestion>,
     today: LocalDate,
-): List<PendingSuggestion> = bellOrder(suggestions).filterNot { suggestion ->
-    coachingExpiry(suggestion)?.let { today > it } == true
-}
+): List<PendingSuggestion> = bellOrder(suggestions)
+    // A card-statement password is entered in Money settings on the web (the
+    // phone has no such screen and a password never goes to chat).
+    .filterNot { isHiddenOnAndroid(it.type) }
+    .filterNot { suggestion -> coachingExpiry(suggestion)?.let { today > it } == true }
 
 private fun createdAtMillis(suggestion: PendingSuggestion): Long =
     runCatching {

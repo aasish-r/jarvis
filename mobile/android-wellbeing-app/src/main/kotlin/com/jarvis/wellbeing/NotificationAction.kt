@@ -42,6 +42,13 @@ class NotificationAction private constructor(
          * posts one yet, but the routing contract is wired here.
          */
         COACHING_CHECK_BACK,
+
+        /**
+         * Chat with one bell suggestion opened (#536): a `finance_renewal` push,
+         * or any url carrying `?suggestion=<id>`. The id goes to the suggestion
+         * open route, like a bell tap.
+         */
+        OPEN_SUGGESTION,
     }
 
     fun hasActions(): Boolean = type == Type.SLOT && !slotId.isNullOrEmpty()
@@ -61,12 +68,16 @@ class NotificationAction private constructor(
 
     private fun destinationForKindOrUrl(): Destination = when {
         kind == "coaching_check_back" -> Destination.COACHING_CHECK_BACK
+        suggestionId() != null -> Destination.OPEN_SUGGESTION
         kind == "task_due" || kind == "task_reminder" -> Destination.TODAY
         urlPath() == "/tasks" -> Destination.TODAY
         urlPath() == "/planner" -> Destination.TODAY
         urlPath() == "/" -> Destination.CHAT
         else -> Destination.CHAT
     }
+
+    /** The `suggestion` query param of [url] (`/?suggestion=<id>`), or null. */
+    fun suggestionId(): String? = suggestionIdFromUrl(url)
 
     /** The path component of the backend [url], or null when absent/malformed. */
     fun urlPath(): String? {
@@ -84,6 +95,25 @@ class NotificationAction private constructor(
     }
 
     companion object {
+        /**
+         * The `suggestion` query value of a backend deep-link such as
+         * `/?suggestion=abc`, URL-decoded; null when absent or blank.
+         */
+        @JvmStatic
+        fun suggestionIdFromUrl(url: String?): String? {
+            val query = url?.trim()?.substringBefore('#')?.substringAfter('?', "").orEmpty()
+            if (query.isEmpty()) return null
+            for (pair in query.split('&')) {
+                val key = pair.substringBefore('=')
+                if (key != "suggestion") continue
+                val value = runCatching {
+                    java.net.URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+                }.getOrNull()
+                return value?.takeIf { it.isNotBlank() }
+            }
+            return null
+        }
+
         @JvmStatic
         fun from(data: Map<String, String>): NotificationAction {
             val kind = data["kind"]

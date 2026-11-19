@@ -120,6 +120,15 @@ interface CoachingSeedSource {
      * @throws ConversationException on any other failure.
      */
     suspend fun seedCheckBack(suggestionId: String): SeedPayload
+
+    /**
+     * Open a Money bell item (`finance_renewal`, `finance_review`) in the
+     * Conversation (#536): the server seeds the item's own Pane and the caller
+     * reloads the thread. Same 409 contract as [seedCheckBack].
+     */
+    suspend fun openSuggestion(suggestionId: String) {
+        throw ConversationException("Opening this item isn't available in this build.")
+    }
 }
 
 /** A 409 from the seed route: the check-back is no longer ours to open. */
@@ -455,6 +464,38 @@ class ConversationClient(
 
                     else -> throw ConversationException(
                         "Opening that check-back failed (${response.code}): $body",
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Open a Money bell item (`POST /api/conversation/suggestions/{id}/open`).
+     * The server seeds the item's Pane into the thread; 409 `already_resolved`
+     * and 404 mean the card is gone, so the bell refreshes and drops it.
+     */
+    override suspend fun openSuggestion(suggestionId: String) {
+        requireDeviceToken()
+        val request = Request.Builder()
+            .url("$baseUrl/api/conversation/suggestions/$suggestionId/open")
+            .header("Authorization", "Bearer $deviceToken")
+            .header("Accept", "application/json")
+            .post(EMPTY_BODY)
+            .build()
+        withContext(ioDispatcher) {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    response.isSuccessful -> Unit
+
+                    response.code == 409 || response.code == 404 ->
+                        throw ConversationConflictException(
+                            "That item is no longer open: $body",
+                        )
+
+                    else -> throw ConversationException(
+                        "Opening that item failed (${response.code}): $body",
                     )
                 }
             }

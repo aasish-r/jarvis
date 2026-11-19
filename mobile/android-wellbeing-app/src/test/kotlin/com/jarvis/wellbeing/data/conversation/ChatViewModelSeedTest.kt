@@ -291,6 +291,35 @@ class ChatViewModelSeedTest {
         assertNull(vm.state.value.seedCard)
     }
 
+    @Test
+    fun aFinanceSuggestionIsOpenedNotSeededAsACheckBack() = runTest(dispatcher) {
+        val seed = FakeSeed()
+        val vm = viewModel(ScriptedSource(emptyList()), seed)
+
+        vm.requestSeed(
+            CoachingSeedRequest(suggestionId = "r1", checkBack = null, type = "finance_renewal"),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("r1"), seed.opened)
+        assertEquals(0, seed.calls)
+        assertNull(vm.state.value.seedCard)
+        assertNull(vm.state.value.seedRejectedId)
+    }
+
+    @Test
+    fun anAlreadyResolvedFinanceSuggestionRefreshesTheBell() = runTest(dispatcher) {
+        val seed = FakeSeed(failure = ConversationConflictException("409"))
+        val vm = viewModel(ScriptedSource(emptyList()), seed)
+
+        vm.requestSeed(
+            CoachingSeedRequest(suggestionId = "r1", checkBack = null, type = "finance_renewal"),
+        )
+        advanceUntilIdle()
+
+        assertEquals("r1", vm.state.value.seedRejectedId)
+    }
+
     private fun kotlinx.coroutines.test.TestScope.viewModel(
         turn: ConversationTurnSource,
         seed: CoachingSeedSource,
@@ -334,10 +363,17 @@ class ChatViewModelSeedTest {
             message = "You said “Run twice this week”. How did it go?",
         )
 
+        val opened = mutableListOf<String>()
+
         override suspend fun seedCheckBack(suggestionId: String): SeedPayload {
             calls += 1
             failure?.let { throw it }
             return payload
+        }
+
+        override suspend fun openSuggestion(suggestionId: String) {
+            failure?.let { throw it }
+            opened += suggestionId
         }
     }
 
