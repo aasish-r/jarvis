@@ -40,6 +40,18 @@ async def test_build_is_empty_without_facts(db, sample_user):
 
 
 @pytest.mark.asyncio
+async def test_build_omits_money_facts(db, sample_user):
+    db.add(_memory(sample_user.id, "Arjun is my brother", category="person"))
+    db.add(_memory(sample_user.id, "Chai usually costs Rs 20", category="money"))
+    await db.flush()
+
+    block = await build(db, sample_user.id, NOW)
+
+    assert "Arjun is my brother" in block
+    assert "Chai usually costs" not in block
+
+
+@pytest.mark.asyncio
 async def test_build_puts_scheduled_facts_first_with_their_next_occurrence(db, sample_user):
     db.add(_memory(sample_user.id, "I hate morning meetings", category="preference"))
     db.add(_memory(sample_user.id, "Arjun is my brother", category="person"))

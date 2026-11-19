@@ -71,7 +71,8 @@ changes.
   input: `{"text", "category", "next"}` rows, schedule-bearing first, then most
   recently updated, capped at 20, **no ids** (the model calls `memory.list` when
   it needs one). `next` is pre-formatted `"Tue 28 Oct, 10:00"` so the model never
-  does date math.
+  does date math. `money` facts are excluded before the cap (finance reads serve
+  them; Settings and `memory.list` still list them).
 - `next_occurrence(schedule, now, tz)` is pure; invalid/empty schedules return
   `None`. Timezone comes through `core/time.user_tz` (ADR-0008).
 - `GET ""` reads the settings toggle through the read-only

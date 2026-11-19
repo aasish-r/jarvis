@@ -345,11 +345,11 @@ def test_next_occurrence_keeps_the_local_hour_across_a_transition():
 # --- The Assistant digest ---------------------------------------------------
 
 
-def _memory(user_id: str, text: str, *, schedule=None, updated_at=None) -> Memory:
+def _memory(user_id: str, text: str, *, schedule=None, updated_at=None, category=None) -> Memory:
     return Memory(
         user_id=user_id,
         text=text,
-        category="schedule" if schedule else "other",
+        category=category or ("schedule" if schedule else "other"),
         schedule=schedule,
         source="user_stated",
         created_at=updated_at,
@@ -410,6 +410,44 @@ async def test_memory_digest_rows_respects_the_limit(db, sample_user):
     )
 
     assert len(rows) == 20
+
+
+async def test_memory_digest_rows_leaves_money_facts_out_of_the_cap(db, sample_user):
+    base = datetime(2026, 10, 1, 12, 0)
+    db.add_all(
+        [
+            _memory(sample_user.id, f"fact {index}", updated_at=base + timedelta(hours=index))
+            for index in range(25)
+        ]
+    )
+    newest = base + timedelta(days=30)
+    db.add_all(
+        [
+            _memory(sample_user.id, f"money {index}", category="money", updated_at=newest)
+            for index in range(3)
+        ]
+    )
+    db.add(
+        _memory(
+            sample_user.id,
+            "money scheduled",
+            category="money",
+            schedule=_maid_schedule(),
+            updated_at=newest,
+        )
+    )
+    await db.flush()
+
+    rows = await service.memory_digest_rows(
+        db, sample_user.id, datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    )
+
+    assert len(rows) == 20
+    assert all(row["category"] != "money" for row in rows)
+    assert [row["text"] for row in rows] == [f"fact {index}" for index in range(24, 4, -1)]
+
+    listed = await service.list_memories(db, sample_user.id, status="active")
+    assert sum(1 for memory in listed if memory.category == "money") == 4
 
 
 async def test_memory_digest_rows_excludes_forgotten_facts(db, sample_user):

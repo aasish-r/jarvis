@@ -48,6 +48,8 @@ MONTH_LABELS = (
 _UPDATABLE_FIELDS = frozenset({"text", "category", "schedule"})
 
 _DEFAULT_DIGEST_LIMIT = 20
+# Finance reads serve money values on demand; keeping them out stops them crowding the digest slots.
+DIGEST_EXCLUDED_CATEGORIES = frozenset({"money"})
 
 
 def normalize_text(text: str) -> str:
@@ -347,12 +349,17 @@ async def memory_digest_rows(
 
     Each row is ``{"text", "category", "next"}``: schedule-bearing facts first
     (with their pre-computed next occurrence as a display string), then the rest,
-    each group most-recently-updated first, capped at ``limit``. No ids — the model
-    calls ``memory.list`` when it needs one to correct or forget a fact.
+    each group most-recently-updated first, capped at ``limit``. Categories in
+    ``DIGEST_EXCLUDED_CATEGORIES`` (``money``) are dropped before ordering and the
+    cap. No ids — the model calls ``memory.list`` when it needs one to correct or forget a fact.
     """
     tz = await _user_zone(db, user_id)
     local_now = now.astimezone(tz) if now.tzinfo is not None else now.replace(tzinfo=tz)
-    memories = await list_memories(db, user_id, status="active")
+    memories = [
+        memory
+        for memory in await list_memories(db, user_id, status="active")
+        if memory.category not in DIGEST_EXCLUDED_CATEGORIES
+    ]
 
     def recency(memory: Memory) -> tuple[datetime, str]:
         return (memory.updated_at or memory.created_at, memory.id)
