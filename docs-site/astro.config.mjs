@@ -18,6 +18,18 @@ export default defineConfig({
           projectName: 'Jarvis',
           description:
             'Jarvis is a personal life-management assistant. You talk to it, and it answers questions and acts across your days, money, health and goals.',
+          // llms-full.txt sorts by slug unless told otherwise; follow the
+          // sidebar's reading order instead (earlier pattern = earlier).
+          promote: [
+            'index*',
+            'start/what-is-jarvis',
+            'start/getting-started',
+            'start/trust-and-privacy',
+            'modules/today',
+            'modules/**',
+            'assistant/**',
+            'guides/**',
+          ],
         }),
       ],
       sidebar: [

@@ -14,4 +14,14 @@ hero:
       variant: minimal
 ---
 
-Jarvis is a personal assistant you talk to. Ask a question or give an instruction, and it works across your modules.
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Jarvis is a personal assistant you talk to. Ask a question or give an instruction, and it works across your tasks, calendar, goals, money, health and journal. The screens are there to look at things and adjust them. The conversation is where most of the work happens.
+
+<CardGrid>
+  <LinkCard title="What Jarvis is" description="Who it is for and how the conversation fits with the screens." href="/start/what-is-jarvis/" />
+  <LinkCard title="Getting started" description="Create an account, set up the basics and try your first prompts." href="/start/getting-started/" />
+  <LinkCard title="How Jarvis asks before acting" description="Undo, confirmation cards and what stays private." href="/start/trust-and-privacy/" />
+  <LinkCard title="Modules" description="Today, tasks, calendar, goals, money, health, journal and more." href="/modules/today/" />
+  <LinkCard title="What you can ask Jarvis" description="Every action the assistant can take, area by area." href="/assistant/capabilities/" />
+</CardGrid>
