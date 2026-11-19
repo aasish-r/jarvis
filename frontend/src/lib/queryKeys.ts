@@ -147,6 +147,11 @@ export const queryKeys = {
       ? (["goal-progress"] as const)
       : (["goal-progress", date, goalIds] as const),
 
+  // One goal's progress notes (the goal detail dialog). Sits under the
+  // `["goal-progress"]` prefix so the `progress`/`goals` Effects refresh it.
+  goalProgressForGoal: (goalId: string): QueryKey =>
+    ["goal-progress", "goal", goalId] as const,
+
   fitness: {
     all: (): QueryKey => ["fitness"] as const,
     weight: (window: string): QueryKey =>

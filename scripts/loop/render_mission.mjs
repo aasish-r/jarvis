@@ -54,11 +54,11 @@ const gate = oneOf(["pending", "approved"]);
 
 const task = obj({
   required: ["id", "title", "model", "runner", "status"],
-  allowed: ["id", "title", "model", "runner", "lead", "depends", "owns", "done_when", "status", "branch", "note"],
+  allowed: ["id", "title", "model", "runner", "lead", "depends", "owns", "done_when", "status", "branch", "note", "local_because"],
   props: {
     id: pattern(/^T[0-9]+$/), title: str, model: oneOf(["opus", "sonnet", "haiku"]),
     runner: pattern(/^(cloud|local|lead:[a-z0-9-]+)$/), lead: str, depends: arrayOf(str), owns: arrayOf(str),
-    done_when: str, status: oneOf(["pending", "running", "blocked", "done", "fail", "skip"]), branch: str, note: str,
+    done_when: str, status: oneOf(["pending", "running", "blocked", "done", "fail", "skip"]), branch: str, note: str, local_because: str,
   },
 });
 
