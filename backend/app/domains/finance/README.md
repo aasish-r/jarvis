@@ -105,7 +105,13 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `possible_duplicate`, amount not proven (`no_amount`, `amount_unverified`, `amount_unanchored`,
   `amount_ambiguous`) and `failure_language`. A row with no candidate or no reasons is excluded (nothing
   is proven about it), as is one whose counterparty/merchant/title reads as money moved
-  (`hygiene.says_moved`) or whose tags say own money (`hygiene.has_own_money_tag`). The predicate is
+  (`hygiene.says_moved`), whose payee reads as a card bill (`hygiene.reads_card_bill`) or whose tags say
+  own money (`hygiene.has_own_money_tag`: `loan`, `transfer`; never `credit-card`, which the model puts
+  on ordinary card purchases, so those are spending and are not re-asked by the hygiene pass). Own
+  money fixes: a one-word owner name gets its surname from their account e-mail address, else from a
+  transfer payee they confirmed (`own_money._owner_name`); `neokred` is a rail word; creating or
+  confirming an own account re-reads waiting rows naming its last-4 (`own_money.reclassify_for_account`);
+  a card-bill payee the owner already answered is not asked again. The predicate is
   `probably_spending.qualifies`. It is exposed as `probably_spending_minor` / `_count` on the month,
   the overview's month and each trends month (plus `current_month_probably_spending_*`, following the
   trends filters), as `finance.summary`'s `probably_spending_label`, and as `UsualPrice.skipped_waiting`.

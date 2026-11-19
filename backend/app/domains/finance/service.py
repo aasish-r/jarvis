@@ -233,6 +233,11 @@ async def create_account(db: AsyncSession, user_id: str, data: dict) -> FinanceA
     )
     db.add(account)
     await db.flush()
+    if account.last4:
+        # Lazy: the capture package builds on this service.
+        from app.domains.finance.capture import own_money
+
+        await own_money.reclassify_for_account(db, user_id, account)
     _effect()
     return account
 
@@ -1632,6 +1637,7 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
         candidate.review_reasons = remaining
     account.discovered = False
     await db.flush()
+    await own_money.reclassify_for_account(db, user_id, account)
 
 
 async def _archive_rows(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:

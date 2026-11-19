@@ -12,8 +12,10 @@ import re
 from collections.abc import Iterable
 
 # Tags capture and the model give to a row that is probably the owner's own money
-# moving: a card bill, a loan repayment, a transfer.
-OWN_MONEY_TAGS = frozenset({"credit-card", "loan", "transfer"})
+# moving: a loan repayment, a transfer. "credit-card" is deliberately absent: the
+# model uses it for "paid by credit card" on an ordinary purchase. A card *bill* is
+# recognised by its payee wording (``reads_card_bill``, ``own_money.classify``).
+OWN_MONEY_TAGS = frozenset({"loan", "transfer"})
 # "Transfer to payee Car", "Card payment to RVAN Ventures": wording that says money
 # was sent somewhere without saying whose it is.
 _MOVED_WORDING_RE = re.compile(
