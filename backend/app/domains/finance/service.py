@@ -52,6 +52,7 @@ from app.domains.finance.models import (
     TRANSACTION_DIRECTIONS,
     FinanceAccount,
     FinanceBill,
+    FinanceDismissedSuggestion,
     FinanceHead,
     FinancePayeeRule,
     FinanceRuleUndo,
@@ -846,8 +847,8 @@ async def suggested_bills(
     Monthly and yearly payees plus the likely-yearly single charges (a membership
     or annual fee seen once). Each carries what a one-tap create needs: a likely
     yearly or yearly payee becomes a ``yearly`` Bill, due one cycle after its last
-    charge. A payee is "tracked" by any Bill with its key, paused ones included, so
-    pausing a Bill is also how a suggestion is turned down.
+    charge. A payee is "tracked" by any Bill with its key, paused ones included, and
+    a payee the owner dismissed as "Not a bill" (#533) is never suggested again.
     """
     day = as_of or await today(db, user_id)
     tracked = {
@@ -855,6 +856,18 @@ async def suggested_bills(
         for bill in await list_bills(db, user_id, include_inactive=True)
         if bill.payee_match_key
     }
+    dismissed = set(
+        (
+            await db.execute(
+                select(FinanceDismissedSuggestion.payee_match_key).where(
+                    FinanceDismissedSuggestion.user_id == user_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    tracked |= dismissed
     suggestions = [
         SuggestedBill(
             payee_match_key=payee.match_key,
@@ -869,11 +882,34 @@ async def suggested_bills(
         for payee in await recurring_payees(db, user_id, as_of=day)
         if payee.match_key not in tracked
     ]
-    return await _with_card_fee_suggestions(db, user_id, suggestions)
+    return await _with_card_fee_suggestions(db, user_id, suggestions, dismissed)
+
+
+async def dismiss_suggested_bill(db: AsyncSession, user_id: str, payee_key: str) -> None:
+    """Turn a Suggested Bill down for good ("Not a bill", #533); repeating it is a no-op."""
+    exists_already = await db.scalar(
+        select(FinanceDismissedSuggestion.id).where(
+            FinanceDismissedSuggestion.user_id == user_id,
+            FinanceDismissedSuggestion.payee_match_key == payee_key,
+        )
+    )
+    if exists_already is None:
+        db.add(FinanceDismissedSuggestion(user_id=user_id, payee_match_key=payee_key))
+        await db.flush()
+
+
+async def undismiss_suggested_bill(db: AsyncSession, user_id: str, payee_key: str) -> None:
+    """Undo a dismissal so the detector may suggest the payee again."""
+    await db.execute(
+        sql_delete(FinanceDismissedSuggestion).where(
+            FinanceDismissedSuggestion.user_id == user_id,
+            FinanceDismissedSuggestion.payee_match_key == payee_key,
+        )
+    )
 
 
 async def _with_card_fee_suggestions(
-    db: AsyncSession, user_id: str, suggestions: list[SuggestedBill]
+    db: AsyncSession, user_id: str, suggestions: list[SuggestedBill], dismissed: set[str]
 ) -> list[SuggestedBill]:
     """Add each card's annual-fee Bill that its statement revealed (#528).
 
@@ -883,7 +919,7 @@ async def _with_card_fee_suggestions(
     # Local import: the capture package imports this module.
     from app.domains.finance.capture import card_statements
 
-    taken = {suggestion.payee_match_key for suggestion in suggestions}
+    taken = {suggestion.payee_match_key for suggestion in suggestions} | dismissed
     for fee in await card_statements.fee_suggestions(db, user_id):
         name = f"{fee.account_name} annual fee"
         key = payee_match_key(name) or name.lower()
@@ -2064,6 +2100,7 @@ async def soft_delete_transaction(
 ) -> FinanceTransaction:
     transaction.deleted_at = _utcnow()
     await db.flush()
+    await money_values.forget_for_transaction(db, transaction.user_id, transaction)
     await retrip_owner(db, transaction.user_id)
     await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
@@ -2074,8 +2111,10 @@ async def soft_delete_transaction(
 async def restore_transaction(
     db: AsyncSession, transaction: FinanceTransaction
 ) -> FinanceTransaction:
+    deleted_at = transaction.deleted_at
     transaction.deleted_at = None
     await db.flush()
+    await money_values.restore_for_transaction(db, transaction.user_id, transaction, deleted_at)
     await retrip_owner(db, transaction.user_id)
     await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)

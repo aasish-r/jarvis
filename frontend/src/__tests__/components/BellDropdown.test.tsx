@@ -563,3 +563,34 @@ describe("Money questions in the bell (finance_review)", () => {
     expect(screen.queryByText(/more on Money/)).not.toBeInTheDocument();
   });
 });
+
+describe("Statement password need in the bell (finance_statement_password)", () => {
+  const need = () =>
+    make({
+      id: "pw-1",
+      type: "finance_statement_password",
+      input_source_id: null,
+      body_text: "Statement password needed: HDFC Regalia",
+      parsed_data: { account_id: "a1", account_name: "HDFC Regalia" },
+    });
+
+  it("opens Money settings at the statements, never a chat", async () => {
+    hooks.suggestions = [need()];
+    const onOpenConversation = renderBell();
+    openBell();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Statement password: Statement password needed: HDFC Regalia",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("/money?settings=statements")).toBeVisible(),
+    );
+    expect(seedReview).not.toHaveBeenCalled();
+    expect(seedCheckBack).not.toHaveBeenCalled();
+    expect(onOpenConversation).not.toHaveBeenCalled();
+    expect(hooks.approve).not.toHaveBeenCalled();
+  });
+});

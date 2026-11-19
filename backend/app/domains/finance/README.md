@@ -33,6 +33,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   four answers (see "Renewal prompts").
 - `review_bell.py` — mirrors those questions into a few `finance_review` bell suggestions after
   every ledger write (see "Money questions in the bell and the Conversation").
+- `statement_bell.py` — mirrors the locked cards (`card_statements.questions`) into one
+  `finance_statement_password` bell item per card (see "Card statements", "The bell item").
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
   capability layer accepts rupees and converts once).
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
@@ -267,12 +269,17 @@ card's dues. An unkeyed Bill keeps the v1 rule (a passed monthly/yearly occurren
 passed one-off is still owed). Known limit: a payment made late for the *previous* cycle but dated
 inside the current one is read as the current cycle's.
 
+**Setting the payee and card by hand (#534).** The Bill form in Money settings has a Payee field (the `payee_match_key`; blank means none) and a Card or account select (cards first, then the owner's other accounts; "No card" means none). Create sends both when set; edit pre-fills them and sends `null` for a cleared one, which the API accepts as clearing.
+
 **Suggested Bills.** `GET /bills/suggestions` (`service.suggested_bills`) lists the recurring
 detector's payees (monthly, yearly and the likely-yearly single charges) that no Bill tracks (any Bill
 with the key, paused included). Each carries what a one-tap create sends: name, amount (the typical
 amount), recurrence (`monthly`, else `yearly`), `due_on` (one cycle after the last charge) and the
 payee key. Money settings shows them above the Bills card ("Looks like Netflix ₹499/mo — track it?").
-Not built: dismissing a suggestion other than by tracking or pausing a Bill. A card's annual or
+Each suggestion also has **Not a bill**: `PUT /bills/suggestions/{payee_key}/dismissal` stores a
+`finance_dismissed_suggestions` row (unique per owner and `payee_match_key`; repeating it is a no-op)
+and `suggested_bills` never offers that key again, a card's annual-fee suggestion included;
+`DELETE` on the same path is the undo (the settings drawer's toast). A card's annual or
 renewal fee read from its statement (#528) is also a suggestion: a `yearly` Bill named "<card> annual
 fee", `account_id` set to the card, due one year after the fee line's date, with `account_id` on the
 suggestion so the one-tap create attaches it. A card with any yearly Bill (paused included) is
@@ -305,8 +312,11 @@ deleting it retires its pending renewal prompt.
   (`settings/push.py`, `may_initiate`) and adds no `Initiation` class. It writes one
   `finance_renewal` bell suggestion (`parsed_data`: `bill_id`, `cycle`, `bill_name`, `amount_minor`,
   `recurrence`, `reason`, `raised_on`) and one `notifications.schedule` row (kind `finance_renewal`,
-  `ref_id` `<bill_id>:<cycle>`, deep link `/money`) that the dispatcher sends to the existing push
+  `ref_id` `<bill_id>:<cycle>`, deep link `/?suggestion=<bell item id>`) that the dispatcher sends to the existing push
   channels. Never prepended to a chat reply (Ruling 20): opening is the owner's tap.
+  The web app follows the link by opening that item exactly as the bell does (the same `open`
+  call, then the Conversation), strips `?suggestion=`, and on a stale or gone item (409/404) just
+  refreshes the bell.
 - **Opening** (`POST /api/conversation/suggestions/{id}/open`, like `finance_review`) seeds an
   assistant message ("Worth renewing?", no Bill name in it) and the `finance.renewal` Pane (the Bill,
   its value ledger, this cycle's payments, the four answers); idempotent per (Bill, cycle). 409
@@ -473,6 +483,10 @@ only trimmed). When an owner-written Note is created or changes (REST, `finance.
 `money` Memory (`source=finance_note`, ref = this Expense) is saved automatically; a changed
 Note rewrites it, a cleared or ordinary one forgets it; ordinary comments produce nothing.
 A Note is never lost to a slow or failing model call (the work is post-commit and swallowed).
+Deleting the Expense (`service.soft_delete_transaction`, so the router, `finance.delete_expense`
+and capture merges alike) forgets its active value; restoring it (`restore_transaction`) brings
+back exactly the values that delete forgot, matched by `forgotten_at == deleted_at`. A value the
+owner forgot themselves (the receipt's X) before the delete stays forgotten (#532).
 See `domains/memory/README.md` for the Memory side.
 
 - Transaction responses carry `remembered: {id, text} | null` (the active linked Memory). The
@@ -663,6 +677,7 @@ answers keep their empty patch.
   `paid_on` is the current cycle's attached payment; `payee_match_key` and `benefit_rule` are writable; `value` is the cycle ledger (#520).
 - `GET|PUT|DELETE /transactions/{id}/value-link` — the Expense's manual saved / earned link to a Bill (#520).
 - `GET /bills/suggestions` — Suggested Bills from the recurring detector (#519).
+- `PUT|DELETE /bills/suggestions/{payee_key}/dismissal` — "Not a bill" and its undo (#533).
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
@@ -1070,13 +1085,16 @@ ordinary ledger writes, and nothing books from text code has not verified.
    **Related repeats** (`pipeline._find_related_repeat`, after the exact matcher finds nothing;
    always a *medium* match, so the existing `possible_duplicate` question asks, never a merge, and
    `duplicate_answer: same` answers it): (a) a **toll** the tag's wallet and another account both
-   report: the same amount on the same day where one side is a FASTag toll (wallet account, tag
+   report: the same amount within `pipeline.PAIR_WINDOW_DAYS` (one day either side: the FASTag
+   alert and the UPI debit can straddle midnight) where one side is a FASTag toll (wallet account, tag
    `toll`) and the other, on a different account, names a toll / plaza / FASTag / NHAI (the UPI
    or card side), either arriving first; (b) a **card bill** reported twice: the same amount
-   within one day where both payees read as a card bill (`hygiene.reads_card_bill`: CRED, "bank
+   within the same `PAIR_WINDOW_DAYS` where both payees read as a card bill (`hygiene.reads_card_bill`: CRED, "bank
    credit card", "card payment/bill/dues", SuperCard) or the older row is tagged `credit-card`,
    on any account (the CRED payment and the bank's own alert). A return trip through one plaza on
-   the tag itself is still two tolls (a toll dedupes by its own key on the same wallet).
+   the tag itself is still two tolls, even a day later (only a FASTag row against a non-FASTag row
+   pairs; a toll dedupes by its own key on the same wallet), and the same amount two days apart
+   is two payments.
    **Money-hygiene backfill** (`own_money.hygiene_once`, once per owner after the own-money
    backfill, before the requeue; marker source `money-hygiene`, watermark
    `money-hygiene-v1`; a failure rolls back and retries): rows already **posted** from Gmail,
@@ -1262,6 +1280,19 @@ column for either.
   card (surfaced as `statement.questions` in settings; the drawer asks "What is its password?"). A
   locked statement is not retried by any later pass; saving that card's password retries that card's
   statements and saving the identity retries all of them (also locked CAS statements).
+- **The bell item** (#537). `statement_bell.sync_statement_password_bell` mirrors the same questions
+  into `Suggestion` rows of type `finance_statement_password`, one per card, keyed by `account_id`
+  (`parsed_data`: `account_id`, `account_name`, `issuer`, `status`; never a password or any identity
+  value). It runs after each statement is applied in a pass and after a password or identity save, so
+  the item is raised when a card's newest statement is `needs_password`/`wrong_password` and resolved
+  (`approved`, `resolved_by: "system"`) the moment the card no longer needs one (password saved, which
+  requeues the statements, or a later read succeeded); a wrong password raises it again. The owner's
+  Dismiss sticks for that card. Bell rank 4 (with the Money account questions); **open-only** (no
+  Approve; the materializer refuses). **It never opens a chat**: `POST
+  /conversation/suggestions/{id}/open` answers `409 open_in_money_settings` for this type, because a
+  password must never be typed to the LLM. The web bell navigates to `/money?settings=statements`,
+  which opens Money settings scrolled to the statement card. CAS passwords have no bell item (they stay
+  a settings-only question).
 - **Facts** (`FinanceCardStatement`, per card per cycle; a second `ok` statement for the same
   `period_end` is `duplicate`): period, due date, total and minimum due, `annual_fee_minor` (annual,
   renewal, joining or membership fee), `late_fee_minor`, `gst_minor` (GST/IGST/CGST/SGST lines),

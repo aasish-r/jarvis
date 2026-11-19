@@ -252,6 +252,7 @@ async def _raise(db: AsyncSession, user_id: str, renewal: BillRenewal, reason: s
         },
     )
     db.add(item)
+    await db.flush()  # the push links to the bell item by id
     # The push: the same schedule a task reminder rides. Unique per (user, kind,
     # ref), so a replay rewrites this row rather than sending a second push.
     await notifications.schedule(
@@ -260,7 +261,7 @@ async def _raise(db: AsyncSession, user_id: str, renewal: BillRenewal, reason: s
         kind=NOTIFICATION_KIND,
         title="Worth renewing?",
         body=body,
-        deep_link="/money",
+        deep_link=f"/?suggestion={item.id}",
         send_at=datetime.now(UTC),
         ref_id=_ref(bill.id, cycle),
     )

@@ -60,6 +60,26 @@ TOLL_UPI = _upi(
 TOLL_UPI_OTHER = _upi(
     "hdfc-upi-toll-000002", "DUKKAVANIPALEM TOLL PLAZA", 70, datetime(2026, 11, 10, 6, 5)
 )
+TOLL_UPI_NEXT_DAY = _upi(
+    "hdfc-upi-toll-000003", "DUKKAVANIPALEM TOLL PLAZA", 45, datetime(2026, 11, 11, 0, 20)
+)
+TOLL_UPI_TWO_DAYS = _upi(
+    "hdfc-upi-toll-000004", "DUKKAVANIPALEM TOLL PLAZA", 45, datetime(2026, 11, 12, 6, 0)
+)
+# The return trip: another FASTag charge, same plaza and amount, the next day.
+DUKKA_RETURN = gaps._toll(
+    "icici-fastag-dukka-return",
+    "ICICI Bank FASTag: toll at DukkavanipalemTollPlaza",
+    "Dear Customer, Toll transaction of Rs.45.00 has been processed at "
+    "DukkavanipalemTollPlaza for TG08BG5569 on 11-11-2026 09:41:02. Transaction ID: "
+    "845598765432. Available balance in your FASTag wallet is Rs.1,189.50. - ICICI Bank",
+    datetime(2026, 11, 11, 4, 30),
+    amount="Rs.45.00",
+    merchant="DukkavanipalemTollPlaza",
+    occurred_on="2026-11-11",
+    occurred_at_text="11-11-2026 09:41:02",
+    title="Toll at DukkavanipalemTollPlaza",
+)
 BILL_NEFT = own._hdfc(
     "hdfc-neft-icici-card-12k",
     "Debit alert: NEFT to your ICICI card",
@@ -77,6 +97,9 @@ EMAILS = [
     gaps.DUKKA,
     TOLL_UPI,
     TOLL_UPI_OTHER,
+    TOLL_UPI_NEXT_DAY,
+    TOLL_UPI_TWO_DAYS,
+    DUKKA_RETURN,
     BILL_NEFT,
     own.CRED_DEBIT,
     own.STRANGER_DEBIT,
@@ -193,6 +216,55 @@ async def test_a_toll_seen_by_fastag_and_upi_asks_once(db, owner, order):
     assert [r.external_ref for r in await _rows(db, owner.id)] == [first.id]
 
 
+@pytest.mark.parametrize("order", ["tag_first", "upi_first"])
+async def test_a_toll_seen_by_fastag_and_upi_a_day_apart_asks_once(db, owner, order):
+    # The two alerts straddle midnight: FASTag on the 10th, the UPI debit on the 11th.
+    assert pipeline.PAIR_WINDOW_DAYS == 1
+    await own._accounts(db, owner.id, tag=True)
+    first, second = (
+        (gaps.DUKKA, TOLL_UPI_NEXT_DAY) if order == "tag_first" else (TOLL_UPI_NEXT_DAY, gaps.DUKKA)
+    )
+    await _pass(db, owner.id, first)
+    await _pass(db, owner.id, second)
+    by_ref = await _by_ref(db, owner.id)
+    assert by_ref[first.id].status == "posted"
+    waiting = by_ref[second.id]
+    assert waiting.status == "needs_review"
+    assert "a separate payment?" in waiting.review_question
+    candidate = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.transaction_id == waiting.id
+            )
+        )
+    ).scalar_one()
+    assert candidate.review_reasons == ["possible_duplicate"]
+
+
+async def test_a_toll_two_days_apart_is_two_tolls(db, owner):
+    await own._accounts(db, owner.id, tag=True)
+    await _pass(db, owner.id, gaps.DUKKA, TOLL_UPI_TWO_DAYS)
+    rows = await _rows(db, owner.id)
+    assert len(rows) == 2 and all(row.status == "posted" for row in rows)
+
+
+async def test_a_fastag_return_trip_the_next_day_is_not_a_duplicate(db, owner):
+    await own._accounts(db, owner.id, tag=True)
+    await _pass(db, owner.id, gaps.DUKKA, DUKKA_RETURN)
+    rows = await _rows(db, owner.id)
+    assert len(rows) == 2 and all(row.status == "posted" for row in rows)
+
+
+async def test_a_different_amount_a_day_apart_is_a_different_toll(db, owner):
+    other = _upi(
+        "hdfc-upi-toll-000005", "DUKKAVANIPALEM TOLL PLAZA", 70, datetime(2026, 11, 11, 0, 20)
+    )
+    await own._accounts(db, owner.id, tag=True)
+    await _pass(db, owner.id, gaps.DUKKA, other)
+    rows = await _rows(db, owner.id)
+    assert len(rows) == 2 and all(row.status == "posted" for row in rows)
+
+
 async def test_a_different_amount_is_a_different_toll(db, owner):
     await own._accounts(db, owner.id, tag=True)
     await _pass(db, owner.id, gaps.DUKKA, TOLL_UPI_OTHER)
@@ -204,6 +276,18 @@ async def test_a_card_bill_via_cred_and_via_the_bank_asks_once(db, owner):
     await own._accounts(db, owner.id)
     cred = own.CRED_DEBIT
     twin = corpus.Email(**{**cred.__dict__, "id": "hdfc-upi-cred-12k"})  # same 12,000
+    await _pass(db, owner.id, twin)
+    await _pass(db, owner.id, BILL_NEFT)
+    by_ref = await _by_ref(db, owner.id)
+    assert by_ref[twin.id].status == "posted"
+    assert by_ref[BILL_NEFT.id].status == "needs_review"
+    assert "a separate payment?" in by_ref[BILL_NEFT.id].review_question
+
+
+async def test_a_card_bill_a_day_apart_asks_once(db, owner):
+    # The CRED debit is the 8th, BILL_NEFT the 9th: one day apart pairs, as it always did.
+    twin = corpus.Email(**{**own.CRED_DEBIT.__dict__, "id": "hdfc-upi-cred-12k"})
+    await own._accounts(db, owner.id)
     await _pass(db, owner.id, twin)
     await _pass(db, owner.id, BILL_NEFT)
     by_ref = await _by_ref(db, owner.id)

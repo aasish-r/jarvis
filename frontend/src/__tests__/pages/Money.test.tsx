@@ -1810,3 +1810,11 @@ describe("Money: reading progress and account questions (#354)", () => {
     );
   });
 });
+
+describe("Statement password link from the bell", () => {
+  it("opens Money settings at the statements for ?settings=statements", async () => {
+    renderMoney(["/money?settings=statements"]);
+    const drawer = await screen.findByTestId("money-settings-drawer");
+    expect(drawer).toBeVisible();
+  });
+});

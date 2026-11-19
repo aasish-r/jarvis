@@ -400,3 +400,57 @@ async def test_forgetting_a_value_directly_keeps_the_note(db, sample_user, durab
 
     assert row.note == COMMENT
     assert await money_values.remembered_for(db, sample_user.id, [row.id]) == {}
+
+
+async def _memory_status(db, memory_id):
+    row = (await db.execute(select(Memory).where(Memory.id == memory_id))).scalar_one()
+    await db.refresh(row)
+    return row.status
+
+
+async def test_deleting_the_expense_forgets_its_value_and_restoring_brings_it_back(
+    client, db, durable
+):
+    headers, user_id = await _auth(client)
+    created = await _log(client, headers)
+    memory_id = created["remembered"]["id"]
+
+    deleted = await client.delete(f"/api/finance/transactions/{created['id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert await _memory_status(db, memory_id) == "forgotten"
+
+    restored = await client.post(
+        f"/api/finance/transactions/{created['id']}/restore", headers=headers
+    )
+    assert restored.status_code == 200
+    assert await _memory_status(db, memory_id) == "active"
+    row = (await client.get(f"/api/finance/transactions/{created['id']}", headers=headers)).json()
+    assert row["remembered"]["id"] == memory_id
+
+
+async def test_a_value_the_owner_forgot_before_the_delete_stays_forgotten(client, db, durable):
+    headers, _ = await _auth(client)
+    created = await _log(client, headers)
+    memory_id = created["remembered"]["id"]
+    assert (await client.delete(f"/api/memories/{memory_id}", headers=headers)).status_code == 200
+
+    await client.delete(f"/api/finance/transactions/{created['id']}", headers=headers)
+    await client.post(f"/api/finance/transactions/{created['id']}/restore", headers=headers)
+
+    assert await _memory_status(db, memory_id) == "forgotten"
+
+
+async def test_the_assistant_delete_and_restore_follow_the_value_too(client, db, durable):
+    headers, user_id = await _auth(client)
+    created = await _log(client, headers)
+    memory_id = created["remembered"]["id"]
+    row = (
+        await db.execute(
+            select(service.FinanceTransaction).where(service.FinanceTransaction.id == created["id"])
+        )
+    ).scalar_one()
+
+    await service.soft_delete_transaction(db, row)
+    assert await _memory_status(db, memory_id) == "forgotten"
+    await service.restore_transaction(db, row)
+    assert await _memory_status(db, memory_id) == "active"

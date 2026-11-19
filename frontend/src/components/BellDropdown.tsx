@@ -9,7 +9,9 @@ import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
 import {
   bellRank,
   COACHING_CHECK_BACK,
+  FINANCE_STATEMENT_PASSWORD,
   moneyQueueRemaining,
+  STATEMENT_PASSWORD_LINK,
   suggestionBellRank,
 } from "../lib/coachingBell";
 import { applyEffects } from "../lib/effects";
@@ -106,6 +108,12 @@ export function BellDropdown({ onOpenConversation }: Props) {
    */
   async function openSuggestion(suggestion: Suggestion) {
     setOpen(false);
+    if (suggestion.type === FINANCE_STATEMENT_PASSWORD) {
+      // Never the open route and never a chat: a password must not be typed to
+      // the assistant. The statement card in Money settings takes it.
+      navigate(STATEMENT_PASSWORD_LINK);
+      return;
+    }
     if (suggestion.type === COACHING_CHECK_BACK) {
       try {
         // `seedCoachingCheckBack` reconciles the Conversation and suggestion

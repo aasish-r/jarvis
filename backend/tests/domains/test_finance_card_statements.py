@@ -629,3 +629,84 @@ async def test_a_depository_cas_opens_by_the_identity_pan_when_no_password_is_sa
     state = (await client.get("/api/finance/settings")).json()["cas"]["depository"]
     assert state["status"] == "ok"
     assert state["password_set"] is False  # nothing was typed or stored for the CAS
+
+
+# --- The bell: one item per locked card (#537) ----------------------------------------
+
+
+async def _bell(db, user_id, *, status=None):
+    from app.domains.suggestions.finance_statement_password import FINANCE_STATEMENT_PASSWORD
+    from app.domains.suggestions.models import Suggestion
+
+    query = select(Suggestion).where(
+        Suggestion.user_id == user_id, Suggestion.type == FINANCE_STATEMENT_PASSWORD
+    )
+    if status:
+        query = query.where(Suggestion.status == status)
+    return list((await db.execute(query)).scalars().all())
+
+
+async def test_a_locked_card_is_raised_once_in_the_bell_and_resolves_when_it_opens(
+    db, client, owner
+):
+    user_id = owner.id
+    other_password = "unguessable-pw"  # noqa: S105  # pragma: allowlist secret
+    await _identity(client)
+    await _arrive(db, user_id, _email("m1"), _email("m2", received=datetime(2026, 12, 16, 6, 0)))
+    pdf = _hdfc_pdf(password=other_password)
+    fetcher = Fetcher({"att-m1": pdf, "att-m2": pdf})
+    await card_statements.process_statements(db, user_id, fetcher=fetcher)
+    await card_statements.process_statements(db, user_id, fetcher=fetcher)
+
+    card = await _card(db)
+    items = await _bell(db, user_id, status="pending")
+    assert len(items) == 1  # one per card, not per statement
+    assert items[0].parsed_data["account_id"] == card.id
+    assert items[0].parsed_data["status"] == "needs_password"
+    assert card.name in items[0].body_text
+    assert other_password not in str(items[0].parsed_data) + items[0].body_text
+
+    # Saving the password answers it at once; it never re-raises while the read runs.
+    await client.put(
+        "/api/finance/statement-password",
+        json={"account_id": card.id, "password": other_password},
+    )
+    await db.rollback()
+    assert await _bell(db, user_id, status="pending") == []
+    await card_statements.process_statements(db, user_id, fetcher=fetcher)
+    assert await _bell(db, user_id, status="pending") == []
+    resolved = await _bell(db, user_id)
+    assert [item.status for item in resolved] == ["approved"]
+
+
+async def test_a_wrong_password_re_raises_the_same_item(db, client, owner):
+    user_id = owner.id
+    await _arrive(db, user_id, _email("m1"))
+    fetcher = Fetcher({"att-m1": _hdfc_pdf(password="the-real-one")})
+    await card_statements.process_statements(db, user_id, fetcher=fetcher)
+    card = await _card(db)
+    await client.put(
+        "/api/finance/statement-password", json={"account_id": card.id, "password": "wrong"}
+    )
+    await db.rollback()
+    await card_statements.process_statements(db, user_id, fetcher=fetcher)
+    items = await _bell(db, user_id)
+    assert len(items) == 1 and items[0].status == "pending"
+    assert items[0].parsed_data["status"] == "wrong_password"
+
+
+async def test_a_dismissed_annual_fee_is_not_suggested_again(db, client, owner):
+    card = await _read_hdfc(db, client, owner)
+    fee = next(
+        s
+        for s in (await client.get("/api/finance/bills/suggestions")).json()
+        if s["account_id"] == card.id
+    )
+
+    await client.put(f"/api/finance/bills/suggestions/{fee['payee_match_key']}/dismissal")
+    after = (await client.get("/api/finance/bills/suggestions")).json()
+    assert [s for s in after if s["account_id"] == card.id] == []
+
+    await client.delete(f"/api/finance/bills/suggestions/{fee['payee_match_key']}/dismissal")
+    back = (await client.get("/api/finance/bills/suggestions")).json()
+    assert [s for s in back if s["account_id"] == card.id] != []

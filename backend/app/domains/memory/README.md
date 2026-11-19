@@ -98,7 +98,9 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
 - Durable: `remember` with `category=money`, `source=finance_note`,
   `source_ref=("finance_transaction", expense_id)`, idempotent on the text. If the Expense
   already has a linked active fact it is rewritten in place instead. A cleared Note, or one
-  that stops stating a value, forgets the linked fact (no model call when cleared).
+  that stops stating a value, forgets the linked fact (no model call when cleared). Deleting the
+  Expense forgets it too, and restoring the Expense revives only facts that delete forgot
+  (`forgotten_at` equals the Expense's `deleted_at`); an owner-forgotten fact stays forgotten.
   `memory_enabled=false` skips new values (an already-linked fact still follows its Note).
 - Email-derived rows never feed it: only `source == "manual"` rows and owner edits.
 - The Money transaction API returns `remembered: {id, text} | null`; the drawer's receipt

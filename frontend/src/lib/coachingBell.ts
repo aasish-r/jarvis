@@ -10,6 +10,13 @@ export const COACHING_OFFER = "coaching_offer";
 export const FINANCE_REVIEW = "finance_review";
 /** A Bill about to renew asks "Worth renewing?" (#521). */
 export const FINANCE_RENEWAL = "finance_renewal";
+/**
+ * A card statement needs its password. The bell opens Money settings, never a
+ * chat: a password must not be typed to the assistant.
+ */
+export const FINANCE_STATEMENT_PASSWORD = "finance_statement_password";
+/** Where the bell sends the owner for a `FINANCE_STATEMENT_PASSWORD` item. */
+export const STATEMENT_PASSWORD_LINK = "/money?settings=statements";
 
 const COACHING_TYPES = new Set([COACHING_CHECK_BACK, COACHING_OFFER]);
 
@@ -51,6 +58,7 @@ export function suggestionBellRank(suggestion: {
   parsed_data: Record<string, unknown>;
 }): number {
   if (suggestion.type === FINANCE_RENEWAL) return RENEWAL_RANK;
+  if (suggestion.type === FINANCE_STATEMENT_PASSWORD) return MONEY_ACCOUNT_RANK;
   if (suggestion.type === FINANCE_REVIEW) {
     return suggestion.parsed_data["ref_type"] === "account"
       ? MONEY_ACCOUNT_RANK
@@ -85,6 +93,8 @@ export function suggestionTypeLabel(type: string): string {
       return "Money";
     case FINANCE_RENEWAL:
       return "Renewal";
+    case FINANCE_STATEMENT_PASSWORD:
+      return "Statement password";
     default:
       return type;
   }
@@ -98,6 +108,7 @@ export function suggestionProvenance(
   if (type === COACHING_CHECK_BACK) return "from your tasks";
   if (type === FINANCE_REVIEW) return "needs a look";
   if (type === FINANCE_RENEWAL) return "renews soon";
+  if (type === FINANCE_STATEMENT_PASSWORD) return "opens in Money settings";
   if (inputSourceId) return "from journal";
   return null;
 }

@@ -54,6 +54,10 @@ logger = logging.getLogger(__name__)
 
 IMPORT_REVIEW_NOTE = "Imported from your message history."
 
+# How far apart two senders' alerts for the same toll or card bill may land and still be
+# asked about as one payment (a FASTag alert and its UPI debit can straddle midnight).
+PAIR_WINDOW_DAYS = 1
+
 AUTO_POSTED = "auto_posted"
 CHOSEN = "approved"
 MERGED = "merged"
@@ -539,10 +543,11 @@ async def _find_related_repeat(
     """Tolls and card bills that two senders report once each (never merged: asked).
 
     * **Toll**: a FASTag toll (the tag's own alert, account kind ``wallet``) and the
-      same amount the same day on another account that names a toll / plaza (the
-      UPI or card side), either arriving first.
-    * **Card bill**: the same amount within a day on another payee/account when both
-      read as a card bill (CRED vs the bank's own alert).
+      same amount within :data:`PAIR_WINDOW_DAYS` on another account that names a toll /
+      plaza (the UPI or card side), either arriving first. Only across channels: two
+      FASTag rows are a return trip or a repeat, never this pair.
+    * **Card bill**: the same amount within :data:`PAIR_WINDOW_DAYS` on another
+      payee/account when both read as a card bill (CRED vs the bank's own alert).
     """
     if candidate.amount_minor is None or candidate.occurred_on is None:
         return MatchResult(kind="none")
@@ -551,7 +556,7 @@ async def _find_related_repeat(
     reads_bill = hygiene.reads_card_bill(candidate.merchant)
     if not (reads_toll or reads_bill):
         return MatchResult(kind="none")
-    window = 1 if reads_bill and not reads_toll else 0
+    window = PAIR_WINDOW_DAYS
     statement = select(FinanceTransaction).where(
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
@@ -587,6 +592,9 @@ async def _find_related_repeat(
                     candidate_wallet
                     and not row_wallet
                     and hygiene.reads_toll(row.merchant, row.counterparty)
+                    # A day apart needs a placed account (a real UPI / bank debit): a
+                    # row with none may be an earlier FASTag toll, i.e. a return trip.
+                    and (row.occurred_on == candidate.occurred_on or row.account_id is not None)
                 )
                 or (not candidate_wallet and row_wallet)
             )
@@ -594,7 +602,7 @@ async def _find_related_repeat(
             return MatchResult(
                 kind="medium",
                 transaction_id=row.id,
-                reason="same toll, amount and day on another account; possible duplicate",
+                reason="same toll and amount, within a day, on another account; possible duplicate",
             )
         if reads_bill and (
             hygiene.reads_card_bill(row.merchant, row.counterparty)
@@ -603,7 +611,7 @@ async def _find_related_repeat(
             return MatchResult(
                 kind="medium",
                 transaction_id=row.id,
-                reason="same card bill amount within a day; possible duplicate",
+                reason="same card bill amount, within a day; possible duplicate",
             )
     return MatchResult(kind="none")
 
