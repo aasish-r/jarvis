@@ -74,8 +74,19 @@ clean:
 
 # ─────────────────────────── deploy ────────────────────────────
 # Deployment targets.
+#
+# Production runs on the Azure VM (deploy/azure, scripts deploy/scripts/azure-*);
+# the GCP VM (deploy/terraform) runs only staging. The unprefixed operator targets
+# (ssh, logs, status, url, db-*) reach production; staging-* targets reach the GCP
+# VM. See deploy/README.md.
 
-.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-prod deploy-tag staging-setup staging-logs caddy-deploy unit-deploy ssh logs logs-cloud status url staging-url db-backup db-restore db-pull secret-set secret-rotate-jwt prune-dry prune
+# Public URLs (each VM's Caddy serves its own; DNS is at GoDaddy).
+PROD_URL ?= https://jarvis-assist.help
+STAGING_URL ?= https://staging.jarvis-assist.help
+
+.PHONY: gcp-bootstrap tf-init tf-plan tf-apply tf-destroy deploy deploy-prod deploy-tag staging-setup sync-vm caddy-deploy unit-deploy \
+	ssh logs status url db-backup db-restore db-pull secret-set secret-rotate-jwt \
+	staging-ssh staging-logs staging-logs-cloud staging-status staging-url staging-prune-dry staging-prune
 
 # Which environment `make deploy` targets. Staging is the safe default; use
 # `make deploy-prod` (or ENV=prod) for production.
@@ -127,66 +138,84 @@ staging-setup:
 sync-vm:
 	deploy/scripts/sync-vm.sh
 
-staging-logs:
-	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis-staging -f --no-pager'
-
-# Push deploy/vm/Caddyfile.tmpl to the live VM and reload Caddy gracefully.
+# Push deploy/vm/Caddyfile.tmpl to the GCP (staging) VM and reload Caddy gracefully.
 # cloud-init only runs on first boot, so Caddyfile changes need this target to take effect.
 caddy-deploy:
 	gcloud compute scp deploy/vm/Caddyfile.tmpl \
 	  $$(cd $(TFDIR) && terraform output -raw vm_name):/tmp/Caddyfile.tmpl \
 	  --zone=$$(cd $(TFDIR) && terraform output -raw vm_zone) --tunnel-through-iap
-	deploy/scripts/ssh.sh --command='sudo install -m 0644 /tmp/Caddyfile.tmpl /etc/caddy/Caddyfile && sudo caddy validate --config /etc/caddy/Caddyfile --envfile /etc/jarvis/.env && sudo systemctl reload caddy && sudo systemctl status caddy --no-pager | head -20'
+	deploy/scripts/staging-ssh.sh --command='sudo install -m 0644 /tmp/Caddyfile.tmpl /etc/caddy/Caddyfile && sudo caddy validate --config /etc/caddy/Caddyfile --envfile /etc/jarvis/.env && sudo systemctl reload caddy && sudo systemctl status caddy --no-pager | head -20'
 
-# Push deploy/vm/jarvis.service to the live VM and daemon-reload.
+# Push deploy/vm/jarvis.service to the GCP (staging) VM and daemon-reload. GCP
+# production is disabled since the Azure cutover; this only keeps the rollback
+# unit current. The Azure VM's files are refreshed with `make azure-bootstrap`.
 # cloud-init only runs on first boot, so unit-file changes need this target to take effect.
 unit-deploy:
 	gcloud compute scp deploy/vm/jarvis.service \
 	  $$(cd $(TFDIR) && terraform output -raw vm_name):/tmp/jarvis.service \
 	  --zone=$$(cd $(TFDIR) && terraform output -raw vm_zone) --tunnel-through-iap
-	deploy/scripts/ssh.sh --command='sudo install -m 0644 /tmp/jarvis.service /etc/systemd/system/jarvis.service && sudo systemctl daemon-reload && sudo systemctl show jarvis.service -p TimeoutStartUSec -p ExecStartPre -p ExecStart'
+	deploy/scripts/staging-ssh.sh --command='sudo install -m 0644 /tmp/jarvis.service /etc/systemd/system/jarvis.service && sudo systemctl daemon-reload && sudo systemctl show jarvis.service -p TimeoutStartUSec -p ExecStartPre -p ExecStart'
 
+# ── production (Azure VM) ──
+# Interactive shell, or one command: make ssh CMD='sudo docker ps'
 ssh:
-	deploy/scripts/ssh.sh
+	@SSH_COMMAND='$(SQ_CMD)' deploy/scripts/ssh.sh
 
+# Last LINES (default 200) of a unit's journal, then follow; FOLLOW=0 to stop
+# after printing, UNIT=caddy for another unit. App tracebacks are in the
+# container log: make ssh CMD='sudo docker logs jarvis-jarvis-1 --since 30m'
 logs:
-	deploy/scripts/ssh.sh --command='sudo journalctl -u jarvis -f --no-pager'
+	UNIT=$(UNIT) FOLLOW=$(FOLLOW) LINES=$(LINES) deploy/scripts/azure-logs.sh
 
-# Read app container logs from Cloud Logging (no SSH needed).
-# Override LINES (default 100) or SINCE (default 1h, e.g. 24h, 7d).
-logs-cloud:
-	@PROJECT=$$(cd $(TFDIR) && terraform output -raw project_id); \
-	gcloud logging read 'logName=~"gcplogs-docker-driver" AND jsonPayload.container.metadata.service="jarvis"' \
-	  --project=$$PROJECT --limit=$${LINES:-100} --freshness=$${SINCE:-1h} \
-	  --format='value(timestamp,jsonPayload.message)' --order=asc
-
+# Read-only: units, container, timers, disk, memory, pinned image, local health.
 status:
-	deploy/scripts/ssh.sh --command='systemctl status caddy jarvis jarvis-staging jarvis-backup.timer duckdns-update.timer --no-pager'
+	deploy/scripts/azure-status.sh
 
 url:
-	@cd deploy/terraform && terraform output -raw url && echo
-
-staging-url:
-	@cd deploy/terraform && terraform output -raw staging_url && echo
+	@echo $(PROD_URL)
 
 db-backup:
-	deploy/scripts/ssh.sh --command='sudo systemctl start jarvis-backup.service && echo OK'
+	deploy/scripts/azure-backup.sh
 
 db-restore:
-	@[ -n "$(DATE)" ] || (echo "Usage: make db-restore DATE=YYYY-MM-DD"; exit 1)
-	DATE=$(DATE) deploy/scripts/db-restore.sh
+	DATE=$(DATE) LATEST=$(LATEST) deploy/scripts/azure-db-restore.sh
 
+# Consistent snapshot of the live DB -> ./data/prod-snapshot.db (read-only for prod).
 db-pull:
 	deploy/scripts/db-pull.sh
 
-# Show what's on the VM disk: docker usage summary + image list.
-prune-dry:
-	deploy/scripts/ssh.sh --command='df -h / && echo --- && sudo docker system df && echo --- && sudo docker image ls --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"'
+# ── staging (GCP VM) ──
+# Interactive shell, or one command: make staging-ssh CMD='sudo docker ps'
+staging-ssh:
+	@deploy/scripts/staging-ssh.sh $(if $(CMD),--command='$(SQ_CMD)')
 
-# Reclaim disk by deleting all images not in use by a running container.
+staging-logs:
+	deploy/scripts/staging-ssh.sh --command='sudo journalctl -u jarvis-staging -f --no-pager'
+
+# Read staging container logs from Cloud Logging (no SSH needed; the GCP VM
+# uses the gcplogs driver, Azure does not). Override LINES (default 100) or
+# SINCE (default 1h, e.g. 24h, 7d). Pre-cutover production logs: SERVICE=jarvis.
+staging-logs-cloud:
+	@PROJECT=$$(cd $(TFDIR) && terraform output -raw project_id); \
+	gcloud logging read 'logName=~"gcplogs-docker-driver" AND jsonPayload.container.metadata.service="$(or $(SERVICE),jarvis-staging)"' \
+	  --project=$$PROJECT --limit=$${LINES:-100} --freshness=$${SINCE:-1h} \
+	  --format='value(timestamp,jsonPayload.message)' --order=asc
+
+staging-status:
+	deploy/scripts/staging-ssh.sh --command='systemctl status caddy jarvis-staging --no-pager'
+
+staging-url:
+	@echo $(STAGING_URL)
+
+# Show what's on the GCP VM disk: docker usage summary + image list. (The Azure
+# VM prunes its own images daily via jarvis-prune.timer.)
+staging-prune-dry:
+	deploy/scripts/staging-ssh.sh --command='df -h / && echo --- && sudo docker system df && echo --- && sudo docker image ls --format "table {{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}"'
+
+# Reclaim GCP VM disk by deleting all images not in use by a running container.
 # Safe: docker refuses to prune an image that's currently in use.
-prune:
-	deploy/scripts/ssh.sh --command='sudo docker image prune -af && sudo docker system df && df -h /'
+staging-prune:
+	deploy/scripts/staging-ssh.sh --command='sudo docker image prune -af && sudo docker system df && df -h /'
 
 # Quote a secret value for the shell. `$(value ...)` reads the command-line
 # value verbatim — `$(VALUE)` would make make expand `$` and backticks itself —
@@ -194,8 +223,12 @@ prune:
 # single-quoted shell word in the recipe.
 SECRET_SQ := '
 SECRET_VALUE = $(subst $(SECRET_SQ),$(SECRET_SQ)\$(SECRET_SQ)$(SECRET_SQ),$(value VALUE))
+# Same quoting for the remote command of `make ssh CMD=...`.
+SQ_CMD = $(subst $(SECRET_SQ),$(SECRET_SQ)\$(SECRET_SQ)$(SECRET_SQ),$(value CMD))
 
-# Set or rotate a secret, then refresh the VM env and restart the service.
+# Set or rotate a secret, then re-render the production env on the Azure VM and
+# restart the app (azure-env-push + azure-restart). Staging reads Secret Manager
+# itself on its next restart or deploy.
 # If the Secret Manager secret does not exist yet it is created first and the
 # VM service account is granted access to it: Terraform only binds the secrets
 # it manages itself, so a manually created SMTP secret would otherwise be
@@ -221,19 +254,18 @@ secret-set:
 	fi; \
 	printf '%s' '$(SECRET_VALUE)' | gcloud secrets versions add $$SECRET_NAME --data-file=- && \
 	echo "Updated $$SECRET_NAME" && \
-	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
+	deploy/scripts/azure-env-push.sh && deploy/scripts/azure-restart.sh
 
 secret-rotate-jwt:
 	@NEW=$$(openssl rand -hex 32); \
 	printf '%s' "$$NEW" | gcloud secrets versions add jarvis-jwt-secret --data-file=- && \
 	echo "Rotated JWT_SECRET. All existing sessions invalidated." && \
-	deploy/scripts/ssh.sh --command='sudo /opt/jarvis/load-env.sh && sudo systemctl restart jarvis.service'
+	deploy/scripts/azure-env-push.sh && deploy/scripts/azure-restart.sh
 
-# ────────────────────── Azure production (cutover) ─────────────────────
-# Production runs on an Azure free-account VM in India after cutover; staging
-# stays on the existing GCP e2-micro. Full procedure + rollback:
-# docs/runbook/production-azure.md. The gcp/prod targets above are UNCHANGED and
-# are still the rollback path until `make azure-cutover-finalize` runs.
+# ────────────────────────── Azure production ─────────────────────────
+# Production runs on an Azure free-account VM in India; staging stays on the
+# existing GCP e2-micro. Full procedure + rollback: docs/runbook/production-azure.md.
+# The unprefixed ssh/logs/status/db-* targets above call these same scripts.
 
 .PHONY: azure-preflight azure-init azure-plan azure-apply azure-destroy azure-output \
 	azure-ssh azure-status azure-health azure-logs azure-restart azure-backup \

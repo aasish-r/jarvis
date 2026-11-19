@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Shared helpers for the Azure production scripts. Source this file; do not run it.
 #
-# Everything reads the Terraform outputs from deploy/azure, so the scripts need
-# `make azure-init && make azure-apply` to have run at least once. Values can be
-# overridden with AZURE_VM_HOST / AZURE_VM_USER / AZURE_SSH_KEY (handy when
-# Terraform state is on another machine, or for a rollback VM).
+# Connection details come from the Terraform outputs in deploy/azure when the
+# (local) state is on this machine, otherwise from the Azure CLI (`az login`)
+# plus the deploy/azure/variables.tf defaults. Values can be overridden with
+# AZURE_VM_HOST / AZURE_VM_USER / AZURE_SSH_KEY (e.g. for a rollback VM).
 set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -27,20 +27,51 @@ gcp_tf_output() {
   terraform -chdir="$GCP_TFDIR" output -raw "$1" 2>/dev/null
 }
 
+azure_tf_output_quiet() {
+  terraform -chdir="$AZURE_TFDIR" output -raw "$1" 2>/dev/null | grep . || return 1
+}
+
+# The string default of a variable in deploy/azure/variables.tf. Used when the
+# Terraform state is not on this machine (it is local state, kept on whichever
+# laptop applied it), so the scripts still derive names from one source.
+azure_tf_var_default() {
+  awk -v name="$1" '
+    $0 ~ "^variable \"" name "\"" { inside = 1; next }
+    inside && /^}/ { exit }
+    inside && $1 == "default" { sub(/^[^=]*= *"/, ""); sub(/".*$/, ""); print; exit }
+  ' "$AZURE_TFDIR/variables.tf"
+}
+
+# Without local state, ask Azure for the static IP by the names the stack gives
+# it (rg-/pip-<project>-<environment>, see deploy/azure/network.tf).
+azure_cli_public_ip() {
+  command -v az >/dev/null 2>&1 || return 1
+  local prefix
+  prefix="$(azure_tf_var_default project)-$(azure_tf_var_default environment)"
+  az network public-ip show \
+    --resource-group "${AZURE_RESOURCE_GROUP:-rg-$prefix}" \
+    --name "${AZURE_PUBLIC_IP_NAME:-pip-$prefix}" \
+    --query ipAddress -o tsv 2>/dev/null | tr -d '\r' | grep .
+}
+
 # Resolve connection details eagerly so a missing/unapplied stack produces one
-# clear message instead of a confusing blank-host failure later.
+# clear message instead of a confusing blank-host failure later. Order: explicit
+# env var, Terraform output, then (no local state) the Azure CLI and the
+# variables.tf defaults.
 if [[ -z "${AZURE_VM_HOST:-}" ]]; then
-  if ! AZURE_VM_HOST="$(azure_tf_output public_ip)"; then
-    echo "Hint: deploy/scripts/azure-setup-wizard.sh provisions the stack; or set AZURE_VM_HOST/AZURE_VM_USER/AZURE_SSH_KEY yourself." >&2
+  if ! AZURE_VM_HOST="$(azure_tf_output_quiet public_ip || azure_cli_public_ip)"; then
+    echo "Cannot find the Azure production VM: no Terraform output in deploy/azure and 'az network public-ip show' failed." >&2
+    echo "Run 'az login' (or 'make azure-init && make azure-apply' on the machine with the state), or set AZURE_VM_HOST/AZURE_VM_USER/AZURE_SSH_KEY." >&2
     exit 1
   fi
 fi
 if [[ -z "${AZURE_VM_USER:-}" ]]; then
-  if ! AZURE_VM_USER="$(azure_tf_output ssh_user)"; then exit 1; fi
+  AZURE_VM_USER="$(azure_tf_output_quiet ssh_user || azure_tf_var_default admin_username)"
 fi
 if [[ -z "${AZURE_SSH_KEY:-}" ]]; then
-  if ! AZURE_SSH_KEY="$(azure_tf_output ssh_public_key_path)"; then exit 1; fi
+  AZURE_SSH_KEY="$(azure_tf_output_quiet ssh_public_key_path || azure_tf_var_default ssh_public_key_path)"
 fi
+AZURE_SSH_KEY="${AZURE_SSH_KEY/#\~/$HOME}"
 if [[ "$AZURE_SSH_KEY" == *.pub ]]; then
   AZURE_SSH_KEY="${AZURE_SSH_KEY%.pub}"
 fi
