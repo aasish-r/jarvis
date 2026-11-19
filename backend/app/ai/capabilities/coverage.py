@@ -218,9 +218,12 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # new tools: finance.summary carries the month's Spent / Invested /
         # Came in / Moved, finance.list_transactions returns titles and tags and
         # filters by tag and type, and log/update take title, tags, place and
-        # the investment type. Payee rules have no Assistant tool by design —
-        # they are taught from a correction ("always for this payee", #357) on
-        # the REST surface, not a second write the model must choose. Holdings
+        # the investment type. Payee rules have no standalone Assistant tool by
+        # design — they are taught from a correction ("always for this payee",
+        # #357) on the REST surface, or from a Money answer: `for_payee` on
+        # update_expense / the Pane's answer_review (#522) teaches the rule and
+        # resolves the payee's other waiting rows in the same undoable write,
+        # not a second write the model must choose. Holdings
         # from CAS statements (#359) ride on finance.summary too; the CAS
         # password is a settings-drawer secret with no Assistant tool by design.
         # Family money rides on the same tools: the `family` type on list/log/

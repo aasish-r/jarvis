@@ -15,6 +15,7 @@ import {
   Heading,
   SectionLabel,
   Text,
+  Toggle,
 } from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
@@ -39,6 +40,8 @@ export function FinanceReviewView({
   const viewActions = useViewActions();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The row the toggle was switched on for, so moving to another row resets it.
+  const [alwaysForRow, setAlwaysForRow] = useState<string | null>(null);
   const row = payload.transaction;
   const canAnswer = Boolean(componentId && viewActions && actions?.answer);
   const amount = feedAmount(row);
@@ -49,6 +52,8 @@ export function FinanceReviewView({
   const typeLabel =
     DIRECTION_LABELS[row.direction as keyof typeof DIRECTION_LABELS] ??
     row.direction;
+  const teachPayee = Boolean(payload.can_teach_payee && payee);
+  const always = teachPayee && alwaysForRow === row.id;
   const meta = [formatShortDate(row.occurred_on), account, row.place]
     .filter(Boolean)
     .join(" · ");
@@ -61,6 +66,7 @@ export function FinanceReviewView({
       await viewActions.invokeAction(componentId, "answer", {
         expense_id: row.id,
         answer: label,
+        ...(always ? { for_payee: true } : {}),
       });
     } catch {
       setError("That answer didn't save. Try again, or tell me in chat.");
@@ -151,6 +157,25 @@ export function FinanceReviewView({
                   {option.label}
                 </Button>
               ))}
+            </div>
+          ) : null}
+          {teachPayee ? (
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <Text variant="body" className="block truncate">
+                  Always for {payee}
+                </Text>
+                {payload.payee_waiting_count > 0 ? (
+                  <Text variant="dim" className="block">
+                    {payload.payee_waiting_count} more from {payee}
+                  </Text>
+                ) : null}
+              </div>
+              <Toggle
+                checked={always}
+                onChange={(next) => setAlwaysForRow(next ? row.id : null)}
+                label={`Always for ${payee}`}
+              />
             </div>
           ) : null}
           <Text variant="dim" className="mt-2 block">

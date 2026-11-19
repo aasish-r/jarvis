@@ -274,7 +274,8 @@ MONEY_REVIEW_GUIDANCE = (
     'expense" and call the tool it returns. To pick one of the answers (including '
     '"yes it\'s mine"), pass it as the answer; to say what it is in other words (a '
     "title, Head, tags, type or who was paid), set those fields with status "
-    '"posted" so it stops waiting. Leave the id out to mean this payment, and pass the '
+    '"posted" so it stops waiting. If it holds for this payee from now on ("always", '
+    '"every time"), also pass for_payee=true. Leave the id out to mean this payment, and pass the '
     'id for any other one. An account that is not theirs ("not my card") is archived by '
     "the user in Money settings, never from chat. Each answer returns the next open "
     "question: offer it. This state is re-read every turn — trust it over anything said earlier."
@@ -336,6 +337,17 @@ async def build_active_money_review(
             f"- an account question: {question.waiting_count} payment(s) on this account "
             "wait on the answer."
         )
+    else:
+        from app.ai.capabilities.finance import payee_waiting_ids
+
+        others = await payee_waiting_ids(
+            db, user_id, row, await review_queue.open_questions(db, user_id)
+        )
+        if others:
+            facts.append(
+                f"- {len(others)} other payment(s) from this payee wait on a question too; "
+                "for_payee answers them all and teaches the rule."
+            )
     answers = " | ".join(
         f'"{value(option.get("label"), _MONEY_LABEL_LIMIT)}"'
         for option in (row.review_options or [])
