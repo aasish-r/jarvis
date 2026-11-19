@@ -473,6 +473,10 @@ only trimmed). When an owner-written Note is created or changes (REST, `finance.
 `money` Memory (`source=finance_note`, ref = this Expense) is saved automatically; a changed
 Note rewrites it, a cleared or ordinary one forgets it; ordinary comments produce nothing.
 A Note is never lost to a slow or failing model call (the work is post-commit and swallowed).
+Deleting the Expense (`service.soft_delete_transaction`, so the router, `finance.delete_expense`
+and capture merges alike) forgets its active value; restoring it (`restore_transaction`) brings
+back exactly the values that delete forgot, matched by `forgotten_at == deleted_at`. A value the
+owner forgot themselves (the receipt's X) before the delete stays forgotten (#532).
 See `domains/memory/README.md` for the Memory side.
 
 - Transaction responses carry `remembered: {id, text} | null` (the active linked Memory). The

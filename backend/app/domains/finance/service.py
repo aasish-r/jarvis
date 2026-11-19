@@ -2064,6 +2064,7 @@ async def soft_delete_transaction(
 ) -> FinanceTransaction:
     transaction.deleted_at = _utcnow()
     await db.flush()
+    await money_values.forget_for_transaction(db, transaction.user_id, transaction)
     await retrip_owner(db, transaction.user_id)
     await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
@@ -2074,8 +2075,10 @@ async def soft_delete_transaction(
 async def restore_transaction(
     db: AsyncSession, transaction: FinanceTransaction
 ) -> FinanceTransaction:
+    deleted_at = transaction.deleted_at
     transaction.deleted_at = None
     await db.flush()
+    await money_values.restore_for_transaction(db, transaction.user_id, transaction, deleted_at)
     await retrip_owner(db, transaction.user_id)
     await _sync_bell(db, transaction.user_id)
     await db.refresh(transaction)
