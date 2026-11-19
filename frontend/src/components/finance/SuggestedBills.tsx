@@ -7,6 +7,8 @@ interface Props {
   suggestions: FinanceSuggestedBill[];
   /** Create the Bill the suggestion describes (one tap, no form). */
   onAdd(suggestion: FinanceSuggestedBill): Promise<void>;
+  /** Turn the suggestion down for good ("Not a bill"). */
+  onDismiss(suggestion: FinanceSuggestedBill): Promise<void>;
 }
 
 function describe(suggestion: FinanceSuggestedBill): string {
@@ -24,17 +26,20 @@ function describe(suggestion: FinanceSuggestedBill): string {
  * Bills the recurring detector found in the ledger. A tap creates the Bill with
  * its payee attached, so the Expenses that pay it attach on their own.
  */
-export function SuggestedBills({ suggestions, onAdd }: Props) {
+export function SuggestedBills({ suggestions, onAdd, onDismiss }: Props) {
   const [adding, setAdding] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
   if (suggestions.length === 0) return null;
 
-  async function handleAdd(suggestion: FinanceSuggestedBill) {
+  async function run(
+    suggestion: FinanceSuggestedBill,
+    action: (suggestion: FinanceSuggestedBill) => Promise<void>,
+  ) {
     setAdding(suggestion.payee_match_key);
     setFailed(null);
     try {
-      await onAdd(suggestion);
+      await action(suggestion);
     } catch (err) {
       console.error("Suggested Bill failed", err);
       setFailed(suggestion.payee_match_key);
@@ -65,19 +70,30 @@ export function SuggestedBills({ suggestions, onAdd }: Props) {
               <Text variant="dim">
                 Next {formatShortDate(suggestion.due_on)}
               </Text>
-              <Button
-                variant="text"
-                size="sm"
-                loading={adding === suggestion.payee_match_key}
-                onClick={() => void handleAdd(suggestion)}
-                aria-label={`Track ${suggestion.name}`}
-              >
-                Track
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="text"
+                  size="sm"
+                  disabled={adding === suggestion.payee_match_key}
+                  onClick={() => void run(suggestion, onDismiss)}
+                  aria-label={`Not a bill: ${suggestion.name}`}
+                >
+                  Not a bill
+                </Button>
+                <Button
+                  variant="text"
+                  size="sm"
+                  loading={adding === suggestion.payee_match_key}
+                  onClick={() => void run(suggestion, onAdd)}
+                  aria-label={`Track ${suggestion.name}`}
+                >
+                  Track
+                </Button>
+              </div>
             </div>
             {failed === suggestion.payee_match_key ? (
               <Text variant="muted" role="alert" tone="danger">
-                That Bill didn't save. Try again.
+                That didn't save. Try again.
               </Text>
             ) : null}
           </li>

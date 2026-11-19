@@ -18,6 +18,7 @@ import {
   useCreateBill,
   useCreateRule,
   useDeleteBill,
+  useDismissSuggestedBill,
   useDeleteRule,
   useDisconnectGmail,
   useFinanceAccounts,
@@ -31,6 +32,7 @@ import {
   useSetStatementPassword,
   useUpdateAccount,
   useSuggestedBills,
+  useUndismissSuggestedBill,
   useUpdateBill,
   useUpdateFinanceSettings,
 } from "../../hooks/useFinance";
@@ -396,6 +398,8 @@ function BillsSection() {
   const createBill = useCreateBill();
   const updateBill = useUpdateBill();
   const deleteBill = useDeleteBill();
+  const dismissSuggestion = useDismissSuggestedBill();
+  const undismissSuggestion = useUndismissSuggestedBill();
 
   if (billsQuery.isError) {
     return (
@@ -412,6 +416,14 @@ function BillsSection() {
     <div className="space-y-3">
       <SuggestedBills
         suggestions={suggestionsQuery.data ?? []}
+        onDismiss={async (suggestion) => {
+          await dismissSuggestion.mutateAsync(suggestion.payee_match_key);
+          undoToast({
+            message: "Won't suggest it again.",
+            undo: () =>
+              undismissSuggestion.mutateAsync(suggestion.payee_match_key),
+          });
+        }}
         onAdd={async (suggestion) => {
           const bill = await createBill.mutateAsync({
             name: suggestion.name,

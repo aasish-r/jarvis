@@ -276,7 +276,10 @@ detector's payees (monthly, yearly and the likely-yearly single charges) that no
 with the key, paused included). Each carries what a one-tap create sends: name, amount (the typical
 amount), recurrence (`monthly`, else `yearly`), `due_on` (one cycle after the last charge) and the
 payee key. Money settings shows them above the Bills card ("Looks like Netflix ₹499/mo — track it?").
-Not built: dismissing a suggestion other than by tracking or pausing a Bill. A card's annual or
+Each suggestion also has **Not a bill**: `PUT /bills/suggestions/{payee_key}/dismissal` stores a
+`finance_dismissed_suggestions` row (unique per owner and `payee_match_key`; repeating it is a no-op)
+and `suggested_bills` never offers that key again, a card's annual-fee suggestion included;
+`DELETE` on the same path is the undo (the settings drawer's toast). A card's annual or
 renewal fee read from its statement (#528) is also a suggestion: a `yearly` Bill named "<card> annual
 fee", `account_id` set to the card, due one year after the fee line's date, with `account_id` on the
 suggestion so the one-tap create attaches it. A card with any yearly Bill (paused included) is
@@ -674,6 +677,7 @@ answers keep their empty patch.
   `paid_on` is the current cycle's attached payment; `payee_match_key` and `benefit_rule` are writable; `value` is the cycle ledger (#520).
 - `GET|PUT|DELETE /transactions/{id}/value-link` — the Expense's manual saved / earned link to a Bill (#520).
 - `GET /bills/suggestions` — Suggested Bills from the recurring detector (#519).
+- `PUT|DELETE /bills/suggestions/{payee_key}/dismissal` — "Not a bill" and its undo (#533).
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
   capture review queue; accept optionally overrides the suggested Head.
