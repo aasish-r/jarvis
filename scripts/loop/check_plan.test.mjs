@@ -80,3 +80,12 @@ test("example.mission.json: no overlap or field problems", () => {
   assert.ok(!has(p, /both own/), p.join("\n"));
   assert.ok(!has(p, /missing|invalid|duplicate|unknown/), p.join("\n"));
 });
+
+test("glob overlap is checked properly", () => {
+  const pair = (a, b) => checkPlan(plan([task("T1", { owns: [a] }), task("T2", { owns: [b] })]));
+  assert.ok(has(pair("backend/app/*.py", "backend/app/x.py"), /both own/));
+  assert.ok(has(pair("backend/app/domains/tasks", "backend/app/domains/tasks/x.py"), /both own/));
+  assert.ok(has(pair("src/foo**", "src/foobar/x"), /both own/));
+  assert.deepEqual(pair("src/a/**", "src/b/x"), []);
+  assert.deepEqual(pair("backend/app/*.py", "backend/app/sub/x.py"), []);
+});

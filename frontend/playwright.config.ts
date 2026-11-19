@@ -9,11 +9,13 @@ if (existsSync(localEnv)) process.loadEnvFile(localEnv);
 const STAGING_URL = "https://staging.jarvis-assist.help";
 const baseURL = process.env.E2E_BASE_URL || STAGING_URL;
 
-// Hard guard: the suite creates and deletes data and must never touch prod.
-const host = new URL(baseURL).hostname;
-if (host === "jarvis-assist.help" || host === "www.jarvis-assist.help") {
+// Hard guard (allowlist): the suite creates and deletes data, so it only runs
+// against staging or a local server.
+const ALLOWED_HOSTS = ["staging.jarvis-assist.help", "localhost", "127.0.0.1"];
+const host = new URL(baseURL).hostname.replace(/\.$/, "").toLowerCase();
+if (!ALLOWED_HOSTS.includes(host) && !host.endsWith(".localhost")) {
   throw new Error(
-    `Refusing to run e2e against production (${host}). Use staging or a local server.`,
+    `Refusing to run e2e against a non-allowlisted host (${host}). Allowed hosts: staging.jarvis-assist.help, localhost, 127.0.0.1, *.localhost.`,
   );
 }
 
@@ -36,6 +38,9 @@ export default defineConfig({
       name: "setup",
       testDir: "e2e",
       testMatch: /auth\.setup\.ts/,
+      // The setup handles the bearer token: never record it.
+      retries: 0,
+      use: { trace: "off", video: "off", screenshot: "off" },
     },
     {
       name: "chromium",

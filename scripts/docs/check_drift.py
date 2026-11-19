@@ -105,7 +105,14 @@ def parse_covers(text: str) -> list[str]:
 
 @cache
 def _glob_regex(pattern: str) -> re.Pattern[str]:
-    """Compile a repo glob: ``**`` spans directories, ``*`` and ``?`` do not."""
+    """Compile a repo glob: ``**`` spans directories, ``*`` and ``?`` do not.
+
+    An entry ending in ``/``, or naming an existing directory, means ``dir/**``.
+    """
+    if pattern.endswith("/"):
+        pattern += "**"
+    elif not any(c in pattern for c in "*?") and (REPO_ROOT / pattern).is_dir():
+        pattern += "/**"
     out = []
     i = 0
     while i < len(pattern):

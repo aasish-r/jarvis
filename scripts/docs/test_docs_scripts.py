@@ -70,6 +70,11 @@ class GlobTest(unittest.TestCase):
             check_drift.matches("backend/app/domains/tasksx/a.py", "backend/app/domains/tasks/**")
         )
 
+    def test_directory_entry_covers_everything_under_it(self) -> None:
+        self.assertTrue(check_drift.matches("backend/app/domains/tasks/a/b.py", "backend/app/domains/tasks/"))
+        self.assertTrue(check_drift.matches("backend/app/ai/capabilities/x.py", "backend/app/ai/capabilities"))
+        self.assertFalse(check_drift.matches("backend/app/ai/capabilitiesx/x.py", "backend/app/ai/capabilities"))
+
     def test_single_star_stays_in_directory(self) -> None:
         self.assertTrue(
             check_drift.matches("frontend/src/pages/Money.tsx", "frontend/src/pages/Money*.tsx")

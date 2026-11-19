@@ -7,9 +7,12 @@ if (existsSync(localEnv)) process.loadEnvFile(localEnv);
 
 const baseURL =
   process.env.E2E_BASE_URL || "https://staging.jarvis-assist.help";
-const host = new URL(baseURL).hostname;
-if (host === "jarvis-assist.help" || host === "www.jarvis-assist.help") {
-  throw new Error(`Refusing to explore production (${host}).`);
+const ALLOWED_HOSTS = ["staging.jarvis-assist.help", "localhost", "127.0.0.1"];
+const host = new URL(baseURL).hostname.replace(/\.$/, "").toLowerCase();
+if (!ALLOWED_HOSTS.includes(host) && !host.endsWith(".localhost")) {
+  throw new Error(
+    `Refusing to explore a non-allowlisted host (${host}). Allowed hosts: staging.jarvis-assist.help, localhost, 127.0.0.1, *.localhost.`,
+  );
 }
 
 const mission = process.env.EXPLORE_MISSION ?? ".scratch/explore";
