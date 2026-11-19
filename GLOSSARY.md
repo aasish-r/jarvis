@@ -300,6 +300,14 @@ credited and lowers total Spent, but it belongs to no Head. It is a property of
 the refund, not a type, a second transaction or a Head.
 _Avoid_: Reward, rebate, bonus, discount.
 
+**Recurring**:
+A payee Jarvis derives as charging on a monthly or yearly cadence at a similar amount,
+from the history of its payee match key. It is never stored or marked by hand, and a
+single likely-yearly charge ("Annual fee") is only a suggestion, not Recurring.
+Domain: `backend/app/domains/finance/recurring.py` (#524). Not a Recurring task
+(a repeat rule on a task).
+_Avoid_: Subscription (as a stored type), repeating, regular, Bill (a Bill is declared).
+
 **Transfer**:
 Money moving between the owner's own places — a credit-card bill payment, a
 bank-to-bank move, or a load into a wallet the owner tracks (a FASTag recharge,
