@@ -73,6 +73,10 @@ Living behavior records are the per-domain READMEs (`backend/app/domains/<domain
 
 `/ask-matt` maps the skills; `/feature-delivery` is this repo's main flow. Requirements and tickets live on the issue tracker (`/to-spec` → `/to-tickets`), not as dated repo docs. `/wayfinder` is for efforts too big for one session.
 
+### Cloud sessions
+
+Claude Code cloud sessions install dependencies through a `SessionStart` hook (`scripts/cloud-setup.sh`, a no-op locally). Setup, network, known test exclusions and push rules: `docs/agents/cloud-sessions.md`.
+
 ### Subagents
 
 Subagents inherit the session model; model-id guidance is in `docs/agents/subagents.md`.

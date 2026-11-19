@@ -1,0 +1,84 @@
+# Cloud sessions (Claude Code on the web)
+
+How a Claude Code cloud session gets a working checkout, and what it can and can't do. Verified in a cloud session on 2026-11-19.
+
+## Needs the owner
+
+1. **Direct pushes to `main` from cloud: allowed.** This doc's own commit was pushed straight to `main` from a cloud session (`git push origin HEAD:main`). If a later session's push is refused, the git proxy is restricting it to the session's `claude/` branch: push that branch and open a PR instead.
+2. **Network: no change needed.** The Default environment ("Limited" network with package managers allowed) is enough. If you make a dedicated environment for parallel agents, keep **package managers allowed** on, and leave MCP servers allowed if agents use the GitHub tools. No extra hosts are needed.
+3. **Secrets: none.** The tests, lint and typecheck need no API keys, so don't add an `LLM_API_KEY` to the cloud environment. LLM hosts such as `api.deepseek.com` are blocked, which is what we want. The 4 tests listed under [Known test exclusions](#known-test-exclusions) would make real LLM calls if a key and the host were both available.
+4. **The hook only runs once it's on `main`.** A session runs the hook from the branch it checks out. Until this change merges, new sessions start without dependencies installed. They can run `CLAUDE_CODE_REMOTE=true bash scripts/cloud-setup.sh` by hand.
+5. **Optional, for faster cold starts:** paste this into the environment's *Setup script* field (claude.ai, environment settings). It pre-installs dependencies when the container is built. The hook still runs at session start, but it then has almost nothing to do.
+   ```bash
+   if [ -d jarvis ]; then (cd jarvis && CLAUDE_CODE_REMOTE=true bash scripts/cloud-setup.sh); fi
+   ```
+
+## How a session is set up
+
+`.claude/settings.json` registers a `SessionStart` hook that runs `scripts/cloud-setup.sh`. The script:
+
+- exits at once unless `CLAUDE_CODE_REMOTE=true`, so local sessions (Windows included) are not affected. Git Bash on Windows runs it and it exits with no output;
+- puts **Node 24** (`.nvmrc`) on PATH. It uses `/opt/node24` from the cloud image, or falls back to `nvm install 24`. The image's default `node` is 22;
+- sets `UV_PYTHON=3.12` (`.python-version`) and runs `uv sync --extra dev --frozen` in `backend/`. `--frozen` matches CI, so `uv.lock` is never rewritten;
+- runs `npm ci` in `frontend/`. It installs exactly what `package-lock.json` lists and never rewrites it, which keeps parallel agents from committing lockfile churn;
+- installs the pre-commit git hook, as `make setup` does;
+- persists `PATH` and `UV_PYTHON` for the session's later shell commands through `$CLAUDE_ENV_FILE`.
+
+Each install is skipped while its inputs are unchanged. A sha256 of the script, the version pin and the manifest plus lockfile is stored in `backend/.venv/.cloud-setup.sha256` and `frontend/node_modules/.cloud-setup.sha256`. Both locations are gitignored, so the hash disappears along with the packages. Timings measured here:
+
+| Run | Time |
+| --- | --- |
+| Re-run, nothing changed | ~0.2 s |
+| Reinstall with warm uv/npm caches | ~10 s |
+| Cold `npm ci` | ~55 s |
+
+Once the hook has run, use the normal targets: `make test-backend`, `make test-frontend`, `make lint`, `make typecheck`.
+
+## Network access
+
+The **Limited** level with package managers allowed covers everything:
+
+| Host | Used for |
+| --- | --- |
+| `pypi.org`, `files.pythonhosted.org` | `uv sync` |
+| `registry.npmjs.org` | `npm ci` |
+| `github.com` (via the session git proxy) | clone/push, and the pre-commit hook repos (detect-secrets, ruff-pre-commit, pre-commit-terraform) |
+| `raw.githubusercontent.com` | litellm fetches its model-cost map at import time. Tests pass whether or not this host is reachable |
+| `nodejs.org` | only for the `nvm install 24` fallback, which the current image doesn't need |
+
+Blocked, which is expected: `api.deepseek.com` and every other LLM provider.
+
+## Results from the cloud (2026-11-19, 4 vCPU)
+
+| Command | Result |
+| --- | --- |
+| `make test-backend` | **pass**: 4196 passed, 13 skipped, 0 failed (~2 min 25 s) |
+| `make test-frontend` | **pass**: 222 files, 1808 tests passed, 0 failed (~65 s) |
+| `make lint` | **pass**: ruff check + ruff format clean, eslint + prettier clean, `tsc -b` clean |
+| `make typecheck` | **pass** (~10 s) |
+
+The frontend run prints `ECONNREFUSED 127.0.0.1:3000` stack traces to stderr. This is noise from the DOM test environment and fails nothing.
+
+## Known test exclusions
+
+- **13 skipped, by design:** `tests/ai/test_meal_extractor.py::test_live_*` is marked `live_api` and skips without `LLM_API_KEY`. Never run it in the cloud.
+- **4 tests reach a real LLM because a path is not mocked.** They pass offline only because the blocked call fails and the code swallows the error. With a key and network access they would make paid DeepSeek calls:
+  - `tests/domains/test_session_feedback_router.py::test_post_feedback_creates`
+  - `tests/domains/test_session_feedback_router.py::test_get_feedback_returns_existing`
+  - `tests/domains/test_session_feedback_router.py::test_day_read_includes_resolved_block_and_feedback`
+
+    These three go through planner feedback → `extract_and_attach_learning` → `app/ai/feedback_learning_extractor.py`.
+  - `tests/domains/test_fitness_capture.py::test_capture_user_declared_meal_kcal_flows_to_suggestion`
+
+    This one goes through fitness capture → `enrich_meal_items` → `app/ai/food_lookup.py::_llm_lookup`.
+- **Not covered in the cloud:**
+  - Android (`mobile/`): there is no `ANDROID_HOME` or Android SDK here. CI's `mobile` job covers it.
+  - The `terraform_fmt` pre-commit hook: `terraform` is not installed. The hook fires only when `.tf` files are staged. Agents shouldn't touch `deploy/`; if one must, commit with `SKIP=terraform_fmt`.
+
+## Committing and pushing from a cloud session
+
+1. Before committing, run `cd backend && uv run ruff check . && uv run ruff format .` and `cd frontend && npm run lint`. The pre-commit hook re-runs ruff, detect-secrets and the frontend lint + typecheck when frontend files are staged.
+2. Use a conventional commit, ending with the co-author trailer the session gives you.
+3. Rebase on the latest main (`git fetch origin main && git rebase origin/main`), then push straight to main: `git push origin HEAD:main`. No feature branches. A push to `main` runs CI and deploys to staging.
+4. If the push is rejected because main moved on, fetch, rebase and push again. Never force-push `main`.
+5. Never create `v*` tags: they deploy production.
