@@ -320,9 +320,9 @@ _Avoid_: Subscription (as a stored type), repeating, regular, Bill (a Bill is de
 
 **Transfer**:
 Money moving between the owner's own places — a credit-card bill payment, a
-bank-to-bank move, or a load into a wallet the owner tracks (a FASTag recharge,
-whose tolls are the spending) — recorded in Money but never counted as spending
-or income.
+bank-to-bank move, a load into a wallet the owner tracks (a FASTag recharge,
+whose tolls are the spending), or a payment to a Loan (bank -> loan account) —
+recorded in Money but never counted as spending or income.
 The row may name the other own account it went to. Cash is not a tracked place.
 The month shows transfers as **Moved between yours**. Domain:
 `backend/app/domains/finance/`.
@@ -379,6 +379,22 @@ holdings; an older one changes nothing. Read from the statement and proven by
 units × price = value, never priced live, and separate from Investment rows,
 which record money put in. Domain: `backend/app/domains/finance/` (#359).
 _Avoid_: Portfolio value, net worth, live price, investment (the money-in row).
+
+**Loan**:
+An account of kind `loan` the owner owes to a lender — today the loan against
+securities with Bajaj Finance, keyed on the lender's loan account number. Its
+balance is the **outstanding** owed (the report's "Loan Amount"); it also shows
+the **pledged value** (the market value of the securities held as collateral),
+the drawing power, interest and charges due, and the report's own safety
+figures: a **shortfall** or a DP-to-loan below 100% means the loan is short.
+The lender's newest valuation report sets the figures, the way the newest CAS
+sets Holdings; an older report changes nothing. A payment to the lender is a
+Transfer (Moved, bank -> loan) that lowers the outstanding, never Spent;
+interest and charges are recorded on the loan, never booked as spending; and
+the outstanding is never part of Available. Domain:
+`backend/app/domains/finance/` (#541).
+_Avoid_: Head (a Loan Head would count principal as Spent), debt category,
+liability, EMI.
 
 **Tag**:
 A short lower-kebab label on a ledger row (`car`, `vizag-trip`) that cuts across
