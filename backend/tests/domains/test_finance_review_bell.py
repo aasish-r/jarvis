@@ -63,7 +63,16 @@ async def _waiting_on_account(db, user_id, account, *, amount=388300, day=DAY):
     )
 
 
-async def _row_question(db, user_id, *, amount=388300, day=DAY, merchant="HP Petrol"):
+def _pump(amount: int) -> str:
+    """A payee per amount: one payee's type questions are one question (a payee
+    group), so rows meant as separate questions name separate payees."""
+    if amount == 388300:
+        return "HP Petrol"
+    return "Pump " + "".join(chr(ord("a") + int(digit)) for digit in str(amount))
+
+
+async def _row_question(db, user_id, *, amount=388300, day=DAY, merchant=None):
+    merchant = merchant or _pump(amount)
     await service.ensure_default_heads(db, user_id)
     return await service.create_transaction(
         db,

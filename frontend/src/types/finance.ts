@@ -642,7 +642,7 @@ export interface FinanceReviewPayload extends Record<string, unknown> {
   /** The question's identity: the account for an account question, else the row. */
   ref: { type: "account" | "row"; id: string } | null;
   asks_account: boolean;
-  /** Rows waiting on this account's answer (account questions). */
+  /** Rows this question's answer settles (an account's rows, or a payee group's). */
   waiting_count: number;
   evidence: FinanceEvidence[];
   answered: boolean;
@@ -652,7 +652,7 @@ export interface FinanceReviewPayload extends Record<string, unknown> {
   open_count: number;
   /** A row question with a payee: the answer can also teach that payee's rule. */
   can_teach_payee: boolean;
-  /** Other rows waiting on a row question from the same payee. */
+  /** Other rows of this payee group: an answer covers them unless switched off. */
   payee_waiting_count: number;
 }
 

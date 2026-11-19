@@ -1,12 +1,7 @@
 import { useMemo, useState } from "react";
 import { GoalDetailModal } from "../components/GoalDetailModal";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
-import {
-  addDays,
-  formatMonthDay,
-  mondayOf,
-  todayLocalIso,
-} from "../lib/dates";
+import { addDays, formatMonthDay, mondayOf, todayLocalIso } from "../lib/dates";
 import type {
   CommitmentDayState,
   CommitmentState,
@@ -539,7 +534,9 @@ export function GoalListView({
                 </span>
               )}
               {progress && <span>{progress}</span>}
-              {goal.deadline && <span>Target {formatMonthDay(goal.deadline)}</span>}
+              {goal.deadline && (
+                <span>Target {formatMonthDay(goal.deadline)}</span>
+              )}
             </div>
           </div>
           {(onEdit || statusAction || deleteAction) && (

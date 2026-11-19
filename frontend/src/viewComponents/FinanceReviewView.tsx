@@ -40,8 +40,11 @@ export function FinanceReviewView({
   const viewActions = useViewActions();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The row the toggle was switched on for, so moving to another row resets it.
-  const [alwaysForRow, setAlwaysForRow] = useState<string | null>(null);
+  // The owner's flip of the toggle, for the row it was flipped on, so moving
+  // to another row resets it.
+  const [flipped, setFlipped] = useState<{ row: string; on: boolean } | null>(
+    null,
+  );
   const row = payload.transaction;
   const canAnswer = Boolean(componentId && viewActions && actions?.answer);
   const amount = feedAmount(row);
@@ -53,7 +56,10 @@ export function FinanceReviewView({
     DIRECTION_LABELS[row.direction as keyof typeof DIRECTION_LABELS] ??
     row.direction;
   const teachPayee = Boolean(payload.can_teach_payee && payee);
-  const always = teachPayee && alwaysForRow === row.id;
+  // A payee group (more payments from the payee wait on this same question)
+  // is answered for the payee unless the owner switches it off.
+  const grouped = teachPayee && payload.payee_waiting_count > 0;
+  const always = teachPayee && (flipped?.row === row.id ? flipped.on : grouped);
   const meta = [formatShortDate(row.occurred_on), account, row.place]
     .filter(Boolean)
     .join(" · ");
@@ -66,7 +72,7 @@ export function FinanceReviewView({
       await viewActions.invokeAction(componentId, "answer", {
         expense_id: row.id,
         answer: label,
-        ...(always ? { for_payee: true } : {}),
+        ...(always || grouped ? { for_payee: always } : {}),
       });
     } catch {
       setError("That answer didn't save. Try again, or tell me in chat.");
@@ -173,7 +179,7 @@ export function FinanceReviewView({
               </div>
               <Toggle
                 checked={always}
-                onChange={(next) => setAlwaysForRow(next ? row.id : null)}
+                onChange={(next) => setFlipped({ row: row.id, on: next })}
                 label={`Always for ${payee}`}
               />
             </div>

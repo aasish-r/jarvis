@@ -67,7 +67,9 @@ async def _waiting_on(db, user_id, account, *, merchant="Swiggy", amount=45000):
     )
 
 
-async def _fuel_row(db, user_id, *, amount=388300):
+async def _fuel_row(db, user_id, *, amount=388300, payee="HP Petrol"):
+    # Rows from one payee asking a type question are one question (a payee
+    # group); tests that need two separate questions use two payees.
     await service.ensure_default_heads(db, user_id)
     return await service.create_transaction(
         db,
@@ -75,8 +77,8 @@ async def _fuel_row(db, user_id, *, amount=388300):
         {
             "amount_minor": amount,
             "occurred_on": DAY,
-            "merchant": "HP Petrol",
-            "counterparty": "HP Petrol",
+            "merchant": payee,
+            "counterparty": payee,
             "source": "gmail",
             "status": "needs_review",
             "review_question": "₹3,883 at HP Petrol — fuel or travel?",
@@ -325,7 +327,7 @@ async def test_a_pane_tap_answers_like_money_and_moves_to_the_next_question(
     client, db, sample_user
 ):
     row = await _fuel_row(db, sample_user.id)
-    following = await _fuel_row(db, sample_user.id, amount=120000)
+    following = await _fuel_row(db, sample_user.id, amount=120000, payee="Indian Oil")
     await db.commit()
     opened = await client.post(
         f"/api/conversation/finance/transactions/{row.id}/review",
@@ -377,7 +379,7 @@ async def _row_state(db, row: FinanceTransaction):
 
 async def test_an_option_answer_matches_the_money_patch(client, db, sample_user):
     by_chat = await _fuel_row(db, sample_user.id)
-    by_money = await _fuel_row(db, sample_user.id, amount=120000)
+    by_money = await _fuel_row(db, sample_user.id, amount=120000, payee="Indian Oil")
     await db.commit()
 
     result = await _run(
@@ -775,7 +777,7 @@ def test_the_capture_sanitiser_strips_long_and_unterminated_tags():
 
 async def test_two_implicit_answers_in_one_turn_do_not_land_on_one_row(client, db, sample_user):
     first = await _fuel_row(db, sample_user.id)
-    second = await _fuel_row(db, sample_user.id, amount=120000)
+    second = await _fuel_row(db, sample_user.id, amount=120000, payee="Indian Oil")
     await db.commit()
     await client.post(
         f"/api/conversation/finance/transactions/{first.id}/review",
@@ -1172,5 +1174,5 @@ async def test_the_turn_context_counts_the_payees_other_waiting_rows(client, db,
 
     block = await build_active_review(db, sample_user.id, messages)
 
-    assert "1 other payment(s) from this payee wait on a question too" in block
+    assert "1 other payment(s) from this payee wait on this same question" in block
     assert "for_payee" in block

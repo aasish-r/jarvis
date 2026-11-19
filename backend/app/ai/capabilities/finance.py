@@ -16,7 +16,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.capabilities.contract import (
@@ -579,9 +578,7 @@ async def finance_review_view(db: AsyncSession, user_id: str, transaction_id: st
         "removed": row.deleted_at is not None,
         "open_count": len(questions),
         "can_teach_payee": teachable,
-        "payee_waiting_count": (
-            len(await payee_waiting_ids(db, user_id, row, questions)) if teachable else 0
-        ),
+        "payee_waiting_count": len(payee_waiting_ids(row, questions)) if teachable else 0,
     }
     return render(FINANCE_REVIEW_COMPONENT_ID, params=params)
 
@@ -630,6 +627,7 @@ def money_review_copy(view: dict) -> str:
     row = params.get("transaction") or {}
     amount = _money(int(row.get("amount_minor") or 0))
     day = _day(row["occurred_on"])
+    more = int(params.get("payee_waiting_count") or 0)
     if params.get("asks_account"):
         count = int(params.get("waiting_count") or 1)
         noun = "payment waits" if count == 1 else "payments wait"
@@ -638,9 +636,14 @@ def money_review_copy(view: dict) -> str:
             f"{amount} on {day}. The details and the answers are on the right — tap one, "
             "or just tell me."
         )
+    group = (
+        f" So do {more} more from the same payee; one answer covers them all."
+        if more and int(params.get("waiting_count") or 1) > 1
+        else ""
+    )
     return (
-        f"A {amount} payment on {day} needs a look. The details and the answers are on "
-        "the right — tap one, or tell me in your own words, for example “that's fuel, "
+        f"A {amount} payment on {day} needs a look.{group} The details and the answers are "
+        "on the right — tap one, or tell me in your own words, for example “that's fuel, "
         "put it under Travel” or “this was my mom”."
     )
 
@@ -733,9 +736,11 @@ async def _next_question(db: AsyncSession, user_id: str) -> tuple[NextQuestion |
 def _next_copy(upcoming: NextQuestion | None, answered_id: str) -> str:
     if upcoming is None or upcoming.transaction_id == answered_id:
         return ""
+    more = upcoming.waiting_count - 1
+    group = f", with {more} more from the same payee" if more > 0 else ""
     return (
-        f" Next: a {upcoming.amount_label} payment on {upcoming.occurred_on:%d %b} needs a look "
-        f"(transaction {upcoming.transaction_id})."
+        f" Next: a {upcoming.amount_label} payment on {upcoming.occurred_on:%d %b} needs a look"
+        f"{group} (transaction {upcoming.transaction_id})."
     )
 
 
@@ -874,34 +879,19 @@ def _answer_summary(data: dict) -> str:
     return "Answered; it no longer needs a look"
 
 
-async def payee_waiting_ids(
-    db: AsyncSession,
-    user_id: str,
-    row: FinanceTransaction,
-    questions: Sequence[review_queue.OpenQuestion],
+def payee_waiting_ids(
+    row: FinanceTransaction, questions: Sequence[review_queue.OpenQuestion]
 ) -> list[str]:
-    """The other rows waiting on a *row* question from ``row``'s payee.
+    """The other rows of ``row``'s payee group (``review_queue``), newest first.
 
-    Read from the open questions already loaded plus one column read of those
-    rows' payee fields; rows waiting on an account question never count.
+    The queue already grouped them: same payee and side, a type question, never
+    a row the owner edited (a rule never claims it) nor one waiting on an
+    account question.
     """
-    key = service.row_payee_key(row)
-    ids = [q.transaction_id for q in questions if q.kind == "row" and q.transaction_id != row.id]
-    if key is None or not ids:
-        return []
-    # A row the owner edited keeps its own question (a rule never claims it),
-    # so it is not counted among the rows the answer would resolve.
-    found = await db.execute(
-        select(
-            FinanceTransaction.id, FinanceTransaction.counterparty, FinanceTransaction.merchant
-        ).where(
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.id.in_(ids),
-            FinanceTransaction.user_edited.is_(False),
-        )
-    )
-    matching = {r.id for r in found if service.payee_key_of(r.counterparty, r.merchant) == key}
-    return [i for i in ids if i in matching]  # the queue's order
+    for question in questions:
+        if question.kind == "row" and row.id in question.member_ids:
+            return [member for member in question.member_ids if member != row.id]
+    return []
 
 
 async def _payee_siblings(
@@ -913,7 +903,9 @@ async def _payee_siblings(
     own question: a payee rule never claims or overrides them.
     """
     questions = await review_queue.open_questions(db, user_id)
-    mine = next((q for q in questions if q.transaction_id == row.id), None)
+    mine = next(
+        (q for q in questions if q.transaction_id == row.id or row.id in q.member_ids), None
+    )
     if mine is None or row.status != "needs_review":
         raise ValueError("for_payee only applies to answering a payment that needs a look.")
     if mine.kind != "row":
@@ -923,7 +915,7 @@ async def _payee_siblings(
             "This payment has no payee to teach a rule for; answer it without for_payee."
         )
     siblings = []
-    for sibling_id in await payee_waiting_ids(db, user_id, row, questions):
+    for sibling_id in payee_waiting_ids(row, questions):
         sibling = await service.get_transaction(db, user_id, sibling_id)
         if sibling is not None and not sibling.user_edited:
             siblings.append(sibling)
@@ -968,9 +960,14 @@ async def _apply_answer(
     row: FinanceTransaction,
     data: dict,
     *,
-    for_payee: bool = False,
+    for_payee: bool | None = None,
 ) -> CapabilityResult:
-    """Write one answer exactly like the Money PATCH and move on to the next question."""
+    """Write one answer exactly like the Money PATCH and move on to the next question.
+
+    ``for_payee`` left unset is on when the question is a payee group (the
+    review said "…and N more"): one answer covers the group. ``False`` answers
+    this payment alone.
+    """
     db, user_id = context.db, context.user_id
     question = await review_queue.question_for_transaction(db, user_id, row.id)
     settles_account = (
@@ -978,6 +975,13 @@ async def _apply_answer(
         and question.kind == "account"
         and ("account_answer" in data or data.get("status") == "posted")
     )
+    if for_payee is None:
+        for_payee = (
+            question is not None
+            and question.kind == "row"
+            and question.waiting_count > 1
+            and data.get("status") == "posted"
+        )
     if for_payee and data.get("status") != "posted":
         raise ValueError("for_payee needs the answer to post it (an answer, or status 'posted').")
     siblings = await _payee_siblings(db, user_id, row) if for_payee else []
@@ -1023,7 +1027,8 @@ def _answer_data(row: FinanceTransaction, label: str) -> dict:
 class AnswerReviewInput(BaseModel):
     expense_id: str
     answer: str
-    for_payee: bool = False
+    # Unset: on for a payee group (see ``_apply_answer``).
+    for_payee: bool | None = None
 
 
 @typed_runner(AnswerReviewInput)
@@ -1210,7 +1215,10 @@ class UpdateExpenseInput(BaseModel):
     account_id: SkipJsonSchema[str | None] = None
     task_id: str | None = None
     status: TransactionStatus | None = None
-    for_payee: bool = Field(default=False, description="Also teach the payee rule.")
+    for_payee: bool | None = Field(
+        default=None,
+        description="Teach the payee rule; unset = on when more from the payee wait.",
+    )
     value_from: str | None = Field(
         default=None, description="Bill (name or id) that saved/earned this; empty unlinks."
     )
