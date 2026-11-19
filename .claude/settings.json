@@ -1,4 +1,23 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(make test-backend)",
+      "Bash(make test-frontend)",
+      "Bash(make lint)",
+      "Bash(make typecheck)",
+      "Bash(make format)",
+      "Bash(make e2e-staging)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue comment *)",
+      "Bash(gh run view *)",
+      "Bash(gh run watch *)",
+      "Bash(node scripts/loop/*)",
+      "Bash(node --test *)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -7,6 +26,18 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/cloud-setup.sh\"",
             "timeout": 600
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-bash.mjs\"",
+            "timeout": 10
           }
         ]
       }
