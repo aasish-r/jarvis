@@ -26,6 +26,7 @@ import {
   fetchOverview,
   fetchSettings,
   getGmailConnectUrl,
+  getTrends,
   listAccounts,
   listBills,
   listHeads,
@@ -45,7 +46,7 @@ import {
   type ConversationState,
 } from "../../components/useConversationSpine";
 import { todayLocalIso } from "../../lib/dates";
-import { monthOf, shiftMonth } from "../../lib/money";
+import { formatMonthLong, monthOf, shiftMonth } from "../../lib/money";
 import { Money } from "../../pages/Money";
 import { ConfirmProvider, ToastProvider } from "../../ui";
 import type {
@@ -63,6 +64,7 @@ import type {
   FinanceSettings,
   FinanceTransaction,
   FinanceTransactionFilters,
+  FinanceTrends,
 } from "../../types/finance";
 import { getViewComponent } from "../../viewComponents";
 import {
@@ -340,6 +342,25 @@ function gmail(
   };
 }
 
+/** Six months of spending ending this month: 10k, 20k ... 60k. */
+function trends(count = 6): FinanceTrends {
+  return {
+    total: Array.from({ length: count }, (_, index) => ({
+      month: shiftMonth(THIS_MONTH, index - (count - 1)),
+      total_minor: (index + 1) * 1_000_000,
+      one_off_minor: 0,
+    })),
+    by_head: [],
+    current_month_total_minor: count * 1_000_000,
+    current_month_one_off_minor: 0,
+  };
+}
+
+function lastTrendsFilters() {
+  const calls = vi.mocked(getTrends).mock.calls;
+  return calls[calls.length - 1]?.[0] ?? {};
+}
+
 function mockFeed(rows: FinanceTransaction[]) {
   vi.mocked(listTransactions).mockImplementation(async () => ({
     transactions: rows,
@@ -361,6 +382,9 @@ function lastFeedFilters(): FinanceTransactionFilters {
 }
 
 function mockReads() {
+  vi.mocked(getTrends).mockImplementation(async (filters) =>
+    trends(filters?.months ?? 6),
+  );
   vi.mocked(fetchMonth).mockResolvedValue(month());
   vi.mocked(fetchOverview).mockResolvedValue(overview());
   vi.mocked(listHeads).mockResolvedValue(HEADS);
@@ -607,6 +631,80 @@ describe("Where it went", () => {
     expect(
       screen.getByRole("button", { name: "Clear Not sorted yet filter" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Trends follow the feed filter (#516)", () => {
+  it("sits above the feed and starts unfiltered on six months", async () => {
+    renderMoney();
+    const chart = await screen.findByTestId("money-trends");
+    expect(chart).toBeInTheDocument();
+    expect(lastTrendsFilters()).toEqual({ months: 6 });
+    // Where it went already lists the Heads: the chart does not repeat them.
+    expect(within(chart).queryByText("Fuel")).not.toBeInTheDocument();
+  });
+
+  it("re-reads with the Head and the tag chosen in Where it went", async () => {
+    renderMoney();
+    const where = await screen.findByTestId("money-where");
+
+    fireEvent.click(within(where).getByRole("button", { name: /Fuel/ }));
+    await waitFor(() => expect(lastTrendsFilters().head_id).toBe("h-fuel"));
+    // Never the month: that is the chart's x axis.
+    expect(lastTrendsFilters()).not.toHaveProperty("month");
+
+    fireEvent.click(within(where).getByRole("button", { name: /Vizag trip/ }));
+    await waitFor(() => expect(lastTrendsFilters().tag).toBe("vizag-trip"));
+  });
+
+  it("passes the Spending type, and hides the chart for types that never count as spending", async () => {
+    renderMoney();
+    await screen.findByTestId("money-trends");
+
+    fireEvent.click(screen.getByRole("button", { name: "Spending" }));
+    await waitFor(() =>
+      expect(lastTrendsFilters().direction).toEqual(["expense", "refund"]),
+    );
+    expect(screen.getByTestId("money-trends")).toBeInTheDocument();
+
+    const callsBefore = vi.mocked(getTrends).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Invested" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("money-trends")).not.toBeInTheDocument(),
+    );
+    expect(vi.mocked(getTrends).mock.calls.length).toBe(callsBefore);
+  });
+
+  it("re-reads twelve months from the 6/12 switch", async () => {
+    renderMoney();
+    const chart = await screen.findByTestId("money-trends");
+    fireEvent.click(await within(chart).findByRole("button", { name: "12M" }));
+    await waitFor(() => expect(lastTrendsFilters().months).toBe(12));
+  });
+
+  it("moves the month stepper from a bar and keeps the Head filter", async () => {
+    renderMoney();
+    const where = await screen.findByTestId("money-where");
+    fireEvent.click(within(where).getByRole("button", { name: /Fuel/ }));
+    await waitFor(() => expect(lastTrendsFilters().head_id).toBe("h-fuel"));
+
+    const hits = await screen.findAllByTestId("finance-month-chart-hit");
+    // Six bars, oldest first: the third is two months before this one.
+    fireEvent.click(hits[3]);
+
+    const target = shiftMonth(THIS_MONTH, -2);
+    await waitFor(() =>
+      expect(screen.getByTestId("money-month-label")).toHaveTextContent(
+        formatMonthLong(target),
+      ),
+    );
+    await waitFor(() => expect(lastFeedFilters().month).toBe(target));
+    expect(lastFeedFilters().head_id).toBe("h-fuel");
+    expect(
+      within(screen.getByTestId("money-where")).getByRole("button", {
+        name: /Fuel/,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });
 

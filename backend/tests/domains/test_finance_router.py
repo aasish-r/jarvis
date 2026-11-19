@@ -310,6 +310,185 @@ async def test_trends_endpoint_returns_series_and_heads(client, auth, monkeypatc
     assert body["current_month_one_off_minor"] == 500_000
 
 
+# --- Trends follow the feed filter (#516) -----------------------------------
+
+
+@pytest.fixture
+async def filtered_trends(client, auth, monkeypatch):
+    """Two months (Sep, Oct 2026) of mixed rows under a frozen clock."""
+    from app.domains.finance import service as finance_service
+
+    async def fixed_today(db, user_id):
+        return date(2026, 10, 30)
+
+    monkeypatch.setattr(finance_service, "today", fixed_today)
+    headers, _ = auth
+    account_a = await _create_account(client, headers, name="Account A")
+    rows = [
+        # Split Expense: only My share (200_000) counts.
+        dict(
+            occurred_on="2026-09-10",
+            amount_minor=600_000,
+            my_share_minor=200_000,
+            head="Dining",
+            merchant="Toit",
+            tags=["date-night"],
+        ),
+        dict(
+            occurred_on="2026-09-15",
+            amount_minor=50_000,
+            direction="refund",
+            head="Dining",
+            merchant="Amazon",
+        ),
+        dict(
+            occurred_on="2026-10-05",
+            amount_minor=300_000,
+            head="Shopping",
+            merchant="Ikea",
+            one_off=True,
+            tags=["gift"],
+            account_id=account_a["id"],
+        ),
+        dict(
+            occurred_on="2026-10-08",
+            amount_minor=100_000,
+            head="Dining",
+            merchant="Toit",
+        ),
+        # Unanswered: never counted.
+        dict(
+            occurred_on="2026-10-12",
+            amount_minor=999_000,
+            head="Dining",
+            merchant="Mystery",
+            status="needs_review",
+        ),
+        # Not spending.
+        dict(
+            occurred_on="2026-10-20",
+            amount_minor=400_000,
+            direction="investment",
+            merchant="Fund",
+        ),
+        dict(
+            occurred_on="2026-10-22",
+            amount_minor=70_000,
+            head=None,
+            merchant="Corner shop",
+            account_id=account_a["id"],
+        ),
+    ]
+    for row in rows:
+        row.setdefault("my_share_minor", row["amount_minor"])
+        created = await _log(client, headers, **row)
+        assert created.status_code == 200, created.text
+    return headers
+
+
+async def _trends(client, headers, **params):
+    params.setdefault("months", 2)
+    response = await client.get("/api/finance/trends", headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _series(body):
+    return [month["total_minor"] for month in body["total"]]
+
+
+async def test_trends_unfiltered_counts_my_share_refunds_and_skips_review(client, filtered_trends):
+    body = await _trends(client, filtered_trends)
+    assert [month["month"] for month in body["total"]] == ["2026-09", "2026-10"]
+    assert _series(body) == [150_000, 470_000]
+    assert body["current_month_total_minor"] == 470_000
+
+
+async def test_trends_head_filter_scopes_series_and_by_head(client, filtered_trends):
+    body = await _trends(
+        client, filtered_trends, head_id=await _head_id(client, filtered_trends, "Dining")
+    )
+    assert _series(body) == [150_000, 100_000]
+    assert [row["name"] for row in body["by_head"]] == ["Dining"]
+    assert body["current_month_total_minor"] == 100_000
+
+
+async def _head_id(client, headers, name):
+    heads = (await client.get("/api/finance/heads", headers=headers)).json()
+    return next(head["id"] for head in heads if head["name"] == name)
+
+
+async def test_trends_head_none_selects_rows_without_a_head(client, filtered_trends):
+    body = await _trends(client, filtered_trends, head_id="none")
+    assert _series(body) == [0, 70_000]
+    assert [row["name"] for row in body["by_head"]] == ["Not sorted yet"]
+
+
+async def test_trends_tag_filter(client, filtered_trends):
+    body = await _trends(client, filtered_trends, tag="gift")
+    assert _series(body) == [0, 300_000]
+    assert body["current_month_one_off_minor"] == 300_000
+
+
+async def test_trends_account_filter(client, filtered_trends):
+    # Fetch the account Id the fixture created.
+    accounts = (await client.get("/api/finance/accounts", headers=filtered_trends)).json()
+    account = next(row for row in accounts if row["name"] == "Account A")
+    body = await _trends(client, filtered_trends, account_id=account["id"])
+    assert _series(body) == [0, 370_000]
+
+
+async def test_trends_direction_filter_intersects_with_spending(client, filtered_trends):
+    refunds = await _trends(client, filtered_trends, direction="refund")
+    assert _series(refunds) == [-50_000, 0]
+    both = await _trends(client, filtered_trends, direction="expense,refund")
+    assert _series(both) == [150_000, 470_000]
+    investments = await _trends(client, filtered_trends, direction="investment")
+    assert _series(investments) == [0, 0]
+    assert investments["by_head"] == []
+
+
+async def test_trends_one_off_filter(client, filtered_trends):
+    one_off = await _trends(client, filtered_trends, one_off="true")
+    assert _series(one_off) == [0, 300_000]
+    regular = await _trends(client, filtered_trends, one_off="false")
+    assert _series(regular) == [150_000, 170_000]
+
+
+async def test_trends_text_query_filter(client, filtered_trends):
+    body = await _trends(client, filtered_trends, q="toit")
+    assert _series(body) == [200_000, 100_000]
+
+
+async def test_trends_months_bounds_and_bad_direction(client, filtered_trends):
+    for months in (0, 25):
+        response = await client.get(
+            "/api/finance/trends", headers=filtered_trends, params={"months": months}
+        )
+        assert response.status_code == 422
+    ok = await client.get("/api/finance/trends", headers=filtered_trends, params={"months": 24})
+    assert ok.status_code == 200
+    assert len(ok.json()["total"]) == 24
+    bad = await client.get(
+        "/api/finance/trends", headers=filtered_trends, params={"direction": "bogus"}
+    )
+    assert bad.status_code == 400
+
+
+@pytest.mark.parametrize("filters", [{}, {"tag": "date-night"}, {"direction": "refund"}])
+async def test_trends_month_totals_match_the_feed_total(client, filtered_trends, filters):
+    body = await _trends(client, filtered_trends, **filters)
+    for month in body["total"]:
+        feed = (
+            await client.get(
+                "/api/finance/transactions",
+                headers=filtered_trends,
+                params={"month": month["month"], **filters},
+            )
+        ).json()
+        assert month["total_minor"] == feed["total_minor"], month["month"]
+
+
 # --- Review remediation regressions (#326) -----------------------------------
 
 

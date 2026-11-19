@@ -1747,26 +1747,34 @@ async def head_monthly_spend(
     return [totals[start] for start in starts]
 
 
+def _spending_conditions(
+    user_id: str, date_from: date, date_to: date, **filters
+) -> list[ColumnElement[bool]]:
+    """The feed's filter over ``[date_from, date_to]`` plus the spending rules:
+    only spending types, and no unanswered (``needs_review``) rows. A ``direction``
+    filter therefore intersects with spending (an investment filter is all zero)."""
+    return [
+        *_transaction_conditions(user_id, date_from=date_from, date_to=date_to, **filters),
+        FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
+        FinanceTransaction.status != "needs_review",
+    ]
+
+
 async def spending_by_head(
-    db: AsyncSession, user_id: str, day: date
+    db: AsyncSession, user_id: str, day: date, **filters
 ) -> tuple[int, list[TrendHead]]:
-    """The month's net spending grouped by Head, plus a "Not sorted yet" row."""
+    """The month's net spending grouped by Head, plus a "Not sorted yet" row.
+
+    ``filters`` are the feed's list filters (head, tag, direction, ...)."""
     start = windows.month_start(day)
-    end = windows.month_end_exclusive(day)
+    end = windows.month_end_exclusive(start)
     result = await db.execute(
         select(
             FinanceTransaction.head_id,
             FinanceTransaction.direction,
             FinanceTransaction.my_share_minor,
             FinanceTransaction.one_off,
-        ).where(
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.deleted_at.is_(None),
-            FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
-            FinanceTransaction.status != "needs_review",
-            FinanceTransaction.occurred_on >= start,
-            FinanceTransaction.occurred_on < end,
-        )
+        ).where(*_spending_conditions(user_id, start, _last_day(end), **filters))
     )
     totals: dict[str | None, int] = {}
     one_offs: dict[str | None, int] = {}
@@ -1798,27 +1806,30 @@ async def spending_by_head(
     return total, rows
 
 
+def _last_day(end_exclusive: date) -> date:
+    return date.fromordinal(end_exclusive.toordinal() - 1)
+
+
 async def trends(
-    db: AsyncSession, user_id: str, *, months: int = 6, as_of: date | None = None
+    db: AsyncSession,
+    user_id: str,
+    *,
+    months: int = 6,
+    as_of: date | None = None,
+    **filters,
 ) -> TrendsResponse:
+    """Monthly net spending over the feed's filter (``filters`` as in
+    ``list_transactions``); the by-Head split and current-month totals follow it."""
     day = as_of or await today(db, user_id)
     starts = windows.recent_month_starts(day, months)
-    range_start = starts[0]
-    range_end = windows.month_end_exclusive(starts[-1])
+    range_end = _last_day(windows.month_end_exclusive(starts[-1]))
     result = await db.execute(
         select(
             FinanceTransaction.occurred_on,
             FinanceTransaction.direction,
             FinanceTransaction.my_share_minor,
             FinanceTransaction.one_off,
-        ).where(
-            FinanceTransaction.user_id == user_id,
-            FinanceTransaction.deleted_at.is_(None),
-            FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
-            FinanceTransaction.status != "needs_review",
-            FinanceTransaction.occurred_on >= range_start,
-            FinanceTransaction.occurred_on < range_end,
-        )
+        ).where(*_spending_conditions(user_id, starts[0], range_end, **filters))
     )
     buckets: dict[str, dict[str, int]] = {
         f"{start.year:04d}-{start.month:02d}": {"total": 0, "one_off": 0} for start in starts
@@ -1833,7 +1844,7 @@ async def trends(
         if one_off:
             bucket["one_off"] += amount
     current_key = f"{day.year:04d}-{day.month:02d}"
-    _, by_head = await spending_by_head(db, user_id, day)
+    _, by_head = await spending_by_head(db, user_id, day, **filters)
     current = buckets.get(current_key, {"total": 0, "one_off": 0})
     return TrendsResponse(
         total=[

@@ -451,10 +451,33 @@ async def delete_rule_route(
 @router.get("/trends", response_model=TrendsResponse)
 async def trends_route(
     months: int = Query(default=6, ge=1, le=24),
+    head_id: str | None = Query(default=None, description="A Head id, or 'none' for no Head."),
+    account_id: str | None = Query(default=None),
+    one_off: bool | None = Query(default=None),
+    direction: str | None = Query(
+        default=None, description="One type or a comma-separated list (expense,refund)."
+    ),
+    tag: str | None = Query(default=None, description="Exact tag (normalised)."),
+    q: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.trends(db, current_user.id, months=months)
+    """Monthly spending over the feed's filter: the chart is the list over time."""
+    try:
+        directions = service.parse_directions(direction)
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    return await service.trends(
+        db,
+        current_user.id,
+        months=months,
+        head_id=head_id,
+        account_id=account_id,
+        one_off=one_off,
+        direction=directions,
+        tag=tag,
+        query=q,
+    )
 
 
 # --- Settings -----------------------------------------------------------------

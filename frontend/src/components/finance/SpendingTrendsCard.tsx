@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Button, Card, EmptyState, SectionLabel, Text } from "../../ui";
-import { formatInr } from "../../lib/money";
+import { formatInr, formatMonthLong } from "../../lib/money";
 import type { FinanceTrends } from "../../types/finance";
 import { MonthlySpendingChart } from "../charts/MonthlySpendingChart";
 import { SpendingByHeadList } from "../charts/SpendingByHeadList";
 import {
   currentMonthSpend,
   hasSpending,
+  monthSpend,
   type TrendMode,
 } from "../charts/spendingTrends";
 import { TrendModeToggle } from "./TrendModeToggle";
@@ -17,12 +18,30 @@ interface Props {
   error?: boolean;
   onRetry?(): void;
   testId?: string;
+  /** `YYYY-MM` the page is on: highlighted in the chart and read in the headline. */
+  selectedMonth?: string;
+  /** A tap on a bar. Without it the bars are not interactive (the Pane). */
+  onSelectMonth?(month: string): void;
+  /** How many months the chart spans; the 6/12 switch shows with `onMonthsChange`. */
+  months?: ChartMonths;
+  onMonthsChange?(months: ChartMonths): void;
+  /** The by-Head list; the Money page leaves it to Where it went. */
+  showHeads?: boolean;
 }
+
+export type ChartMonths = 6 | 12;
+const CHART_MONTHS: readonly ChartMonths[] = [6, 12];
 
 const MODE_CAPTION: Record<TrendMode, string> = {
   all: "this month, my share",
   regular: "this month, regular only",
   oneoff: "this month, one-off only",
+};
+
+const MODE_SUFFIX: Record<TrendMode, string> = {
+  all: "my share",
+  regular: "regular only",
+  oneoff: "one-off only",
 };
 
 /**
@@ -36,6 +55,11 @@ export function SpendingTrendsCard({
   error = false,
   onRetry,
   testId = "finance-trends",
+  selectedMonth,
+  onSelectMonth,
+  months = 6,
+  onMonthsChange,
+  showHeads = true,
 }: Props) {
   const [mode, setMode] = useState<TrendMode>("all");
 
@@ -66,11 +90,21 @@ export function SpendingTrendsCard({
     );
   }
 
-  const currentValue = currentMonthSpend(
-    trends.current_month_total_minor,
-    trends.current_month_one_off_minor,
-    mode,
-  );
+  const selected = selectedMonth
+    ? trends.total.find((month) => month.month === selectedMonth)
+    : undefined;
+  const headlineValue = selected
+    ? monthSpend(selected, mode)
+    : currentMonthSpend(
+        trends.current_month_total_minor,
+        trends.current_month_one_off_minor,
+        mode,
+      );
+  // A stepper month older than the window falls back to this month, labelled
+  // as such, rather than naming a month the figure does not belong to.
+  const caption = selected
+    ? `${formatMonthLong(selected.month)}, ${MODE_SUFFIX[mode]}`
+    : MODE_CAPTION[mode];
 
   return (
     <Card data-testid={testId} padding="md">
@@ -78,19 +112,43 @@ export function SpendingTrendsCard({
         <div>
           <SectionLabel>Spending</SectionLabel>
           <div className="mt-1 font-serif text-hero tracking-heading tabular-nums">
-            {formatInr(currentValue)}
+            {formatInr(headlineValue)}
           </div>
-          <Text variant="dim">{MODE_CAPTION[mode]}</Text>
+          <Text variant="dim">{caption}</Text>
         </div>
-        <TrendModeToggle mode={mode} onChange={setMode} />
+        <div className="flex flex-wrap items-center gap-2">
+          <TrendModeToggle mode={mode} onChange={setMode} />
+          {onMonthsChange ? (
+            <div className="flex gap-1" role="group" aria-label="Months shown">
+              {CHART_MONTHS.map((option) => (
+                <Button
+                  key={option}
+                  size="sm"
+                  variant={months === option ? "primary" : "ghost"}
+                  aria-pressed={months === option}
+                  onClick={() => onMonthsChange(option)}
+                >
+                  {option}M
+                </Button>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {!hasSpending(trends) ? (
         <EmptyState className="mt-4">No spending recorded yet.</EmptyState>
       ) : (
         <>
-          <MonthlySpendingChart months={trends.total} mode={mode} />
-          <SpendingByHeadList heads={trends.by_head} mode={mode} />
+          <MonthlySpendingChart
+            months={trends.total}
+            mode={mode}
+            selectedMonth={selectedMonth}
+            onSelectMonth={onSelectMonth}
+          />
+          {showHeads ? (
+            <SpendingByHeadList heads={trends.by_head} mode={mode} />
+          ) : null}
         </>
       )}
     </Card>

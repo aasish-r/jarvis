@@ -40,7 +40,7 @@ Money follows the same rule. The `finance.trends` Pane
 (`viewComponents/FinanceTrendsView.tsx`) renders
 `components/finance/SpendingTrendsCard.tsx`, built from the shared chart
 renderers in `src/components/charts/` (`MonthlySpendingChart`,
-`SpendingByHeadList`, shaped by `spendingTrends.ts`). The `finance.overview`
+`SpendingByHeadList`, shaped by `spendingTrends.ts`). The Money page mounts the same card above its feed and drives it with the feed's filter (Head, tag and type, over the last 6 or 12 months): the chart is the feed's filter over time, and tapping a bar moves the month stepper. The `finance.overview`
 Pane and the Money page's "Available" line share one itemised breakdown,
 `AvailableBreakdown` in `components/finance/AvailableCard.tsx`. Adding a
 transaction (`TransactionModal`) and correcting one (`TransactionDrawer`) render the
