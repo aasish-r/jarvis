@@ -1074,13 +1074,16 @@ ordinary ledger writes, and nothing books from text code has not verified.
    **Related repeats** (`pipeline._find_related_repeat`, after the exact matcher finds nothing;
    always a *medium* match, so the existing `possible_duplicate` question asks, never a merge, and
    `duplicate_answer: same` answers it): (a) a **toll** the tag's wallet and another account both
-   report: the same amount on the same day where one side is a FASTag toll (wallet account, tag
+   report: the same amount within `pipeline.PAIR_WINDOW_DAYS` (one day either side: the FASTag
+   alert and the UPI debit can straddle midnight) where one side is a FASTag toll (wallet account, tag
    `toll`) and the other, on a different account, names a toll / plaza / FASTag / NHAI (the UPI
    or card side), either arriving first; (b) a **card bill** reported twice: the same amount
-   within one day where both payees read as a card bill (`hygiene.reads_card_bill`: CRED, "bank
+   within the same `PAIR_WINDOW_DAYS` where both payees read as a card bill (`hygiene.reads_card_bill`: CRED, "bank
    credit card", "card payment/bill/dues", SuperCard) or the older row is tagged `credit-card`,
    on any account (the CRED payment and the bank's own alert). A return trip through one plaza on
-   the tag itself is still two tolls (a toll dedupes by its own key on the same wallet).
+   the tag itself is still two tolls, even a day later (only a FASTag row against a non-FASTag row
+   pairs; a toll dedupes by its own key on the same wallet), and the same amount two days apart
+   is two payments.
    **Money-hygiene backfill** (`own_money.hygiene_once`, once per owner after the own-money
    backfill, before the requeue; marker source `money-hygiene`, watermark
    `money-hygiene-v1`; a failure rolls back and retries): rows already **posted** from Gmail,
