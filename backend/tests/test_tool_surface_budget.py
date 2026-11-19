@@ -39,18 +39,18 @@ CORE_BUDGET_CHARS = 19_250
 # rounded up to the next 100, plus 200 (so 200-299 chars of headroom). Measured
 # 2026-11-19.
 #
-# Finance is the exception. Measured 4,771 (5 tools) + room for the Bill write
+# Finance is the exception. Measured 4,774 (5 tools, after #522) + room for the Bill write
 # tool (#519: one tool, ~6 params, ~1,200 chars; compare set_task_cost at 576
 # with few params and log_expense at 1,332 with 13) + value-link fields on
 # finance.update_expense (#520: value_from, value_amount, value_kind — ~3
 # optional properties at ~130 chars each plus a short description clause,
-# ~450) = 6,421, plus the standard ~250 headroom = 6,700. That lets #519/#520
+# ~450) = 6,424, plus the standard ~250 headroom = 6,700. That lets #519/#520
 # land without trimming existing Money descriptions further; whoever lands them
 # re-measures and records the new number here.
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 6_700,  # 5 tools, 4,771 measured; see the arithmetic above
+    "finance": 6_700,  # 5 tools, 4,774 measured; see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured
