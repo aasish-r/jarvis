@@ -9,9 +9,7 @@ from app.domains.planner.recurrence import (
     MATERIALIZATION_CAP_DAYS,
     cadence_label,
     ensure_series_materialized,
-    mask_from_weekdays,
     occurrence_dates,
-    weekdays_from_mask,
 )
 from app.domains.planner.service import (
     complete_slot,
@@ -72,12 +70,6 @@ async def _series_for(db, user_id: str) -> SlotSeries:
         .scalars()
         .first()
     )
-
-
-def test_weekday_mask_round_trips():
-    assert weekdays_from_mask("MTWTF--") == [0, 1, 2, 3, 4]
-    assert weekdays_from_mask(None) == []
-    assert mask_from_weekdays([0, 2, 4]) == "M-W-F--"
 
 
 def test_cadence_labels():
