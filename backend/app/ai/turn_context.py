@@ -347,13 +347,12 @@ async def build_active_money_review(
     else:
         from app.ai.capabilities.finance import payee_waiting_ids
 
-        others = await payee_waiting_ids(
-            db, user_id, row, await review_queue.open_questions(db, user_id)
-        )
+        others = payee_waiting_ids(row, await review_queue.open_questions(db, user_id))
         if others:
             facts.append(
-                f"- {len(others)} other payment(s) from this payee wait on a question too; "
-                "for_payee answers them all and teaches the rule."
+                f"- {len(others)} other payment(s) from this payee wait on this same question: "
+                "an answer covers them all and teaches the payee rule; pass for_payee=false "
+                "only if the user says it is just this one."
             )
     answers = " | ".join(
         f'"{value(option.get("label"), _MONEY_LABEL_LIMIT)}"'

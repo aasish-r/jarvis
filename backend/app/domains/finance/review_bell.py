@@ -12,7 +12,8 @@ an answer on Money or in chat, a rule re-apply, pairing, a delete, an archive,
 capture staging a row — so the mirror is a reconcile, not an event log:
 
 - **Keyed, no duplicates.** One item per question, keyed ``(ref_type, ref_id)``
-  in ``parsed_data``: the account for an account question, the row otherwise.
+  in ``parsed_data``: the account for an account question, the row otherwise
+  (a payee group's oldest row; its ``waiting_count`` is the group's size).
   Re-running never adds a second item for a key (a stray duplicate is resolved).
 - **Self-resolving.** An item whose question is gone is resolved by the system:
   ``approved`` when it was answered, ``dismissed`` when its row or account went
@@ -83,14 +84,18 @@ def _key(suggestion: Suggestion) -> tuple[str, str]:
 
 
 def body_for(question: OpenQuestion) -> str:
-    """The bell line: the question itself, plus how much an account answer settles."""
+    """The bell line: the question itself, plus how much its answer settles."""
     if question.kind == "account":
         count = question.waiting_count
         noun = "payment waits" if count == 1 else "payments wait"
         return f"{question.question} {count} {noun} on this."
-    if question.question:
-        return question.question
-    return f"{format_inr(question.amount_minor)} on {question.occurred_on:%d %b} needs a look."
+    body = (
+        question.question
+        or f"{format_inr(question.amount_minor)} on {question.occurred_on:%d %b} needs a look."
+    )
+    if question.waiting_count > 1:
+        body += f" …and {question.waiting_count - 1} more for this payee."
+    return body
 
 
 def parsed_for(question: OpenQuestion, *, queue_remaining: int) -> dict[str, Any]:

@@ -514,7 +514,18 @@ See `domains/memory/README.md` for the Memory side.
 
 A row the code cannot settle asks a **Money question** — its `review_question`, or, for rows
 waiting only on a Discovered account, one question for the account. `review_queue.open_questions`
-derives the open set from the ledger (a plain-column read); nothing else stores it. Question
+derives the open set from the ledger (a plain-column read); nothing else stores it.
+
+**One question per payee** (a *payee group*): waiting rows with the same payee key
+(`payee_key_of`) on the same side of the money flow, not edited by the owner, whose question is a
+type question — two or more answers, each only reclassifying the row (type, Head, tags, title:
+what a payee rule learns; e.g. "₹X from V KAMESWARA RAO — spending, family or money moved?",
+`card_unknown` "Paying your Utkarsh card?") — are one row question. Its key (`ref_id`) is the
+group's oldest row, so it holds as newer rows join; it shows its newest row, sits at that row's
+place in the order, and `waiting_count` / `member_ids` are its rows. Questions about one payment
+(a duplicate, the amount, which account, did it go through, a promo) never group, and the queue,
+the bell's `queue_remaining` and the Pane's `open_count` count questions, so a group counts once.
+Any member row opens the group's question (`question_for_transaction`). Question
 wording and options are capture's (`capture/`), consumed here as data, so a new option (or a new
 type such as `family`) needs nothing from this flow. Capture drops a model answer whose patch is
 empty (its label would claim an effect the tap does not have); code's own "Yes, it's mine"-style
@@ -532,7 +543,8 @@ answers keep their empty patch.
   investments pairing, own-money pairing, receipts) goes through those service functions, so
   capture needs no bell call.
   - One item per question, keyed `(ref_type, ref_id)` — the account for an account question
-    ("Is HDFC Bank ••9556 yours? 44 payments wait on this."), the row otherwise (its question).
+    ("Is HDFC Bank ••9556 yours? 44 payments wait on this."), the row otherwise (its question; a
+    payee group adds "…and 23 more for this payee.").
     Re-running never duplicates; a stray duplicate is resolved. A question that comes back (an undone
     answer, a restored row) re-opens the item the system resolved for it.
   - **Anti-flood**: at most `MAX_MONEY_ITEMS = 3` pending. Account questions are always raised
@@ -579,15 +591,20 @@ answers keep their empty patch.
   or `finance.update_expense` (an `answer`, or own-words fields with `status: "posted"`). The answer
   applies as above; the row then becomes a payee rule via `apply_rule_from_transaction`, learning
   the rule fields the answer actually changed (Head, type, tags, title; none changed = the server
-  default, the owner confirming the row as it stands). The other rows waiting on a **row** question
-  (never an account question) with the same payee key are filled by the rule and posted with a
-  status-only update, which never sets `user_edited`; a waiting row the owner already edited is
-  left to its own question (and not counted). It is refused (model-readable, nothing written) on an account
+  default, the owner confirming the row as it stands). The other rows of its payee group (above:
+  never an account question, never a question about one payment) are filled by the rule and posted
+  with a status-only update, which never sets `user_edited`; a waiting row the owner already edited
+  is left to its own question (and not counted). It is refused (model-readable, nothing written) on an account
   question, a row with no payee key, a row that is not waiting, or an edit that does not post it.
-  The summary never echoes the payee. The Pane's payload carries `can_teach_payee` and
-  `payee_waiting_count` (other waiting row questions from the payee), and shows an "Always for
-  {payee}" toggle and "{n} more from {payee}" beside the chips; the `MONEY QUESTION OPEN` block
-  states the count (code fact, no payee name). ONE undo reverts it all: `finance.restore_review`
+  The summary never echoes the payee. **On a payee group `for_payee` defaults on**: left unset, an
+  answer that posts a row of a group of two or more answers the whole group (the siblings are the
+  group's other rows, `capabilities.finance.payee_waiting_ids`); `for_payee: false` answers that
+  payment alone. On a lone question it stays opt-in. The Pane's payload carries `can_teach_payee`
+  and `payee_waiting_count` (the group's other rows), and shows an "Always for {payee}" toggle —
+  on by default for a group, and the tap then sends `for_payee` explicitly — with "{n} more from
+  {payee}" beside the chips; the seed turn and the "Next:" line say "{n} more from the same
+  payee", and the `MONEY QUESTION OPEN` block states the count and the default (code fact, no
+  payee name). Android only lists the bell item, so it gets the group through the body text. ONE undo reverts it all: `finance.restore_review`
   takes an optional `rule_undo` token (the rule's own undo, run first), and the snapshot taken
   before the answer includes the resolved siblings, so each is put back only while it still holds
   what was written. Bell cap and order are unchanged.

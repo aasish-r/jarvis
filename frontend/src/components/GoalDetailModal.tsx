@@ -30,13 +30,7 @@ export function GoalDetailModal({ goal, onClose }: Props) {
   if (goal.deadline) facts.push(`Target ${formatMonthDay(goal.deadline)}`);
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      size="md"
-      eyebrow="Goal"
-      title={goal.name}
-    >
+    <Modal open onClose={onClose} size="md" eyebrow="Goal" title={goal.name}>
       <div className="space-y-4" data-testid="goal-detail">
         <div className="space-y-1">
           {goal.description && (
