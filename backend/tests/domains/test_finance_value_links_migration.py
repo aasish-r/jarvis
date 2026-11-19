@@ -22,11 +22,14 @@ def _config(tmp_path: Path) -> tuple[Config, str]:
     return config, url
 
 
-def test_the_migration_is_the_single_head():
+def test_the_migration_follows_its_parent_on_a_single_line():
+    # Later migrations stack on top, so assert ancestry, not "is the head".
     backend_dir = Path(__file__).parents[2]
     script = ScriptDirectory.from_config(Config(str(backend_dir / "alembic.ini")))
     assert script.get_revision(REVISION).down_revision == PARENT_REVISION
-    assert script.get_heads() == [REVISION]
+    heads = script.get_heads()
+    assert len(heads) == 1
+    assert REVISION in {rev.revision for rev in script.walk_revisions(head=heads[0])}
 
 
 def test_up_creates_the_table_with_its_checks_and_down_drops_it(tmp_path):
