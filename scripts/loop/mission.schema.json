@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "jarvis/loop/mission.schema.json",
+  "title": "Mission",
+  "description": "State of one feature moving through the build loop (docs/agents/loop.md). Rendered into the mission page by scripts/loop/render_mission.mjs.",
+  "type": "object",
+  "required": ["issue", "title", "stage", "updated", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "issue": { "type": "integer", "description": "GitHub issue number (the record)." },
+    "title": { "type": "string", "description": "Feature name, 2-6 words." },
+    "size": { "enum": ["S", "M", "L"] },
+    "stage": { "enum": ["shape", "plan", "build", "verify", "ship", "shipped"] },
+    "updated": { "type": "string", "format": "date-time" },
+    "summary": { "type": "string", "description": "Plain-language paragraph: what is changing for the owner and why. Rewritten at every stage." },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "brief": { "$ref": "#/$defs/gate" },
+        "plan": { "$ref": "#/$defs/gate" },
+        "ship": { "$ref": "#/$defs/gate" }
+      }
+    },
+    "needs_owner": {
+      "type": "array",
+      "description": "Decisions or actions waiting on the owner, shown at the top of the page.",
+      "items": {
+        "type": "object",
+        "required": ["question"],
+        "additionalProperties": false,
+        "properties": {
+          "question": { "type": "string" },
+          "options": { "type": "array", "items": { "type": "string" } },
+          "recommendation": { "type": "string" }
+        }
+      }
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "problem": { "type": "string" },
+        "approaches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "summary"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "summary": { "type": "string" },
+              "pros": { "type": "array", "items": { "type": "string" } },
+              "cons": { "type": "array", "items": { "type": "string" } },
+              "chosen": { "type": "boolean" }
+            }
+          }
+        },
+        "research": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["product", "idea", "verdict"],
+            "additionalProperties": false,
+            "properties": {
+              "product": { "type": "string" },
+              "idea": { "type": "string" },
+              "verdict": { "enum": ["steal", "avoid", "note"] },
+              "url": { "type": "string" }
+            }
+          }
+        },
+        "acceptance": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "when", "then"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^AC[0-9]+$" },
+              "when": { "type": "string" },
+              "then": { "type": "string" }
+            }
+          }
+        },
+        "out_of_scope": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "waves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["n", "tasks"],
+            "additionalProperties": false,
+            "properties": {
+              "n": { "type": "integer", "minimum": 0 },
+              "label": { "type": "string" },
+              "tasks": { "type": "array", "items": { "$ref": "#/$defs/task" } }
+            }
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "layer", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^S[0-9]+$" },
+              "title": { "type": "string" },
+              "ac": { "type": "array", "items": { "type": "string" } },
+              "layer": { "enum": ["unit", "script", "explore"] },
+              "status": { "enum": ["pending", "running", "pass", "fail", "skip"] },
+              "notes": { "type": "string" },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string", "description": "Relative to the mission folder, e.g. evidence/s1-before.jpg. Images are inlined by the renderer." },
+                    "caption": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "docs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["page", "change", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "page": { "type": "string" },
+          "change": { "type": "string" },
+          "status": { "enum": ["pending", "done", "skip"] }
+        }
+      }
+    },
+    "log": {
+      "type": "array",
+      "description": "Newest first. One line per notable event, in plain language.",
+      "items": {
+        "type": "object",
+        "required": ["at", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "at": { "type": "string", "format": "date-time" },
+          "text": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "gate": { "enum": ["pending", "approved"] },
+    "task": {
+      "type": "object",
+      "required": ["id", "title", "model", "runner", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^T[0-9]+$" },
+        "title": { "type": "string" },
+        "model": { "enum": ["opus", "sonnet", "haiku"] },
+        "runner": { "type": "string", "pattern": "^(cloud|local|lead:[a-z0-9-]+)$" },
+        "lead": { "type": "string", "description": "Name of the lead this task reports to, if any." },
+        "depends": { "type": "array", "items": { "type": "string" } },
+        "owns": { "type": "array", "items": { "type": "string" } },
+        "done_when": { "type": "string" },
+        "status": { "enum": ["pending", "running", "blocked", "done", "fail", "skip"] },
+        "branch": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    }
+  }
+}

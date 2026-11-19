@@ -1,0 +1,118 @@
+{
+  "issue": 534,
+  "title": "Recurring spend trends",
+  "size": "M",
+  "stage": "verify",
+  "updated": "2026-11-19T11:42:00Z",
+  "summary": "Jarvis will show how each recurring bill changes over time, and flag the ones that quietly got more expensive. The build is merged and on staging. Four of six checks pass, one fails, and one is still waiting. One task is blocked on a question only you can answer.",
+  "gates": { "brief": "approved", "plan": "approved", "ship": "pending" },
+  "needs_owner": [
+    {
+      "question": "When a bill rises by less than 3%, should Jarvis mention it at all?",
+      "options": ["Never mention rises under 3%", "Mention every rise", "Mention only if two rises in a row add up past 3%"],
+      "recommendation": "Mention only if two rises in a row add up past 3%. It avoids noise from rounding but still catches slow creep."
+    }
+  ],
+  "brief": {
+    "problem": "Bills creep up a little each year and nobody notices. Jarvis stores every bill payment but never compares them, so the owner finds out about a price rise only when a statement looks wrong.",
+    "approaches": [
+      {
+        "name": "Trend line on each Bill",
+        "summary": "Compute change over time from existing payments and show it on the Bill itself, with the Assistant able to quote it.",
+        "pros": ["Uses data we already store", "No new screen or noun"],
+        "cons": ["Needs at least three payments to say anything"],
+        "chosen": true
+      },
+      {
+        "name": "Separate Trends page",
+        "summary": "A new page listing every bill with sparklines and a ranked list of increases.",
+        "pros": ["Everything in one view"],
+        "cons": ["Adds a screen that duplicates the Bill view", "Another place to keep in sync"]
+      }
+    ],
+    "research": [
+      { "product": "Monarch Money", "idea": "Shows a small up or down arrow with the percent change next to each recurring item.", "verdict": "steal", "url": "https://www.monarchmoney.com/features/recurring" },
+      { "product": "Rocket Money", "idea": "Sends an alert for every price change, including tiny ones.", "verdict": "avoid", "url": "https://www.rocketmoney.com/" },
+      { "product": "YNAB", "idea": "Leaves bill history to a separate report people rarely open.", "verdict": "note", "url": "https://www.ynab.com/" }
+    ],
+    "acceptance": [
+      { "id": "AC1", "when": "a Bill has at least three payments", "then": "shows the change since the first payment as a percent" },
+      { "id": "AC2", "when": "a Bill has fewer than three payments", "then": "shows no trend and says why" },
+      { "id": "AC3", "when": "the owner asks which bills went up this year", "then": "lists them, largest rise first" },
+      { "id": "AC4", "when": "a bill has no payments at all", "then": "shows an empty state instead of an error" },
+      { "id": "AC5", "when": "a bill rises by under 3%", "then": "stays quiet unless two rises in a row pass 3%" }
+    ],
+    "out_of_scope": ["Forecasting future bills", "Price alerts by push notification"]
+  },
+  "plan": {
+    "waves": [
+      {
+        "n": 0,
+        "label": "Contracts",
+        "tasks": [
+          {
+            "id": "T1", "title": "Trend response shape and capability signature", "model": "opus", "runner": "local",
+            "owns": ["backend/app/domains/finance/schemas.py", "backend/app/ai/capabilities/finance.py", "backend/app/ai/capabilities/coverage.py"],
+            "done_when": "Shapes land on main; `make test-backend` passes", "status": "done", "branch": "task/t1-trend-contract"
+          }
+        ]
+      },
+      {
+        "n": 1,
+        "label": "Build",
+        "tasks": [
+          {
+            "id": "T2", "title": "Trend calculation", "model": "sonnet", "runner": "lead:finance", "lead": "finance", "depends": ["T1"],
+            "owns": ["backend/app/domains/finance/trends.py", "backend/tests/domains/test_finance_trends.py"],
+            "done_when": "AC1, AC2, AC5 hold; `make test-backend` passes", "status": "done", "branch": "task/t2-trend-calc"
+          },
+          {
+            "id": "T3", "title": "Assistant answers rising-bill questions", "model": "sonnet", "runner": "lead:finance", "lead": "finance", "depends": ["T1"],
+            "owns": ["backend/app/ai/capabilities/finance_trends.py", "backend/tests/ai/test_finance_trends_capability.py"],
+            "done_when": "AC3 holds; `make test-backend` passes", "status": "blocked", "branch": "task/t3-trend-capability",
+            "note": "Waiting on the 3% rule: should small rises be mentioned?"
+          },
+          {
+            "id": "T4", "title": "Trend badge on the Bill card", "model": "sonnet", "runner": "cloud", "depends": ["T1"],
+            "owns": ["frontend/src/components/BillTrendBadge.tsx", "frontend/src/components/BillTrendBadge.test.tsx"],
+            "done_when": "AC1, AC2, AC4 hold; `make test-frontend` passes", "status": "done", "branch": "task/t4-trend-badge"
+          },
+          {
+            "id": "T5", "title": "Update finance domain README", "model": "haiku", "runner": "local", "depends": ["T2"],
+            "owns": ["backend/app/domains/finance/README.md"],
+            "done_when": "README describes trends", "status": "running"
+          }
+        ]
+      }
+    ]
+  },
+  "tests": {
+    "scenarios": [
+      {
+        "id": "S1", "title": "Bill with six payments shows a percent change", "ac": ["AC1"], "layer": "explore", "status": "pass",
+        "notes": "Electricity bill showed +8.4% since the first payment.",
+        "evidence": [{ "path": "example-evidence/s1-trend-card.png", "caption": "Electricity bill with an 8.4% trend badge" }]
+      },
+      { "id": "S2", "title": "Bill with two payments shows no trend", "ac": ["AC2"], "layer": "unit", "status": "pass", "notes": "Badge reads: needs 3 payments." },
+      { "id": "S3", "title": "Ask: which bills went up this year", "ac": ["AC3"], "layer": "script", "status": "pending", "notes": "Waits on T3." },
+      {
+        "id": "S4", "title": "Bill with no payments shows an empty state", "ac": ["AC4"], "layer": "explore", "status": "fail",
+        "notes": "Page shows a red error banner instead of the empty state. Steps: open Bills, add a bill, open it.",
+        "evidence": [{ "path": "example-evidence/s4-empty-state.png", "caption": "Error banner where the empty state should be" }]
+      },
+      { "id": "S5", "title": "Rise of 2% is not mentioned", "ac": ["AC5"], "layer": "unit", "status": "pass" },
+      { "id": "S6", "title": "Two 2% rises in a row are mentioned", "ac": ["AC5"], "layer": "unit", "status": "pass" }
+    ]
+  },
+  "docs": [
+    { "page": "docs-site/finance/bills", "change": "Describe the trend badge and when it appears", "status": "pending" },
+    { "page": "docs-site/assistant/finance", "change": "Add the rising-bills question", "status": "pending" },
+    { "page": "docs-site/finance/overview", "change": "No change needed", "status": "skip" }
+  ],
+  "log": [
+    { "at": "2026-11-19T11:42:00Z", "text": "Exploration found that a bill with no payments shows an error. Sent back to Build as a new task." },
+    { "at": "2026-11-19T10:15:00Z", "text": "Staging deploy went green. Verify started." },
+    { "at": "2026-11-18T16:30:00Z", "text": "T3 blocked on the 3% question." },
+    { "at": "2026-11-18T09:05:00Z", "text": "Plan approved by owner. Wave 0 started." }
+  ]
+}
