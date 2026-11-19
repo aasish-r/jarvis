@@ -372,15 +372,15 @@ prose elsewhere or reopen this ADR; the original 30% promise is retired as Adden
 Since ADR-0043 a turn pays the always-on core plus the `assistant__search_tools` meta-tool on every
 step, plus only the tools it loads by search, capped at 40 definitions. The whole-catalog ceiling
 (`BUDGET_CHARS`) therefore measured no turn's cost and only constrained authoring: the catalog stood
-at 76,075 chars / 93 visible tools against 76,079, so the Money tickets (#519, #520) would have had
+at 76,075–76,078 chars / 93 visible tools against 76,079, so the Money tickets (#519, #520) would have had
 to trim already-trimmed descriptions to land.
 
 `tests/test_tool_surface_budget.py` now pins:
 
 - the core set (18 core Capabilities + meta-tool): 19,017 chars measured, `CORE_BUDGET_CHARS` 19,250;
 - a per-domain allowance for the non-core visible tools, rule: measured rounded up to the next 100,
-  plus 200. Finance is the exception at 6,700: 4,771 measured + ~1,200 for the Bill write tool (#519)
-  + ~450 for the value-link fields on `finance.update_expense` (#520) = 6,421, plus ~250 headroom;
+  plus 200. Finance is the exception at 6,700: 4,774 measured (after #522) + ~1,200 for the Bill write tool (#519)
+  + ~450 for the value-link fields on `finance.update_expense` (#520) = 6,424, plus ~250 headroom;
   whoever lands those re-measures and records the new number;
 - `MAX_TOOL_DEFINITIONS == 40`, unchanged.
 
