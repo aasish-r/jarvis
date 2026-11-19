@@ -1,4 +1,0 @@
-interface:
-  display_name: "Feature Delivery"
-  short_description: "Deliver Jarvis enhancements end to end"
-  default_prompt: "Use $feature-delivery to take this Jarvis enhancement from idea through a monitored release."

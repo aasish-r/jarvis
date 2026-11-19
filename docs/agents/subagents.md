@@ -1,5 +1,43 @@
 # Subagents
 
-Subagents inherit the session model unless an explicit `model` is passed. Verify a model id is available in your harness before dispatching — a stale id fails the dispatch. Model ids are harness-specific, so treat the id below as a dated example, not a supported list.
+How the build loop (`docs/agents/loop.md`) hands work to other agents in Claude Code.
 
-On the opencode harness, the known-good cheap default is `opencode-go/deepseek-v4.1-flash`. `amazon-bedrock/deepseek-chat` and `deepseek/deepseek-chat` are unavailable there and fail the dispatch.
+## Models
+
+Use the aliases `opus`, `sonnet` and `haiku`. They always point at the current model of each tier, so nothing here goes stale when a new model ships. Don't write dated model ids in skills, agent files or briefs.
+
+A subagent's model is chosen in this order:
+
+1. the `model` passed to the `Agent` call;
+2. the `model` in the role's frontmatter (`.claude/agents/<role>.md`);
+3. otherwise it inherits the session's model.
+
+Routing, in short: `opus` for judgment (contracts, migrations, auth, cross-domain, integration, or a task Sonnet already failed), `sonnet` by default (a well-specified change in one domain, leading a workstream, journey scripts, docs pages), and `haiku` for no-decision work (mechanical edits from an exact spec, lint and test runs, exploratory testing from written scenarios, drift checks). The full table is in [loop.md › Model routing](loop.md#model-routing). Pick the cheapest model that will get it right.
+
+## Roles
+
+`.claude/agents/` defines one role per kind of work. Pass it as `subagent_type`:
+
+| Role | Model | Use for |
+| --- | --- | --- |
+| `implementer` | sonnet | A planned task: owns only its listed files, writes behaviour tests at the module boundary, updates the domain README. |
+| `architect` | opus | Contracts, migrations, auth, cross-domain and hard tasks. |
+| `lead` | sonnet | A workstream of 3+ related tasks: runs its own workers and integrates one branch. |
+| `chores` | haiku | Exact-spec mechanical work. Makes no design decisions. |
+| `tester` | haiku | Runs written scenarios against staging in its own headless browser and reports `pass` / `fail` / `skip` with evidence. Never edits app code. |
+
+## Runners
+
+A task's `runner` (see [loop.md › Runners](loop.md#runners)) decides how it starts:
+
+- `local`: an `Agent` call with `isolation: "worktree"`, the task's model and its role. It reports in its final message.
+- `cloud`: a separate cloud session with a self-contained brief. It pushes its own branch and comments on the issue, because it can't message the orchestrator.
+- `lead:<name>`: a `lead` agent, local or cloud, that dispatches its own workers.
+
+## Nesting
+
+Subagents can nest up to 3 levels: orchestrator → lead → worker. A worker does the work itself and doesn't spawn more agents. Keep briefs self-contained at every level: a subagent sees only its prompt, never the conversation that produced it.
+
+## Not used yet
+
+Claude Code agent teams are still experimental and are out of scope. Parallel work goes through subagents and cloud sessions, with the issue as the shared channel.
