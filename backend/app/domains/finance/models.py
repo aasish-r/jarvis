@@ -445,6 +445,21 @@ class FinanceRuleUndo(OwnedBase):
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
+class FinanceDismissedSuggestion(OwnedBase):
+    """A Suggested Bill the owner turned down as "Not a bill" (#533).
+
+    One row per (owner, ``payee_match_key``); the detector never suggests that key
+    again, a card's annual-fee suggestion included. Deleting the row is the undo.
+    """
+
+    __tablename__ = "finance_dismissed_suggestions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "payee_match_key", name="uq_finance_dismissed_suggestion"),
+    )
+
+    payee_match_key: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
 class FinanceHolding(OwnedBase, TimestampMixin):
     """What the owner holds, as of the last CAS statement of its scope (#359).
 

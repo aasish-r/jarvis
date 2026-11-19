@@ -693,3 +693,20 @@ async def test_a_wrong_password_re_raises_the_same_item(db, client, owner):
     items = await _bell(db, user_id)
     assert len(items) == 1 and items[0].status == "pending"
     assert items[0].parsed_data["status"] == "wrong_password"
+
+
+async def test_a_dismissed_annual_fee_is_not_suggested_again(db, client, owner):
+    card = await _read_hdfc(db, client, owner)
+    fee = next(
+        s
+        for s in (await client.get("/api/finance/bills/suggestions")).json()
+        if s["account_id"] == card.id
+    )
+
+    await client.put(f"/api/finance/bills/suggestions/{fee['payee_match_key']}/dismissal")
+    after = (await client.get("/api/finance/bills/suggestions")).json()
+    assert [s for s in after if s["account_id"] == card.id] == []
+
+    await client.delete(f"/api/finance/bills/suggestions/{fee['payee_match_key']}/dismissal")
+    back = (await client.get("/api/finance/bills/suggestions")).json()
+    assert [s for s in back if s["account_id"] == card.id] != []

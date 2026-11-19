@@ -228,6 +228,18 @@ export async function listSuggestedBills(): Promise<FinanceSuggestedBill[]> {
   return res.data;
 }
 
+export async function dismissSuggestedBill(payeeKey: string): Promise<void> {
+  await api.put(
+    `/finance/bills/suggestions/${encodeURIComponent(payeeKey)}/dismissal`,
+  );
+}
+
+export async function undismissSuggestedBill(payeeKey: string): Promise<void> {
+  await api.delete(
+    `/finance/bills/suggestions/${encodeURIComponent(payeeKey)}/dismissal`,
+  );
+}
+
 export async function createBill(
   body: FinanceBillCreate,
 ): Promise<FinanceBill> {

@@ -31,6 +31,8 @@ import {
   listAccounts,
   listBills,
   listSuggestedBills,
+  dismissSuggestedBill,
+  undismissSuggestedBill,
   listHeads,
   listRules,
   listTransactionEvidence,
@@ -418,6 +420,19 @@ export function useUpdateAccount() {
 export function useCreateBill() {
   return useMutation({
     mutationFn: (body: FinanceBillCreate) => createBill(body),
+  });
+}
+
+/** "Not a bill": hide a suggested payee for good; the second mutation undoes it. */
+export function useDismissSuggestedBill() {
+  return useMutation({
+    mutationFn: (payeeKey: string) => dismissSuggestedBill(payeeKey),
+  });
+}
+
+export function useUndismissSuggestedBill() {
+  return useMutation({
+    mutationFn: (payeeKey: string) => undismissSuggestedBill(payeeKey),
   });
 }
 

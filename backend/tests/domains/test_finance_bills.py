@@ -13,6 +13,7 @@ import pytest
 from app.core.models import User
 from app.domains.finance import service
 
+PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
 TODAY = date(2026, 11, 19)  # payday 29: the window is 19 Nov -> 29 Nov
 
 
@@ -315,3 +316,53 @@ async def test_a_tracked_payee_is_not_suggested_even_when_paused(db, sample_user
     await _bill(db, user_id, payee_match_key="netflix", is_active=False)
 
     assert await service.suggested_bills(db, user_id, as_of=TODAY) == []
+
+
+# --- "Not a bill" (#533) -------------------------------------------------------
+
+
+async def test_a_dismissed_payee_is_never_suggested_again_and_undo_restores_it(db, sample_user):
+    user_id = sample_user.id
+    await _monthly_netflix(db, user_id)
+
+    await service.dismiss_suggested_bill(db, user_id, "netflix")
+    await service.dismiss_suggested_bill(db, user_id, "netflix")  # idempotent
+    assert await service.suggested_bills(db, user_id, as_of=TODAY) == []
+
+    await service.undismiss_suggested_bill(db, user_id, "netflix")
+    await service.undismiss_suggested_bill(db, user_id, "netflix")  # idempotent
+    assert [s.payee_match_key for s in await service.suggested_bills(db, user_id, as_of=TODAY)] == [
+        "netflix"
+    ]
+
+
+async def test_a_dismissal_belongs_to_its_owner(db, sample_user):
+    user_id = sample_user.id
+    await _monthly_netflix(db, user_id)
+    other = User(email="other@example.com", name="Other", password_hash="x")
+    db.add(other)
+    await db.commit()
+
+    await service.dismiss_suggested_bill(db, other.id, "netflix")
+
+    assert len(await service.suggested_bills(db, user_id, as_of=TODAY)) == 1
+
+
+async def test_dismissal_routes_persist_and_undo_the_dismissal(client, db):
+    registered = await client.post(
+        "/api/auth/register",
+        json={"email": "bills-533@example.com", "password": PASSWORD, "name": "B"},
+    )
+    assert registered.status_code == 200, registered.text
+    body = registered.json()
+    client.headers["Authorization"] = f"Bearer {body['token']}"
+    user_id = body["user"]["id"]
+    await _monthly_netflix(db, user_id)
+
+    put = await client.put("/api/finance/bills/suggestions/netflix/dismissal")
+    assert put.status_code == 204
+    assert await service.suggested_bills(db, user_id, as_of=TODAY) == []
+
+    delete = await client.delete("/api/finance/bills/suggestions/netflix/dismissal")
+    assert delete.status_code == 204
+    assert len(await service.suggested_bills(db, user_id, as_of=TODAY)) == 1

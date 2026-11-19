@@ -724,6 +724,28 @@ async def suggested_bills_route(
     return await service.suggested_bills(db, current_user.id)
 
 
+@router.put("/bills/suggestions/{payee_key}/dismissal", status_code=status.HTTP_204_NO_CONTENT)
+async def dismiss_suggested_bill_route(
+    payee_key: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """ "Not a bill": the detector never suggests this payee again (#533)."""
+    await service.dismiss_suggested_bill(db, current_user.id, payee_key)
+    await db.commit()
+
+
+@router.delete("/bills/suggestions/{payee_key}/dismissal", status_code=status.HTTP_204_NO_CONTENT)
+async def undismiss_suggested_bill_route(
+    payee_key: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a "Not a bill" so the payee may be suggested again (#533)."""
+    await service.undismiss_suggested_bill(db, current_user.id, payee_key)
+    await db.commit()
+
+
 @router.patch("/bills/{bill_id}", response_model=BillResponse)
 async def update_bill_route(
     bill_id: str,
