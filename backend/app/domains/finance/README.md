@@ -1202,6 +1202,28 @@ dates, merchants, bank addresses and 1800/1860 helplines stay. The file is **ref
 owner's name, email or any of their account last-4s survive (`anonymize.leaks`). Copy it out of
 `/data`, review it, and add it to the test corpus.
 
+### Payee history answers small doubts (`capture/history.py`)
+
+The owner should not have to teach a rule for a payee they have already booked many times the same
+way. In `processor.resolve`, when no owner payee rule applies, the payee's **posted, undeleted** rows
+(same `payee_match_key` on counterparty or merchant) act like a rule:
+
+- **Type and Head.** Only when the open doubts are `low_confidence` and/or `type_unclear` (and
+  optionally `no_account`). Needs at least `MIN_HISTORY_ROWS = 3` posted rows, at least
+  `AGREEMENT = 0.8` of them on one type (`expense` or `income` only), and at least 80% of those on
+  one still-active Head. Then the row books with that type and Head and the two doubts drop.
+- **Account.** When the only doubt left is `no_account`: at least 3 rows of the same type, at least
+  80% paid from one account that is active, confirmed (not `discovered`) and of the alert's kind and
+  institution. The row is attributed to it. Never for a FASTag toll.
+- **What history never does.** It never beats an owner rule. It never answers `type_conflict`,
+  never types a refund reading, never types a row whose alert direction is unknown, never contradicts
+  the alert's own debit/credit side, and never settles transfers, investments or family moves
+  (own-money rules still run afterwards and decide those).
+
+Why these numbers: 3 rows is the smallest sample that is a pattern rather than a coincidence. 80%
+lets one stray row in five (a refund, a one-off) through but keeps a real split (2 income + 2
+expense) asking, so the owner is still asked exactly when the history disagrees.
+
 ### Receipt enrichment (#356)
 
 `capture/receipts.py`. A merchant receipt never books; it improves the bank or card debit it paid.

@@ -60,6 +60,7 @@ from app.domains.finance.capture import (
     cas_import,
     cashback,
     fastag,
+    history,
     investments,
     one_off,
     own_money,
@@ -213,6 +214,16 @@ def review_options(
 
 def _without(reasons: list[str], *drop: str) -> list[str]:
     return [reason for reason in reasons if reason not in drop]
+
+
+_HISTORY_TYPE_REASONS = frozenset({verify.LOW_CONFIDENCE, verify.TYPE_UNCLEAR})
+_HISTORY_REASONS = _HISTORY_TYPE_REASONS | {verify.NO_ACCOUNT}
+
+
+def _history_may_type(assessment: verify.Assessment, booking_type: str | None) -> bool:
+    """History never types a row whose own evidence already says something stronger:
+    no proven side, or a refund reading (cashback, reversal) stays the capture's."""
+    return assessment.direction is not None and booking_type != "refund"
 
 
 # --- Statements (#359 hooks in here) ------------------------------------------
@@ -403,10 +414,42 @@ async def resolve(
                 reasons.append(verify.TYPE_UNCLEAR)
             elif verify.type_conflicts(assessment.direction, booking_type):
                 reasons.append(verify.TYPE_CONFLICT)
+    history_head: str | None = None
+    if (
+        assessment.kind != "investment_confirmation"
+        and "toll_key" not in assessment.extras
+        and reasons
+        and set(reasons) <= _HISTORY_REASONS
+    ):
+        # No owner rule (or a rule that left only these doubts): the payee's
+        # posted history answers the way a rule would (``history``).
+        rows = await history.posted_rows(db, user_id, extraction.counterparty, extraction.merchant)
+        type_doubts = bool(set(reasons) & _HISTORY_TYPE_REASONS)
+        if type_doubts and rule is None and _history_may_type(assessment, booking_type):
+            found = history.habit(rows, set(context.heads.values()))
+            if found is not None and not verify.type_conflicts(
+                assessment.direction, found.booking_type
+            ):
+                booking_type, history_head = found.booking_type, found.head_id
+                reasons = _without(reasons, *_HISTORY_TYPE_REASONS)
+        if account is None and set(reasons) == {verify.NO_ACCOUNT}:
+            paid_from = await history.habit_account(
+                db,
+                user_id,
+                rows,
+                booking_type=booking_type,
+                account_kind=assessment.account_kind,
+                institution=assessment.institution,
+            )
+            if paid_from is not None:
+                account, account_last4 = paid_from, paid_from.last4
+                reasons = _without(reasons, verify.NO_ACCOUNT)
     if account is not None and account.discovered:
         # First: one "Yes, mine" posts every row that waits only on the account.
         reasons.insert(0, verify.NEW_ACCOUNT)
     head_id = rule.head_id if rule is not None and rule.head_id else None
+    if head_id is None and history_head is not None:
+        head_id = history_head
     if head_id is None and extraction.head:
         head_id = context.heads.get(extraction.head.lower())
     title = (rule.title if rule is not None and rule.title else None) or extraction.title
