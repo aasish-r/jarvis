@@ -53,7 +53,7 @@ function makeClient() {
 function renderModal(client = makeClient()) {
   render(
     <QueryClientProvider client={client}>
-      <GoalDetailModal goal={goal} open onClose={vi.fn()} />
+      <GoalDetailModal goal={goal} onClose={vi.fn()} />
     </QueryClientProvider>,
   );
   return client;

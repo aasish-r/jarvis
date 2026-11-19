@@ -1,24 +1,11 @@
 import { useGoalProgress } from "../hooks/useGoalProgress";
+import { formatMonthDay } from "../lib/dates";
 import type { GoalListViewItem } from "../viewComponents/GoalListView";
 import { Button, LoadingText, Modal, SectionLabel, Text, cn } from "../ui";
 
 interface Props {
   goal: GoalListViewItem;
-  open: boolean;
   onClose: () => void;
-}
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-/** A short user-local label (`Nov 17`) for a date-only ISO string. */
-function formatMonthDay(iso: string): string {
-  const parsed = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function moodClass(mood: number): string {
@@ -31,8 +18,8 @@ function moodClass(mood: number): string {
  * A goal's read-only detail: its facts and every progress note a journal (or
  * the API) wrote against it, newest first. No edit, add or delete here.
  */
-export function GoalDetailModal({ goal, open, onClose }: Props) {
-  const progress = useGoalProgress(goal.id, open);
+export function GoalDetailModal({ goal, onClose }: Props) {
+  const progress = useGoalProgress(goal.id);
   const facts: string[] = [];
   if (goal.status) facts.push(goal.status.replace(/_/g, " "));
   if (goal.life_area) facts.push(goal.life_area);
@@ -40,11 +27,11 @@ export function GoalDetailModal({ goal, open, onClose }: Props) {
     const unit = goal.target_unit ? ` ${goal.target_unit}` : "";
     facts.push(`${goal.current_value ?? 0} / ${goal.target_value}${unit}`);
   }
-  if (goal.deadline) facts.push(`Target ${formatDate(goal.deadline)}`);
+  if (goal.deadline) facts.push(`Target ${formatMonthDay(goal.deadline)}`);
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       size="md"
       eyebrow="Goal"
@@ -69,7 +56,7 @@ export function GoalDetailModal({ goal, open, onClose }: Props) {
           <SectionLabel className="mb-2 block">Progress</SectionLabel>
           {progress.isPending ? (
             <LoadingText />
-          ) : progress.isError ? (
+          ) : progress.isError && !progress.data ? (
             <div className="space-y-2">
               <Text as="p" variant="dim">
                 Couldn't load progress.
@@ -82,7 +69,7 @@ export function GoalDetailModal({ goal, open, onClose }: Props) {
                 Try again
               </Button>
             </div>
-          ) : progress.data.length === 0 ? (
+          ) : !progress.data || progress.data.length === 0 ? (
             <Text as="p" variant="dim">
               No progress yet. Write about this goal in your journal and it will
               show up here.

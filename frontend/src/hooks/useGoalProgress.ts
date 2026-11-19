@@ -3,7 +3,7 @@ import { listGoalProgress } from "../api/goals";
 import { queryKeys } from "../lib/queryKeys";
 
 /** A goal's progress notes, newest date first (ties: newest created first). */
-export function useGoalProgress(goalId: string, enabled: boolean) {
+export function useGoalProgress(goalId: string) {
   return useQuery({
     queryKey: queryKeys.goalProgressForGoal(goalId),
     queryFn: async () => {
@@ -14,7 +14,6 @@ export function useGoalProgress(goalId: string, enabled: boolean) {
           b.created_at.localeCompare(a.created_at),
       );
     },
-    enabled,
     staleTime: 60_000,
   });
 }
