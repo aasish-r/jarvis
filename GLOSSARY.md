@@ -309,6 +309,16 @@ read, not a stored number. Both sides of one move (the debit and the
 other account's credit) are one row, so a move counts once. Domain: `backend/app/domains/finance/`.
 _Avoid_: Transfers out, outflow, spent, internal spend.
 
+**Probably spending**:
+An estimate, shown beside Spent and never part of it, of the waiting rows that are
+most likely real spending ("probably + ₹42,000 waiting on you"). A waiting row
+counts only when it is an expense whose staged reasons are all ordinary "could not
+confirm" ones — not a type or own-money question, a possible repeat, an unproven
+amount or a declined mail — and its wording does not read as money moved. Spent
+stays proven-only; the Assistant says "probably" and never adds it to Spent. Domain:
+`backend/app/domains/finance/` (#526).
+_Avoid_: Projected spend, forecast, pending spend, Spent including waiting.
+
 **Family** (money):
 A ledger row type for money sent to or received from family — support to parents,
 a sibling paying back — that is neither spending nor income. It never counts in

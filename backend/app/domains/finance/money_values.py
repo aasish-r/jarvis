@@ -158,6 +158,10 @@ class UsualPrice(BaseModel):
     median_minor: int
     count: int
     """Purchases behind the median."""
+    skipped_waiting: int = 0
+    """Waiting (needs-review) expenses in the same scope that the median left out:
+    it is proven-only. When non-zero, say so ("usual ₹2,000; 4 waiting payments
+    not counted")."""
 
 
 class MoneyAdvice(BaseModel):
@@ -182,6 +186,33 @@ async def _money_values(db: AsyncSession, user_id: str, labels: Sequence[str | N
     words = _tokens(labels)
     matched = [m.text for m in memories if words and any(w in m.text.casefold() for w in words)]
     return (matched or [memory.text for memory in memories])[:_ALL_IF_FEW]
+
+
+async def _count_waiting(
+    db: AsyncSession,
+    user_id: str,
+    head_id: str | None,
+    tag: str | None,
+    payee: str | None,
+    exclude_id: str | None,
+) -> int:
+    """Waiting expenses in the same scope as a median (which only reads posted rows)."""
+    from app.domains.finance import service  # lazy: the service marks notes through this module
+
+    conditions = service._transaction_conditions(
+        user_id, direction="expense", status="needs_review", head_id=head_id, tag=tag
+    )
+    if payee:
+        conditions.append(func.lower(FinanceTransaction.merchant) == payee.strip().casefold())
+    if exclude_id:
+        conditions.append(FinanceTransaction.id != exclude_id)
+    return int(
+        (
+            await db.execute(
+                select(func.count()).select_from(FinanceTransaction).where(*conditions)
+            )
+        ).scalar_one()
+    )
 
 
 async def _median_for(
@@ -223,6 +254,7 @@ async def _median_for(
         median_label=format_inr(median),
         median_minor=median,
         count=len(shares),
+        skipped_waiting=await _count_waiting(db, user_id, head_id, tag, payee, exclude_id),
     )
 
 

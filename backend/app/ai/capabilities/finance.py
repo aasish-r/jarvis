@@ -87,6 +87,10 @@ class SummaryOutput(OverviewResponse):
     moved_label: str
     family_label: str
     """Family money, never Spent or Came in: "₹20,000 sent · ₹5,000 received"."""
+    probably_spending_label: str | None = None
+    """An estimate for waiting payments that are most likely real spending, e.g.
+    "probably ₹42,000 more across 3 waiting payments — an estimate, not in Spent";
+    null when there is none. Say "probably"; never add it to Spent."""
     holdings: HoldingsSummary
     """What the owner holds per the last CAS statements (#359): totals by kind and
     the five largest; never priced live."""
@@ -120,6 +124,14 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
             "available_label": _money(overview.available_minor),
             "window_label": (f"{overview.window.start:%d %b} → {overview.window.end:%d %b}"),
             "month_spend_label": _money(overview.month.total_minor),
+            "probably_spending_label": (
+                f"probably {_money(cash_flow.probably_spending_minor)} more across "
+                f"{cash_flow.probably_spending_count} waiting "
+                f"{'payment' if cash_flow.probably_spending_count == 1 else 'payments'}"
+                " — an estimate, not in Spent"
+                if cash_flow.probably_spending_count
+                else None
+            ),
             "invested_label": _money(cash_flow.invested_minor),
             "income_label": _money(cash_flow.income_minor),
             "moved_label": _money(cash_flow.moved_minor),

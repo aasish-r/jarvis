@@ -78,12 +78,26 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   expenses and investments went out, and a transfer takes its side from its email evidence (a
   credit leg came in; no evidence → sent). An explicit `flow` (POST/PATCH, or the Assistant's log)
   wins; a new family row defaults to sent. A changed `flow` claims the row like a changed type. The DB CHECK `ck_finance_transactions_flow` keeps them together: a family row always has a flow and no other row has one.
-- **An unanswered row counts nowhere.** A `needs_review` row's type is still a guess, so it is left
-  out of Spent, Invested, Came in, Moved, trends and the overview's month spend until the owner
-  answers; the month reports it as `needs_review_count` / `needs_review_minor` ("waiting on you").
-  The list's `total_minor` leaves them out too unless the filter asks for them (`needs_review=true` /
-  `status=needs_review`), so the list, the month and `finance.summary` agree; `total_count` still
-  counts every matching row. A task's Actual cost still counts linked rows.
+- **An unanswered row never counts in Spent.** A `needs_review` row's type is still a guess, so it
+  is left out of Spent, Invested, Came in, Moved, the trends totals and the overview's month total
+  until the owner answers; the month reports it as `needs_review_count` / `needs_review_minor`
+  ("waiting on you"). The list's `total_minor` leaves them out too unless the filter asks for them
+  (`needs_review=true` / `status=needs_review`), so the list, the month and `finance.summary` agree;
+  `total_count` still counts every matching row. A task's Actual cost still counts linked rows.
+- **Probably spending** (#526) is the one place a waiting row is counted: a separately labelled
+  estimate beside Spent, never added to it. `service.probably_spending(db, user_id, date_from=,
+  date_to=, **filters)` returns `{"YYYY-MM": ProbablySpending(minor, count)}`: the feed's filters
+  apply, then only `needs_review` expenses (My share summed) whose staged candidate
+  (`status == "staged"`, `transaction_id` = the row) has a non-empty `review_reasons` and none of
+  these (every reason of every staged candidate is checked): type / own-money (`low_confidence`,
+  `type_unclear`, `type_conflict`, `investment_unpaired`, `self_transfer_unpaired`, `card_unknown`),
+  `possible_duplicate`, amount not proven (`no_amount`, `amount_unverified`, `amount_unanchored`,
+  `amount_ambiguous`) and `failure_language`. A row with no candidate or no reasons is excluded (nothing
+  is proven about it), as is one whose counterparty/merchant/title reads as money moved
+  (`hygiene.says_moved`) or whose tags say own money (`hygiene.has_own_money_tag`). The predicate is
+  `probably_spending.qualifies`. It is exposed as `probably_spending_minor` / `_count` on the month,
+  the overview's month and each trends month (plus `current_month_probably_spending_*`, following the
+  trends filters), as `finance.summary`'s `probably_spending_label`, and as `UsualPrice.skipped_waiting`.
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
   Capture proposes it for an Expense it creates (see the email pipeline); the owner can flip it, and
   no later pass overwrites it.
@@ -221,7 +235,10 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   the same ledger read, the `finance.trends` View (#328). Trends rides on the summary so the tool
   catalog stays small (ADR-0042/0043). An explicit `as_of` freezes both the
   Available window and the trends current month. Adds `available_label`, `window_label` and
-  `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise. It also carries
+  `month_spend_label` so the model quotes Indian-grouped prose instead of raw paise. A
+  `probably_spending_label` ("probably ₹42,000 more across 3 waiting payments — an estimate, not in
+  Spent", null when nothing qualifies) is the estimate: the model says "probably" and never adds it
+  to Spent. It also carries
   the month cash flow (`cash_flow`, the same read as `GET /month`) with `invested_label`,
   `income_label`, `moved_label` and `family_label` ("₹20,000 sent · ₹5,000 received") (Spent is
   quoted once, as `month_spend_label`), so "how much did I
@@ -313,6 +330,8 @@ See `domains/memory/README.md` for the Memory side.
   My share of the owner's posted Expenses in that scope, newest 200, at least 2 of them;
   `log_expense` leaves the new row out of its own baseline; `summary` gives the three biggest
   Heads; `list_transactions` uses the `head`, `tag` and `query` filters, query read as a payee).
+  The median stays proven-only; `skipped_waiting` counts the scope's `needs_review` expenses it left
+  out, and the Assistant states it when non-zero ("usual ₹2,000; 4 waiting payments not counted").
   No new tool: output fields only, so the tool-surface budget is unchanged.
 
 ## Money questions in the bell and the Conversation
@@ -402,10 +421,14 @@ answers keep their empty patch.
   workspace route shows the workspace, not the Panel Set), so opening navigates home; Money first
   writes its month and filter into the history entry, so Back returns to the same view. "Needs a
   look" lists every waiting row (it is not month-scoped) and its count is the all-months total.
+- **The Spent tile has one waiting button.** It opens the waiting feed filter; its label is
+  `probably + ₹X waiting on you` (the estimate, `data-testid="money-probably"`, a title saying it is
+  an estimate) when `probably_spending_minor > 0`, else `+ ₹X waiting on you` when `needs_review_minor`
+  > 0, else nothing. It is a quiet text button, never styled or summed like the Spent figure.
 
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
-- `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend.
+- `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend (`month` also carries `probably_spending_minor`/`_count`).
 - `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment balances with
   `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than
   delete (archiving takes its captured rows out of the totals; un-archiving restores them).
@@ -434,7 +457,8 @@ answers keep their empty patch.
   Invested, Came in (income), Moved (transfers), and family money as **two** figures,
   `family_sent_minor` and `family_received_minor` (never netted: ₹50,000 to parents and ₹50,000
   back from a sibling are two facts, and a net ₹0 would hide both) — all posted rows only — the month's
-  `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), spending `by_head`
+  `needs_review_count` and `needs_review_minor` (total amount waiting on the owner), the separate
+  `probably_spending_minor` / `probably_spending_count` estimate (never in Spent), spending `by_head`
   (with "Not sorted yet"), `invested_by_platform` (counterparty → merchant → account name, grouped
   on the payee key so "Zerodha Broking" and "ZERODHA BROKING LTD" are one platform shown under its
   most common spelling) and the top ten spending `top_tags` with their first/last day.
@@ -453,7 +477,8 @@ answers keep their empty patch.
   `one_off`, `direction` (comma list), `tag`, `q`, same names as `GET /transactions`, built from the
   same condition builder. The by-Head split and current-month totals follow it too. A `direction`
   intersects with spending (investment, transfer, income and family give all-zero months); a bad
-  type is a 400. Each month's `total_minor` equals `GET /transactions?month=…&<filter>` `total_minor`.
+  type is a 400. Each month also carries `probably_spending_minor`/`_count` (and the response
+  `current_month_probably_spending_*`) under the same filters; `total_minor` never includes them. Each month's `total_minor` equals `GET /transactions?month=…&<filter>` `total_minor`.
 - `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
   Both also return the CAS state as `cas: {depository, rta}`, each
   `{password_set, status, statement_date}` with `status` one of
