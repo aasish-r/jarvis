@@ -1,0 +1,52 @@
+---
+title: Notes
+description: Keep reference material and ideas in named lists, with tags and comments.
+sidebar:
+  order: 5
+covers:
+  - frontend/src/pages/Notes.tsx
+  - frontend/src/components/NotesView.tsx
+  - frontend/src/components/NoteDetailModal.tsx
+  - frontend/src/components/NoteEditor.tsx
+  - frontend/src/components/CommentThread.tsx
+  - frontend/src/viewComponents/NoteListView.tsx
+  - backend/app/domains/notes/**
+  - backend/app/domains/comments/**
+  - backend/app/ai/capabilities/notes.py
+  - backend/app/ai/capabilities/notes_comments.py
+---
+
+Notes holds reference material and ideas you might act on, such as recipes, books to read or places to visit. Each note is one item, and it lives in one named list. You can tag notes, star favorites, link a list to a task and comment on a note as you try things.
+
+## Where to find it
+
+Planner, then **Notes**, at `/notes`. The conversation stays on the left on desktop, or behind the conversation bar on mobile.
+
+## What you can do
+
+- **Pick a list** under "Your lists", or create one with **New list**. Give it a name and an optional description. Use the "⋯" button in the header to edit a list.
+- **Add a note** with **+ New note**. Fields are Title, Body, Link (optional), List and Tags.
+- **Filter** by favorites only (the star) and by tags.
+- **Star a note** with its favorite control.
+- **Open a note** to read it, edit it, delete it or add comments.
+- **Link a list to a task.** Under "Linked to", search for a task and pick it. You can unlink it later.
+- **Comment on a note.** Use comments for a thought, something to try or progress. Notes can carry photo comments.
+
+## Ask Jarvis
+
+- "Save this recipe to my cooking list."
+- "What's in my reading list?"
+- "Tag the lentil soup as tried."
+- "Link my Japan trip list to the Japan planning task."
+- "I tried the sourdough today, it was too dense."
+
+The last example adds a comment to the note. Saving, tagging and commenting apply straight away with an **Undo** button. Deleting a note or a whole list shows a **Confirm** card, and it can't be undone. Removing a task link can't be undone either. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+
+See [everything the assistant can do](/assistant/capabilities/).
+
+## Words you'll see
+
+- **Note**: one item or piece of reference material, in exactly one list.
+- **List**: a named container for notes, with a description and optional task links.
+- **Tag**: a free-form label. By convention people use them for state, like "tried" or "dropped".
+- **Comment**: an annotation on a note (or a task). It isn't a note itself.

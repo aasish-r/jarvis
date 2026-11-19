@@ -1,0 +1,59 @@
+---
+title: What Jarvis is
+description: Jarvis is a personal life-management assistant you run through conversation.
+sidebar:
+  order: 1
+covers:
+  - backend/app/ai/assistant.py
+  - backend/app/domains/conversation/**
+  - frontend/src/components/AppShell.tsx
+  - frontend/src/components/TopNav.tsx
+  - frontend/src/components/AssistantConversation.tsx
+---
+
+Jarvis is built for one person running their own life: their days, tasks, money, health, goals and reflection. It is not a team tool. Everything in it belongs to your account.
+
+## Talk first, click second
+
+You talk to one assistant. It answers questions ("How much can I spend before payday?") and it acts ("Add a task to renew my passport on Friday"). It can do this across every module, so you do not need to learn where each feature lives.
+
+The screens still matter. They are for looking at things and making quick adjustments by hand. On desktop, the conversation sits on the left of every screen. On mobile, it sits behind a conversation bar, and you tap the bar to open it.
+
+When you ask about something visual, the assistant opens a view in the side panel next to the conversation. That might be a task list, the day calendar or a money overview. You can keep talking while you look at it.
+
+## It remembers what you tell it
+
+Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. You can see, edit or forget everything it remembers in Settings. See [Memory](/modules/memory/).
+
+## It is honest about limits
+
+Jarvis cannot act on everything. A few areas have no assistant access on purpose; see [What it deliberately doesn't do](/assistant/capabilities/#what-it-deliberately-doesnt-do). When you ask for something it has no action for, it says so plainly instead of pretending. It also records the request, so you can see what you have asked for that it could not do. That list is called Limitations, and you open it from your name menu in the top bar.
+
+Changes are not silent. Ordinary changes can be undone, and deletes ask first. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+
+## A tour of the modules
+
+The top navigation groups them like this.
+
+- **Today**: your home screen. The conversation plus your whiteboard of today's tasks. See [Today](/modules/today/).
+- **Planner**
+  - [Tasks](/modules/tasks/): things you have decided to do.
+  - [Calendar](/modules/calendar/): your day on a time grid, with focus blocks.
+  - [Goals](/modules/goals/): what you are working toward, and the habits behind it.
+  - [Notes](/modules/notes/): reference material and ideas, in lists.
+  - [Progress](/modules/progress/): how each goal is going, day by day.
+- **Health**
+  - [Physical](/modules/fitness/): workouts, meals and weight.
+  - [Mental](/modules/mental-health/): mental focus and wellbeing.
+  - [Whole health](/modules/whole-health/): your health record and visit briefs.
+- **Reflect**
+  - [Journal](/modules/journal/): daily writing, with reflections beneath it.
+  - [Learnings](/modules/learnings/): lessons worth keeping.
+- **Money**: accounts, spending, bills and what is [available](/modules/money/).
+- **Settings**: profile, coaching, connections and [what Jarvis remembers](/modules/settings/).
+
+[Guidelines](/modules/guidelines/) (rules the planner should respect) are not in the top bar.
+
+## Next
+
+Go to [Getting started](/start/getting-started/).
