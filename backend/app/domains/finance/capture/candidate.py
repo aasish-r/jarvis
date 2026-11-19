@@ -64,6 +64,9 @@ class ParsedCandidate:
     # Capture's proposal for an Expense (``capture/one_off.py``); never set on a
     # re-read, never written over the owner's flip.
     one_off: bool = False
+    # A card credit the alert's wording proves is cashback / a reward redemption /
+    # a fee reversal (``capture/cashback.py``); a refund with no Head (#527).
+    cashback: bool = False
 
 
 # --- Suggested Head (deterministic; no model on the ingestion path) ------------

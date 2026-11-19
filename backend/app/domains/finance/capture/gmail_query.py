@@ -131,6 +131,13 @@ FINANCE_KEYWORDS: tuple[str, ...] = (
     "SIP",
     "consolidated account statement",
     "statement",
+    # Card value (#527): cashback, reward redemptions and fee reversals.
+    "cashback",
+    "reward",
+    "annual fee",
+    "membership",
+    "renewal",
+    "subscription",
 )
 
 # Gmail rejects very long queries; the composed query is ~1.2k characters.

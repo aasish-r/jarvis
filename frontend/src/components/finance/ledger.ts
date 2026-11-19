@@ -158,6 +158,7 @@ export function transactionUpdateFrom(
       ? { flow: transaction.flow }
       : {}),
     one_off: transaction.one_off,
+    cashback: transaction.cashback,
     head_id: transaction.head_id,
     account_id: transaction.account_id,
     merchant: transaction.merchant,

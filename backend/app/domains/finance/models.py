@@ -203,6 +203,11 @@ class FinanceTransaction(OwnedBase, TimestampMixin):
     one_off: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    # A card credit proven to be cashback / a reward redemption / a fee reversal
+    # (#527): still a refund, but it belongs to no Head.
+    cashback: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     head_id: Mapped[str | None] = mapped_column(ForeignKey("finance_heads.id"), nullable=True)
     account_id: Mapped[str | None] = mapped_column(ForeignKey("finance_accounts.id"), nullable=True)
     merchant: Mapped[str | None] = mapped_column(String(200), nullable=True)

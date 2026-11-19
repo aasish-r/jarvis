@@ -19,6 +19,7 @@ function row(overrides: Partial<FinanceTransaction> = {}): FinanceTransaction {
     currency: "INR",
     direction: "expense",
     one_off: false,
+    cashback: false,
     head_id: "h-dining",
     head_name: "Dining",
     account_id: null,

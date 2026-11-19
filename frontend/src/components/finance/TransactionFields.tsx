@@ -272,6 +272,23 @@ export function TransactionFields({
           />
         </div>
       ) : null}
+
+      {draft.direction === "refund" ? (
+        <div className="flex items-center justify-between gap-4 rounded-md border border-border-subtle bg-bg-page px-3 py-2">
+          <div>
+            <Text variant="body">Cashback</Text>
+            <Text variant="dim" className="block">
+              Card cashback, reward points or a fee reversal; it belongs to no
+              Head.
+            </Text>
+          </div>
+          <Toggle
+            checked={draft.cashback}
+            onChange={(next) => set("cashback", next)}
+            label="Mark this refund as cashback"
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

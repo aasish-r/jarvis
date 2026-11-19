@@ -291,6 +291,15 @@ flight) so spending trends can show regular and one-off spending separately. It
 is a property of the expense, not a budget, a second expense or a status.
 _Avoid_: Exceptional, non-recurring, extra, miscellaneous.
 
+**Cashback**:
+A boolean property of a refund marking a credit on a credit card that is card
+value rather than money back from a merchant: cashback, a reward-points
+redemption or a fee reversal. Capture sets it only when the alert's own wording
+proves it; the owner can flip it. It stays on the card account that was
+credited and lowers total Spent, but it belongs to no Head. It is a property of
+the refund, not a type, a second transaction or a Head.
+_Avoid_: Reward, rebate, bonus, discount.
+
 **Transfer**:
 Money moving between the owner's own places — a credit-card bill payment, a
 bank-to-bank move, or a load into a wallet the owner tracks (a FASTag recharge,

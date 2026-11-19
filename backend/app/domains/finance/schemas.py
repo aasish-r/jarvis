@@ -157,6 +157,7 @@ class TransactionCreate(BaseModel):
         description="Family only: out (sent, the default) or in (received).",
     )
     one_off: bool = False
+    cashback: bool = Field(default=False, description="Refund only: card cashback.")
     head_id: str | None = None
     head: str | None = Field(
         default=None,
@@ -188,6 +189,8 @@ class TransactionUpdate(BaseModel):
     # it had (income/refund → in, else out); any other type clears it.
     flow: FamilyFlow | None = None
     one_off: bool | None = None
+    # Only a refund can be cashback; retyping it away clears the flag.
+    cashback: bool | None = None
     head_id: str | None = None
     head: str | None = Field(default=None, max_length=60)
     account_id: str | None = None
@@ -231,6 +234,9 @@ class TransactionResponse(BaseModel):
     flow: FamilyFlow | None = None
     """Set on family rows only: out (sent) or in (received)."""
     one_off: bool
+    cashback: bool
+    """A refund proven to be card cashback / a reward redemption / a fee reversal;
+    it lowers total Spent but belongs to no Head."""
     head_id: str | None = None
     head_name: str | None = None
     account_id: str | None = None
@@ -272,6 +278,7 @@ def serialize_transaction(
         direction=transaction.direction,  # type: ignore[arg-type]
         flow=transaction.flow if transaction.direction == "family" else None,  # type: ignore[arg-type]
         one_off=transaction.one_off,
+        cashback=transaction.cashback,
         head_id=transaction.head_id,
         head_name=head_name,
         account_id=transaction.account_id,

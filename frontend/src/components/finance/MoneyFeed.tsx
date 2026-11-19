@@ -276,7 +276,8 @@ function FeedRow({
                   {subParts.join(" · ")}
                 </Text>
               ) : null}
-              {row.head_name ? (
+              {row.cashback ? <Chip variant="neutral">Cashback</Chip> : null}
+              {row.head_name && !row.cashback ? (
                 <Chip variant="neutral">{row.head_name}</Chip>
               ) : null}
               {tags.map((tag) => (

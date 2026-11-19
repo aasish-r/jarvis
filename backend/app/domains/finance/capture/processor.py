@@ -57,6 +57,7 @@ from app.domains.finance import service as finance_service
 from app.domains.finance.capture import (
     accounts,
     cas_import,
+    cashback,
     fastag,
     investments,
     one_off,
@@ -517,6 +518,22 @@ async def _propose_one_off(
     )
 
 
+def _is_cashback_credit(resolved: Resolution, assessment: verify.Assessment, body: str) -> bool:
+    """A credit on a card, typed refund/income, whose own wording proves cashback.
+
+    The owner's payee rule with a type wins; so does any own-money rule later,
+    since a cashback credit is never "payment received" (see ``own_money``).
+    """
+    rule = resolved.rule
+    return (
+        resolved.booking_type in ("refund", "income")
+        and assessment.direction == "credit"
+        and (assessment.account_kind == "credit_card" or assessment.kind == "card_alert")
+        and not (rule is not None and rule.direction)
+        and cashback.says_cashback(body)
+    )
+
+
 async def _book(
     db: AsyncSession,
     user_id: str,
@@ -563,7 +580,12 @@ async def _book(
         if completed is not None:
             return completed, tuple(reasons)
 
+    cashback_credit = _is_cashback_credit(resolved, assessment, own_money._body(record))  # noqa: SLF001
+    if cashback_credit:
+        booking_type = "refund"
     parsed = candidate(booking_type or "unknown", reasons)
+    if cashback_credit:
+        parsed = replace(parsed, cashback=True)
     if booking_type == "expense":
         parsed = replace(
             parsed, one_off=await _propose_one_off(db, user_id, resolved, extraction, assessment)
@@ -923,6 +945,8 @@ async def _process_pending(
     await own_money.backfill_once(db, user_id)
     # Posted rows that look like own money or a repeated toll / card bill ask once.
     await own_money.hygiene_once(db, user_id)
+    # Card refunds whose email proves cashback are flagged once.
+    await own_money.cashback_once(db, user_id)
     # Rows booked before the real-data fixes are re-read once (no model call).
     from app.domains.finance.capture import requeue  # lazy: requeue builds on this module
 

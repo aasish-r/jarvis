@@ -330,3 +330,16 @@ transfer on the name alone** — it needs the alert to name another own account,
 to pair; otherwise it asks. And **equal amounts alone never make a transfer**: pairing joins only
 two legs each already typed `transfer` by their own evidence. Paired legs are one ledger row (the
 debit, with `counter_account_id`); the credit's evidence moves onto it.
+
+## Addendum #8 (2026-11-19): cashback is a code-proven flag on a refund
+
+A credit on a credit card used to book as an ordinary `refund`, so cashback lowered whatever Head
+capture suggested and card value could not be counted per card. A refund now carries a `cashback`
+flag (#527). Like every money fact here, the model only proposes: `capture/cashback.py` sets it only
+when a single sentence of the bank's own alert ties cashback, a reward-points redemption or a fee
+reversal to the credit itself (credited / reversed / redeemed / refunded). Offer and promo wording
+and safety boilerplate never qualify, and neither does a debit or a payment received. The flagged
+row stays a refund on the card account that was credited, so it still lowers total Spent, but it is
+attributed to no Head: capture leaves `head_id` empty and every per-Head figure excludes the flag.
+The owner can flip it on a refund (a retype away clears it), and a one-time backfill flags rows
+booked before this change from their stored evidence without touching any other column.
