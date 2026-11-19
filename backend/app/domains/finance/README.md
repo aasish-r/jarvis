@@ -307,10 +307,8 @@ same cycle as `bill_cycle_payments`: after one period before the next occurrence
 `BillResponse.value` carries it (null while the Bill neither paid nor gave anything back); Money
 settings shows it as a line under each Bill and `finance.summary`'s `tracked_bills[].value_label`
 carries it as prose for chat ("paid ₹2,500 · got back ₹3,100 (saved ₹2,000, earned ₹1,100) · net
-+₹600 · last used 12 Nov"). No new view id and no new tool. **Seam for #528** (card statements):
-`bill_value_ledger` takes `extra_earned` (derived `Entry` rows, deduped against manual links by
-`transaction_id`) and `extra_paid` (amounts); `service.bill_value_for` is where statement cashback and
-statement fee lines are passed in.
++₹600 · last used 12 Nov"). No new view id and no new tool. **Card statements (#528):**
+For a card's yearly fee Bill, `service.bill_value_for` reads `card_statements.card_facts` and passes, through `bill_value_ledger`'s `extra_earned` and `extra_paid`, only the lines no captured Expense already is (`captured_transaction_id` unset): statement-only cashback is earned, statement fee lines (annual, late, GST) are paid. Captured ones are already flagged credits or attached payments, so nothing counts twice.
 
 **Surfaces.** `GET|PUT|DELETE /transactions/{id}/value-link` (PUT `{bill_id, kind, amount_minor,
 note?}`); the transaction drawer's "Saved / earned with…" row (`ValueLinkRow`: a Link-to-task style
