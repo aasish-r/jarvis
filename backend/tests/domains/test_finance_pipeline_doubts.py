@@ -117,3 +117,41 @@ async def test_answered_rows_leave_the_staged_listing(db, sample_user):
 
     listed = {c.id for c, _ in await pipeline.list_staged_candidates(db, user_id)}
     assert listed == {waiting.candidate_id}
+
+
+async def test_posting_a_row_closes_its_candidate_and_an_undo_reopens_it(db, sample_user):
+    user_id = sample_user.id
+    await finance_service.list_heads(db, user_id)
+    answered, _ = await ingest(
+        db, user_id, parsed(account_last4=None, account_kind=None), external_id="gmail-a"
+    )
+    automated, _ = await ingest(
+        db,
+        user_id,
+        parsed(account_last4=None, account_kind=None, amount_minor=700_000),
+        external_id="gmail-b",
+    )
+    assert answered.status == automated.status == pipeline.STAGED
+
+    row = await finance_service.get_transaction(db, user_id, answered.transaction_id)
+    await finance_service.update_transaction(db, user_id, row, {"status": "posted"})
+    other = await finance_service.get_transaction(db, user_id, automated.transaction_id)
+    await finance_service.update_transaction(
+        db, user_id, other, {"status": "posted"}, owner_edit=False
+    )
+    await db.flush()
+
+    owner_answer = await pipeline.get_candidate(db, user_id, answered.candidate_id)
+    automated_post = await pipeline.get_candidate(db, user_id, automated.candidate_id)
+    assert owner_answer.status == pipeline.CHOSEN and owner_answer.reviewed_at is not None
+    assert automated_post.status == pipeline.AUTO_POSTED
+
+    # An undo puts the row back to waiting: its question is a review item again.
+    await finance_service.update_transaction(
+        db, user_id, row, {"status": "needs_review"}, owner_edit=False
+    )
+    await db.flush()
+    reopened = await pipeline.get_candidate(db, user_id, answered.candidate_id)
+    assert reopened.status == pipeline.STAGED and reopened.reviewed_at is None
+    listed = {c.id for c, _ in await pipeline.list_staged_candidates(db, user_id)}
+    assert listed == {answered.candidate_id}
