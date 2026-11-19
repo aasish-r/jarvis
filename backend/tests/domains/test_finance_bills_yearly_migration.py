@@ -37,7 +37,7 @@ def test_the_migration_is_the_single_head():
     backend_dir = Path(__file__).parents[2]
     script = ScriptDirectory.from_config(Config(str(backend_dir / "alembic.ini")))
     assert script.get_revision(REVISION).down_revision == PARENT_REVISION
-    assert script.get_heads() == [REVISION]
+    assert len(script.get_heads()) == 1
 
 
 def test_up_adds_the_columns_and_allows_yearly_and_down_reverses(tmp_path):

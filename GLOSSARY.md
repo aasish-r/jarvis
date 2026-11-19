@@ -125,6 +125,16 @@ none. The Assistant weighs money values, with the **usual price** (the median My
 for a Head, tag or payee), when the owner asks about a purchase. ADR-0048 addendum.
 _Avoid_: Rule, budget, limit, preference (a Memory category of a different kind).
 
+**Statement identity**:
+The owner's first name, last name, date of birth, PAN and, optionally, each card's last four
+digits, typed into Money settings so Jarvis can derive the passwords that lock card statement PDFs
+(known per-issuer patterns such as the first four letters of the name plus the day and month of
+birth). It is encrypted at rest like the CAS passwords and **write-only**: reads say only which
+fields are set. It is never stored in Memory, sent to the LLM, logged, put in a Pane, view or turn
+context, or returned by any API, and the Assistant has no capability to read or write it. Only the
+id of the pattern that worked is remembered, per card. ADR-0055 Addendum #9.
+_Avoid_: Profile, KYC, credentials (it is not an account login).
+
 **Limitation**:
 A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
 _Avoid_: Error, bug, failure.

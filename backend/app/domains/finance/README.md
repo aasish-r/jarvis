@@ -57,7 +57,12 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
   holdings), `cas_import.py` (the bounded import pass, queued from `processor.handle_statement`,
-  and the write-only per-scope passwords) and `cas_tools.py` (`cas-check`, `cas-requeue`).
+  and the write-only per-scope passwords) and `cas_tools.py` (`cas-check`, `cas-requeue`). Card
+  statements (#528) add `statement_patterns.py` (the per-issuer password pattern table, pure),
+  `statement_identity.py` (the write-only encrypted Statement identity and per-card passwords),
+  `card_parsers.py` (HDFC and ICICI statement text → facts, pure) and `card_statements.py` (the
+  bounded pass, the facts read with alert dedupe, the quiet per-card question and the fee Bill
+  suggestion).
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -265,7 +270,11 @@ detector's payees (monthly, yearly and the likely-yearly single charges) that no
 with the key, paused included). Each carries what a one-tap create sends: name, amount (the typical
 amount), recurrence (`monthly`, else `yearly`), `due_on` (one cycle after the last charge) and the
 payee key. Money settings shows them above the Bills card ("Looks like Netflix ₹499/mo — track it?").
-Not built: dismissing a suggestion other than by tracking or pausing a Bill.
+Not built: dismissing a suggestion other than by tracking or pausing a Bill. A card's annual or
+renewal fee read from its statement (#528) is also a suggestion: a `yearly` Bill named "<card> annual
+fee", `account_id` set to the card, due one year after the fee line's date, with `account_id` on the
+suggestion so the one-tap create attaches it. A card with any yearly Bill (paused included) is
+tracked and gets no suggestion.
 
 `benefit_rule` (nullable JSON, #520) and `renewal_prompt` (`on` | `never`, #521) exist on the row for
 those slices; nothing reads them yet.
@@ -553,6 +562,16 @@ answers keep their empty patch.
   Saving one re-queues statements that were `needs_password`/`wrong_password` and starts an import
   in the background. A dedicated route rather than a `/settings` field because `PUT /settings`
   ignores nulls.
+- `PUT /statement-identity` `{first_name?, last_name?, date_of_birth? ("YYYY-MM-DD"), pan?,
+  card_last4s?}` (#528) — merge parts of the Statement identity, Fernet-encrypted and **write-only**; a
+  key sent as `null` or `""` clears it. Returns `statement` state only. A malformed field is a 400 that
+  names the field and never echoes any value (the body fields are untyped so a validation error cannot
+  echo them). `PUT /statement-password` `{account_id, password}` stores (or clears) one credit card's own
+  statement password, encrypted on the account; 404 for an account that is not the owner's card.
+  `GET|PUT /settings` also return `statement: {identity: {first_name_set, last_name_set,
+  date_of_birth_set, pan_set, card_last4s_set}, questions: [{account_id, account_name, issuer,
+  status: "needs_password"|"wrong_password", statement_date}]}`: which parts are saved, and the cards
+  whose newest statement could not be opened (one per card). Never a value or a pattern id.
 - `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
   isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence;
@@ -1128,6 +1147,55 @@ owner's name, email or any of their account last-4s survive (`anonymize.leaks`).
   a weaker gate**: an imported item auto-books exactly when a live one would; only lower-confidence
   items stage, with an "Imported from your message history" note.
 
+### Card statements → facts on the card (#528, ADR-0055 Addendum #9)
+
+A monthly credit-card statement from a DKIM-trusted issuer (`trust.institution_for_domain` →
+HDFC Bank / ICICI Bank) with a PDF whose subject or filename says card is queued as one
+`finance_card_statements` row by the same statement hook as a CAS (`processor.handle_statement`;
+`card_statements.discover` is the backstop). `card_statements.process_statements` runs after the email
+pass (`run_after_sync`), after a save of the identity or a card password, and follows the CAS pass:
+read pending rows and derive candidate passwords, commit, then fetch / open / parse each PDF in a
+thread under a timeout, then write and commit. The bytes and the text are discarded; no table has a
+column for either.
+
+- **Which card.** The last four from the subject, a filename or the email body (in memory), else the
+  card in the PDF's own text, else the owner's only live card at that issuer. A new last four
+  discovers a `discovered` card account (as an alert would); a statement that names no card with
+  several cards at the issuer is `unreadable` with a note to list the card's last 4 in Statement
+  identity.
+- **Passwords.** For each statement, in order: the pattern id remembered on the card
+  (`finance_accounts.statement_pattern_id`), the card's own stored password
+  (`statement_password_encrypted`), then every other pattern for the issuer from
+  `statement_patterns.PATTERNS` (HDFC: name4 caps + DDMM, name4 caps + card last4, card last4 + DDMM,
+  DDMMYYYY, PAN; ICICI: name4 lower + DDMM, name4 lower + card last4, DDMMYYYY, PAN; CAS: PAN), all
+  derived in memory from the encrypted identity (`finance_settings.statement_identity_encrypted`).
+  `Identity.__repr__` hides everything. The id that worked is stored; the derived password never is.
+  A depository CAS with no typed password opens by the `cas` PAN pattern.
+- **The quiet question.** Nothing opens the PDF → status `needs_password` (`wrong_password` when the
+  card's own saved password failed). `card_statements.questions` lists the newest such statement per
+  card (surfaced as `statement.questions` in settings; the drawer asks "What is its password?"). A
+  locked statement is not retried by any later pass; saving that card's password retries that card's
+  statements and saving the identity retries all of them (also locked CAS statements).
+- **Facts** (`FinanceCardStatement`, per card per cycle; a second `ok` statement for the same
+  `period_end` is `duplicate`): period, due date, total and minimum due, `annual_fee_minor` (annual,
+  renewal, joining or membership fee), `late_fee_minor`, `gst_minor` (GST/IGST/CGST/SGST lines),
+  `cashback_minor` (credited cashback, reward redemption or fee reversal: `cashback.says_cashback`),
+  `reward_points` (a closing balance, never a rate or a value) and `lines_json` (`{kind, on,
+  amount_minor}` only). Code proves them against the text: every amount must be a rupee figure the
+  text states, a minimum above the total is dropped, offers and debits never count as cashback, and a
+  statement with no provable total due and cycle is `not_statement`.
+- **Dedupe, at read time.** `card_statements.card_facts(db, user_id, account_id)` returns each read
+  cycle with its lines matched to rows alerts already booked (same card, amount, direction, within 5
+  days; cashback lines only to `cashback`-flagged refunds from #527; each row once), so an alert that
+  arrives after the statement still matches. `cashback_statement_only_minor` and
+  `fees_statement_only_minor` are what only the statement knows. **This is the read the Bill value
+  ledger (#520) uses**: earned cashback for a cycle = the card's cashback-flagged rows + the
+  statement-only cashback, and the statement fee lines are the fee Bill's paid.
+- A statement never creates, edits or deletes a ledger row, and a fee never creates a Bill by itself:
+  it is a suggestion (see Bills).
+- **Validated against a real statement: pending.** The parsers are tested on synthetic statements in
+  the shape text extraction gives; an anonymised real HDFC and ICICI statement stays to be added.
+
 ### Holdings from CAS statements (#359)
 
 A **Holding** is what the owner holds per the last Consolidated Account Statement: instrument,
@@ -1270,7 +1338,9 @@ by-Head renderers under `frontend/src/components/charts/` are shared by the page
 one-off split is data from this read, not a second query. The effect token and query-key family live
 in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`. Under the Invested tile a "Holdings · ₹X as of <date>" line (#359) opens the holdings list
 (`HoldingsDrawer`, grouped by kind); the settings drawer carries the two write-only CAS passwords (NSDL/CDSL and
-CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`).
+CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`), and the "Card
+statements" section (`StatementIdentityCard`, #528): the write-only Statement identity fields (a saved
+field shows only "Saved" with a Remove) and one password prompt per locked card.
 "Needs a look" rows open their question in the Conversation (`useConversation.startMoneyReview`,
 then `conversationReveal` shows the rail); the Pane is `viewComponents/FinanceReviewView.tsx`, and
 the evidence list is one component (`components/finance/EvidenceItems.tsx`) shared with the drawer.
@@ -1375,6 +1445,13 @@ other failure says it did not open.
   newer-replaces / older-ignored per scope, idempotence, cross-scope folio de-duplication,
   untrusted senders, not-a-CAS and unreadable statements leave the snapshot alone, fetch retries
   and reauth, owner scoping, the background kick.
+- `backend/tests/domains/test_finance_card_parsers.py` (HDFC and ICICI statement facts, unproven
+  figures dropped, offers never cashback, last-4 hints, the password pattern table) and
+  `test_finance_card_statements.py` (end to end with Gmail stubbed: the write-only encrypted identity
+  and 400s that never echo, pattern open and remembered id, the one quiet question per card with no
+  retry and the encrypted per-card password, alert dedupe, the fee Bill suggestion, and that the
+  identity, passwords, PDF bytes and statement text appear in no response, row, log or prompt), plus
+  `test_finance_card_statements_migration.py`.
 - `backend/tests/domains/test_finance_gmail_attachment.py` — `fetch_attachment` decoding, a stale id
   re-found by part id, 401 as reauth, the size cap.
 - `backend/tests/domains/test_finance_holdings_migration.py` — the #359 migration up/down.

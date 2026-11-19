@@ -1,0 +1,272 @@
+"""The Statement identity and per-card statement passwords: write-only secrets (#528).
+
+The owner types these into Money settings, nowhere else. One Fernet-encrypted JSON
+blob on ``finance_settings`` holds first name, last name, date of birth, PAN and
+optionally each card's last four digits; the capture crypto seam encrypts it
+exactly as the CAS passwords. Nothing here is ever returned by an API (a read says
+only which fields are set), written to memory, a prompt, a view, a turn context or a
+log, and no error raised from here carries a submitted value.
+
+A card's own password (the fallback when no pattern opens its statement) is stored
+encrypted on that card's account the same way.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.effects import EffectResource, write_effect
+from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
+from app.domains.finance.capture.models import FinanceCardStatement, FinanceCasStatement
+from app.domains.finance.capture.statement_patterns import LAST4_RE, PAN_RE, Identity
+from app.domains.finance.models import (
+    DEFAULT_BUFFER_MINOR,
+    DEFAULT_CURRENCY,
+    DEFAULT_PAYDAY_DAY,
+    FinanceAccount,
+    FinanceSettings,
+)
+
+logger = logging.getLogger(__name__)
+
+NAME_MAX = 60
+PASSWORD_MAX = 128
+MAX_CARDS = 12
+_RETRY_ON_SECRET = ("needs_password", "wrong_password", "unreadable")
+FIELDS = ("first_name", "last_name", "date_of_birth", "pan", "card_last4s")
+
+
+class InvalidIdentity(ValueError):  # noqa: N818 - a refusal, not a failure
+    """A submitted field is malformed. Names the field, never its value."""
+
+    def __init__(self, field: str):
+        super().__init__(f"{field} is not valid.")
+        self.field = field
+
+
+@dataclass(frozen=True)
+class IdentityState:
+    """All a read ever says: which parts are set."""
+
+    first_name_set: bool = False
+    last_name_set: bool = False
+    date_of_birth_set: bool = False
+    pan_set: bool = False
+    card_last4s_set: bool = False
+
+
+async def _settings_row(db: AsyncSession, user_id: str) -> FinanceSettings | None:
+    result = await db.execute(select(FinanceSettings).where(FinanceSettings.user_id == user_id))
+    return result.scalar_one_or_none()
+
+
+def _decode(ciphertext: bytes | None, user_id: str) -> dict[str, Any]:
+    if not ciphertext:
+        return {}
+    try:
+        data = json.loads(decrypt_secret(ciphertext))
+    except Exception:  # noqa: BLE001 - a rotated secret reads as "not set"
+        logger.warning("finance statement identity cannot be decrypted user=%s", user_id)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _clean_text(field: str, value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise InvalidIdentity(field)
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        return None
+    if len(cleaned) > NAME_MAX or not any(char.isalpha() for char in cleaned):
+        raise InvalidIdentity(field)
+    return cleaned
+
+
+def _clean_pan(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise InvalidIdentity("pan")
+    pan = "".join(value.split()).upper()
+    if not pan:
+        return None
+    if not PAN_RE.match(pan):
+        raise InvalidIdentity("pan")
+    return pan
+
+
+def _clean_dob(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise InvalidIdentity("date_of_birth")
+    if not value.strip():
+        return None
+    try:
+        dob = date.fromisoformat(value.strip())
+    except ValueError:
+        raise InvalidIdentity("date_of_birth") from None
+    if dob >= date.today() or dob.year < 1900:
+        raise InvalidIdentity("date_of_birth")
+    return dob.isoformat()
+
+
+def _clean_last4s(value: Any) -> list[str] | None:
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > MAX_CARDS:
+        raise InvalidIdentity("card_last4s")
+    digits: list[str] = []
+    for item in value:
+        item = item.strip() if isinstance(item, str) else item
+        if not isinstance(item, str) or not LAST4_RE.match(item):
+            raise InvalidIdentity("card_last4s")
+        if item not in digits:
+            digits.append(item)
+    return digits or None
+
+
+_CLEANERS = {
+    "first_name": lambda value: _clean_text("first_name", value),
+    "last_name": lambda value: _clean_text("last_name", value),
+    "date_of_birth": _clean_dob,
+    "pan": _clean_pan,
+    "card_last4s": _clean_last4s,
+}
+
+
+async def identity_state(db: AsyncSession, user_id: str) -> IdentityState:
+    row = await _settings_row(db, user_id)
+    data = _decode(row.statement_identity_encrypted if row else None, user_id)
+    return IdentityState(
+        first_name_set=bool(data.get("first_name")),
+        last_name_set=bool(data.get("last_name")),
+        date_of_birth_set=bool(data.get("date_of_birth")),
+        pan_set=bool(data.get("pan")),
+        card_last4s_set=bool(data.get("card_last4s")),
+    )
+
+
+async def load_identity(db: AsyncSession, user_id: str) -> Identity | None:
+    """The decrypted identity for in-memory password derivation, or ``None`` when unset."""
+    row = await _settings_row(db, user_id)
+    data = _decode(row.statement_identity_encrypted if row else None, user_id)
+    if not data:
+        return None
+    try:
+        dob = date.fromisoformat(data["date_of_birth"]) if data.get("date_of_birth") else None
+    except ValueError:
+        dob = None
+    return Identity(
+        first_name=data.get("first_name"),
+        last_name=data.get("last_name"),
+        date_of_birth=dob,
+        pan=data.get("pan"),
+        card_last4s=tuple(data.get("card_last4s") or ()),
+    )
+
+
+async def set_identity(db: AsyncSession, user_id: str, submitted: dict[str, Any]) -> bool:
+    """Merge the submitted fields into the stored identity; ``True`` when anything is set.
+
+    Only keys present in ``submitted`` change; ``None`` or ``""`` clears a field.
+    Every field is validated before anything is written, and a refusal names the
+    field only. Saving puts the statements that were waiting on a password back to
+    ``pending``: the new identity may open them.
+    """
+    unknown = set(submitted) - set(FIELDS)
+    if unknown:
+        raise InvalidIdentity("request")
+    cleaned = {field: _CLEANERS[field](value) for field, value in submitted.items()}
+    row = await _settings_row(db, user_id)
+    if row is None:
+        row = FinanceSettings(
+            user_id=user_id,
+            payday_day=DEFAULT_PAYDAY_DAY,
+            buffer_minor=DEFAULT_BUFFER_MINOR,
+            currency=DEFAULT_CURRENCY,
+        )
+        db.add(row)
+    data = _decode(row.statement_identity_encrypted, user_id)
+    for field, value in cleaned.items():
+        if value is None:
+            data.pop(field, None)
+        else:
+            data[field] = value
+    row.statement_identity_encrypted = (
+        encrypt_secret(json.dumps(data, sort_keys=True)) if data else None
+    )
+    if cleaned and any(value is not None for value in cleaned.values()):
+        await requeue_locked(db, user_id)
+        # The PAN may open a depository CAS that was waiting for a password.
+        await db.execute(
+            update(FinanceCasStatement)
+            .where(
+                FinanceCasStatement.user_id == user_id,
+                FinanceCasStatement.status.in_(("needs_password", "wrong_password")),
+            )
+            .values(status="pending", attempts=0, note=None)
+        )
+    await db.flush()
+    write_effect(EffectResource.finance)
+    return bool(data)
+
+
+async def requeue_locked(db: AsyncSession, user_id: str, account_id: str | None = None) -> None:
+    """Put locked or unreadable card statements back to ``pending`` (all, or one card's)."""
+    statement = update(FinanceCardStatement).where(
+        FinanceCardStatement.user_id == user_id,
+        FinanceCardStatement.status.in_(_RETRY_ON_SECRET),
+    )
+    if account_id is not None:
+        statement = statement.where(FinanceCardStatement.account_id == account_id)
+    await db.execute(statement.values(status="pending", attempts=0, note=None))
+
+
+async def set_card_password(
+    db: AsyncSession, user_id: str, account_id: str, password: Any
+) -> bool | None:
+    """Store (or clear) one card's statement password; ``None`` when it is not the owner's card.
+
+    The password is kept exactly as typed. Saving it retries that card's waiting
+    statements; there is no other retry.
+    """
+    if password is not None and (not isinstance(password, str) or len(password) > PASSWORD_MAX):
+        raise InvalidIdentity("password")
+    account = (
+        await db.execute(
+            select(FinanceAccount).where(
+                FinanceAccount.user_id == user_id,
+                FinanceAccount.id == account_id,
+                FinanceAccount.kind == "credit_card",
+            )
+        )
+    ).scalar_one_or_none()
+    if account is None:
+        return None
+    stored = bool(password) and bool(password.strip())
+    account.statement_password_encrypted = encrypt_secret(password) if stored else None
+    if stored:
+        await requeue_locked(db, user_id, account_id)
+    await db.flush()
+    write_effect(EffectResource.finance)
+    return stored
+
+
+def card_password(account: FinanceAccount, user_id: str) -> str | None:
+    if not account.statement_password_encrypted:
+        return None
+    try:
+        return decrypt_secret(account.statement_password_encrypted)
+    except Exception:  # noqa: BLE001 - a rotated secret reads as "no password"
+        logger.warning("finance card statement password cannot be decrypted user=%s", user_id)
+        return None

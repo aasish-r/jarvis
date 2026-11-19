@@ -260,7 +260,7 @@ amount" becomes **"the LLM proposes; code proves it from the evidence"** (#354).
   signatures do not; mail without Gmail's own `Authentication-Results` has no DKIM domain).
   Platforms are trusted only for their investment confirmations, which book only when they pair
   with a captured bank debit that reads as investing. Last-4 digits and references are kept only
-  when they appear in the body. OTPs, statements (left for CAS), declines, promos and `other` are
+  when they appear in the body. OTPs, statements (CAS holdings: Addendum #6; card statement facts: Addendum #9), declines, promos and `other` are
   evidence only; a promo that says "spent" can only stage.
 - **Book.** Unproven amount or sender → evidence only: no row, not even one to review. Proven →
   the shared pipeline: payee rule before the model's suggestion, Head names mapped onto existing
@@ -343,3 +343,39 @@ row stays a refund on the card account that was credited, so it still lowers tot
 attributed to no Head: capture leaves `head_id` empty and every per-Head figure excludes the flag.
 The owner can flip it on a refund (a retype away clears it), and a one-time backfill flags rows
 booked before this change from their stored evidence without touching any other column.
+
+## Addendum #9 (2026-11-19): card statements are read for facts; the Statement identity is a write-only secret
+
+Addendum #5 said statements were "left for CAS". That stands for **holdings** (Addendum #6), but a
+monthly **credit-card** statement from a DKIM-trusted issuer (HDFC and ICICI first, `capture/trust.py`
+domains) is now read too (#528), because it states what no transaction alert does: the fees charged
+(annual or renewal fee, late fee, GST), the cashback or rewards credited, the reward-points balance,
+and the cycle's total and minimum due. It follows the CAS pipeline exactly: queued from the email
+pass's statement hook, the PDF fetched through `gmail_client` outside any write transaction, opened
+and read in memory with pypdf, discarded. Only the figures and a per-statement state row are stored
+(`finance_card_statements`, keyed to the card account), never the bytes or any statement text.
+
+- **A statement never books.** It writes facts, not ledger rows. Its fee and cashback lines are
+  matched, when read, to the rows alerts already captured (cashback-flagged refunds from #527, fee
+  expenses: same card, same amount, within five days, each row once) so nothing counts twice. A fee
+  line suggests the card's yearly annual-fee Bill (`account_id` = the card). Reward points are a
+  balance only: there is no reward-rate or points-value model.
+- **Code proves every number.** A deterministic parser per issuer keeps an amount only when the text
+  states it, the minimum due is not above the total due, and a cashback credit passes the same
+  sentence test as an alert (`cashback.py`). A statement with no provable total due and cycle is not
+  read. No model sees statement text; if one ever does, only `untrusted()`-wrapped text may reach it.
+- **The Statement identity is a secret the owner types in Money settings.** First name, last name,
+  date of birth, PAN and optionally each card's last four digits are stored as one Fernet-encrypted
+  blob through the capture crypto seam, exactly like the CAS passwords. The API is write-only: a read
+  says only which fields are set. The values are **never** stored in assistant memory, sent to the
+  LLM, logged, put in a turn context, Pane or view, or returned by any API; a validation refusal
+  names the field and never echoes the value. No capability reads or writes it.
+- **Passwords are derived, tried in memory, and only the pattern id is kept.** Each issuer has a
+  small table of known password patterns (`capture/statement_patterns.py`: name letters + DDMM of
+  birth, card digits, PAN, ...). Candidates are derived in memory and tried against the PDF; the id of
+  the pattern that opened it is stored per card account, never the derived password. A CAS opens by
+  the PAN pattern when no CAS password was typed.
+- **No pattern opens it: one quiet question per card.** The statement waits as `needs_password` (or
+  `wrong_password` when the card's saved password failed) and the card asks once, in Money settings,
+  for its own password, stored encrypted on the card. It is retried only when that password or the
+  identity is saved: there is no retry loop. Passwords are typed in settings, never in the chat.

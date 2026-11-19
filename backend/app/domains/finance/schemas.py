@@ -539,6 +539,9 @@ class SuggestedBill(BaseModel):
     due_on: date
     last_charged_on: date
     head_id: str | None = None
+    # Set on a card's annual-fee suggestion read from its statement (#528): the Bill
+    # is created yearly with this card as its account.
+    account_id: str | None = None
 
 
 # --- Settings -----------------------------------------------------------------
@@ -589,6 +592,55 @@ class CasPasswordUpdate(BaseModel):
     password: str | None = None
 
 
+class StatementIdentityState(BaseModel):
+    """Which parts of the Statement identity are set (#528). Never a value."""
+
+    first_name_set: bool = False
+    last_name_set: bool = False
+    date_of_birth_set: bool = False
+    pan_set: bool = False
+    card_last4s_set: bool = False
+
+
+class StatementQuestion(BaseModel):
+    """One quiet Money question: this card's statement is locked and needs its password."""
+
+    account_id: str
+    account_name: str
+    issuer: str
+    status: Literal["needs_password", "wrong_password"]
+    statement_date: date | None = None
+
+
+class StatementState(BaseModel):
+    identity: StatementIdentityState = Field(default_factory=StatementIdentityState)
+    questions: list[StatementQuestion] = Field(default_factory=list)
+
+
+class StatementIdentityUpdate(BaseModel):
+    """Set parts of the Statement identity; a key sent as ``null`` or ``""`` clears it.
+
+    Every field is ``Any`` on purpose: a validation error would echo the value back,
+    so the service validates and a refusal names only the field (HTTP 400).
+    """
+
+    first_name: Any = None
+    last_name: Any = None
+    date_of_birth: Any = None  # ISO ``YYYY-MM-DD``
+    pan: Any = None
+    card_last4s: Any = None  # a list of four-digit strings
+
+
+class StatementPasswordUpdate(BaseModel):
+    """One card's own statement password (the fallback when no pattern opens it).
+
+    ``null`` or ``""`` clears it. ``Any`` for the same reason as the identity.
+    """
+
+    account_id: str
+    password: Any = None
+
+
 class SettingsResponse(BaseModel):
     payday_day: int
     buffer_minor: int
@@ -599,10 +651,14 @@ class SettingsResponse(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     cas: CasState = Field(default_factory=CasState)
+    statement: StatementState = Field(default_factory=StatementState)
 
 
 def serialize_settings(
-    settings: FinanceSettings, cas: CasState | None = None, inferred_home_city: str | None = None
+    settings: FinanceSettings,
+    cas: CasState | None = None,
+    inferred_home_city: str | None = None,
+    statement: StatementState | None = None,
 ) -> SettingsResponse:
     return SettingsResponse(
         payday_day=settings.payday_day,
@@ -613,6 +669,7 @@ def serialize_settings(
         created_at=settings.created_at,
         updated_at=settings.updated_at,
         cas=cas or CasState(),
+        statement=statement or StatementState(),
     )
 
 
@@ -794,6 +851,11 @@ __all__ = [
     "BillDueResponse",
     "BillResponse",
     "BillUpdate",
+    "StatementIdentityState",
+    "StatementIdentityUpdate",
+    "StatementPasswordUpdate",
+    "StatementQuestion",
+    "StatementState",
     "SuggestedBill",
     "EvidenceResponse",
     "HeadCreate",

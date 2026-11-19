@@ -21,6 +21,8 @@ import type {
   FinancePayeeRuleCreate,
   FinanceSettings,
   FinanceSettingsUpdate,
+  FinanceStatementIdentityUpdate,
+  FinanceStatementState,
   FinanceTaskBudget,
   FinanceTransaction,
   FinanceTransactionCreate,
@@ -170,6 +172,29 @@ export async function putCasPassword(
     scope,
     password,
   });
+  return res.data;
+}
+
+/** Save parts of the Statement identity (write-only); a `null` part clears it (#528). */
+export async function putStatementIdentity(
+  body: FinanceStatementIdentityUpdate,
+): Promise<FinanceStatementState> {
+  const res = await api.put<FinanceStatementState>(
+    "/finance/statement-identity",
+    body,
+  );
+  return res.data;
+}
+
+/** Store (or, with `null`, clear) one card's own statement password (#528). */
+export async function putStatementPassword(
+  accountId: string,
+  password: string | null,
+): Promise<FinanceStatementState> {
+  const res = await api.put<FinanceStatementState>(
+    "/finance/statement-password",
+    { account_id: accountId, password },
+  );
   return res.data;
 }
 
