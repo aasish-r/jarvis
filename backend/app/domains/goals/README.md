@@ -60,11 +60,12 @@ Deleting a goal is a hard delete, but its commitments keep running as ordinary r
 ## Frontend
 
 - `pages/Goals.tsx`, `api/goals.ts`, `types/goals.ts`, `hooks/useGoals.ts`, `components/GoalCard.tsx`, `CreateGoalForm.tsx`, `GoalFilterBar.tsx`.
+- `components/GoalDetailModal.tsx` + `hooks/useGoalProgress.ts`: tap a goal's name on a goal card (Goals page or Assistant chat) to open a read-only dialog with the goal's facts and every progress note, newest first. Notes refresh through the `progress`/`goals` Effects (key `queryKeys.goalProgressForGoal`).
 - Registered View Component `goals.list`; its actions map to `goals.update` / `goals.delete` Capabilities.
 - `updateGoalStatus` is exported from `api/tasks.ts`, not `api/goals.ts`.
 
 ## Tests
 
 - Backend: `backend/tests/domains/test_goals.py`, `test_goal_progress.py`, `test_goal_status.py`, `test_goals_why.py`, `test_goal_context_why.py`; `backend/tests/test_capabilities_goals.py`, `test_goal_decomposer.py`, `test_goal_nudge_composer.py`, `test_goal_nudges.py`.
-- Frontend: `frontend/src/__tests__/pages/Goals.test.tsx` (incl. habit edit/stop through the series route), `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`.
+- Frontend: `frontend/src/__tests__/pages/Goals.test.tsx` (incl. habit edit/stop through the series route), `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`, `components/GoalDetailModal.test.tsx` (goal detail dialog: notes, empty, error/retry, focus return, refresh).
 - Commitments: `backend/tests/domains/test_goal_commitments.py`, `backend/tests/test_capabilities_goals.py`; frontend `viewComponents/GoalListView.test.tsx` and `components/ProgressCalendar.test.tsx`.
