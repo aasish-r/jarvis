@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend e2e-staging e2e-explore lint lint-frontend typecheck format db-migrate db-reset eval-tools map clean docker-build docker-run
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend e2e-staging e2e-explore docs-gen docs-check docs-drift docs-dev docs-build test-harness lint lint-frontend typecheck format db-migrate db-reset eval-tools map clean docker-build docker-run
 
 # Frontend commands must run on the Node version pinned in .nvmrc (Node 24).
 # `make` runs recipes in a fresh non-interactive shell that never sources nvm,
@@ -43,6 +43,28 @@ e2e-staging:
 e2e-explore:
 	@test -n "$(SPEC)" -a -n "$(MISSION)" || { echo "usage: make e2e-explore SPEC=<spec> MISSION=<missionDir>"; exit 2; }
 	$(NODE) cd frontend && npm run explore -- "$(abspath $(SPEC))" --mission "$(abspath $(MISSION))"
+
+# Product docs site (docs-site/, served at docs.jarvis-assist.help). Code wins over docs.
+DOCS_PY = uv run --project backend python
+docs-gen:  ## regenerate "What you can ask Jarvis" from coverage.py
+	$(DOCS_PY) scripts/docs/gen_capabilities.py
+
+docs-check:  ## generated page is current + docs script tests
+	$(DOCS_PY) scripts/docs/gen_capabilities.py --check
+	$(DOCS_PY) -m unittest discover -s scripts/docs -p 'test_*.py'
+
+docs-drift:  ## pages whose covered code changed: make docs-drift SINCE=<sha> (default origin/main)
+	$(DOCS_PY) scripts/docs/check_drift.py --since $(or $(SINCE),origin/main) --uncovered
+
+docs-dev:
+	$(NODE) cd docs-site && npm ci && npm run dev
+
+docs-build:
+	$(NODE) cd docs-site && npm ci && npm run build
+
+# Harness tooling tests: loop plan checker and guard hooks.
+test-harness:
+	node --test "scripts/loop/*.test.mjs" "scripts/hooks/*.test.mjs"
 
 lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .

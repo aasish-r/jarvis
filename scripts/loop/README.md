@@ -18,3 +18,5 @@ Mission folders live in `.scratch/missions/<issue>-<slug>/` (gitignored) and hol
 The renderer exits 1 with a list of problems when `mission.json` breaks the schema, and warns on missing images or output over 12 MB.
 
 Publishing goes through the Artifact tool using the rendered `mission.html`. Pass the SAME file path on every republish so the URL stays stable.
+
+Tests for the plan checker: `node --test "scripts/loop/*.test.mjs"`, or `make test-harness` (it also runs the hook tests).

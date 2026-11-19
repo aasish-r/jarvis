@@ -26,7 +26,7 @@ Mission folder: `.scratch/missions/<issue>-<slug>/`. "Republish" means: `node sc
 
    Testers never edit app code. Say so in the brief.
 4. **Keep what is worth keeping.** For each passing explored journey that should not regress, dispatch a Sonnet `implementer` task to turn it into a committed spec under `frontend/e2e/`.
-5. **Docs drift.** Run `python scripts/docs/check_drift.py --since <sha-before-build>`. For each reported `docs-site/` page, dispatch a Sonnet task to update it to match the code (code wins). A Haiku task checks the result. Record each page in `docs`.
+5. **Docs drift.** Run `make docs-drift SINCE=<sha-before-build>`. It uses the backend's `uv` Python. Where `uv` is missing, run `python3 scripts/docs/check_drift.py --since <sha> --uncovered`. For each reported `docs-site/` page, dispatch a Sonnet task to update it to match the code (code wins). A Haiku task checks the result. Record each page in `docs`.
 6. **Loop on failures.** Every `fail` goes back to Build as a new task (`/build`), then re-verify. Repeat until every scenario is `pass`, or the owner accepts a known gap. Record the accepted gap in that scenario's `notes`, and mark it `skip`.
 7. **Fill the mission.** In `mission.json`:
    - `tests.scenarios`: `status`, `evidence`, `notes` for every scenario;

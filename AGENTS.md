@@ -15,6 +15,9 @@ Personal life-management product. A conversation with an assistant is the primar
 | Format | `make format` |
 | Migrations | `make db-migrate` / `make db-reset` |
 | Repo map | `make map` |
+| E2E against staging | `make e2e-staging`; one exploration spec: `make e2e-explore SPEC=… MISSION=…` |
+| Docs site | `make docs-dev` / `make docs-build`; `make docs-check`; `make docs-drift SINCE=<sha>` |
+| Harness tests (loop + hooks) | `make test-harness` |
 
 Node 24 (`.nvmrc`); Python 3.12 (`.python-version`). The `Makefile` is the source of truth for these targets; deploy targets live there too.
 

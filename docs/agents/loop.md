@@ -32,6 +32,8 @@ Shape sizes every feature first. Size decides how much ceremony a feature gets.
 | **M** | One domain end to end | 3 similar products | waves | unit + journey scripts + exploration |
 | **L** | Several domains, or a new module | 3–5 products, deeper | waves + leads | everything, and docs pages |
 
+A size S feature skips waves: its tasks all go in wave 1 of `mission.json`.
+
 A bug fix is not a feature. Use `/diagnosing-bugs`, or `/production-debug` for the live instance. Those still finish with Verify.
 
 ## 1. Shape
@@ -128,7 +130,7 @@ Fill `mission.json` (`stage: "plan"`, `plan`, `tests.scenarios` all `pending`), 
 
 **Goal:** proof that the feature works on staging, which the owner can check in five minutes. Run by the orchestrator, with Haiku testers.
 
-Wait for the `Deploy staging` workflow to go green for the commit (`gh run watch`). Then run the layers:
+Wait for the `Deploy Staging` workflow to go green for the commit (`gh run watch`). Then run the layers:
 
 | Layer | What | Who | Runs |
 | --- | --- | --- | --- |
@@ -147,9 +149,9 @@ Fill `tests` and `docs` in `mission.json`, set `stage: "verify"` and republish. 
 
 ## 5. Ship
 
-Run by a Haiku task, and only after the owner explicitly says ship for this feature.
+Run through `/ship`, which only the owner can invoke (`disable-model-invocation`), and only after the owner explicitly says ship for this feature.
 
-1. Tag the next patch version after the latest `v*` tag (`git tag --sort=-creatordate | head -1`), and push the tag. The `Deploy prod` workflow promotes the image staging built.
+1. Tag the next patch version after the latest `v*` tag (`git tag --sort=-creatordate | head -1`), and push the tag, prefixing each command with `LOOP_SHIP_APPROVED=1` (the guard hook in `scripts/hooks/` blocks `v*` tags without it). The `Deploy Production` workflow promotes the image staging built.
 2. Watch the workflow, then check `https://jarvis-assist.help/api/health`.
 3. Close the issue with a link to the mission page. Set `stage: "shipped"` and republish.
 
