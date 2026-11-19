@@ -88,7 +88,7 @@ class TrackedBill(BaseModel):
     earned ₹1,100) · net +₹600 · last used 12 Nov"; null until it paid or gave back."""
 
 
-def _value_label(value) -> str | None:
+def value_label(value) -> str | None:
     if value is None:
         return None
     parts = [f"paid {_money(value.paid_minor)}"]
@@ -204,7 +204,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
                     "account_id": bill.account_id,
                     "payee_match_key": bill.payee_match_key,
                     "active": bill.is_active,
-                    "value_label": _value_label(bill.value),
+                    "value_label": value_label(bill.value),
                 }
                 for bill in await service.list_bill_responses(
                     context.db, context.user_id, include_inactive=True
@@ -1566,6 +1566,9 @@ class SetBillInput(BaseModel):
         default=None, ge=0, lt=90, description="% off at benefit_payee; 0 clears."
     )
     benefit_payee: str | None = Field(default=None, description="Where that % off applies.")
+    renewal_prompt: Literal["on", "never"] | None = Field(
+        default=None, description="never: stop asking 'worth renewing?'."
+    )
 
 
 class SetBillOutput(BaseModel):
@@ -1587,6 +1590,7 @@ _BILL_STATE_FIELDS = (
     "account_id",
     "payee_match_key",
     "benefit_rule",
+    "renewal_prompt",
 )
 
 
@@ -1657,6 +1661,8 @@ async def _run_set_bill(context: CapabilityContext, params: SetBillInput) -> Cap
         data["payee_match_key"] = key
     if params.benefit_percent is not None or params.benefit_payee is not None:
         data["benefit_rule"] = _benefit_rule(params, bill)
+    if params.renewal_prompt is not None:
+        data["renewal_prompt"] = params.renewal_prompt
 
     if bill is None:
         missing = [
@@ -1757,6 +1763,209 @@ finance_restore_bill_capability = Capability(
 )
 
 
+# --- Renewal prompts: the review Pane and its answers (#521) ------------------
+#
+# A Bill about to renew asks "Worth renewing?" from the bell (``finance_renewal``).
+# Opening the item seeds a Conversation whose Pane is ``finance.renewal``: the Bill,
+# its value ledger and payments, and four answers to tap. A tap is the Pane's
+# ``answer`` action, the hidden ``finance.answer_renewal`` (no visible tool); in
+# words, the Assistant uses ``finance.set_bill`` (``active=false`` stops the Bill,
+# ``renewal_prompt="never"`` stops the asking), and either way the pending item
+# leaves the bell.
+
+FINANCE_RENEWAL_COMPONENT_ID = "finance.renewal"
+
+RENEWAL_OPTIONS: tuple[dict[str, str], ...] = (
+    {"answer": "keep", "label": "Keep"},
+    {"answer": "cancel", "label": "Cancel"},
+    {"answer": "not_now", "label": "Not now"},
+    {"answer": "never", "label": "Don't raise again"},
+)
+
+
+async def finance_renewal_view(
+    db: AsyncSession, user_id: str, bill_id: str, cycle: str
+) -> ViewReference:
+    """The ``finance.renewal`` Pane for one (Bill, cycle), rendered from the live ledger.
+
+    The one builder shared by the seed route and the answer, so the payload cannot
+    drift between "open it" and "answer it". An item that is no longer pending
+    renders its settled state (``answered``) with no answers to tap.
+    """
+    from app.core.time import today as local_today
+    from app.domains.finance import renewal
+
+    bill = await service.get_bill(db, user_id, bill_id)
+    if bill is None:
+        raise LookupError(f"Bill '{bill_id}' was not found.")
+    day = await local_today(db, user_id)
+    occurrence = date.fromisoformat(cycle)
+    payments = await service.bill_cycle_payments(
+        db, user_id, bill, occurrence=occurrence, through=min(day, occurrence)
+    )
+    value = await service.bill_value_for(
+        db, user_id, bill, occurrence=occurrence, through=min(day, occurrence), payments=payments
+    )
+    item = await renewal.find_item(db, user_id, bill_id, cycle)
+    pending = item is not None and item.status == "pending"
+    answer = (item.parsed_data or {}).get("answer") if item is not None else None
+    params: dict[str, Any] = {
+        "bill": {
+            "id": bill.id,
+            "name": bill.name,
+            "amount_minor": bill.amount_minor,
+            "recurrence": bill.recurrence,
+            "is_active": bill.is_active,
+            "renewal_prompt": bill.renewal_prompt,
+            "account_id": bill.account_id,
+        },
+        "cycle": cycle,
+        "days_until": (occurrence - day).days,
+        "value": value.model_dump(mode="json") if value else None,
+        "value_label": value_label(value),
+        "payments": [
+            {
+                "id": payment.id,
+                "occurred_on": payment.occurred_on.isoformat(),
+                "amount_minor": payment.my_share_minor,
+            }
+            for payment in payments
+        ],
+        "options": list(RENEWAL_OPTIONS) if pending else [],
+        "answered": not pending,
+        "answer": answer,
+    }
+    return render(FINANCE_RENEWAL_COMPONENT_ID, params=params)
+
+
+async def open_renewal_by_ref(db: AsyncSession, user_id: str, bill_id: str, cycle: str) -> bool:
+    """Whether a bell item's renewal prompt is still open (its Bill live and asked about)."""
+    from app.domains.finance import renewal
+
+    bill = await service.get_bill(db, user_id, bill_id)
+    item = await renewal.find_item(db, user_id, bill_id, cycle)
+    return bool(bill and bill.is_active and item is not None and item.status == "pending")
+
+
+async def resync_renewal_bell(db: AsyncSession, user_id: str, bill_id: str) -> None:
+    from app.domains.finance import renewal
+
+    await renewal.resolve_pending_for_bill(db, user_id, bill_id)
+
+
+def renewal_copy(view: dict) -> str:
+    """The seed turn, in deterministic words only: it asks the question.
+
+    Persisted as an assistant message the model re-reads, so it carries no
+    owner- or email-derived text (the Bill's name): only the date and amount code
+    knows. The Pane shows the rest.
+    """
+    params = view.get("params") or {}
+    bill = params.get("bill") or {}
+    return (
+        f"A {_money(int(bill.get('amount_minor') or 0))} Bill renews on "
+        f"{_day(params['cycle'])}. Worth renewing? What it cost and what it gave back "
+        "are on the right — tap Keep, Cancel, Not now or Don't raise again, or tell me."
+    )
+
+
+class AnswerRenewalInput(BaseModel):
+    bill_id: str
+    cycle: str
+    answer: Literal["keep", "cancel", "not_now", "never"]
+
+
+class AnswerRenewalOutput(BaseModel):
+    bill_id: str
+    answer: str
+    summary: str
+
+
+@typed_runner(AnswerRenewalInput)
+async def _run_answer_renewal(
+    context: CapabilityContext, params: AnswerRenewalInput
+) -> CapabilityResult:
+    from app.domains.finance import renewal
+
+    answered = await renewal.answer_renewal(
+        context.db, context.user_id, params.bill_id, params.cycle, params.answer
+    )
+    view = await finance_renewal_view(context.db, context.user_id, params.bill_id, params.cycle)
+    output = AnswerRenewalOutput(
+        bill_id=params.bill_id, answer=params.answer, summary=answered.summary
+    )
+    undo = UndoSpec(
+        "finance.restore_renewal",
+        {"bill_id": params.bill_id, "cycle": params.cycle, "state": answered.before},
+    )
+    return CapabilityResult(output=output.model_dump(mode="json"), views=[view], undo=undo)
+
+
+finance_answer_renewal_capability = Capability(
+    name="finance.answer_renewal",
+    description=(
+        "Internal: the owner tapped Keep, Cancel, Not now or Don't raise again on a "
+        "Bill's renewal panel. Only the panel's answer chips call it; never called "
+        "by the Assistant."
+    ),
+    input_schema=AnswerRenewalInput,
+    output_schema=AnswerRenewalOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_answer_renewal,
+    summarize=lambda params: {
+        "keep": "Kept the Bill",
+        "cancel": "Cancelled the Bill",
+        "not_now": "Not now on the renewal",
+        "never": "Won't ask about this Bill again",
+    }[params.answer],
+    hidden=True,
+)
+
+
+class RestoreRenewalInput(BaseModel):
+    bill_id: str
+    cycle: str
+    state: dict[str, Any]
+    """The Bill's ``is_active`` / ``renewal_prompt`` before the answer."""
+
+
+class RestoreRenewalOutput(BaseModel):
+    restored: bool
+    bill_id: str
+
+
+@typed_runner(RestoreRenewalInput)
+async def _run_restore_renewal(
+    context: CapabilityContext, params: RestoreRenewalInput
+) -> CapabilityResult:
+    from app.domains.finance import renewal
+
+    restored = await renewal.reopen_renewal(
+        context.db, context.user_id, params.bill_id, params.cycle, params.state
+    )
+    if not restored:
+        raise ValueError(f"Bill '{params.bill_id}' was not found.")
+    view = await finance_renewal_view(context.db, context.user_id, params.bill_id, params.cycle)
+    return CapabilityResult(
+        output=RestoreRenewalOutput(restored=True, bill_id=params.bill_id).model_dump(),
+        views=[view],
+    )
+
+
+finance_restore_renewal_capability = Capability(
+    name="finance.restore_renewal",
+    description=(
+        "Internal: take back a renewal answer: put the Bill back and re-open the "
+        "prompt. Used only to undo finance.answer_renewal and never called directly."
+    ),
+    input_schema=RestoreRenewalInput,
+    output_schema=RestoreRenewalOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_renewal,
+    hidden=True,
+)
+
+
 # --- Hidden undo adapters -----------------------------------------------------
 
 
@@ -1840,10 +2049,17 @@ __all__ = [
     "SetTaskCostInput",
     "SummaryInput",
     "UpdateExpenseInput",
+    "finance_answer_renewal_capability",
+    "finance_restore_renewal_capability",
     "finance_answer_review_capability",
     "finance_delete_expense_capability",
     "finance_restore_review_capability",
     "finance_review_view",
+    "finance_renewal_view",
+    "FINANCE_RENEWAL_COMPONENT_ID",
+    "open_renewal_by_ref",
+    "renewal_copy",
+    "resync_renewal_bell",
     "finance_list_transactions_capability",
     "finance_log_expense_capability",
     "finance_restore_bill_capability",

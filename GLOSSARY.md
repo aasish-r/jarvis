@@ -502,6 +502,18 @@ of such a purchase takes the saving back.
 Domain: `backend/app/domains/finance/`.
 _Avoid_: Offer, coupon, reward rate (there is no points or reward-rate model).
 
+**Renewal prompt**:
+The "Worth renewing?" question a Bill asks once before it renews: yearly Bills and
+card annual fees always, a monthly Bill at most once a quarter and only when its
+value looks doubtful (got back below paid, nothing used this cycle after at least
+one cycle of payments, or a price rise). It is an owner-declared reminder, not coach
+contact: the Bill's `renewal_prompt` setting is the consent, so it is delivered
+through the notifications schedule and the bell, never prepended to a chat reply.
+The answers are Keep, Cancel (stops the Bill, and the owner cancels with the
+provider), Not now (until the next cycle) and Don't raise again (sets the Bill's
+`renewal_prompt` to never). Domain: `backend/app/domains/finance/`.
+_Avoid_: Renewal alert, subscription review.
+
 **Available**:
 The single money answer: Money on hand minus credit-card dues, Bills due, dated
 planned task costs and the owner's buffer, for the window from today to the next

@@ -25,6 +25,7 @@ function bill(overrides: Partial<FinanceBill> = {}): FinanceBill {
     paid_on: null,
     benefit_rule: null,
     value: null,
+    renewal_prompt: "on",
     created_at: "2026-10-01T00:00:00Z",
     updated_at: "2026-10-01T00:00:00Z",
     ...overrides,
@@ -83,6 +84,40 @@ describe("BillsCard row layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause Rent" }));
 
     expect(onUpdate).toHaveBeenCalledWith("b-rent", { is_active: false });
+  });
+});
+
+describe("BillsCard renewal prompt (#521)", () => {
+  it("turns the prompt off and on through the ordinary update", () => {
+    const { onUpdate } = renderCard();
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Ask before Rent renews" }),
+    );
+
+    expect(onUpdate).toHaveBeenCalledWith("b-rent", {
+      renewal_prompt: "never",
+    });
+  });
+
+  it("shows a Bill that was set to never as off, and turns it back on", () => {
+    const { onUpdate } = renderCard([bill({ renewal_prompt: "never" })]);
+
+    const toggle = screen.getByRole("switch", {
+      name: "Ask before Rent renews",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+
+    expect(onUpdate).toHaveBeenCalledWith("b-rent", { renewal_prompt: "on" });
+  });
+
+  it("offers no prompt on a one-off Bill", () => {
+    renderCard([bill({ recurrence: "none" })]);
+
+    expect(
+      screen.queryByRole("switch", { name: "Ask before Rent renews" }),
+    ).toBeNull();
   });
 });
 

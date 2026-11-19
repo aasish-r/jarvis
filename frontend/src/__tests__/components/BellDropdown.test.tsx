@@ -478,6 +478,46 @@ describe("Money questions in the bell (finance_review)", () => {
     ]);
   });
 
+  it("ranks a renewal prompt above every Money question", () => {
+    hooks.suggestions = [
+      money({
+        id: "row-1",
+        body_text: "₹3,883 at HP — fuel or travel?",
+        created_at: "2026-08-02T17:30:00Z",
+      }),
+      make({
+        id: "renewal-1",
+        type: "finance_renewal",
+        input_source_id: null,
+        body_text: "Prime renews on 25 Nov (₹1,499).",
+        created_at: "2026-08-02T10:00:00Z",
+        parsed_data: { bill_id: "b1", cycle: "2026-11-25" },
+      }),
+      money({
+        id: "acct-1",
+        body_text: "Is HDFC Bank ••9556 yours?",
+        created_at: "2026-08-02T15:00:00Z",
+        parsed_data: { ref_type: "account", ref_id: "a1", queue_remaining: 0 },
+      }),
+    ];
+
+    renderBell();
+    openBell();
+
+    const labels = screen
+      .getAllByRole("button")
+      .map((element) => element.getAttribute("aria-label"))
+      .filter(
+        (label): label is string =>
+          label !== null && /^(Money|Renewal):/.test(label),
+      );
+    expect(labels).toEqual([
+      "Renewal: Prime renews on 25 Nov (₹1,499).",
+      "Money: Is HDFC Bank ••9556 yours?",
+      "Money: ₹3,883 at HP — fuel or travel?",
+    ]);
+  });
+
   it("opens a Money question in the Conversation like any other review", async () => {
     hooks.suggestions = [
       money({ id: "money-1", body_text: "₹3,883 at HP — fuel or travel?" }),

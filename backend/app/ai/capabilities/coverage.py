@@ -249,6 +249,10 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # finance.set_bill takes benefit_percent / benefit_payee (a Bill's benefit
         # rule). Each Bill's cycle ledger (paid, got back, net, last used) is
         # `value_label` on finance.summary's tracked_bills.
+        # Renewal prompts (#521) add no visible tool: finance.set_bill takes
+        # `renewal_prompt` (never turns the asking off); the prompt's four answers
+        # are the Pane's `answer` action, the hidden finance.answer_renewal (undone
+        # by the hidden finance.restore_renewal).
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

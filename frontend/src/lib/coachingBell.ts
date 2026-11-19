@@ -8,6 +8,8 @@ export const COACHING_CHECK_BACK = "coaching_check_back";
 export const COACHING_OFFER = "coaching_offer";
 /** A Money question mirrored into the bell by the finance domain. */
 export const FINANCE_REVIEW = "finance_review";
+/** A Bill about to renew asks "Worth renewing?" (#521). */
+export const FINANCE_RENEWAL = "finance_renewal";
 
 const COACHING_TYPES = new Set([COACHING_CHECK_BACK, COACHING_OFFER]);
 
@@ -20,12 +22,14 @@ export const CHECK_BACK_RANK = 0;
 export const OFFER_RANK = 1;
 export const DEFAULT_RANK = 2;
 /**
- * Money questions sit at the foot of the bell, account questions ("Is HDFC
- * Bank ••9556 yours?") before row questions — the backend's
- * `finance_review.bell_rank`.
+ * Renewal prompts sit above every Money question (the backend's
+ * `finance_renewal.RENEWAL_RANK`); Money questions sit at the foot of the bell,
+ * account questions ("Is HDFC Bank ••9556 yours?") before row questions — the
+ * backend's `finance_review.bell_rank`.
  */
-export const MONEY_ACCOUNT_RANK = 3;
-export const MONEY_ROW_RANK = 4;
+export const RENEWAL_RANK = 3;
+export const MONEY_ACCOUNT_RANK = 4;
+export const MONEY_ROW_RANK = 5;
 
 const RANKS: Record<string, number> = {
   [COACHING_CHECK_BACK]: CHECK_BACK_RANK,
@@ -46,6 +50,7 @@ export function suggestionBellRank(suggestion: {
   type: string;
   parsed_data: Record<string, unknown>;
 }): number {
+  if (suggestion.type === FINANCE_RENEWAL) return RENEWAL_RANK;
   if (suggestion.type === FINANCE_REVIEW) {
     return suggestion.parsed_data["ref_type"] === "account"
       ? MONEY_ACCOUNT_RANK
@@ -78,6 +83,8 @@ export function suggestionTypeLabel(type: string): string {
       return "Plan offer";
     case FINANCE_REVIEW:
       return "Money";
+    case FINANCE_RENEWAL:
+      return "Renewal";
     default:
       return type;
   }
@@ -90,6 +97,7 @@ export function suggestionProvenance(
 ): string | null {
   if (type === COACHING_CHECK_BACK) return "from your tasks";
   if (type === FINANCE_REVIEW) return "needs a look";
+  if (type === FINANCE_RENEWAL) return "renews soon";
   if (inputSourceId) return "from journal";
   return null;
 }

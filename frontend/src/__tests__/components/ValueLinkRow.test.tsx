@@ -37,6 +37,7 @@ function bill(overrides: Partial<FinanceBill> = {}): FinanceBill {
     paid_on: null,
     benefit_rule: null,
     value: null,
+    renewal_prompt: "on",
     created_at: "",
     updated_at: "",
     ...overrides,

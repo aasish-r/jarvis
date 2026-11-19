@@ -54,10 +54,14 @@ CORE_BUDGET_CHARS = 19_250
 # #520 landed 2026-11-19: value_from/value_amount/value_kind on finance.update_expense and
 # benefit_percent/benefit_payee on finance.set_bill measure 7,014 (6 tools), ~640 over #519,
 # above the ~450 earmark. Raised to 7,300 = 7,014 + ~250 headroom (ADR-0042 #12 note).
+# #521 landed 2026-11-19: the one visible addition is finance.set_bill's `renewal_prompt`
+# parameter (an on/never enum with a short description); the renewal answers ride hidden
+# capabilities (finance.answer_renewal, finance.restore_renewal) and the Pane's answer action.
+# Finance measures 7,164 (6 tools), +150. Raised to 7,400 = 7,164 + ~250 headroom (ADR-0042 #12 note).
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 7_300,  # 6 tools, 7,014 measured (after #520); see the arithmetic above
+    "finance": 7_400,  # 6 tools, 7,164 measured (after #521); see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured

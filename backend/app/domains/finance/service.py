@@ -960,6 +960,7 @@ async def create_bill(db: AsyncSession, user_id: str, data: dict) -> FinanceBill
         head_id=head_id,
         account_id=account_id,
         currency=data.get("currency") or "INR",
+        renewal_prompt=data.get("renewal_prompt") or "on",
     )
     db.add(bill)
     await db.flush()
@@ -967,7 +968,14 @@ async def create_bill(db: AsyncSession, user_id: str, data: dict) -> FinanceBill
     return bill
 
 
-_BILL_NON_NULLABLE = ("name", "amount_minor", "due_on", "recurrence", "is_active")
+_BILL_NON_NULLABLE = (
+    "name",
+    "amount_minor",
+    "due_on",
+    "recurrence",
+    "is_active",
+    "renewal_prompt",
+)
 
 
 async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: dict) -> FinanceBill:
@@ -988,6 +996,7 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
         "account_id",
         "payee_match_key",
         "benefit_rule",
+        "renewal_prompt",
     ):
         if field not in data:
             continue
@@ -1003,6 +1012,12 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
         setattr(bill, field, value)
     await db.flush()
     await db.refresh(bill)
+    if not bill.is_active or bill.renewal_prompt != "on":
+        # A stopped Bill, or one the owner asked never to be asked about, has
+        # nothing left to ask: its pending renewal prompt leaves the bell (#521).
+        from app.domains.finance import renewal
+
+        await renewal.resolve_pending_for_bill(db, user_id, bill.id)
     _effect()
     return bill
 
@@ -1010,6 +1025,9 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
 async def delete_bill(db: AsyncSession, bill: FinanceBill) -> None:
     # Its manual value links go with it: they have no meaning without the Bill.
     await db.execute(sql_delete(FinanceValueLink).where(FinanceValueLink.bill_id == bill.id))
+    from app.domains.finance import renewal
+
+    await renewal.resolve_pending_for_bill(db, bill.user_id, bill.id)
     await db.delete(bill)
     await db.flush()
     _effect()

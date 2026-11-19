@@ -19,12 +19,17 @@ from app.ai.assistant import (
 )
 from app.ai.capabilities import get_capability_registry, get_view_component_spec
 from app.ai.capabilities.finance import (
+    FINANCE_RENEWAL_COMPONENT_ID,
     FINANCE_REVIEW_COMPONENT_ID,
+    finance_renewal_view,
     finance_review_view,
     money_review_copy,
     open_question_by_ref,
     open_question_for_row,
+    open_renewal_by_ref,
+    renewal_copy,
     resync_money_bell,
+    resync_renewal_bell,
 )
 from app.ai.capabilities.planner import session_resolution_view
 from app.ai.capabilities.suggestions import (
@@ -64,7 +69,7 @@ from app.domains.conversation.service import (
 )
 from app.domains.planner.service import get_session_feedback, get_slot
 from app.domains.suggestions import coaching as coaching_suggestions
-from app.domains.suggestions import finance_review
+from app.domains.suggestions import finance_renewal, finance_review
 from app.domains.suggestions import service as suggestions_service
 from app.domains.suggestions.first_run import ensure_first_observation
 
@@ -435,6 +440,9 @@ async def open_suggestion_route(
         # A Money question opens its own Pane (the payment and its answers),
         # not the generic suggestion review.
         return await _open_finance_review_item(db, current_user.id, suggestion)
+    if finance_renewal.is_finance_renewal(suggestion.type):
+        # A renewal prompt opens its own Pane (the Bill, its value, the four answers).
+        return await _open_finance_renewal_item(db, current_user.id, suggestion)
     if suggestion.type == coaching_suggestions.COACHING_CHECK_BACK:
         raise HTTPException(
             status_code=409,
@@ -561,6 +569,53 @@ async def open_finance_review_route(
             detail={"error": "not_waiting", "message": "That payment doesn't need a look."},
         )
     return await _seed_finance_review(db, user_id, transaction_id, ref)
+
+
+# --- Renewal prompts (finance_renewal) -----------------------------------------
+
+
+async def _open_finance_renewal_item(
+    db: AsyncSession, user_id: str, suggestion
+) -> InvokeActionResponse:
+    """Seed (or re-show) the ``finance.renewal`` Pane for one pending prompt.
+
+    Idempotent like the Money review: while the active Panel Set already shows
+    this (Bill, cycle), a re-tap returns a freshly rendered view instead of
+    stacking a second prompt. User-initiated by definition: the bell only pulls,
+    and the prompt is never prepended to a chat reply (Ruling 20).
+    """
+    parsed = suggestion.parsed_data or {}
+    bill_id, cycle = str(parsed.get("bill_id") or ""), str(parsed.get("cycle") or "")
+    if not await open_renewal_by_ref(db, user_id, bill_id, cycle):
+        # Stopped, deleted or answered elsewhere since the bell last synced:
+        # resolve the stale item now so the bell drops it, then say so.
+        await resync_renewal_bell(db, user_id, bill_id)
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "already_resolved",
+                "message": "That renewal was already answered.",
+            },
+        )
+    view = (await finance_renewal_view(db, user_id, bill_id, cycle)).to_dict()
+    active = await find_active_view_reference(
+        db,
+        user_id,
+        component_id=FINANCE_RENEWAL_COMPONENT_ID,
+        match=lambda params: (
+            (params.get("bill") or {}).get("id") == bill_id and params.get("cycle") == cycle
+        ),
+    )
+    if active is not None:
+        message, _reference = active
+        return InvokeActionResponse(status="executed", message_id=message.id, views=[view])
+    conversation = await get_or_create_active(db, user_id)
+    message = await append_message(
+        db, conversation.id, "assistant", renewal_copy(view), view_references=[view]
+    )
+    await db.commit()
+    return InvokeActionResponse(status="executed", message_id=message.id, views=[view])
 
 
 def _unknown_params(input_schema, params: dict) -> list[str]:

@@ -42,7 +42,7 @@ from app.domains.learnings.models import Learning
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.suggestions import coaching as coaching_suggestions
-from app.domains.suggestions import finance_review
+from app.domains.suggestions import finance_renewal, finance_review
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.schemas import SuggestionFieldsEdit
 from app.domains.tasks import creation
@@ -1241,6 +1241,18 @@ async def _materialize_finance_review(
     raise ValueError("A Money question is opened from the bell and answered, not approved")
 
 
+async def _materialize_finance_renewal(
+    db: AsyncSession, user_id: str, suggestion: Suggestion
+) -> MaterializeResult:
+    raise ValueError("A renewal prompt is opened from the bell and answered, not approved")
+
+
+def _validate_finance_renewal(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not parsed.get("bill_id") or not parsed.get("cycle"):
+        raise ValueError("A renewal prompt needs the Bill and the cycle it asks about")
+
+
 def _validate_finance_review(suggestion: Suggestion, source_date: date) -> None:
     parsed = suggestion.parsed_data or {}
     if not parsed.get("ref_type") or not parsed.get("ref_id"):
@@ -1324,6 +1336,9 @@ REGISTRY: dict[str, Materializer] = {
     ),
     finance_review.FINANCE_REVIEW: Materializer(
         "finance_transactions", _validate_finance_review, _materialize_finance_review
+    ),
+    finance_renewal.FINANCE_RENEWAL: Materializer(
+        "finance_bills", _validate_finance_renewal, _materialize_finance_renewal
     ),
 }
 

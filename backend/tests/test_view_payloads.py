@@ -70,6 +70,12 @@ VALID_PAYLOADS = {
         "options": [{"label": "Fuel", "patch": {"head": "Fuel"}}],
         "answered": False,
     },
+    "finance.renewal": {
+        "bill": {"id": "b1", "name": "Netflix", "amount_minor": 64900},
+        "cycle": "2026-12-01",
+        "options": [{"answer": "keep", "label": "Keep"}],
+        "answered": False,
+    },
     "suggestions.review": {
         "suggestion": {
             "id": "s1",
