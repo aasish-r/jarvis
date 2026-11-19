@@ -412,3 +412,9 @@ slot, `fitness__log_workout`), and three non-core-only intents
 neighbour (`tasks__list`, `notes__search`) rather than taking a discovery step.
 Those are candidates for description/prompt work or core reconsideration — with
 this baseline as the before/after, not by feel.
+
+## Addendum (2026-11-19): the cap is one leg of the tool-surface guard (#529)
+
+`MAX_TOOL_DEFINITIONS` (40) is now one of three pinned legs of the tool-surface guard, alongside the
+core-set char budget and the per-domain allowances in `tests/test_tool_surface_budget.py`. Changing
+the cap needs measured evidence recorded here. See ADR-0042 addendum #12.
