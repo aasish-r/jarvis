@@ -893,6 +893,8 @@ async def _process_pending(
             await _write_one(db, user_id, item, extraction, model, context, report)
     # Rows booked before #355 get the own-money rules and pairing once.
     await own_money.backfill_once(db, user_id)
+    # Posted rows that look like own money or a repeated toll / card bill ask once.
+    await own_money.hygiene_once(db, user_id)
     # Rows booked before the real-data fixes are re-read once (no model call).
     from app.domains.finance.capture import requeue  # lazy: requeue builds on this module
 

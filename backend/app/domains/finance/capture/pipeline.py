@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,7 +33,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import fastag
+from app.domains.finance.capture import fastag, hygiene
 from app.domains.finance.capture.accounts import at_institution
 from app.domains.finance.capture.candidate import (
     BOOKABLE_KINDS,
@@ -397,7 +397,7 @@ def _row_matches_payee(row: FinanceTransaction, payee: str | None) -> bool:
     return _merchants_match(row.merchant, payee) or _merchants_match(row.counterparty, payee)
 
 
-async def _find_match(
+async def _find_exact_match(
     db: AsyncSession,
     user_id: str,
     candidate: FinanceCaptureCandidate,
@@ -491,6 +491,121 @@ async def _find_match(
         transaction_id=rows[0].id,
         reason="same amount and day; possible duplicate",
     )
+
+
+async def _find_match(
+    db: AsyncSession,
+    user_id: str,
+    candidate: FinanceCaptureCandidate,
+    *,
+    exclude_candidate_id: str,
+    exclude_transaction_id: str | None = None,
+    direction: str | None = None,
+    flow: str | None = None,
+) -> MatchResult:
+    """The exact match (:func:`_find_exact_match`), else a *related* repeat (a medium
+    match, so the owner is asked): the same toll seen by FASTag and by UPI, or the
+    same card bill seen via CRED and via the bank."""
+    exact = await _find_exact_match(
+        db,
+        user_id,
+        candidate,
+        exclude_candidate_id=exclude_candidate_id,
+        exclude_transaction_id=exclude_transaction_id,
+        direction=direction,
+        flow=flow,
+    )
+    if exact.kind != "none":
+        return exact
+    return await _find_related_repeat(
+        db,
+        user_id,
+        candidate,
+        exclude_transaction_id=exclude_transaction_id,
+        direction=direction,
+        flow=flow,
+    )
+
+
+async def _find_related_repeat(
+    db: AsyncSession,
+    user_id: str,
+    candidate: FinanceCaptureCandidate,
+    *,
+    exclude_transaction_id: str | None,
+    direction: str | None,
+    flow: str | None,
+) -> MatchResult:
+    """Tolls and card bills that two senders report once each (never merged: asked).
+
+    * **Toll**: a FASTag toll (the tag's own alert, account kind ``wallet``) and the
+      same amount the same day on another account that names a toll / plaza (the
+      UPI or card side), either arriving first.
+    * **Card bill**: the same amount within a day on another payee/account when both
+      read as a card bill (CRED vs the bank's own alert).
+    """
+    if candidate.amount_minor is None or candidate.occurred_on is None:
+        return MatchResult(kind="none")
+    keyed = fastag.is_toll_key(candidate.reference_id)
+    reads_toll = keyed or hygiene.reads_toll(candidate.merchant)
+    reads_bill = hygiene.reads_card_bill(candidate.merchant)
+    if not (reads_toll or reads_bill):
+        return MatchResult(kind="none")
+    window = 1 if reads_bill and not reads_toll else 0
+    statement = select(FinanceTransaction).where(
+        FinanceTransaction.user_id == user_id,
+        FinanceTransaction.deleted_at.is_(None),
+        _same_flow_rows(direction or candidate.direction, flow),
+        FinanceTransaction.amount_minor == candidate.amount_minor,
+        FinanceTransaction.occurred_on >= candidate.occurred_on - timedelta(days=window),
+        FinanceTransaction.occurred_on <= candidate.occurred_on + timedelta(days=window),
+    )
+    if exclude_transaction_id:
+        statement = statement.where(FinanceTransaction.id != exclude_transaction_id)
+    rows = list((await db.execute(statement.order_by(FinanceTransaction.created_at))).scalars())
+    if not rows:
+        return MatchResult(kind="none")
+    wallets = {
+        account_id
+        for account_id in (
+            await db.execute(
+                select(FinanceAccount.id).where(
+                    FinanceAccount.user_id == user_id, FinanceAccount.kind == "wallet"
+                )
+            )
+        ).scalars()
+    }
+    candidate_wallet = keyed or candidate.account_id in wallets
+    for row in rows:
+        same_account = row.account_id is not None and row.account_id == candidate.account_id
+        row_wallet = row.account_id in wallets and hygiene.TOLL_TAG in (row.tags or [])
+        if (
+            reads_toll
+            and not same_account
+            and (
+                (
+                    candidate_wallet
+                    and not row_wallet
+                    and hygiene.reads_toll(row.merchant, row.counterparty)
+                )
+                or (not candidate_wallet and row_wallet)
+            )
+        ):
+            return MatchResult(
+                kind="medium",
+                transaction_id=row.id,
+                reason="same toll, amount and day on another account; possible duplicate",
+            )
+        if reads_bill and (
+            hygiene.reads_card_bill(row.merchant, row.counterparty)
+            or "credit-card" in (row.tags or [])
+        ):
+            return MatchResult(
+                kind="medium",
+                transaction_id=row.id,
+                reason="same card bill amount within a day; possible duplicate",
+            )
+    return MatchResult(kind="none")
 
 
 # --- Materialisation ----------------------------------------------------------
