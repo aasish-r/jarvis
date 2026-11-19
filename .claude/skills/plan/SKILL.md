@@ -13,13 +13,13 @@ Stage 2 of the build loop. The task format, waves, hot files, model and runner r
    - S: one task list, no waves in the issue (in `mission.json` still put the tasks in wave 1).
    - M/L: waves. Wave 0 is shared contracts (types, API shapes, migrations, capability signatures) landing on `main` first. At most about 4 tasks per wave.
    - Hot files (listed in loop.md): assign each to Wave 0 or to one integration task. Never share one.
-   - Route model and runner per loop.md: the cheapest model that gets it right; `cloud` only when the brief is complete and the task ends in a branch.
+   - Route model and runner per loop.md: the cheapest model that gets it right, and **`cloud` by default**. Pick `local` only when the task needs local-only access (staging SSH, the Android SDK, the owner's browser or credentials, live back-and-forth), and write that reason as `- local because: …` in the task block and `local_because` in `mission.json`. Size, speed and convenience are not reasons.
    - A task under a `lead:<name>` runner also gets `lead: <name>` in `mission.json`.
    - `owns` lists every file the task may create or change, tests included. `done when` names the ACs and the command that proves them.
 4. **Write the test plan.** Scenarios `S1 → AC1`, each with a layer (`unit` / `script` / `explore`), all `pending`. Every AC has at least one scenario. Fewer, sharper scenarios beat many.
 5. **Update `mission.json`**: `stage: "plan"`, `plan.waves[].tasks[]` (id, title, model, runner, depends, owns, done_when, status `pending`), `tests.scenarios`, `gates.plan: "pending"`, a rewritten plain-language `summary`, `needs_owner` with the approval, a `log` entry. Then run:
    `node scripts/loop/check_plan.mjs .scratch/missions/<n>-<slug>`
-   It fails on overlapping `owns` within a wave (`**` globs count as prefixes), missing task fields, or a dependency on a same-or-later wave. Fix the plan until it passes. Do not argue with it.
+   It fails on overlapping `owns` within a wave (`**` globs count as prefixes), missing task fields, a `local` task without `local_because`, or a dependency on a same-or-later wave. Fix the plan until it passes. Do not argue with it.
 6. **Publish.** Post the plan and test plan to the issue (edit the body or comment). Render with `node scripts/loop/render_mission.mjs .scratch/missions/<n>-<slug>` and republish `mission.html` with the Artifact tool, passing the same file path as before so the URL is unchanged.
 7. **Stop at the gate.** Ask the owner to approve the plan. Do not start Build until they explicitly do. On approval set `gates.plan: "approved"`, log it and republish.
 

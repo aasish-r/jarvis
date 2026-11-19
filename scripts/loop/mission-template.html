@@ -389,6 +389,7 @@ dialog button { align-self: flex-end; font: 500 0.82rem var(--font-mono); backgr
         t.done_when ? h("p", "", [h("span", "label", "Done when "), t.done_when]) : null,
         meta.length ? h("div", "meta", meta) : null,
         t.note ? h("p", "note", t.note) : null,
+        t.local_because ? h("p", "note", "Local because: " + t.local_because) : null,
         has(t.owns) ? h("details", "", [h("summary", "", "Owns " + t.owns.length + (t.owns.length === 1 ? " file" : " files")), ul(t.owns)]) : null
       ]);
     }

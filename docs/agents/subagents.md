@@ -30,8 +30,8 @@ Routing, in short: `opus` for judgment (contracts, migrations, auth, cross-domai
 
 A task's `runner` (see [loop.md › Runners](loop.md#runners)) decides how it starts:
 
-- `local`: an `Agent` call with `isolation: "worktree"`, the task's model and its role. It reports in its final message.
-- `cloud`: a separate cloud session with a self-contained brief. It pushes its own branch and comments on the issue, because it can't message the orchestrator.
+- `cloud` (the default): a separate cloud session with a self-contained brief. It pushes its own branch and comments on the issue, because it can't message the orchestrator.
+- `local`: an `Agent` call with `isolation: "worktree"`, the task's model and its role. It reports in its final message. Only for tasks that need local-only access, with the reason recorded as `local_because`.
 - `lead:<name>`: a `lead` agent, local or cloud, that dispatches its own workers.
 
 ## Nesting

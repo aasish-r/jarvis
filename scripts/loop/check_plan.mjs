@@ -75,6 +75,8 @@ export function checkPlan(mission) {
       for (const f of ["title", "done_when"]) if (!isStr(t[f])) problems.push(`${id}: missing ${f}`);
       if (!MODELS.includes(t.model)) problems.push(`${id}: invalid model "${t.model}" (want ${MODELS.join("|")})`);
       if (!RUNNER.test(t.runner ?? "")) problems.push(`${id}: invalid runner "${t.runner}" (want cloud, local or lead:<name>)`);
+      // Cloud is the default runner (docs/agents/loop.md › Runners): local must say why.
+      if (t.runner === "local" && !isStr(t.local_because)) problems.push(`${id}: runner local needs local_because (cloud is the default)`);
       if (!STATUSES.includes(t.status)) problems.push(`${id}: invalid status "${t.status}"`);
       if (!Array.isArray(t.owns) || t.owns.length === 0) problems.push(`${id}: owns must be a non-empty list`);
     }

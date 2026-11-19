@@ -1,6 +1,12 @@
 import { useMemo, useState } from "react";
+import { GoalDetailModal } from "../components/GoalDetailModal";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
-import { addDays, mondayOf, todayLocalIso } from "../lib/dates";
+import {
+  addDays,
+  formatMonthDay,
+  mondayOf,
+  todayLocalIso,
+} from "../lib/dates";
 import type {
   CommitmentDayState,
   CommitmentState,
@@ -90,12 +96,6 @@ function buildGoalTree(goals: GoalListViewItem[]) {
   return { roots, childrenByParentId };
 }
 
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
 function progressLabel(goal: GoalListViewItem): string | null {
   const { current_value, target_value, target_unit } = goal;
   if (typeof target_value !== "number") return null;
@@ -154,13 +154,6 @@ const TODAY_RING_STATES: readonly CommitmentDayState[] = [
   "planned",
   "open",
 ];
-
-/** A short user-local label (`Sep 15`) for a date-only ISO string. */
-function formatMonthDay(iso: string): string {
-  const parsed = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return iso;
-  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
 
 function formatMarkLabel(iso: string, isToday: boolean, word: string): string {
   const parsed = new Date(`${iso}T12:00:00`);
@@ -438,6 +431,7 @@ export function GoalListView({
     componentId,
     actions,
   );
+  const [openGoalId, setOpenGoalId] = useState<string | null>(null);
   const [statusById, setStatusById] = useState<Record<string, string>>({});
   const goals = useMemo(() => payload.goals ?? [], [payload.goals]);
   const canInvoke = Boolean(componentId && viewActions);
@@ -521,7 +515,13 @@ export function GoalListView({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-sm text-text-primary">{goal.name}</p>
+            <button
+              type="button"
+              className="block max-w-full text-left text-sm text-text-primary hover:underline"
+              onClick={() => setOpenGoalId(goal.id)}
+            >
+              {goal.name}
+            </button>
             {goal.why && (
               <p className="mt-0.5 text-xs italic text-text-muted">
                 — {goal.why}
@@ -539,7 +539,7 @@ export function GoalListView({
                 </span>
               )}
               {progress && <span>{progress}</span>}
-              {goal.deadline && <span>Target {formatDate(goal.deadline)}</span>}
+              {goal.deadline && <span>Target {formatMonthDay(goal.deadline)}</span>}
             </div>
           </div>
           {(onEdit || statusAction || deleteAction) && (
@@ -603,9 +603,22 @@ export function GoalListView({
   }
 
   const rendered = nested ? roots : goals;
+  const openGoal = goals.find((goal) => goal.id === openGoalId);
   return (
-    <ul className="space-y-2" data-testid="goals-list-view">
-      {rendered.map(renderGoal)}
-    </ul>
+    <>
+      <ul className="space-y-2" data-testid="goals-list-view">
+        {rendered.map(renderGoal)}
+      </ul>
+      {openGoal && (
+        <GoalDetailModal
+          // The card's optimistic status wins, so a Pane toggle shows here too.
+          goal={{
+            ...openGoal,
+            status: statusById[openGoal.id] ?? openGoal.status,
+          }}
+          onClose={() => setOpenGoalId(null)}
+        />
+      )}
+    </>
   );
 }

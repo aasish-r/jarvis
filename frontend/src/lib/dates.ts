@@ -104,3 +104,16 @@ export function formatRelative(iso: string | null): string {
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+/**
+ * A short month-day label (`Nov 17`) for a date-only ISO string or a full
+ * timestamp. A date-only value is read at local noon, so a deadline never
+ * shifts to the previous day in a time zone behind UTC.
+ */
+export function formatMonthDay(value: string): string {
+  const parsed = new Date(
+    /^d{4}-d{2}-d{2}$/.test(value) ? `${value}T12:00:00` : value,
+  );
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
