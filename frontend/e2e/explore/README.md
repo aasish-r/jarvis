@@ -21,16 +21,25 @@ Run `make e2e-staging` once first if `frontend/e2e/.auth/state.json` does not ex
 - Reuses the test account's saved sign-in, so you start signed in. Never log in again, and never use another account.
 - Runs headless in its own Playwright process, so its own browser. Parallel agents never share one. Give each agent its own `s<N>`.
 - Targets staging (`E2E_BASE_URL`, default `https://staging.jarvis-assist.help`). It refuses the production host.
-- Viewport 1280x800, one worker, no retries.
+- Viewport 1280x800, one worker, no retries, 120 s per test.
+- After every spec, pass or fail, resets the shared account's conversation (`resetConversation` in `../support.ts`): it rejects every pending confirmation and clears the thread. It never deletes data, so what you create is still yours to clean up.
 
 ## Writing the spec
 
-- Import only from `../../../../frontend/e2e/explore/helpers` (that is the path from `<missionDir>/explore/`). It re-exports `test` and `expect` and adds `shot`.
+- Import only from `../../../../frontend/e2e/explore/helpers` (that is the path from `<missionDir>/explore/`). It re-exports `test` and `expect` and adds `shot` and `authHeaders`.
 - `shot(page, "after-save")` writes a JPEG (quality 60) to `<missionDir>/evidence/s<N>-after-save.jpg`. Take one at the start, after each meaningful step, and on the final state. Use short hyphenated step names.
 - Use role and text locators (`getByRole`, `getByText`, `getByPlaceholder`). No CSS classes and no fixed sleeps: assert, and Playwright waits.
 - Try the edges: empty input, long text, repeat the action, reload and check it persisted.
-- Clean up what you create (delete it through the UI), and put a unique token in any title you create.
-- The test account is shared and staging is not production, but do not change its password or delete seed data (`E2E seed goal`, `E2E seed task`).
+
+## Leave the account clean
+
+The test account is shared with the journeys and other testers. What you leave behind breaks their next run (a leftover Assistant view or confirmation takes over the home screen).
+
+- Never leave a pending confirmation. If a scenario stages one, approve or reject it before the spec ends.
+- Never ask the Assistant to delete things.
+- Put a unique token in any title you create, and delete what you create through the API in a `finally` block, so a failed or timed-out step still cleans up. The doc comment on `authHeaders()` in `helpers.ts` has the pattern; use the `request` fixture, which already targets staging.
+- The conversation is reset for you after each spec; created data is not.
+- Do not change the account's password or delete seed data (`E2E seed goal`, `E2E seed task`).
 
 ## Reporting
 
