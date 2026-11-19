@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import statistics
 from collections.abc import Sequence
+from datetime import datetime
 from functools import partial
 
 from pydantic import BaseModel
@@ -36,6 +37,7 @@ from app.core.db import add_post_commit_hook
 from app.domains.finance.models import FinanceHead, FinanceTransaction
 from app.domains.finance.money import format_inr
 from app.domains.memory import service as memory_service
+from app.domains.memory.models import Memory
 
 logger = logging.getLogger(__name__)
 
@@ -289,3 +291,41 @@ async def advice_context(
         money_values=await _money_values(db, user_id, labels),
         usual_prices=[price for price in usual if price is not None],
     )
+
+
+async def forget_for_transaction(
+    db: AsyncSession, user_id: str, transaction: FinanceTransaction
+) -> None:
+    """An Expense moved to the bin takes its active value with it.
+
+    Each forgotten fact is stamped with the Expense's ``deleted_at`` so
+    ``restore_for_transaction`` can tell this forget from the owner's own (the receipt's
+    X): only the former is undone. Flushes; the caller's commit saves it.
+    """
+    linked = (
+        await memory_service.active_by_source_refs(db, user_id, REF_TYPE, [transaction.id])
+    ).get(transaction.id)
+    if linked is None:
+        return
+    await memory_service.forget_memory(db, linked)
+    linked.forgotten_at = transaction.deleted_at
+    await db.flush()
+
+
+async def restore_for_transaction(
+    db: AsyncSession, user_id: str, transaction: FinanceTransaction, deleted_at: datetime | None
+) -> None:
+    """Bring back exactly the values the delete (stamped ``deleted_at``) forgot."""
+    if deleted_at is None:
+        return
+    result = await db.execute(
+        select(Memory).where(
+            Memory.user_id == user_id,
+            Memory.status == "forgotten",
+            Memory.source_ref_type == REF_TYPE,
+            Memory.source_ref_id == transaction.id,
+            Memory.forgotten_at == deleted_at,
+        )
+    )
+    for memory in result.scalars().all():
+        await memory_service.restore_memory(db, memory)
