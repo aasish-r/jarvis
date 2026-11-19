@@ -48,18 +48,46 @@ Requires `ANDROID_HOME` with platform `android-36` and JDK 17+.
 ## Rules
 
 - **Powerful but simple**: the product gets more powerful by making a few primitives do more, never by adding modes, screens, nouns or confirmations. A capability should ride on an action the user already takes on the object; when a flow needs a second surface to explain the first, a parallel control for an action that already exists, or a step to record something the model could derive, fix the model instead of the UI. If two affordances do the same job, delete one.
-- **Feature work**: use `/feature-delivery` for every enhancement or non-production change. It is this repo's main flow.
+- **Feature work**: every enhancement runs the build loop (`docs/agents/loop.md`), starting with `/shape`. Bug fixes skip Shape and Plan (`/diagnosing-bugs`, `/production-debug`) but still finish with Verify.
 - **Debugging**: `/diagnosing-bugs` for the hard or intermittent ones; `/production-debug` for anything on the live production instance (Azure VM; the GCP VM is staging only) — pull real logs and data, never guess from local code.
 - **Design system**: build all frontend UI from `frontend/src/ui` (see its `README.md`). Lint enforces the palette, type sizes, radius/shadow, and colour literals in class strings; colour values outside class strings come from the `frontend/src/ui` tokens.
 - **Before every commit**: run backend ruff check + format and frontend lint; fix all errors.
 - **Domain behavior**: `backend/app/domains/<domain>/README.md` is the living record of what that domain does. Read it before changing a domain and update it when behavior changes.
-- **Generated trees**: `.worktrees/**`, `.scratch/**`, `.playwright-mcp/**`, `**/build/**`, and `**/__pycache__/**` hold throwaway copies or generated output — never authoritative code or prior art. Search with `rg` or the grep tool (both honour `.gitignore`) rather than `grep -r`/`find`.
+- **Generated trees**: `.worktrees/**`, `.scratch/**`, `.playwright-mcp/**`, `**/build/**`, and `**/__pycache__/**` hold throwaway copies or generated output — never authoritative code or prior art. The one exception is `.claude/skills/build/`, the Build skill. Search with `rg` or the grep tool (both honour `.gitignore`) rather than `grep -r`/`find`.
 
 ## Agent skills
 
+Skills live in `.claude/skills/`; agent roles in `.claude/agents/`.
+
+### The build loop
+
+`docs/agents/loop.md` is the contract: Shape → Plan → Build → Verify → Ship, with an owner gate after Shape, Plan and Verify. Each stage is one skill:
+
+| Skill | Stage |
+| --- | --- |
+| `/shape` | Interview the owner, challenge the idea, write the brief and acceptance criteria on a `loop` issue, publish the mission page. |
+| `/plan` | Split the brief into owned tasks in waves, route models and runners, write the test plan; `scripts/loop/check_plan.mjs` checks it. |
+| `/build` | Land Wave 0, dispatch each wave, merge in dependency order, `/code-review`, push `main` once per wave. |
+| `/verify` | Wait for staging, run journey specs and `tester` exploration, fix docs drift, report on the mission page. |
+| `/ship` | Owner-only: tag the release, watch `Deploy Production`, close the issue. |
+
+Other skills: `/diagnosing-bugs`, `/production-debug`, `/tdd`, `/domain-modeling`.
+
+### Agent roles
+
+| Role | Model | Use for |
+| --- | --- | --- |
+| `implementer` | sonnet | A well-specified task: owns only its listed files, behaviour tests at module boundaries, updates the domain README. |
+| `architect` | opus | Contracts, migrations, auth, cross-domain and hard tasks. |
+| `lead` | sonnet | A workstream of 3+ tasks: runs workers, integrates one branch. |
+| `chores` | haiku | Exact-spec mechanical work. |
+| `tester` | haiku | Runs written scenarios against staging in its own headless browser; never edits app code. |
+
+Model routing, runners and nesting: `docs/agents/subagents.md`.
+
 ### Issue tracker
 
-Issues live as GitHub issues in this repo, driven by the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live as GitHub issues in this repo, driven by the `gh` CLI. Each loop feature is one issue labelled `loop`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -71,7 +99,7 @@ Living behavior records are the per-domain READMEs (`backend/app/domains/<domain
 
 ### Routing
 
-`/ask-matt` maps the skills; `/feature-delivery` is this repo's main flow. Requirements and tickets live on the issue tracker (`/to-spec` → `/to-tickets`), not as dated repo docs. `/wayfinder` is for efforts too big for one session.
+A feature, enhancement or behaviour change → `/shape`. A bug → `/diagnosing-bugs`, or `/production-debug` on the live instance. Requirements, plans and decisions live on the `loop` issue and the mission page, not as dated repo docs.
 
 ### Cloud sessions
 
@@ -79,4 +107,4 @@ Claude Code cloud sessions install dependencies through a `SessionStart` hook (`
 
 ### Subagents
 
-Subagents inherit the session model; model-id guidance is in `docs/agents/subagents.md`.
+Subagents inherit the session model unless the dispatch or the role sets one; routing and model aliases are in `docs/agents/subagents.md`.
