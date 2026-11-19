@@ -171,6 +171,7 @@ async def test_a_yearly_bill_is_raised_once_for_its_cycle(db, sample_user):
     assert item.body_text == "Prime renews on 25 Nov (₹499)."
     (push,) = await _pushes(db)
     assert push.ref_id == f"{bill.id}:2026-11-25"
+    assert push.deep_link == f"/?suggestion={item.id}"
     assert push.payload == {"title": "Worth renewing?", "body": item.body_text}
 
 

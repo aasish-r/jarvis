@@ -142,11 +142,16 @@ function correctedRuleFields(
 function urlState(
   search: string,
   currentMonth: string,
-): { filter: FeedFilter | null; month: string | null } {
+): {
+  filter: FeedFilter | null;
+  month: string | null;
+  settings: "statements" | null;
+} {
   const params = new URLSearchParams(search);
   const month = params.get("month");
   return {
     filter: params.get("filter") === "review" ? "review" : null,
+    settings: params.get("settings") === "statements" ? "statements" : null,
     month:
       month && /^\d{4}-\d{2}$/.test(month) && month <= currentMonth
         ? month
@@ -177,6 +182,9 @@ export function Money() {
   const [filter, setFilter] = useState<FeedFilter>(
     () => urlState(location.search, currentMonth).filter ?? "all",
   );
+  const [settingsOpen, setSettingsOpen] = useState(
+    () => urlState(location.search, currentMonth).settings !== null,
+  );
   const navigate = useNavigate();
   // A link into an already-mounted Money (the bell's "N more on Money" while on
   // /money) changes only the URL: follow it on every navigation.
@@ -185,6 +193,8 @@ export function Money() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is an external input
     if (linked.filter) setFilter(linked.filter);
     if (linked.month) setMonth(linked.month);
+    // The bell's statement-password item lands on the statement card.
+    if (linked.settings) setSettingsOpen(true);
     // `location.key` changes on every navigation, even to the same URL.
   }, [location.key, location.search, currentMonth]);
   const { startMoneyReview } = useConversationSpine();
@@ -193,7 +203,6 @@ export function Money() {
   const [tag, setTag] = useState<string | null>(null);
   const [chartMonths, setChartMonths] = useState<ChartMonths>(6);
   const [opened, setOpened] = useState<FinanceTransaction | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [holdingsOpen, setHoldingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -602,6 +611,7 @@ export function Money() {
 
       <MoneySettingsDrawer
         open={settingsOpen}
+        focus={urlState(location.search, currentMonth).settings ?? undefined}
         onClose={() => setSettingsOpen(false)}
       />
 

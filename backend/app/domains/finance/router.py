@@ -18,7 +18,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, service
+from app.domains.finance import holdings, service, statement_bell
 from app.domains.finance.capture import card_statements, cas_import, statement_identity
 from app.domains.finance.schemas import (
     CAS_PASSWORD_MAX,
@@ -642,6 +642,7 @@ async def put_statement_identity_route(
     except statement_identity.InvalidIdentity as exc:
         await db.rollback()
         raise _bad_request(exc) from None
+    await statement_bell.sync_statement_password_bell(db, current_user.id)
     await db.commit()
     background.add_task(card_statements.run_user_import, current_user.id)
     return await _statement_state(db, current_user.id)
@@ -668,6 +669,7 @@ async def put_statement_password_route(
         raise _bad_request(exc) from None
     if stored is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Card not found.")
+    await statement_bell.sync_statement_password_bell(db, current_user.id)
     await db.commit()
     if stored:
         background.add_task(card_statements.run_user_import, current_user.id)
@@ -720,6 +722,28 @@ async def suggested_bills_route(
 ):
     """Payees the recurring detector finds that no Bill tracks yet (#519)."""
     return await service.suggested_bills(db, current_user.id)
+
+
+@router.put("/bills/suggestions/{payee_key}/dismissal", status_code=status.HTTP_204_NO_CONTENT)
+async def dismiss_suggested_bill_route(
+    payee_key: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """ "Not a bill": the detector never suggests this payee again (#533)."""
+    await service.dismiss_suggested_bill(db, current_user.id, payee_key)
+    await db.commit()
+
+
+@router.delete("/bills/suggestions/{payee_key}/dismissal", status_code=status.HTTP_204_NO_CONTENT)
+async def undismiss_suggested_bill_route(
+    payee_key: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Undo a "Not a bill" so the payee may be suggested again (#533)."""
+    await service.undismiss_suggested_bill(db, current_user.id, payee_key)
+    await db.commit()
 
 
 @router.patch("/bills/{bill_id}", response_model=BillResponse)

@@ -23,7 +23,13 @@ function suggestion(
 describe("SuggestedBills", () => {
   it("offers a monthly payee and creates it with one tap", async () => {
     const onAdd = vi.fn().mockResolvedValue(undefined);
-    render(<SuggestedBills suggestions={[suggestion()]} onAdd={onAdd} />);
+    render(
+      <SuggestedBills
+        suggestions={[suggestion()]}
+        onAdd={onAdd}
+        onDismiss={vi.fn()}
+      />,
+    );
 
     expect(
       screen.getByText("Looks like Netflix ₹499/mo — track it?"),
@@ -49,6 +55,7 @@ describe("SuggestedBills", () => {
           }),
         ]}
         onAdd={vi.fn()}
+        onDismiss={vi.fn()}
       />,
     );
 
@@ -57,9 +64,48 @@ describe("SuggestedBills", () => {
     expect(screen.getByText("Yearly?")).toBeInTheDocument();
   });
 
+  it("dismisses a suggestion as Not a bill without creating a Bill", async () => {
+    const onAdd = vi.fn().mockResolvedValue(undefined);
+    const onDismiss = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SuggestedBills
+        suggestions={[suggestion()]}
+        onAdd={onAdd}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Not a bill: Netflix" }),
+    );
+
+    await waitFor(() => expect(onDismiss).toHaveBeenCalledWith(suggestion()));
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it("says so when the dismissal did not save", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const onDismiss = vi.fn().mockRejectedValue(new Error("nope"));
+    render(
+      <SuggestedBills
+        suggestions={[suggestion()]}
+        onAdd={vi.fn()}
+        onDismiss={onDismiss}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Not a bill: Netflix" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That didn't save",
+    );
+  });
+
   it("renders nothing without suggestions", () => {
     const { container } = render(
-      <SuggestedBills suggestions={[]} onAdd={vi.fn()} />,
+      <SuggestedBills suggestions={[]} onAdd={vi.fn()} onDismiss={vi.fn()} />,
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -67,12 +113,18 @@ describe("SuggestedBills", () => {
   it("says so when the Bill did not save, and stays tappable", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const onAdd = vi.fn().mockRejectedValue(new Error("nope"));
-    render(<SuggestedBills suggestions={[suggestion()]} onAdd={onAdd} />);
+    render(
+      <SuggestedBills
+        suggestions={[suggestion()]}
+        onAdd={onAdd}
+        onDismiss={vi.fn()}
+      />,
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Track Netflix" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "That Bill didn't save",
+      "That didn't save",
     );
     expect(screen.getByRole("button", { name: "Track Netflix" })).toBeEnabled();
   });
