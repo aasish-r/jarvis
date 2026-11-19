@@ -9,7 +9,14 @@ import pytest
 from pydantic import BaseModel
 
 from app.ai.capabilities.contract import CapabilityContext
-from app.ai.llm import ChatChunk, LiteLLMClient, LLMClient, ToolCall, get_llm_client
+from app.ai.llm import (
+    ANTHROPIC_MAX_TOKENS,
+    ChatChunk,
+    LiteLLMClient,
+    LLMClient,
+    ToolCall,
+    get_llm_client,
+)
 from app.ai.schemas import FullExtractionResult
 from app.config import settings
 
@@ -190,7 +197,7 @@ async def test_complete_tool_call_returns_the_requested_call(mock_acompletion):
     sent = mock_acompletion.await_args.kwargs
     assert sent["tools"] == [tool]
     assert sent["tool_choice"] == "auto"
-    assert sent["timeout"] == 30.0
+    assert sent["timeout"] == 60.0
     assert sent["messages"] == [
         {"role": "system", "content": "be a parser"},
         {"role": "user", "content": "write the spec"},
@@ -346,3 +353,87 @@ def test_capability_context_defaults_to_the_patchable_production_factory(monkeyp
     assert context.llm() is client
     assert context.llm("extraction") is client
     assert aliases == [None, "extraction"]
+
+
+# --- provider-specific request params ---------------------------------------
+
+ANTHROPIC_MODEL = "anthropic/claude-haiku-5-5"
+OTHER_MODEL = "deepseek/deepseek-chat"
+
+
+def test_anthropic_max_tokens_constant():
+    assert ANTHROPIC_MAX_TOKENS == 16000
+
+
+@pytest.mark.asyncio
+async def test_anthropic_complete_drops_temperature_and_sets_max_tokens(mock_acompletion):
+    mock_acompletion.return_value = response("hi")
+    client = LiteLLMClient(model=ANTHROPIC_MODEL)
+
+    await client.complete("p", temperature=0)
+
+    sent = mock_acompletion.await_args.kwargs
+    assert "temperature" not in sent
+    assert sent["max_tokens"] == ANTHROPIC_MAX_TOKENS
+
+
+@pytest.mark.asyncio
+async def test_anthropic_json_repair_retry_keeps_max_tokens_without_temperature(mock_acompletion):
+    class Out(BaseModel):
+        a: int
+
+    mock_acompletion.side_effect = [response("nope"), response('{"a": 1}')]
+    client = LiteLLMClient(model=ANTHROPIC_MODEL)
+
+    await client.complete("p", response_model=Out, temperature=0.0)
+
+    assert mock_acompletion.await_count == 2
+    for call in mock_acompletion.await_args_list:
+        assert "temperature" not in call.kwargs
+        assert call.kwargs["max_tokens"] == ANTHROPIC_MAX_TOKENS
+
+
+@pytest.mark.asyncio
+async def test_anthropic_complete_tool_call_sets_max_tokens(mock_acompletion):
+    mock_acompletion.return_value = tool_call_response({"title": "x"})
+    client = LiteLLMClient(model=ANTHROPIC_MODEL)
+
+    await client.complete_tool_call("p", [{"type": "function", "function": {"name": "t"}}])
+
+    assert mock_acompletion.await_args.kwargs["max_tokens"] == ANTHROPIC_MAX_TOKENS
+
+
+@pytest.mark.asyncio
+async def test_anthropic_stream_chat_sets_max_tokens(mock_acompletion):
+    mock_acompletion.return_value = _stream([delta("ok")])
+    client = LiteLLMClient(model=ANTHROPIC_MODEL)
+
+    _ = [c async for c in client.stream_chat([{"role": "user", "content": "hi"}])]
+
+    sent = mock_acompletion.await_args.kwargs
+    assert sent["max_tokens"] == ANTHROPIC_MAX_TOKENS
+    assert "temperature" not in sent
+
+
+@pytest.mark.asyncio
+async def test_other_provider_forwards_temperature_and_sets_no_max_tokens(mock_acompletion):
+    mock_acompletion.return_value = response("hi")
+    client = LiteLLMClient(model=OTHER_MODEL)
+
+    await client.complete("p", temperature=0)
+
+    sent = mock_acompletion.await_args.kwargs
+    assert sent["temperature"] == 0
+    assert "max_tokens" not in sent
+
+
+@pytest.mark.asyncio
+async def test_other_provider_tool_call_and_stream_set_no_max_tokens(mock_acompletion):
+    client = LiteLLMClient(model=OTHER_MODEL)
+    mock_acompletion.return_value = tool_call_response({"title": "x"})
+    await client.complete_tool_call("p", [{"type": "function", "function": {"name": "t"}}])
+    assert "max_tokens" not in mock_acompletion.await_args.kwargs
+
+    mock_acompletion.return_value = _stream([delta("ok")])
+    _ = [c async for c in client.stream_chat([{"role": "user", "content": "hi"}])]
+    assert "max_tokens" not in mock_acompletion.await_args.kwargs

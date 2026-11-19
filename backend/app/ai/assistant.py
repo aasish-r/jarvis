@@ -291,6 +291,9 @@ def _to_chat_messages(messages: list[Message]) -> list[dict]:
 
 
 def _assistant_tool_call_message(text: str, tool_calls: list[ToolCall]) -> dict:
+    # Thinking blocks are deliberately not replayed: Anthropic accepts history
+    # without them, and ADR-0043 tool discovery changes `tools` mid-turn, which
+    # would invalidate any replayed thinking block (ADR-0056).
     return {
         "role": "assistant",
         "content": text or None,

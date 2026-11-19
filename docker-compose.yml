@@ -11,7 +11,7 @@ services:
       # to /app and split the app from its migrations.
       - DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
       - JWT_SECRET=${JWT_SECRET}
-      - LLM_MODEL=${LLM_MODEL:-deepseek/deepseek-chat}
+      - LLM_MODEL=${LLM_MODEL:-anthropic/claude-haiku-5-5}
       - LLM_API_KEY=${LLM_API_KEY}
 
 volumes:

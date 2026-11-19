@@ -68,10 +68,11 @@ def _add_usage(totals: tuple[int | None, int | None], usage) -> tuple[int | None
     return total_in, total_out
 
 
-DEFAULT_TIMEOUT_SECONDS = 30.0
-# Deepseek's public API occasionally hits a 30s read timeout on small prompts.
-# A single retry covers that without making the user wait for a third 30s
-# attempt. Backoff is short — these are not rate-limit errors.
+# Thinking-on responses with a large output cap can legitimately run past 30s.
+DEFAULT_TIMEOUT_SECONDS = 60.0
+# Hosted LLM APIs occasionally hit a read timeout or a transient 5xx. A single
+# retry covers that without making the user wait for a third full attempt.
+# Backoff is short — these are not rate-limit errors.
 RETRYABLE_LLM_EXCEPTIONS: tuple[type[BaseException], ...] = (
     litellm.Timeout,
     litellm.APIConnectionError,
@@ -80,6 +81,11 @@ RETRYABLE_LLM_EXCEPTIONS: tuple[type[BaseException], ...] = (
 )
 MAX_LLM_ATTEMPTS = 2
 RETRY_BACKOFF_SECONDS = 1.0
+
+# Anthropic needs an explicit output cap (litellm would otherwise send 4096, and
+# adaptive-thinking tokens count against it), and rejects any non-default
+# ``temperature`` on the models we run.
+ANTHROPIC_MAX_TOKENS = 16000
 
 
 def describe_parse_error(exc: Exception) -> str:
@@ -169,6 +175,18 @@ class LiteLLMClient:
         self.api_key = api_key
         self.provider = _provider_for(model)
 
+    def _provider_params(self, temperature: float | None = None) -> dict[str, Any]:
+        """Request params that depend on the provider, in one place.
+
+        Anthropic: no ``temperature`` (non-default values are a 400) and an
+        explicit ``max_tokens``. Everything else: ``temperature`` when given.
+        """
+        if self.provider == "anthropic":
+            return {"max_tokens": ANTHROPIC_MAX_TOKENS}
+        if temperature is not None:
+            return {"temperature": temperature}
+        return {}
+
     async def _record_call(
         self,
         *,
@@ -208,9 +226,8 @@ class LiteLLMClient:
             "messages": messages,
             "api_key": self.api_key if self.api_key else None,
             "timeout": DEFAULT_TIMEOUT_SECONDS,
+            **self._provider_params(temperature),
         }
-        if temperature is not None:
-            kwargs["temperature"] = temperature
         scope = telemetry.current_scope()
         started = time.monotonic()
         tokens: tuple[int | None, int | None] = (None, None)
@@ -277,9 +294,10 @@ class LiteLLMClient:
     ) -> ToolCall | None:
         """One non-streaming completion that may request one tool call.
 
-        ``tool_choice`` stays ``auto``: forced tool choice is unavailable on the
-        thinking model, so the harness must treat "no call" as a normal outcome
-        and fall back to structured output (ADR-0047). The call is returned, never
+        ``tool_choice`` stays ``auto``: auto lets the model think before calling,
+        forced choice skips thinking on Claude and is unsupported on some models,
+        so the harness must treat "no call" as a normal outcome and fall back to
+        structured output (ADR-0047). The call is returned, never
         executed: no Capability runs and no arguments are validated here.
         """
         messages: list[dict] = []
@@ -306,6 +324,7 @@ class LiteLLMClient:
                 timeout=DEFAULT_TIMEOUT_SECONDS,
                 tools=tools,
                 tool_choice="auto",
+                **self._provider_params(),
             )
             tokens = _add_usage(tokens, getattr(response, "usage", None))
             message = response.choices[0].message
@@ -412,6 +431,7 @@ class LiteLLMClient:
             # then the row keeps NULL tokens rather than a guess.
             "stream_options": {"include_usage": True},
             "timeout": DEFAULT_TIMEOUT_SECONDS,
+            **self._provider_params(),
         }
         if tools:
             kwargs["tools"] = tools

@@ -9,7 +9,7 @@ duckdns_subdomain  = "jarvis-yourname"  # results in jarvis-yourname.duckdns.org
 duckdns_token      = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
 llm_api_key        = "sk-..."  # pragma: allowlist secret
-llm_model          = "deepseek/deepseek-chat"
+llm_model          = "anthropic/claude-haiku-5-5"
 
 github_owner       = "yourname"
 github_repo        = "jarvis"

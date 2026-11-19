@@ -27,7 +27,7 @@ New file: `backend/app/core/logging.py`
 
 Example output:
 ```
-12:34:56 INFO  a1b2c3d4 app.ai.llm         | LLM call to deepseek/deepseek-chat
+12:34:56 INFO  a1b2c3d4 app.ai.llm         | LLM call to anthropic/claude-haiku-5-5
 12:34:57 INFO  a1b2c3d4 app.ai.narration    | Generating narration for user 7
 12:34:57 ERROR a1b2c3d4 app.ai.narration    | LLM call failed, using fallback
 Traceback (most recent call last):

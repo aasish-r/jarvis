@@ -27,7 +27,7 @@ variable "duckdns_token" {
 }
 
 variable "llm_api_key" {
-  description = "LLM provider API key (DeepSeek or whichever model is configured)"
+  description = "LLM provider API key (an Anthropic Console API key for the default model)"
   type        = string
   sensitive   = true
 }
@@ -35,13 +35,13 @@ variable "llm_api_key" {
 variable "llm_model" {
   description = "LiteLLM model identifier"
   type        = string
-  default     = "deepseek/deepseek-chat"
+  default     = "anthropic/claude-haiku-5-5"
 }
 
 variable "llm_planning_model" {
   description = "LiteLLM model used for the planning tier (day planner). Empty = falls back to llm_model."
   type        = string
-  default     = "deepseek/deepseek-chat"
+  default     = "anthropic/claude-haiku-5-5"
 }
 
 variable "github_owner" {
