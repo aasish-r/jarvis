@@ -143,7 +143,10 @@ distilled statement of at most 500 characters. That statement is saved through
 - **Never blocks the write.** The task runs after the transaction commits; a slow
   or failing model call leaves the Note saved and no value. `memory_enabled`
   pauses new values exactly as it pauses `memory.remember`.
-- **Read on demand, not injected.** Money values stay out of the per-turn digest;
+- **Read on demand, not injected.** Money values stay out of the per-turn digest:
+  `memory_digest_rows` filters the `money` category before the 20-fact cap, so
+  they neither take schedule/other facts' slots nor fall out by recency
+  (Settings' Money group and `memory.list` still show them);
   `finance.summary`, `finance.list_transactions` and `finance.log_expense`
   return the relevant ones (all if there are few, else matched by Head/tag/payee)
   with the owner's usual price (median My share), so the Assistant weighs them
