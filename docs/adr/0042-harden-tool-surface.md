@@ -52,7 +52,7 @@ routed to save space (ADR-0041 stands). Three levers, in order of size:
    `view.show`. `view.show` stays hidden (ADR-0001/0041).
 5. **Pin the win.** `tests/test_tool_surface_budget.py` fails if the serialized catalog exceeds
    **54,600 chars** (+3% headroom over the measured 52,969) and if the 30% hardening win is given
-   back; `tests/test_assistant_prompt_coherence.py` fails if the prompt or any visible tool
+   back (*superseded by Addendum #12: the guard now measures per-turn cost*); `tests/test_assistant_prompt_coherence.py` fails if the prompt or any visible tool
    description names a tool that is not offered.
 
 ### Measurement (same script, same serializer, before â†’ after)
@@ -112,7 +112,7 @@ and serialization change only.
   description (where the model reads them) instead of in the pydantic docstrings that no longer
   ship per step.
 - Adding a tool, or re-verbosing a definition, now hits a guard test: either trim elsewhere or raise
-  `BUDGET_CHARS` deliberately (with a recorded reason). The prompt/description coherence tests make a
+  `BUDGET_CHARS` deliberately (with a recorded reason; *superseded by Addendum #12*). The prompt/description coherence tests make a
   dangling hidden-tool reference a test failure rather than a silent quality regression.
 - Hidden `view.show` remains hidden and resolvable for view actions; the prompt no longer mentions
   it.
@@ -366,3 +366,24 @@ floor is restated as **no larger than the pre-hardening surface** (factor 1.0 â†
 chars** of headroom. From here any further visible
 surface (T7's "always for this payee" is planned as a REST action, not a tool) must trim equivalent
 prose elsewhere or reopen this ADR; the original 30% promise is retired as Addendum #9 recorded.
+
+## Addendum #12 (2026-11-19): the guard measures per-turn cost (#529)
+
+Since ADR-0043 a turn pays the always-on core plus the `assistant__search_tools` meta-tool on every
+step, plus only the tools it loads by search, capped at 40 definitions. The whole-catalog ceiling
+(`BUDGET_CHARS`) therefore measured no turn's cost and only constrained authoring: the catalog stood
+at 76,075 chars / 93 visible tools against 76,079, so the Money tickets (#519, #520) would have had
+to trim already-trimmed descriptions to land.
+
+`tests/test_tool_surface_budget.py` now pins:
+
+- the core set (18 core Capabilities + meta-tool): 19,017 chars measured, `CORE_BUDGET_CHARS` 19,250;
+- a per-domain allowance for the non-core visible tools, rule: measured rounded up to the next 100,
+  plus 200. Finance is the exception at 6,700: 4,771 measured + ~1,200 for the Bill write tool (#519)
+  + ~450 for the value-link fields on `finance.update_expense` (#520) = 6,421, plus ~250 headroom;
+  whoever lands those re-measures and records the new number;
+- `MAX_TOOL_DEFINITIONS == 40`, unchanged.
+
+The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
+titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
+amendments; owner decision.
