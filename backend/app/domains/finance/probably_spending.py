@@ -62,4 +62,6 @@ def qualifies(
         return False
     if hygiene.says_moved(counterparty, merchant, title):
         return False
+    if hygiene.reads_card_bill(counterparty, merchant):
+        return False  # a card bill is money moved, whatever the model tagged it
     return not hygiene.has_own_money_tag(tags)
