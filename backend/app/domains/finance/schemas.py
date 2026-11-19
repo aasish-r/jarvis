@@ -369,6 +369,10 @@ class MonthResponse(BaseModel):
     needs_review_minor: int = 0
     """Total amount of the month's unanswered rows ("₹X waiting on you"); they
     count in no other figure until answered."""
+    probably_spending_minor: int = 0
+    """The labelled estimate of waiting rows that are most likely real spending
+    (#526). Never part of ``spent_minor``."""
+    probably_spending_count: int = 0
     by_head: list[MonthHead]
     invested_by_platform: list[MonthPlatform]
     top_tags: list[MonthTag]
@@ -640,6 +644,8 @@ class MonthSpend(BaseModel):
     month: str
     total_minor: int
     one_off_minor: int
+    probably_spending_minor: int = 0
+    probably_spending_count: int = 0
 
 
 class PlannedTaskResponse(BaseModel):
@@ -677,6 +683,9 @@ class TrendMonth(BaseModel):
     month: str
     total_minor: int
     one_off_minor: int
+    # The labelled estimate of waiting rows (#526); never part of total_minor.
+    probably_spending_minor: int = 0
+    probably_spending_count: int = 0
 
 
 class TrendHead(BaseModel):
@@ -694,6 +703,8 @@ class TrendsResponse(BaseModel):
     by_head: list[TrendHead]
     current_month_total_minor: int
     current_month_one_off_minor: int
+    current_month_probably_spending_minor: int = 0
+    current_month_probably_spending_count: int = 0
 
 
 # --- Task budgets -------------------------------------------------------------

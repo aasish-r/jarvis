@@ -232,6 +232,9 @@ export interface FinanceMonthSpend {
   month: string;
   total_minor: number;
   one_off_minor: number;
+  /** Labelled estimate of waiting rows (#526); never part of `total_minor`. */
+  probably_spending_minor?: number;
+  probably_spending_count?: number;
 }
 
 export interface FinancePlannedTask {
@@ -266,6 +269,9 @@ export interface FinanceTrendMonth {
   month: string;
   total_minor: number;
   one_off_minor: number;
+  /** Labelled estimate of waiting rows (#526); never part of `total_minor`. */
+  probably_spending_minor?: number;
+  probably_spending_count?: number;
 }
 
 export interface FinanceTrendHead {
@@ -299,6 +305,8 @@ export interface FinanceTrends {
   by_head: FinanceTrendHead[];
   current_month_total_minor: number;
   current_month_one_off_minor: number;
+  current_month_probably_spending_minor?: number;
+  current_month_probably_spending_count?: number;
 }
 
 /** Where the newest CAS statement is in the holdings import (#359). */
@@ -459,6 +467,12 @@ export interface FinanceMonth {
   needs_review_count: number;
   /** Waiting on the owner; not included in any of the totals above. */
   needs_review_minor: number;
+  /**
+   * Waiting rows that are most likely real spending (#526): an estimate shown
+   * beside Spent, never inside it. Absent on older backends.
+   */
+  probably_spending_minor?: number;
+  probably_spending_count?: number;
   by_head: FinanceMonthHead[];
   invested_by_platform: FinanceMonthPlatform[];
   top_tags: FinanceMonthTag[];

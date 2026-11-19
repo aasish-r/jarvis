@@ -558,6 +558,42 @@ describe("Money header and month", () => {
     expect(screen.queryByTestId("money-family")).not.toBeInTheDocument();
   });
 
+  it("offers the estimate as the one waiting button, and opens the waiting feed", async () => {
+    vi.mocked(fetchMonth).mockResolvedValue(
+      month({ probably_spending_minor: 4200000, probably_spending_count: 3 }),
+    );
+    renderMoney();
+    const spent = await screen.findByTestId("money-spent");
+    const probably = within(spent).getByTestId("money-probably");
+    expect(probably).toHaveTextContent("probably + ₹42,000 waiting on you");
+    expect(probably).toHaveAttribute(
+      "title",
+      expect.stringContaining("estimate"),
+    );
+    // Still exactly one button, and Spent itself does not move.
+    expect(within(spent).getAllByRole("button")).toHaveLength(1);
+    expect(within(spent).queryByText(/^\+ ₹80,000/)).not.toBeInTheDocument();
+    expect(spent).toHaveTextContent("₹48,226");
+    await findRow("t-fuel");
+
+    fireEvent.click(probably);
+    await waitFor(() => expect(lastFeedFilters().needs_review).toBe(true));
+  });
+
+  it("falls back to the plain waiting line when nothing is probably spending", async () => {
+    vi.mocked(fetchMonth).mockResolvedValue(
+      month({ probably_spending_minor: 0, probably_spending_count: 0 }),
+    );
+    renderMoney();
+    const spent = await screen.findByTestId("money-spent");
+    expect(
+      within(spent).queryByTestId("money-probably"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(spent).getByRole("button", { name: "+ ₹80,000 waiting on you" }),
+    ).toBeInTheDocument();
+  });
+
   it("hides the waiting line when nothing is waiting", async () => {
     vi.mocked(fetchMonth).mockResolvedValue(
       month({ needs_review_count: 0, needs_review_minor: 0 }),

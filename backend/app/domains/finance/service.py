@@ -64,6 +64,7 @@ from app.domains.finance.normalize import (
     normalize_tags,
     payee_match_key,
 )
+from app.domains.finance.probably_spending import ProbablySpending, qualifies
 from app.domains.finance.schemas import (
     BillDueResponse,
     BillResponse,
@@ -1760,6 +1761,58 @@ def _spending_conditions(
     ]
 
 
+async def probably_spending(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    **filters,
+) -> dict[str, ProbablySpending]:
+    """The labelled estimate of waiting rows, keyed ``YYYY-MM`` (My share, count).
+
+    Never part of Spent. The feed's filters apply, then only ``needs_review``
+    expenses whose staged candidate and text pass ``probably_spending.qualifies``;
+    a ``posted`` or non-expense filter therefore yields nothing."""
+    result = await db.execute(
+        select(FinanceTransaction, FinanceCaptureCandidate.review_reasons)
+        .join(
+            FinanceCaptureCandidate,
+            and_(
+                FinanceCaptureCandidate.transaction_id == FinanceTransaction.id,
+                FinanceCaptureCandidate.user_id == user_id,
+                FinanceCaptureCandidate.status == "staged",
+            ),
+        )
+        .where(
+            *_transaction_conditions(user_id, date_from=date_from, date_to=date_to, **filters),
+            FinanceTransaction.status == "needs_review",
+            FinanceTransaction.direction == "expense",
+        )
+    )
+    # A row may carry several staged candidates: every reason on any of them counts.
+    rows: dict[str, FinanceTransaction] = {}
+    reasons_by_row: dict[str, list[str]] = {}
+    for row, reasons in result.all():
+        rows[row.id] = row
+        reasons_by_row.setdefault(row.id, []).extend(reasons or [])
+    totals: dict[str, ProbablySpending] = {}
+    for row in rows.values():
+        if not qualifies(
+            direction=row.direction,
+            reasons=reasons_by_row[row.id],
+            counterparty=row.counterparty,
+            merchant=row.merchant,
+            title=row.title,
+            tags=row.tags,
+        ):
+            continue
+        key = f"{row.occurred_on.year:04d}-{row.occurred_on.month:02d}"
+        old = totals.get(key, ProbablySpending(0, 0))
+        totals[key] = ProbablySpending(old.minor + row.my_share_minor, old.count + 1)
+    return totals
+
+
 async def spending_by_head(
     db: AsyncSession, user_id: str, day: date, **filters
 ) -> tuple[int, list[TrendHead]]:
@@ -1844,6 +1897,10 @@ async def trends(
         if one_off:
             bucket["one_off"] += amount
     current_key = f"{day.year:04d}-{day.month:02d}"
+    estimate = await probably_spending(
+        db, user_id, date_from=starts[0], date_to=range_end, **filters
+    )
+    none = ProbablySpending(0, 0)
     _, by_head = await spending_by_head(db, user_id, day, **filters)
     current = buckets.get(current_key, {"total": 0, "one_off": 0})
     return TrendsResponse(
@@ -1852,12 +1909,16 @@ async def trends(
                 month=key,
                 total_minor=buckets[key]["total"],
                 one_off_minor=buckets[key]["one_off"],
+                probably_spending_minor=estimate.get(key, none).minor,
+                probably_spending_count=estimate.get(key, none).count,
             )
             for key in buckets
         ],
         by_head=by_head,
         current_month_total_minor=current["total"],
         current_month_one_off_minor=current["one_off"],
+        current_month_probably_spending_minor=estimate.get(current_key, none).minor,
+        current_month_probably_spending_count=estimate.get(current_key, none).count,
     )
 
 
@@ -1920,6 +1981,9 @@ async def month_cash_flow(
         account_names = {row[0]: row[1] for row in accounts.all()}
 
     spent = invested = income = moved = needs_review = needs_review_minor = 0
+    probably = (await probably_spending(db, user_id, date_from=start, date_to=_last_day(end))).get(
+        f"{start.year:04d}-{start.month:02d}", ProbablySpending(0, 0)
+    )
     family_sent = family_received = 0
     by_head: dict[str | None, int] = {}
     platforms: dict[str, dict] = {}
@@ -2012,6 +2076,8 @@ async def month_cash_flow(
         family_received_minor=family_received,
         needs_review_count=needs_review,
         needs_review_minor=needs_review_minor,
+        probably_spending_minor=probably.minor,
+        probably_spending_count=probably.count,
         by_head=head_rows,
         invested_by_platform=platform_rows,
         top_tags=tag_rows,
@@ -2471,6 +2537,15 @@ async def get_overview(
     planned_rows.sort(key=lambda row: (row.due_on or date.max, row.title.lower()))
 
     month_total, month_one_off = await month_spend(db, user_id, day)
+    month_start = windows.month_start(day)
+    month_probably = (
+        await probably_spending(
+            db,
+            user_id,
+            date_from=month_start,
+            date_to=_last_day(windows.month_end_exclusive(month_start)),
+        )
+    ).get(f"{day.year:04d}-{day.month:02d}", ProbablySpending(0, 0))
     available = money_on_hand - card_dues - bills_due - planned_total - settings.buffer_minor
     return OverviewResponse(
         available_minor=available,
@@ -2490,6 +2565,8 @@ async def get_overview(
             month=f"{day.year:04d}-{day.month:02d}",
             total_minor=month_total,
             one_off_minor=month_one_off,
+            probably_spending_minor=month_probably.minor,
+            probably_spending_count=month_probably.count,
         ),
     )
 
