@@ -267,6 +267,8 @@ card's dues. An unkeyed Bill keeps the v1 rule (a passed monthly/yearly occurren
 passed one-off is still owed). Known limit: a payment made late for the *previous* cycle but dated
 inside the current one is read as the current cycle's.
 
+**Setting the payee and card by hand (#534).** The Bill form in Money settings has a Payee field (the `payee_match_key`; blank means none) and a Card or account select (cards first, then the owner's other accounts; "No card" means none). Create sends both when set; edit pre-fills them and sends `null` for a cleared one, which the API accepts as clearing.
+
 **Suggested Bills.** `GET /bills/suggestions` (`service.suggested_bills`) lists the recurring
 detector's payees (monthly, yearly and the likely-yearly single charges) that no Bill tracks (any Bill
 with the key, paused included). Each carries what a one-tap create sends: name, amount (the typical
