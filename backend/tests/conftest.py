@@ -1,3 +1,10 @@
+import os
+
+# litellm downloads its model-cost map from raw.githubusercontent.com when it is first
+# imported. Tests must make no outbound requests, so point it at the bundled copy. This
+# has to run before anything below imports litellm (via app.ai.llm).
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
 # Import all domain models first so Base.metadata includes their tables when create_all runs.
 # Keep these imports ABOVE `from app.main import app` — otherwise `import app.core.models`
 # shadows the rebound `app` FastAPI instance used in the client fixture.
@@ -196,3 +203,79 @@ def _no_network_task_similarity(monkeypatch):
             return response_model()
 
     monkeypatch.setattr(creation, "get_llm_client", lambda *args, **kwargs: _NoMatchJudge())
+
+
+# --- No real LLM calls: a guard at the litellm boundary ---------------------
+
+
+class LiveLLMCallBlockedError(RuntimeError):
+    """Raised in place of a real litellm call from a test not marked ``live_api``."""
+
+
+def _live_api_selected(config) -> bool:
+    markexpr = config.getoption("markexpr", default="") or ""
+    return "live_api" in markexpr and "not live_api" not in markexpr
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip ``live_api`` tests unless the run opts in with ``-m live_api``.
+
+    Without this, a developer whose ``.env`` holds ``LLM_API_KEY`` would make paid
+    calls from a plain ``make test-backend``: those tests used to skip only when the
+    key was missing.
+    """
+    if _live_api_selected(config):
+        return
+    skip = pytest.mark.skip(reason="live_api: opt in with `pytest -m live_api`")
+    for item in items:
+        if item.get_closest_marker("live_api"):
+            item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _block_live_llm(request, monkeypatch):
+    """Fail any test that reaches litellm for real, unless it is marked ``live_api``.
+
+    The call itself raises so nothing leaves the process, but production code often
+    swallows LLM errors (extraction failure is not a user-facing error), so the test
+    is also failed at teardown — a swallowed call would otherwise pass silently.
+
+    Fix a failure by faking the seam the code under test uses: monkeypatch that
+    module's ``get_llm_client`` (or pass ``llm=``), or patch ``app.ai.llm.acompletion``.
+    A ``patch`` inside the test body overrides this guard for its own scope.
+    """
+    if request.node.get_closest_marker("live_api"):
+        yield
+        return
+
+    calls: list[str] = []
+
+    def _block(name, kwargs):
+        calls.append(f"{name}(model={kwargs.get('model')!r})")
+        raise LiveLLMCallBlockedError(f"test reached real {name}; mock the LLM seam")
+
+    # Keep the stand-ins' sync/async shape: `patch()` inside a test inspects the object it
+    # replaces and only builds an awaitable AsyncMock when that object is a coroutine function.
+    async def _blocked_acompletion(*args, **kwargs):
+        _block("litellm.acompletion", kwargs)
+
+    def _blocked_completion(*args, **kwargs):
+        _block("litellm.completion", kwargs)
+
+    import litellm
+
+    import app.ai.llm
+
+    monkeypatch.setattr(litellm, "acompletion", _blocked_acompletion)
+    monkeypatch.setattr(litellm, "completion", _blocked_completion)
+    # app.ai.llm binds `from litellm import acompletion`, so patch that name too.
+    monkeypatch.setattr(app.ai.llm, "acompletion", _blocked_acompletion)
+    yield
+    if calls:
+        pytest.fail(
+            "Test reached a real LLM call: "
+            + ", ".join(calls)
+            + ". Mock the LLM (monkeypatch the module's get_llm_client, pass llm=, or patch "
+            "app.ai.llm.acompletion), or mark the test @pytest.mark.live_api.",
+            pytrace=False,
+        )

@@ -2,6 +2,26 @@ from datetime import datetime
 
 import pytest
 
+from app.ai.feedback_learning_extractor import LearningDraft
+
+
+class _NoLearningLLM:
+    """Feedback with a note runs learning extraction; these tests are about the routes."""
+
+    def __init__(self):
+        self.calls = 0
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, **_):
+        self.calls += 1
+        return LearningDraft(extracted=False)
+
+
+@pytest.fixture(autouse=True)
+def learning_llm(monkeypatch):
+    llm = _NoLearningLLM()
+    monkeypatch.setattr("app.domains.planner.service.get_llm_client", lambda *args, **kwargs: llm)
+    return llm
+
 
 async def _auth_and_block(client, db, *, status="planned", block_type="focus"):
     from app.core.auth.service import hash_password

@@ -3,9 +3,21 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
+from app.ai.food_lookup import _LLMMacroEstimate
 from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.core.models import InputSource
 from app.domains.suggestions.models import Suggestion
+
+
+class _FakeFoodLookupLLM:
+    def __init__(self, estimate: _LLMMacroEstimate):
+        self.estimate = estimate
+        self.calls: list[str] = []
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, **_):
+        assert response_model is _LLMMacroEstimate
+        self.calls.append(prompt.split('"')[1])
+        return self.estimate
 
 
 @pytest.fixture
@@ -157,13 +169,20 @@ async def test_capture_user_declared_meal_kcal_flows_to_suggestion(client, auth_
             ),
         ]
     )
-    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)):
+    # The unmatched ingredient falls through to the LLM food lookup; its estimate
+    # (536 kcal/100g) must not override the kcal the user declared.
+    lookup_llm = _FakeFoodLookupLLM(_LLMMacroEstimate(kcal=536, protein_g=7, carbs_g=53, fat_g=35))
+    with (
+        patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=fake)),
+        patch("app.domains.fitness.capture.get_llm_client", return_value=lookup_llm),
+    ):
         r = await client.post(
             "/api/fitness/capture",
             headers=auth_headers,
             json={"text": "Had 300 cal chips", "source_type": "fitness_page"},
         )
     assert r.status_code == 200, r.text
+    assert lookup_llm.calls == ["chips_xyz_unmatched"]
     body = r.json()
     sug = body["suggestions"][0]
     pd = sug["parsed_data"]
