@@ -5,7 +5,7 @@ earned ₹X thanks to this Bill" rows. Derived value (a Bill's benefit rule, a c
 cashback) is computed on read and never stored. No existing table changes.
 
 Revision ID: 2026_11_19_finance_value_links
-Revises: 2026_11_19_finance_bills_yearly
+Revises: 2026_11_19_finance_card_statements
 """
 
 from collections.abc import Sequence
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_11_19_finance_value_links"
-down_revision: str | Sequence[str] | None = "2026_11_19_finance_bills_yearly"
+down_revision: str | Sequence[str] | None = "2026_11_19_finance_card_statements"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -744,6 +744,27 @@ async def bill_value_for(
             bill_value.CashbackRow(row.id, row.occurred_on, row.my_share_minor)
             for row in rows.scalars().all()
         ]
+    extra_earned: list[bill_value.Entry] = []
+    extra_paid: list[int] = []
+    if bill.recurrence == "yearly" and bill.account_id and cycle_start < through:
+        # Card statements (#528): only what no captured Expense already is. A line an
+        # alert booked (captured_transaction_id set) is already a flagged credit above
+        # or a payment attached to the Bill, so it is skipped here.
+        from app.domains.finance.capture import card_statements
+
+        for facts in await card_statements.card_facts(db, user_id, bill.account_id):
+            for line in facts.lines:
+                day = line.on or facts.period_end
+                if line.captured_transaction_id or day is None:
+                    continue
+                if not cycle_start < day <= through:
+                    continue
+                if line.kind == "cashback":
+                    extra_earned.append(
+                        bill_value.Entry("earned", line.amount_minor, day, None, True)
+                    )
+                else:
+                    extra_paid.append(line.amount_minor)
     ledger = bill_value.bill_value_ledger(
         cycle_start=cycle_start,
         through=through,
@@ -752,6 +773,8 @@ async def bill_value_for(
         rule=rule,
         rule_rows=rule_rows,
         cashback=credits,
+        extra_earned=extra_earned,
+        extra_paid=extra_paid,
     )
     if not (ledger.paid_minor or ledger.got_back_minor):
         return None

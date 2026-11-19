@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from alembic import command
 
-PARENT_REVISION = "2026_11_19_finance_bills_yearly"
+PARENT_REVISION = "2026_11_19_finance_card_statements"
 REVISION = "2026_11_19_finance_value_links"
 
 

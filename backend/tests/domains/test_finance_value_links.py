@@ -310,3 +310,71 @@ async def test_the_value_link_routes_are_owner_scoped_and_the_bill_carries_its_l
         json={"benefit_rule": {"kind": "percent_off", "rate": 9, "payee_match_key": "x"}},
     )
     assert refused.status_code == 400
+
+
+# --- Card statements (#528) ---------------------------------------------------
+
+
+async def _statement(db, uid, account_id):
+    from app.domains.finance.capture.models import FinanceCardStatement, FinanceSourceRecord
+
+    record = FinanceSourceRecord(user_id=uid, source="gmail", external_message_id="m-card")
+    db.add(record)
+    await db.flush()
+    db.add(
+        FinanceCardStatement(
+            user_id=uid,
+            source_record_id=record.id,
+            issuer="hdfc",
+            account_id=account_id,
+            status="ok",
+            period_start=date(2026, 10, 16),
+            period_end=date(2026, 11, 15),
+            annual_fee_minor=250_000,
+            cashback_minor=15_000 + 9_000,
+            lines_json=[
+                {"kind": "annual_fee", "on": "2026-11-11", "amount_minor": 250_000},
+                {"kind": "cashback", "on": "2026-11-12", "amount_minor": 15_000},
+                {"kind": "cashback", "on": "2026-11-13", "amount_minor": 9_000},
+            ],
+        )
+    )
+    await db.flush()
+
+
+async def test_statement_only_cashback_and_fee_join_the_fee_bill_ledger(db, sample_user):
+    uid = sample_user.id
+    card = await service.create_account(
+        db, uid, {"name": "Infinia", "kind": "credit_card", "balance_minor": 0}
+    )
+    fee = await service.create_bill(
+        db,
+        uid,
+        {
+            "name": "Infinia fee",
+            "amount_minor": 250_000,
+            "due_on": date(2027, 1, 10),
+            "recurrence": "yearly",
+            "account_id": card.id,
+        },
+    )
+    # An alert already booked the 12 Nov cashback as a flagged credit.
+    await _spend(
+        db,
+        uid,
+        date(2026, 11, 12),
+        15_000,
+        "HDFC",
+        direction="refund",
+        cashback=True,
+        account_id=card.id,
+    )
+    await _statement(db, uid, card.id)
+
+    value = await _value(db, uid, fee)
+
+    # 150 booked by the alert + 90 only the statement knows; the fee line no alert
+    # booked counts as paid.
+    assert value.earned_minor == 24_000
+    assert value.paid_minor == 250_000
+    assert value.net_minor == 24_000 - 250_000
