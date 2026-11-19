@@ -1,0 +1,18 @@
+// Template: copy to <missionDir>/explore/s<N>.spec.ts and edit.
+// The import is relative to that location:
+// .scratch/missions/<issue>-<slug>/explore/ -> ../../../../frontend/e2e/explore/helpers
+import { expect, shot, test } from "../../../../frontend/e2e/explore/helpers";
+
+// Scenario S<N> -> AC<M>: When <situation>, Jarvis <observable behaviour>.
+test("S<N>: <scenario title>", async ({ page }) => {
+  await page.goto("/tasks");
+  await shot(page, "start");
+
+  // Act through role/text locators. No fixed sleeps: assert and let
+  // Playwright wait.
+  // await page.getByRole("button", { name: "Add task" }).click();
+
+  // Check the observable behaviour, then capture evidence.
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await shot(page, "end");
+});
