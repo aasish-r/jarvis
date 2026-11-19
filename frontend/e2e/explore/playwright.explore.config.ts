@@ -1,0 +1,36 @@
+import { defineConfig, devices } from "@playwright/test";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+const localEnv = resolve(import.meta.dirname, "../.env.e2e.local");
+if (existsSync(localEnv)) process.loadEnvFile(localEnv);
+
+const baseURL =
+  process.env.E2E_BASE_URL || "https://staging.jarvis-assist.help";
+const host = new URL(baseURL).hostname;
+if (host === "jarvis-assist.help" || host === "www.jarvis-assist.help") {
+  throw new Error(`Refusing to explore production (${host}).`);
+}
+
+const mission = process.env.EXPLORE_MISSION ?? ".scratch/explore";
+const specName = process.env.EXPLORE_SPEC ?? "spec";
+
+// One worker, one browser process per invocation. Evidence goes to the mission
+// folder; Playwright's own output stays in a per-spec directory so parallel
+// explorers never share files.
+export default defineConfig({
+  testDir: process.env.EXPLORE_SPEC_DIR ?? ".",
+  testMatch: `${specName}.spec.ts`,
+  workers: 1,
+  retries: 0,
+  reporter: [["list"]],
+  outputDir: resolve(mission, "explore", `.results-${specName}`),
+  use: {
+    ...devices["Desktop Chrome"],
+    baseURL,
+    viewport: { width: 1280, height: 800 },
+    headless: true,
+    storageState: resolve(import.meta.dirname, "../.auth/state.json"),
+    trace: "off",
+  },
+});
