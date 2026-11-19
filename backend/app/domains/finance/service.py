@@ -32,7 +32,7 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
-from app.domains.finance import places, trips, windows
+from app.domains.finance import money_values, places, trips, windows
 from app.domains.finance.capture import fastag
 from app.domains.finance.capture.evidence import gmail_message_url
 from app.domains.finance.capture.models import (
@@ -77,6 +77,7 @@ from app.domains.finance.schemas import (
     OverviewComponents,
     OverviewResponse,
     PlannedTaskResponse,
+    RememberedValue,
     ReviewOption,
     TaskBudgetResponse,
     TransactionListResponse,
@@ -903,12 +904,20 @@ async def serialize_transactions(
 ) -> list[TransactionResponse]:
     heads, accounts = await _transaction_names(db, user_id, transactions)
     evidence = await _evidence_record_ids(db, user_id, transactions)
+    remembered = await money_values.remembered_for(
+        db, user_id, [row.id for row in transactions if row.note]
+    )
     return [
         serialize_transaction(
             row,
             head_name=heads.get(row.head_id) if row.head_id else None,
             account_name=accounts.get(row.account_id) if row.account_id else None,
             evidence_count=len(evidence.get(row.id, ())),
+            remembered=(
+                RememberedValue(id=remembered[row.id][0], text=remembered[row.id][1])
+                if row.id in remembered
+                else None
+            ),
         )
         for row in transactions
     ]
@@ -1342,6 +1351,9 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
     transaction.trip_opt_out = any(trips.is_trip_tag(tag) for tag in transaction.tags or [])
     db.add(transaction)
     await db.flush()
+    if transaction.note and transaction.source == "manual":
+        # Only the owner's own words: email-derived rows never feed memory.
+        money_values.mark_note_changed(db, user_id, transaction.id)
     if transaction.place or trips.is_travel(transaction):
         await retrip_owner(db, user_id)
     if transaction.status == "needs_review":
@@ -1552,7 +1564,12 @@ async def update_transaction(
     if "merchant" in data:
         transaction.merchant = _clean_name(data["merchant"]) or None
     if "note" in data:
-        transaction.note = _clean_name(data["note"]) or None
+        new_note = _clean_name(data["note"]) or None
+        if owner_edit and new_note != transaction.note:
+            # The Note is the owner's comment: after this commits, re-read it for
+            # a durable money value (or forget the one it used to state).
+            money_values.mark_note_changed(db, user_id, transaction.id)
+        transaction.note = new_note
     if "external_ref" in data:
         transaction.external_ref = data.get("external_ref")
     if "title" in data:

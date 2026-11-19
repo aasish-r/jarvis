@@ -106,3 +106,51 @@ is real.
 - **Learning is staged:** v1 auto-saves user-stated facts with undo; journal
   inference (v2) goes through the existing suggestion bell; background
   conversation "dreaming" is not built until measured recall demands it.
+
+
+## Addendum (2026-11-19): a purchase comment can author a `money` fact
+
+**Context.** The Money drawer's Note is the owner's comment on a purchase
+("happy paying 4k vs usual 2k for special-occasion clothes"). Such a comment is
+a durable spending value the Assistant should weigh when the owner later asks
+whether to buy something, but the owner should not have to say it twice, in chat.
+The Decision above kept journal-inferred facts out of v1 because that inference
+is real and belongs behind the suggestion bell. This path differs in kind: the
+owner wrote the sentence themselves, in a field whose purpose is to say how they
+feel about a purchase, on a record they are looking at.
+
+**Decision.** A third source, `finance_note`, and a sixth category, `money`, are
+added, with a source reference (`source_ref_type` + `source_ref_id`, here
+`finance_transaction` + the Expense id) so a self-authored fact carries the
+record it came from. After a Note is created or changed on an owner-written
+Expense (REST or the Assistant's `finance.log_expense` / `finance.update_expense`),
+a cheap structured LLM task (the planner feedback-to-learning extractor pattern,
+`simple_model`) decides whether it states a durable value and, if so, returns a
+distilled statement of at most 500 characters. That statement is saved through
+`remember` automatically, with no bell approval:
+
+- **Visible receipt instead of a review step.** The drawer shows "Remembered:
+  <value>" under the comment with an X that forgets it (undo restores it); the
+  Settings list shows it with provenance ("From a purchase comment"). The
+  receipt is the review surface, as the visible list is for told facts.
+- **Bounded by what the owner wrote.** Only the owner's own words feed it:
+  email-derived rows (`source` other than `manual`) never reach the extractor.
+  The model is told to answer `durable=false` when unsure, so ordinary comments
+  ("for Riya's birthday") produce nothing.
+- **Follows its Note.** The linked Memory is rewritten when the Note changes,
+  forgotten when the Note is cleared or stops stating a value, and idempotent on
+  the distilled text. Forgetting the value never edits the comment.
+- **Never blocks the write.** The task runs after the transaction commits; a slow
+  or failing model call leaves the Note saved and no value. `memory_enabled`
+  pauses new values exactly as it pauses `memory.remember`.
+- **Read on demand, not injected.** Money values stay out of the per-turn digest;
+  `finance.summary`, `finance.list_transactions` and `finance.log_expense`
+  return the relevant ones (all if there are few, else matched by Head/tag/payee)
+  with the owner's usual price (median My share), so the Assistant weighs them
+  only when money is the subject. No new tool, and `money` stays off the
+  `memory.remember`/`memory.update` schemas (the model cannot choose it).
+
+**Consequences.** The "journal inference goes through the bell" rule stands for
+inference the owner did not author; the exception is exactly this: self-authored
+text, extracted once, shown with a receipt, forgettable in one tap. A migration
+widens the two CHECK constraints and adds the reference columns and index.

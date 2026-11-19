@@ -6,9 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-MemoryCategory = Literal["person", "schedule", "preference", "home", "other"]
+MemoryCategory = Literal["person", "schedule", "preference", "home", "money", "other"]
 MemoryStatus = Literal["active", "forgotten"]
-MemorySource = Literal["user_stated", "journal_extracted"]
+MemorySource = Literal["user_stated", "journal_extracted", "finance_note"]
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -81,6 +81,8 @@ class MemoryResponse(BaseModel):
     category: MemoryCategory
     schedule: dict | None
     source: MemorySource
+    source_ref_type: str | None = None
+    source_ref_id: str | None = None
     status: MemoryStatus
     created_at: datetime
     updated_at: datetime

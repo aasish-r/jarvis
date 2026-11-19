@@ -78,4 +78,6 @@ def test_family_migration_up_and_down(tmp_path):
 def test_family_migration_is_the_single_head(tmp_path):
     config, _ = _config(tmp_path)
     script = ScriptDirectory.from_config(config)
-    assert script.get_heads() == [REVISION]
+    # Later migrations stack on it; the point is one linear history that has it.
+    assert len(script.get_heads()) == 1
+    assert REVISION in {revision.revision for revision in script.walk_revisions()}

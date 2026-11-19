@@ -130,6 +130,32 @@ describe("MemoryPanel", () => {
     expect(screen.getByText("Next: Wed 28 Oct, 10:00")).toBeInTheDocument();
   });
 
+  it("shows a value from a purchase comment under Money with its provenance", () => {
+    const money: Memory = {
+      id: "m3",
+      text: "Willing to pay ~2× usual for special-occasion clothing",
+      category: "money",
+      schedule: null,
+      source: "finance_note",
+      status: "active",
+      created_at: "2026-10-20T12:00:00Z",
+      updated_at: "2026-10-20T12:00:00Z",
+      next_occurrence: null,
+    };
+    mockMemories({ memories: [...MEMORIES, money], total: 3 });
+    renderPanel();
+
+    expect(screen.getByText("Money")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Willing to pay ~2× usual for special-occasion clothing",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("From a purchase comment · 20 Oct"),
+    ).toBeInTheDocument();
+  });
+
   it("binds the learning switch to memory_enabled and persists the flip", async () => {
     renderPanel();
 

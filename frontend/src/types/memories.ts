@@ -6,10 +6,11 @@ export type MemoryCategory =
   | "preference"
   | "schedule"
   | "home"
+  | "money"
   | "other";
 
-/** Where the fact came from. v1 writes only `user_stated`. */
-export type MemorySource = "user_stated" | "journal_extracted";
+/** Where the fact came from: told, or distilled from a purchase comment. */
+export type MemorySource = "user_stated" | "journal_extracted" | "finance_note";
 
 export type MemoryStatus = "active" | "forgotten";
 
