@@ -516,6 +516,10 @@ export interface FinanceReviewPayload extends Record<string, unknown> {
   removed: boolean;
   /** Money questions still open, including this one while it waits. */
   open_count: number;
+  /** A row question with a payee: the answer can also teach that payee's rule. */
+  can_teach_payee: boolean;
+  /** Other rows waiting on a row question from the same payee. */
+  payee_waiting_count: number;
 }
 
 // --- Payee rules (#350) -------------------------------------------------------

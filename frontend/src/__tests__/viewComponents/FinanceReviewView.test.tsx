@@ -89,6 +89,8 @@ function payload(
     answered: false,
     removed: false,
     open_count: 3,
+    can_teach_payee: true,
+    payee_waiting_count: 0,
     ...over,
   };
 }
@@ -156,6 +158,70 @@ describe("finance.review View Component", () => {
         answer: "Travel",
       }),
     );
+  });
+
+  it("offers Always for the payee and sends for_payee only when it is on", async () => {
+    const invoke = renderView(payload({ payee_waiting_count: 4 }));
+
+    expect(screen.getByText("4 more from Sri Sita Rama Fuels")).toBeVisible();
+    const toggle = screen.getByRole("switch", {
+      name: "Always for Sri Sita Rama Fuels",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Travel" }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("finance.review", "answer", {
+        expense_id: "t-fuel",
+        answer: "Travel",
+        for_payee: true,
+      }),
+    );
+  });
+
+  it("says one more from the payee in the singular", () => {
+    renderView(payload({ payee_waiting_count: 1 }));
+
+    expect(screen.getByText("1 more from Sri Sita Rama Fuels")).toBeVisible();
+  });
+
+  it("hides the payee rule on an account question", () => {
+    renderView(
+      payload({
+        asks_account: true,
+        can_teach_payee: false,
+        ref: { type: "account", id: "a-hdfc" },
+      }),
+    );
+
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/more from/)).toBeNull();
+  });
+
+  it("starts the payee toggle off again when the panel moves to another row", () => {
+    const view = (id: string) => (
+      <ViewActionsProvider
+        value={{
+          approvePending: vi.fn(async () => {}),
+          rejectPending: vi.fn(async () => {}),
+          undoAction: vi.fn(async () => {}),
+          invokeAction: vi.fn(async () => ({ status: "executed" })),
+        }}
+      >
+        <ViewComponentHost
+          componentId="finance.review"
+          payload={payload({ transaction: row({ id }) })}
+        />
+      </ViewActionsProvider>
+    );
+    const { rerender } = render(view("t-one"));
+    fireEvent.click(screen.getByRole("switch"));
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+
+    rerender(view("t-two"));
+
+    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
   });
 
   it("asks an account question with how many payments wait on it", () => {

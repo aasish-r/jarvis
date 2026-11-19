@@ -942,3 +942,235 @@ async def test_the_summary_follows_the_patch_not_the_label(db, sample_user):
     assert "Removed" not in result.output["summary"]
     await db.refresh(row)
     assert row.status == "posted" and row.deleted_at is None
+
+
+# --- "and for this payee from now on" (#522) ------------------------------------
+
+
+async def _payee_row(db, user_id, *, payee="Swiggy", amount=45000, account=None):
+    """A row waiting on its own "which Head?" question, from ``payee``."""
+    await service.ensure_default_heads(db, user_id)
+    data = {
+        "amount_minor": amount,
+        "occurred_on": DAY,
+        "merchant": payee,
+        "counterparty": payee,
+        "source": "gmail",
+        "status": "needs_review",
+        "review_question": f"₹{amount // 100} at {payee} — which Head?",
+        "review_options": [
+            {"label": "Dining", "patch": {"head": "Dining", "tags": ["eating-out"]}},
+            {"label": "Groceries", "patch": {"head": "Groceries"}},
+        ],
+    }
+    if account is not None:
+        data["account_id"] = account.id
+    return await service.create_transaction(db, user_id, data)
+
+
+async def test_a_pane_answer_for_the_payee_teaches_the_rule_and_resolves_the_rest(db, sample_user):
+    card = await _card(db, sample_user.id)
+    answered = await _payee_row(db, sample_user.id)
+    sibling = await _payee_row(db, sample_user.id, amount=30000)
+    other_payee = await _payee_row(db, sample_user.id, payee="Zomato")
+    on_new_account = await _waiting_on(db, sample_user.id, card, merchant="Swiggy")
+    await db.commit()
+
+    result = await _run(
+        db,
+        sample_user,
+        "finance.answer_review",
+        {"expense_id": answered.id, "answer": "Dining", "for_payee": True},
+    )
+
+    rule = await service.find_payee_rule(db, sample_user.id, "Swiggy")
+    assert rule is not None
+    assert (rule.tags, rule.head_id) == (["eating-out"], answered.head_id)
+    assert rule.head_id is not None
+    for row in (answered, sibling, other_payee, on_new_account):
+        await db.refresh(row)
+    assert (sibling.status, sibling.head_id, sibling.tags) == (
+        "posted",
+        rule.head_id,
+        ["eating-out"],
+    )
+    assert sibling.user_edited is False  # posting by rule never claims the row
+    assert other_payee.status == "needs_review" and other_payee.head_id is None
+    assert on_new_account.status == "needs_review"  # an account question is not a row question
+    assert "taught the rule" in result.output["summary"]
+    assert "1 more" in result.output["summary"]
+    assert "Swiggy" not in result.output["summary"]
+
+
+async def test_one_undo_reverts_the_answer_the_rule_and_the_resolved_rows(db, sample_user):
+    answered = await _payee_row(db, sample_user.id)
+    sibling = await _payee_row(db, sample_user.id, amount=30000)
+    await db.commit()
+    result = await _run(
+        db,
+        sample_user,
+        "finance.answer_review",
+        {"expense_id": answered.id, "answer": "Dining", "for_payee": True},
+    )
+    assert await service.find_payee_rule(db, sample_user.id, "Swiggy") is not None
+
+    undone = await _undo(db, sample_user, result)
+
+    assert undone.output["restored"] is True
+    assert await service.find_payee_rule(db, sample_user.id, "Swiggy") is None
+    for row in (answered, sibling):
+        await db.refresh(row)
+        assert (row.status, row.head_id, row.tags, row.user_edited) == (
+            "needs_review",
+            None,
+            [],
+            False,
+        )
+
+
+async def test_undo_after_a_later_edit_keeps_the_edit_and_still_drops_the_rule(db, sample_user):
+    answered = await _payee_row(db, sample_user.id)
+    sibling = await _payee_row(db, sample_user.id, amount=30000)
+    await db.commit()
+    result = await _run(
+        db,
+        sample_user,
+        "finance.answer_review",
+        {"expense_id": answered.id, "answer": "Dining", "for_payee": True},
+    )
+    await service.update_transaction(db, sample_user.id, sibling, {"title": "Dinner"})
+
+    await _undo(db, sample_user, result)
+
+    await db.refresh(sibling)
+    assert sibling.title == "Dinner"  # the owner's later edit stays
+    assert await service.find_payee_rule(db, sample_user.id, "Swiggy") is None
+
+
+async def test_chat_answer_for_the_payee_works_like_the_pane_tap(db, sample_user):
+    answered = await _payee_row(db, sample_user.id)
+    sibling = await _payee_row(db, sample_user.id, amount=30000)
+    await db.commit()
+
+    by_option = await _run(
+        db,
+        sample_user,
+        "finance.update_expense",
+        {"expense_id": answered.id, "answer": "dining", "for_payee": True},
+    )
+    assert await service.find_payee_rule(db, sample_user.id, "Swiggy") is not None
+    await db.refresh(sibling)
+    assert sibling.status == "posted"
+    assert "taught the rule" in by_option.output["summary"]
+    assert by_option.undo.params["rule_undo"]
+
+    # Own words (fields + posted) teach the fields the owner changed.
+    again = await _payee_row(db, sample_user.id, payee="Uber", amount=20000)
+    await _payee_row(db, sample_user.id, payee="Uber", amount=21000)
+    await _run(
+        db,
+        sample_user,
+        "finance.update_expense",
+        {"expense_id": again.id, "head": "Travel", "status": "posted", "for_payee": True},
+    )
+    rule = await service.find_payee_rule(db, sample_user.id, "Uber")
+    assert rule is not None and rule.head_id is not None and rule.tags is None
+
+
+@pytest.mark.parametrize("case", ["account_question", "no_payee", "posted", "not_posting"])
+async def test_for_payee_is_refused_unless_a_row_question_is_being_answered(db, sample_user, case):
+    card = await _card(db, sample_user.id)
+    params: dict = {"answer": "Dining", "for_payee": True}
+    if case == "account_question":
+        row = await _waiting_on(db, sample_user.id, card)
+        params = {"answer": "Yes, mine", "for_payee": True}
+    elif case == "no_payee":
+        row = await _payee_row(db, sample_user.id)
+        row.counterparty = row.merchant = None
+        await db.flush()
+    elif case == "posted":
+        row = await _payee_row(db, sample_user.id)
+        await service.update_transaction(
+            db, sample_user.id, row, {"head": "Fuel", "status": "posted"}
+        )
+        params = {"head": "Travel", "for_payee": True}
+    else:
+        row = await _payee_row(db, sample_user.id)
+        params = {"head": "Travel", "for_payee": True}  # an edit that does not post it
+    other = await _payee_row(db, sample_user.id, amount=30000)
+    await db.commit()
+    head_before = row.head_id
+
+    with pytest.raises(ValueError):
+        await _run(db, sample_user, "finance.update_expense", {"expense_id": row.id, **params})
+
+    for each in (row, other):
+        await db.refresh(each)
+    assert row.head_id == head_before
+    assert other.status == "needs_review"
+    assert await service.find_payee_rule(db, sample_user.id, "Swiggy") is None
+    if case == "account_question":
+        assert row.status == "needs_review"
+
+
+async def test_not_mine_for_the_payee_from_chat_is_still_not_applied(db, sample_user):
+    card = await _card(db, sample_user.id)
+    row = await _waiting_on(db, sample_user.id, card)
+    await db.commit()
+
+    with pytest.raises(ValueError):  # "Not mine" is no answer; the flag changes nothing
+        await _run(
+            db,
+            sample_user,
+            "finance.update_expense",
+            {"expense_id": row.id, "answer": "Not mine", "for_payee": True},
+        )
+
+    await db.refresh(card)
+    assert (card.is_archived, card.discovered) == (False, True)
+
+
+async def test_the_pane_counts_the_other_rows_from_the_same_payee(db, sample_user):
+    from app.ai.capabilities.finance import finance_review_view
+
+    card = await _card(db, sample_user.id)
+    first = await _payee_row(db, sample_user.id)
+    await _payee_row(db, sample_user.id, amount=30000)
+    await _payee_row(db, sample_user.id, amount=31000)
+    edited = await _payee_row(db, sample_user.id, amount=32000)
+    await _payee_row(db, sample_user.id, payee="Zomato")
+    on_account = await _waiting_on(db, sample_user.id, card, merchant="Swiggy")
+    # Edited by the owner but still waiting: a rule never claims it, so it is
+    # left to its own question and not counted among the rows an answer resolves.
+    await service.update_transaction(db, sample_user.id, edited, {"title": "Mine to sort"})
+    await db.commit()
+    assert edited.user_edited and edited.status == "needs_review"
+
+    params = (await finance_review_view(db, sample_user.id, first.id)).params
+    assert (params["payee_waiting_count"], params["can_teach_payee"]) == (2, True)
+
+    account = (await finance_review_view(db, sample_user.id, on_account.id)).params
+    assert (account["payee_waiting_count"], account["can_teach_payee"]) == (0, False)
+
+    await service.update_transaction(
+        db, sample_user.id, first, {"head": "Fuel", "status": "posted"}
+    )
+    settled = (await finance_review_view(db, sample_user.id, first.id)).params
+    assert (settled["payee_waiting_count"], settled["can_teach_payee"]) == (0, False)
+
+
+async def test_the_turn_context_counts_the_payees_other_waiting_rows(client, db, sample_user):
+    row = await _payee_row(db, sample_user.id)
+    await _payee_row(db, sample_user.id, amount=30000)
+    await db.commit()
+    await client.post(
+        f"/api/conversation/finance/transactions/{row.id}/review",
+        headers=_headers(sample_user.id),
+    )
+    conversation = await get_active(db, sample_user.id)
+    messages = await list_messages(db, conversation.id)
+
+    block = await build_active_review(db, sample_user.id, messages)
+
+    assert "1 other payment(s) from this payee wait on a question too" in block
+    assert "for_payee" in block

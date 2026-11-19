@@ -168,6 +168,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   deletes a rule the action created only if it is unchanged, skips rows the owner has edited since,
   never resurrects a deleted rule, expires after 24 hours, and is a 404 when unknown, used, expired
   or another owner's. Both writes emit the finance effect.
+  A Money answer with `for_payee` (#522) calls this same service and also posts the payee's other
+  waiting row questions.
 
 ## Available
 
@@ -250,7 +252,8 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   Assistant **answers a Money question**: `answer` picks one of the row's `review_options` by label
   (loosely; "mine"/"not mine" map to an account question's two answers) and applies exactly the
   Money screen's one-tap PATCH (`patch` + `status: "posted"`, validated as `TransactionUpdate`); the
-  owner's own words are an ordinary correction posted with `status: "posted"`.
+  owner's own words are an ordinary correction posted with `status: "posted"`. `for_payee: true`
+  makes the answer also "for this payee from now on" (below).
   - **No id means the open Pane's row**, resolved server-side from the active Panel Set — but only
     while that row still waits and was not already written this turn (the Pane only moves on once
     the turn is persisted). Otherwise it is a model-readable error naming the row and the next open
@@ -275,8 +278,9 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
     reports `restored` (anything put back; the thread says "Couldn't undo" otherwise),
     `rows_restored`, `rows_kept` and `account_restored`. No new visible tool: the tool surface stays
     at its ADR-0042 budget.
-- Payee rules have no Assistant tool by design: they are taught from a correction ("always for this
-  payee", #357), not a second write the model chooses.
+- Payee rules have no standalone Assistant tool: they are taught from a correction ("always for this
+  payee", #357) or from a Money answer (`for_payee` on `finance.update_expense` / the Pane's
+  `finance.answer_review`, #522; see "Money questions in the bell and the Conversation").
 - `finance.set_task_cost` (write) — set or clear a task's Planned cost and read Actual/variance; undo
   restores the previous plan.
 - Hidden undo adapters: `finance.delete_expense` and `finance.restore_expense` (never on the model's
@@ -375,6 +379,22 @@ answers keep their empty patch.
   answer moves the Pane to the next open question. Trust: the owner editing their own ledger in a
   conversation they opened is a `write` (auto-applies, undoable); removing an account needs the
   owner's tap (above).
+- **Answering "and for this payee from now on"** (#522): `for_payee: true` on `finance.answer_review`
+  or `finance.update_expense` (an `answer`, or own-words fields with `status: "posted"`). The answer
+  applies as above; the row then becomes a payee rule via `apply_rule_from_transaction`, learning
+  the rule fields the answer actually changed (Head, type, tags, title; none changed = the server
+  default, the owner confirming the row as it stands). The other rows waiting on a **row** question
+  (never an account question) with the same payee key are filled by the rule and posted with a
+  status-only update, which never sets `user_edited`; a waiting row the owner already edited is
+  left to its own question (and not counted). It is refused (model-readable, nothing written) on an account
+  question, a row with no payee key, a row that is not waiting, or an edit that does not post it.
+  The summary never echoes the payee. The Pane's payload carries `can_teach_payee` and
+  `payee_waiting_count` (other waiting row questions from the payee), and shows an "Always for
+  {payee}" toggle and "{n} more from {payee}" beside the chips; the `MONEY QUESTION OPEN` block
+  states the count (code fact, no payee name). ONE undo reverts it all: `finance.restore_review`
+  takes an optional `rule_undo` token (the rule's own undo, run first), and the snapshot taken
+  before the answer includes the resolved siblings, so each is put back only while it still holds
+  what was written. Bell cap and order are unchanged.
 - **Money keeps no parallel answering UI.** A "Needs a look" row shows its question with
   "Answer ›", which opens the review; the row itself still opens the drawer (the row's detail,
   evidence, every field, delete). Saving a waiting row in the drawer still posts it — it is the

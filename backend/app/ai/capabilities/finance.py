@@ -10,11 +10,13 @@ View so the Conversation answers with the number that just changed.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.capabilities.contract import (
@@ -146,7 +148,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
 finance_summary_capability = Capability(
     name="finance.summary",
     description=(
-        "Show money available before payday (salary not added), this month's "
+        "Money available before payday (salary not added), this month's "
         "spent, invested, income, moved and family, CAS holdings, and spending by "
         "month and Head."
     ),
@@ -352,9 +354,7 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
 finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
-        "Record an expense or investment (total, My share if paying for others, "
-        "Head, merchant, title, tags, date, one-off, task). Applies now; "
-        "undoable."
+        "Record an expense or investment (My share if paying for others). Applies now; undoable."
     ),
     input_schema=LogExpenseInput,
     output_schema=LogExpenseOutput,
@@ -461,7 +461,10 @@ async def finance_review_view(db: AsyncSession, user_id: str, transaction_id: st
         if row.deleted_at is None
         else None
     )
-    open_count = len(await review_queue.open_questions(db, user_id))
+    questions = await review_queue.open_questions(db, user_id)
+    teachable = (
+        question is not None and question.kind == "row" and service.row_payee_key(row) is not None
+    )
     params: dict[str, Any] = {
         "transaction": serialized.model_dump(mode="json"),
         "account": await _account_payload(db, user_id, row.account_id),
@@ -473,7 +476,11 @@ async def finance_review_view(db: AsyncSession, user_id: str, transaction_id: st
         "evidence": [item.model_dump(mode="json") for item in evidence],
         "answered": question is None,
         "removed": row.deleted_at is not None,
-        "open_count": open_count,
+        "open_count": len(questions),
+        "can_teach_payee": teachable,
+        "payee_waiting_count": (
+            len(await payee_waiting_ids(db, user_id, row, questions)) if teachable else 0
+        ),
     }
     return render(FINANCE_REVIEW_COMPONENT_ID, params=params)
 
@@ -695,9 +702,15 @@ class _AnswerSnapshot:
 
     @classmethod
     async def take(
-        cls, db: AsyncSession, user_id: str, row: FinanceTransaction, *, settles_account: bool
+        cls,
+        db: AsyncSession,
+        user_id: str,
+        row: FinanceTransaction,
+        *,
+        settles_account: bool,
+        siblings: Sequence[FinanceTransaction] = (),
     ) -> _AnswerSnapshot:
-        rows, account = [row], None
+        rows, account = [row, *siblings], None
         if settles_account and row.account_id:
             account = await service.get_account(db, user_id, row.account_id)
             if account is not None:
@@ -708,7 +721,9 @@ class _AnswerSnapshot:
             snapshot.account_before = await _account_state(db, account)
         return snapshot
 
-    async def undo(self, db: AsyncSession, user_id: str) -> UndoSpec:
+    async def undo(
+        self, db: AsyncSession, user_id: str, *, rule_undo: str | None = None
+    ) -> UndoSpec:
         rows = []
         for row, before in zip(self.rows, self.before, strict=True):
             fresh = await service.get_transaction(db, user_id, row.id, include_deleted=True)
@@ -722,7 +737,8 @@ class _AnswerSnapshot:
                 "after": await _account_state(db, self.account),
             }
         return UndoSpec(
-            capability="finance.restore_review", params={"rows": rows, "account": account}
+            capability="finance.restore_review",
+            params={"rows": rows, "account": account, "rule_undo": rule_undo},
         )
 
 
@@ -757,8 +773,101 @@ def _answer_summary(data: dict) -> str:
     return "Answered; it no longer needs a look"
 
 
+async def payee_waiting_ids(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    questions: Sequence[review_queue.OpenQuestion],
+) -> list[str]:
+    """The other rows waiting on a *row* question from ``row``'s payee.
+
+    Read from the open questions already loaded plus one column read of those
+    rows' payee fields; rows waiting on an account question never count.
+    """
+    key = service.row_payee_key(row)
+    ids = [q.transaction_id for q in questions if q.kind == "row" and q.transaction_id != row.id]
+    if key is None or not ids:
+        return []
+    # A row the owner edited keeps its own question (a rule never claims it),
+    # so it is not counted among the rows the answer would resolve.
+    found = await db.execute(
+        select(
+            FinanceTransaction.id, FinanceTransaction.counterparty, FinanceTransaction.merchant
+        ).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.id.in_(ids),
+            FinanceTransaction.user_edited.is_(False),
+        )
+    )
+    matching = {r.id for r in found if service.payee_key_of(r.counterparty, r.merchant) == key}
+    return [i for i in ids if i in matching]  # the queue's order
+
+
+async def _payee_siblings(
+    db: AsyncSession, user_id: str, row: FinanceTransaction
+) -> list[FinanceTransaction]:
+    """The rows ``for_payee`` answers along with ``row``, or a model-readable refusal.
+
+    Checked before anything is written. Rows the owner edited are left to their
+    own question: a payee rule never claims or overrides them.
+    """
+    questions = await review_queue.open_questions(db, user_id)
+    mine = next((q for q in questions if q.transaction_id == row.id), None)
+    if mine is None or row.status != "needs_review":
+        raise ValueError("for_payee only applies to answering a payment that needs a look.")
+    if mine.kind != "row":
+        raise ValueError("for_payee does not apply to an account question; answer it without.")
+    if service.row_payee_key(row) is None:
+        raise ValueError(
+            "This payment has no payee to teach a rule for; answer it without for_payee."
+        )
+    siblings = []
+    for sibling_id in await payee_waiting_ids(db, user_id, row, questions):
+        sibling = await service.get_transaction(db, user_id, sibling_id)
+        if sibling is not None and not sibling.user_edited:
+            siblings.append(sibling)
+    return siblings
+
+
+async def _teach_payee(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    rule_before: dict[str, Any],
+    siblings: Sequence[FinanceTransaction],
+) -> tuple[str, int]:
+    """Teach the answered row's payee rule, then post the siblings the rule filled.
+
+    The rule learns the fields the answer changed (mirroring the Money screen's
+    "Always for this payee" after a correction); an answer that changed none is
+    the owner confirming the row as it stands, so the server default applies.
+    Posting is a status-only update, which never claims a row (``user_edited``).
+    Returns ``(rule undo token, siblings posted)``.
+    """
+    now = service.rule_values(row)
+    # Only a changed field that now holds a value is taught: one the answer
+    # cleared has nothing to learn, and an empty set falls back to the default.
+    changed = [
+        field
+        for field in service.RULE_FIELDS
+        if rule_before[field] != now[field] and now[field] not in (None, [], "")
+    ]
+    _rule, _applied, token = await service.apply_rule_from_transaction(
+        db, user_id, row, fields=changed or None
+    )
+    posted = 0
+    for sibling in siblings:
+        await service.update_transaction(db, user_id, sibling, {"status": "posted"})
+        posted += sibling.status == "posted"
+    return token, posted
+
+
 async def _apply_answer(
-    context: CapabilityContext, row: FinanceTransaction, data: dict
+    context: CapabilityContext,
+    row: FinanceTransaction,
+    data: dict,
+    *,
+    for_payee: bool = False,
 ) -> CapabilityResult:
     """Write one answer exactly like the Money PATCH and move on to the next question."""
     db, user_id = context.db, context.user_id
@@ -768,13 +877,27 @@ async def _apply_answer(
         and question.kind == "account"
         and ("account_answer" in data or data.get("status") == "posted")
     )
-    snapshot = await _AnswerSnapshot.take(db, user_id, row, settles_account=settles_account)
+    if for_payee and data.get("status") != "posted":
+        raise ValueError("for_payee needs the answer to post it (an answer, or status 'posted').")
+    siblings = await _payee_siblings(db, user_id, row) if for_payee else []
+    snapshot = await _AnswerSnapshot.take(
+        db, user_id, row, settles_account=settles_account, siblings=siblings
+    )
+    rule_before = service.rule_values(row)
     updated = await service.update_transaction(db, user_id, row, data)
     _record_turn_write(context, updated.id)
-    undo = await snapshot.undo(db, user_id)
+    rule_undo, resolved = None, 0
+    if for_payee and updated.status == "posted":
+        rule_undo, resolved = await _teach_payee(db, user_id, updated, rule_before, siblings)
+        for sibling in siblings:
+            _record_turn_write(context, sibling.id)
+    undo = await snapshot.undo(db, user_id, rule_undo=rule_undo)
     views, upcoming, open_count = await _review_followup(db, user_id, updated.id)
     if await review_queue.question_for_transaction(db, user_id, updated.id) is not None:
         summary = "Updated; it still needs a look (post it to answer)."
+    elif rule_undo is not None:
+        summary = "Answered, and taught the rule for this payee"
+        summary += f"; {resolved} more from them resolved." if resolved else "."
     else:
         summary = f"{_answer_summary(data)}."
     output = UpdateExpenseOutput(
@@ -799,6 +922,7 @@ def _answer_data(row: FinanceTransaction, label: str) -> dict:
 class AnswerReviewInput(BaseModel):
     expense_id: str
     answer: str
+    for_payee: bool = False
 
 
 @typed_runner(AnswerReviewInput)
@@ -810,7 +934,9 @@ async def _run_answer_review(
         raise LookupError(f"Transaction '{params.expense_id}' was not found.")
     if await review_queue.question_for_transaction(context.db, context.user_id, row.id) is None:
         raise ValueError("That payment no longer needs a look.")
-    return await _apply_answer(context, row, _answer_data(row, params.answer))
+    return await _apply_answer(
+        context, row, _answer_data(row, params.answer), for_payee=params.for_payee
+    )
 
 
 finance_answer_review_capability = Capability(
@@ -846,6 +972,8 @@ class ReviewAccountChange(BaseModel):
 class RestoreReviewInput(BaseModel):
     rows: list[ReviewRowChange]
     account: ReviewAccountChange | None = None
+    rule_undo: str | None = None
+    """The payee-rule undo token, when the answer also taught a rule."""
 
 
 class RestoreReviewOutput(BaseModel):
@@ -870,6 +998,13 @@ async def _run_restore_review(
     the waiting state of its rows.
     """
     db, user_id = context.db, context.user_id
+    # The rule first (it puts back the fields it filled while they still hold
+    # its values); then each row reverts only what the answer itself wrote.
+    rule_restored = (
+        await service.undo_rule_application(db, user_id, params.rule_undo)
+        if params.rule_undo
+        else False
+    )
     account_untouched = True
     account_restored: bool | None = None
     if params.account is not None:
@@ -923,7 +1058,7 @@ async def _run_restore_review(
             await service.restore_owner_flags(db, row, **flags)
         restored += 1
     output = RestoreReviewOutput(
-        restored=bool(restored or account_restored),
+        restored=bool(restored or account_restored or rule_restored),
         rows_restored=restored,
         rows_kept=kept,
         account_restored=account_restored,
@@ -951,9 +1086,9 @@ finance_restore_review_capability = Capability(
 class UpdateExpenseInput(BaseModel):
     # Omitted: the row of the Money question open in the side panel.
     expense_id: str | None = None
-    answer: str | None = Field(default=None, description="An answer label from its question.")
-    amount: float | None = Field(default=None, gt=0, description="New total, in rupees.")
-    my_share: float | None = Field(default=None, ge=0, description="New My share, in rupees.")
+    answer: str | None = Field(default=None, description="A question's answer label.")
+    amount: float | None = Field(default=None, gt=0, description="New total, rupees.")
+    my_share: float | None = Field(default=None, ge=0, description="New My share, rupees.")
     head: str | None = None
     merchant: str | None = None
     title: str | None = None
@@ -971,6 +1106,7 @@ class UpdateExpenseInput(BaseModel):
     account_id: SkipJsonSchema[str | None] = None
     task_id: str | None = None
     status: TransactionStatus | None = None
+    for_payee: bool = Field(default=False, description="Also teach the payee rule.")
 
 
 def _rupees(minor: int | None) -> float | None:
@@ -1065,7 +1201,9 @@ async def _run_update_expense(
     if was_waiting:
         # An edit on a row that needs a look answers it (an option, or the
         # owner's own words with status posted).
-        return await _apply_answer(context, transaction, data)
+        return await _apply_answer(context, transaction, data, for_payee=params.for_payee)
+    if params.for_payee:
+        raise ValueError("for_payee only applies to answering a payment that needs a look.")
     undo_spec = await _update_undo(context, transaction, data)
     updated = await service.update_transaction(context.db, context.user_id, transaction, data)
     _record_turn_write(context, updated.id)
@@ -1125,7 +1263,7 @@ finance_update_expense_capability = Capability(
     name="finance.update_expense",
     description=(
         "Fix an expense or answer one that needs a look (answer=, or fields + "
-        "status 'posted'; no id: the open one). Applies immediately; undoable."
+        "status 'posted'; no id: the open one). Applies now; undoable."
     ),
     input_schema=UpdateExpenseInput,
     output_schema=UpdateExpenseOutput,
@@ -1142,7 +1280,7 @@ class SetTaskCostInput(BaseModel):
     task_id: str | None = None
     task_title: str | None = None
     planned_amount: float | None = Field(
-        default=None, ge=0, description="Planned cost in rupees; null clears."
+        default=None, ge=0, description="Planned cost, rupees; null clears."
     )
     head: str | None = None
 
@@ -1223,7 +1361,7 @@ finance_set_task_cost_capability = Capability(
     name="finance.set_task_cost",
     description=(
         "Set or clear a task's Planned cost and read Actual from linked expenses "
-        "at My share. Applies immediately; undoable."
+        "at My share. Applies now; undoable."
     ),
     input_schema=SetTaskCostInput,
     output_schema=SetTaskCostOutput,

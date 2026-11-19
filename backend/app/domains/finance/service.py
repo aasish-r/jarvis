@@ -2163,6 +2163,25 @@ def _row_payee(transaction: FinanceTransaction) -> tuple[str, str] | None:
     return None
 
 
+def rule_values(transaction: FinanceTransaction) -> dict:
+    """A row's current values of the fields a payee rule can learn."""
+    return _values_of(transaction, RULE_FIELDS)
+
+
+def payee_key_of(counterparty: str | None, merchant: str | None) -> str | None:
+    """The normalised payee key of a row's counterparty, else its merchant."""
+    for raw in (counterparty, merchant):
+        key = payee_match_key(raw)
+        if key is not None:
+            return key
+    return None
+
+
+def row_payee_key(transaction: FinanceTransaction) -> str | None:
+    """The normalised payee key a row would teach or match a rule on, if any."""
+    return payee_key_of(transaction.counterparty, transaction.merchant)
+
+
 def rule_retypes(rule_direction: str, row: FinanceTransaction) -> bool:
     """Whether a payee rule's type may be re-applied to ``row``.
 
