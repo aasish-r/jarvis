@@ -47,10 +47,14 @@ CORE_BUDGET_CHARS = 19_250
 # ~450) = 6,424, plus the standard ~250 headroom = 6,700. That lets #519/#520
 # land without trimming existing Money descriptions further; whoever lands them
 # re-measures and records the new number here.
+# #519 landed 2026-11-19: finance.set_bill measures 1,202 chars (8 optional params) and
+# #517 grew finance.summary, so Finance measures 6,392 (6 tools): only 308 under 6,700,
+# less than #520's ~450. Raised to 7,100 = 6,392 + ~450 (#520) + ~250 headroom
+# (ADR-0042 addendum #12 note). Whoever lands #520 re-measures and records it here.
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 6_700,  # 5 tools, 4,774 measured; see the arithmetic above
+    "finance": 7_100,  # 6 tools, 6,392 measured (after #519); see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured

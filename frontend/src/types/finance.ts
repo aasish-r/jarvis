@@ -21,7 +21,7 @@ export type FinanceTransactionSource =
   | "sms"
   | "import";
 export type FinanceTransactionStatus = "posted" | "needs_review";
-export type FinanceBillRecurrence = "none" | "monthly";
+export type FinanceBillRecurrence = "none" | "monthly" | "yearly";
 
 export interface FinanceAccount {
   id: string;
@@ -412,6 +412,10 @@ export interface FinanceBill {
   head_id: string | null;
   account_id: string | null;
   currency: string;
+  /** The payee its paying Expenses carry; they attach automatically. */
+  payee_match_key: string | null;
+  /** Date of the latest Expense attached to the current cycle, if any. */
+  paid_on: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -425,6 +429,19 @@ export interface FinanceBillCreate {
   head_id?: string | null;
   account_id?: string | null;
   currency?: string;
+  payee_match_key?: string | null;
+}
+
+/** A payee the recurring detector finds that no Bill tracks yet. */
+export interface FinanceSuggestedBill {
+  payee_match_key: string;
+  name: string;
+  cadence: "monthly" | "yearly" | "likely_yearly";
+  recurrence: FinanceBillRecurrence;
+  amount_minor: number;
+  due_on: string;
+  last_charged_on: string;
+  head_id: string | null;
 }
 
 export type FinanceBillUpdate = Partial<FinanceBillCreate>;

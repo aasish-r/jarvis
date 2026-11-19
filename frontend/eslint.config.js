@@ -66,6 +66,9 @@ export default defineConfig([
       'src/components/finance/WhereItWent.tsx',
       'src/components/finance/SpendingTrendsCard.tsx',
       'src/components/finance/TrendModeToggle.tsx',
+      // Bills grow up (#519): the Bills card and the suggested Bills list.
+      'src/components/finance/BillsCard.tsx',
+      'src/components/finance/SuggestedBills.tsx',
     ],
     plugins: { 'design-system': designSystem },
     rules: {

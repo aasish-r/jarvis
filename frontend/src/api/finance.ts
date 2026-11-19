@@ -8,6 +8,7 @@ import type {
   FinanceBill,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceSuggestedBill,
   FinanceCasScope,
   FinanceCasState,
   FinanceEvidence,
@@ -190,6 +191,13 @@ export async function listBills(
   const res = await api.get<FinanceBill[]>("/finance/bills", {
     params: includeInactive ? { include_inactive: true } : undefined,
   });
+  return res.data;
+}
+
+export async function listSuggestedBills(): Promise<FinanceSuggestedBill[]> {
+  const res = await api.get<FinanceSuggestedBill[]>(
+    "/finance/bills/suggestions",
+  );
   return res.data;
 }
 
