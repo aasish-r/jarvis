@@ -9,6 +9,8 @@ import type {
   FinanceBillCreate,
   FinanceBillUpdate,
   FinanceSuggestedBill,
+  FinanceValueLink,
+  FinanceValueLinkSet,
   FinanceCasScope,
   FinanceCasState,
   FinanceEvidence,
@@ -246,6 +248,33 @@ export async function updateBill(
 
 export async function deleteBill(id: string): Promise<void> {
   await api.delete(`/finance/bills/${id}`);
+}
+
+// --- Value links (#520) ----------------------------------------------------
+
+/** The Bill this Expense saved or earned with, or null. */
+export async function getValueLink(
+  transactionId: string,
+): Promise<FinanceValueLink | null> {
+  const res = await api.get<FinanceValueLink | null>(
+    `/finance/transactions/${transactionId}/value-link`,
+  );
+  return res.data ?? null;
+}
+
+export async function putValueLink(
+  transactionId: string,
+  body: FinanceValueLinkSet,
+): Promise<FinanceValueLink> {
+  const res = await api.put<FinanceValueLink>(
+    `/finance/transactions/${transactionId}/value-link`,
+    body,
+  );
+  return res.data;
+}
+
+export async function deleteValueLink(transactionId: string): Promise<void> {
+  await api.delete(`/finance/transactions/${transactionId}/value-link`);
 }
 
 // --- Task budgets (consumed by T4; API complete now) ---------------------------

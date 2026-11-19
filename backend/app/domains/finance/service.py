@@ -20,6 +20,7 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import and_, case, exists, func, literal_column, or_, select, tuple_
+from sqlalchemy import delete as sql_delete
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,7 +33,7 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
-from app.domains.finance import money_values, places, recurring, trips, windows
+from app.domains.finance import bill_value, money_values, places, recurring, trips, windows
 from app.domains.finance.capture import fastag
 from app.domains.finance.capture.evidence import gmail_message_url
 from app.domains.finance.capture.models import (
@@ -57,6 +58,7 @@ from app.domains.finance.models import (
     FinanceSettings,
     FinanceTaskBudget,
     FinanceTransaction,
+    FinanceValueLink,
 )
 from app.domains.finance.normalize import (
     normalize_place,
@@ -68,6 +70,7 @@ from app.domains.finance.probably_spending import ProbablySpending, qualifies
 from app.domains.finance.schemas import (
     BillDueResponse,
     BillResponse,
+    BillValue,
     EvidenceResponse,
     LinkedExpense,
     MonthHead,
@@ -88,6 +91,7 @@ from app.domains.finance.schemas import (
     TrendHead,
     TrendMonth,
     TrendsResponse,
+    ValueLinkResponse,
     WindowResponse,
     serialize_account,
     serialize_bill,
@@ -563,12 +567,201 @@ async def bill_response(
 ) -> BillResponse:
     """A Bill as the wire shows it, with its current cycle's attached payment."""
     next_due_on = windows.bill_next_due(bill.due_on, bill.recurrence, day)
-    payment = await bill_cycle_payment(db, user_id, bill, occurrence=next_due_on, through=day)
+    payments = await bill_cycle_payments(db, user_id, bill, occurrence=next_due_on, through=day)
     return serialize_bill(
         bill,
         today=day,
         next_due_on=next_due_on,
-        paid_on=payment.occurred_on if payment is not None else None,
+        paid_on=payments[-1].occurred_on if payments else None,
+        value=await bill_value_for(
+            db, user_id, bill, occurrence=next_due_on, through=day, payments=payments
+        ),
+    )
+
+
+# --- Value links and the Bill value ledger (#520) -----------------------------
+
+
+def _value_link_response(link: FinanceValueLink, bill_name: str) -> ValueLinkResponse:
+    return ValueLinkResponse(
+        id=link.id,
+        bill_id=link.bill_id,
+        bill_name=bill_name,
+        transaction_id=link.transaction_id,
+        kind=link.kind,  # type: ignore[arg-type]
+        amount_minor=link.amount_minor,
+        occurred_on=link.occurred_on,
+        note=link.note,
+        derived=False,
+    )
+
+
+async def _live_value_links(
+    db: AsyncSession, user_id: str, *, bill_id: str | None = None, transaction_id: str | None = None
+) -> list[FinanceValueLink]:
+    """The owner's manual links, leaving out a soft-deleted link or Expense."""
+    statement = (
+        select(FinanceValueLink)
+        .outerjoin(FinanceTransaction, FinanceTransaction.id == FinanceValueLink.transaction_id)
+        .where(
+            FinanceValueLink.user_id == user_id,
+            FinanceValueLink.deleted_at.is_(None),
+            or_(FinanceValueLink.transaction_id.is_(None), FinanceTransaction.deleted_at.is_(None)),
+        )
+        .order_by(FinanceValueLink.occurred_on, FinanceValueLink.created_at)
+    )
+    if bill_id is not None:
+        statement = statement.where(FinanceValueLink.bill_id == bill_id)
+    if transaction_id is not None:
+        statement = statement.where(FinanceValueLink.transaction_id == transaction_id)
+    return list((await db.execute(statement)).scalars().all())
+
+
+async def get_transaction_value_link(
+    db: AsyncSession, user_id: str, transaction: FinanceTransaction
+) -> ValueLinkResponse | None:
+    """The Bill this Expense saved or earned with (at most one per Expense)."""
+    links = await _live_value_links(db, user_id, transaction_id=transaction.id)
+    if not links:
+        return None
+    bill = await get_bill(db, user_id, links[-1].bill_id)
+    return _value_link_response(links[-1], bill.name if bill else "")
+
+
+async def set_transaction_value_link(
+    db: AsyncSession,
+    user_id: str,
+    transaction: FinanceTransaction,
+    *,
+    bill: FinanceBill,
+    kind: str,
+    amount_minor: int,
+    note: str | None = None,
+) -> ValueLinkResponse:
+    """Link ``transaction`` to ``bill``: it saved or earned ``amount_minor``.
+
+    One manual link per Expense: linking again replaces the earlier one (the
+    Expense's own date decides the cycle). Derived value for this Expense and Bill is
+    then dropped from the ledger, so nothing counts twice."""
+    if kind not in ("saved", "earned"):
+        raise ValueError("A value link is either saved or earned.")
+    if int(amount_minor) <= 0:
+        raise ValueError("A value link needs an amount above zero.")
+    for old in await _live_value_links(db, user_id, transaction_id=transaction.id):
+        await db.delete(old)
+    link = FinanceValueLink(
+        user_id=user_id,
+        bill_id=bill.id,
+        transaction_id=transaction.id,
+        kind=kind,
+        amount_minor=int(amount_minor),
+        occurred_on=transaction.occurred_on,
+        note=(note or "").strip()[:500] or None,
+        derived=False,
+    )
+    db.add(link)
+    await db.flush()
+    _effect()
+    return _value_link_response(link, bill.name)
+
+
+async def clear_transaction_value_link(
+    db: AsyncSession, user_id: str, transaction: FinanceTransaction
+) -> bool:
+    """Remove the Expense's manual link; true when there was one."""
+    links = await _live_value_links(db, user_id, transaction_id=transaction.id)
+    for link in links:
+        await db.delete(link)
+    await db.flush()
+    if links:
+        _effect()
+    return bool(links)
+
+
+async def bill_value_for(
+    db: AsyncSession,
+    user_id: str,
+    bill: FinanceBill,
+    *,
+    occurrence: date,
+    through: date,
+    payments: list[FinanceTransaction],
+) -> BillValue | None:
+    """The Bill's value ledger for the cycle ending at ``occurrence``, computed on
+    every read (see ``bill_value``). ``None`` while it has neither paid nor given
+    anything back."""
+    cycle_start = windows.bill_cycle_start(bill.recurrence, occurrence)
+    manual = [
+        bill_value.Entry(
+            link.kind,  # type: ignore[arg-type]
+            link.amount_minor,
+            link.occurred_on,
+            link.transaction_id,
+        )
+        for link in await _live_value_links(db, user_id, bill_id=bill.id)
+    ]
+    rule = bill_value.clean_benefit_rule(bill.benefit_rule) if bill.benefit_rule else None
+    rule_rows: list[bill_value.RuleRow] = []
+    if rule is not None and cycle_start < through:
+        rows = await db.execute(
+            select(FinanceTransaction).where(
+                *_transaction_conditions(
+                    user_id,
+                    date_from=cycle_start + timedelta(days=1),
+                    date_to=through,
+                    direction=("expense", "refund"),
+                    status="posted",
+                ),
+                FinanceTransaction.cashback.is_(False),
+            )
+        )
+        rule_rows = [
+            bill_value.RuleRow(
+                row.id,
+                row.occurred_on,
+                row.my_share_minor,
+                1 if row.direction == "expense" else -1,
+            )
+            for row in rows.scalars().all()
+            if payee_key_of(row.counterparty, row.merchant) == rule["payee_match_key"]
+        ]
+    credits: list[bill_value.CashbackRow] = []
+    if bill.recurrence == "yearly" and bill.account_id and cycle_start < through:
+        rows = await db.execute(
+            select(FinanceTransaction).where(
+                *_transaction_conditions(
+                    user_id,
+                    date_from=cycle_start + timedelta(days=1),
+                    date_to=through,
+                    account_id=bill.account_id,
+                    direction="refund",
+                    status="posted",
+                ),
+                FinanceTransaction.cashback.is_(True),
+            )
+        )
+        credits = [
+            bill_value.CashbackRow(row.id, row.occurred_on, row.my_share_minor)
+            for row in rows.scalars().all()
+        ]
+    ledger = bill_value.bill_value_ledger(
+        cycle_start=cycle_start,
+        through=through,
+        payments=[payment.my_share_minor for payment in payments],
+        manual=manual,
+        rule=rule,
+        rule_rows=rule_rows,
+        cashback=credits,
+    )
+    if not (ledger.paid_minor or ledger.got_back_minor):
+        return None
+    return BillValue(
+        paid_minor=ledger.paid_minor,
+        saved_minor=ledger.saved_minor,
+        earned_minor=ledger.earned_minor,
+        got_back_minor=ledger.got_back_minor,
+        net_minor=ledger.net_minor,
+        last_used_on=ledger.last_used_on,
     )
 
 
@@ -734,6 +927,7 @@ async def create_bill(db: AsyncSession, user_id: str, data: dict) -> FinanceBill
     head_id, account_id = await _validate_bill_links(db, user_id, data)
     bill = FinanceBill(
         payee_match_key=_bill_payee_key(data.get("payee_match_key")),
+        benefit_rule=bill_value.clean_benefit_rule(data.get("benefit_rule")),
         user_id=user_id,
         name=_clean_name(data["name"]),
         amount_minor=int(data["amount_minor"]),
@@ -770,6 +964,7 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
         "head_id",
         "account_id",
         "payee_match_key",
+        "benefit_rule",
     ):
         if field not in data:
             continue
@@ -780,6 +975,8 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
                 raise ValueError("A Bill needs a name.")
         elif field == "payee_match_key":
             value = _bill_payee_key(value)
+        elif field == "benefit_rule":
+            value = bill_value.clean_benefit_rule(value)
         setattr(bill, field, value)
     await db.flush()
     await db.refresh(bill)
@@ -788,6 +985,8 @@ async def update_bill(db: AsyncSession, user_id: str, bill: FinanceBill, data: d
 
 
 async def delete_bill(db: AsyncSession, bill: FinanceBill) -> None:
+    # Its manual value links go with it: they have no meaning without the Bill.
+    await db.execute(sql_delete(FinanceValueLink).where(FinanceValueLink.bill_id == bill.id))
     await db.delete(bill)
     await db.flush()
     _effect()

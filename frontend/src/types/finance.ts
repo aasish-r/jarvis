@@ -450,8 +450,51 @@ export interface FinanceBill {
   payee_match_key: string | null;
   /** Date of the latest Expense attached to the current cycle, if any. */
   paid_on: string | null;
+  /** What it gives back: a derived saving on matching Expenses (#520). */
+  benefit_rule: FinanceBenefitRule | null;
+  /** This cycle's value ledger; null until it paid or gave anything back. */
+  value: FinanceBillValue | null;
   created_at: string;
   updated_at: string;
+}
+
+/** "N% off at a payee" (#520). `payee` (words) is accepted on write. */
+export interface FinanceBenefitRule {
+  kind: "percent_off";
+  /** A fraction: 0.1 is 10% off. */
+  rate: number;
+  payee_match_key?: string;
+  payee?: string;
+}
+
+export interface FinanceBillValue {
+  paid_minor: number;
+  saved_minor: number;
+  earned_minor: number;
+  got_back_minor: number;
+  net_minor: number;
+  last_used_on: string | null;
+}
+
+export type FinanceValueKind = "saved" | "earned";
+
+/** One Expense's manual "saved / earned with this Bill" link (#520). */
+export interface FinanceValueLink {
+  id: string;
+  bill_id: string;
+  bill_name: string;
+  transaction_id: string | null;
+  kind: FinanceValueKind;
+  amount_minor: number;
+  occurred_on: string;
+  note: string | null;
+}
+
+export interface FinanceValueLinkSet {
+  bill_id: string;
+  kind: FinanceValueKind;
+  amount_minor: number;
+  note?: string | null;
 }
 
 export interface FinanceBillCreate {
@@ -464,6 +507,8 @@ export interface FinanceBillCreate {
   account_id?: string | null;
   currency?: string;
   payee_match_key?: string | null;
+  /** null or {} clears it. */
+  benefit_rule?: FinanceBenefitRule | Record<string, never> | null;
 }
 
 /** A payee the recurring detector finds that no Bill tracks yet. */

@@ -466,6 +466,8 @@ class BillCreate(BaseModel):
     currency: str = Field(default=DEFAULT_CURRENCY, min_length=3, max_length=3)
     payee_match_key: str | None = Field(default=None, max_length=200)
     """The payee the paying Expenses carry; normalised on save. Blank means none."""
+    benefit_rule: dict | None = None
+    """What the Bill gives back: ``{"kind": "percent_off", "rate": 0.1, "payee_match_key": k}``."""
 
 
 class BillUpdate(BaseModel):
@@ -478,6 +480,38 @@ class BillUpdate(BaseModel):
     account_id: str | None = None
     payee_match_key: str | None = Field(default=None, max_length=200)
     """Blank clears it."""
+    benefit_rule: dict | None = None
+    """An empty rule (or null) clears it."""
+
+
+class BillValue(BaseModel):
+    """A Bill's value ledger for its current cycle (#520). Money in paise."""
+
+    paid_minor: int
+    saved_minor: int
+    earned_minor: int
+    got_back_minor: int
+    net_minor: int
+    last_used_on: date | None = None
+
+
+class ValueLinkSet(BaseModel):
+    bill_id: str
+    kind: Literal["saved", "earned"]
+    amount_minor: int = Field(gt=0)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ValueLinkResponse(BaseModel):
+    id: str
+    bill_id: str
+    bill_name: str
+    transaction_id: str | None = None
+    kind: Literal["saved", "earned"]
+    amount_minor: int
+    occurred_on: date
+    note: str | None = None
+    derived: bool = False
 
 
 class BillResponse(BaseModel):
@@ -497,12 +531,20 @@ class BillResponse(BaseModel):
     paid_on: date | None = None
     """Date of the latest Expense attached to the current cycle; null when unpaid
     (or the Bill carries no payee key, so nothing can attach)."""
+    value: BillValue | None = None
+    """Paid, got back, net and last used this cycle; null while the Bill has neither
+    paid nor given anything back."""
     created_at: datetime
     updated_at: datetime
 
 
 def serialize_bill(
-    bill: FinanceBill, *, today: date, next_due_on: date, paid_on: date | None = None
+    bill: FinanceBill,
+    *,
+    today: date,
+    next_due_on: date,
+    paid_on: date | None = None,
+    value: BillValue | None = None,
 ) -> BillResponse:
     return BillResponse(
         id=bill.id,
@@ -519,6 +561,7 @@ def serialize_bill(
         benefit_rule=bill.benefit_rule,
         renewal_prompt=bill.renewal_prompt,  # type: ignore[arg-type]
         paid_on=paid_on,
+        value=value,
         created_at=bill.created_at,
         updated_at=bill.updated_at,
     )

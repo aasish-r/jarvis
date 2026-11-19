@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
@@ -83,6 +83,25 @@ class TrackedBill(BaseModel):
     account_id: str | None = None
     payee_match_key: str | None = None
     active: bool = True
+    value_label: str | None = None
+    """This cycle's value ledger, e.g. "paid ₹2,500 · got back ₹3,100 (saved ₹2,000,
+    earned ₹1,100) · net +₹600 · last used 12 Nov"; null until it paid or gave back."""
+
+
+def _value_label(value) -> str | None:
+    if value is None:
+        return None
+    parts = [f"paid {_money(value.paid_minor)}"]
+    if value.got_back_minor:
+        parts.append(
+            f"got back {_money(value.got_back_minor)} (saved {_money(value.saved_minor)}, "
+            f"earned {_money(value.earned_minor)})"
+        )
+        sign = "+" if value.net_minor >= 0 else "-"
+        parts.append(f"net {sign}{_money(abs(value.net_minor))}")
+        if value.last_used_on:
+            parts.append(f"last used {value.last_used_on:%d %b}")
+    return " · ".join(parts)
 
 
 class SummaryOutput(OverviewResponse):
@@ -185,6 +204,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
                     "account_id": bill.account_id,
                     "payee_match_key": bill.payee_match_key,
                     "active": bill.is_active,
+                    "value_label": _value_label(bill.value),
                 }
                 for bill in await service.list_bill_responses(
                     context.db, context.user_id, include_inactive=True
@@ -1191,6 +1211,11 @@ class UpdateExpenseInput(BaseModel):
     task_id: str | None = None
     status: TransactionStatus | None = None
     for_payee: bool = Field(default=False, description="Also teach the payee rule.")
+    value_from: str | None = Field(
+        default=None, description="Bill (name or id) that saved/earned this; empty unlinks."
+    )
+    value_amount: float | None = Field(default=None, gt=0, description="Rupees.")
+    value_kind: Literal["saved", "earned"] | None = None
 
 
 def _rupees(minor: int | None) -> float | None:
@@ -1283,6 +1308,8 @@ async def _run_update_expense(
         data["my_share_minor"] = (
             rupees_to_minor(params.my_share) if params.my_share is not None else None
         )
+    if was_waiting and params.value_from is not None:
+        raise ValueError("Answer that payment's question first; then link it to a Bill.")
     if was_waiting:
         # An edit on a row that needs a look answers it (an option, or the
         # owner's own words with status posted).
@@ -1290,13 +1317,20 @@ async def _run_update_expense(
     if params.for_payee:
         raise ValueError("for_payee only applies to answering a payment that needs a look.")
     undo_spec = await _update_undo(context, transaction, data)
-    updated = await service.update_transaction(context.db, context.user_id, transaction, data)
+    if params.value_from is not None:
+        undo_spec.params.update(await _value_link_undo(context, transaction))
+    updated = (
+        await service.update_transaction(context.db, context.user_id, transaction, data)
+        if data
+        else transaction
+    )
+    value_note = await _apply_value_link(context, updated, params)
     _record_turn_write(context, updated.id)
     overview = await _overview_payload(context)
     output = UpdateExpenseOutput(
         expense_id=updated.id,
         summary=(
-            f"Updated the expense. {_money(overview.available_minor)} available "
+            f"Updated the expense. {value_note}{_money(overview.available_minor)} available "
             f"until {overview.window.end:%d %b}."
         ),
     )
@@ -1305,6 +1339,59 @@ async def _run_update_expense(
         views=[render("finance.overview", params=overview.model_dump(mode="json"))],
         undo=undo_spec,
     )
+
+
+async def _value_link_undo(
+    context: CapabilityContext, transaction: FinanceTransaction
+) -> dict[str, Any]:
+    """Put the Expense's value link back as it was ('' unlinks one that was not there)."""
+    link = await service.get_transaction_value_link(context.db, context.user_id, transaction)
+    if link is None:
+        return {"value_from": ""}
+    return {
+        "value_from": link.bill_id,
+        "value_amount": _rupees(link.amount_minor),
+        "value_kind": link.kind,
+    }
+
+
+async def _apply_value_link(
+    context: CapabilityContext, transaction: FinanceTransaction, params: UpdateExpenseInput
+) -> str:
+    """Write or clear the Expense's manual value link; a sentence for the summary."""
+    if params.value_from is None:
+        if params.value_amount is not None or params.value_kind is not None:
+            raise ValueError("Say which Bill with value_from.")
+        return ""
+    wanted = params.value_from.strip()
+    if not wanted:
+        await service.clear_transaction_value_link(context.db, context.user_id, transaction)
+        return "Removed its saved/earned link. "
+    bill = await service.get_bill(context.db, context.user_id, wanted)
+    if bill is None:
+        matches = [
+            b
+            for b in await service.list_bills(context.db, context.user_id, include_inactive=True)
+            if b.name.lower() == wanted.lower()
+        ]
+        if len(matches) > 1:
+            raise ValueError(f"Several Bills are named '{wanted}'; use the id.")
+        if not matches:
+            raise ValueError(f"Bill '{wanted}' was not found.")
+        bill = matches[0]
+    if params.value_amount is None:
+        raise ValueError("Say how much it saved or earned (value_amount, rupees).")
+    kind = params.value_kind or "saved"
+    await service.set_transaction_value_link(
+        context.db,
+        context.user_id,
+        transaction,
+        bill=bill,
+        kind=kind,
+        amount_minor=rupees_to_minor(params.value_amount),
+    )
+    amount = _money(rupees_to_minor(params.value_amount))
+    return f"Counted {amount} {kind} with {untrusted(bill.name, 60)}. "
 
 
 async def _update_undo(
@@ -1475,6 +1562,10 @@ class SetBillInput(BaseModel):
     )
     account_id: str | None = Field(default=None, description="Card account, for its fee.")
     active: bool | None = Field(default=None, description="false stops tracking it.")
+    benefit_percent: float | None = Field(
+        default=None, ge=0, lt=90, description="% off at benefit_payee; 0 clears."
+    )
+    benefit_payee: str | None = Field(default=None, description="Where that % off applies.")
 
 
 class SetBillOutput(BaseModel):
@@ -1495,6 +1586,7 @@ _BILL_STATE_FIELDS = (
     "head_id",
     "account_id",
     "payee_match_key",
+    "benefit_rule",
 )
 
 
@@ -1524,6 +1616,24 @@ async def _find_bill(context: CapabilityContext, params: SetBillInput):
     return matches[0] if matches else None
 
 
+def _benefit_rule(params: SetBillInput, bill) -> dict[str, Any] | None:
+    """The Bill's benefit rule from ``benefit_percent`` / ``benefit_payee``: each may
+    be given alone to change just that half of an existing rule; 0% clears it."""
+    if params.benefit_percent == 0:
+        return None
+    current = (bill.benefit_rule if bill is not None else None) or {}
+    percent = params.benefit_percent
+    rate = percent / 100 if percent is not None else current.get("rate")
+    payee = current.get("payee_match_key")
+    if params.benefit_payee is not None:
+        payee = service.payee_key_of(params.benefit_payee, None)
+        if payee is None:
+            raise ValueError(f"'{params.benefit_payee}' is too generic a payee for a benefit.")
+    if rate is None or not payee:
+        raise ValueError("A benefit needs both benefit_percent and benefit_payee.")
+    return {"kind": "percent_off", "rate": rate, "payee_match_key": payee}
+
+
 @typed_runner(SetBillInput)
 async def _run_set_bill(context: CapabilityContext, params: SetBillInput) -> CapabilityResult:
     bill = await _find_bill(context, params)
@@ -1545,6 +1655,8 @@ async def _run_set_bill(context: CapabilityContext, params: SetBillInput) -> Cap
         if params.payee.strip() and key is None:
             raise ValueError(f"'{params.payee}' is too generic a payee to attach payments by.")
         data["payee_match_key"] = key
+    if params.benefit_percent is not None or params.benefit_payee is not None:
+        data["benefit_rule"] = _benefit_rule(params, bill)
 
     if bill is None:
         missing = [

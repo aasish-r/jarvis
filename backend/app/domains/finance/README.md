@@ -11,7 +11,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `wallet`: a FASTag, keyed by the vehicle's last four digits, #354),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
-  upcoming charge), `FinanceSettings` (payday day + buffer + the encrypted CAS passwords),
+  upcoming charge), `FinanceValueLink` (a manual saved / earned link, #520), `FinanceSettings` (payday day + buffer + the encrypted CAS passwords),
   `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
@@ -276,8 +276,49 @@ fee", `account_id` set to the card, due one year after the fee line's date, with
 suggestion so the one-tap create attaches it. A card with any yearly Bill (paused included) is
 tracked and gets no suggestion.
 
-`benefit_rule` (nullable JSON, #520) and `renewal_prompt` (`on` | `never`, #521) exist on the row for
-those slices; nothing reads them yet.
+`renewal_prompt` (`on` | `never`, #521) exists on the row for that slice; nothing reads it yet.
+
+## Value links and the Bill value ledger (#520)
+
+A **value link** says "this Expense saved or earned ₹X thanks to this Bill". Strategy: **only the
+owner's manual links are stored** (`finance_value_links`: `bill_id`, optional `transaction_id`, `kind`
+`saved`|`earned`, `amount_minor` > 0, `occurred_on`, `note`, `derived` (always false on stored rows),
+`deleted_at`; owner-scoped, a soft-deleted Expense drops its link from every read and restoring it
+brings it back). Everything derived is **computed on read** and never written, so there is nothing to
+keep in sync and nothing to go stale:
+
+- **Benefit rule** (`FinanceBill.benefit_rule`, writable through `POST/PATCH /bills`, the Money
+  settings Bill form and `finance.set_bill`): `{"kind": "percent_off", "rate": 0.10,
+  "payee_match_key": "pantaloons"}`. Every posted, undeleted Expense (refunds subtract; a cashback
+  credit is not a return) in the cycle whose payee key (counterparty, else merchant) equals the key
+  derives `saved = amount / (1 - rate) - amount` at My share, rounded to the paisa. A refund of such a
+  purchase takes its saving back; the total never goes below zero. Writes also accept `"payee"` (words)
+  in place of the key; an empty rule clears it; `clean_benefit_rule` refuses a rate outside (0, 0.9].
+- **Card cashback:** cashback-flagged credits (#527) on the account of a **yearly** Bill whose
+  `account_id` is the card count as `earned` by that fee Bill, dated in the cycle.
+- **No double count.** One manual link per Expense (linking again replaces it). A derived entry
+  for an Expense that has a manual link to the *same Bill* is dropped, so the owner's amount wins:
+  hand-correcting a rule's saving or a cashback credit never adds to it.
+
+**The ledger** (`bill_value.bill_value_ledger`, pure: no DB, no clock) for a Bill's current cycle (the
+same cycle as `bill_cycle_payments`: after one period before the next occurrence, up to today):
+`paid` (that cycle's attached payments at My share), `saved`, `earned`, `got_back` = saved + earned,
+`net` = got back - paid, `last_used_on` = the latest day value came back this cycle (null when none).
+`BillResponse.value` carries it (null while the Bill neither paid nor gave anything back); Money
+settings shows it as a line under each Bill and `finance.summary`'s `tracked_bills[].value_label`
+carries it as prose for chat ("paid ₹2,500 · got back ₹3,100 (saved ₹2,000, earned ₹1,100) · net
++₹600 · last used 12 Nov"). No new view id and no new tool. **Seam for #528** (card statements):
+`bill_value_ledger` takes `extra_earned` (derived `Entry` rows, deduped against manual links by
+`transaction_id`) and `extra_paid` (amounts); `service.bill_value_for` is where statement cashback and
+statement fee lines are passed in.
+
+**Surfaces.** `GET|PUT|DELETE /transactions/{id}/value-link` (PUT `{bill_id, kind, amount_minor,
+note?}`); the transaction drawer's "Saved / earned with…" row (`ValueLinkRow`: a Link-to-task style
+picker of active Bills with kind and amount, with an undo toast). `finance.update_expense` takes
+`value_from` (Bill name or id; `""` unlinks), `value_amount` (rupees) and `value_kind` (`saved`
+default | `earned`); its undo carries the previous link (or `value_from: ""`). `finance.set_bill`
+takes `benefit_percent` (0 clears) and `benefit_payee`; either alone edits that half of an existing
+rule. Deleting a Bill deletes its links.
 
 ## Task money (finance-owned, detached)
 
@@ -374,6 +415,7 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   Bill, paused too, with next due date and `paid_on`) so the model has ids.
 - Hidden undo adapters: `finance.delete_expense`, `finance.restore_expense` and
   `finance.restore_bill` (never on the model's tool list).
+- `finance.update_expense` also takes `value_from` / `value_amount` / `value_kind` and `finance.set_bill` `benefit_percent` / `benefit_payee` (#520, see Value links).
 - **Money units:** every money argument in a Capability schema is documented and accepted **in
   rupees** and converted once through `money.rupees_to_minor` (grouping separators tolerated); storage,
   REST and the ledger are integer paise. Every read the model might quote carries a pre-formatted
@@ -575,7 +617,8 @@ answers keep their empty patch.
 - `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
   isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence;
-  `paid_on` is the current cycle's attached payment; `payee_match_key` is writable.
+  `paid_on` is the current cycle's attached payment; `payee_match_key` and `benefit_rule` are writable; `value` is the cycle ledger (#520).
+- `GET|PUT|DELETE /transactions/{id}/value-link` — the Expense's manual saved / earned link to a Bill (#520).
 - `GET /bills/suggestions` — Suggested Bills from the recurring detector (#519).
 - `GET|PUT /tasks/{task_id}/budget` — Planned, Actual, variance, linked expenses; PUT null clears.
 - `GET /review`, `POST /review/{candidate_id}/accept`, `POST /review/{candidate_id}/ignore` — the
@@ -1358,6 +1401,7 @@ other failure says it did not open.
 - `backend/tests/domains/test_finance_bills.py` — yearly Bills in Available, the attached-payment
   rule, paying Expenses per cycle, suggested Bills (#519); `test_finance_bills_yearly_migration.py`
   and `backend/tests/test_capabilities_finance_bills.py` (the Bill tool and its undo).
+- `backend/tests/domains/test_finance_bill_value.py` (the pure ledger), `test_finance_value_links.py`, `test_finance_value_links_migration.py` and `backend/tests/test_capabilities_finance_value.py` (#520).
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
 - `backend/tests/domains/test_finance_money_values.py` — purchase comments to money values: the

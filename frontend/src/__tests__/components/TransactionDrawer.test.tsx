@@ -180,6 +180,25 @@ describe("Transaction drawer comment", () => {
   });
 });
 
+describe("Transaction drawer value link (#520)", () => {
+  beforeEach(() => {
+    vi.mocked(listTransactionEvidence).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("offers Saved / earned with… on an expense but not on income", () => {
+    renderDrawer(transaction({ remembered: null }));
+    expect(screen.getByTestId("value-link-row")).toBeInTheDocument();
+    cleanup();
+
+    renderDrawer(transaction({ direction: "income", remembered: null }));
+    expect(screen.queryByTestId("value-link-row")).not.toBeInTheDocument();
+  });
+});
+
 describe("Transaction drawer cashback", () => {
   beforeEach(() => {
     vi.mocked(listTransactionEvidence).mockResolvedValue([]);

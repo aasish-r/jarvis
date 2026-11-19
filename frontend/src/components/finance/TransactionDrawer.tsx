@@ -26,6 +26,7 @@ import type {
 import { EvidenceItems } from "./EvidenceItems";
 import { payeeOf } from "./ledger";
 import { TransactionFields } from "./TransactionFields";
+import { ValueLinkRow } from "./ValueLinkRow";
 import { draftFrom, payloadFrom, type DraftErrors } from "./transactionDraft";
 
 interface Props {
@@ -189,6 +190,11 @@ function DrawerBody({
               label={`Always for ${payee}`}
             />
           </div>
+        ) : null}
+
+        {transaction.direction === "expense" ||
+        transaction.direction === "refund" ? (
+          <ValueLinkRow transactionId={transaction.id} />
         ) : null}
 
         <div className="flex items-center justify-between gap-3">
