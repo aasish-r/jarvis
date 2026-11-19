@@ -307,8 +307,11 @@ deleting it retires its pending renewal prompt.
   (`settings/push.py`, `may_initiate`) and adds no `Initiation` class. It writes one
   `finance_renewal` bell suggestion (`parsed_data`: `bill_id`, `cycle`, `bill_name`, `amount_minor`,
   `recurrence`, `reason`, `raised_on`) and one `notifications.schedule` row (kind `finance_renewal`,
-  `ref_id` `<bill_id>:<cycle>`, deep link `/money`) that the dispatcher sends to the existing push
+  `ref_id` `<bill_id>:<cycle>`, deep link `/?suggestion=<bell item id>`) that the dispatcher sends to the existing push
   channels. Never prepended to a chat reply (Ruling 20): opening is the owner's tap.
+  The web app follows the link by opening that item exactly as the bell does (the same `open`
+  call, then the Conversation), strips `?suggestion=`, and on a stale or gone item (409/404) just
+  refreshes the bell.
 - **Opening** (`POST /api/conversation/suggestions/{id}/open`, like `finance_review`) seeds an
   assistant message ("Worth renewing?", no Bill name in it) and the `finance.renewal` Pane (the Bill,
   its value ledger, this cycle's payments, the four answers); idempotent per (Bill, cycle). 409

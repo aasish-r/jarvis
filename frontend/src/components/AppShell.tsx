@@ -8,6 +8,7 @@ import { ConversationRevealContext } from "./conversationReveal";
 import { PanelSet } from "./PanelSet";
 import { PlannerHandoffProvider } from "./PlannerHandoff";
 import { TopNav } from "./TopNav";
+import { useSuggestionDeepLink } from "../hooks/useSuggestionDeepLink";
 import { useConversationSpine } from "./useConversationSpine";
 
 interface Props {
@@ -79,6 +80,8 @@ function AppShellBody({ userName, onLogout }: Props) {
     setMobileConversationOpen(true);
     setHomeConversationCollapsed(false);
   }
+
+  useSuggestionDeepLink(openConversationForReview);
 
   const bellSlot = (
     <BellDropdown onOpenConversation={openConversationForReview} />
