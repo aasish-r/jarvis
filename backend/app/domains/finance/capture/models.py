@@ -93,8 +93,9 @@ class FinanceGmailConnection(OwnedBase, TimestampMixin):
     through the capture crypto seam; access tokens are never stored. ``status``
     mirrors the Calendar lifecycle (``reauth_required`` on ``invalid_grant``).
     The sync position lives here too: ``history_id`` is the incremental
-    watermark, and ``backfill_*`` is the six-month first import (a paged
-    ``messages.list`` over the Jarvis-composed query, newest first).
+    watermark, and ``backfill_*`` is the 24-month import (a paged
+    ``messages.list`` newest first: the broad Jarvis-composed query for the
+    first six months, then a one-time backward extension from bank senders).
     Disconnect deletes this row (the credential); evidence stays.
     """
 
@@ -135,6 +136,9 @@ class FinanceGmailConnection(OwnedBase, TimestampMixin):
         String(16), nullable=False, default="running", server_default="running"
     )
     backfill_window_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # While set, the running backfill is the one-time backward extension: it
+    # reads [backfill_window_start, backfill_extend_before) from bank senders only.
+    backfill_extend_before: Mapped[date | None] = mapped_column(Date, nullable=True)
     backfill_page_token: Mapped[str | None] = mapped_column(String(512), nullable=True)
     backfill_imported: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

@@ -48,3 +48,15 @@ def test_query_reaches_dot_bank_domains_and_brand_bare_senders():
         assert token in senders.split(), token
     assert "statement" in gmail_query.FINANCE_KEYWORDS
     assert len(gmail_query.build_query(date(2026, 1, 1))) < gmail_query.MAX_QUERY_CHARS
+
+
+def test_extension_query_is_bounded_by_dates_and_reads_bank_senders_only():
+    query = gmail_query.build_extension_query(date(2024, 11, 19), date(2026, 5, 20))
+
+    assert query.startswith("after:2024/11/19 before:2026/05/20 from:(")
+    assert "hdfcbank.net" in query and "sbicard" in query
+    # No keyword branch and no merchant / wallet / investment senders.
+    for excluded in ("debited", "statement", "swiggy", "paytm", "zerodha", "OR ("):
+        assert excluded not in query, excluded
+    assert len(query) < gmail_query.MAX_QUERY_CHARS
+    assert gmail_query.before_clause(date(2026, 5, 20)) == "before:2026/05/20"

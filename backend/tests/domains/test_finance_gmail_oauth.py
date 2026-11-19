@@ -150,7 +150,8 @@ async def test_first_connect_persists_an_encrypted_connection_and_starts_the_bac
     assert connection.backfill_imported == 0
     assert connection.backfill_window_start is not None
     window_days = (datetime.now(UTC).date() - connection.backfill_window_start).days
-    assert 180 <= window_days <= 186  # six months
+    assert 180 <= window_days <= 186  # the broad query reaches six months; the extension follows
+    assert connection.backfill_extend_before is None
 
 
 async def test_reconnect_swaps_the_credential_in_place_and_keeps_evidence(
@@ -162,7 +163,10 @@ async def test_reconnect_swaps_the_credential_in_place_and_keeps_evidence(
         sample_user.id,
         status="reauth_required",
         history_id="777",
-        backfill_state="done",
+        backfill_state="running",
+        backfill_window_start=date(2024, 11, 19),
+        backfill_extend_before=date(2026, 5, 20),
+        backfill_page_token="t1",
         backfill_imported=42,
         last_sync_error="invalid_grant",
     )
@@ -173,8 +177,12 @@ async def test_reconnect_swaps_the_credential_in_place_and_keeps_evidence(
     assert again.id == connection.id
     assert again.status == "active" and again.last_sync_error is None
     assert decrypt_secret(again.refresh_token_encrypted) == "refresh-token-2"
-    assert again.history_id == "777" and again.backfill_state == "done"
+    assert again.history_id == "777" and again.backfill_state == "running"
     assert again.backfill_imported == 42
+    # An in-flight 24-month extension keeps its position across a reauth.
+    assert again.backfill_extend_before == date(2026, 5, 20)
+    assert again.backfill_window_start == date(2024, 11, 19)
+    assert again.backfill_page_token == "t1"
     stored = (await db.execute(select(FinanceSourceRecord))).scalars().all()
     assert len(stored) == 1
 
@@ -368,6 +376,7 @@ async def test_reconnecting_a_different_mailbox_restarts_the_backfill(db, sample
         backfill_page_token="tok",
         backfill_imported=42,
         rescan_from=date(2026, 10, 1),
+        backfill_extend_before=date(2026, 5, 16),
         last_synced_at=datetime(2026, 11, 1),
     )
     _patch_oauth(monkeypatch, email="someone.else@example.com")
@@ -380,6 +389,7 @@ async def test_reconnecting_a_different_mailbox_restarts_the_backfill(db, sample
     assert again.backfill_state == "running" and again.backfill_imported == 0
     assert again.last_synced_at is None
     assert (datetime.now(UTC).date() - again.backfill_window_start).days in range(180, 187)
+    assert again.backfill_extend_before is None  # an in-flight extension is dropped
 
 
 async def test_callback_failures_redirect_quietly_and_ignore_next(

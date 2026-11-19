@@ -228,3 +228,17 @@ def test_gmail_capture_migration_adds_the_connection_and_evidence_columns(tmp_pa
     record_columns = {c["name"] for c in inspector.get_columns("finance_source_records")}
     assert record_columns.isdisjoint({"dkim_domain", "parse_state", "attachments_json"})
     command.upgrade(config, GMAIL_REVISION)  # and it re-applies cleanly
+
+
+def test_gmail_backfill_extension_migration_adds_and_drops_the_nullable_column(tmp_path):
+    config, url = _config(tmp_path)
+    engine = create_engine(url)
+    extension_revision = "2026_11_19_gmail_backfill_extend"
+
+    command.upgrade(config, extension_revision)
+    columns = {c["name"]: c for c in inspect(engine).get_columns("finance_gmail_connections")}
+    assert columns["backfill_extend_before"]["nullable"] is True
+
+    command.downgrade(config, "2026_11_19_memory_money_value")
+    columns = {c["name"] for c in inspect(engine).get_columns("finance_gmail_connections")}
+    assert "backfill_extend_before" not in columns

@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 
 from app.core import scheduler as scheduler_module
-from app.domains.finance.capture import gmail_client, gmail_service
+from app.domains.finance.capture import evidence, gmail_client, gmail_query, gmail_service
 from app.domains.finance.capture.crypto import decrypt_body, encrypt_secret
 from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
@@ -23,6 +23,10 @@ from app.domains.finance.capture.models import (
 from app.domains.finance.models import FinanceTransaction
 
 SECRET_BODY = "Rs 6,000 spent on card ending 2210 at TOIT"  # noqa: S105  # pragma: allowlist secret
+
+
+# A window already at the 24-month reach: no backward extension is pending.
+FULL_WINDOW = date(2024, 1, 1)
 
 
 def _email(message_id="m1", *, dkim="hdfcbank.net", attachments=()):
@@ -52,7 +56,7 @@ class StubFetcher:
         return self.results.pop(0)
 
 
-async def _connect(db, user_id, **extra):
+async def _connect(db, user_id, *, backfill_window_start=date(2026, 5, 16), **extra):
     connection = FinanceGmailConnection(
         user_id=user_id,
         email="money@example.com",
@@ -60,7 +64,7 @@ async def _connect(db, user_id, **extra):
         scopes=" ".join(gmail_client.GMAIL_SCOPES),
         status="active",
         connected_at=datetime.now(UTC).replace(tzinfo=None),
-        backfill_window_start=date(2026, 5, 16),
+        backfill_window_start=backfill_window_start,
         **extra,
     )
     db.add(connection)
@@ -143,7 +147,7 @@ async def test_the_pass_arguments_are_bounded_and_use_the_composed_query(db, sam
 
 
 async def test_backfill_resumes_then_hands_over_to_incremental(db, sample_user):
-    conn = await _connect(db, sample_user.id)
+    conn = await _connect(db, sample_user.id, backfill_window_start=FULL_WINDOW)
     fetcher = StubFetcher(
         gmail_client.FetchResult(emails=[_email("m1")], page_token="t1", history_id="900"),
         gmail_client.FetchResult(
@@ -173,7 +177,9 @@ async def test_backfill_resumes_then_hands_over_to_incremental(db, sample_user):
 
 
 async def test_resync_is_idempotent_by_message_id(db, sample_user):
-    await _connect(db, sample_user.id, backfill_state="done", history_id="1")
+    await _connect(
+        db, sample_user.id, backfill_window_start=FULL_WINDOW, backfill_state="done", history_id="1"
+    )
     fetcher = StubFetcher(
         gmail_client.FetchResult(emails=[_email("m1")], history_id="2"),
         # a fetcher that ignored known_ids (or a lost race) must still not duplicate
@@ -192,6 +198,7 @@ async def test_expired_history_falls_back_to_a_bounded_query_rescan(db, sample_u
     conn = await _connect(
         db,
         sample_user.id,
+        backfill_window_start=FULL_WINDOW,
         backfill_state="done",
         history_id="1",
         history_synced_at=last_sync,
@@ -209,7 +216,7 @@ async def test_expired_history_falls_back_to_a_bounded_query_rescan(db, sample_u
     assert first.mode == "incremental"
     refreshed = await db.get(FinanceGmailConnection, conn.id)
     assert refreshed.backfill_state == "running"
-    assert refreshed.backfill_window_start == date(2026, 5, 16)  # the reported window stays
+    assert refreshed.backfill_window_start == FULL_WINDOW  # the reported window stays
     assert refreshed.rescan_from == last_sync.date() - timedelta(days=1)
     assert refreshed.history_id == "950"
 
@@ -218,7 +225,7 @@ async def test_expired_history_falls_back_to_a_bounded_query_rescan(db, sample_u
     assert fetcher.calls[1]["query"].startswith("after:2026/10/31 ")
     refreshed = await db.get(FinanceGmailConnection, conn.id)
     assert refreshed.backfill_state == "done" and refreshed.backfill_imported == 6
-    assert refreshed.rescan_from is None and refreshed.backfill_window_start == date(2026, 5, 16)
+    assert refreshed.rescan_from is None and refreshed.backfill_window_start == FULL_WINDOW
 
 
 async def test_invalid_grant_flips_to_reauth_required_and_stops_syncing(db, sample_user):
@@ -389,6 +396,7 @@ async def test_incremental_window_follows_the_watermark_not_the_last_pass(db, sa
     await _connect(
         db,
         sample_user.id,
+        backfill_window_start=FULL_WINDOW,
         backfill_state="done",
         history_id="800",
         history_synced_at=datetime(2026, 11, 3, 10, 0),
@@ -417,6 +425,7 @@ async def test_a_reauth_gap_does_not_shrink_the_incremental_window(db, sample_us
     conn = await _connect(
         db,
         sample_user.id,
+        backfill_window_start=FULL_WINDOW,
         backfill_state="done",
         history_id="800",
         history_synced_at=datetime(2026, 11, 11, 6, 0),
@@ -470,3 +479,123 @@ async def test_sync_errors_are_logged_without_exception_text(db, sample_user, ca
         report = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
     assert report.status == "failed"
     assert SECRET_BODY not in caplog.text
+
+
+# --- The 24-month backward extension (#523) ------------------------------------
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
+
+
+async def test_an_existing_done_connection_starts_the_bank_only_extension(db, sample_user):
+    conn = await _connect(db, sample_user.id, backfill_state="done", history_id="900")
+    fetcher = StubFetcher(gmail_client.FetchResult(emails=[], page_token="t1", history_id="900"))
+
+    report = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+
+    call = fetcher.calls[0]
+    window_start = _today() - gmail_service.BACKFILL_WINDOW
+    assert report.mode == "backfill" and call["mode"] == "backfill"
+    assert call["page_token"] is None
+    assert call["max_messages"] == gmail_client.DEFAULT_MAX_MESSAGES
+    assert call["query"] == gmail_query.build_extension_query(window_start, date(2026, 5, 16))
+    status = await gmail_service.get_status(db, sample_user.id)
+    assert status.backfill.window_start == window_start
+    assert status.backfill.state == "running"
+    refreshed = await db.get(FinanceGmailConnection, conn.id)
+    assert refreshed.backfill_extend_before == date(2026, 5, 16)
+
+
+async def test_the_extension_spreads_over_passes_and_loses_nothing(db, sample_user):
+    watermark = datetime(2026, 11, 3, 10, 0)
+    conn = await _connect(
+        db, sample_user.id, backfill_state="done", history_id="900", history_synced_at=watermark
+    )
+    fetcher = StubFetcher(
+        gmail_client.FetchResult(emails=[_email("m1")], page_token="t1", history_id="999"),
+        gmail_client.FetchResult(emails=[_email("m2")], page_token="t2", history_id="999"),
+        gmail_client.FetchResult(
+            emails=[_email("m3")], page_token=None, history_id="999", backfill_done=True
+        ),
+        gmail_client.FetchResult(emails=[_email("m4")], history_id="950", history_drained=True),
+        gmail_client.FetchResult(emails=[], history_id="950", history_drained=True),
+    )
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    third = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+
+    assert fetcher.calls[1]["page_token"] == "t1"
+    assert fetcher.calls[2]["page_token"] == "t2"
+    assert fetcher.calls[0]["query"] == fetcher.calls[1]["query"] == fetcher.calls[2]["query"]
+    assert third.backfill_done is True
+    refreshed = await db.get(FinanceGmailConnection, conn.id)
+    assert refreshed.backfill_state == "done" and refreshed.backfill_extend_before is None
+    # Backfill passes never advance the incremental watermark.
+    assert refreshed.history_id == "900" and refreshed.history_synced_at == watermark
+
+    fourth = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert fourth.mode == "incremental"
+    assert fetcher.calls[3]["history_id"] == "900"
+    assert fetcher.calls[3]["since"] == date(2026, 11, 2)  # from the original watermark
+
+    fifth = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert fifth.mode == "incremental"  # the extension runs exactly once
+    assert fetcher.calls[4]["mode"] == "incremental"
+
+
+async def test_the_extension_is_idempotent_over_stored_evidence(db, sample_user):
+    await _connect(db, sample_user.id, backfill_state="done", history_id="900")
+    await evidence.store_email(db, sample_user.id, _email("m1"))
+    stored = (await _records(db))[0]
+    stored.parse_state = "extracted"
+    await db.flush()
+    fetcher = StubFetcher(
+        gmail_client.FetchResult(
+            emails=[_email("m1"), _email("m2")], history_id="900", backfill_done=True
+        )
+    )
+
+    report = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+
+    assert fetcher.calls[0]["known_ids"] == {"m1"}
+    assert report.stored == 1 and report.duplicates == 1
+    records = {r.external_message_id: r for r in await _records(db)}
+    assert sorted(records) == ["m1", "m2"]
+    assert records["m1"].parse_state == "extracted"
+
+
+async def test_a_new_connection_backfills_broadly_then_extends(db, sample_user, monkeypatch):
+    class Creds:
+        refresh_token = "rt"  # noqa: S105
+        scopes = list(gmail_client.GMAIL_SCOPES)
+
+    monkeypatch.setattr(gmail_client, "exchange_code", lambda code: Creds())
+    monkeypatch.setattr(gmail_client, "fetch_account_email", lambda creds: "new@example.com")
+    conn = await gmail_service.connect(db, sample_user.id, "code")
+    assert conn.backfill_extend_before is None
+    broad_start = _today() - gmail_service.BROAD_QUERY_WINDOW
+    assert conn.backfill_window_start == broad_start
+
+    fetcher = StubFetcher(
+        gmail_client.FetchResult(
+            emails=[_email("m1")], page_token=None, history_id="500", backfill_done=True
+        ),
+        gmail_client.FetchResult(
+            emails=[_email("m2")], page_token=None, history_id="500", backfill_done=True
+        ),
+        gmail_client.FetchResult(emails=[], history_id="500", history_drained=True),
+    )
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert fetcher.calls[0]["query"] == gmail_query.build_query(broad_start)
+
+    await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert fetcher.calls[1]["mode"] == "backfill"
+    assert fetcher.calls[1]["query"] == gmail_query.build_extension_query(
+        _today() - gmail_service.BACKFILL_WINDOW, broad_start
+    )
+
+    third = await gmail_service.sync_user(db, sample_user.id, fetcher=fetcher)
+    assert third.mode == "incremental"
+    assert fetcher.calls[2]["history_id"] == "500"

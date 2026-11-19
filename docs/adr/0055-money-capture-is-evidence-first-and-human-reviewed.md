@@ -234,6 +234,15 @@ per scheduler pass, then switches to `history.list` from a stored watermark with
 re-scan when Gmail's history expires. Each message is stored as immutable evidence with its
 DKIM-authenticated signing domain and PDF attachment metadata (#353).
 
+Amendment (2026-11-19, #523): the import window is now 24 months (`BACKFILL_WINDOW`). The broad query
+(allowlist OR keywords) still covers only the first six months (`BROAD_QUERY_WINDOW`); older mail is
+read from the bank/card sender group only, and trust still comes from DKIM at processing. Existing
+connections extend backward once from their current window start (newest first, the same per-pass
+caps and pre-triage, spread across scheduler passes) while the incremental watermark stays untouched,
+so nothing arriving meanwhile is lost. Why: production held six months, so annual memberships and card
+fees had no prior cycle for the recurring detector and 12-month trends had half their history. Cost:
+a one-time batch of extra extraction model calls on the owner's own LLM provider.
+
 ## Addendum #5 (2026-11-16): AI reads, code verifies
 
 Deterministic templates are no longer the extraction path; the rule "the LLM never supplies an
