@@ -20,7 +20,7 @@ The owner must always be able to understand the product. Each stage ends by upda
 | Working state | `.scratch/missions/<issue>-<slug>/` | `mission.json`, the rendered `mission.html` and `evidence/` (screenshots, traces). Gitignored. The issue and the page can rebuild it. |
 | Code | Task branches, then `main` | Task agents never push `main`. See [Merging](#merging). |
 
-`scripts/loop/mission.schema.json` defines `mission.json`. Each stage fills in its own part of it.
+`scripts/loop/mission.schema.json` defines `mission.json`. Each stage fills in its own part of it, and after the first write changes it only through `node scripts/loop/mission.mjs` (usage: `scripts/loop/README.md`), which stamps the real time, validates and re-renders the page.
 
 ## Sizes
 
@@ -44,7 +44,7 @@ A bug fix is not a feature. Use `/diagnosing-bugs`, or `/production-debug` for t
 2. For M and L features, start a Sonnet research subagent in the background at once. It finds similar features in 3–5 real products and returns, for each, the idea, a verdict (`steal` / `avoid` / `note`) and a URL. It looks for patterns to borrow, not for feature parity.
 3. Interview the owner. **Ask one question per message, and always give your recommended answer**, so the owner can push back on something concrete. Walk the decision tree in dependency order. Prefer multiple-choice questions.
 4. Challenge the idea, don't just transcribe it. Hold every idea against the **Powerful but simple** rule in `AGENTS.md`: can an existing primitive do this? Does it add a mode, a screen, a noun or a confirmation? When the owner is vague, say what you think they mean and ask whether that's right. When an idea is weak, say so and say why.
-5. Offer 2–3 approaches with trade-offs, cite the research findings, and recommend one.
+5. Offer 2–3 approaches with trade-offs, cite the research findings, and recommend one. For a UI change, the owner sees them first as side-by-side mock-ups (`brief.mockups`).
 6. Write the brief:
    - the problem in one paragraph;
    - the chosen approach;
@@ -125,17 +125,23 @@ Fill `mission.json` (`stage: "plan"`, `plan`, `tests.scenarios` all `pending`), 
 
 ### Merging
 
-- Merge branches **in dependency order**. Run `make test-backend test-frontend lint typecheck` after each merge.
+- Merge branches **in dependency order**. Local `make` checks are optional: each task agent runs its own, and CI is the gate.
 - A cleanly merged branch can still break behaviour (a semantic conflict). Fix it in an integration commit rather than reopening the task.
 - After the last merge, run `/code-review` over the combined diff and fix what it finds.
-- Push `main` once per wave. Each push deploys staging, and a red `main` blocks every other session.
+- Push `main` once per wave and gate on CI: watch the run for your commit, and send a red run back to the task that broke it before the next wave starts. Each push deploys staging, and a red `main` blocks every other session.
 - Before pushing, check the last finished CI run on main: `gh run list --workflow CI --branch main --status completed --limit 1`. Other sessions push too, and a newer push cancels the older run, so a break can surface on your commit. If main is already red, fix it or tell the owner before you push on top of it.
 
 ## 4. Verify
 
 **Goal:** proof that the feature works on staging, which the owner can check in five minutes. Run by the orchestrator, with Haiku testers.
 
-Wait for the `Deploy Staging` workflow to go green for the commit (`gh run watch`). Then run the layers:
+### Prerequisites
+
+Journey scripts and testers sign in as the staging test account (`E2E_EMAIL` / `E2E_PASSWORD`). The **owner** creates it, once, with `node scripts/e2e/new-staging-account.mjs`: it refuses anything but staging, generates the password, writes the gitignored `frontend/e2e/.env.e2e.local` and sets the repository secrets without printing them. Agents never mint credentials. When the account is missing or its login fails, stop and ask the owner to run the script.
+
+### Layers
+
+Wait for the `Deploy Staging` workflow to go green for the commit (`gh run watch`), and check that it really deployed the feature: its *Deploy on VM* step ran for a sha that contains it, and `/api/health` on staging reports that sha. A green run can skip the VM. Then run the layers:
 
 | Layer | What | Who | Runs |
 | --- | --- | --- | --- |
@@ -145,7 +151,7 @@ Wait for the `Deploy Staging` workflow to go green for the commit (`gh run watch
 
 - Exploration agents report each scenario as `pass` / `fail` / `skip`, with evidence and notes. A `fail` comes with steps to reproduce.
 - When an explored scenario passes and covers a journey worth keeping, a Sonnet task turns it into a committed journey script. Exploration finds problems. Scripts stop them coming back.
-- **Docs:** a Haiku pass compares the changed modules against their pages on the docs site (`docs-site/`). A Sonnet task updates the pages. Code wins: the docs follow the code, never the other way round.
+- **Docs:** a Haiku pass compares the changed modules against their pages on the docs site (`docs-site/`), scoped to the plan's `owns` so other sessions' changes don't show up (`make docs-drift SINCE=<sha> MISSION=<dir>`). A Sonnet task updates the pages. Code wins: the docs follow the code, never the other way round.
 - Failures go back to Build as new tasks. Repeat until every scenario passes or the owner accepts a known gap.
 
 Fill `tests` and `docs` in `mission.json`, set `stage: "verify"` and republish. Every acceptance criterion now shows the scenarios that prove it and their screenshots.

@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Owner-only. Runs after the owner says ship for a specific `loop` issue: tags the next release, watches the production deploy, checks health and closes the issue.
+description: 'Owner-only. Runs after the owner says ship for a specific `loop` issue: tags the next release, watches the production deploy, checks health and closes the issue.'
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Stage 5 of the loop. Shared rules: [docs/agents/loop.md](../../../docs/agents/loop.md).
 
-Mission folder: `.scratch/missions/<issue>-<slug>/`. "Republish" means: `node scripts/loop/render_mission.mjs <dir>`, then the Artifact tool on `<dir>/mission.html` with the SAME file path every time. No Artifact tool: give the owner the absolute path of `mission.html`.
+Mission folder: `.scratch/missions/<issue>-<slug>/`. Change it only with `node scripts/loop/mission.mjs <command> <dir> …`, which re-renders `mission.html`. "Republish" means the Artifact tool on `<dir>/mission.html` with the SAME file path every time. No Artifact tool: give the owner the absolute path of `mission.html`.
 
 ## Steps
 
@@ -20,4 +20,4 @@ Mission folder: `.scratch/missions/<issue>-<slug>/`. "Republish" means: `node sc
 4. **Watch the deploy.** `gh run list --workflow "Deploy Production" --limit 1`, then `gh run watch <id> --exit-status`.
 5. **Check health.** `curl -fsS https://jarvis-assist.help/api/health`. On any failure: stop, tell the owner, and use `/production-debug`. Do not retag.
 6. **Close out.** Close the issue with a comment linking the mission page: `gh issue close <n> --comment "Shipped as vX.Y.Z. Mission: <url>"`. Cloud sessions lack GraphQL, so there use REST: `gh api repos/aasish-r/jarvis/issues/<n>/comments -f body=...`, then `gh api -X PATCH repos/aasish-r/jarvis/issues/<n> -f state=closed`.
-   In `mission.json` set `stage: "shipped"`, `gates.ship: "approved"`, add a `log` entry with the version, then render and republish.
+   Then `mission.mjs stage <dir> shipped`, `gate <dir> ship approved`, `clear-ask <dir>` and `log <dir> "Shipped as vX.Y.Z."`, and republish.
