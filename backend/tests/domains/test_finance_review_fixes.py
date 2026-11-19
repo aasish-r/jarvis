@@ -383,7 +383,7 @@ async def test_one_bad_row_never_costs_the_owners_requeue(db, sample_user, monke
             select(FinanceImportCursor).where(FinanceImportCursor.source == "capture-requeue")
         )
     ).scalar_one()
-    assert marker.watermark == "requeue-v2"
+    assert marker.watermark == requeue.REQUEUE_VERSION
 
 
 async def test_answering_which_account_never_posts_past_a_repeat_question(db, sample_user):

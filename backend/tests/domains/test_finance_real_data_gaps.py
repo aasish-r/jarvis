@@ -779,7 +779,7 @@ async def test_the_requeue_rebooks_v039_rows_in_place_once(db, sample_user):
             select(FinanceImportCursor).where(FinanceImportCursor.source == "capture-requeue")
         )
     ).scalar_one()
-    assert marker.watermark == "requeue-v2"
+    assert marker.watermark == requeue.REQUEUE_VERSION
     assert await requeue.requeue_existing(db, user_id) == 0  # idempotent if re-run
     assert await requeue.requeue_v2(db, user_id) == 0
 
