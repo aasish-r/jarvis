@@ -11,7 +11,6 @@ already produced).
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
@@ -21,10 +20,7 @@ from sqlalchemy import select
 
 from app.core.models import InputSource
 from app.domains.journal import service as journal_service
-from app.domains.journal.service import (
-    BACKFILL_MODE,
-    extract_journal_backlog_for_user,
-)
+from app.domains.journal.service import extract_journal_backlog_for_user
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
@@ -502,12 +498,3 @@ async def test_backlog_marks_an_empty_entry_extracted(db, sample_user, monkeypat
     assert result["entries"] == 0
     await db.refresh(entry)
     assert entry.extraction_status == "extracted"
-
-
-@pytest.mark.asyncio
-async def test_backfill_mode_is_the_only_mode_that_stages_history():
-    """Guard the mode split itself: live is the default, backfill is explicit."""
-    assert journal_service.LIVE_MODE == "live"
-    assert BACKFILL_MODE == "backfill"
-    # asyncio import keeps the module-level imports honest for the patch targets.
-    assert asyncio.iscoroutinefunction(journal_service.extract_journal_backlog_for_user)

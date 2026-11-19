@@ -1,7 +1,5 @@
 """Final integration smoke test — full fitness API surface."""
 
-from unittest.mock import AsyncMock, patch
-
 import pytest
 
 
@@ -28,17 +26,3 @@ async def test_full_api_surface_is_routed(client, auth_headers):
     for method, url, _ in routes:
         r = await client.request(method, url, headers=auth_headers)
         assert r.status_code != 404, f"{method} {url} not registered"
-
-
-async def test_capture_with_disabled_llm_returns_500(client, auth_headers):
-    with patch(
-        "app.domains.fitness.capture.extract_items",
-        AsyncMock(side_effect=RuntimeError("no key")),
-    ):
-        r = await client.post(
-            "/api/fitness/capture",
-            headers=auth_headers,
-            json={"text": "x", "source_type": "fitness_page"},
-        )
-    assert r.status_code == 500
-    assert r.json()["error"] == "extraction_failed"

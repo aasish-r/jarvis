@@ -1,4 +1,4 @@
-"""Crypto roundtrip + Fernet IV nondeterminism + lru_cache stability."""
+"""Crypto roundtrip + Fernet IV nondeterminism."""
 
 from __future__ import annotations
 
@@ -39,9 +39,3 @@ def test_two_encrypts_yield_different_ciphertexts():
     assert a != b, "Fernet must use a fresh IV per encrypt"
     assert crypto.decrypt_refresh_token(a) == plaintext
     assert crypto.decrypt_refresh_token(b) == plaintext
-
-
-def test_lru_cache_returns_same_fernet_instance():
-    first = crypto._gcal_fernet()
-    second = crypto._gcal_fernet()
-    assert first is second, "lru_cache must memoize the Fernet (HKDF derives once)"

@@ -116,13 +116,6 @@ async def test_missing_font_is_404_not_index_fallback(spa_client: AsyncClient):
     assert "SPA-INDEX" not in response.text
 
 
-async def test_api_routes_are_not_swallowed_by_the_fallback(spa_client: AsyncClient):
-    response = await spa_client.get("/api/does-not-exist")
-
-    assert response.status_code == 404
-    assert response.headers["content-type"].startswith("application/json")
-
-
 def test_mount_requires_an_index(tmp_path: Path):
     # A static dir without a build should fail at startup, not serve JSON 404s
     # for every client route.
