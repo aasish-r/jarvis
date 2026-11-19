@@ -11,6 +11,8 @@ covers:
   - frontend/src/components/RepeatEditor.tsx
   - frontend/src/viewComponents/GoalListView.tsx
   - frontend/src/hooks/useGoals.ts
+  - frontend/src/components/GoalDetailModal.tsx
+  - frontend/src/hooks/useGoalProgress.ts
   - backend/app/domains/goals/**
   - backend/app/ai/capabilities/goals.py
 ---
@@ -23,6 +25,7 @@ Planner, then **Goals**, at `/goals`. The conversation stays on the left on desk
 
 ## What you can do
 
+- **See a goal's story.** Tap a goal's name to open it. You see its description, why, status, life area, target progress and target date. Below that is every progress note your journal recorded, newest first, each with its date and mood. It's read-only; edit with **Edit** on the card. If there are no notes yet, write about the goal in your journal.
 - **Create a goal** with **+ New goal**. The form asks "What are you working toward?" and "Why does this matter?". You can also set a life area (None, Work, Personal) and a parent goal.
 - **Edit a goal** with **Edit** on its card. You can change the description, the reason, the life area and the parent goal.
 - **Activate or deactivate** a goal with the status button on its card. Only active goals appear in [Progress](/modules/progress/).
@@ -48,4 +51,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 
 - **Habit**: a repeating task linked to a goal. How much you planned, did and have left this week is worked out from your tasks.
 - **Quota**: "N times a week or month", with no set day.
+- **Progress note**: a line about a goal, with a date and a mood from 1 to 5, that Jarvis saves from your journal.
 - **Missed**: a past habit day the system closed after a two-day grace.
