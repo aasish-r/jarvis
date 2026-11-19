@@ -8,6 +8,7 @@ through ``money.rupees_to_minor``; nothing here rounds.
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -23,7 +24,7 @@ from app.domains.finance.models import (
     FinanceTransaction,
 )
 
-AccountKind = Literal["bank", "credit_card", "investment", "wallet"]
+AccountKind = Literal["bank", "credit_card", "investment", "wallet", "loan"]
 TransactionDirection = Literal["expense", "refund", "income", "transfer", "investment", "family"]
 FamilyFlow = Literal["out", "in"]
 """Which way a family row's money went: ``out`` sent, ``in`` received."""
@@ -766,6 +767,65 @@ class HoldingsSummary(BaseModel):
     sources: list[HoldingSource] = Field(default_factory=list)
     by_kind: list[HoldingKindTotal] = Field(default_factory=list)
     top: list[HoldingResponse] = Field(default_factory=list)
+
+
+# --- Loans (#541) ---------------------------------------------------------------
+
+
+def is_short(shortfall_minor: int | None, dp_to_loan_percent: str | None) -> bool:
+    """True when the lender's report says the pledge no longer covers the loan.
+
+    The report states its own safety, so nothing is computed against an invented
+    band: short means a positive shortfall, or a DP-to-loan (decimal string, as the
+    report states it) below 100. Unknown or unreadable figures are not short.
+    """
+    if shortfall_minor is not None and shortfall_minor > 0:
+        return True
+    if dp_to_loan_percent is None:
+        return False
+    try:
+        return Decimal(dp_to_loan_percent) < 100
+    except InvalidOperation:
+        return False
+
+
+class LoanResponse(BaseModel):
+    """One loan account and the figures of the lender's newest valuation report.
+
+    ``outstanding_minor`` is the account's balance (the report's "Loan Amount",
+    lowered by payments since). Every other figure is the report's own and is
+    ``None`` before any report. Interest and charges are recorded on the loan,
+    never booked as spending.
+    """
+
+    account_id: str
+    name: str
+    institution: str | None = None
+    account_ref: str | None = None
+    """The lender's loan account number (``"234760"``)."""
+    sanction_minor: int | None = None
+    outstanding_minor: int
+    outstanding_interest_minor: int | None = None
+    outstanding_charges_minor: int | None = None
+    drawing_power_minor: int | None = None
+    available_for_disbursement_minor: int | None = None
+    shortfall_minor: int | None = None
+    dp_to_loan_percent: str | None = None
+    """Decimal string as the report states it ("132.40"); never a float."""
+    pledged_value_minor: int | None = None
+    """Sum of the market values of the pledged scrips."""
+    as_of: date | None = None
+    """The report's "as on" date; ``None`` before any report."""
+    low_coverage: bool = False
+    """``is_short(shortfall_minor, dp_to_loan_percent)``."""
+    note: str | None = None
+
+
+class LoansResponse(BaseModel):
+    """Every open loan account; never part of Available."""
+
+    loans: list[LoanResponse] = Field(default_factory=list)
+    total_outstanding_minor: int = 0
 
 
 # --- Available -----------------------------------------------------------------
