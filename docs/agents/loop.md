@@ -73,6 +73,8 @@ Each task in the issue uses this format, and the same fields go into `mission.js
 - done when: AC2, AC3 hold; `make test-backend` passes
 ```
 
+A `local` task adds one line, `- local because: <what it needs that a cloud session lacks>` (see [Runners](#runners)).
+
 - **owns** lists every file the task may create or change. Two tasks in the same wave never own the same file. A file a task needs but doesn't own is read-only for it.
 - **done when** names the acceptance criteria the task proves and the command that proves it.
 
@@ -94,10 +96,12 @@ Pick the cheapest model that will get it right:
 
 ### Runners
 
+**Cloud is the default.** The owner wants as much of the loop as possible to run on cloud agents, not on their machine. Every task is `cloud` unless it needs something only this machine has. A `local` task says what that is in its task block (`- local because: …`) and in `mission.json` (`local_because`), and `check_plan.mjs` fails a `local` task that has no reason. "It's small", "it's faster to merge" and "I want to watch it" are not reasons.
+
 | Runner | Use when | How it reports |
 | --- | --- | --- |
-| `cloud` | The task is independent, its brief is complete, and it ends in a branch. | Comments on the issue: `T3 done · branch <name> · <test command> passed`, or `T3 blocked · <question>`. Cloud sessions can't message the orchestrator, so the issue is the channel. |
-| `local` | The task needs back-and-forth or local-only access (staging SSH, the Android SDK, the owner's browser). It runs as a subagent in its own worktree. | Its final report. |
+| `cloud` | **Default.** Any task whose brief stands on its own and that ends in a branch. | Comments on the issue: `T3 done · branch <name> · <test command> passed`, or `T3 blocked · <question>`. Cloud sessions can't message the orchestrator, so the issue is the channel. |
+| `local` | Only when the task needs local-only access: staging SSH, the Android SDK, the owner's browser or credentials, or live back-and-forth with the owner. It runs as a subagent in its own worktree. | Its final report. |
 | `lead:<name>` | A workstream of 3+ related tasks in one area. The lead is a Sonnet (or Opus) agent, local subagent or cloud session, that runs its own workers. Subagents can nest 3 levels deep. It integrates the workstream and reports **one** branch. | Same as its runner. |
 
 Every brief stands on its own: the issue number, the task block, the files it owns, the acceptance criteria, the commands to run and how to report. A cloud agent never sees this conversation.
