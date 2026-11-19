@@ -78,7 +78,7 @@
             "done_when": "AC1, AC2, AC4 hold; `make test-frontend` passes", "status": "done", "branch": "task/t4-trend-badge"
           },
           {
-            "id": "T5", "title": "Update finance domain README", "model": "haiku", "runner": "local", "depends": ["T2"],
+            "id": "T5", "title": "Update finance domain README", "model": "haiku", "runner": "local", "depends": [],
             "owns": ["backend/app/domains/finance/README.md"],
             "done_when": "README describes trends", "status": "running"
           }
