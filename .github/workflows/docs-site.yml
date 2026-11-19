@@ -1,0 +1,82 @@
+name: Docs site
+
+# Builds docs.jarvis-assist.help (docs-site/), checks the generated capabilities
+# page, warns about docs drift, and deploys to Firebase Hosting target `docs`.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs-site/**"
+      - "scripts/docs/**"
+      - "backend/app/ai/capabilities/**"
+      - "backend/app/domains/**"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/docs-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-site
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    env:
+      CAN_DEPLOY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DOCS != '' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: docs-site/.nvmrc
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Test docs scripts
+        run: python3 -m unittest discover -s scripts/docs -p 'test_*.py' -v
+
+      - name: Capabilities page is current
+        run: python3 scripts/docs/gen_capabilities.py --check
+
+      - name: Docs drift (warn only)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          since="$BEFORE"
+          if [ -z "$since" ] || ! git cat-file -e "$since^{commit}" 2>/dev/null; then
+            since="HEAD~1"
+          fi
+          python3 scripts/docs/check_drift.py --since "$since" --uncovered
+
+      - name: Install
+        working-directory: docs-site
+        run: npm ci
+
+      - name: Build
+        working-directory: docs-site
+        run: |
+          npm run build
+          test -f dist/llms.txt
+          test -f dist/llms-full.txt
+
+      - name: Deploy skipped (no FIREBASE_SERVICE_ACCOUNT_DOCS secret)
+        if: env.CAN_DEPLOY != 'true'
+        run: echo "::notice::Docs built but not deployed. Add the FIREBASE_SERVICE_ACCOUNT_DOCS repository secret to deploy."
+
+      - name: Deploy to Firebase Hosting
+        if: env.CAN_DEPLOY == 'true' && github.ref == 'refs/heads/main'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DOCS }}
+          projectId: jarvis-495510
+          target: docs
+          channelId: live
