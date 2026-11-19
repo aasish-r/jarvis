@@ -50,7 +50,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, confirmation when the alert proves it, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -736,7 +736,9 @@ ordinary ledger writes, and nothing books from text code has not verified.
    initial of another name, or the first name alone among rail words; "Aasish Kumar" is not
    "Aasish Rampalli") → `transfer` when the alert names another own account, else it stages
    `self_transfer_unpaired` ("₹X to … — moved to your own account?": Yes, my account / No, a
-   payment). A rule replaces the model's type doubts (`low_confidence`, `type_unclear`,
+   payment); (7) **moved wording** (`hygiene.says_moved`: "Transfer to payee Car", "Card
+   payment to …") on a debit no rule above placed: the row stays an expense but stages
+   `type_unclear` ("spending or money moved?"), so it counts nowhere until answered. A rule replaces the model's type doubts (`low_confidence`, `type_unclear`,
    `type_conflict`) like a payee rule does; the money checks stay. The model's type stands
    when no rule fires. **Pairing**: a `transfer` debit on one own account and a `transfer`
    credit of the same amount on another within 3 days (from the stored assessment's direction),
@@ -775,6 +777,28 @@ ordinary ledger writes, and nothing books from text code has not verified.
    rule), tags `car`, `toll`, "Toll at <plaza>" and the plaza (only when it has no place yet) — a
    posted row keeps its amount and status; a waiting one drops `no_account` and asks its next
    question or posts. Last, the retired "Not mine" answer is dropped from stored options.
+   **Related repeats** (`pipeline._find_related_repeat`, after the exact matcher finds nothing;
+   always a *medium* match, so the existing `possible_duplicate` question asks, never a merge, and
+   `duplicate_answer: same` answers it): (a) a **toll** the tag's wallet and another account both
+   report: the same amount on the same day where one side is a FASTag toll (wallet account, tag
+   `toll`) and the other, on a different account, names a toll / plaza / FASTag / NHAI (the UPI
+   or card side), either arriving first; (b) a **card bill** reported twice: the same amount
+   within one day where both payees read as a card bill (`hygiene.reads_card_bill`: CRED, "bank
+   credit card", "card payment/bill/dues", SuperCard) or the older row is tagged `credit-card`,
+   on any account (the CRED payment and the bank's own alert). A return trip through one plaza on
+   the tag itself is still two tolls (a toll dedupes by its own key on the same wallet).
+   **Money-hygiene backfill** (`own_money.hygiene_once`, once per owner after the own-money
+   backfill, before the requeue; marker source `money-hygiene`, watermark
+   `money-hygiene-v1`; a failure rolls back and retries): rows already **posted** from Gmail,
+   not `user_edited`, not already asking or answered (a row keeping a question other than its
+   account's is skipped), that (i) repeat an *older* row by the related-repeat rules (the newer of
+   the pair asks, so one answer settles it: `possible_duplicate`), or (ii) are typed `expense`
+   and are tagged `credit-card` / `loan` / `transfer`, read as moved wording, or a rule above
+   would call a transfer (`type_unclear`) are turned into Money questions. **They are never
+   retyped, re-valued or deleted**: the row goes `needs_review` with the deterministic question
+   and its candidate stages the reason; an owner payee rule that sets a type is respected. The
+   bell mirrors them under its cap (`MAX_MONEY_ITEMS`, "N more on Money"); re-running raises
+   nothing new. Tests: `tests/domains/test_finance_money_hygiene.py`.
    **Family**: a payee rule of type `family` wins over every own-money rule (so a family member
    is never a self-transfer; a relative who only shares the owner's surname never matches the
    self-name rule anyway). The leg is booked at its plain type first (debit → expense, credit →

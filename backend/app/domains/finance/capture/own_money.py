@@ -32,6 +32,8 @@ from whom — first rule wins:
    ``transfer`` when the alert names another own account, else it stages
    ``self_transfer_unpaired`` ("Moved to your own account?") until its other leg
    pairs.
+7. **Moved wording** — "Transfer to payee Car", "Card payment to ...": no own account
+   named, so the row stays an expense but asks "spending or money moved?".
 
 :func:`pair` then merges the two legs of one move into **one** row: a debit on
 one own account and a credit of the same amount on another within
@@ -59,7 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import fastag, investments, pipeline, verify
+from app.domains.finance.capture import fastag, hygiene, investments, pipeline, verify
 from app.domains.finance.capture.accounts import institution_key, same_institution
 from app.domains.finance.capture.candidate import ParsedCandidate, normalize_merchant
 from app.domains.finance.capture.crypto import decrypt_body
@@ -200,6 +202,7 @@ class Flow:
     """What a deterministic rule says one leg is."""
 
     # own_account | wallet_load | card_bill | card_payment | investment | redemption | self_name
+    # | moved_wording
     rule: str
     booking_type: str
     counterparty: str | None = None
@@ -333,6 +336,10 @@ def classify(
         if len(destination) == 1:
             return Flow("own_account", "transfer", counter_account_id=destination[0].id)
         return Flow("self_name", "transfer", stage_reason=SELF_UNPAIRED)
+    if side == "debit" and hygiene.says_moved(*payees):
+        # "Transfer to payee Car", "Card payment to ...": money sent to someone we cannot
+        # place, so it asks "spending or money moved?" instead of counting as spent.
+        return Flow("moved_wording", "expense", stage_reason=verify.TYPE_UNCLEAR)
     return None
 
 
@@ -947,3 +954,161 @@ async def backfill_once(db: AsyncSession, user_id: str) -> None:
     except Exception:  # noqa: BLE001 - the next pass retries
         await db.rollback()
         logger.exception("finance own-money backfill failed user=%s", user_id)
+
+
+# --- One-time questions over rows that look like own money or repeats --------
+
+HYGIENE_SOURCE = "money-hygiene"
+HYGIENE_VERSION = "money-hygiene-v1"
+
+
+async def _hygiene_reason(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    record: FinanceSourceRecord,
+    reading: Reading | None,
+    candidate: FinanceCaptureCandidate,
+    *,
+    owner_name: str | None,
+    owned: list[FinanceAccount],
+    account: FinanceAccount | None,
+) -> str | None:
+    """Why this posted row should ask, or ``None``: a repeat of an older row (the
+    newer of two asks, so one answer settles the pair), else money that may be moving
+    between the owner's own accounts."""
+    match = await pipeline._find_related_repeat(  # noqa: SLF001 - the capture matcher
+        db,
+        user_id,
+        candidate,
+        exclude_transaction_id=row.id,
+        direction=row.direction,
+        flow=row.flow,
+    )
+    if match.kind == "medium" and match.transaction_id:
+        other = await finance_service.get_transaction(db, user_id, match.transaction_id)
+        if other is not None and (other.created_at, other.id) < (row.created_at, row.id):
+            return pipeline.REASON_DUPLICATE
+    if row.direction != "expense":
+        return None
+    if hygiene.has_own_money_tag(row.tags) or hygiene.says_moved(row.counterparty, row.merchant):
+        return verify.TYPE_UNCLEAR
+    if reading is not None:
+        flow = classify(
+            side=reading.direction,
+            account=account,
+            account_kind=reading.account_kind,
+            payees=[row.counterparty, row.merchant],
+            body=_body(record),
+            owner_name=owner_name,
+            owned=owned,
+        )
+        if flow is not None and flow.booking_type == "transfer":
+            return verify.TYPE_UNCLEAR
+    return None
+
+
+async def raise_hygiene_questions(db: AsyncSession, user_id: str) -> int:
+    """Ask about posted rows that look like own money or a repeated charge.
+
+    Rows booked before these rules counted own-money movement and repeats as
+    spending. They are **never rewritten**: each becomes a Money question (the
+    deterministic "spending or money moved?" or the existing "a separate payment?"),
+    which the bell mirrors under its cap. Owner-edited rows, rows the owner already
+    answered, and rows already asking are skipped, so re-running changes nothing.
+    """
+    owner_name = await _owner_name(db, user_id)
+    owned = await _owned_accounts(db, user_id)
+    by_id = {account.id: account for account in owned}
+    result = await db.execute(
+        select(FinanceTransaction)
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == "gmail",
+            FinanceTransaction.user_edited.is_(False),
+            FinanceTransaction.status == "posted",
+            FinanceTransaction.direction.in_(("expense", "transfer")),
+        )
+        .order_by(FinanceTransaction.created_at, FinanceTransaction.id)
+    )
+    raised = 0
+    for row in list(result.scalars().all()):
+        account = by_id.get(row.account_id) if row.account_id else None
+        if row.review_question and (
+            account is None
+            or row.review_question != finance_service.account_review_question(account)
+        ):
+            continue  # already asked, or answered: the owner's answer stands
+        record = await _record_of(db, user_id, row)
+        if record is None:
+            continue
+        candidate = await pipeline.candidate_for_source(db, user_id, record.id)
+        if candidate is None:
+            continue
+        reason = await _hygiene_reason(
+            db,
+            user_id,
+            row,
+            record,
+            _reading(record),
+            candidate,
+            owner_name=owner_name,
+            owned=owned,
+            account=account,
+        )
+        if reason == verify.TYPE_UNCLEAR:
+            rule = await finance_service.find_payee_rule(db, user_id, row.counterparty)
+            if rule is None:
+                rule = await finance_service.find_payee_rule(db, user_id, row.merchant)
+            if rule is not None and rule.direction:
+                continue  # the owner's payee rule decided its type
+        if reason is None:
+            continue
+        question, options = question_for(
+            reason,
+            side=None,
+            amount_minor=row.amount_minor,
+            payee=row.merchant or row.counterparty,
+            booking_type=row.direction,
+            day=row.occurred_on,
+            account=account,
+        )
+        candidate.status = pipeline.STAGED
+        candidate.review_reasons = [reason]
+        candidate.transaction_id = row.id
+        await finance_service.update_transaction(
+            db,
+            user_id,
+            row,
+            {"status": "needs_review", "review_question": question, "review_options": options},
+            owner_edit=False,
+        )
+        raised += 1
+    return raised
+
+
+async def hygiene_once(db: AsyncSession, user_id: str) -> None:
+    """:func:`raise_hygiene_questions` once per owner (marker: a
+    ``finance_import_cursors`` row, source ``money-hygiene``); never raises."""
+    result = await db.execute(
+        select(FinanceImportCursor).where(
+            FinanceImportCursor.user_id == user_id,
+            FinanceImportCursor.source == HYGIENE_SOURCE,
+        )
+    )
+    marker = result.scalar_one_or_none()
+    if marker is not None and marker.watermark == HYGIENE_VERSION:
+        return
+    try:
+        raised = await raise_hygiene_questions(db, user_id)
+        if marker is None:
+            marker = FinanceImportCursor(user_id=user_id, source=HYGIENE_SOURCE)
+            db.add(marker)
+        marker.watermark = HYGIENE_VERSION
+        marker.last_synced_at = pipeline.utcnow()
+        await db.commit()
+        logger.info("finance money-hygiene questions user=%s raised=%d", user_id, raised)
+    except Exception:  # noqa: BLE001 - the next pass retries
+        await db.rollback()
+        logger.exception("finance money-hygiene backfill failed user=%s", user_id)
