@@ -652,6 +652,8 @@ async def _create_from_candidate(
                 "place": parsed.place,
             }
         )
+        if parsed.one_off and direction == "expense":
+            data["one_off"] = True
     if status == "needs_review":
         data["review_question"] = review_question
         data["review_options"] = review_options or []

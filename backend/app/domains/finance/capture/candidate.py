@@ -61,6 +61,9 @@ class ParsedCandidate:
     # The sender's bank, so the "Which account?" question offers that bank first.
     account_institution: str | None = None
     account_tail: str | None = None
+    # Capture's proposal for an Expense (``capture/one_off.py``); never set on a
+    # re-read, never written over the owner's flip.
+    one_off: bool = False
 
 
 # --- Suggested Head (deterministic; no model on the ingestion path) ------------

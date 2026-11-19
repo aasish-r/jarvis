@@ -1716,6 +1716,37 @@ async def month_spend(db: AsyncSession, user_id: str, day: date) -> tuple[int, i
     return total, one_off
 
 
+async def head_monthly_spend(
+    db: AsyncSession, user_id: str, head_id: str, day: date, months: int
+) -> list[int]:
+    """The Head's net My share for each of the ``months`` complete months before
+    ``day``'s month (oldest first). Live, posted, non-One-off rows only, so a past
+    One-off never inflates the baseline a new one is judged against."""
+    month = windows.month_start(day)
+    starts = [windows.add_months(month, -offset) for offset in range(months, 0, -1)]
+    result = await db.execute(
+        select(
+            FinanceTransaction.occurred_on,
+            FinanceTransaction.direction,
+            FinanceTransaction.my_share_minor,
+        ).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.head_id == head_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.status == "posted",
+            FinanceTransaction.one_off.is_(False),
+            FinanceTransaction.direction.in_(_SPENDING_DIRECTIONS),
+            FinanceTransaction.occurred_on >= starts[0],
+            FinanceTransaction.occurred_on < month,
+        )
+    )
+    totals = dict.fromkeys(starts, 0)
+    for occurred_on, direction, my_share_minor in result.all():
+        key = windows.month_start(occurred_on)
+        totals[key] += _net_spend(direction, my_share_minor)
+    return [totals[start] for start in starts]
+
+
 async def spending_by_head(
     db: AsyncSession, user_id: str, day: date
 ) -> tuple[int, list[TrendHead]]:

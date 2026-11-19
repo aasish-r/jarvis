@@ -85,6 +85,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `status=needs_review`), so the list, the month and `finance.summary` agree; `total_count` still
   counts every matching row. A task's Actual cost still counts linked rows.
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
+  Capture proposes it for an Expense it creates (see the email pipeline); the owner can flip it, and
+  no later pass overwrites it.
 - **Titles, tags, places.** `title` is the human line the feed shows (the UI falls back to `merchant`).
   `tags` is a JSON list normalised to lower-kebab, de-duplicated, at most 8 tags of at most 40 chars;
   normalisation is Unicode-aware (letters, digits and combining marks in any script survive, so
@@ -831,9 +833,21 @@ ordinary ledger writes, and nothing books from text code has not verified.
    with that `flow`; a refund or investment alert stays what it is. When the retyped row still waits on a type reason, it asks a family question instead of the plain type's (`own_money.family_question` + `person_payee_review_options(side, current=family)`), so every answer keeps it family; an alert with no proven side is booked as sent and asks which way it went. Duplicate matching treats a
    family row as being on its `flow`'s side. The backfill never reads a family row, and a review
    accept without a type keeps a family row family.
+
+   **One-off proposal** (`capture/one_off.py`, pure; #515). When capture creates an Expense it sets
+   One-off if the title, merchant, counterparty or a tag reads a one-time kind (income / advance /
+   self-assessment tax, jewellery, tuition, a college / school / university / semester / admission
+   fee, a down payment), or the amount is at least 3x the median of the Head's net My share over its
+   last 6 complete calendar months and at least ₹5,000. The history counts only live posted rows that
+   are not already One-off (past outliers never inflate the baseline), needs 3 months with spend,
+   and does not exist without a Head. The model's `one_off` hint decides only when that threshold
+   cannot judge (no Head or thin history); a normal-sized amount stays regular whatever the model
+   says. Expenses only (never a refund, transfer or investment), auto-posted or waiting for review.
+   It is set once, at creation: re-reads, the requeue, merges and accepting a candidate never write
+   `one_off`, so the owner's flip stands.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
-   `parse_note`, `extraction_model`, `parser_version` (`email-extract-v1`) and
+   `parse_note`, `extraction_model`, `parser_version` (`email-extract-v2`) and
    `extraction_encrypted` (extraction + assessment JSON, Fernet). An `ai_audit_logs` row records
    kind, action, outcome, reasons and flags (no body, no names). Model parse failures are logged
    by error type and field paths only (`app.ai.llm.describe_parse_error`), never the output.
