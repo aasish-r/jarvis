@@ -48,9 +48,9 @@ describe("SpendingByHeadList", () => {
     expect(screen.getByTestId("finance-head-unsorted")).toBeInTheDocument();
   });
 
-  it("re-renders the list in Regular and One-off", () => {
+  it("re-renders the list in Everyday and One-off", () => {
     const { rerender } = render(
-      <SpendingByHeadList heads={HEADS} mode="regular" />,
+      <SpendingByHeadList heads={HEADS} mode="everyday" />,
     );
     let list = screen.getByTestId("finance-by-head");
     expect(rowNames(list)).toEqual(["Rent", "Dining", "Not sorted yet"]);

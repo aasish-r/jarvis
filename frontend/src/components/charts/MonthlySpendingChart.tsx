@@ -12,11 +12,20 @@ import {
 } from "./Chart";
 import {
   compactInr,
+  everydaySpend,
   monthSpend,
   TREND_MODE_LABELS,
   type TrendMode,
 } from "./spendingTrends";
 import { tickValuesAround } from "./timeSeries";
+
+/** The fill of each isolated series; the same colours as its slice of All. */
+const MODE_FILL: Record<TrendMode, string> = {
+  all: "fill-accent-gold-soft",
+  everyday: "fill-accent-gold-soft",
+  recurring: "fill-text-secondary",
+  oneoff: "fill-accent-gold-dark",
+};
 
 const W = 640;
 const H = 224;
@@ -37,8 +46,10 @@ interface Props {
 }
 
 /**
- * The monthly spending series, with the One-off part stacked on the regular
- * baseline when All is active and filtered away for Regular / One-off. The
+ * The monthly spending series: Recurring, Everyday and One-off stacked when All
+ * is active, each isolated by its own filter. In All the month's Probably
+ * spending estimate (#526) sits on top as a pale "probably" ghost, outside the
+ * total and the value label. The
  * value label is always shown, including a net-negative (refund-heavy) month,
  * which renders below the zero line rather than being clamped to zero. One
  * renderer for the Money page and the Assistant Pane (#328).
@@ -55,8 +66,15 @@ export function MonthlySpendingChart({
   if (months.length === 0) return null;
 
   const values = months.map((month) => monthSpend(month, mode));
+  const ghostOf = (month: FinanceTrendMonth) =>
+    mode === "all" && month.total_minor >= 0
+      ? Math.max(0, month.probably_spending_minor ?? 0)
+      : 0;
   const minValue = Math.min(0, ...values);
-  const maxValue = Math.max(1, ...values);
+  const maxValue = Math.max(
+    1,
+    ...months.map((month, index) => values[index] + ghostOf(month)),
+  );
   // Snap the domain outward so the tallest bar and its label fit inside the
   // plot; a negative domain leaves room below the zero line for refund months.
   const { ticks, lo, hi } = tickValuesAround(minValue, maxValue, 4);
@@ -112,8 +130,10 @@ export function MonthlySpendingChart({
           const x = center - barWidth / 2;
           const value = monthSpend(month, mode);
           const negative = value < 0;
-          const regular = month.total_minor - month.one_off_minor;
+          const everyday = everydaySpend(month);
+          const recurring = month.recurring_minor ?? 0;
           const oneOff = month.one_off_minor;
+          const ghost = ghostOf(month);
           const title = `${formatMonthLabel(month.month)}: ${formatInr(value)}`;
           const isCurrent = selectedMonth
             ? month.month === selectedMonth
@@ -151,35 +171,65 @@ export function MonthlySpendingChart({
                 </g>
               );
             }
-            const regularHeight = regular > 0 ? heightFor(regular) : 0;
-            const oneOffHeight = oneOff > 0 ? heightFor(oneOff) : 0;
+            // Segments stack from the baseline: Recurring, Everyday, One-off,
+            // then the ghost. A refund-heavy part (negative) draws nothing.
+            const segments = [
+              {
+                key: "recurring",
+                value: recurring,
+                className: "fill-text-secondary",
+              },
+              {
+                key: "everyday",
+                value: everyday,
+                className: "fill-accent-gold-soft",
+              },
+              {
+                key: "one-off",
+                value: oneOff,
+                className: "fill-accent-gold-dark",
+              },
+            ];
+            let top = zeroY;
+            const bars = segments.map((segment) => {
+              const height = segment.value > 0 ? heightFor(segment.value) : 0;
+              top -= height;
+              return (
+                <rect
+                  key={segment.key}
+                  data-testid={`${testId}-${segment.key}`}
+                  x={x}
+                  y={top}
+                  width={barWidth}
+                  height={height}
+                  rx={2}
+                  className={segment.className}
+                >
+                  <title>{title}</title>
+                </rect>
+              );
+            });
+            const ghostHeight = ghost > 0 ? heightFor(ghost) : 0;
             return (
               <g key={month.month}>
-                <rect
-                  data-testid={`${testId}-regular`}
-                  x={x}
-                  y={zeroY - regularHeight}
-                  width={barWidth}
-                  height={regularHeight}
-                  rx={2}
-                  className="fill-text-secondary"
-                >
-                  <title>{title}</title>
-                </rect>
-                <rect
-                  data-testid={`${testId}-one-off`}
-                  x={x}
-                  y={zeroY - regularHeight - oneOffHeight}
-                  width={barWidth}
-                  height={oneOffHeight}
-                  rx={2}
-                  className="fill-accent-gold"
-                >
-                  <title>{title}</title>
-                </rect>
+                {bars}
+                {ghostHeight > 0 ? (
+                  <rect
+                    data-testid={`${testId}-probably`}
+                    x={x}
+                    y={top - ghostHeight}
+                    width={barWidth}
+                    height={ghostHeight}
+                    rx={2}
+                    strokeDasharray="3 2"
+                    className="fill-accent-gold-pale stroke-accent-gold"
+                  >
+                    <title>{`${title} · probably ${formatInr(ghost)} more, still waiting`}</title>
+                  </rect>
+                ) : null}
                 <text
                   x={center}
-                  y={zeroY - regularHeight - oneOffHeight - 6}
+                  y={top - ghostHeight - 6}
                   textAnchor="middle"
                   className={
                     isCurrent
@@ -203,13 +253,7 @@ export function MonthlySpendingChart({
                 width={barWidth}
                 height={height}
                 rx={2}
-                className={
-                  negative
-                    ? "fill-text-dim"
-                    : mode === "regular"
-                      ? "fill-text-secondary"
-                      : "fill-accent-gold"
-                }
+                className={negative ? "fill-text-dim" : MODE_FILL[mode]}
               >
                 <title>{title}</title>
               </rect>
@@ -262,10 +306,30 @@ export function MonthlySpendingChart({
           <div className="tabular-nums text-text-primary">
             {formatInr(activeValue)}
           </div>
-          {mode === "all" && activeMonth.one_off_minor !== 0 ? (
-            <div className="tabular-nums text-text-dim">
-              {formatInr(activeMonth.one_off_minor)} one-off
-            </div>
+          {mode === "all" ? (
+            <>
+              {(activeMonth.recurring_minor ?? 0) !== 0 ? (
+                <div className="tabular-nums text-text-dim">
+                  {formatInr(activeMonth.recurring_minor ?? 0)} recurring
+                </div>
+              ) : null}
+              {everydaySpend(activeMonth) !== 0 ? (
+                <div className="tabular-nums text-text-dim">
+                  {formatInr(everydaySpend(activeMonth))} everyday
+                </div>
+              ) : null}
+              {activeMonth.one_off_minor !== 0 ? (
+                <div className="tabular-nums text-text-dim">
+                  {formatInr(activeMonth.one_off_minor)} one-off
+                </div>
+              ) : null}
+              {(activeMonth.probably_spending_minor ?? 0) > 0 ? (
+                <div className="tabular-nums text-text-dim">
+                  probably {formatInr(activeMonth.probably_spending_minor ?? 0)}{" "}
+                  more
+                </div>
+              ) : null}
+            </>
           ) : null}
         </ChartTooltip>
       ) : null}
@@ -274,12 +338,22 @@ export function MonthlySpendingChart({
         <div className="mt-1 flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-sm bg-text-secondary" />
-            <Text variant="dim">Regular</Text>
+            <Text variant="dim">Recurring</Text>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2 w-2 rounded-sm bg-accent-gold" />
+            <span className="inline-block h-2 w-2 rounded-sm bg-accent-gold-soft" />
+            <Text variant="dim">Everyday</Text>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-2 w-2 rounded-sm bg-accent-gold-dark" />
             <Text variant="dim">One-off</Text>
           </span>
+          {months.some((month) => ghostOf(month) > 0) ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-sm border border-dashed border-accent-gold bg-accent-gold-pale" />
+              <Text variant="dim">probably</Text>
+            </span>
+          ) : null}
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2 w-2 rounded-sm bg-text-dim" />
             <Text variant="dim">Net refund</Text>

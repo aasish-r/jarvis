@@ -62,6 +62,11 @@ def _money(minor: int) -> str:
 
 class SummaryInput(BaseModel):
     as_of: date | None = None
+    # The Money page's chart filters, applied to the trends Pane only (#517).
+    months: int | None = Field(default=None, ge=1, le=24)
+    head: str | None = None
+    tag: str | None = None
+    direction: TransactionDirection | None = None
 
 
 class SummaryOutput(OverviewResponse):
@@ -106,7 +111,23 @@ class SummaryOutput(OverviewResponse):
 async def _run_summary(context: CapabilityContext, params: SummaryInput) -> CapabilityResult:
     day = params.as_of or context.today
     overview = await _overview_payload(context, params.as_of)
-    trends = await service.trends(context.db, context.user_id, as_of=day)
+    head_id = None
+    if params.head:
+        head = await service.resolve_head(
+            context.db, context.user_id, name=params.head, create=False
+        )
+        if head is None:
+            raise ValueError(f"Head '{params.head}' was not found.")
+        head_id = head.id
+    trends = await service.trends(
+        context.db,
+        context.user_id,
+        months=params.months or 6,
+        as_of=day,
+        head_id=head_id,
+        tag=params.tag,
+        direction=params.direction,
+    )
     cash_flow = await service.month_cash_flow(context.db, context.user_id, as_of=day)
     snapshot = await holdings.holdings_summary(context.db, context.user_id)
     advice = await money_values.advice_context(
@@ -116,6 +137,19 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
     )
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
+    trends_payload["filter_label"] = (
+        " · ".join(
+            part
+            for part in (
+                params.head,
+                f"#{params.tag}" if params.tag else None,
+                params.direction,
+                f"last {params.months} months" if params.months else None,
+            )
+            if part
+        )
+        or None
+    )
     output = SummaryOutput.model_validate(
         {
             **overview_payload,
@@ -162,7 +196,7 @@ finance_summary_capability = Capability(
     description=(
         "Money available before payday (salary not added), this month's "
         "spent, invested, income, moved and family, CAS holdings, and spending by "
-        "month and Head."
+        "month and Head; head/tag/direction/months filter the trends like the Money page."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,

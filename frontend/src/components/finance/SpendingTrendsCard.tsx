@@ -27,6 +27,8 @@ interface Props {
   onMonthsChange?(months: ChartMonths): void;
   /** The by-Head list; the Money page leaves it to Where it went. */
   showHeads?: boolean;
+  /** The filter the chart was asked for in chat ("Dining · last 12 months"). */
+  filterLabel?: string;
 }
 
 export type ChartMonths = 6 | 12;
@@ -34,13 +36,15 @@ const CHART_MONTHS: readonly ChartMonths[] = [6, 12];
 
 const MODE_CAPTION: Record<TrendMode, string> = {
   all: "this month, my share",
-  regular: "this month, regular only",
+  everyday: "this month, everyday only",
+  recurring: "this month, recurring only",
   oneoff: "this month, one-off only",
 };
 
 const MODE_SUFFIX: Record<TrendMode, string> = {
   all: "my share",
-  regular: "regular only",
+  everyday: "everyday only",
+  recurring: "recurring only",
   oneoff: "one-off only",
 };
 
@@ -60,6 +64,7 @@ export function SpendingTrendsCard({
   months = 6,
   onMonthsChange,
   showHeads = true,
+  filterLabel,
 }: Props) {
   const [mode, setMode] = useState<TrendMode>("all");
 
@@ -98,6 +103,7 @@ export function SpendingTrendsCard({
     : currentMonthSpend(
         trends.current_month_total_minor,
         trends.current_month_one_off_minor,
+        trends.current_month_recurring_minor ?? 0,
         mode,
       );
   // A stepper month older than the window falls back to this month, labelled
@@ -105,6 +111,14 @@ export function SpendingTrendsCard({
   const caption = selected
     ? `${formatMonthLong(selected.month)}, ${MODE_SUFFIX[mode]}`
     : MODE_CAPTION[mode];
+
+  // The estimate for the same month as the headline: pale, labelled, never in it.
+  const probably =
+    mode === "all"
+      ? selected
+        ? (selected.probably_spending_minor ?? 0)
+        : (trends.current_month_probably_spending_minor ?? 0)
+      : 0;
 
   return (
     <Card data-testid={testId} padding="md">
@@ -114,7 +128,14 @@ export function SpendingTrendsCard({
           <div className="mt-1 font-serif text-hero tracking-heading tabular-nums">
             {formatInr(headlineValue)}
           </div>
-          <Text variant="dim">{caption}</Text>
+          <Text variant="dim">
+            {filterLabel ? `${filterLabel} · ${caption}` : caption}
+          </Text>
+          {probably > 0 ? (
+            <Text variant="dim" className="tabular-nums">
+              probably {formatInr(probably)} more, still waiting
+            </Text>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <TrendModeToggle mode={mode} onChange={setMode} />

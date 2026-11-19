@@ -200,16 +200,23 @@ class FinanceTrendMonthPayload(BaseModel):
     month: str
     total_minor: int
     one_off_minor: int
+    # The Recurring / Everyday split and the Probably spending estimate (#517);
+    # optional so a View Reference persisted before them still validates.
+    recurring_minor: int = 0
+    everyday_minor: int | None = None
+    probably_spending_minor: int = 0
+    probably_spending_count: int = 0
 
 
 class FinanceTrendHeadPayload(BaseModel):
     name: str
     total_minor: int
     one_off_minor: int = 0
+    recurring_minor: int = 0
 
 
 class FinanceTrendsParams(BaseModel):
-    """`finance.trends`: monthly totals and the split by Head."""
+    """`finance.trends`: monthly Recurring / Everyday / One-off totals and the split by Head."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -217,6 +224,13 @@ class FinanceTrendsParams(BaseModel):
     by_head: list[FinanceTrendHeadPayload]
     current_month_total_minor: int
     current_month_one_off_minor: int
+    current_month_recurring_minor: int = 0
+    current_month_everyday_minor: int | None = None
+    current_month_probably_spending_minor: int = 0
+    current_month_probably_spending_count: int = 0
+    # What the chart was filtered by when the Assistant asked for a slice of the
+    # Money page ("Dining, last 12 months"); null for the unfiltered chart.
+    filter_label: str | None = None
 
 
 class FinanceReviewTransaction(BaseModel):
@@ -471,8 +485,9 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         id="finance.trends",
         title="Spending trends",
         description=(
-            "Monthly spending and the split by Head, with one-off spends "
-            "separated from the regular baseline."
+            "Monthly spending split into Recurring, Everyday and One-off, with a "
+            "probably-spending estimate on top and the split by Head; the same "
+            "filters as the Money page."
         ),
         form="pane",
         params_schema=FinanceTrendsParams,
