@@ -120,6 +120,11 @@ class FinanceAccount(OwnedBase, TimestampMixin):
     # When the owner archived it: the captured rows it took out of the totals carry
     # this ``deleted_at``, so restoring the account brings exactly those back.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Card statements (#528): the id of the password pattern that last opened this
+    # card's statement PDF (``statement_patterns``), and, when no pattern does, the
+    # owner's own password for it, Fernet-encrypted. Neither is ever returned by a read.
+    statement_pattern_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    statement_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
 
 class FinanceHead(OwnedBase, TimestampMixin):
@@ -351,6 +356,10 @@ class FinanceSettings(OwnedBase, TimestampMixin):
         LargeBinary, nullable=True
     )
     cas_rta_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # The Statement identity (#528): one Fernet-encrypted JSON blob (first name, last
+    # name, date of birth, PAN, optional card last-4s) the statement password patterns
+    # are derived from. Write-only: no read ever returns a value, only which fields are set.
+    statement_identity_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     # The owner's home city override (#361); NULL means inferred from spending.
     home_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
 

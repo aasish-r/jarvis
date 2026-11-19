@@ -332,3 +332,76 @@ class FinanceCasStatement(OwnedBase, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+# Where one card statement is in the facts import (#528). ``needs_password`` and
+# ``wrong_password`` are the quiet per-card question; they return to ``pending`` only
+# when the owner saves that card's password or the Statement identity.
+CARD_STATEMENT_STATUSES = (
+    "pending",
+    "needs_password",
+    "wrong_password",
+    "ok",
+    "duplicate",
+    "unreadable",
+    "not_statement",
+    "failed",
+)
+
+
+class FinanceCardStatement(OwnedBase, TimestampMixin):
+    """One card statement email and the facts read from it (#528).
+
+    One row per evidence record (unique), so the import is idempotent per message,
+    and per ``(account_id, period_end)`` an ``ok`` row is the cycle's facts (a
+    re-sent statement is ``duplicate``). The PDF is never stored, and neither is any
+    text of it: only these figures, and ``lines_json``, the fee and cashback lines
+    as ``{kind, on, amount_minor}`` so alert-captured rows can be matched at read
+    time (alerts may arrive after the statement). Reward points are a balance only.
+    """
+
+    __tablename__ = "finance_card_statements"
+    __table_args__ = (
+        UniqueConstraint("source_record_id", name="uq_finance_card_statements_source_record"),
+        CheckConstraint(
+            "status IN ('pending', 'needs_password', 'wrong_password', 'ok', 'duplicate', "
+            "'unreadable', 'not_statement', 'failed')",
+            name="ck_finance_card_statements_status",
+        ),
+        Index("ix_finance_card_statements_user_status", "user_id", "status"),
+        Index("ix_finance_card_statements_account", "account_id", "period_end"),
+    )
+
+    source_record_id: Mapped[str] = mapped_column(
+        ForeignKey("finance_source_records.id", ondelete="CASCADE"), nullable=False
+    )
+    issuer: Mapped[str] = mapped_column(String(16), nullable=False)
+    account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("finance_accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    period_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    total_due_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    min_due_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    annual_fee_minor: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    late_fee_minor: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    gst_minor: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    cashback_minor: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    reward_points: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    lines_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

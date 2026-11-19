@@ -26,6 +26,8 @@ import {
   useGmailConnection,
   usePayeeRules,
   useSetCasPassword,
+  useSetStatementIdentity,
+  useSetStatementPassword,
   useUpdateAccount,
   useSuggestedBills,
   useUpdateBill,
@@ -47,6 +49,7 @@ import { AccountsCard } from "./AccountsCard";
 import { BillsCard } from "./BillsCard";
 import { SuggestedBills } from "./SuggestedBills";
 import { CasPasswordCard } from "./CasPasswordCard";
+import { StatementIdentityCard } from "./StatementIdentityCard";
 import { FinanceSettingsCard } from "./FinanceSettingsCard";
 import { DIRECTION_LABELS, gmailReadingLabel } from "./ledger";
 import { ReadErrorCard } from "./ReadErrorCard";
@@ -74,6 +77,7 @@ export function MoneySettingsDrawer({ open, onClose }: Props) {
       <div className="space-y-5">
         <GmailSection />
         <CasSection />
+        <StatementSection />
         <AccountsSection />
         <BillsSection />
         <PaydaySection />
@@ -231,6 +235,30 @@ function CasSection() {
   );
 }
 
+function StatementSection() {
+  const toast = useToast();
+  const settingsQuery = useFinanceSettings();
+  const setIdentity = useSetStatementIdentity();
+  const setPassword = useSetStatementPassword();
+  const settings = settingsQuery.data;
+  // An older backend has no card statements: no section at all, not a broken one.
+  if (!settings?.statement) return null;
+
+  return (
+    <StatementIdentityCard
+      state={settings.statement}
+      onSaveIdentity={async (body) => {
+        await setIdentity.mutateAsync(body);
+        toast({ message: "Statement details saved." });
+      }}
+      onSavePassword={async (accountId, password) => {
+        await setPassword.mutateAsync({ accountId, password });
+        toast({ message: "Statement password saved." });
+      }}
+    />
+  );
+}
+
 function AccountsSection() {
   const toast = useToast();
   const undoToast = useUndoToast();
@@ -380,6 +408,7 @@ function BillsSection() {
             recurrence: suggestion.recurrence,
             payee_match_key: suggestion.payee_match_key,
             head_id: suggestion.head_id,
+            account_id: suggestion.account_id ?? null,
           });
           undoToast({
             message: "Bill added.",

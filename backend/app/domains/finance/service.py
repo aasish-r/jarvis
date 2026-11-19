@@ -639,7 +639,7 @@ async def suggested_bills(
         for bill in await list_bills(db, user_id, include_inactive=True)
         if bill.payee_match_key
     }
-    return [
+    suggestions = [
         SuggestedBill(
             payee_match_key=payee.match_key,
             name=payee.label,
@@ -653,6 +653,44 @@ async def suggested_bills(
         for payee in await recurring_payees(db, user_id, as_of=day)
         if payee.match_key not in tracked
     ]
+    return await _with_card_fee_suggestions(db, user_id, suggestions)
+
+
+async def _with_card_fee_suggestions(
+    db: AsyncSession, user_id: str, suggestions: list[SuggestedBill]
+) -> list[SuggestedBill]:
+    """Add each card's annual-fee Bill that its statement revealed (#528).
+
+    The fee is read from the card's statement, so it is a yearly Bill on that card,
+    due one cycle after the fee was charged. A card with any yearly Bill is tracked.
+    """
+    # Local import: the capture package imports this module.
+    from app.domains.finance.capture import card_statements
+
+    taken = {suggestion.payee_match_key for suggestion in suggestions}
+    for fee in await card_statements.fee_suggestions(db, user_id):
+        name = f"{fee.account_name} annual fee"
+        key = payee_match_key(name) or name.lower()
+        if key in taken:
+            continue
+        taken.add(key)
+        try:
+            due = fee.charged_on.replace(year=fee.charged_on.year + 1)
+        except ValueError:  # a 29 Feb charge: the next cycle falls on 1 March
+            due = fee.charged_on.replace(year=fee.charged_on.year + 1, month=3, day=1)
+        suggestions.append(
+            SuggestedBill(
+                payee_match_key=key,
+                name=name,
+                cadence="yearly",
+                recurrence="yearly",
+                amount_minor=fee.amount_minor,
+                due_on=due,
+                last_charged_on=fee.charged_on,
+                account_id=fee.account_id,
+            )
+        )
+    return suggestions
 
 
 async def get_bill(db: AsyncSession, user_id: str, bill_id: str) -> FinanceBill | None:

@@ -56,6 +56,7 @@ from app.domains.finance import places
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture import (
     accounts,
+    card_statements,
     cas_import,
     cashback,
     fastag,
@@ -227,6 +228,8 @@ async def handle_statement(
     holdings import (#359), which fetches and reads its PDF after this write
     transaction commits (``run_after_sync``) — never a network call here."""
     await cas_import.register(db, user_id, record, kind="statement")
+    # A card statement from HDFC or ICICI (#528) is read for its facts the same way.
+    await card_statements.register(db, user_id, record, kind="statement")
 
 
 # --- Triage (no model call) ---------------------------------------------------
@@ -1069,3 +1072,7 @@ async def run_after_sync(db: AsyncSession, user_id: str) -> None:
         await cas_import.process_statements(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance cas import after sync failed user=%s", user_id)
+    try:
+        await card_statements.process_statements(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("finance card statements after sync failed user=%s", user_id)

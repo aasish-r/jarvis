@@ -34,6 +34,8 @@ import {
   getTrends,
   listTransactions,
   putCasPassword,
+  putStatementIdentity,
+  putStatementPassword,
   putTaskBudget,
   restoreTransaction,
   updateAccount,
@@ -53,6 +55,7 @@ import type {
   FinancePayeeRuleCreate,
   FinanceRuleField,
   FinanceSettingsUpdate,
+  FinanceStatementIdentityUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
   FinanceTrendsFilters,
@@ -419,6 +422,33 @@ export function useSetCasPassword() {
         queryKey: queryKeys.finance.settings(),
       });
     },
+  });
+}
+
+/** Save (or clear) parts of the Statement identity; the drawer's state follows (#528). */
+export function useSetStatementIdentity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FinanceStatementIdentityUpdate) =>
+      putStatementIdentity(body),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.settings() }),
+  });
+}
+
+/** Save (or clear) one card's own statement password (#528). */
+export function useSetStatementPassword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      accountId,
+      password,
+    }: {
+      accountId: string;
+      password: string | null;
+    }) => putStatementPassword(accountId, password),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.settings() }),
   });
 }
 

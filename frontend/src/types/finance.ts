@@ -350,9 +350,43 @@ export interface FinanceCasScopeState {
 
 export type FinanceCasState = Record<FinanceCasScope, FinanceCasScopeState>;
 
+/** Which parts of the Statement identity are saved (#528). Never a value. */
+export interface FinanceStatementIdentityState {
+  first_name_set: boolean;
+  last_name_set: boolean;
+  date_of_birth_set: boolean;
+  pan_set: boolean;
+  card_last4s_set: boolean;
+}
+
+/** One card whose statement PDF is locked and needs its own password (#528). */
+export interface FinanceStatementQuestion {
+  account_id: string;
+  account_name: string;
+  issuer: string;
+  status: "needs_password" | "wrong_password";
+  statement_date: string | null;
+}
+
+export interface FinanceStatementState {
+  identity: FinanceStatementIdentityState;
+  questions: FinanceStatementQuestion[];
+}
+
+/** Parts to save; a key sent as `null` clears it. Write-only. */
+export interface FinanceStatementIdentityUpdate {
+  first_name?: string | null;
+  last_name?: string | null;
+  date_of_birth?: string | null;
+  pan?: string | null;
+  card_last4s?: string[] | null;
+}
+
 export interface FinanceSettings {
   /** Absent on a backend without CAS support (#359). */
   cas?: FinanceCasState;
+  /** Absent on a backend without card statements (#528). */
+  statement?: FinanceStatementState;
   payday_day: number;
   buffer_minor: number;
   currency: string;
@@ -442,6 +476,8 @@ export interface FinanceSuggestedBill {
   due_on: string;
   last_charged_on: string;
   head_id: string | null;
+  /** A card's annual fee read from its statement: the Bill is on this card (#528). */
+  account_id?: string | null;
 }
 
 export type FinanceBillUpdate = Partial<FinanceBillCreate>;

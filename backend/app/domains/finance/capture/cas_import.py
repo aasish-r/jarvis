@@ -494,6 +494,15 @@ async def _process(
     jobs = await pending_jobs(db, user_id, limit=limit)
     token = await gmail_token(db, user_id) if jobs else None
     passwords = await stored_passwords(db, user_id) if token else {}
+    if token and "depository" not in passwords:
+        # No typed password: a depository CAS opens by the PAN, which the Statement
+        # identity (#528) already holds. Derived in memory, never stored again.
+        from app.domains.finance.capture import statement_identity, statement_patterns
+
+        identity = await statement_identity.load_identity(db, user_id)
+        derived = statement_patterns.candidates("cas", identity) if identity else []
+        if derived:
+            passwords["depository"] = derived[0][1]
     # End the read transaction: the network call must not hold the SQLite writer.
     await db.commit()
     if jobs and token is None:
