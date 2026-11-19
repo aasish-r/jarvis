@@ -1,0 +1,174 @@
+"""Payee history settles small doubts the way an owner rule would.
+
+Capture -> resulting row: a payee the owner already booked many times the same
+way is not asked about again; a split or thin history still asks.
+"""
+
+from datetime import date, datetime
+
+from app.domains.finance import service as finance_service
+from tests.domains import finance_email_corpus as corpus
+from tests.domains.test_finance_email_pipeline import _head_name, _rows, _run
+
+PAYEE = "zorbo@okbank"
+
+
+def _alert_email(n: int, *, confidence=0.5, last4="4321", **llm) -> corpus.Email:
+    body_last4 = f"from account {last4} " if last4 else ""
+    return corpus.Email(
+        id=f"hist-{n}",
+        sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
+        subject=f"UPI alert number {n}",
+        dkim="hdfcbank.bank.in",
+        received=datetime(2026, 11, 12, 14, 5),
+        body=(
+            f"Dear Customer, Rs.{450 + n}.00 has been debited {body_last4}to VPA "
+            f"{PAYEE} ZORBO TRADERS on 12-11-26. Your UPI transaction reference "
+            f"number is 63161234{5000 + n}. Warm Regards, HDFC Bank"
+        ),
+        llm=corpus._alert(  # noqa: SLF001
+            **{
+                "kind": "upi_alert",
+                "amount": f"Rs.{450 + n}.00",
+                "account_last4": last4,
+                "institution": "HDFC Bank",
+                "counterparty": f"{PAYEE} ZORBO TRADERS",
+                "merchant": "Zorbo",
+                "occurred_on": "2026-11-12",
+                "reference_id": f"63161234{5000 + n}",
+                "title": "Zorbo",
+                "head": "Shopping",
+                "confidence": confidence,
+                **llm,
+            }
+        ),
+    )
+
+
+async def _history(db, user_id, *, directions, head="Groceries", account_id=None):
+    heads = {h.name: h.id for h in await finance_service.list_heads(db, user_id)}
+    for i, direction in enumerate(directions):
+        await finance_service.create_transaction(
+            db,
+            user_id,
+            {
+                "occurred_on": date(2026, 10, 1 + i),
+                "amount_minor": 10_000 + i,
+                "direction": direction,
+                "head_id": heads[head] if direction == "expense" else None,
+                "account_id": account_id,
+                "counterparty": f"{PAYEE} ZORBO TRADERS",
+                "merchant": "Zorbo",
+            },
+        )
+    await db.commit()
+    return heads
+
+
+async def _captured(db, user_id, email_id):
+    rows = [r for r in await _rows(db, user_id) if r.source == "gmail"]
+    assert len(rows) == 1, email_id
+    return rows[0]
+
+
+async def test_history_resolves_low_confidence(db, sample_user):
+    await _history(db, sample_user.id, directions=["expense"] * 4)
+    email = _alert_email(1)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted" and row.direction == "expense"
+    assert await _head_name(db, sample_user.id, row.head_id) == "Groceries"
+
+
+async def test_split_history_still_asks(db, sample_user):
+    await _history(db, sample_user.id, directions=["income", "income", "expense", "expense"])
+    email = _alert_email(2)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review"
+
+
+async def test_thin_history_still_asks(db, sample_user):
+    await _history(db, sample_user.id, directions=["expense", "expense"])
+    email = _alert_email(3)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review"
+
+
+async def test_one_stray_row_in_five_still_resolves(db, sample_user):
+    await _history(db, sample_user.id, directions=["expense"] * 4 + ["income"])
+    email = _alert_email(4)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted" and row.direction == "expense"
+
+
+async def test_history_does_not_contradict_the_alerts_own_side(db, sample_user):
+    # The history says income, but the alert is a debit: type conflict, still asks.
+    await _history(db, sample_user.id, directions=["income"] * 4)
+    email = _alert_email(5, transaction_type="income")
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review"
+
+
+async def test_owner_rule_beats_history(db, sample_user):
+    heads = await _history(db, sample_user.id, directions=["expense"] * 4)
+    await finance_service.create_payee_rule(
+        db,
+        sample_user.id,
+        {"match_key": "Zorbo", "head_id": heads["Shopping"], "direction": "expense"},
+    )
+    await db.commit()
+    email = _alert_email(6)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted"
+    assert await _head_name(db, sample_user.id, row.head_id) == "Shopping"
+
+
+async def _two_banks(db, user_id):
+    mine = await finance_service.create_account(
+        db,
+        user_id,
+        {"name": "Main", "kind": "bank", "institution": "HDFC Bank", "last4": "4321"},
+    )
+    other = await finance_service.create_account(
+        db,
+        user_id,
+        {"name": "Spare", "kind": "bank", "institution": "HDFC Bank", "last4": "8765"},
+    )
+    await db.commit()
+    return mine, other
+
+
+async def test_account_is_inferred_from_dominant_history(db, sample_user):
+    mine, _ = await _two_banks(db, sample_user.id)
+    await _history(db, sample_user.id, directions=["expense"] * 4, account_id=mine.id)
+    email = _alert_email(7, confidence=0.9, last4=None)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]), own=False)
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted" and row.account_id == mine.id
+
+
+async def test_split_account_history_still_asks(db, sample_user):
+    mine, other = await _two_banks(db, sample_user.id)
+    await _history(db, sample_user.id, directions=["expense"] * 2, account_id=mine.id)
+    await _history(db, sample_user.id, directions=["expense"] * 2, account_id=other.id)
+    email = _alert_email(8, confidence=0.9, last4=None)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]), own=False)
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review" and row.account_id is None
+
+
+async def test_archived_account_is_not_inferred(db, sample_user):
+    mine, _ = await _two_banks(db, sample_user.id)
+    await _history(db, sample_user.id, directions=["expense"] * 4, account_id=mine.id)
+    await finance_service.update_account(db, sample_user.id, mine, {"is_archived": True})
+    await db.commit()
+    email = _alert_email(9, confidence=0.9, last4=None)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]), own=False)
+    rows = [r for r in await _rows(db, sample_user.id) if r.source == "gmail"]
+    # The spare account may still be found as the sole HDFC account; never the archived one.
+    assert all(r.account_id != mine.id for r in rows)
