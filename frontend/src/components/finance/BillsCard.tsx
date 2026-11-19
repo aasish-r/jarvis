@@ -23,6 +23,7 @@ import type {
   FinanceBillCreate,
   FinanceBillRecurrence,
   FinanceBillUpdate,
+  FinanceBillValue,
 } from "../../types/finance";
 
 interface Props {
@@ -38,6 +39,25 @@ interface Draft {
   amount: string;
   dueOn: string;
   recurrence: FinanceBillRecurrence;
+  /** "% off" the Bill gives (10 = 10%); with `benefitPayee` it is the benefit rule. */
+  benefitPercent: string;
+  benefitPayee: string;
+}
+
+/** "Paid ₹2,500 · Got back ₹3,100 (saved ₹2,000, earned ₹1,100) · Net +₹600 · last used 12 Nov". */
+function valueLine(value: FinanceBillValue): string {
+  const parts = [`Paid ${formatInr(value.paid_minor)}`];
+  if (value.got_back_minor > 0) {
+    parts.push(
+      `Got back ${formatInr(value.got_back_minor)} (saved ${formatInr(value.saved_minor)}, earned ${formatInr(value.earned_minor)})`,
+    );
+    parts.push(
+      `Net ${value.net_minor < 0 ? "−" : "+"}${formatInr(Math.abs(value.net_minor))}`,
+    );
+    if (value.last_used_on)
+      parts.push(`last used ${formatShortDate(value.last_used_on)}`);
+  }
+  return parts.join(" · ");
 }
 
 /** Declared upcoming charges; they reduce Available before they arrive. */
@@ -53,6 +73,8 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
       amount: "",
       dueOn: todayLocalIso(),
       recurrence: "monthly",
+      benefitPercent: "",
+      benefitPayee: "",
     });
   }
 
@@ -64,6 +86,10 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
       amount: minorToRupeeInput(bill.amount_minor),
       dueOn: bill.due_on,
       recurrence: bill.recurrence,
+      benefitPercent: bill.benefit_rule
+        ? String(Math.round(bill.benefit_rule.rate * 10000) / 100)
+        : "",
+      benefitPayee: bill.benefit_rule?.payee_match_key ?? "",
     });
   }
 
@@ -82,12 +108,28 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
       setError("Pick the next due date.");
       return;
     }
+    const percent = Number(draft.benefitPercent);
+    const payee = draft.benefitPayee.trim();
+    const hasBenefit = draft.benefitPercent.trim() !== "" || payee !== "";
+    if (hasBenefit && (!(percent > 0 && percent < 90) || !payee)) {
+      setError("A benefit needs a percent off (like 10) and where it applies.");
+      return;
+    }
     const body: FinanceBillCreate = {
       name: draft.name.trim(),
       amount_minor: amountMinor,
       due_on: draft.dueOn,
       recurrence: draft.recurrence,
     };
+    if (hasBenefit) {
+      body.benefit_rule = {
+        kind: "percent_off",
+        rate: percent / 100,
+        payee,
+      };
+    } else if (draft.id) {
+      body.benefit_rule = null;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -149,6 +191,15 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
                   Next {formatShortDate(bill.next_due_on)} ·{" "}
                   {formatInr(bill.amount_minor)}
                 </Text>
+                {bill.value ? (
+                  <Text
+                    variant="dim"
+                    className="basis-full"
+                    data-testid={`finance-bill-value-${bill.id}`}
+                  >
+                    {valueLine(bill.value)}
+                  </Text>
+                ) : null}
                 <div className="flex items-center gap-1">
                   <Button
                     variant="text"
@@ -254,6 +305,36 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
                 <option value="monthly">Every month</option>
                 <option value="yearly">Every year</option>
               </Select>
+            </Field>
+            <Field
+              label="Benefit"
+              hint="Optional. A card or membership that takes a percent off at a payee; the saving shows in the Bill's ledger."
+              htmlFor="finance-bill-benefit-percent"
+            >
+              <div className="flex items-center gap-2">
+                <Input
+                  id="finance-bill-benefit-percent"
+                  aria-label="Percent off"
+                  inputMode="decimal"
+                  placeholder="10"
+                  className="w-20"
+                  value={draft.benefitPercent}
+                  onChange={(event) =>
+                    setDraft({ ...draft, benefitPercent: event.target.value })
+                  }
+                />
+                <Text variant="body" aria-hidden="true">
+                  % off at
+                </Text>
+                <Input
+                  aria-label="Benefit payee"
+                  placeholder="Pantaloons"
+                  value={draft.benefitPayee}
+                  onChange={(event) =>
+                    setDraft({ ...draft, benefitPayee: event.target.value })
+                  }
+                />
+              </div>
             </Field>
           </div>
         </Modal>

@@ -58,6 +58,8 @@ from app.domains.finance.schemas import (
     TransactionStatus,
     TransactionUpdate,
     TrendsResponse,
+    ValueLinkResponse,
+    ValueLinkSet,
     serialize_account,
     serialize_head,
     serialize_payee_rule,
@@ -280,6 +282,62 @@ async def transaction_evidence_route(
     if transaction is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
     return await service.transaction_evidence(db, current_user.id, transaction)
+
+
+@router.get("/transactions/{transaction_id}/value-link", response_model=ValueLinkResponse | None)
+async def get_value_link_route(
+    transaction_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The Bill this Expense saved or earned with, or null (#520)."""
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    return await service.get_transaction_value_link(db, current_user.id, transaction)
+
+
+@router.put("/transactions/{transaction_id}/value-link", response_model=ValueLinkResponse)
+async def put_value_link_route(
+    transaction_id: str,
+    req: ValueLinkSet,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    bill = await service.get_bill(db, current_user.id, req.bill_id)
+    if bill is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bill not found")
+    try:
+        link = await service.set_transaction_value_link(
+            db,
+            current_user.id,
+            transaction,
+            bill=bill,
+            kind=req.kind,
+            amount_minor=req.amount_minor,
+            note=req.note,
+        )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    await db.commit()
+    return link
+
+
+@router.delete("/transactions/{transaction_id}/value-link", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_value_link_route(
+    transaction_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    transaction = await service.get_transaction(db, current_user.id, transaction_id)
+    if transaction is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
+    await service.clear_transaction_value_link(db, current_user.id, transaction)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/transactions/{transaction_id}", response_model=TransactionResponse)

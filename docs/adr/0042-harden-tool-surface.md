@@ -389,6 +389,13 @@ to trim already-trimmed descriptions to land.
 6,700 allowance, short of the ~450 #520 needs, so Finance's allowance is raised to 7,100
 (6,392 + ~450 for #520, plus ~250 headroom). Whoever lands #520 re-measures again.
 
+**Re-measure, #520 (2026-11-19):** the value-link fields on `finance.update_expense`
+(`value_from`, `value_amount`, `value_kind`) and the benefit rule on `finance.set_bill`
+(`benefit_percent`, `benefit_payee`) take Finance to 7,014 chars across 6 tools (`update_expense`
+1,948, `set_bill` 1,485): about 640 more than #519, over the ~450 earmark. Finance's allowance is
+raised to 7,300 (7,014 plus ~250 headroom). No new tool; the ledger rides on `finance.summary`'s
+`tracked_bills` (output only, not part of the tool definition).
+
 The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
 titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
 amendments; owner decision.

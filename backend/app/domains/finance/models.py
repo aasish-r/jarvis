@@ -284,9 +284,10 @@ class FinanceBill(OwnedBase, TimestampMixin):
     card's annual fee is a yearly Bill whose ``account_id`` is that card.
 
     ``payee_match_key`` (``normalize.payee_match_key``) is how the Expenses that pay
-    the Bill attach: derived per cycle, never linked by hand. ``benefit_rule`` (a
-    card's benefit, #520) and ``renewal_prompt`` (#521) are carried here for those
-    later slices; nothing in this slice reads them.
+    the Bill attach: derived per cycle, never linked by hand. ``benefit_rule`` (#520,
+    e.g. ``{"kind": "percent_off", "rate": 0.10, "payee_match_key": "pantaloons"}``)
+    derives a saving on every matching Expense; ``renewal_prompt`` (#521) is read by
+    the renewal reminder.
     """
 
     __tablename__ = "finance_bills"
@@ -320,6 +321,40 @@ class FinanceBill(OwnedBase, TimestampMixin):
     renewal_prompt: Mapped[str] = mapped_column(
         String(10), nullable=False, default="on", server_default="on"
     )
+
+
+class FinanceValueLink(OwnedBase, TimestampMixin):
+    """ "This Expense saved or earned ₹X thanks to this Bill" (#520).
+
+    Only the owner's **manual** links are stored (``derived`` is false); the
+    savings a ``benefit_rule`` derives and a card's cashback credits are computed on
+    read by ``bill_value`` and never written here. ``transaction_id`` is the Expense
+    the link hangs off (optional); a soft-deleted Expense drops its link from every
+    read. ``occurred_on`` is the day the value arrived, which decides the cycle.
+    """
+
+    __tablename__ = "finance_value_links"
+    __table_args__ = (
+        CheckConstraint("kind IN ('saved', 'earned')", name="ck_finance_value_links_kind"),
+        CheckConstraint("amount_minor > 0", name="ck_finance_value_links_amount"),
+        Index("ix_finance_value_links_user_bill", "user_id", "bill_id"),
+        Index("ix_finance_value_links_user_transaction", "user_id", "transaction_id"),
+    )
+
+    bill_id: Mapped[str] = mapped_column(
+        ForeignKey("finance_bills.id", ondelete="CASCADE"), nullable=False
+    )
+    transaction_id: Mapped[str | None] = mapped_column(
+        ForeignKey("finance_transactions.id", ondelete="CASCADE"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    occurred_on: Mapped[date] = mapped_column(Date, nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    derived: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class FinanceSettings(OwnedBase, TimestampMixin):

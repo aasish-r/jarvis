@@ -244,6 +244,11 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # card's annual fee is a yearly Bill on that card). Suggested Bills are
         # the Money settings' surface, derived from the recurring detector; the
         # model needs no tool for them. The hidden finance.restore_bill undoes it.
+        # Value links (#520) add no tool: finance.update_expense takes value_from /
+        # value_amount / value_kind (a manual "saved / earned with this Bill"), and
+        # finance.set_bill takes benefit_percent / benefit_payee (a Bill's benefit
+        # rule). Each Bill's cycle ledger (paid, got back, net, last used) is
+        # `value_label` on finance.summary's tracked_bills.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

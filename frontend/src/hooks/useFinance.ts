@@ -15,6 +15,9 @@ import {
   createRule,
   createTransaction,
   deleteBill,
+  deleteValueLink,
+  getValueLink,
+  putValueLink,
   deleteRule,
   deleteTransaction,
   disconnectGmail,
@@ -49,6 +52,7 @@ import type {
   FinanceAccountUpdate,
   FinanceBillCreate,
   FinanceBillUpdate,
+  FinanceValueLinkSet,
   FinanceCasScope,
   FinanceCasState,
   FinanceGmailConnection,
@@ -147,6 +151,33 @@ export function useTransactionEvidence(transactionId: string | null) {
     queryFn: () => listTransactionEvidence(transactionId as string),
     enabled: Boolean(transactionId),
     staleTime: QUERY_STALE_MS,
+  });
+}
+
+/** The Bill an Expense saved or earned with (#520); null when none. */
+export function useValueLink(transactionId: string) {
+  return useQuery({
+    queryKey: queryKeys.finance.valueLink(transactionId),
+    queryFn: () => getValueLink(transactionId),
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+export function usePutValueLink() {
+  return useMutation({
+    mutationFn: ({
+      transactionId,
+      body,
+    }: {
+      transactionId: string;
+      body: FinanceValueLinkSet;
+    }) => putValueLink(transactionId, body),
+  });
+}
+
+export function useDeleteValueLink() {
+  return useMutation({
+    mutationFn: (transactionId: string) => deleteValueLink(transactionId),
   });
 }
 

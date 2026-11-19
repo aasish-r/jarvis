@@ -109,6 +109,10 @@ export const queryKeys = {
       transactionId
         ? (["finance", "evidence", transactionId] as const)
         : (["finance", "evidence"] as const),
+    valueLink: (transactionId?: string): QueryKey =>
+      transactionId
+        ? (["finance", "value-link", transactionId] as const)
+        : (["finance", "value-link"] as const),
     rules: (): QueryKey => ["finance", "rules"] as const,
     gmail: (): QueryKey => ["finance", "gmail"] as const,
   },

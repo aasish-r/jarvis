@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BillsCard } from "../../components/finance/BillsCard";
 import type { FinanceBill } from "../../types/finance";
@@ -17,6 +23,8 @@ function bill(overrides: Partial<FinanceBill> = {}): FinanceBill {
     currency: "INR",
     payee_match_key: null,
     paid_on: null,
+    benefit_rule: null,
+    value: null,
     created_at: "2026-10-01T00:00:00Z",
     updated_at: "2026-10-01T00:00:00Z",
     ...overrides,
@@ -75,5 +83,127 @@ describe("BillsCard row layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause Rent" }));
 
     expect(onUpdate).toHaveBeenCalledWith("b-rent", { is_active: false });
+  });
+});
+
+describe("BillsCard value ledger (#520)", () => {
+  it("shows paid, got back, net and last used for the cycle", () => {
+    renderCard([
+      bill({
+        id: "b-fee",
+        name: "Infinia fee",
+        value: {
+          paid_minor: 250000,
+          saved_minor: 200000,
+          earned_minor: 110000,
+          got_back_minor: 310000,
+          net_minor: 60000,
+          last_used_on: "2026-11-12",
+        },
+      }),
+    ]);
+
+    expect(screen.getByTestId("finance-bill-value-b-fee")).toHaveTextContent(
+      "Paid ₹2,500 · Got back ₹3,100 (saved ₹2,000, earned ₹1,100) · Net +₹600 · last used 12 Nov",
+    );
+  });
+
+  it("shows only what was paid, and a negative net, honestly", () => {
+    renderCard([
+      bill({
+        id: "b-a",
+        value: {
+          paid_minor: 100000,
+          saved_minor: 0,
+          earned_minor: 0,
+          got_back_minor: 0,
+          net_minor: -100000,
+          last_used_on: null,
+        },
+      }),
+      bill({
+        id: "b-b",
+        value: {
+          paid_minor: 100000,
+          saved_minor: 25000,
+          earned_minor: 0,
+          got_back_minor: 25000,
+          net_minor: -75000,
+          last_used_on: "2026-11-02",
+        },
+      }),
+    ]);
+
+    expect(screen.getByTestId("finance-bill-value-b-a")).toHaveTextContent(
+      /^Paid ₹1,000$/,
+    );
+    expect(screen.getByTestId("finance-bill-value-b-b")).toHaveTextContent(
+      "Net −₹750",
+    );
+  });
+
+  it("has no ledger line while the Bill has nothing to show", () => {
+    renderCard();
+    expect(
+      screen.queryByTestId("finance-bill-value-b-rent"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("saves a benefit rule from the percent and payee", async () => {
+    const { onUpdate } = renderCard();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Rent" }));
+    fireEvent.change(screen.getByLabelText("Percent off"), {
+      target: { value: "10" },
+    });
+    fireEvent.change(screen.getByLabelText("Benefit payee"), {
+      target: { value: "Pantaloons" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        "b-rent",
+        expect.objectContaining({
+          benefit_rule: { kind: "percent_off", rate: 0.1, payee: "Pantaloons" },
+        }),
+      ),
+    );
+  });
+
+  it("refuses half a benefit and clears one that is blanked", async () => {
+    const { onUpdate } = renderCard([
+      bill({
+        benefit_rule: {
+          kind: "percent_off",
+          rate: 0.1,
+          payee_match_key: "pantaloons",
+        },
+      }),
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Rent" }));
+    expect(screen.getByLabelText("Percent off")).toHaveValue("10");
+    expect(screen.getByLabelText("Benefit payee")).toHaveValue("pantaloons");
+
+    fireEvent.change(screen.getByLabelText("Benefit payee"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A benefit needs a percent off",
+    );
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Percent off"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        "b-rent",
+        expect.objectContaining({ benefit_rule: null }),
+      ),
+    );
   });
 });

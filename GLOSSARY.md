@@ -483,6 +483,25 @@ Domain: `backend/app/domains/finance/`.
 _Avoid_: Commitment (that is a goal-linked recurring task), recurring task,
 budget, expense.
 
+**Value link**:
+The record that an Expense saved or earned the owner money thanks to one of their
+Bills ("this saved ₹300 with the Pantaloons card"): a kind (saved or earned), an
+amount and a date. Only the owner's manual links are stored, one per Expense; the
+value a Benefit rule or a card's cashback derives is computed on read and never
+stored, and a manual link for an Expense replaces any derived value for the same
+Bill. A Bill's value ledger for its current cycle is paid, got back (saved plus
+earned), net and last used.
+Domain: `backend/app/domains/finance/`.
+_Avoid_: Reward, discount (a value link is the record, not the offer), receivable.
+
+**Benefit rule**:
+What a Bill gives back, kept on the Bill: for example "10% off at Pantaloons". It
+derives a saving on every matching posted Expense in the cycle
+(saved = amount / (1 − rate) − amount) without the owner linking anything; a refund
+of such a purchase takes the saving back.
+Domain: `backend/app/domains/finance/`.
+_Avoid_: Offer, coupon, reward rate (there is no points or reward-rate model).
+
 **Available**:
 The single money answer: Money on hand minus credit-card dues, Bills due, dated
 planned task costs and the owner's buffer, for the window from today to the next
