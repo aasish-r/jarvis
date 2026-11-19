@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BillsCard } from "../../components/finance/BillsCard";
-import type { FinanceBill } from "../../types/finance";
+import type { FinanceAccount, FinanceBill } from "../../types/finance";
 
 function bill(overrides: Partial<FinanceBill> = {}): FinanceBill {
   return {
@@ -32,6 +32,29 @@ function bill(overrides: Partial<FinanceBill> = {}): FinanceBill {
   };
 }
 
+function account(overrides: Partial<FinanceAccount> = {}): FinanceAccount {
+  return {
+    id: "a-bank",
+    name: "HDFC Savings",
+    kind: "bank",
+    institution: null,
+    last4: null,
+    balance_minor: 0,
+    currency: "INR",
+    is_archived: false,
+    discovered: false,
+    balance_as_of: null,
+    created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-10-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+const ACCOUNTS = [
+  account(),
+  account({ id: "a-card", name: "Infinia", kind: "credit_card" }),
+];
+
 function renderCard(bills: FinanceBill[] = [bill()]) {
   const onUpdate = vi.fn();
   const onDelete = vi.fn();
@@ -39,6 +62,7 @@ function renderCard(bills: FinanceBill[] = [bill()]) {
   render(
     <BillsCard
       bills={bills}
+      accounts={ACCOUNTS}
       onCreate={onCreate}
       onUpdate={onUpdate}
       onDelete={onDelete}
@@ -238,6 +262,70 @@ describe("BillsCard value ledger (#520)", () => {
       expect(onUpdate).toHaveBeenCalledWith(
         "b-rent",
         expect.objectContaining({ benefit_rule: null }),
+      ),
+    );
+  });
+});
+
+describe("BillsCard payee and card (#534)", () => {
+  it("creates a Bill with its payee and card", async () => {
+    const { onCreate } = renderCard([]);
+    onCreate.mockResolvedValue(undefined);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add bill" }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Infinia fee" },
+    });
+    fireEvent.change(screen.getByLabelText("Amount"), {
+      target: { value: "12500" },
+    });
+    fireEvent.change(screen.getByLabelText("Payee"), {
+      target: { value: " hdfc card " },
+    });
+    fireEvent.change(screen.getByLabelText("Card or account"), {
+      target: { value: "a-card" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add Bill" }));
+
+    await waitFor(() =>
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payee_match_key: "hdfc card",
+          account_id: "a-card",
+        }),
+      ),
+    );
+  });
+
+  it("lists cards before other accounts, after No card", () => {
+    renderCard([]);
+    fireEvent.click(screen.getByRole("button", { name: "Add bill" }));
+    const options = within(screen.getByLabelText("Card or account"))
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options).toEqual(["No card", "Infinia", "HDFC Savings"]);
+  });
+
+  it("pre-fills on edit and clears both when blanked", async () => {
+    const { onUpdate } = renderCard([
+      bill({ payee_match_key: "netflix", account_id: "a-card" }),
+    ]);
+    onUpdate.mockResolvedValue(undefined);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit Rent" }));
+    expect(screen.getByLabelText("Payee")).toHaveValue("netflix");
+    expect(screen.getByLabelText("Card or account")).toHaveValue("a-card");
+
+    fireEvent.change(screen.getByLabelText("Payee"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Card or account"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith(
+        "b-rent",
+        expect.objectContaining({ payee_match_key: null, account_id: null }),
       ),
     );
   });

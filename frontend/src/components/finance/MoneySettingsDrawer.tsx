@@ -380,6 +380,7 @@ function AccountsSection() {
 function BillsSection() {
   const undoToast = useUndoToast();
   const billsQuery = useFinanceBills();
+  const accountsQuery = useFinanceAccounts();
   const suggestionsQuery = useSuggestedBills();
   const createBill = useCreateBill();
   const updateBill = useUpdateBill();
@@ -418,6 +419,7 @@ function BillsSection() {
       />
       <BillsCard
         bills={billsQuery.data ?? []}
+        accounts={accountsQuery.data ?? []}
         onCreate={async (body) => {
           const bill = await createBill.mutateAsync(body);
           undoToast({

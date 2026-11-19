@@ -20,6 +20,7 @@ import {
   parseRupeeInput,
 } from "../../lib/money";
 import type {
+  FinanceAccount,
   FinanceBill,
   FinanceBillCreate,
   FinanceBillRecurrence,
@@ -29,6 +30,8 @@ import { valueLine } from "./billValue";
 
 interface Props {
   bills: FinanceBill[];
+  /** The owner's accounts; a Bill can be put on one (a card's fee on its card). */
+  accounts?: FinanceAccount[];
   onCreate(body: FinanceBillCreate): Promise<void>;
   onUpdate(id: string, body: FinanceBillUpdate): Promise<void>;
   onDelete(id: string): Promise<void>;
@@ -43,13 +46,29 @@ interface Draft {
   /** "% off" the Bill gives (10 = 10%); with `benefitPayee` it is the benefit rule. */
   benefitPercent: string;
   benefitPayee: string;
+  /** The payee the Bill's paying Expenses carry; blank means none. */
+  payee: string;
+  /** Account id; "" means no card. */
+  accountId: string;
 }
 
 /** Declared upcoming charges; they reduce Available before they arrive. */
-export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
+export function BillsCard({
+  bills,
+  accounts = [],
+  onCreate,
+  onUpdate,
+  onDelete,
+}: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Cards first: a card's fee is the common reason to pick one.
+  const accountOptions = [...accounts].sort(
+    (a, b) =>
+      Number(b.kind === "credit_card") - Number(a.kind === "credit_card"),
+  );
 
   function openCreate() {
     setError(null);
@@ -60,6 +79,8 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
       recurrence: "monthly",
       benefitPercent: "",
       benefitPayee: "",
+      payee: "",
+      accountId: "",
     });
   }
 
@@ -75,6 +96,8 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
         ? String(Math.round(bill.benefit_rule.rate * 10000) / 100)
         : "",
       benefitPayee: bill.benefit_rule?.payee_match_key ?? "",
+      payee: bill.payee_match_key ?? "",
+      accountId: bill.account_id ?? "",
     });
   }
 
@@ -106,6 +129,11 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
       due_on: draft.dueOn,
       recurrence: draft.recurrence,
     };
+    const billPayee = draft.payee.trim();
+    if (billPayee) body.payee_match_key = billPayee;
+    else if (draft.id) body.payee_match_key = null;
+    if (draft.accountId) body.account_id = draft.accountId;
+    else if (draft.id) body.account_id = null;
     if (hasBenefit) {
       body.benefit_rule = {
         kind: "percent_off",
@@ -303,6 +331,36 @@ export function BillsCard({ bills, onCreate, onUpdate, onDelete }: Props) {
                 <option value="none">One-off</option>
                 <option value="monthly">Every month</option>
                 <option value="yearly">Every year</option>
+              </Select>
+            </Field>
+            <Field
+              label="Payee"
+              hint="Optional. Expenses to this payee count as paying the Bill."
+              htmlFor="finance-bill-payee"
+            >
+              <Input
+                id="finance-bill-payee"
+                placeholder="netflix"
+                value={draft.payee}
+                onChange={(event) =>
+                  setDraft({ ...draft, payee: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="Card or account" htmlFor="finance-bill-account">
+              <Select
+                id="finance-bill-account"
+                value={draft.accountId}
+                onChange={(event) =>
+                  setDraft({ ...draft, accountId: event.target.value })
+                }
+              >
+                <option value="">No card</option>
+                {accountOptions.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
               </Select>
             </Field>
             <Field
