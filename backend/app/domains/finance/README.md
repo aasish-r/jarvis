@@ -33,6 +33,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   four answers (see "Renewal prompts").
 - `review_bell.py` — mirrors those questions into a few `finance_review` bell suggestions after
   every ledger write (see "Money questions in the bell and the Conversation").
+- `statement_bell.py` — mirrors the locked cards (`card_statements.questions`) into one
+  `finance_statement_password` bell item per card (see "Card statements", "The bell item").
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
   capability layer accepts rupees and converts once).
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
@@ -1274,6 +1276,19 @@ column for either.
   card (surfaced as `statement.questions` in settings; the drawer asks "What is its password?"). A
   locked statement is not retried by any later pass; saving that card's password retries that card's
   statements and saving the identity retries all of them (also locked CAS statements).
+- **The bell item** (#537). `statement_bell.sync_statement_password_bell` mirrors the same questions
+  into `Suggestion` rows of type `finance_statement_password`, one per card, keyed by `account_id`
+  (`parsed_data`: `account_id`, `account_name`, `issuer`, `status`; never a password or any identity
+  value). It runs after each statement is applied in a pass and after a password or identity save, so
+  the item is raised when a card's newest statement is `needs_password`/`wrong_password` and resolved
+  (`approved`, `resolved_by: "system"`) the moment the card no longer needs one (password saved, which
+  requeues the statements, or a later read succeeded); a wrong password raises it again. The owner's
+  Dismiss sticks for that card. Bell rank 4 (with the Money account questions); **open-only** (no
+  Approve; the materializer refuses). **It never opens a chat**: `POST
+  /conversation/suggestions/{id}/open` answers `409 open_in_money_settings` for this type, because a
+  password must never be typed to the LLM. The web bell navigates to `/money?settings=statements`,
+  which opens Money settings scrolled to the statement card. CAS passwords have no bell item (they stay
+  a settings-only question).
 - **Facts** (`FinanceCardStatement`, per card per cycle; a second `ok` statement for the same
   `period_end` is `duplicate`): period, due date, total and minimum due, `annual_fee_minor` (annual,
   renewal, joining or membership fee), `late_fee_minor`, `gst_minor` (GST/IGST/CGST/SGST lines),

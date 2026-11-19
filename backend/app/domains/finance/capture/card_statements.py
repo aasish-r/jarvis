@@ -393,6 +393,17 @@ async def _note_failure(db: AsyncSession, user_id: str, statement_id: str, error
     await db.flush()
 
 
+async def _sync_bell(db: AsyncSession, user_id: str) -> None:
+    """Mirror the locked cards into the bell (#537); a bell failure never costs the import."""
+    from app.domains.finance import statement_bell  # lazy: it builds on this module
+
+    try:
+        async with db.begin_nested():
+            await statement_bell.sync_statement_password_bell(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("finance statement bell sync failed user=%s", user_id)
+
+
 async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome) -> str:
     statement = await db.get(FinanceCardStatement, job.statement_id)
     if statement is None or statement.user_id != user_id or statement.status != "pending":
@@ -519,6 +530,7 @@ async def _process(
             continue
         try:
             status = await _apply(db, user_id, job, outcome)
+            await _sync_bell(db, user_id)
             await db.commit()
         except Exception as exc:  # noqa: BLE001
             await db.rollback()

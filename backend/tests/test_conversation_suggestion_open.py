@@ -348,3 +348,27 @@ async def test_a_later_view_bearing_turn_closes_the_review_pane(client, db, samp
     again = await _open(client, sample_user.id, suggestion.id)
     assert again.json()["message_id"] == reopened.json()["message_id"]
     assert len(await _messages(client, sample_user.id)) == 3
+
+
+# --- a statement-password need is never opened into a chat (#537) -------------
+
+
+async def test_a_statement_password_item_never_seeds_a_conversation(client, db, sample_user):
+    item = Suggestion(
+        user_id=sample_user.id,
+        type="finance_statement_password",
+        body_text="Statement password needed: HDFC Regalia",
+        parsed_data={"account_id": "acc-1", "account_name": "HDFC Regalia"},
+    )
+    db.add(item)
+    await db.commit()
+
+    opened = await _open(client, sample_user.id, item.id)
+    assert opened.status_code == 409
+    assert opened.json()["error"] == "open_in_money_settings"
+    assert await _messages(client, sample_user.id) == []
+
+    approved = await client.post(
+        f"/api/suggestions/{item.id}/approve", headers=_headers(sample_user.id)
+    )
+    assert approved.status_code == 409
