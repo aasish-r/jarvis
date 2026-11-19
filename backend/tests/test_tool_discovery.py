@@ -210,7 +210,7 @@ def test_the_manifest_lists_all_product_domains_and_every_visible_tool():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     }
     assert non_core <= listed
-    assert len(listed) == 92
+    assert len(listed) == 93
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -292,7 +292,7 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         for capability in registry.all()
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
-    assert len(visible) == 75
+    assert len(visible) == 76
 
     for capability in visible:
         discovery = ToolDiscovery(registry)
