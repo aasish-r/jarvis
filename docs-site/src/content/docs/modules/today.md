@@ -1,7 +1,85 @@
 ---
-title: Today
-description: Your day at a glance.
-covers: []
+title: Today and the conversation
+description: The home screen, where you talk to Jarvis and see today's board, your review queue and coaching.
+sidebar:
+  order: 1
+covers:
+  - frontend/src/pages/Today.tsx
+  - frontend/src/components/AppShell.tsx
+  - frontend/src/hooks/useConversation.ts
+  - frontend/src/components/AssistantConversation.tsx
+  - frontend/src/viewComponents/ConfirmationCard.tsx
+  - frontend/src/viewComponents/WhiteboardView.tsx
+  - frontend/src/viewComponents/SuggestionReviewView.tsx
+  - frontend/src/components/Bell*.tsx
+  - frontend/src/components/CoachMargin.tsx
+  - frontend/src/components/NotificationsPanel.tsx
+  - backend/app/domains/conversation/**
+  - backend/app/domains/coaching/**
+  - backend/app/domains/suggestions/**
+  - backend/app/domains/notifications/**
+  - backend/app/ai/capabilities/coaching.py
+  - backend/app/ai/capabilities/coaching_board.py
+  - backend/app/ai/capabilities/coaching_methods.py
+  - backend/app/ai/capabilities/suggestions.py
 ---
 
-Placeholder.
+Home is where Jarvis lives. You talk to the assistant, and it answers questions and makes changes across every other module. When nothing else is open, the rest of the screen shows today's board.
+
+## Where to find it
+
+Home is the `/` address. You land here when you open Jarvis. On desktop the conversation sits on the left of every screen. On mobile it sits behind a compact conversation bar that shows "Jarvis" and a message count. Tap it to open the conversation in a drawer.
+
+On desktop you can collapse the conversation to a slim rail with the "J" button. A dot on the rail tells you there is a new message.
+
+## What you can do
+
+### Talk to Jarvis
+
+Type in the "Message Jarvis" box. A new thread says "Ask me anything." Jarvis can look things up, make changes and open screens for you.
+
+### See what Jarvis opens
+
+The area beside the conversation is the side panel. When Jarvis shows you something (a task list, your day, a goal, a suggestion to review), it opens there. When nothing is open, the panel shows the Whiteboard. On other pages, the page you are on fills that space.
+
+### Work the Whiteboard
+
+The Whiteboard is today's board. Its header shows how many tasks are open and how many you have crossed off. Cards sit in zones:
+
+- **Today** and **Crossed off** are always visible.
+- **This week** and **Someday** sit in a second row. Use the **Show** and **Hide** control to open or fold it.
+
+Tick a card to cross it off. A crossed-off card can be restored. You can move cards in your day earlier or later. **Put today on the calendar** sends today's cards to the [calendar](/modules/calendar/), which suggests times. See [Tasks](/modules/tasks/) for more on tasks.
+
+### Review what Jarvis picked up
+
+Jarvis can pull suggestions out of what you tell it, such as a possible task. These wait in the bell, titled "Notifications" (with "No notifications" when empty). Tap an item to open it in the side panel. There you can **Approve** it, edit it first, or **Dismiss** it. Nothing is created until you approve. Overdue tasks also show up in the bell the day after they were due, so you can talk them through.
+
+### Coaching
+
+Beside the board, a coach margin may show one observation, a few suggested moves under **Add to today**, **Add to this week** and **Worth a look**, and a learning card. Accepting a suggestion never creates a task by itself. Jarvis can also review your day, compare planned time with calendar time, and run a weekly review. Your daily summary and reflections are on the Journal page, not here.
+
+### Undo and confirm
+
+Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+
+## Ask Jarvis
+
+- "What's on my board today?"
+- "How did yesterday go?"
+- "Let's do my weekly review."
+- "Show me what's waiting in my review queue."
+- "Approve it, and make it repeat every Monday."
+- "What did I write in my reflection last night?"
+
+Jarvis can read your stored reflections but never writes them. Approving a suggestion has no undo: once approved, it becomes an ordinary task (or other record) that you edit or delete in its own module.
+
+See [everything the assistant can do](/assistant/capabilities/).
+
+## Words you'll see
+
+- **Side panel**: the area beside the conversation where Jarvis opens views.
+- **Whiteboard**: today's board, grouped into zones.
+- **Zone**: one of Today, This week, Someday or Crossed off.
+- **Check-back**: an overdue task that appears in the bell the day after it was due. It never sends a push.
+- **Coach margin**: the read-only coaching notes beside the board.

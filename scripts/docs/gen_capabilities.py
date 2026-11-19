@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import ast
 import difflib
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,7 +51,7 @@ NAMESPACES: dict[str, tuple[str, str | None]] = {
     "finance": ("Money", "modules/money"),
     "fitness": ("Fitness", "modules/fitness"),
     "nutrition": ("Meals", "modules/fitness"),
-    "sleep": ("Sleep", "modules/sleep"),
+    "sleep": ("Sleep", "modules/fitness"),
     "mental": ("Mental health", "modules/mental-health"),
     "health": ("Whole health", "modules/whole-health"),
     "journal": ("Journal", "modules/journal"),
@@ -81,7 +82,7 @@ DOMAIN_TITLES: dict[str, str] = {
 
 SCOPE_LABEL = {
     "read": "Answers",
-    "write": "Does it, undoable",
+    "write": "Does it right away",
     "destructive": "Asks you first",
 }
 
@@ -269,12 +270,31 @@ def read_coverage(path: Path = COVERAGE_FILE) -> list[Decision]:
 
 
 def _first_sentence(text: str) -> str:
-    """The description's lead clause: what the action does, minus model hints."""
-    cuts = [i for i in (text.find(m) for m in (". ", "; ", ": ")) if i > 0]
-    if cuts:
-        text = text[: min(cuts)]
-    text = text.rstrip(".")
-    return text + "."
+    """The description's lead clause: what the action does, minus model hints.
+
+    Cuts at the first ". ", "; " or ": " outside brackets and quotes, so a
+    parenthetical such as "(one occurrence by default. ...)" stays whole.
+    """
+    depth = 0
+    for i, ch in enumerate(text):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(depth - 1, 0)
+        elif depth == 0 and ch in ".;:" and text[i + 1 : i + 2] == " ":
+            text = text[:i]
+            break
+    return text.rstrip(".") + "."
+
+
+_NO_UNDO = re.compile(r"\b(not undoable|no undo)\b", re.IGNORECASE)
+
+
+def _kind(cap: CapabilityInfo) -> str:
+    label = SCOPE_LABEL.get(cap.scope, cap.scope)
+    if cap.scope == "write" and _NO_UNDO.search(cap.description):
+        label += " *(no undo)*"
+    return label
 
 
 def _cell(text: str) -> str:
@@ -330,8 +350,9 @@ def render(
         "the right action. Each action is one of three kinds:",
         "",
         f"- **{SCOPE_LABEL['read']}** — it looks something up and tells you. Nothing changes.",
-        f"- **{SCOPE_LABEL['write']}** — it makes the change straight away, and you can "
-        "undo it from the conversation.",
+        f"- **{SCOPE_LABEL['write']}** — it makes the change straight away. Most of these "
+        "show an **Undo** button under the reply; the few that can't be undone are marked "
+        "*(no undo)*.",
         f"- **{SCOPE_LABEL['destructive']}** — for deletes and other changes that are hard "
         "to take back, it shows you exactly what will happen and waits for you to approve. "
         "An unapproved request expires after an hour.",
@@ -378,8 +399,7 @@ def render(
         out.append("| --- | --- | --- |")
         for cap in group:
             out.append(
-                f"| `{cap.name}` | {_cell(_first_sentence(cap.description))} "
-                f"| {SCOPE_LABEL.get(cap.scope, cap.scope)} |"
+                f"| `{cap.name}` | {_cell(_first_sentence(cap.description))} | {_kind(cap)} |"
             )
         out.append("")
 
