@@ -13,8 +13,8 @@ set -euo pipefail
 # shellcheck source=./azure-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/azure-lib.sh"
 
-BUCKET="${GCS_BACKUP_BUCKET:-$(azure_tf_output gcs_backup_bucket)}"
-GCP_PROJECT="${GCP_PROJECT:-$(azure_tf_output gcp_project_id)}"
+BUCKET="${GCS_BACKUP_BUCKET:-$(azure_tf_output_quiet gcs_backup_bucket || azure_tf_var_default gcs_backup_bucket)}"
+GCP_PROJECT="${GCP_PROJECT:-$(azure_tf_output_quiet gcp_project_id || azure_tf_var_default gcp_project_id)}"
 
 if [[ -n "${LATEST:-}" ]]; then
   require_gcloud
