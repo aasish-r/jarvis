@@ -226,6 +226,8 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # not a second write the model must choose. Holdings
         # from CAS statements (#359) ride on finance.summary too; the CAS
         # password is a settings-drawer secret with no Assistant tool by design.
+        # So is a card's statement password: its bell item (finance_statement_password,
+        # #537) opens Money settings, never a chat, so no tool and no seeded Pane.
         # Family money rides on the same tools: the `family` type on list/log/
         # update, `flow` on log, and the month's family figures on summary.
         # Money questions ("Needs a look", the bell's finance_review items) ride

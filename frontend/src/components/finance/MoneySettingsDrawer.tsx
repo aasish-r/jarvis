@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../lib/queryKeys";
 import {
@@ -56,6 +57,8 @@ import { ReadErrorCard } from "./ReadErrorCard";
 
 interface Props {
   open: boolean;
+  /** Scroll this section into view when the drawer opens (the bell's deep link). */
+  focus?: "statements";
   onClose(): void;
 }
 
@@ -65,7 +68,7 @@ interface Props {
  * and buffer, and payee rules.
  * The main screen stays about the money itself.
  */
-export function MoneySettingsDrawer({ open, onClose }: Props) {
+export function MoneySettingsDrawer({ open, focus, onClose }: Props) {
   if (!open) return null;
   return (
     <Drawer
@@ -77,7 +80,7 @@ export function MoneySettingsDrawer({ open, onClose }: Props) {
       <div className="space-y-5">
         <GmailSection />
         <CasSection />
-        <StatementSection />
+        <StatementSection focused={focus === "statements"} />
         <AccountsSection />
         <BillsSection />
         <PaydaySection />
@@ -235,27 +238,35 @@ function CasSection() {
   );
 }
 
-function StatementSection() {
+function StatementSection({ focused }: { focused: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
   const toast = useToast();
   const settingsQuery = useFinanceSettings();
   const setIdentity = useSetStatementIdentity();
   const setPassword = useSetStatementPassword();
   const settings = settingsQuery.data;
+  const loaded = Boolean(settings?.statement);
+  useEffect(() => {
+    // The card renders once the settings load: scroll to it then.
+    if (focused && loaded) ref.current?.scrollIntoView?.({ block: "start" });
+  }, [focused, loaded]);
   // An older backend has no card statements: no section at all, not a broken one.
   if (!settings?.statement) return null;
 
   return (
-    <StatementIdentityCard
-      state={settings.statement}
-      onSaveIdentity={async (body) => {
-        await setIdentity.mutateAsync(body);
-        toast({ message: "Statement details saved." });
-      }}
-      onSavePassword={async (accountId, password) => {
-        await setPassword.mutateAsync({ accountId, password });
-        toast({ message: "Statement password saved." });
-      }}
-    />
+    <div ref={ref} data-testid="money-statements">
+      <StatementIdentityCard
+        state={settings.statement}
+        onSaveIdentity={async (body) => {
+          await setIdentity.mutateAsync(body);
+          toast({ message: "Statement details saved." });
+        }}
+        onSavePassword={async (accountId, password) => {
+          await setPassword.mutateAsync({ accountId, password });
+          toast({ message: "Statement password saved." });
+        }}
+      />
+    </div>
   );
 }
 

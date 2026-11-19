@@ -8,6 +8,7 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 - `schemas.py` — `SuggestionResponse`, edit and bulk-action payloads.
 - `service.py` — extraction staging, per-type materializers (`REGISTRY`), approve/dismiss/bulk, goal-nudge generation.
 - `coaching.py` — the coaching bell items (#179): type strings, `parsed_data` builders, creators/dedupe/caps, bell ordering and expiry, deterministic copy; also `OPENED_NOT_APPROVED_TYPES` (check-backs, Money questions and renewal prompts).
+- `finance_statement_password.py` — the `finance_statement_password` type (#537): name, bell rank 4, open-only; raised by `finance/statement_bell.py` for a card whose statement needs a password. It never opens a chat (`409 open_in_money_settings`); the web bell links to Money settings.
 - `finance_renewal.py` — the `finance_renewal` type (renewal prompts, #521): its name, its bell rank and the four answers; raised and answered by `finance/renewal.py`.
 - `finance_review.py` — the `finance_review` type (Money questions): its name, its bell rank and its `parsed_data` shape. The finance domain raises and resolves these rows (`finance/review_bell.py`); this domain never imports finance.
 - `first_run.py` — lazy first-observation staging (#180): `first_run_pending` and the idempotent `ensure_first_observation`, which composes the coaching detector with `create_coaching_offer` and the one-shot signal-state write.
@@ -34,7 +35,7 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 - `GET /planning`, `PATCH /{id}/planning` — journal-scoped `task_update` / `tomorrow_candidate` suggestions for day planning.
 - `PATCH /{id}` — reparse free text through the extraction engine; health-issue types are rejected.
 - `PATCH /{id}/fields` — the review Pane's direct edit of a pending `task` suggestion (title, description, priority, estimate, effort, due/scheduled date and time, repeat). Task-only (`422 {"error":"not_editable"}` otherwise) and pending-only (`409 {"error":"already_resolved"}`); it shares the write seam and schema with the Assistant's `suggestions.update`, validates through `TaskCreate` plus the tasks domain's repeat-rule validator, and declares the `suggestions` Effect.
-- `POST /{id}/approve` — materialize into the owning domain (409 if already resolved, 400 on invalid data; a `coaching_check_back` or `finance_review` or `finance_renewal` returns `409 {"error":"opened_not_approved"}`).
+- `POST /{id}/approve` — materialize into the owning domain (409 if already resolved, 400 on invalid data; a `coaching_check_back`, `finance_review`, `finance_renewal` or `finance_statement_password` returns `409 {"error":"opened_not_approved"}`).
 - `POST /{id}/dismiss` — mark dismissed.
 - `POST /bulk` — approve/dismiss in one call; invalid entries are skipped.
 

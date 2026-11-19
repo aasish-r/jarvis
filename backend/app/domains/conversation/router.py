@@ -69,7 +69,7 @@ from app.domains.conversation.service import (
 )
 from app.domains.planner.service import get_session_feedback, get_slot
 from app.domains.suggestions import coaching as coaching_suggestions
-from app.domains.suggestions import finance_renewal, finance_review
+from app.domains.suggestions import finance_renewal, finance_review, finance_statement_password
 from app.domains.suggestions import service as suggestions_service
 from app.domains.suggestions.first_run import ensure_first_observation
 
@@ -434,6 +434,16 @@ async def open_suggestion_route(
             detail={
                 "error": "already_resolved",
                 "message": f"Suggestion is already {suggestion.status}.",
+            },
+        )
+    if finance_statement_password.is_finance_statement_password(suggestion.type):
+        # A password must never be typed to the LLM: this item never seeds a chat.
+        # The bell sends the owner to Money settings instead.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "open_in_money_settings",
+                "message": "Add the statement password in Money settings.",
             },
         )
     if finance_review.is_finance_review(suggestion.type):

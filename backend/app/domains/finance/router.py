@@ -18,7 +18,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, service
+from app.domains.finance import holdings, service, statement_bell
 from app.domains.finance.capture import card_statements, cas_import, statement_identity
 from app.domains.finance.schemas import (
     CAS_PASSWORD_MAX,
@@ -642,6 +642,7 @@ async def put_statement_identity_route(
     except statement_identity.InvalidIdentity as exc:
         await db.rollback()
         raise _bad_request(exc) from None
+    await statement_bell.sync_statement_password_bell(db, current_user.id)
     await db.commit()
     background.add_task(card_statements.run_user_import, current_user.id)
     return await _statement_state(db, current_user.id)
@@ -668,6 +669,7 @@ async def put_statement_password_route(
         raise _bad_request(exc) from None
     if stored is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Card not found.")
+    await statement_bell.sync_statement_password_bell(db, current_user.id)
     await db.commit()
     if stored:
         background.add_task(card_statements.run_user_import, current_user.id)
