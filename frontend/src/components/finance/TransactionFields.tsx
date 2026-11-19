@@ -1,6 +1,20 @@
-import { Button, Chip, Field, Input, Select, Text, Toggle } from "../../ui";
+import {
+  Button,
+  Chip,
+  Field,
+  IconButton,
+  Input,
+  Select,
+  Text,
+  Textarea,
+  Toggle,
+} from "../../ui";
 import { parseTagInput } from "../../lib/money";
-import type { FinanceAccount, FinanceHead } from "../../types/finance";
+import type {
+  FinanceAccount,
+  FinanceHead,
+  FinanceRememberedValue,
+} from "../../types/finance";
 import { DirectionPicker } from "./DirectionPicker";
 import { accountLabel, familyFlowFrom } from "./ledger";
 import {
@@ -20,6 +34,10 @@ interface Props {
   idPrefix: string;
   /** On create, the descriptive fields say they are optional. */
   optionalLabels?: boolean;
+  /** The money value kept from this row's comment, shown as a receipt under it. */
+  remembered?: FinanceRememberedValue | null;
+  /** Forget the remembered value (the receipt's ✕). */
+  onForget?(): void;
 }
 
 /**
@@ -34,6 +52,8 @@ export function TransactionFields({
   accounts,
   idPrefix,
   optionalLabels = false,
+  remembered = null,
+  onForget,
 }: Props) {
   const optional = (label: string) =>
     optionalLabels ? `${label} (optional)` : label;
@@ -187,24 +207,46 @@ export function TransactionFields({
         </Field>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label={optional("Place")} htmlFor={id("place")}>
-          <Input
-            id={id("place")}
-            placeholder="Visakhapatnam"
-            value={draft.place}
-            onChange={(event) => set("place", event.target.value)}
-          />
-        </Field>
-        <Field label={optional("Note")} htmlFor={id("note")}>
-          <Input
-            id={id("note")}
-            placeholder="₹4,000 to come back"
-            value={draft.note}
-            onChange={(event) => set("note", event.target.value)}
-          />
-        </Field>
-      </div>
+      <Field label={optional("Place")} htmlFor={id("place")}>
+        <Input
+          id={id("place")}
+          placeholder="Visakhapatnam"
+          value={draft.place}
+          onChange={(event) => set("place", event.target.value)}
+        />
+      </Field>
+
+      <Field
+        label={optional("Comment")}
+        hint="How you feel about this purchase. Jarvis remembers lasting spending values you state here."
+        htmlFor={id("note")}
+      >
+        <Textarea
+          id={id("note")}
+          rows={3}
+          placeholder="Happy paying 4k vs my usual 2k for special-occasion clothes"
+          value={draft.note}
+          onChange={(event) => set("note", event.target.value)}
+        />
+      </Field>
+      {remembered ? (
+        <div
+          data-testid="money-remembered"
+          className="-mt-2 flex items-start justify-between gap-2 rounded-md border border-border-subtle bg-bg-page px-3 py-2"
+        >
+          <Text variant="body">
+            <Text as="span" variant="body-strong">
+              Remembered:
+            </Text>{" "}
+            {remembered.text}
+          </Text>
+          {onForget ? (
+            <IconButton label="Forget this" onClick={onForget}>
+              ✕
+            </IconButton>
+          ) : null}
+        </div>
+      ) : null}
 
       {draft.taskId ? (
         <div className="flex items-center justify-between gap-3">

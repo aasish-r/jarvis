@@ -116,6 +116,15 @@ _Avoid_: Note (that is the Notes domain), learning (journal-derived lesson),
 guideline (a rule the planner respects), preference (unless the fact is one),
 context, vault.
 
+**Money value**:
+A Memory in the `money` category (source `finance_note`) distilled from the owner's
+Comment on an Expense when it states a durable spending value ("willing to pay ~2x
+usual for special-occasion clothing"). It is saved automatically and shown as a
+"Remembered" receipt under the Comment with an X to forget; ordinary comments produce
+none. The Assistant weighs money values, with the **usual price** (the median My share
+for a Head, tag or payee), when the owner asks about a purchase. ADR-0048 addendum.
+_Avoid_: Rule, budget, limit, preference (a Memory category of a different kind).
+
 **Limitation**:
 A distinct user intent the assistant could not fulfil because no Capability matched. Similar Limitations are auto-merged and counted by frequency to signal demand.
 _Avoid_: Error, bug, failure.

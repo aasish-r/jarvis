@@ -179,6 +179,30 @@ async def get_memory(db: AsyncSession, user_id: str, memory_id: str) -> Memory |
     return result.scalar_one_or_none()
 
 
+async def active_by_source_refs(
+    db: AsyncSession, user_id: str, ref_type: str, ref_ids: list[str]
+) -> dict[str, Memory]:
+    """The active fact each record produced, keyed by record id (owner-scoped)."""
+    if not ref_ids:
+        return {}
+    result = await db.execute(
+        select(Memory)
+        .where(
+            Memory.user_id == user_id,
+            Memory.status == "active",
+            Memory.source_ref_type == ref_type,
+            Memory.source_ref_id.in_(ref_ids),
+        )
+        .order_by(Memory.updated_at, Memory.id)
+    )
+    return {memory.source_ref_id: memory for memory in result.scalars() if memory.source_ref_id}
+
+
+async def active_by_category(db: AsyncSession, user_id: str, category: str) -> list[Memory]:
+    """Every active fact in one category, newest first (owner-scoped)."""
+    return [m for m in await list_memories(db, user_id, status="active") if m.category == category]
+
+
 async def _find_active_by_normalized_text(
     db: AsyncSession, user_id: str, normalized: str
 ) -> Memory | None:
@@ -194,8 +218,13 @@ async def remember(
     data: dict,
     *,
     source_message_id: str | None = None,
+    source_ref: tuple[str, str] | None = None,
 ) -> Memory:
-    """Create a fact, or update the active fact with the same normalized text."""
+    """Create a fact, or update the active fact with the same normalized text.
+
+    ``source_ref`` is ``(type, id)`` of the record a self-authored fact was
+    distilled from; re-remembering the same text points the fact at the latest one.
+    """
     text = " ".join(str(data.get("text", "")).split())
     if not text:
         raise ValueError("memory text is required")
@@ -216,6 +245,8 @@ async def remember(
             existing.schedule = schedule
         if source_message_id is not None:
             existing.source_message_id = source_message_id
+        if source_ref is not None:
+            existing.source_ref_type, existing.source_ref_id = source_ref
         await db.flush()
         await db.refresh(existing)
         logger.info("Memory updated in place on re-remember id=%s user=%s", existing.id, user_id)
@@ -229,6 +260,8 @@ async def remember(
         schedule=schedule,
         source=source,
         source_message_id=source_message_id,
+        source_ref_type=source_ref[0] if source_ref else None,
+        source_ref_id=source_ref[1] if source_ref else None,
     )
     db.add(memory)
     await db.flush()

@@ -27,10 +27,11 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.views import render
-from app.domains.finance import holdings, review_queue, service
+from app.domains.finance import holdings, money_values, review_queue, service
 from app.domains.finance.capture.extraction import _sanitize
 from app.domains.finance.models import FinanceTransaction
 from app.domains.finance.money import format_inr, rupees_to_minor
+from app.domains.finance.money_values import UsualPrice
 from app.domains.finance.schemas import (
     FamilyFlow,
     HoldingsSummary,
@@ -89,6 +90,10 @@ class SummaryOutput(OverviewResponse):
     the five largest; never priced live."""
     holdings_label: str | None = None
     """E.g. "₹7,27,833.75 as of 31 Oct 2026"; null before any CAS was read."""
+    money_values: list[str] = Field(default_factory=list)
+    """What the owner has said they value or will pay (from purchase comments)."""
+    usual_prices: list[UsualPrice] = Field(default_factory=list)
+    """The usual price (median My share) of the biggest Heads, to judge a purchase by."""
 
 
 @typed_runner(SummaryInput)
@@ -98,6 +103,11 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
     trends = await service.trends(context.db, context.user_id, as_of=day)
     cash_flow = await service.month_cash_flow(context.db, context.user_id, as_of=day)
     snapshot = await holdings.holdings_summary(context.db, context.user_id)
+    advice = await money_values.advice_context(
+        context.db,
+        context.user_id,
+        heads=[(head.head_id, head.name) for head in trends.by_head if head.head_id][:3],
+    )
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
     output = SummaryOutput.model_validate(
@@ -121,6 +131,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
                 if snapshot.as_of
                 else None
             ),
+            **advice.model_dump(mode="json"),
         }
     )
     return CapabilityResult(
@@ -167,6 +178,10 @@ class ListTransactionsOutput(TransactionListResponse):
 
     total_label: str
     """Indian-grouped net total across the filter, e.g. "₹12,34,567"."""
+    money_values: list[str] = Field(default_factory=list)
+    """What the owner has said they value or will pay (from purchase comments)."""
+    usual_prices: list[UsualPrice] = Field(default_factory=list)
+    """The usual price (median My share) for the filtered Head, tag or payee."""
 
 
 @typed_runner(ListTransactionsInput)
@@ -174,6 +189,7 @@ async def _run_list_transactions(
     context: CapabilityContext, params: ListTransactionsInput
 ) -> CapabilityResult:
     head_id = None
+    heads: list[tuple[str, str]] = []
     if params.head:
         head = await service.resolve_head(
             context.db, context.user_id, name=params.head, create=False
@@ -181,6 +197,7 @@ async def _run_list_transactions(
         if head is None:
             raise ValueError(f"Head '{params.head}' was not found.")
         head_id = head.id
+        heads.append((head.id, head.name))
     result = await service.transaction_list_response(
         context.db,
         context.user_id,
@@ -197,6 +214,14 @@ async def _run_list_transactions(
     )
     payload = result.model_dump(mode="json")
     payload["total_label"] = _money(result.total_minor)
+    advice = await money_values.advice_context(
+        context.db,
+        context.user_id,
+        heads=heads,
+        tags=[params.tag] if params.tag else [],
+        payee=params.query,
+    )
+    payload.update(advice.model_dump(mode="json"))
     return CapabilityResult(output=payload)
 
 
@@ -251,6 +276,10 @@ class LogExpenseOutput(BaseModel):
     my_share_minor: int
     amount_minor: int
     window_end: date
+    money_values: list[str] = Field(default_factory=list)
+    """What the owner has said they value or will pay, to weigh this purchase by."""
+    usual_prices: list[UsualPrice] = Field(default_factory=list)
+    """Their usual price (median My share) for this Head, tag or payee."""
 
 
 @typed_runner(LogExpenseInput)
@@ -290,6 +319,19 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
         f"Logged {_money(transaction.amount_minor)}{kind_copy}{where}{head_copy}{share_copy}. "
         f"{_money(overview.available_minor)} available until {overview.window.end:%d %b}."
     )
+    head = (
+        await service.get_head(context.db, context.user_id, transaction.head_id)
+        if transaction.head_id
+        else None
+    )
+    advice = await money_values.advice_context(
+        context.db,
+        context.user_id,
+        heads=[(head.id, head.name)] if head is not None else [],
+        tags=list(transaction.tags or []),
+        payee=transaction.merchant,
+        exclude_id=transaction.id,
+    )
     output = LogExpenseOutput(
         expense_id=transaction.id,
         summary=summary,
@@ -298,6 +340,7 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
         my_share_minor=transaction.my_share_minor,
         amount_minor=transaction.amount_minor,
         window_end=overview.window.end,
+        **advice.model_dump(mode="json"),
     )
     return CapabilityResult(
         output=output.model_dump(mode="json"),

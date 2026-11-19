@@ -8,6 +8,7 @@ export type MemoryGroupKey =
   | "people_home"
   | "rhythms"
   | "preferences"
+  | "money"
   | "other";
 
 export interface MemoryListViewItem {

@@ -214,6 +214,13 @@ class TransactionUpdate(BaseModel):
     duplicate_answer: Literal["same"] | None = None
 
 
+class RememberedValue(BaseModel):
+    """The money value Jarvis kept from an Expense's comment (a ``money`` Memory)."""
+
+    id: str
+    text: str
+
+
 class TransactionResponse(BaseModel):
     id: str
     occurred_on: date
@@ -242,6 +249,8 @@ class TransactionResponse(BaseModel):
     review_options: list[ReviewOption] = Field(default_factory=list)
     user_edited: bool = False
     evidence_count: int = 0
+    remembered: RememberedValue | None = None
+    """The value distilled from the Note, with its Memory id so the drawer can forget it."""
     created_at: datetime
     updated_at: datetime
 
@@ -252,6 +261,7 @@ def serialize_transaction(
     head_name: str | None = None,
     account_name: str | None = None,
     evidence_count: int = 0,
+    remembered: RememberedValue | None = None,
 ) -> TransactionResponse:
     return TransactionResponse(
         id=transaction.id,
@@ -282,6 +292,7 @@ def serialize_transaction(
         ],
         user_edited=bool(transaction.user_edited),
         evidence_count=evidence_count,
+        remembered=remembered,
         created_at=transaction.created_at,
         updated_at=transaction.updated_at,
     )

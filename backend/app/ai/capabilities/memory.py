@@ -36,11 +36,16 @@ from app.domains.settings import service as settings_service
 
 MemoryListStatus = Literal["active", "forgotten", "all"]
 
+# The categories the model may choose. ``money`` is written only by the purchase-
+# comment extractor (ADR-0048 addendum), so it stays off the tool schemas.
+StatedMemoryCategory = Literal["person", "schedule", "preference", "home", "other"]
+
 # Display groups, in render order. A category belongs to exactly one group.
 _MEMORY_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("people_home", "People & home", ("person", "home")),
     ("rhythms", "Rhythms & schedules", ("schedule",)),
     ("preferences", "Preferences", ("preference",)),
+    ("money", "Money", ("money",)),
     ("other", "Other", ("other",)),
 )
 _GROUP_BY_CATEGORY = {
@@ -59,6 +64,8 @@ def _provenance(memory, tz: ZoneInfo) -> str:
     stamp = _stamp(memory.created_at, tz)
     if memory.source == "journal_extracted":
         return f"Learned from your journal · {stamp}"
+    if memory.source == "finance_note":
+        return f"From a purchase comment · {stamp}"
     return f"You told me · {stamp}"
 
 
@@ -84,7 +91,7 @@ class MemoryItem(BaseModel):
 
 
 class MemoryGroup(BaseModel):
-    key: Literal["people_home", "rhythms", "preferences", "other"]
+    key: Literal["people_home", "rhythms", "preferences", "money", "other"]
     label: str
     items: list[MemoryItem]
 
@@ -166,7 +173,7 @@ class RememberMemoryInput(BaseModel):
         max_length=500,
         description="The fact in the user's own words.",
     )
-    category: MemoryCategory = Field(
+    category: StatedMemoryCategory = Field(
         default="other",
         description="person, schedule, preference, home, or other.",
     )
@@ -240,7 +247,7 @@ remember_memory_capability = Capability(
 class UpdateMemoryInput(BaseModel):
     memory_id: str = Field(description="Id of the fact to correct; get it from memory__list.")
     text: str | None = Field(default=None, min_length=1, max_length=500)
-    category: MemoryCategory | None = Field(
+    category: StatedMemoryCategory | None = Field(
         default=None, description="person, schedule, preference, home, or other."
     )
     schedule: MemorySchedule | None = Field(

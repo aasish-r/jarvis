@@ -65,6 +65,12 @@ export interface FinanceHead {
   updated_at: string;
 }
 
+/** What Jarvis remembered from a purchase comment; `id` is the Memory to forget. */
+export interface FinanceRememberedValue {
+  id: string;
+  text: string;
+}
+
 export interface FinanceTransaction {
   id: string;
   occurred_on: string;
@@ -93,6 +99,8 @@ export interface FinanceTransaction {
   /** The other own account of a transfer. */
   counter_account_id: string | null;
   place: string | null;
+  /** The money value Jarvis kept from the comment (a `money` Memory), if any. */
+  remembered?: FinanceRememberedValue | null;
   /** The one question an uncertain row asks (set while `needs_review`). */
   review_question: string | null;
   /** ≤ 3 one-tap answers; answering PATCHes `patch` + `status: "posted"`. */

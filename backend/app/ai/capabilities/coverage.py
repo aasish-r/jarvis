@@ -231,6 +231,10 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # and the owner's own words are an ordinary correction posted with
         # status "posted"; the open Pane's row is the default target. The
         # hidden finance.restore_review undoes either, account included.
+        # A purchase comment (the Note) written through log/update is distilled
+        # into a `money` Memory after commit (ADR-0048 addendum), and the three
+        # reads return those values plus the owner's usual price as output
+        # fields: no tool was added.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

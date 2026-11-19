@@ -38,6 +38,7 @@ const GROUPS: {
     categories: ["schedule"],
   },
   { key: "preferences", label: "Preferences", categories: ["preference"] },
+  { key: "money", label: "Money", categories: ["money"] },
   { key: "other", label: "Other", categories: ["other"] },
 ];
 
@@ -93,7 +94,9 @@ function formatMemoryProvenance(
   const prefix =
     source === "journal_extracted"
       ? "Learned from your journal"
-      : "You told me";
+      : source === "finance_note"
+        ? "From a purchase comment"
+        : "You told me";
   const created = parseStoredInstant(createdAt);
   if (Number.isNaN(created.getTime())) return prefix;
   return `${prefix} · ${created.getDate()} ${MONTHS[created.getMonth()]}`;

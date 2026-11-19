@@ -25,16 +25,22 @@ changes.
   the normalized text** of an active fact: re-telling the same fact updates it
   instead of duplicating it. Semantic near-duplicates are accepted in v1 and
   resolved by the user via edit/forget.
-- `category` is one of `person | schedule | preference | home | other`; it drives
-  display grouping only.
+- `category` is one of `person | schedule | preference | home | money | other`; it drives
+  display grouping only. `money` is written only by the purchase-comment extractor
+  (below) and is not offered on the `memory.remember`/`memory.update` schemas.
 - `schedule` is **nullable weekly recurrence only**:
   `{"weekdays": [1, 4], "time": "10:00", "duration_minutes": 60}` with Monday=0
   (task/planner convention). It describes the *fact*, never an action — a
   capability may resolve "when she comes" to the fact's next occurrence, but only
   the user's explicit "every time" makes an action repeat.
-- `source` is `user_stated | journal_extracted` (v1 writes only `user_stated`);
+- `source` is `user_stated | journal_extracted | finance_note`; the Assistant and REST write
+  `user_stated`, the purchase-comment extractor writes `finance_note`.
   `source_message_id` is provenance, the user message that taught the fact when
-  known (FK `messages.id`).
+  known (FK `messages.id`). `source_ref_type` + `source_ref_id` (nullable, no FK, indexed
+  with `user_id`) name the record a self-authored fact was distilled from
+  (`finance_transaction` + the Expense id); `service.active_by_source_refs` is the
+  owner-scoped reverse lookup and `remember(..., source_ref=(type, id))` sets it
+  (re-remembering identical text points the fact at the latest record).
 - `status` is `active | forgotten`. Forget is a soft delete: the row stays,
   disappears from lists and the digest, `forgotten_at` is stamped, and restore
   clears it. Hard delete/purge is not exposed.
@@ -76,6 +82,32 @@ changes.
   delete, manual add form or assistant write path here — capabilities live in
   `app/ai/capabilities/memory.py`.
 
+## Purchase comments become `money` facts (ADR-0048 addendum)
+
+An Expense's Note (the drawer's multi-line Comment) can state a durable spending value.
+`app/domains/finance/money_values.py` owns the flow; this domain only stores the result.
+
+- After an owner-written Note is created or changed (REST `POST`/`PATCH`,
+  `finance.log_expense`, `finance.update_expense`) the finance service marks the Expense;
+  `JarvisSession.commit` then runs the keyed post-commit hook (`core/db.add_post_commit_hook`),
+  so the Note is already safe when the model is called and a failing call is swallowed.
+- `ai/money_value_extractor.py` (an `LLMTask` on `simple_model`, mirroring
+  `feedback_learning_extractor`) returns `{durable, value}`; `value` is capped at 500 chars.
+  Not durable returns nothing (ordinary comments produce no memory).
+- Durable: `remember` with `category=money`, `source=finance_note`,
+  `source_ref=("finance_transaction", expense_id)`, idempotent on the text. If the Expense
+  already has a linked active fact it is rewritten in place instead. A cleared Note, or one
+  that stops stating a value, forgets the linked fact (no model call when cleared).
+  `memory_enabled=false` skips new values (an already-linked fact still follows its Note).
+- Email-derived rows never feed it: only `source == "manual"` rows and owner edits.
+- The Money transaction API returns `remembered: {id, text} | null`; the drawer's receipt
+  forgets through the ordinary `DELETE /api/memories/{id}` (undo is `POST .../restore`).
+- Settings -> What Jarvis knows lists these under a **Money** group with the provenance
+  "From a purchase comment · 12 Oct".
+- The finance read capabilities return the relevant values (all of them when there are at
+  most 8, else matched by Head/tag/payee words) and the owner's usual price; they are not in
+  the per-turn digest.
+
 ## Capabilities and surfaces (T2)
 
 - Visible: `memory.remember` (core, undo → `memory.forget`), `memory.list`
@@ -105,7 +137,9 @@ changes.
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_memory.py`,
+- Backend: `backend/tests/domains/test_finance_money_values.py` (purchase-comment values,
+  the extractor with the LLM faked, receipts, forget/undo, `memory_enabled`, owner scoping),
+  `backend/tests/domains/test_memory.py`,
   `backend/tests/domains/test_memory_migration.py` (both migrations up/down),
   `backend/tests/test_capabilities_memory.py` (capabilities, undo chain,
   exposure, view payload, pause toggle).

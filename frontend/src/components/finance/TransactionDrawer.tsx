@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Button,
@@ -9,12 +10,16 @@ import {
   Text,
   Toggle,
 } from "../../ui";
+import { forgetMemory, restoreMemory } from "../../api/memories";
 import { useTransactionEvidence } from "../../hooks/useFinance";
+import { useUndoToast } from "../../hooks/useMoneyActions";
+import { queryKeys } from "../../lib/queryKeys";
 
 import { transactionTitle } from "../../lib/money";
 import type {
   FinanceAccount,
   FinanceHead,
+  FinanceRememberedValue,
   FinanceTransaction,
   FinanceTransactionUpdate,
 } from "../../types/finance";
@@ -33,7 +38,7 @@ interface Props {
     prior: FinanceTransaction,
     body: FinanceTransactionUpdate,
     alwaysForPayee: boolean,
-  ): Promise<void>;
+  ): Promise<FinanceTransaction | void>;
   onDelete(transaction: FinanceTransaction): Promise<void>;
 }
 
@@ -67,7 +72,38 @@ function DrawerBody({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [remembered, setRemembered] = useState<FinanceRememberedValue | null>(
+    transaction.remembered ?? null,
+  );
+  const queryClient = useQueryClient();
+  const undoToast = useUndoToast();
   const payee = payeeOf(transaction);
+
+  function refreshLedger() {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.finance.all() });
+  }
+
+  async function handleForget() {
+    if (!remembered) return;
+    const forgotten = remembered;
+    try {
+      await forgetMemory(forgotten.id);
+    } catch (err) {
+      console.error("Forget money value failed", err);
+      setError("That didn't forget. Try again.");
+      return;
+    }
+    setRemembered(null);
+    refreshLedger();
+    undoToast({
+      message: "Forgot that value.",
+      undo: async () => {
+        await restoreMemory(forgotten.id);
+        setRemembered(forgotten);
+        refreshLedger();
+      },
+    });
+  }
 
   async function handleSave() {
     const result = payloadFrom(draft);
@@ -76,7 +112,19 @@ function DrawerBody({
     setSaving(true);
     setError(null);
     try {
-      await onSave(transaction, result.payload, always && Boolean(payee));
+      const saved = await onSave(
+        transaction,
+        result.payload,
+        always && Boolean(payee),
+      );
+      const kept = saved?.remembered ?? null;
+      if (kept && kept.text !== remembered?.text) {
+        // A new money value came out of the comment: stay open so the receipt
+        // (and its ✕) is seen before the drawer goes away.
+        setRemembered(kept);
+        return;
+      }
+      setRemembered(kept);
       onClose();
     } catch (err) {
       console.error("Transaction save failed", err);
@@ -120,6 +168,8 @@ function DrawerBody({
           heads={heads}
           accounts={accounts}
           idPrefix="finance-edit"
+          remembered={remembered}
+          onForget={() => void handleForget()}
         />
 
         {payee ? (

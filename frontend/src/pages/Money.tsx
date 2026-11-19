@@ -311,14 +311,17 @@ export function Money() {
     // Saving a row that asked a question answers it.
     const patch: FinanceTransactionUpdate =
       prior.status === "needs_review" ? { ...body, status: "posted" } : body;
-    await updateExpense.mutateAsync({ id: prior.id, body: patch });
+    const saved = await updateExpense.mutateAsync({
+      id: prior.id,
+      body: patch,
+    });
     // Undo reverts this row's edit; when a rule rode on it, the rule and its
     // re-application across past rows are undone first (one tap undoes both).
     const undo = () => restoreRow(prior);
 
     if (!alwaysForPayee) {
       undoToast({ message: "Saved.", undo });
-      return;
+      return saved;
     }
     const payee = payeeOf(prior) ?? transactionTitle(prior);
     try {
@@ -348,6 +351,7 @@ export function Money() {
       console.error("Payee rule failed", err);
       notifyError(`Saved, but the rule for ${payee} didn't save.`);
     }
+    return saved;
   }
 
   async function handleDelete(transaction: FinanceTransaction) {

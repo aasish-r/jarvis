@@ -79,6 +79,34 @@ async def setup_db():
     await _clear_rows()
 
 
+class FakeMoneyValueLLM:
+    """The structured LLM behind purchase-comment extraction, faked for every test.
+
+    Default: nothing is a durable value. A test that wants one monkeypatches
+    ``app.domains.finance.money_values.get_llm_client`` with its own answer.
+    """
+
+    def __init__(self, durable: bool = False, value: str = ""):
+        self.durable = durable
+        self.value = value
+        self.calls: list[str] = []
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, **_):
+        from app.ai.money_value_extractor import MoneyValueDraft
+
+        self.calls.append(prompt)
+        return MoneyValueDraft(durable=self.durable, value=self.value)
+
+
+@pytest.fixture(autouse=True)
+def fake_money_value_llm(monkeypatch):
+    llm = FakeMoneyValueLLM()
+    monkeypatch.setattr(
+        "app.domains.finance.money_values.get_llm_client", lambda *args, **kwargs: llm
+    )
+    return llm
+
+
 @pytest.fixture
 async def db():
     async with test_session() as session:

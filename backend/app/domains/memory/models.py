@@ -15,12 +15,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import OwnedBase, TimestampMixin
 
-MEMORY_CATEGORIES = ("person", "schedule", "preference", "home", "other")
-MEMORY_SOURCES = ("user_stated", "journal_extracted")
+MEMORY_CATEGORIES = ("person", "schedule", "preference", "home", "money", "other")
+MEMORY_SOURCES = ("user_stated", "journal_extracted", "finance_note")
 MEMORY_STATUSES = ("active", "forgotten")
 
-_CATEGORY_CHECK = "category IN ('person', 'schedule', 'preference', 'home', 'other')"
-_SOURCE_CHECK = "source IN ('user_stated', 'journal_extracted')"
+_CATEGORY_CHECK = "category IN ('person', 'schedule', 'preference', 'home', 'money', 'other')"
+_SOURCE_CHECK = "source IN ('user_stated', 'journal_extracted', 'finance_note')"
 _STATUS_CHECK = "status IN ('active', 'forgotten')"
 
 
@@ -33,6 +33,9 @@ class Memory(OwnedBase, TimestampMixin):
         # The digest reads the active set for one owner; forgotten rows are only
         # ever fetched by id/status, so (user, status, recency) covers both.
         Index("ix_memories_user_status_updated", "user_id", "status", "updated_at"),
+        # A self-authored fact finds its record by (type, id): the Expense drawer's
+        # receipt reads the active fact its Note produced.
+        Index("ix_memories_user_source_ref", "user_id", "source_ref_type", "source_ref_id"),
     )
 
     # One fact in the user's own words, whitespace-normalized, at most 500 chars.
@@ -44,5 +47,10 @@ class Memory(OwnedBase, TimestampMixin):
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="user_stated")
     # Provenance: the user message that taught Jarvis the fact, when known.
     source_message_id: Mapped[str | None] = mapped_column(ForeignKey("messages.id"), nullable=True)
+    # Provenance for a fact Jarvis wrote itself: the record it was distilled from
+    # (``finance_transaction`` + the Expense id for a ``finance_note``). Not an FK:
+    # the type picks the table.
+    source_ref_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    source_ref_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     forgotten_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

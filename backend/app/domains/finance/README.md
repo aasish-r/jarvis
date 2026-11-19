@@ -284,6 +284,31 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   REST and the ledger are integer paise. Every read the model might quote carries a pre-formatted
   Indian-grouped label, so paise never leak into prose.
 
+## Purchase comments become money values (ADR-0048 addendum)
+
+The Expense's `note` is the owner's **Comment** (multi-line in the drawer; stored as written,
+only trimmed). When an owner-written Note is created or changes (REST, `finance.log_expense`,
+`finance.update_expense`; email-derived rows are excluded), `service` marks the row via
+`money_values.mark_note_changed`, and after the commit a cheap structured LLM task
+(`ai/money_value_extractor.py`) decides whether it states a durable spending value. If so a
+`money` Memory (`source=finance_note`, ref = this Expense) is saved automatically; a changed
+Note rewrites it, a cleared or ordinary one forgets it; ordinary comments produce nothing.
+A Note is never lost to a slow or failing model call (the work is post-commit and swallowed).
+See `domains/memory/README.md` for the Memory side.
+
+- Transaction responses carry `remembered: {id, text} | null` (the active linked Memory). The
+  drawer shows "Remembered: ..." under the Comment; its X forgets through `DELETE
+  /api/memories/{id}` with an undo toast (`POST .../restore`). After a save that produced a
+  new value the drawer stays open so the receipt is seen.
+- Advice context for the Assistant (`money_values.advice_context`): `finance.summary`,
+  `finance.list_transactions` and `finance.log_expense` results add `money_values` (all money
+  values when there are at most 8, else those matching the Head/tag/payee words) and
+  `usual_prices` (`{scope: head|tag|payee, label, median_label, median_minor, count}`: the median
+  My share of the owner's posted Expenses in that scope, newest 200, at least 2 of them;
+  `log_expense` leaves the new row out of its own baseline; `summary` gives the three biggest
+  Heads; `list_transactions` uses the `head`, `tag` and `query` filters, query read as a payee).
+  No new tool: output fields only, so the tool-surface budget is unchanged.
+
 ## Money questions in the bell and the Conversation
 
 A row the code cannot settle asks a **Money question** — its `review_question`, or, for rows
@@ -1067,6 +1092,9 @@ other failure says it did not open.
 - `backend/tests/domains/test_finance_windows.py` — payday/months/Bill-occurrence arithmetic.
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
+- `backend/tests/domains/test_finance_money_values.py` — purchase comments to money values: the
+  receipt on the row, ordinary comments, rewrite/forget on edit, forget + undo, `memory_enabled`,
+  owner scoping, captured rows excluded, and the advice context on the three reads.
 - `backend/tests/test_capabilities_finance.py` — registry/scopes, the itemised View, log/update/set-cost
   undo round-trips, filters and validation through the trust-routed capability seam.
 - `backend/tests/domains/test_finance_review_bell.py` — Money questions in the bell: one item per

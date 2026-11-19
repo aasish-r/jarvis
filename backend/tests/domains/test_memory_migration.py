@@ -167,3 +167,43 @@ def test_memory_enabled_switch_backfills_true_and_downgrades(tmp_path):
 
     command.downgrade(config, PARENT_REVISION)
     assert "memories" not in _tables(engine)
+
+
+MONEY_REVISION = "2026_11_19_memory_money_value"
+
+
+def test_money_value_migration_up_and_down(tmp_path):
+    config, url = _config(tmp_path)
+    engine = create_engine(url)
+
+    command.upgrade(config, MEMORY_ENABLED_REVISION)
+    with engine.begin() as connection:
+        _insert_user(connection)
+        _insert_memory(connection)
+
+    command.upgrade(config, MONEY_REVISION)
+    assert {"source_ref_type", "source_ref_id"} <= _columns(engine, "memories")
+    assert "ix_memories_user_source_ref" in {
+        index["name"] for index in inspect(engine).get_indexes("memories")
+    }
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO memories (id, user_id, text, category, source, "
+                "source_ref_type, source_ref_id) VALUES ('memory-money', 'user-1', "
+                "'Pays 2x for gifts', 'money', 'finance_note', 'finance_transaction', 'tx-1')"
+            )
+        )
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO memories (id, user_id, text, source) "
+                "VALUES ('memory-bad', 'user-1', 'Bad', 'bogus')"
+            )
+        )
+
+    command.downgrade(config, MEMORY_ENABLED_REVISION)
+    assert not {"source_ref_type", "source_ref_id"} & _columns(engine, "memories")
+    with engine.begin() as connection:
+        ids = {row.id for row in connection.execute(text("SELECT id FROM memories"))}
+    assert ids == {"memory-1"}  # the finance-note fact is dropped, the rest survives
