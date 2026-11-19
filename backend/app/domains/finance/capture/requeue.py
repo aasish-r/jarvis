@@ -27,7 +27,9 @@ it post), and then re-reads every captured toll, posted or waiting
 (:func:`fix_tolls`: the tag's wallet, Head Travel, tags ``car``/``toll``, "Toll at
 <plaza>"; never a posted row's amount or status), and drops the retired "Not mine"
 answer from stored options (:func:`drop_not_mine`). An owner already on
-``requeue-v1`` gets only v2; a new owner gets both in one run.
+``requeue-v1`` gets only v2; a new owner gets both in one run. ``requeue-v3`` runs
+the v2 pass once more, for the ICICI tolls whose footer ("If you wish to recharge
+your FASTag") had ruled them out, so each was left asking which account paid.
 
 Never a ``user_edited`` or manual row, never a new row, never an amount change.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
@@ -59,7 +61,7 @@ from app.domains.finance.models import FAMILY, FinanceAccount, FinanceTransactio
 logger = logging.getLogger(__name__)
 
 REQUEUE_SOURCE = "capture-requeue"
-REQUEUE_VERSION = "requeue-v2"
+REQUEUE_VERSION = "requeue-v3"  # v3: tolls whose alert footer says "recharge"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
