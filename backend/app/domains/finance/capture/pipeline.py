@@ -654,6 +654,11 @@ async def _create_from_candidate(
         )
         if parsed.one_off and direction == "expense":
             data["one_off"] = True
+        if parsed.cashback and direction == "refund":
+            # Card value, not money back from a merchant: it lowers total Spent
+            # but belongs to no Head (even one the model or a rule suggested).
+            data["cashback"] = True
+            data["head_id"] = None
     if status == "needs_review":
         data["review_question"] = review_question
         data["review_options"] = review_options or []

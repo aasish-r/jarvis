@@ -647,3 +647,65 @@ async def test_settings_home_city_override_and_inferred_placeholder(client, auth
     assert saved.json()["home_city"] == "Visakhapatnam"
     cleared = await client.put("/api/finance/settings", headers=headers, json={"home_city": ""})
     assert cleared.json()["home_city"] is None
+
+
+# --- Cashback (#527) ----------------------------------------------------------
+
+
+async def test_cashback_is_read_flipped_and_cleared_by_retyping(client, auth):
+    headers, _ = auth
+    refund = (
+        await client.post(
+            "/api/finance/transactions",
+            headers=headers,
+            json={"amount_minor": 25_000, "direction": "refund", "occurred_on": "2026-10-26"},
+        )
+    ).json()
+    assert refund["cashback"] is False
+
+    flipped = await client.patch(
+        f"/api/finance/transactions/{refund['id']}", headers=headers, json={"cashback": True}
+    )
+    assert flipped.status_code == 200, flipped.text
+    assert flipped.json()["cashback"] is True
+    listed = await client.get("/api/finance/transactions", headers=headers)
+    assert [row["cashback"] for row in listed.json()["transactions"]] == [True]
+
+    retyped = await client.patch(
+        f"/api/finance/transactions/{refund['id']}", headers=headers, json={"direction": "expense"}
+    )
+    assert retyped.status_code == 200, retyped.text
+    assert retyped.json()["cashback"] is False
+
+
+async def test_a_new_refund_can_be_logged_as_cashback(client, auth):
+    headers, _ = auth
+    created = await client.post(
+        "/api/finance/transactions",
+        headers=headers,
+        json={"amount_minor": 5_000, "direction": "refund", "cashback": True},
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["cashback"] is True
+    rejected = await client.post(
+        "/api/finance/transactions",
+        headers=headers,
+        json={"amount_minor": 5_000, "direction": "expense", "cashback": True},
+    )
+    assert rejected.status_code == 400
+
+
+async def test_only_a_refund_can_be_cashback(client, auth):
+    headers, _ = auth
+    expense = (await _log(client, headers)).json()
+    rejected = await client.patch(
+        f"/api/finance/transactions/{expense['id']}", headers=headers, json={"cashback": True}
+    )
+    assert rejected.status_code == 400
+    assert "refund" in rejected.json()["detail"].lower()
+    both = await client.patch(
+        f"/api/finance/transactions/{expense['id']}",
+        headers=headers,
+        json={"cashback": True, "direction": "refund"},
+    )
+    assert both.status_code == 200 and both.json()["cashback"] is True

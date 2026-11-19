@@ -134,6 +134,7 @@ function transaction(
     currency: "INR",
     direction: "expense",
     one_off: false,
+    cashback: false,
     head_id: "h-fuel",
     head_name: "Fuel",
     account_id: "a-hdfc",

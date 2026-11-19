@@ -50,7 +50,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, confirmation when the alert proves it, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `cashback.py` (pure: does the alert prove a card credit is cashback, a reward redemption or a fee reversal; #527; its one-time backfill is in `own_money.py`), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -101,6 +101,17 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
   Capture proposes it for an Expense it creates (see the email pipeline); the owner can flip it, and
   no later pass overwrites it.
+- **Cashback** (#527) is a flag on a `refund`, not a type: a credit on a credit card whose own
+  wording proves cashback, a reward-points redemption or a fee reversal. The row stays on the card
+  account that was credited and still lowers total Spent (`month_spend`, the month's Spent, Available
+  and the trends totals), but it belongs to **no Head**: `spending_by_head`, the month's `by_head`,
+  `head_monthly_spend` (the One-off baseline) and any feed filter by a Head (including
+  `head_id=none`, "Not sorted yet": the list, its total and the trend) leave it out, by the flag
+  whatever `head_id` the row carries (`service._head_attributed`). Capture sets it (below); the owner
+  can set it on a new refund or flip it on one (`cashback` on create / PATCH); setting it on any
+  other type is a 400, and retyping a row away from refund
+  clears it. It is not part of `user_edited`'s claims (like One-off). Card value per card account
+  (#520) counts these rows.
 - **Titles, tags, places.** `title` is the human line the feed shows (the UI falls back to `merchant`).
   `tags` is a JSON list normalised to lower-kebab, de-duplicated, at most 8 tags of at most 40 chars;
   normalisation is Unicode-aware (letters, digits and combining marks in any script survive, so
@@ -906,6 +917,26 @@ ordinary ledger writes, and nothing books from text code has not verified.
    says. Expenses only (never a refund, transfer or investment), auto-posted or waiting for review.
    It is set once, at creation: re-reads, the requeue, merges and accepting a candidate never write
    `one_off`, so the owner's flip stands.
+
+   **Cashback recognition** (`capture/cashback.py`, pure; #527). A credit on a card (the proven
+   direction is credit and the account kind is a credit card, or the alert is a `card_alert`) that
+   the model typed `refund` or `income` books as a `refund` with `cashback` set when
+   `says_cashback(body)` proves it: one sentence ties *cashback*, a reward-points redemption or an
+   annual / joining / membership / renewal fee reversal (reversed, refunded, or waived and credited)
+   to the credit itself. Offers and promo footers ("get 5% cashback", "earn up to 10%", "cashback
+   offer", anything with a `%`) and safety-boilerplate sentences never qualify, so a plain merchant
+   refund with a promo line stays a refund. `_create_from_candidate` writes `cashback` and leaves
+   `head_id` empty, whatever Head the model or a rule suggested; the row's `account_id` is the card
+   the capture resolved. An owner's payee rule with a type wins; a payment received on the card is
+   still a transfer (the refund wording test blocks it). A debit never qualifies ("cashback coming"
+   stays an Expense). The Gmail query also searches `cashback`, `reward`, `"annual fee"`,
+   `membership`, `renewal` and `subscription`.
+
+   **Cashback backfill** (`own_money.cashback_once`, once per owner after the money-hygiene
+   backfill; marker source `cashback-backfill`, watermark `cashback-v1`; never raises). Scans Gmail
+   `refund` rows that are live, not `cashback`, not `user_edited`; re-reads the stored evidence
+   (proven credit on a card + `says_cashback`) and sets **only** `cashback` on a match. Tests:
+   `tests/domains/test_finance_cashback.py`.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v2`) and

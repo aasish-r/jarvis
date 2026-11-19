@@ -27,6 +27,7 @@ function row(over: Partial<FinanceTransaction> = {}): FinanceTransaction {
     currency: "INR",
     direction: "expense",
     one_off: false,
+    cashback: false,
     head_id: null,
     head_name: null,
     account_id: "a-hdfc",

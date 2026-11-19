@@ -34,6 +34,7 @@ export interface TransactionDraft {
   place: string;
   note: string;
   oneOff: boolean;
+  cashback: boolean;
   taskId: string | null;
 }
 
@@ -64,6 +65,7 @@ export function draftFrom(
     place: transaction?.place ?? "",
     note: transaction?.note ?? "",
     oneOff: transaction?.one_off ?? false,
+    cashback: transaction?.cashback ?? false,
     taskId: transaction?.task_id ?? null,
   };
 }
@@ -109,6 +111,7 @@ export function payloadFrom(draft: TransactionDraft): {
         : {}),
       occurred_on: draft.date,
       one_off: draft.oneOff,
+      cashback: draft.direction === "refund" && draft.cashback,
       title: draft.title.trim() || null,
       merchant: draft.merchant.trim() || null,
       note: draft.note.trim() || null,

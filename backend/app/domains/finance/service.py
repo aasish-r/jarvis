@@ -154,6 +154,7 @@ _TRANSACTION_NON_NULLABLE = (
     "my_share_minor",
     "direction",
     "one_off",
+    "cashback",
     "occurred_on",
     "status",
 )
@@ -676,6 +677,12 @@ def _tag_condition(tag: str) -> ColumnElement[bool]:
     return exists(select(literal_column("1")).select_from(each).where(each.c.value == tag))
 
 
+def _head_attributed() -> ColumnElement[bool]:
+    """Rows that count toward a Head: a cashback credit (#527) is card value, so it
+    lowers total Spent but is attributed to no Head, whatever ``head_id`` it carries."""
+    return FinanceTransaction.cashback.is_(False)
+
+
 def _transaction_conditions(
     user_id: str,
     *,
@@ -691,7 +698,8 @@ def _transaction_conditions(
     tag: str | None = None,
 ) -> list[ColumnElement[bool]]:
     """The list filter. ``head_id="none"`` selects rows with no Head (the "Not
-    sorted yet" bar); ``direction`` is one type or several (``expense,refund``)."""
+    sorted yet" bar); any Head filter leaves cashback out, since it belongs to no
+    Head; ``direction`` is one type or several (``expense,refund``)."""
     conditions: list[ColumnElement[bool]] = [
         FinanceTransaction.user_id == user_id,
         FinanceTransaction.deleted_at.is_(None),
@@ -704,6 +712,8 @@ def _transaction_conditions(
         conditions.append(FinanceTransaction.head_id.is_(None))
     elif head_id is not None:
         conditions.append(FinanceTransaction.head_id == head_id)
+    if head_id is not None:
+        conditions.append(_head_attributed())  # cashback belongs to no Head (#527)
     if account_id is not None:
         conditions.append(FinanceTransaction.account_id == account_id)
     if one_off is not None:
@@ -1322,6 +1332,9 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         flow = data.get("flow") or "out"
         if flow not in FAMILY_FLOWS:
             raise ValueError("A family row's flow is out (sent) or in (received).")
+    cashback = bool(data.get("cashback", False))
+    if cashback and direction != "refund":
+        raise ValueError("Only a refund can be cashback.")
     transaction = FinanceTransaction(
         user_id=user_id,
         occurred_on=day,
@@ -1331,6 +1344,7 @@ async def create_transaction(db: AsyncSession, user_id: str, data: dict) -> Fina
         direction=direction,
         flow=flow,
         one_off=bool(data.get("one_off", False)),
+        cashback=cashback,
         head_id=head.id if head is not None else None,
         account_id=account_id,
         merchant=_clean_name(data.get("merchant")) or None,
@@ -1514,6 +1528,12 @@ async def update_transaction(
     else:
         share_input = transaction.my_share_minor
     share = _validate_transaction_amounts(amount_minor, share_input, direction)
+    # Only a refund can be cashback: retyping it away clears the flag.
+    cashback = bool(data["cashback"]) if data.get("cashback") is not None else transaction.cashback
+    if cashback and direction != "refund":
+        if data.get("cashback"):
+            raise ValueError("Only a refund can be cashback.")
+        cashback = False
     flow: str | None = None
     if direction == FAMILY:
         # Becoming family keeps the side of the type the row had; an explicit
@@ -1562,6 +1582,7 @@ async def update_transaction(
         transaction.status = data["status"]
     if data.get("one_off") is not None:
         transaction.one_off = bool(data["one_off"])
+    transaction.cashback = cashback
     if "merchant" in data:
         transaction.merchant = _clean_name(data["merchant"]) or None
     if "note" in data:
@@ -1733,6 +1754,7 @@ async def head_monthly_spend(
         ).where(
             FinanceTransaction.user_id == user_id,
             FinanceTransaction.head_id == head_id,
+            _head_attributed(),
             FinanceTransaction.deleted_at.is_(None),
             FinanceTransaction.status == "posted",
             FinanceTransaction.one_off.is_(False),
@@ -1827,7 +1849,10 @@ async def spending_by_head(
             FinanceTransaction.direction,
             FinanceTransaction.my_share_minor,
             FinanceTransaction.one_off,
-        ).where(*_spending_conditions(user_id, start, _last_day(end), **filters))
+        ).where(
+            *_spending_conditions(user_id, start, _last_day(end), **filters),
+            _head_attributed(),
+        )
     )
     totals: dict[str | None, int] = {}
     one_offs: dict[str | None, int] = {}
@@ -1953,7 +1978,8 @@ async def month_cash_flow(
     Available's month spend); investments, income and transfers each have their
     own figure and never touch Spent. Family money is never Spent or Came in: it
     is two figures, sent and received, kept apart rather than netted.
-    ``by_head`` and ``top_tags`` are spending only; ``invested_by_platform``
+    ``by_head`` and ``top_tags`` are spending only (``by_head`` leaves cashback out: it belongs
+    to no Head); ``invested_by_platform``
     groups investments by counterparty, falling back to the merchant, then the
     account name. A ``needs_review`` row counts in none of them until answered;
     its total amount is ``needs_review_minor``.
@@ -1998,7 +2024,8 @@ async def month_cash_flow(
         if row.direction in _SPENDING_DIRECTIONS:
             amount = _net_spend(row.direction, row.my_share_minor)
             spent += amount
-            by_head[row.head_id] = by_head.get(row.head_id, 0) + amount
+            if not row.cashback:
+                by_head[row.head_id] = by_head.get(row.head_id, 0) + amount
             for tag in row.tags or []:
                 bucket = tags.setdefault(
                     tag, {"spent": 0, "first": row.occurred_on, "last": row.occurred_on}

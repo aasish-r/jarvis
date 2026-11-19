@@ -60,3 +60,11 @@ def test_extension_query_is_bounded_by_dates_and_reads_bank_senders_only():
         assert excluded not in query, excluded
     assert len(query) < gmail_query.MAX_QUERY_CHARS
     assert gmail_query.before_clause(date(2026, 5, 20)) == "before:2026/05/20"
+
+
+def test_query_reaches_cashback_reward_and_fee_reversal_mail():
+    for keyword in ("cashback", "reward", "annual fee", "membership", "renewal", "subscription"):
+        assert keyword in gmail_query.FINANCE_KEYWORDS, keyword
+    query = gmail_query.build_query(date(2026, 1, 1))
+    assert '"annual fee"' in query and "cashback" in query
+    assert len(query) < gmail_query.MAX_QUERY_CHARS

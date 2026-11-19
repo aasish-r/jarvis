@@ -34,6 +34,7 @@ function transaction(
     currency: "INR",
     direction: "expense",
     one_off: false,
+    cashback: false,
     head_id: "h-1",
     head_name: "Shopping",
     account_id: null,
@@ -176,5 +177,58 @@ describe("Transaction drawer comment", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+describe("Transaction drawer cashback", () => {
+  beforeEach(() => {
+    vi.mocked(listTransactionEvidence).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("lets the owner flip Cashback on a refund and saves it", async () => {
+    const { onSave } = renderDrawer(
+      transaction({ direction: "refund", remembered: null }),
+    );
+    const toggle = screen.getByRole("switch", {
+      name: "Mark this refund as cashback",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ cashback: true, direction: "refund" }),
+        false,
+      ),
+    );
+  });
+
+  it("offers Cashback only on a refund", () => {
+    renderDrawer(transaction({ remembered: null }));
+    expect(
+      screen.queryByRole("switch", { name: "Mark this refund as cashback" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("never sends Cashback for a row retyped away from refund", async () => {
+    const { onSave } = renderDrawer(
+      transaction({ direction: "refund", cashback: true, remembered: null }),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Expense" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ cashback: false, direction: "expense" }),
+        false,
+      ),
+    );
   });
 });

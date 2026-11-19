@@ -81,6 +81,8 @@ export interface FinanceTransaction {
   /** Set on family rows only (absent on older backends). */
   flow?: FinanceFamilyFlow | null;
   one_off: boolean;
+  /** A refund proven to be card cashback, a reward redemption or a fee reversal. */
+  cashback: boolean;
   head_id: string | null;
   head_name: string | null;
   account_id: string | null;
@@ -126,6 +128,8 @@ export interface FinanceTransactionCreate {
   /** Family only; the backend defaults a new family row to sent. */
   flow?: FinanceFamilyFlow | null;
   one_off?: boolean;
+  /** Refund only. */
+  cashback?: boolean;
   head_id?: string | null;
   head?: string | null;
   account_id?: string | null;
@@ -155,6 +159,8 @@ export interface FinanceTransactionUpdate {
   /** Family only; omitted, a row becoming family keeps the side of its type. */
   flow?: FinanceFamilyFlow | null;
   one_off?: boolean;
+  /** Refund only; retyping the row away clears it. */
+  cashback?: boolean;
   head_id?: string | null;
   head?: string | null;
   account_id?: string | null;

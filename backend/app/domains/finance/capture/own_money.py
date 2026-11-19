@@ -61,7 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.models import User
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import fastag, hygiene, investments, pipeline, verify
+from app.domains.finance.capture import cashback, fastag, hygiene, investments, pipeline, verify
 from app.domains.finance.capture.accounts import institution_key, same_institution
 from app.domains.finance.capture.candidate import ParsedCandidate, normalize_merchant
 from app.domains.finance.capture.crypto import decrypt_body
@@ -1112,3 +1112,71 @@ async def hygiene_once(db: AsyncSession, user_id: str) -> None:
     except Exception:  # noqa: BLE001 - the next pass retries
         await db.rollback()
         logger.exception("finance money-hygiene backfill failed user=%s", user_id)
+
+
+# --- One-time cashback flag over refunds booked before #527 -------------------
+
+CASHBACK_SOURCE = "cashback-backfill"
+CASHBACK_VERSION = "cashback-v1"
+
+
+async def flag_existing_cashback(db: AsyncSession, user_id: str) -> int:
+    """Flag captured card refunds whose stored email proves cashback.
+
+    Only ``cashback`` is set: not the Head, the status or any review field. An
+    owner-edited, deleted or non-Gmail row is never read. Idempotent.
+    """
+    result = await db.execute(
+        select(FinanceTransaction)
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == "gmail",
+            FinanceTransaction.user_edited.is_(False),
+            FinanceTransaction.direction == "refund",
+            FinanceTransaction.cashback.is_(False),
+        )
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    flagged = 0
+    for row in result.scalars().all():
+        record = await _record_of(db, user_id, row)
+        reading = _reading(record)
+        if (
+            reading is None
+            or reading.direction != "credit"
+            or not (reading.account_kind == "credit_card" or reading.kind == "card_alert")
+            or not cashback.says_cashback(_body(record))
+        ):
+            continue
+        row.cashback = True
+        flagged += 1
+    if flagged:
+        await db.flush()
+    return flagged
+
+
+async def cashback_once(db: AsyncSession, user_id: str) -> None:
+    """:func:`flag_existing_cashback` once per owner (marker: a
+    ``finance_import_cursors`` row, source ``cashback-backfill``); never raises."""
+    result = await db.execute(
+        select(FinanceImportCursor).where(
+            FinanceImportCursor.user_id == user_id,
+            FinanceImportCursor.source == CASHBACK_SOURCE,
+        )
+    )
+    marker = result.scalar_one_or_none()
+    if marker is not None and marker.watermark == CASHBACK_VERSION:
+        return
+    try:
+        flagged = await flag_existing_cashback(db, user_id)
+        if marker is None:
+            marker = FinanceImportCursor(user_id=user_id, source=CASHBACK_SOURCE)
+            db.add(marker)
+        marker.watermark = CASHBACK_VERSION
+        marker.last_synced_at = pipeline.utcnow()
+        await db.commit()
+        logger.info("finance cashback backfill user=%s flagged=%d", user_id, flagged)
+    except Exception:  # noqa: BLE001 - the next pass retries
+        await db.rollback()
+        logger.exception("finance cashback backfill failed user=%s", user_id)

@@ -1113,6 +1113,9 @@ class UpdateExpenseInput(BaseModel):
     note: str | None = None
     occurred_on: date | None = None
     one_off: bool | None = None
+    # Not on the model's schema (the tool surface is budgeted): Cashback is code-proven
+    # at capture and the owner flips it on the refund; undo still restores it.
+    cashback: SkipJsonSchema[bool | None] = None
     # Not on the model's schema: "Which account paid?" is answered by its label
     # (`answer`), and an id the model invents must never move a row.
     account_id: SkipJsonSchema[str | None] = None
@@ -1196,6 +1199,7 @@ async def _run_update_expense(
         "note",
         "occurred_on",
         "one_off",
+        "cashback",
         "account_id",
         "task_id",
         "status",
@@ -1268,6 +1272,8 @@ async def _update_undo(
     for field in ("merchant", "counterparty", "note", "one_off", "account_id", "task_id", "status"):
         if field in data:
             undo[field] = getattr(transaction, field)
+    if "cashback" in data or "direction" in data:
+        undo["cashback"] = transaction.cashback  # retyping away clears it; undo puts it back
     return UndoSpec(capability="finance.update_expense", params=undo)
 
 
