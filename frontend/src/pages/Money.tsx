@@ -262,7 +262,7 @@ export function Money() {
   useEffect(() => {
     const result = takeGmailReturn();
     if (result === "connected") {
-      toast({ message: "Gmail connected. Importing the last six months…" });
+      toast({ message: "Gmail connected. Importing the last two years…" });
     } else if (result === "error") {
       toast({ message: "Gmail didn't connect. Try again.", tone: "danger" });
     }

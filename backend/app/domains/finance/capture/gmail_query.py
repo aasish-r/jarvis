@@ -7,6 +7,10 @@ what is worth *reading*; it never decides what is trusted. Booking trust comes
 from the DKIM-authenticated domain stored on the evidence (#354), so a spoofed
 look-alike costs nothing but a stored row.
 
+Mail older than the broad six-month window (out to 24 months) is read from
+the bank / card sender group only; trust still comes from DKIM (``trust.py``) at
+processing, never from this query.
+
 Pure and deterministic so the query shape is unit-tested.
 """
 
@@ -162,6 +166,23 @@ def after_clause(day: date) -> str:
 def build_query(window_start: date) -> str:
     """``after:YYYY/MM/DD`` AND (sender allowlist OR finance keywords)."""
     query = f"{after_clause(window_start)} {content_query()}"
+    if len(query) > MAX_QUERY_CHARS:
+        raise ValueError("Gmail finance query exceeds its size bound")
+    return query
+
+
+def before_clause(day: date) -> str:
+    return f"before:{day.year:04d}/{day.month:02d}/{day.day:02d}"
+
+
+def build_extension_query(after: date, before: date) -> str:
+    """The backward extension: ``[after, before)`` from bank / card senders only.
+
+    No keywords and no merchant, wallet or investment senders: the older mail is
+    read from ``banks_cards`` alone. Trust still comes from DKIM at processing.
+    """
+    senders = " OR ".join(_term(sender) for sender in SENDER_ALLOWLIST["banks_cards"])
+    query = f"{after_clause(after)} {before_clause(before)} from:({senders})"
     if len(query) > MAX_QUERY_CHARS:
         raise ValueError("Gmail finance query exceeds its size bound")
     return query

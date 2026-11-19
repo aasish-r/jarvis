@@ -755,7 +755,7 @@ async def _claim(
         statement = statement.where(FinanceSourceRecord.id.not_in(seen))
     result = await db.execute(
         statement
-        # Newest first: the current month fills before the six-month backlog.
+        # Newest first: the current month fills before the 24-month backlog.
         .order_by(
             FinanceSourceRecord.received_at.desc(), FinanceSourceRecord.created_at.desc()
         ).limit(limit)

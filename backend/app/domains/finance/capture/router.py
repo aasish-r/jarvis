@@ -181,7 +181,7 @@ async def finance_gmail_oauth_callback_route(
     except Exception:  # noqa: BLE001 - a quiet redirect, never leak the cause
         logger.warning("finance gmail connect failed user=%s", user_id)
         return _redirect("/money?gmail=error", clear_nonce=True)
-    # Start the six-month backfill right away instead of waiting for the next tick.
+    # Start the 24-month backfill right away instead of waiting for the next tick.
     return _redirect(
         "/money?gmail=connected",
         clear_nonce=True,

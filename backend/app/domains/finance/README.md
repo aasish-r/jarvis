@@ -526,7 +526,18 @@ ordinary ledger writes, and nothing books from text code has not verified.
   (debited, credited, "transaction alert", spent, "payment received", receipt, invoice,
   "order confirmed", SIP, "consolidated account statement"). The allowlist only decides what is
   *read*; trust comes from the DKIM domain stored on the evidence, never from the From header.
-- **Six-month backfill, then incremental.** The first connect starts a backfill (window = 183 days):
+- **24-month window, then incremental.** `BACKFILL_WINDOW` is 730 days. The first connect starts a
+  broad backfill reaching `BROAD_QUERY_WINDOW` (183 days); when it is done (and for every existing
+  connection whose window starts later than 24 months ago) a **one-time backward extension** runs:
+  `backfill_extend_before` is set to the old window start, `backfill_window_start` moves to today − 730,
+  and the state returns to `running`. While it is set the query is
+  `build_extension_query(after, before)`: `[window_start, extend_before)` from the `banks_cards`
+  senders only (no keywords, merchants, wallets or investments; trust still comes from DKIM). It is
+  idempotent (stored ids are skipped; a duplicate leaves the record and its `parse_state` alone), uses
+  the same per-pass caps and processor pre-triage, and clears `backfill_extend_before` when exhausted.
+  Backfill passes never advance `history_id`/`history_synced_at`, so the next incremental pass covers
+  everything that arrived meanwhile; the extension never runs twice. It costs a one-time batch of
+  extra extraction model calls on the owner's own LLM provider. The broad backfill is:
   pages of `messages.list` over the query, newest first, **at most 200 messages listed per pass**; the
   page token is persisted on the connection (`backfill_page_token`, `backfill_imported`,
   `backfill_window_start`) and the history id is seeded on the first pass. When the listing is
@@ -1149,13 +1160,13 @@ other failure says it did not open.
 - `backend/tests/domains/test_finance_capture_router.py` — review accept/ignore and owner scoping.
 - `backend/tests/domains/test_finance_capture_migration.py` — capture tables, evidence cascade, the
   Gmail connection/evidence-column migration and rollback on a scratch DB.
-- `backend/tests/domains/test_finance_gmail_query.py` — the composed search shape and bounds.
+- `backend/tests/domains/test_finance_gmail_query.py` — the composed search shape and bounds, plus the bank-only extension query.
 - `backend/tests/domains/test_finance_gmail_client.py` — DKIM parsing, HTML/PDF normalization and the
   bounded backfill/incremental reads over a fake Gmail service.
 - `backend/tests/domains/test_finance_gmail_oauth.py` — connect/reconnect/disconnect/reauth, REST and
   the callback redirect contract, with Google stubbed.
 - `backend/tests/domains/test_finance_gmail_sync.py` — evidence-only sync, idempotency, backfill
-  resume and handover, history-expiry fallback, no network in a write transaction, the scheduler job.
+  resume and handover, history-expiry fallback, the one-time 24-month extension, no network in a write transaction, the scheduler job.
 - `backend/tests/domains/test_finance_capture_probes.py` — the security re-review probes: table
   layouts with planted verbs, credits from sender-controlled text, nearest-verb direction, safety
   footers and statement boilerplate on genuine alerts, OTPs hidden in boilerplate, CAS wording.

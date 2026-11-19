@@ -9,10 +9,13 @@ reads the connection, commits, fetches (in a thread), then writes the evidence
 and the new cursor in one commit. A crashed pass leaves the cursor untouched and
 the message-id identity of the evidence makes the replay idempotent.
 
-First connect backfills six months (paged, newest first, capped per pass);
-once complete the sync reads incrementally from the history watermark and falls
-back to a capped query re-scan when Gmail says the history expired. Email
-bodies are evidence: they are never logged and never returned from here.
+The import window is 24 months. First connect backfills the broad query over
+the first six months (paged, newest first, capped per pass), then extends once
+backward from bank / card senders only (``backfill_extend_before``); existing
+connections extend the same way. Once complete the sync reads incrementally
+from the history watermark and falls back to a capped query re-scan when Gmail
+says the history expired. Email bodies are evidence: they are never logged and
+never returned from here.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance.capture import evidence, gmail_client, processor
 from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
-from app.domains.finance.capture.gmail_query import build_query
+from app.domains.finance.capture.gmail_query import build_extension_query, build_query
 from app.domains.finance.capture.models import FinanceGmailConnection
 from app.domains.finance.capture.schemas import (
     GmailBackfillStatus,
@@ -46,8 +49,11 @@ logger = logging.getLogger(__name__)
 OAUTH_STATE_TTL = timedelta(minutes=5)
 _OAUTH_STATE_PURPOSE = "finance_gmail_oauth_state"
 
-# The first import reaches six months back (owner decision, ADR-0055 Addendum #4).
-BACKFILL_WINDOW = timedelta(days=183)
+# The single 24-month import window (owner decision, ADR-0055 Addendum #4, #523).
+BACKFILL_WINDOW = timedelta(days=730)
+# How far back the broad (keywords + merchants) query reaches; older mail inside
+# BACKFILL_WINDOW is read from bank / card senders only (the backward extension).
+BROAD_QUERY_WINDOW = timedelta(days=183)
 # Safety margin before the last point the history watermark was known complete.
 HISTORY_OVERLAP = timedelta(days=1)
 # A message Gmail keeps failing to return is given up on after this many passes.
@@ -141,10 +147,11 @@ async def get_status(db: AsyncSession, user_id: str) -> GmailConnectionStatus:
 async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceGmailConnection:
     """Exchange the OAuth code for an encrypted finance-only Gmail connection.
 
-    A first connect starts the six-month backfill. A reconnect (after
-    ``reauth_required``) to the same mailbox swaps the credential in place and
-    keeps the sync position; a different mailbox restarts the backfill. Stored
-    evidence is untouched.
+    A first connect starts the backfill (broad six months, then the 24-month
+    bank-sender extension). A reconnect (after ``reauth_required``) to the same
+    mailbox swaps the credential in place and keeps the sync position, an
+    in-flight extension included; a different mailbox restarts the backfill.
+    Stored evidence is untouched.
     """
     creds = await asyncio.to_thread(gmail_client.exchange_code, code)
     refresh_token = creds.refresh_token
@@ -164,14 +171,15 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceGmailConn
             status="active",
             connected_at=now,
             backfill_state="running",
-            backfill_window_start=now.date() - BACKFILL_WINDOW,
+            backfill_window_start=now.date() - BROAD_QUERY_WINDOW,
+            backfill_extend_before=None,
             backfill_imported=0,
         )
         db.add(connection)
     else:
         if email and connection.email and email.lower() != connection.email.lower():
             # A different mailbox: the old history id, page token and counters
-            # mean nothing there. Start its six-month backfill from scratch.
+            # mean nothing there. Start its backfill from scratch.
             connection.history_id = None
             connection.history_synced_at = None
             connection.rescan_from = None
@@ -179,7 +187,8 @@ async def connect(db: AsyncSession, user_id: str, code: str) -> FinanceGmailConn
             connection.last_synced_at = None
             connection.backfill_page_token = None
             connection.backfill_state = "running"
-            connection.backfill_window_start = now.date() - BACKFILL_WINDOW
+            connection.backfill_window_start = now.date() - BROAD_QUERY_WINDOW
+            connection.backfill_extend_before = None
             connection.backfill_imported = 0
         connection.email = email or connection.email
         connection.refresh_token_encrypted = encrypt_secret(refresh_token)
@@ -271,7 +280,23 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
         return SyncReport(status="reauth_required", error=_truncate_error(str(exc)))
 
     today = _utcnow().date()
-    window_start: date = conn.backfill_window_start or (today - BACKFILL_WINDOW)
+    window_start: date = conn.backfill_window_start or (today - BROAD_QUERY_WINDOW)
+    if (
+        conn.backfill_state == "done"
+        and conn.history_id
+        and conn.backfill_extend_before is None
+        and window_start > today - BACKFILL_WINDOW
+    ):
+        # One-time backward extension to the 24-month window: the broad window
+        # start becomes the exclusive upper bound of the bank-sender listing.
+        # The history watermark is untouched, so the next incremental pass
+        # still covers everything that arrived meanwhile.
+        conn.backfill_extend_before = window_start
+        window_start = today - BACKFILL_WINDOW
+        conn.backfill_window_start = window_start
+        conn.backfill_state = "running"
+        conn.backfill_page_token = None
+    extend_before = conn.backfill_extend_before
     incremental = conn.backfill_state == "done" and bool(conn.history_id)
     mode = "incremental" if incremental else "backfill"
     if incremental:
@@ -283,9 +308,14 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
         )
     else:
         since = window_start
+    query = (
+        build_extension_query(window_start, extend_before)
+        if extend_before is not None
+        else build_query(conn.rescan_from or window_start)
+    )
     plan = {
         "mode": mode,
-        "query": build_query(conn.rescan_from or window_start),
+        "query": query,
         "page_token": None if incremental else conn.backfill_page_token,
         "history_id": conn.history_id,
         "since": since,
@@ -378,6 +408,7 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
         conn.backfill_page_token = result.page_token
         if result.backfill_done:
             conn.backfill_state = "done"
+            conn.backfill_extend_before = None
             conn.rescan_from = None
             report.backfill_done = True
     else:
