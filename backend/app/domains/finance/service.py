@@ -32,7 +32,7 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
-from app.domains.finance import money_values, places, trips, windows
+from app.domains.finance import money_values, places, recurring, trips, windows
 from app.domains.finance.capture import fastag
 from app.domains.finance.capture.evidence import gmail_message_url
 from app.domains.finance.capture.models import (
@@ -1833,6 +1833,72 @@ async def probably_spending(
         old = totals.get(key, ProbablySpending(0, 0))
         totals[key] = ProbablySpending(old.minor + row.my_share_minor, old.count + 1)
     return totals
+
+
+async def _payee_charges(
+    db: AsyncSession, user_id: str, date_from: date, date_to: date
+) -> list[recurring.Charge]:
+    """The owner's posted spending rows in ``[date_from, date_to]``, one ``Charge`` each.
+
+    Owner-scoped, not deleted, ``posted`` (an unanswered ``needs_review`` row is not
+    a charge yet), spending directions only. One-off rows are included: the detector
+    is about the payee's cadence and trends decide precedence. A row with no payee
+    key is skipped. ``wording`` joins the row's text and its Head's name.
+    """
+    result = await db.execute(
+        select(FinanceTransaction, FinanceHead.name)
+        .outerjoin(FinanceHead, FinanceHead.id == FinanceTransaction.head_id)
+        .where(
+            *_spending_conditions(user_id, date_from, date_to),
+            FinanceTransaction.status == "posted",
+        )
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    charges: list[recurring.Charge] = []
+    for row, head_name in result.all():
+        payee = _row_payee(row)
+        if payee is None:
+            continue
+        key, label = payee
+        wording = " ".join(
+            part
+            for part in (row.title, row.merchant, row.counterparty, row.note, head_name)
+            if part
+        )
+        charges.append(
+            recurring.Charge(
+                match_key=key,
+                label=label,
+                occurred_on=row.occurred_on,
+                direction=row.direction,
+                my_share_minor=row.my_share_minor,
+                head_id=row.head_id,
+                wording=wording,
+            )
+        )
+    return charges
+
+
+async def recurring_payees(
+    db: AsyncSession, user_id: str, *, as_of: date | None = None
+) -> list[recurring.RecurringPayee]:
+    """The payees that charge on a monthly or yearly cadence, derived from history.
+
+    For two callers. Trends (#517) builds its Recurring set from the ``match_key``
+    of payees where ``is_recurring``; it can call ``recurring.detect`` per month with
+    that month's end as ``as_of`` over charges loaded once. Suggested Bills (#519)
+    also uses the ``likely_yearly`` candidates (``is_recurring`` False).
+    ``next_expected_on`` is one cycle after the last charge and may be before
+    ``as_of`` when a charge is late.
+
+    ``as_of`` defaults to the user-local today. History is the
+    ``recurring.HISTORY_MONTHS`` months ending with ``as_of``'s month. Nothing is
+    stored: it is recomputed from the ledger on every call.
+    """
+    day = as_of or await today(db, user_id)
+    first = windows.recent_month_starts(day, recurring.HISTORY_MONTHS)[0]
+    charges = await _payee_charges(db, user_id, first, day)
+    return recurring.detect(charges, as_of=day)
 
 
 async def spending_by_head(

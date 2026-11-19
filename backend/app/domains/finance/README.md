@@ -22,6 +22,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - `windows.py` — pure date arithmetic: the payday window (strictly after the user-local today, clamped
   to month length), month spans and a Bill's one occurrence inside the window. No DB and no clock, so
   every boundary is unit-tested on its own.
+- `recurring.py` — the one recurring detector (#524): pure `detect` over payee-history `Charge`s (no DB,
+  no clock); `service.recurring_payees` loads the rows and calls it.
 - `money.py` — the one rupee ⇄ paise conversion (integer minor units) and Indian-grouped formatting for
   Assistant prose.
 - `review_queue.py` — the open **Money questions**, derived from the ledger (no stored state): one
@@ -511,6 +513,37 @@ answers keep their empty patch.
   Gmail connection (below). The OAuth callback is `GET /auth/google/finance/callback` (no `/api`).
 Every write emits the typed `finance` effect (`EffectResource.finance`); the client maps it to the
 whole `["finance"]` query-key family.
+
+## Recurring payees (derived, #524)
+
+A payee is **Recurring** when its posted history shows a monthly or yearly cadence at a similar
+amount. It is derived on every call from the payee match key (counterparty, else merchant, through
+`payee_match_key`, so spellings of one payee meet); nothing is stored on a transaction and the owner
+never marks it. `service.recurring_payees(db, user_id, as_of=None)` returns `RecurringPayee`s
+(`cadence`, `typical_minor`, last charge, `next_expected_on`, the latest Head); its consumers are the
+trends Recurring/Everyday/One-off split (#517) and suggested Bills (#519).
+
+Rules (`recurring.py`, constants named there):
+
+- **Charges** are the payee's posted Expenses and refunds up to `as_of`, in My share. Refunds are
+  netted per payee: each reduces the latest earlier expense (floor 0, leftover dropped; a refund
+  with no earlier expense is ignored); expenses netting to zero are not charges.
+- **Similar amount:** within 25% of a reference amount or the ₹20 floor, whichever is larger. 25%
+  absorbs usage-priced bills and small price changes; the floor stops a ₹30 cloud bill that swings a
+  few rupees from failing on a percentage of almost nothing.
+- **Monthly:** in the last 4 calendar months, **including the current one** (so a stopped
+  subscription drops out), months with 1-2 charges give a month sum; 3 of them must be within
+  the band around their median. A month with more than 2 charges disqualifies it, which keeps
+  frequent payees (food delivery, cabs) out. Typical is the median of the three most recent in-band
+  months, so a price change converges to the new price. Next expected is one month after the last charge.
+- **Yearly:** the last two charges are 335-395 days apart at a similar amount and the latest is
+  within 395 days of `as_of`; next expected is 12 months after the last charge.
+- **Likely yearly:** a lone charge within 395 days whose wording (title, merchant, counterparty,
+  note, Head name) says annual fee/plan/subscription/membership, membership, renewal or yearly
+  plan/subscription. A suggestion only: `is_recurring` is False.
+- Medians are integers (the floor of the mean of the middle two for an even count).
+- **Excluded:** `needs_review` rows, soft-deleted rows, non-spending types and rows without a payee
+  key. One-off rows are included; trends decide precedence. History loaded is 25 months.
 
 ## Behaviour and gotchas
 
@@ -1195,6 +1228,9 @@ other failure says it did not open.
 
 ## Tests
 
+- `backend/tests/domains/test_finance_recurring.py` — the pure detector (monthly, yearly, likely yearly,
+  price change, stopped, frequent, irregular, refund netting) and the DB seam (owner scoping,
+  needs_review/deleted exclusion, spelling join, Head wording).
 - `backend/tests/domains/test_finance_windows.py` — payday/months/Bill-occurrence arithmetic.
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
