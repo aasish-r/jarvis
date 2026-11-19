@@ -765,7 +765,8 @@ async def fee_suggestions(db: AsyncSession, user_id: str) -> list[FeeSuggestion]
     """Cards whose statement charged an annual or renewal fee and that no yearly Bill tracks.
 
     A card is tracked by any yearly Bill whose ``account_id`` is that card, paused ones
-    included (pausing is how a suggestion is turned down). The newest fee wins.
+    included. The newest fee wins. A "Not a bill" dismissal is applied by the caller,
+    ``service.suggested_bills``, not here.
     """
     tracked = set(
         (
