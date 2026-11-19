@@ -39,7 +39,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 
@@ -59,6 +59,7 @@ from app.domains.finance.capture import (
     cas_import,
     fastag,
     investments,
+    one_off,
     own_money,
     pipeline,
     receipts,
@@ -493,6 +494,29 @@ def build_candidate(
     )
 
 
+async def _propose_one_off(
+    db: AsyncSession,
+    user_id: str,
+    resolved: Resolution,
+    extraction: EmailExtraction,
+    assessment: verify.Assessment,
+) -> bool:
+    """Capture's one-time proposal for an Expense (made once, at creation)."""
+    amount = assessment.amount_minor or 0
+    history: list[int] = []
+    if resolved.head_id:
+        history = await finance_service.head_monthly_spend(
+            db, user_id, resolved.head_id, resolved.day, one_off.ONE_OFF_HISTORY_MONTHS
+        )
+    return one_off.propose_one_off(
+        kind_hit=one_off.reads_one_time_kind(
+            resolved.title, resolved.merchant, resolved.counterparty, *resolved.tags
+        ),
+        outlier=one_off.outlier(amount, history) if resolved.head_id else None,
+        llm_hint=extraction.one_off,
+    )
+
+
 async def _book(
     db: AsyncSession,
     user_id: str,
@@ -540,6 +564,10 @@ async def _book(
             return completed, tuple(reasons)
 
     parsed = candidate(booking_type or "unknown", reasons)
+    if booking_type == "expense":
+        parsed = replace(
+            parsed, one_off=await _propose_one_off(db, user_id, resolved, extraction, assessment)
+        )
     # Own money (#355): self-transfers, card bills and investment platforms are
     # decided by rule before the model's type, then the two legs of a move pair.
     return await own_money.book(

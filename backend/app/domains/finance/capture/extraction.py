@@ -27,7 +27,7 @@ from app.ai.llm import LLMClient
 from app.domains.finance.capture.amounts import normalize_text
 from app.domains.finance.capture.models import EMAIL_KINDS
 
-PROMPT_VERSION = "email-extract-v1"
+PROMPT_VERSION = "email-extract-v2"
 MAX_BODY_CHARS = 6_000
 # What the model reads after boilerplate is stripped: alerts are short; a
 # receipt's items need more room.
@@ -127,6 +127,17 @@ class EmailExtraction(BaseModel):
     review_question: str | None = Field(default=None, max_length=300)
     review_options: list[ExtractedReviewOption] = Field(default_factory=list)
     receipt: ReceiptDetails | None = None
+    # A hint only: capture's own rules decide One-off (``capture/one_off.py``).
+    one_off: bool | None = None
+
+    @field_validator("one_off", mode="before")
+    @classmethod
+    def _lenient_bool(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+            return value.strip().lower() == "true"
+        return None
 
     @field_validator("kind", mode="before")
     @classmethod
@@ -236,7 +247,10 @@ available_balance (string exactly as written, null if not stated).
 "Swiggy: Paradise biryani"), head (exactly one of the owner's Heads listed below, or null), \
 tags (at most 4 lower-kebab tags, e.g. ["car", "vizag-trip"]), transaction_type (expense, \
 refund, income, transfer = moved between the owner's own accounts or a card bill payment, \
-investment), place (city/locality if the email states one), confidence (0 to 1: how sure you \
+investment), one_off (true only when the email clearly shows a one-time purchase: an \
+income-tax payment, jewellery, a tuition or college fee, a vehicle down-payment, a big \
+one-time buy; false for routine spending; null if unsure), place (city/locality if the email \
+states one), confidence (0 to 1: how sure you \
 are of the type and payee), review_question (ONLY when unsure: one short question to the \
 owner, e.g. "Is ₹80,000 to Rajesh K yours?"), review_options (up to 3 \
 {"label": "...", "patch": {...}} answers; a patch may only set direction, head, title, tags, \
