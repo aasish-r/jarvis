@@ -55,7 +55,7 @@ import re
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -103,6 +103,7 @@ _CHANNEL_WORDS = frozenset(
         "fund", "funds", "ac", "acct", "account", "ref", "no", "cr", "dr", "p2a", "p2p",
         "mob", "ib", "mb", "net", "banking", "bank", "payment", "sent", "received", "towards",
         "credit", "debit", "self", "own", "xx",
+        "neokred",  # a prepaid / UPI rail wrapper ("neokred.3809-…@equitas Name")
     }
 )  # fmt: skip
 _BANK_WORDS = frozenset(
@@ -129,7 +130,11 @@ def is_own_name(payee: str | None, owner_name: str | None) -> bool:
     if not names:
         return "self" in tokens  # "NEFT-SELF", "To Self"
     first, rest = owner[0], owner[1:]
-    if rest and ("".join(owner) in tokens or all(token in tokens for token in owner)):
+    if rest and (
+        "".join(owner) in tokens
+        or "".join(rest) + first in tokens  # "RAMPALLIAASISH"
+        or all(token in tokens for token in owner)
+    ):
         return True
     if first not in names:
         return False
@@ -431,9 +436,66 @@ def family_question(amount_minor: int, payee: str | None, side: str | None) -> s
 # --- Lookups ------------------------------------------------------------------
 
 
+def _surname_from_email(first: str, email: str | None) -> str | None:
+    """The part of the owner's own e-mail address beyond their first name
+    ("ravi.tejaswi@…", "ravitejaswi92@…" -> "tejaswi"), when it starts or ends with it."""
+    local = (email or "").split("@", 1)[0].lower()
+    parts = [part for part in re.split(r"[^a-z]+", local) if part]
+    if len(parts) > 1 and first in parts:
+        others = [part for part in parts if part != first]
+        return others[0] if len(others[0]) >= 3 else None
+    if len(parts) != 1:
+        return None
+    joined = parts[0]
+    if joined.startswith(first) and len(joined) - len(first) >= 3:
+        return joined[len(first) :]
+    if joined.endswith(first) and len(joined) - len(first) >= 3:
+        return joined[: -len(first)]
+    return None
+
+
+async def _surname_from_confirmed_moves(db: AsyncSession, user_id: str, first: str) -> str | None:
+    """A name the owner already confirmed as their own: a payee on a transfer they
+    answered "yes, my account" to that is the first name plus one more name."""
+    result = await db.execute(
+        select(FinanceTransaction.counterparty, FinanceTransaction.merchant).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.user_edited.is_(True),
+            FinanceTransaction.direction == "transfer",
+        )
+    )
+    seen: dict[str, int] = {}
+    for payees in result.all():
+        for payee in payees:
+            names = [
+                t for t in _name_tokens(payee) if t not in _CHANNEL_WORDS and t not in _BANK_WORDS
+            ]
+            if len(names) == 2 and first in names:
+                other = names[1 - names.index(first)]
+                if len(other) >= 3:
+                    seen[other] = seen.get(other, 0) + 1
+    return max(seen, key=lambda name: seen[name]) if seen else None
+
+
 async def _owner_name(db: AsyncSession, user_id: str) -> str | None:
+    """The owner's name as far as the system can corroborate it.
+
+    A profile name of one word ("Ravi") cannot tell "RAVI TEJASWI" from a stranger
+    "Ravi Kumar", so the missing surname comes only from evidence that is the
+    owner's own: their account e-mail address, else a payee name on a transfer
+    they confirmed as their own. With neither, the single name stands alone.
+    """
     user = await db.get(User, user_id)
-    return user.name if user is not None else None
+    if user is None:
+        return None
+    tokens = _name_tokens(user.name)
+    if len(tokens) != 1 or len(tokens[0]) < 3:
+        return user.name
+    surname = _surname_from_email(tokens[0], user.email) or await _surname_from_confirmed_moves(
+        db, user_id, tokens[0]
+    )
+    return f"{user.name} {surname.title()}" if surname else user.name
 
 
 async def _owned_accounts(db: AsyncSession, user_id: str) -> list[FinanceAccount]:
@@ -664,6 +726,49 @@ async def pair(
     return None
 
 
+# --- Ask a repeat card payee once ---------------------------------------------
+
+
+async def _without_repeat_card_question(
+    db: AsyncSession, user_id: str, flow: Flow | None, payees: list[str | None]
+) -> Flow | None:
+    """ "Paying your Utkarsh card?" is asked once per payee.
+
+    When the owner already answered it for the same payee text, that answer stands
+    for its siblings: a posted transfer to that payee (they said "yes, my card")
+    books the bill as a transfer without asking again; a payment they edited
+    ("no") leaves it a payment.
+    """
+    if flow is None or flow.stage_reason != CARD_UNKNOWN:
+        return flow
+    names = [payee for payee in payees if payee]
+    if not names:
+        return flow
+    result = await db.execute(
+        select(
+            FinanceTransaction.direction,
+            FinanceTransaction.status,
+            FinanceTransaction.user_edited,
+        )
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.status == "posted",
+            FinanceTransaction.direction.in_(("transfer", "expense")),
+            or_(FinanceTransaction.counterparty.in_(names), FinanceTransaction.merchant.in_(names)),
+        )
+        .order_by(FinanceTransaction.updated_at.desc())
+    )
+    for direction, _status, edited in result.all():
+        # "Yes, my card" leaves the row a posted transfer (no edit to record); "No, a
+        # payment" turns it into an expense the owner edited.
+        if direction == "transfer":
+            return replace(flow, stage_reason=None)
+        if edited:
+            return None
+    return flow
+
+
 # --- The booking hook ---------------------------------------------------------
 
 
@@ -702,6 +807,9 @@ async def book(
             body=_body(record),
             owner_name=await _owner_name(db, user_id),
             owned=await _owned_accounts(db, user_id),
+        )
+        flow = await _without_repeat_card_question(
+            db, user_id, flow, [parsed.counterparty, parsed.merchant]
         )
     if flow is not None and parsed.amount_minor is not None:
         prior_first = reasons[0] if reasons else None
@@ -861,15 +969,34 @@ async def _apply_flow(
     return True
 
 
-async def reclassify_existing(db: AsyncSession, user_id: str) -> int:
+async def reclassify_for_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> int:
+    """An own account now exists: re-read the owner's *waiting* rows that name it.
+
+    A transfer "to account ending xx4522" captured before that account was known
+    asked a question (or posted as spending); once the account is created or
+    confirmed, the same rule that would classify it today applies now, and the
+    other leg pairs as always. Only rows whose payee names this account's last-4
+    are touched, only the owner's un-edited waiting Gmail rows.
+    """
+    if not account.last4 or account.is_archived:
+        return 0
+    return await reclassify_existing(db, user_id, waiting_for=account)
+
+
+async def reclassify_existing(
+    db: AsyncSession, user_id: str, *, waiting_for: FinanceAccount | None = None
+) -> int:
     """Run the rules and the pairing over the owner's existing captured rows.
 
     Idempotent: a row already typed as a rule says is left alone, a merged leg
-    is gone, and ``user_edited`` / manual rows are never read.
+    is gone, and ``user_edited`` / manual rows are never read. With ``waiting_for``
+    only waiting (``needs_review``) rows whose rule result points at that account
+    are changed (:func:`reclassify_for_account`).
     """
     owner_name = await _owner_name(db, user_id)
     owned = await _owned_accounts(db, user_id)
     by_id = {account.id: account for account in owned}
+    statuses = ("needs_review",) if waiting_for is not None else ("posted", "needs_review")
     result = await db.execute(
         select(FinanceTransaction)
         .where(
@@ -877,7 +1004,7 @@ async def reclassify_existing(db: AsyncSession, user_id: str) -> int:
             FinanceTransaction.deleted_at.is_(None),
             FinanceTransaction.source == "gmail",
             FinanceTransaction.user_edited.is_(False),
-            FinanceTransaction.status.in_(("posted", "needs_review")),
+            FinanceTransaction.status.in_(statuses),
             FinanceTransaction.direction.in_(_BACKFILL_DIRECTIONS),
         )
         .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
@@ -885,6 +1012,7 @@ async def reclassify_existing(db: AsyncSession, user_id: str) -> int:
     rows = list(result.scalars().all())
     sides: dict[str, str | None] = {}
     changed = 0
+    touched: set[str] = set()
     for row in rows:
         record = await _record_of(db, user_id, row)
         reading = _reading(record)
@@ -917,9 +1045,18 @@ async def reclassify_existing(db: AsyncSession, user_id: str) -> int:
         )
         if flow is not None and flow.stage_reason and row.counter_account_id:
             flow = replace(flow, stage_reason=None)  # already paired: the destination is known
+        flow = await _without_repeat_card_question(
+            db, user_id, flow, [row.counterparty, row.merchant]
+        )
+        if waiting_for is not None and (flow is None or flow.counter_account_id != waiting_for.id):
+            sides.pop(row.id, None)
+            continue
         if flow is not None and await _apply_flow(db, user_id, row, record, flow, reading, account):
             changed += 1
+            touched.add(row.id)
     for row in rows:
+        if waiting_for is not None and row.id not in touched:
+            continue
         paired = row.id in sides and _may_pair(row)
         if paired and await pair(db, user_id, row, side=sides[row.id]) is not None:
             changed += 1
