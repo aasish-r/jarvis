@@ -62,7 +62,7 @@ The Setup steps must run in this order. Running them out of order produces these
 
 ### Re-provisioning `/opt/jarvis/load-env.sh`
 
-When `deploy/vm/load-env.sh` changes in the repo, run this manually after the next `make deploy`:
+Production runs on Azure, where `/etc/jarvis/.env` is rendered from Secret Manager by `make azure-env-push` (then `make azure-restart`); `deploy/azure/vm/load-env.sh` only validates. The procedure below applies to the GCP VM (staging, and the GCP rollback unit). When `deploy/vm/load-env.sh` changes in the repo, run this manually after the next `make deploy`:
 
 ```bash
 VM_NAME=$(cd deploy/terraform && terraform output -raw vm_name)
@@ -72,11 +72,9 @@ gcloud compute scp deploy/vm/load-env.sh \
   "${VM_NAME}:/tmp/load-env.sh.new" \
   --zone="${VM_ZONE}" --tunnel-through-iap
 
-deploy/scripts/ssh.sh --command='\
+deploy/scripts/staging-ssh.sh --command='\
   sudo install -m 0755 /tmp/load-env.sh.new /opt/jarvis/load-env.sh && \
-  rm /tmp/load-env.sh.new && \
-  sudo /opt/jarvis/load-env.sh && \
-  sudo systemctl restart jarvis.service'
+  rm /tmp/load-env.sh.new'
 ```
 
 Confirm with `make ssh && sudo grep -E "^GOOGLE_OAUTH" /etc/jarvis/.env | sed "s/=.*/=<set>/"` — three lines, each `=<set>`.

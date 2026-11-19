@@ -38,6 +38,8 @@ make staging-setup
 # 8. Open the URLs
 make url           # production
 make staging-url   # staging
+
+# Production itself runs on Azure; see "Production on Azure" below.
 ```
 
 ## Day to day
@@ -48,21 +50,24 @@ make staging-url   # staging
 | Release web + app to production | `git tag v1.2.0 && git push origin v1.2.0` |
 | Promote an existing image manually | `make deploy-prod` after the SHA is in `main` |
 | Deploy an image without rebuilding (rollback) | `make deploy-tag TAG=v1.1.0` |
-| SSH         | `make ssh` |
-| Tail prod logs | `make logs` |
-| Tail staging logs | `make staging-logs` |
+| SSH to prod (Azure) | `make ssh` · one command: `make ssh CMD='sudo docker ps'` |
+| SSH to staging (GCP) | `make staging-ssh` · `make staging-ssh CMD='...'` |
+| Tail prod logs | `make logs` (`FOLLOW=0 LINES=200`, `UNIT=caddy`) |
+| Tail staging logs | `make staging-logs` · Cloud Logging: `make staging-logs-cloud SINCE=1h` |
 | Health      | `curl $(make url)/api/health` · `curl $(make staging-url)/api/health` |
-| Service status | `make status` (caddy, jarvis, jarvis-staging, timers) |
+| Service status | `make status` (prod) · `make staging-status` |
 | Backup now  | `make db-backup` |
-| Restore     | `make db-restore DATE=2026-05-05` |
-| Local copy of prod DB | `make db-pull` |
+| Restore     | `make db-restore DATE=2026-05-05` (or `LATEST=1`) |
+| Local copy of prod DB | `make db-pull` (live snapshot → `data/prod-snapshot.db`) |
+| Staging VM disk | `make staging-prune-dry` · `make staging-prune` |
 | Rotate JWT  | `make secret-rotate-jwt` |
-| Set secret  | `make secret-set KEY=LLM_API_KEY VALUE=sk-...` |
+| Set secret  | `make secret-set KEY=LLM_API_KEY VALUE=sk-...` (then pushes the prod env to Azure and restarts) |
 | Google Calendar runbook | `cat deploy/runbooks/gcal-oauth.md` |
 
 ## Staging
 
-Staging runs as a second Docker Compose project on the production VM
+Staging runs as a second Docker Compose project on the GCP VM (which hosted
+production until the Azure cutover)
 (`jarvis-staging.service`, port 8001, `staging.jarvis-assist.help`). It has its
 own SQLite file at `/mnt/data/staging/jarvis.db` and its own env file at
 `/etc/jarvis-staging/.env`. The deploy workflow builds every push to `main`
@@ -84,6 +89,13 @@ rollback path. Cost: the 12-month free account covers the VM, disks and egress;
 the only billed line is the static public IPv4 (~$4/month). Full procedure, costs,
 backup/restore and rollback: `docs/runbook/production-azure.md`. ADR:
 `docs/adr/0048-production-on-azure-free-tier-with-gcp-staging.md`.
+
+The unprefixed operator targets (`make ssh`, `logs`, `status`, `url`,
+`db-backup`, `db-restore`, `db-pull`) reach the Azure VM through the same
+`deploy/scripts/azure-*` scripts as the `azure-*` targets below. They find the
+VM from the `deploy/azure` Terraform outputs when that local state is on the
+machine, otherwise from the Azure CLI (`az login`) and the
+`deploy/azure/variables.tf` defaults. `staging-*` targets reach the GCP VM.
 
 ### Azure command reference
 

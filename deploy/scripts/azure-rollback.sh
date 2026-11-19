@@ -113,7 +113,7 @@ echo "==> Verifying GCP is serving https://${DOMAIN}"
 if azure_wait_for_https "https://$DOMAIN" 300; then
   echo "    GCP production healthy"
 else
-  echo "!! GCP did not answer healthy yet. Check: make logs (GCP) / deploy/scripts/ssh.sh" >&2
+  echo "!! GCP did not answer healthy yet. Check: make staging-ssh CMD='sudo journalctl -u jarvis -n 100 --no-pager'" >&2
   exit 1
 fi
 
