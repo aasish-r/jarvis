@@ -1,5 +1,5 @@
 import { expect, test as setup } from "@playwright/test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { SEED, requireCredentials } from "./support";
 
 const STATE = "e2e/.auth/state.json";
@@ -42,7 +42,13 @@ setup("sign in and seed baseline data", async ({ playwright, baseURL }) => {
   }
 
   // Journal: one entry per date, so a PUT is naturally idempotent.
-  const today = new Date().toISOString().slice(0, 10);
+  // Local calendar date, as the app computes "today" (src/lib/dates.ts).
+  const now = new Date();
+  const today = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
   const journal = await api.put(`/api/journal/${today}`, {
     headers,
     data: { text: SEED.journal },
@@ -52,12 +58,16 @@ setup("sign in and seed baseline data", async ({ playwright, baseURL }) => {
   mkdirSync("e2e/.auth", { recursive: true });
   await api.dispose();
 
-  // Persist the token in localStorage for the browser context.
-  const ctx = await playwright.chromium.launch();
-  const context = await ctx.newContext({ baseURL });
-  const page = await context.newPage();
-  await page.goto("/login");
-  await page.evaluate((t) => localStorage.setItem("jarvis_token", t), token);
-  await context.storageState({ path: STATE });
-  await ctx.close();
+  // Write the storage state directly, so the token never passes through
+  // page.evaluate arguments (and so never lands in a trace).
+  const origin = new URL(baseURL ?? "").origin;
+  writeFileSync(
+    STATE,
+    JSON.stringify({
+      cookies: [],
+      origins: [
+        { origin, localStorage: [{ name: "jarvis_token", value: token }] },
+      ],
+    }),
+  );
 });

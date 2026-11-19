@@ -196,7 +196,7 @@ for (const c of [
   "git tag -f v1",
   "git tag -s v2 HEAD",
   'git tag -a -m "very nice" v1',
-  "git tag vfoo",
+  "git tag v2foo",
   "git push origin v1.2.3",
   "git push origin refs/tags/v1.2.3",
   "git push origin HEAD:refs/tags/v1",
@@ -206,7 +206,7 @@ for (const c of [
   "git push origin --follow-tags",
   "git push origin :refs/tags/v1",
   "git push origin --delete v1",
-  "git push origin vfoo-branch",
+  "git push origin v2-branch",
 ])
   deny(c, undefined, TAG);
 deny("git tag v1", undefined, /deploys production/);
@@ -375,3 +375,30 @@ test("e2e: release tag denied, approved tag allowed", () => {
   assert.equal(ok.status, 0);
   assert.equal(ok.stdout, "");
 });
+
+// Review fixes: release tags are `v<digit>` only; heredocs piped to a shell are
+// scanned; unique long-option prefixes; checkout -f / switch --discard-changes.
+allow("git push origin validate-fix");
+allow("git push origin HEAD:vite-bump");
+allow("git tag verified");
+allow("git tag vfoo");
+deny("git push origin HEAD:refs/tags/v2.0", undefined, TAG);
+deny("cat <<EOF | sh\ngit reset --hard\nEOF", undefined, /reset --hard/);
+deny("cat <<EOF | bash\ngit reset --hard\nEOF");
+deny("cat <<EOF | xargs -0 sh -c\ngit clean -f\nEOF");
+allow("cat <<EOF\ngit reset --hard\nEOF");
+deny("git push --forc origin main", undefined, /main/);
+deny("git push --for origin main", undefined, /main/);
+deny("git push --fo origin main", undefined, /main/);
+deny("git reset --har", undefined, /reset --hard/);
+deny("git reset --ha HEAD~1");
+deny("git clean --forc");
+deny("git branch --dele --forc foo");
+deny("git checkout -f");
+deny("git checkout --force main");
+deny("git switch --discard-changes main");
+deny("git switch --discard other");
+deny("git switch -f main");
+allow("git checkout main");
+allow("git switch main");
+allow("git reset --soft HEAD~1");

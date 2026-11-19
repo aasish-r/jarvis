@@ -48,6 +48,7 @@ jobs:
         run: python3 scripts/docs/gen_capabilities.py --check
 
       - name: Docs drift (warn only)
+        continue-on-error: true
         env:
           BEFORE: ${{ github.event.before }}
         run: |

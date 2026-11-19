@@ -35,7 +35,7 @@ const REASONS = {
     "Safe alternative: `git branch -d <name>`, which refuses to delete unmerged work.",
   wholeTree:
     P +
-    "blocked discarding the whole working tree (`git checkout .` / `git restore .`): " +
+    "blocked discarding the working tree (`git checkout .` / `-f`, `git restore .`, `git switch --discard-changes`): " +
     "it irrecoverably throws away all uncommitted changes. " +
     "Safe alternative: restore specific files (`git restore <file>`), or `git stash push -m <tag>` first.",
   stash:
@@ -62,6 +62,8 @@ function stripHeredocs(cmd) {
     out.push(line);
     const m = /<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/.exec(line);
     if (!m || line[m.index + 2] === "<") continue;
+    // Piped to a shell, xargs or eval: the body is executed, so scan it.
+    if (/\|\s*(ba|z|da|k)?sh\b|\bxargs\b|\beval\b/i.test(line)) continue;
     if (
       /(^|[\s;&|(])((ba|z|da|k)?sh|pwsh|powershell)(\.exe)?\s/i.test(
         line.slice(0, m.index),
@@ -308,6 +310,19 @@ function isDangerousRmTarget(t, ctx) {
 // ---------------------------------------------------------------------------
 // Per-command checks
 
+// Git accepts any unique prefix of a long option. Canonicalise `--forc` to
+// `--force` etc. (prefixes of at least 4 chars including the dashes).
+function canonLong(name, known) {
+  if (known.includes(name)) return name;
+  if (!name.startsWith("--") || name.length < 4) return name;
+  return known.find((k) => k.startsWith(name)) ?? name;
+}
+const hasLong = (args, opt, known = [opt]) =>
+  args.some((a) => {
+    if (a === "--") return false;
+    return a.startsWith("--") && canonLong(a.split("=")[0], known) === opt;
+  });
+
 const isCluster = (a) => /^-[A-Za-z]+$/.test(a);
 
 function checkRm(args, ctx) {
@@ -319,8 +334,9 @@ function checkRm(args, ctx) {
     if (!end && a === "--") {
       end = true;
     } else if (!end && a.startsWith("--")) {
-      if (a === "--recursive") rec = true;
-      if (a === "--force") force = true;
+      const n = canonLong(a.split("=")[0], ["--recursive", "--force"]);
+      if (n === "--recursive") rec = true;
+      if (n === "--force") force = true;
     } else if (!end && isCluster(a)) {
       if (/[rR]/.test(a)) rec = true;
       if (a.includes("f")) force = true;
@@ -350,10 +366,10 @@ function isTagish(name) {
   if (name.startsWith("refs/heads/")) return false;
   if (name.startsWith("refs/tags/")) {
     const r = name.slice("refs/tags/".length);
-    return r.startsWith("v") || r.includes("*");
+    return /^v\d/.test(r) || r.includes("*");
   }
   if (name.startsWith("refs/")) return false;
-  return name.startsWith("v");
+  return /^v\d/.test(name);
 }
 
 function checkPush(args, ctx, approved) {
@@ -377,7 +393,21 @@ function checkPush(args, ctx, approved) {
     }
     if (a.startsWith("--")) {
       const eqi = a.indexOf("=");
-      const name = eqi < 0 ? a : a.slice(0, eqi);
+      const name = canonLong(eqi < 0 ? a : a.slice(0, eqi), [
+        "--force",
+        "--force-with-lease",
+        "--force-if-includes",
+        "--delete",
+        "--tags",
+        "--follow-tags",
+        "--all",
+        "--branches",
+        "--mirror",
+        "--repo",
+        "--push-option",
+        "--receive-pack",
+        "--exec",
+      ]);
       if (
         name === "--force" ||
         name === "--force-with-lease" ||
@@ -510,16 +540,18 @@ function checkTag(args, approved) {
     }
   }
   if (nonCreate) return null;
-  if (pos[0] && pos[0].startsWith("v")) return REASONS.tag;
+  if (pos[0] && /^v\d/.test(pos[0].replace(/^refs\/tags\//, ""))) return REASONS.tag;
   return null;
 }
 
 function checkClean(args) {
   const force = args.some(
-    (a) => a === "--force" || (isCluster(a) && a.includes("f")),
+    (a) => canonLong(a.split("=")[0], ["--force"]) === "--force" || (isCluster(a) && a.includes("f")),
   );
   const dry = args.some(
-    (a) => a === "--dry-run" || (isCluster(a) && a.includes("n")),
+    (a) =>
+      canonLong(a.split("=")[0], ["--dry-run"]) === "--dry-run" ||
+      (isCluster(a) && a.includes("n")),
   );
   return force && !dry ? REASONS.clean : null;
 }
@@ -531,7 +563,7 @@ function checkBranch(args) {
   for (const a of args) {
     if (a === "--") break;
     if (a.startsWith("--")) {
-      const name = a.split("=")[0];
+      const name = canonLong(a.split("=")[0], ["--delete", "--force"]);
       if (name === "--delete") del = true;
       if (name === "--force") force = true;
     } else if (isCluster(a)) {
@@ -553,7 +585,22 @@ function wholeTree(a) {
 }
 
 function checkCheckout(args) {
+  const forced = args.some(
+    (a) =>
+      a !== "--" &&
+      (canonLong(a.split("=")[0], ["--force"]) === "--force" ||
+        (isCluster(a) && a.includes("f"))),
+  );
+  if (forced) return REASONS.wholeTree;
   return args.some((a) => a !== "--" && !a.startsWith("-") && wholeTree(a))
+    ? REASONS.wholeTree
+    : null;
+}
+
+function checkSwitch(args) {
+  return hasLong(args, "--discard-changes") ||
+    hasLong(args, "--force") ||
+    args.some((a) => isCluster(a) && a.includes("f"))
     ? REASONS.wholeTree
     : null;
 }
@@ -627,7 +674,7 @@ function checkGit(args, ctx, approved) {
     case "push":
       return checkPush(rest, ctx, approved);
     case "reset":
-      return rest.includes("--hard") ? REASONS.resetHard : null;
+      return hasLong(rest, "--hard") ? REASONS.resetHard : null;
     case "clean":
       return checkClean(rest);
     case "branch":
@@ -636,6 +683,8 @@ function checkGit(args, ctx, approved) {
       return checkCheckout(rest);
     case "restore":
       return checkRestore(rest);
+    case "switch":
+      return checkSwitch(rest);
     case "stash":
       return checkStash(rest);
     case "tag":

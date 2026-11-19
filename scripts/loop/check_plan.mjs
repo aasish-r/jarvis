@@ -14,21 +14,49 @@ const STATUSES = ["pending", "running", "blocked", "done", "fail", "skip"];
 const norm = (p) => String(p).replaceAll("\\", "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "");
 const isStr = (v) => typeof v === "string" && v.trim() !== "";
 
-// A path with `**` is a directory prefix (everything before the first `**`).
+// Glob overlap. Each entry has a literal prefix (up to the first glob char). Two
+// entries overlap when one's prefix covers the other's at a segment boundary,
+// or one's glob matches the other's literal text. A glob-free entry also covers
+// everything under it (it may name a directory).
 function parse(path) {
   const p = norm(path);
-  const i = p.indexOf("**");
-  return i === -1 ? { path: p, prefix: null } : { path: p, prefix: p.slice(0, i).replace(/\/+$/, "") };
+  const g = p.search(/[*?[]/);
+  return { path: p, glob: g !== -1, prefix: g === -1 ? p : p.slice(0, g) };
 }
+// Segment-boundary prefix: "src/foo" covers "src/foo" and "src/foo/x", not "src/foobar".
 const within = (child, dir) => dir === "" || child === dir || child.startsWith(dir + "/");
+
+function toRegex(p) {
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === "*" && p[i + 1] === "*") {
+      i++;
+      if (p[i + 1] === "/") {
+        i++;
+        re += "(?:.*/)?";
+      } else re += ".*";
+    } else if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else re += c.replace(/[.+^$\{}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp("^" + re + "(?:/.*)?$");
+}
 
 function overlaps(a, b) {
   const x = parse(a), y = parse(b);
   if (x.path === y.path) return true;
-  if (x.prefix !== null && y.prefix !== null) return within(x.prefix, y.prefix) || within(y.prefix, x.prefix);
-  if (x.prefix !== null) return within(y.path, x.prefix);
-  if (y.prefix !== null) return within(x.path, y.prefix);
-  return false;
+  // One side's literal text matched by the other's glob.
+  if (x.glob && toRegex(x.path).test(y.path)) return true;
+  if (y.glob && toRegex(y.path).test(x.path)) return true;
+  // A glob-free entry covers everything under it.
+  if (!x.glob && within(y.path, x.path)) return true;
+  if (!y.glob && within(x.path, y.path)) return true;
+  // Literal prefixes of two globs nest at a segment boundary.
+  if (x.glob && y.glob) return within(x.prefix.replace(/\/[^/]*$/, ""), y.prefix.replace(/\/[^/]*$/, "")) || within(y.prefix.replace(/\/[^/]*$/, ""), x.prefix.replace(/\/[^/]*$/, ""));
+  // Glob vs literal file: the glob's prefix (dir part) must cover the literal.
+  const [g, l] = x.glob ? [x, y] : [y, x];
+  return l.path.startsWith(g.prefix) && toRegex(g.path).test(l.path);
 }
 
 export function checkPlan(mission) {
