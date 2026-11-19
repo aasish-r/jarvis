@@ -1,4 +1,4 @@
-.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend lint lint-frontend typecheck format db-migrate db-reset eval-tools map clean docker-build docker-run
+.PHONY: setup dev dev-backend dev-frontend test test-backend test-backend-serial test-frontend e2e-staging e2e-explore lint lint-frontend typecheck format db-migrate db-reset eval-tools map clean docker-build docker-run
 
 # Frontend commands must run on the Node version pinned in .nvmrc (Node 24).
 # `make` runs recipes in a fresh non-interactive shell that never sources nvm,
@@ -32,6 +32,17 @@ test-backend-serial:
 
 test-frontend:
 	$(NODE) cd frontend && npm test -- --run
+
+# Journey specs against staging (never prod: the Playwright config refuses it).
+# Reads credentials from frontend/e2e/.env.e2e.local, or E2E_EMAIL/E2E_PASSWORD.
+e2e-staging:
+	$(NODE) cd frontend && npx playwright test
+
+# Throwaway exploration spec in its own headless browser:
+#   make e2e-explore SPEC=<path to s<N>.spec.ts> MISSION=<missionDir>
+e2e-explore:
+	@test -n "$(SPEC)" -a -n "$(MISSION)" || { echo "usage: make e2e-explore SPEC=<spec> MISSION=<missionDir>"; exit 2; }
+	$(NODE) cd frontend && npm run explore -- "$(abspath $(SPEC))" --mission "$(abspath $(MISSION))"
 
 lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .
