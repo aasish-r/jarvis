@@ -103,6 +103,16 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 - **One-off** is a flag, not a category: trends can separate irregular spends from the regular baseline.
   Capture proposes it for an Expense it creates (see the email pipeline); the owner can flip it, and
   no later pass overwrites it.
+- **Recurring / Everyday / One-off** (#517) split every trends month. One-off is the row's flag and
+  wins. Otherwise a row is **Recurring** when its payee (`payee_key_of`) was a monthly or yearly payee
+  per the detector (#524) as of that month's end, capped at today; "likely yearly" is not Recurring.
+  Everything else is **Everyday**, so recurring + everyday + one-off always equals the total. The
+  detector reads the whole ledger, not the chart's filter, so "dining only" still marks a subscription
+  recurring; a subscription that has since stopped stays Recurring in the months it ran. The chart
+  stacks the three with the month's Probably spending (#526) as a pale "probably" ghost on top, never
+  in the total. `finance.summary` takes `months`, `head`, `tag` and `direction` (the Money page's chart
+  filters) and applies them to the `finance.trends` View only; the View params also carry a
+  `filter_label` (e.g. "Dining · last 12 months").
 - **Cashback** (#527) is a flag on a `refund`, not a type: a credit on a credit card whose own
   wording proves cashback, a reward-points redemption or a fee reversal. The row stays on the card
   account that was credited and still lowers total Spent (`month_spend`, the month's Spent, Available
@@ -483,9 +493,10 @@ answers keep their empty patch.
   normalised on write and unique per owner (a duplicate, or a key with nothing identifying left, is a
   400); `label` defaults to the raw string given.
 - `POST /transactions/{id}/rule`, `POST /rules/undo/{token}` — see "Always for this payee".
-- `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (each
+- `GET /trends?months=6` — monthly totals split into `recurring_minor` + `everyday_minor` +
+  `one_off_minor` (they sum to `total_minor`; #517), the current month's by-Head split (each
   Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
-  per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.
+  per-Head split (with its own `recurring_minor`) keeps the All / Everyday / Recurring / One-off filter consistent across the chart and the list.
   It takes the feed's filter (not `month`/`status`): `head_id` (`none` = no Head), `account_id`,
   `one_off`, `direction` (comma list), `tag`, `q`, same names as `GET /transactions`, built from the
   same condition builder. The by-Head split and current-month totals follow it too. A `direction`

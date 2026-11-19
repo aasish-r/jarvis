@@ -690,6 +690,9 @@ class TrendMonth(BaseModel):
     month: str
     total_minor: int
     one_off_minor: int
+    # The rest of total_minor (#517): recurring + everyday + one_off == total.
+    recurring_minor: int = 0
+    everyday_minor: int = 0
     # The labelled estimate of waiting rows (#526); never part of total_minor.
     probably_spending_minor: int = 0
     probably_spending_count: int = 0
@@ -703,6 +706,8 @@ class TrendHead(BaseModel):
     # filter stays consistent between the monthly series and the by-Head list
     # (#328). Extra on the wire; older payloads default it to zero.
     one_off_minor: int = 0
+    # The Recurring part of this Head's current month (#517).
+    recurring_minor: int = 0
 
 
 class TrendsResponse(BaseModel):
@@ -710,6 +715,8 @@ class TrendsResponse(BaseModel):
     by_head: list[TrendHead]
     current_month_total_minor: int
     current_month_one_off_minor: int
+    current_month_recurring_minor: int = 0
+    current_month_everyday_minor: int = 0
     current_month_probably_spending_minor: int = 0
     current_month_probably_spending_count: int = 0
 

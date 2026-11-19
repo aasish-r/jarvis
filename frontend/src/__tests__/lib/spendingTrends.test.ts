@@ -6,6 +6,8 @@ import {
   emptyHeadText,
   hasSpending,
   monthSpend,
+  TREND_MODE_LABELS,
+  TREND_MODES,
 } from "../../components/charts/spendingTrends";
 import type { FinanceTrendHead } from "../../types/finance";
 
@@ -32,18 +34,20 @@ const HEADS: FinanceTrendHead[] = [
 ];
 
 describe("spending trend shaping", () => {
-  it("splits a month into regular and one-off with simple arithmetic", () => {
+  it("splits a month into everyday and one-off with simple arithmetic", () => {
     const month = { total_minor: 4_822_600, one_off_minor: 529_900 };
 
     expect(monthSpend(month, "all")).toBe(4_822_600);
-    expect(monthSpend(month, "regular")).toBe(4_292_700);
+    expect(monthSpend(month, "everyday")).toBe(4_292_700);
     expect(monthSpend(month, "oneoff")).toBe(529_900);
   });
 
   it("computes the current-month number the same way", () => {
-    expect(currentMonthSpend(4_822_600, 529_900, "all")).toBe(4_822_600);
-    expect(currentMonthSpend(4_822_600, 529_900, "regular")).toBe(4_292_700);
-    expect(currentMonthSpend(4_822_600, 529_900, "oneoff")).toBe(529_900);
+    expect(currentMonthSpend(4_822_600, 529_900, 0, "all")).toBe(4_822_600);
+    expect(currentMonthSpend(4_822_600, 529_900, 0, "everyday")).toBe(
+      4_292_700,
+    );
+    expect(currentMonthSpend(4_822_600, 529_900, 0, "oneoff")).toBe(529_900);
   });
 
   it("orders by-Head rows descending and keeps Not sorted yet", () => {
@@ -59,7 +63,7 @@ describe("spending trend shaping", () => {
   });
 
   it("applies the one-off filter to the by-Head rows", () => {
-    expect(byHeadRows(HEADS, "regular").map((row) => row.name)).toEqual([
+    expect(byHeadRows(HEADS, "everyday").map((row) => row.name)).toEqual([
       "Rent",
       "Dining",
       "Not sorted yet",
@@ -71,10 +75,10 @@ describe("spending trend shaping", () => {
     expect(byHeadRows(HEADS, "oneoff")[1].value_minor).toBe(100_000);
   });
 
-  it("treats a legacy by-Head row without the split as regular", () => {
+  it("treats a legacy by-Head row without the split as everyday", () => {
     const rows = byHeadRows(
       [{ head_id: null, name: "Not sorted yet", total_minor: 308_900 }],
-      "regular",
+      "everyday",
     );
     expect(rows[0].value_minor).toBe(308_900);
     expect(byHeadRows([HEADS[2]], "oneoff")[0].value_minor).toBe(100_000);
@@ -104,7 +108,54 @@ describe("spending trend shaping", () => {
 
   it("keeps the by-Head empty copy mode-specific", () => {
     expect(emptyHeadText("all")).toBe("Nothing sorted this month.");
-    expect(emptyHeadText("regular")).toBe("No regular spending this month.");
+    expect(emptyHeadText("everyday")).toBe("No everyday spending this month.");
     expect(emptyHeadText("oneoff")).toBe("No one-off spending this month.");
+  });
+});
+
+describe("recurring split (#517)", () => {
+  const month = {
+    total_minor: 100_000,
+    one_off_minor: 10_000,
+    recurring_minor: 30_000,
+  };
+
+  it("makes recurring + everyday + one-off the total", () => {
+    expect(monthSpend(month, "recurring")).toBe(30_000);
+    expect(monthSpend(month, "everyday")).toBe(60_000);
+    expect(monthSpend(month, "oneoff")).toBe(10_000);
+    expect(
+      monthSpend(month, "recurring") +
+        monthSpend(month, "everyday") +
+        monthSpend(month, "oneoff"),
+    ).toBe(monthSpend(month, "all"));
+  });
+
+  it("reads the current month and by-Head rows the same way", () => {
+    expect(currentMonthSpend(100_000, 10_000, 30_000, "recurring")).toBe(
+      30_000,
+    );
+    const rows = byHeadRows(
+      [
+        {
+          head_id: "h",
+          name: "Fun",
+          total_minor: 69_900,
+          one_off_minor: 0,
+          recurring_minor: 49_900,
+        },
+      ],
+      "recurring",
+    );
+    expect(rows).toEqual([{ head_id: "h", name: "Fun", value_minor: 49_900 }]);
+  });
+
+  it("offers All, Everyday, Recurring, One-off in that order", () => {
+    expect(TREND_MODES.map((mode) => TREND_MODE_LABELS[mode])).toEqual([
+      "All",
+      "Everyday",
+      "Recurring",
+      "One-off",
+    ]);
   });
 });

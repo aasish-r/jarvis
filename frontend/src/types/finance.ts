@@ -275,6 +275,14 @@ export interface FinanceTrendMonth {
   month: string;
   total_minor: number;
   one_off_minor: number;
+  /**
+   * The monthly / yearly payees' part of `total_minor` (#517); Everyday is what
+   * is left once this and `one_off_minor` are taken out. Optional so a Pane
+   * payload persisted before the split renders as all Everyday.
+   */
+  recurring_minor?: number;
+  /** `total - one_off - recurring`, as the backend states it; the UI derives it. */
+  everyday_minor?: number;
   /** Labelled estimate of waiting rows (#526); never part of `total_minor`. */
   probably_spending_minor?: number;
   probably_spending_count?: number;
@@ -289,6 +297,8 @@ export interface FinanceTrendHead {
    * payload persisted before the split existed still renders (treated as 0).
    */
   one_off_minor?: number;
+  /** The Recurring part of this Head's current month (#517). */
+  recurring_minor?: number;
 }
 
 /** The feed's filter, plus the window, for `GET /finance/trends` (#516). */
@@ -311,6 +321,7 @@ export interface FinanceTrends {
   by_head: FinanceTrendHead[];
   current_month_total_minor: number;
   current_month_one_off_minor: number;
+  current_month_recurring_minor?: number;
   current_month_probably_spending_minor?: number;
   current_month_probably_spending_count?: number;
 }

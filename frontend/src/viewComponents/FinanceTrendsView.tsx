@@ -17,6 +17,11 @@ export interface FinanceTrendsPayload extends Record<string, unknown> {
   by_head?: FinanceTrendHead[];
   current_month_total_minor?: number;
   current_month_one_off_minor?: number;
+  current_month_recurring_minor?: number;
+  current_month_probably_spending_minor?: number;
+  current_month_probably_spending_count?: number;
+  /** What the Assistant filtered the chart by, e.g. "Dining · last 12 months". */
+  filter_label?: string | null;
 }
 
 /**
@@ -35,20 +40,33 @@ export function FinanceTrendsView({
       month: month.month,
       total_minor: month.total_minor,
       one_off_minor: month.one_off_minor ?? 0,
+      recurring_minor: month.recurring_minor ?? 0,
+      probably_spending_minor: month.probably_spending_minor ?? 0,
+      probably_spending_count: month.probably_spending_count ?? 0,
     })),
     by_head: payload.by_head.map((head) => ({
       head_id: head.head_id ?? null,
       name: head.name,
       total_minor: head.total_minor,
       one_off_minor: head.one_off_minor ?? 0,
+      recurring_minor: head.recurring_minor ?? 0,
     })),
     current_month_total_minor: payload.current_month_total_minor ?? 0,
     current_month_one_off_minor: payload.current_month_one_off_minor ?? 0,
+    current_month_recurring_minor: payload.current_month_recurring_minor ?? 0,
+    current_month_probably_spending_minor:
+      payload.current_month_probably_spending_minor ?? 0,
+    current_month_probably_spending_count:
+      payload.current_month_probably_spending_count ?? 0,
   };
 
   return (
     <section data-testid="finance-trends-view">
-      <SpendingTrendsCard trends={trends} testId="finance-trends-card" />
+      <SpendingTrendsCard
+        trends={trends}
+        testId="finance-trends-card"
+        filterLabel={payload.filter_label ?? undefined}
+      />
     </section>
   );
 }

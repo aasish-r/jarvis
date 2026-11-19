@@ -7,15 +7,34 @@
 
 import type { FinanceTrendHead, FinanceTrendMonth } from "../../types/finance";
 
-export type TrendMode = "all" | "regular" | "oneoff";
+export type TrendMode = "all" | "everyday" | "recurring" | "oneoff";
 
-export const TREND_MODES: readonly TrendMode[] = ["all", "regular", "oneoff"];
+export const TREND_MODES: readonly TrendMode[] = [
+  "all",
+  "everyday",
+  "recurring",
+  "oneoff",
+];
 
 export const TREND_MODE_LABELS: Record<TrendMode, string> = {
   all: "All",
-  regular: "Regular",
+  everyday: "Everyday",
+  recurring: "Recurring",
   oneoff: "One-off",
 };
+
+/** The parts of a month (or Head) the filters read; the split is optional so a
+ * payload persisted before Recurring existed still renders (all Everyday). */
+export interface SpendParts {
+  total_minor: number;
+  one_off_minor: number;
+  recurring_minor?: number;
+}
+
+/** What is left of the total once One-off and Recurring are taken out. */
+export function everydaySpend(parts: SpendParts): number {
+  return parts.total_minor - parts.one_off_minor - (parts.recurring_minor ?? 0);
+}
 
 /** One by-Head row after the active filter has been applied. */
 export interface SpendingHeadRow {
@@ -25,13 +44,12 @@ export interface SpendingHeadRow {
 }
 
 /** The value of one month for the active filter. */
-export function monthSpend(
-  month: Pick<FinanceTrendMonth, "total_minor" | "one_off_minor">,
-  mode: TrendMode,
-): number {
+export function monthSpend(month: SpendParts, mode: TrendMode): number {
   switch (mode) {
-    case "regular":
-      return month.total_minor - month.one_off_minor;
+    case "everyday":
+      return everydaySpend(month);
+    case "recurring":
+      return month.recurring_minor ?? 0;
     case "oneoff":
       return month.one_off_minor;
     default:
@@ -43,10 +61,15 @@ export function monthSpend(
 export function currentMonthSpend(
   totalMinor: number,
   oneOffMinor: number,
+  recurringMinor: number,
   mode: TrendMode,
 ): number {
   return monthSpend(
-    { total_minor: totalMinor, one_off_minor: oneOffMinor },
+    {
+      total_minor: totalMinor,
+      one_off_minor: oneOffMinor,
+      recurring_minor: recurringMinor,
+    },
     mode,
   );
 }
@@ -67,6 +90,7 @@ export function byHeadRows(
         {
           total_minor: head.total_minor,
           one_off_minor: head.one_off_minor ?? 0,
+          recurring_minor: head.recurring_minor ?? 0,
         },
         mode,
       ),
@@ -91,8 +115,10 @@ export function hasSpending(trends: {
 /** Quiet empty copy for the by-Head list in each filter mode. */
 export function emptyHeadText(mode: TrendMode): string {
   switch (mode) {
-    case "regular":
-      return "No regular spending this month.";
+    case "everyday":
+      return "No everyday spending this month.";
+    case "recurring":
+      return "No recurring spending this month.";
     case "oneoff":
       return "No one-off spending this month.";
     default:

@@ -1902,11 +1902,18 @@ async def recurring_payees(
 
 
 async def spending_by_head(
-    db: AsyncSession, user_id: str, day: date, **filters
+    db: AsyncSession,
+    user_id: str,
+    day: date,
+    *,
+    recurring_keys: set[str] | frozenset[str] = frozenset(),
+    **filters,
 ) -> tuple[int, list[TrendHead]]:
     """The month's net spending grouped by Head, plus a "Not sorted yet" row.
 
-    ``filters`` are the feed's list filters (head, tag, direction, ...)."""
+    ``filters`` are the feed's list filters (head, tag, direction, ...).
+    ``recurring_keys`` are the payee keys that were Recurring that month: a
+    non-one-off row of one counts into the Head's ``recurring_minor`` (#517)."""
     start = windows.month_start(day)
     end = windows.month_end_exclusive(start)
     result = await db.execute(
@@ -1915,6 +1922,8 @@ async def spending_by_head(
             FinanceTransaction.direction,
             FinanceTransaction.my_share_minor,
             FinanceTransaction.one_off,
+            FinanceTransaction.counterparty,
+            FinanceTransaction.merchant,
         ).where(
             *_spending_conditions(user_id, start, _last_day(end), **filters),
             _head_attributed(),
@@ -1922,11 +1931,14 @@ async def spending_by_head(
     )
     totals: dict[str | None, int] = {}
     one_offs: dict[str | None, int] = {}
-    for head_id, direction, my_share_minor, one_off in result.all():
+    recurrings: dict[str | None, int] = {}
+    for head_id, direction, my_share_minor, one_off, counterparty, merchant in result.all():
         amount = _net_spend(direction, my_share_minor)
         totals[head_id] = totals.get(head_id, 0) + amount
         if one_off:
             one_offs[head_id] = one_offs.get(head_id, 0) + amount
+        elif payee_key_of(counterparty, merchant) in recurring_keys:
+            recurrings[head_id] = recurrings.get(head_id, 0) + amount
     head_ids = {head_id for head_id in totals if head_id}
     names: dict[str, str] = {}
     if head_ids:
@@ -1942,6 +1954,7 @@ async def spending_by_head(
             name=names.get(head_id, "Unknown Head") if head_id else "Not sorted yet",
             total_minor=total,
             one_off_minor=one_offs.get(head_id, 0),
+            recurring_minor=recurrings.get(head_id, 0),
         )
         for head_id, total in totals.items()
     ]
@@ -1954,6 +1967,29 @@ def _last_day(end_exclusive: date) -> date:
     return date.fromordinal(end_exclusive.toordinal() - 1)
 
 
+async def _recurring_keys_by_month(
+    db: AsyncSession, user_id: str, starts: list[date], day: date
+) -> dict[str, set[str]]:
+    """Per ``YYYY-MM``, the payee keys that were Recurring (monthly or yearly) then.
+
+    Judged from the whole ledger (not the chart's filter) as of each month's end,
+    capped at ``day``, so a subscription that has since stopped still reads as
+    Recurring in the months it ran. "Likely yearly" is not Recurring. Charges are
+    loaded once for the longest look-back."""
+    first = windows.recent_month_starts(starts[0], recurring.HISTORY_MONTHS)[0]
+    last = min(_last_day(windows.month_end_exclusive(starts[-1])), day)
+    charges = await _payee_charges(db, user_id, first, last)
+    keys: dict[str, set[str]] = {}
+    for start in starts:
+        as_of = min(_last_day(windows.month_end_exclusive(start)), day)
+        keys[f"{start.year:04d}-{start.month:02d}"] = {
+            payee.match_key
+            for payee in recurring.detect(charges, as_of=as_of)
+            if payee.is_recurring
+        }
+    return keys
+
+
 async def trends(
     db: AsyncSession,
     user_id: str,
@@ -1963,7 +1999,10 @@ async def trends(
     **filters,
 ) -> TrendsResponse:
     """Monthly net spending over the feed's filter (``filters`` as in
-    ``list_transactions``); the by-Head split and current-month totals follow it."""
+    ``list_transactions``); the by-Head split and current-month totals follow it.
+
+    Each month is split into Recurring (a monthly or yearly payee, #524), One-off
+    (the row's flag wins) and Everyday (the rest); the three sum to the total."""
     day = as_of or await today(db, user_id)
     starts = windows.recent_month_starts(day, months)
     range_end = _last_day(windows.month_end_exclusive(starts[-1]))
@@ -1973,12 +2012,20 @@ async def trends(
             FinanceTransaction.direction,
             FinanceTransaction.my_share_minor,
             FinanceTransaction.one_off,
+            FinanceTransaction.counterparty,
+            FinanceTransaction.merchant,
         ).where(*_spending_conditions(user_id, starts[0], range_end, **filters))
     )
+    recurring_keys = await _recurring_keys_by_month(db, user_id, starts, day)
     buckets: dict[str, dict[str, int]] = {
-        f"{start.year:04d}-{start.month:02d}": {"total": 0, "one_off": 0} for start in starts
+        f"{start.year:04d}-{start.month:02d}": {
+            "total": 0,
+            "one_off": 0,
+            "recurring": 0,
+        }
+        for start in starts
     }
-    for occurred_on, direction, my_share_minor, one_off in result.all():
+    for occurred_on, direction, my_share_minor, one_off, counterparty, merchant in result.all():
         key = f"{occurred_on.year:04d}-{occurred_on.month:02d}"
         bucket = buckets.get(key)
         if bucket is None:
@@ -1987,19 +2034,27 @@ async def trends(
         bucket["total"] += amount
         if one_off:
             bucket["one_off"] += amount
+        elif payee_key_of(counterparty, merchant) in recurring_keys[key]:
+            bucket["recurring"] += amount
     current_key = f"{day.year:04d}-{day.month:02d}"
     estimate = await probably_spending(
         db, user_id, date_from=starts[0], date_to=range_end, **filters
     )
     none = ProbablySpending(0, 0)
-    _, by_head = await spending_by_head(db, user_id, day, **filters)
-    current = buckets.get(current_key, {"total": 0, "one_off": 0})
+    _, by_head = await spending_by_head(
+        db, user_id, day, recurring_keys=recurring_keys[current_key], **filters
+    )
+    current = buckets.get(current_key, {"total": 0, "one_off": 0, "recurring": 0})
     return TrendsResponse(
         total=[
             TrendMonth(
                 month=key,
                 total_minor=buckets[key]["total"],
                 one_off_minor=buckets[key]["one_off"],
+                recurring_minor=buckets[key]["recurring"],
+                everyday_minor=buckets[key]["total"]
+                - buckets[key]["one_off"]
+                - buckets[key]["recurring"],
                 probably_spending_minor=estimate.get(key, none).minor,
                 probably_spending_count=estimate.get(key, none).count,
             )
@@ -2008,6 +2063,8 @@ async def trends(
         by_head=by_head,
         current_month_total_minor=current["total"],
         current_month_one_off_minor=current["one_off"],
+        current_month_recurring_minor=current["recurring"],
+        current_month_everyday_minor=current["total"] - current["one_off"] - current["recurring"],
         current_month_probably_spending_minor=estimate.get(current_key, none).minor,
         current_month_probably_spending_count=estimate.get(current_key, none).count,
     )
