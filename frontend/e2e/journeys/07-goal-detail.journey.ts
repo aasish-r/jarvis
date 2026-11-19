@@ -59,6 +59,19 @@ test("a goal's name opens its detail with progress, and Escape closes it", async
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name })).toHaveCount(0);
     await expect(nameButton).toBeFocused();
+
+    // AC7: a note written outside this browser (no Effects reach the page)
+    // shows when the dialog reopens, without reloading.
+    const today = new Date().toISOString().slice(0, 10);
+    const third = await page.request.post(`/api/goals/${goalId}/progress`, {
+      headers,
+      data: { date: today, sentiment: 4, note: "E2E reopen note" },
+    });
+    expect(third.ok()).toBeTruthy();
+    await nameButton.click();
+    await expect(
+      page.getByRole("dialog", { name }).getByText("E2E reopen note"),
+    ).toBeVisible();
   } finally {
     // Always remove the seeded goal, even when an assertion failed.
     await page.request.delete(`/api/goals/${goalId}`, { headers });
