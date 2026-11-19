@@ -6,7 +6,7 @@ How a Claude Code cloud session gets a working checkout, and what it can and can
 
 1. **Direct pushes to `main` from cloud: allowed.** This doc's own commit was pushed straight to `main` from a cloud session (`git push origin HEAD:main`). If a later session's push is refused, the git proxy is restricting it to the session's `claude/` branch: push that branch and open a PR instead.
 2. **Network: no change needed.** The Default environment ("Limited" network with package managers allowed) is enough. If you make a dedicated environment for parallel agents, keep **package managers allowed** on, and leave MCP servers allowed if agents use the GitHub tools. No extra hosts are needed.
-3. **Secrets: none.** The tests, lint and typecheck need no API keys, so don't add an `LLM_API_KEY` to the cloud environment. LLM hosts such as `api.deepseek.com` are blocked, which is what we want. The 4 tests listed under [Known test exclusions](#known-test-exclusions) would make real LLM calls if a key and the host were both available.
+3. **Secrets: none.** The tests, lint and typecheck need no API keys, so don't add an `LLM_API_KEY` to the cloud environment. LLM hosts such as `api.deepseek.com` are blocked, which is what we want. The suite makes no LLM calls either way: `backend/tests/conftest.py` fails any test that reaches litellm (see [Known test exclusions](#known-test-exclusions)).
 4. **The hook only runs once it's on `main`.** A session runs the hook from the branch it checks out. Until this change merges, new sessions start without dependencies installed. They can run `CLAUDE_CODE_REMOTE=true bash scripts/cloud-setup.sh` by hand.
 5. **Optional, for faster cold starts:** paste this into the environment's *Setup script* field (claude.ai, environment settings). It pre-installs dependencies when the container is built. The hook still runs at session start, but it then has almost nothing to do.
    ```bash
@@ -43,7 +43,7 @@ The **Limited** level with package managers allowed covers everything:
 | `pypi.org`, `files.pythonhosted.org` | `uv sync` |
 | `registry.npmjs.org` | `npm ci` |
 | `github.com` (via the session git proxy) | clone/push, and the pre-commit hook repos (detect-secrets, ruff-pre-commit, pre-commit-terraform) |
-| `raw.githubusercontent.com` | litellm fetches its model-cost map at import time. Tests pass whether or not this host is reachable |
+| `raw.githubusercontent.com` | litellm fetches its model-cost map at import time in the app. The tests set `LITELLM_LOCAL_MODEL_COST_MAP=True` and use the bundled copy, so they never contact it |
 | `nodejs.org` | only for the `nvm install 24` fallback, which the current image doesn't need |
 
 Blocked, which is expected: `api.deepseek.com` and every other LLM provider.
@@ -52,7 +52,7 @@ Blocked, which is expected: `api.deepseek.com` and every other LLM provider.
 
 | Command | Result |
 | --- | --- |
-| `make test-backend` | **pass**: 4196 passed, 13 skipped, 0 failed (~2 min 25 s) |
+| `make test-backend` | **pass**: 4226 passed, 13 skipped, 0 failed (~2 min 30 s), no outbound requests |
 | `make test-frontend` | **pass**: 222 files, 1808 tests passed, 0 failed (~65 s) |
 | `make lint` | **pass**: ruff check + ruff format clean, eslint + prettier clean, `tsc -b` clean |
 | `make typecheck` | **pass** (~10 s) |
@@ -61,16 +61,9 @@ The frontend run prints `ECONNREFUSED 127.0.0.1:3000` stack traces to stderr. Th
 
 ## Known test exclusions
 
-- **13 skipped, by design:** `tests/ai/test_meal_extractor.py::test_live_*` is marked `live_api` and skips without `LLM_API_KEY`. Never run it in the cloud.
-- **4 tests reach a real LLM because a path is not mocked.** They pass offline only because the blocked call fails and the code swallows the error. With a key and network access they would make paid DeepSeek calls:
-  - `tests/domains/test_session_feedback_router.py::test_post_feedback_creates`
-  - `tests/domains/test_session_feedback_router.py::test_get_feedback_returns_existing`
-  - `tests/domains/test_session_feedback_router.py::test_day_read_includes_resolved_block_and_feedback`
-
-    These three go through planner feedback → `extract_and_attach_learning` → `app/ai/feedback_learning_extractor.py`.
-  - `tests/domains/test_fitness_capture.py::test_capture_user_declared_meal_kcal_flows_to_suggestion`
-
-    This one goes through fitness capture → `enrich_meal_items` → `app/ai/food_lookup.py::_llm_lookup`.
+- **13 skipped, by design:** `tests/ai/test_meal_extractor.py::test_live_*` is marked `live_api`. It skips unless the run opts in with `pytest -m live_api`, and then still skips without `LLM_API_KEY`. Never run it in the cloud.
+- **No test reaches a real LLM.** An autouse guard in `backend/tests/conftest.py` replaces `litellm.acompletion`, `litellm.completion` and `app.ai.llm.acompletion` for every test not marked `live_api`. A call raises, so nothing leaves the process, and the test then fails at teardown. Production code often swallows LLM errors, so without the teardown check a missed mock would pass silently. To fix a failure, fake the seam the code under test uses: monkeypatch that module's `get_llm_client`, pass `llm=`, or `patch("app.ai.llm.acompletion", ...)` inside the test.
+  - Verified 2026-11-19: the backend suite was run the way `make test-backend` runs it (`uv run pytest -n auto --dist loadscope`), with `HTTPS_PROXY` unset and a `socket.getaddrinfo` spy loaded with `-p`. No host was resolved. Before the fix, the same run resolved `api.deepseek.com` from four tests whose LLM path was not mocked, and `raw.githubusercontent.com` at import time. Those four tests now fake the LLM: planner session feedback → learning extraction in `tests/domains/test_session_feedback_router.py`, and the fitness capture food lookup in `tests/domains/test_fitness_capture.py::test_capture_user_declared_meal_kcal_flows_to_suggestion`.
 - **Not covered in the cloud:**
   - Android (`mobile/`): there is no `ANDROID_HOME` or Android SDK here. CI's `mobile` job covers it.
   - The `terraform_fmt` pre-commit hook: `terraform` is not installed. The hook fires only when `.tf` files are staged. Agents shouldn't touch `deploy/`; if one must, commit with `SKIP=terraform_fmt`.
