@@ -429,6 +429,11 @@ answers keep their empty patch.
 - `GET /trends?months=6` — monthly totals + one-off split, the current month's by-Head split (each
   Head carries its own one-off part, plus a "Not sorted yet" row) and current-month totals. The
   per-Head split keeps the All / Regular / One-off filter consistent across the chart and the list.
+  It takes the feed's filter (not `month`/`status`): `head_id` (`none` = no Head), `account_id`,
+  `one_off`, `direction` (comma list), `tag`, `q`, same names as `GET /transactions`, built from the
+  same condition builder. The by-Head split and current-month totals follow it too. A `direction`
+  intersects with spending (investment, transfer, income and family give all-zero months); a bad
+  type is a 400. Each month's `total_minor` equals `GET /transactions?month=…&<filter>` `total_minor`.
 - `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
   Both also return the CAS state as `cas: {depository, rta}`, each
   `{password_set, status, statement_date}` with `status` one of

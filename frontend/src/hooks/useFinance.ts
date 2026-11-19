@@ -1,6 +1,7 @@
 /** Money (#327, #350): React Query reads and writes over `/api/finance`. */
 import { useEffect, useRef } from "react";
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -29,6 +30,7 @@ import {
   listHeads,
   listRules,
   listTransactionEvidence,
+  getTrends,
   listTransactions,
   putCasPassword,
   putTaskBudget,
@@ -52,6 +54,7 @@ import type {
   FinanceSettingsUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
+  FinanceTrendsFilters,
   FinanceTransactionUpdate,
 } from "../types/finance";
 
@@ -102,6 +105,25 @@ export function useFinanceFeed(
       lastPage.transactions.length < FEED_PAGE_SIZE
         ? undefined
         : pages.reduce((sum, page) => sum + page.transactions.length, 0),
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+/** Monthly spending over the feed's filter; `enabled: false` skips the read. */
+export function useFinanceTrends(
+  filters: FinanceTrendsFilters,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.finance.trends({ ...filters } as Record<
+      string,
+      unknown
+    >),
+    queryFn: () => getTrends(filters),
+    enabled,
+    // A filter or window change keeps drawing the old chart until the new one
+    // lands, rather than blanking the card (and its switches) each time.
+    placeholderData: keepPreviousData,
     staleTime: QUERY_STALE_MS,
   });
 }

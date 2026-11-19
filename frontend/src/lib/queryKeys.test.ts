@@ -54,6 +54,14 @@ describe("queryKeys", () => {
     expect(queryKeys.learnings.detail("abc")).toEqual(["learning", "abc"]);
   });
 
+  it("keeps the finance trends key under the finance family", () => {
+    expect(queryKeys.finance.trends({ months: 6 }).slice(0, 2)).toEqual([
+      "finance",
+      "trends",
+    ]);
+    expect(queryKeys.finance.trends()).toEqual(["finance", "trends"]);
+  });
+
   it("exposes the task keys the tasks effect owns", () => {
     expect(queryKeys.tasks.backlog()).toEqual(["backlog"]);
     expect(queryKeys.tasks.openTasks()).toEqual(["openTasks"]);

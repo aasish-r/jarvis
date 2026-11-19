@@ -64,6 +64,8 @@ export default defineConfig([
       'src/components/finance/TransactionDrawer.tsx',
       'src/components/finance/TransactionFields.tsx',
       'src/components/finance/WhereItWent.tsx',
+      'src/components/finance/SpendingTrendsCard.tsx',
+      'src/components/finance/TrendModeToggle.tsx',
     ],
     plugins: { 'design-system': designSystem },
     rules: {

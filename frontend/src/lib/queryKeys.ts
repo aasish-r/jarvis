@@ -83,6 +83,11 @@ export const queryKeys = {
       filters
         ? (["finance", "transactions", filters] as const)
         : (["finance", "transactions"] as const),
+    // Under `["finance"]`, so the one finance effect refetches the chart too.
+    trends: (filters?: Record<string, unknown>): QueryKey =>
+      filters
+        ? (["finance", "trends", filters] as const)
+        : (["finance", "trends"] as const),
     taskBudget: (taskId?: string): QueryKey =>
       taskId
         ? (["finance", "task-budget", taskId] as const)

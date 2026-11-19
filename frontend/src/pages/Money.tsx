@@ -16,6 +16,10 @@ import {
   payeeOf,
   transactionUpdateFrom,
 } from "../components/finance/ledger";
+import {
+  SpendingTrendsCard,
+  type ChartMonths,
+} from "../components/finance/SpendingTrendsCard";
 import { MoneyFeed, type FeedFilter } from "../components/finance/MoneyFeed";
 import { MoneySettingsDrawer } from "../components/finance/MoneySettingsDrawer";
 import { ReadErrorCard } from "../components/finance/ReadErrorCard";
@@ -32,6 +36,7 @@ import {
   useFinanceHoldings,
   useFinanceMonth,
   useFinanceTransactions,
+  useFinanceTrends,
   useFinanceOverview,
   useGmailConnection,
   useRestoreExpense,
@@ -62,6 +67,7 @@ import type {
   FinanceTransactionCreate,
   FinanceTransactionFilters,
   FinanceTransactionUpdate,
+  FinanceTrendsFilters,
 } from "../types/finance";
 
 const FILTER_PARAMS: Record<FeedFilter, Partial<FinanceTransactionFilters>> = {
@@ -72,6 +78,14 @@ const FILTER_PARAMS: Record<FeedFilter, Partial<FinanceTransactionFilters>> = {
   family: { direction: "family" },
   review: { needs_review: true },
 };
+
+/** The types that never count as spending: the chart has nothing to draw. */
+const CHART_HIDDEN_FILTERS: readonly FeedFilter[] = [
+  "invested",
+  "moved",
+  "family",
+  "review",
+];
 
 /** One row is enough: only the filter's `total_count` is read. */
 const WAITING_COUNT_FILTERS: FinanceTransactionFilters = {
@@ -177,6 +191,7 @@ export function Money() {
   const revealConversation = useRevealConversation();
   const [headId, setHeadId] = useState<string | null>(null);
   const [tag, setTag] = useState<string | null>(null);
+  const [chartMonths, setChartMonths] = useState<ChartMonths>(6);
   const [opened, setOpened] = useState<FinanceTransaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [holdingsOpen, setHoldingsOpen] = useState(false);
@@ -194,6 +209,20 @@ export function Money() {
     }),
     [month, filter, headId, tag],
   );
+
+  // The chart is the feed's filter over time: its Head, tag and type, but not
+  // its month (that is the x axis) and not the review state.
+  const showChart = !CHART_HIDDEN_FILTERS.includes(filter);
+  const trendsFilters = useMemo<FinanceTrendsFilters>(
+    () => ({
+      months: chartMonths,
+      direction: FILTER_PARAMS[filter].direction,
+      ...(headId ? { head_id: headId } : {}),
+      ...(tag ? { tag } : {}),
+    }),
+    [chartMonths, filter, headId, tag],
+  );
+  const trendsQuery = useFinanceTrends(trendsFilters, { enabled: showChart });
 
   const monthQuery = useFinanceMonth(month);
   const overviewQuery = useFinanceOverview();
@@ -510,32 +539,50 @@ export function Money() {
           ) : null}
         </div>
 
-        <MoneyFeed
-          rows={rows}
-          accounts={accounts}
-          today={today}
-          filter={filter}
-          onFilterChange={setFilter}
-          needsReviewCount={
-            waitingQuery.data?.total_count ?? monthData?.needs_review_count ?? 0
-          }
-          headFilter={
-            headId && headName ? { id: headId, name: headName } : null
-          }
-          tagFilter={tag}
-          onClearHead={() => setHeadId(null)}
-          onClearTag={() => setTag(null)}
-          loading={feedQuery.isPending}
-          error={feedQuery.isError}
-          onRetry={() => void feedQuery.refetch()}
-          hasMore={Boolean(feedQuery.hasNextPage)}
-          loadingMore={feedQuery.isFetchingNextPage}
-          onLoadMore={() => void feedQuery.fetchNextPage()}
-          onOpen={setOpened}
-          onReview={(transaction) => void handleReview(transaction)}
-          busyId={busyId}
-          empty={empty}
-        />
+        <div className="min-w-0 space-y-5">
+          {showChart ? (
+            <SpendingTrendsCard
+              trends={trendsQuery.data}
+              loading={trendsQuery.isPending}
+              error={trendsQuery.isError}
+              onRetry={() => void trendsQuery.refetch()}
+              testId="money-trends"
+              selectedMonth={month}
+              onSelectMonth={setMonth}
+              months={chartMonths}
+              onMonthsChange={setChartMonths}
+              showHeads={false}
+            />
+          ) : null}
+          <MoneyFeed
+            rows={rows}
+            accounts={accounts}
+            today={today}
+            filter={filter}
+            onFilterChange={setFilter}
+            needsReviewCount={
+              waitingQuery.data?.total_count ??
+              monthData?.needs_review_count ??
+              0
+            }
+            headFilter={
+              headId && headName ? { id: headId, name: headName } : null
+            }
+            tagFilter={tag}
+            onClearHead={() => setHeadId(null)}
+            onClearTag={() => setTag(null)}
+            loading={feedQuery.isPending}
+            error={feedQuery.isError}
+            onRetry={() => void feedQuery.refetch()}
+            hasMore={Boolean(feedQuery.hasNextPage)}
+            loadingMore={feedQuery.isFetchingNextPage}
+            onLoadMore={() => void feedQuery.fetchNextPage()}
+            onOpen={setOpened}
+            onReview={(transaction) => void handleReview(transaction)}
+            busyId={busyId}
+            empty={empty}
+          />
+        </div>
       </div>
 
       <TransactionDrawer

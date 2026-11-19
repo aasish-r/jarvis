@@ -24,6 +24,8 @@ import type {
   FinanceTransaction,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
+  FinanceTrends,
+  FinanceTrendsFilters,
   FinanceTransactionList,
   FinanceTransactionUpdate,
 } from "../types/finance";
@@ -90,6 +92,20 @@ export async function listTransactions(
     params: withDefined({
       ...rest,
       // Several directions travel as one comma list (`expense,refund`).
+      direction: Array.isArray(direction) ? direction.join(",") : direction,
+    }),
+  });
+  return res.data;
+}
+
+/** The monthly spending series over the feed's filter (`GET /finance/trends`). */
+export async function getTrends(
+  filters: FinanceTrendsFilters = {},
+): Promise<FinanceTrends> {
+  const { direction, ...rest } = filters;
+  const res = await api.get<FinanceTrends>("/finance/trends", {
+    params: withDefined({
+      ...rest,
       direction: Array.isArray(direction) ? direction.join(",") : direction,
     }),
   });

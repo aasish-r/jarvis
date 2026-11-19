@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { Text } from "../../ui";
 import { formatInr, formatMonthLabel } from "../../lib/money";
 import type { FinanceTrendMonth } from "../../types/finance";
 import {
+  ChartTooltip,
+  HitTargets,
   XAxisLabels,
   YAxisGrid,
   type AxisTick,
@@ -27,6 +30,10 @@ interface Props {
   mode: TrendMode;
   testId?: string;
   ariaLabel?: string;
+  /** `YYYY-MM` to emphasise; the newest month is emphasised when absent. */
+  selectedMonth?: string;
+  /** A tap on a month's slot. Without it a click does nothing (the Pane). */
+  onSelectMonth?(month: string): void;
 }
 
 /**
@@ -41,7 +48,10 @@ export function MonthlySpendingChart({
   mode,
   testId = "finance-month-chart",
   ariaLabel,
+  selectedMonth,
+  onSelectMonth,
 }: Props) {
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
   if (months.length === 0) return null;
 
   const values = months.map((month) => monthSpend(month, mode));
@@ -75,8 +85,12 @@ export function MonthlySpendingChart({
     text: formatMonthLabel(month.month),
   }));
 
+  const activeMonth = activeIdx === null ? undefined : months[activeIdx];
+  const activeValue = activeMonth ? monthSpend(activeMonth, mode) : 0;
+  const activeTopY = yFor(Math.max(activeValue, 0));
+
   return (
-    <div className="mt-4" data-testid={testId}>
+    <div className="relative mt-4" data-testid={testId}>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full"
@@ -101,7 +115,9 @@ export function MonthlySpendingChart({
           const regular = month.total_minor - month.one_off_minor;
           const oneOff = month.one_off_minor;
           const title = `${formatMonthLabel(month.month)}: ${formatInr(value)}`;
-          const isCurrent = index === months.length - 1;
+          const isCurrent = selectedMonth
+            ? month.month === selectedMonth
+            : index === months.length - 1;
           const labelY = negative
             ? zeroY + heightFor(value) + 12
             : zeroY - heightFor(value) - 6;
@@ -220,7 +236,39 @@ export function MonthlySpendingChart({
           labels={xLabels}
           y={H - PB + 16}
         />
+
+        <HitTargets
+          xs={xLabels.map((label) => label.x)}
+          keys={months.map((month) => month.month)}
+          slotWidth={slot}
+          top={0}
+          height={H}
+          testId={`${testId}-hit`}
+          onEnter={setActiveIdx}
+          onLeave={() => setActiveIdx(null)}
+          onClick={(index) => onSelectMonth?.(months[index].month)}
+        />
       </svg>
+
+      {activeMonth ? (
+        <ChartTooltip
+          testId={`${testId}-tooltip`}
+          leftPct={((PL + slot * ((activeIdx ?? 0) + 0.5)) / W) * 100}
+          topPct={(activeTopY / H) * 100}
+        >
+          <div className="text-text-dim">
+            {formatMonthLabel(activeMonth.month)}
+          </div>
+          <div className="tabular-nums text-text-primary">
+            {formatInr(activeValue)}
+          </div>
+          {mode === "all" && activeMonth.one_off_minor !== 0 ? (
+            <div className="tabular-nums text-text-dim">
+              {formatInr(activeMonth.one_off_minor)} one-off
+            </div>
+          ) : null}
+        </ChartTooltip>
+      ) : null}
 
       {mode === "all" ? (
         <div className="mt-1 flex flex-wrap items-center gap-4">

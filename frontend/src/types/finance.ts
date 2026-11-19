@@ -279,6 +279,21 @@ export interface FinanceTrendHead {
   one_off_minor?: number;
 }
 
+/** The feed's filter, plus the window, for `GET /finance/trends` (#516). */
+export interface FinanceTrendsFilters {
+  /** 1–24; the backend default is 6. */
+  months?: number;
+  /** A Head id, or `"none"` for rows with no Head. */
+  head_id?: string;
+  account_id?: string;
+  one_off?: boolean;
+  /** One direction, or several (sent comma-separated, e.g. `expense,refund`). */
+  direction?: FinanceTransactionDirection | FinanceTransactionDirection[];
+  tag?: string;
+  /** Text search (`?q=`). */
+  q?: string;
+}
+
 export interface FinanceTrends {
   total: FinanceTrendMonth[];
   by_head: FinanceTrendHead[];

@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { MonthlySpendingChart } from "../../components/charts/MonthlySpendingChart";
 import type { FinanceTrendMonth } from "../../types/finance";
 
@@ -82,5 +82,38 @@ describe("MonthlySpendingChart", () => {
       <MonthlySpendingChart months={[]} mode="all" />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows the month and amount in a tooltip on hover, with the one-off part in All", () => {
+    render(<MonthlySpendingChart months={MONTHS} mode="all" />);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    fireEvent.mouseEnter(screen.getAllByTestId("finance-month-chart-hit")[1]);
+    const tooltip = screen.getByRole("tooltip");
+    expect(tooltip).toHaveTextContent("Sep");
+    expect(tooltip).toHaveTextContent("₹59,300");
+    expect(tooltip).toHaveTextContent("₹18,500 one-off");
+
+    fireEvent.mouseLeave(screen.getAllByTestId("finance-month-chart-hit")[1]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("reports the tapped month only when a handler is given", () => {
+    const onSelectMonth = vi.fn();
+    const { rerender } = render(
+      <MonthlySpendingChart months={MONTHS} mode="regular" />,
+    );
+    // The Pane passes none: a tap is a no-op.
+    fireEvent.click(screen.getAllByTestId("finance-month-chart-hit")[0]);
+
+    rerender(
+      <MonthlySpendingChart
+        months={MONTHS}
+        mode="regular"
+        onSelectMonth={onSelectMonth}
+      />,
+    );
+    fireEvent.click(screen.getAllByTestId("finance-month-chart-hit")[2]);
+    expect(onSelectMonth).toHaveBeenCalledExactlyOnceWith("2026-10");
   });
 });
