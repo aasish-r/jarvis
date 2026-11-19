@@ -6,11 +6,11 @@ repeats, and the questions were the model's own text. This pass re-applies today
 rules to those rows **in place**, from the stored reading (no model call):
 
 - A waiting row whose open reasons are only ``no_account`` / ``low_confidence`` /
-  ``possible_duplicate`` / ``new_account`` / ``type_unclear`` / ``type_conflict``
-  (:data:`REASSESSED`) is re-verified (``verify.assess`` over the stored extraction
-  and body), re-resolved (``processor.resolve``: a FASTag becomes its wallet, a toll
-  gets its Head, tags, title and plaza) and re-classified by the own-money rules
-  exactly as a fresh booking is (a transfer leg then pairs with its other leg). The
+  ``possible_duplicate`` / ``new_account`` / ``type_unclear`` / ``type_conflict`` /
+  ``card_unknown`` (:data:`REASSESSED`) is re-verified (``verify.assess`` over the
+  stored extraction and body), re-resolved (``processor.resolve``: a FASTag becomes
+  its wallet, a toll gets its Head, tags, title and plaza) and re-classified by the
+  own-money rules exactly as a fresh booking is (a transfer leg then pairs with its other leg). The
   row's type stands unless a rule decides it, and the type doubts that type raises
   stay open (``own_money.retyped``). A row the owner's payee rule would type
   differently is left alone. It is re-matched with its new key and never merged
@@ -30,6 +30,13 @@ answer from stored options (:func:`drop_not_mine`). An owner already on
 ``requeue-v1`` gets only v2; a new owner gets both in one run. ``requeue-v3`` runs
 the v2 pass once more, for the ICICI tolls whose footer ("If you wish to recharge
 your FASTag") had ruled them out, so each was left asking which account paid.
+``requeue-v4`` runs it once more after the review-queue audit (most waiting rows
+were questions code could answer): a type that code now decides where the model
+doubted (the payee's posted history, a debit to a shop QR handle) is the row's
+type; a ``card_unknown`` row is re-assessed too, so a card bill the owner already
+answered for the same payee (or whose card now exists) posts, while one whose rule
+no longer fires is left alone; a "loan"/"transfer"-tagged row keeps hygiene's
+"spending or money moved?" doubt (a "credit-card" tag alone no longer raises it).
 
 Never a ``user_edited`` or manual row, never a new row, never an amount change.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
@@ -48,7 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import accounts, own_money, pipeline, processor, verify
+from app.domains.finance.capture import accounts, hygiene, own_money, pipeline, processor, verify
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import (
@@ -61,7 +68,12 @@ from app.domains.finance.models import FAMILY, FinanceAccount, FinanceTransactio
 logger = logging.getLogger(__name__)
 
 REQUEUE_SOURCE = "capture-requeue"
-REQUEUE_VERSION = "requeue-v3"  # v3: tolls whose alert footer says "recharge"
+# v3: tolls whose alert footer says "recharge". v4: the review-queue audit fixes
+# re-applied to rows already waiting: the "credit-card" tag is no longer own money,
+# the owner's surname, payee history, shop-QR debits are spending, differing
+# references are not repeats, and a card bill the owner already answered for the
+# same payee (``card_unknown`` is now re-assessed).
+REQUEUE_VERSION = "requeue-v4"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
@@ -73,6 +85,9 @@ REASSESSED = frozenset(
         # as type-unclear; today's verdict may settle both.
         verify.TYPE_UNCLEAR,
         verify.TYPE_CONFLICT,
+        # "Paying your card?": settled when the owner answered it for the same payee
+        # or the card now exists (v4); otherwise the same question stays.
+        own_money.CARD_UNKNOWN,
     }
 )
 # What today's verdict may leave open on a re-booked row.
@@ -226,7 +241,21 @@ async def _reassess(
             owner_name=owner_name,
             owned=await own_money._owned_accounts(db, user_id),
         )
-    direction = flow.booking_type if flow is not None else row.direction
+        flow = await own_money._without_repeat_card_question(
+            db, user_id, flow, [resolved.counterparty, resolved.merchant]
+        )
+    if flow is None and set(candidate.review_reasons or []) & own_money.OWN_REASONS:
+        return None  # it waits on an own-money rule that no longer fires: leave it be
+    if flow is not None:
+        direction = flow.booking_type
+    elif not (rule is not None and rule.direction) and resolved.booking_type not in (
+        None,
+        assessment.booking_type,
+    ):
+        # Code typed it where the model doubted (the payee's history, a shop QR).
+        direction = resolved.booking_type
+    else:
+        direction = row.direction
     if flow is not None or (resolved.booking_type and resolved.booking_type != direction):
         # The type stands (a rule's, or the one an earlier pass gave the row) and
         # keeps every doubt the evidence raises about it.
@@ -237,6 +266,14 @@ async def _reassess(
             booking_type=direction,
             own_reason=flow.stage_reason if flow is not None else None,
         )
+    if (
+        flow is None
+        and direction == "expense"
+        and verify.TYPE_UNCLEAR in (candidate.review_reasons or [])
+        and verify.TYPE_UNCLEAR not in reasons
+        and hygiene.has_own_money_tag(row.tags)
+    ):
+        reasons.append(verify.TYPE_UNCLEAR)  # hygiene's "loan"/"transfer" doubt stands
     if not set(reasons) <= _KEPT_OPEN:
         return None  # today's rules raise a doubt the row never had: leave it be
 
@@ -266,6 +303,8 @@ async def _reassess(
         update["account_id"] = account.id
     if direction != row.direction:
         update["direction"] = direction
+        if direction == "expense" and row.head_id is None and resolved.head_id:
+            update["head_id"] = resolved.head_id
     if flow is not None:
         if flow.counterparty and row.counterparty != flow.counterparty:
             update["counterparty"] = flow.counterparty

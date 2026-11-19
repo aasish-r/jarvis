@@ -172,3 +172,68 @@ async def test_archived_account_is_not_inferred(db, sample_user):
     rows = [r for r in await _rows(db, sample_user.id) if r.source == "gmail"]
     # The spare account may still be found as the sole HDFC account; never the archived one.
     assert all(r.account_id != mine.id for r in rows)
+
+
+# --- A shop QR debit is a spend, whatever the model's doubt about its type ------
+
+SHOP_QR = "paytmqr2810050501011abcd@paytm"
+
+
+def _qr_email(n: int, vpa: str, name: str, *, credit: bool = False) -> corpus.Email:
+    """An HDFC UPI alert the model read at low confidence and an unsure type."""
+    amount = f"Rs.{230 + n}.00"
+    reference = f"63171234{6000 + n}"
+    if credit:
+        body = (
+            f"Dear Customer, {amount} has been credited to your account 4321 by VPA {vpa} "
+            f"{name} on 12-11-26. Your UPI transaction reference number is {reference}. "
+            "Warm Regards, HDFC Bank"
+        )
+    else:
+        body = (
+            f"Dear Customer, {amount} has been debited from account 4321 to VPA {vpa} {name} "
+            f"on 12-11-26. Your UPI transaction reference number is {reference}. "
+            "Warm Regards, HDFC Bank"
+        )
+    return corpus.Email(
+        id=f"qr-{n}",
+        sender="HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>",
+        subject=f"UPI txn alert number {n}",
+        dkim="hdfcbank.bank.in",
+        received=datetime(2026, 11, 12, 14, 5),
+        body=body,
+        llm=corpus._alert(  # noqa: SLF001
+            kind="upi_alert",
+            direction="credit" if credit else "debit",
+            transaction_type="income" if credit else "transfer",
+            amount=amount,
+            account_last4="4321",
+            institution="HDFC Bank",
+            counterparty=f"{vpa} {name}",
+            occurred_on="2026-11-12",
+            reference_id=reference,
+            title=name.title(),
+            confidence=0.5,
+        ),
+    )
+
+
+async def test_a_shop_qr_debit_at_low_confidence_posts_as_spending(db, sample_user):
+    email = _qr_email(1, SHOP_QR, "FRESH MART")
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted" and row.direction == "expense"
+
+
+async def test_money_in_from_a_shop_qr_still_asks(db, sample_user):
+    email = _qr_email(2, SHOP_QR, "FRESH MART", credit=True)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review"
+
+
+async def test_a_debit_to_a_personal_vpa_still_asks(db, sample_user):
+    email = _qr_email(3, "asha.rao@okhdfcbank", "ASHA RAO")
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review"

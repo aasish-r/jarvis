@@ -1602,6 +1602,57 @@ async def _staged_candidate_of(
     return result.scalar_one_or_none()
 
 
+async def _sync_candidates(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    *,
+    before_status: str,
+    owner_edit: bool,
+) -> None:
+    """A capture candidate follows its row's waiting state.
+
+    Posting a waiting row answers its question, so every candidate still
+    ``staged`` on it closes: ``approved`` for the owner's answer, ``auto_posted``
+    for an automated post (as the requeue does). Without this an answered row
+    stays a review item. Putting a posted row back to waiting (an undo) reopens
+    the candidate that closed, unless the caller already staged one.
+    """
+    from app.domains.finance.capture import pipeline  # lazy: capture builds on this
+
+    if before_status == "needs_review" and row.status == "posted":
+        result = await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.user_id == user_id,
+                FinanceCaptureCandidate.transaction_id == row.id,
+                FinanceCaptureCandidate.status == pipeline.STAGED,
+            )
+        )
+        for candidate in result.scalars().all():
+            candidate.status = pipeline.CHOSEN if owner_edit else pipeline.AUTO_POSTED
+            candidate.reviewed_at = _utcnow()
+    elif before_status == "posted" and row.status == "needs_review":
+        if await _staged_candidate_of(db, user_id, row.id) is not None:
+            return
+        result = await db.execute(
+            select(FinanceCaptureCandidate)
+            .where(
+                FinanceCaptureCandidate.user_id == user_id,
+                FinanceCaptureCandidate.transaction_id == row.id,
+                FinanceCaptureCandidate.status.in_((pipeline.CHOSEN, pipeline.AUTO_POSTED)),
+            )
+            .order_by(
+                FinanceCaptureCandidate.reviewed_at.desc().nulls_last(),
+                FinanceCaptureCandidate.created_at.desc(),
+            )
+            .limit(1)
+        )
+        closed = result.scalar_one_or_none()
+        if closed is not None:
+            closed.status = pipeline.STAGED
+            closed.reviewed_at = None
+
+
 async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccount) -> None:
     """The owner owns this account: confirm it and post rows that waited only for it.
 
@@ -1622,6 +1673,7 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
             row.status = "posted"
             if candidate is not None:
                 candidate.review_reasons = []
+            await _sync_candidates(db, user_id, row, before_status="needs_review", owner_edit=False)
             continue
         question, options = own_money.question_for(
             remaining[0],
@@ -2073,6 +2125,9 @@ async def update_transaction(
         )
         transaction.review_question = question
         transaction.review_options = await _review_options(db, user_id, options)
+    await _sync_candidates(
+        db, user_id, transaction, before_status=before_status, owner_edit=owner_edit
+    )
     await db.flush()
     if retrip and _TRIP_FIELDS & set(data):
         await retrip_owner(db, user_id)

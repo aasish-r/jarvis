@@ -226,6 +226,21 @@ def _history_may_type(assessment: verify.Assessment, booking_type: str | None) -
     return assessment.direction is not None and booking_type != "refund"
 
 
+def _merchant_qr_debit(assessment: verify.Assessment, extraction: EmailExtraction) -> bool:
+    """A proven debit to a shop QR / acquirer handle (``pipeline.looks_like_merchant_handle``):
+    the payee itself, or a UPI handle inside it ("paytmqr…@paytm FRESH MART"). Never a
+    credit, a toll or an investment confirmation, and never a personal VPA."""
+    if (
+        assessment.direction != "debit"
+        or assessment.kind == "investment_confirmation"
+        or "toll_key" in assessment.extras
+    ):
+        return False
+    payees = [extraction.counterparty, extraction.merchant]
+    handles = [word for payee in payees if payee for word in payee.split() if "@" in word]
+    return any(pipeline.looks_like_merchant_handle(payee) for payee in (*payees, *handles))
+
+
 # --- Statements (#359 hooks in here) ------------------------------------------
 
 
@@ -444,6 +459,16 @@ async def resolve(
             if paid_from is not None:
                 account, account_last4 = paid_from, paid_from.last4
                 reasons = _without(reasons, verify.NO_ACCOUNT)
+    if (
+        reasons
+        and set(reasons) <= _HISTORY_TYPE_REASONS
+        and _merchant_qr_debit(assessment, extraction)
+        and not (rule is not None and rule.direction)
+    ):
+        # A debit to a shop QR / acquirer handle is a purchase: only the type was
+        # in doubt, and nobody pays a shop QR to move their own money.
+        booking_type = "expense"
+        reasons = _without(reasons, *_HISTORY_TYPE_REASONS)
     if account is not None and account.discovered:
         # First: one "Yes, mine" posts every row that waits only on the account.
         reasons.insert(0, verify.NEW_ACCOUNT)

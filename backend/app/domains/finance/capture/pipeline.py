@@ -1129,8 +1129,10 @@ async def accept_candidate(
         raise ValueError("Capture candidate not found.")
     if candidate.status == CHOSEN and candidate.transaction_id:
         transaction = await finance_service.get_transaction(db, user_id, candidate.transaction_id)
-        return candidate, transaction
-    if candidate.status != STAGED:
+        if transaction is None or (head_id is None and head_name is None and direction is None):
+            return candidate, transaction
+        # Answered inline (posting the row closed its candidate): the overrides still apply.
+    elif candidate.status != STAGED:
         raise ValueError(f"Candidate is already {candidate.status}.")
     if candidate.amount_minor is None:
         raise ValueError("This candidate has no amount; it cannot become an expense.")

@@ -1083,20 +1083,27 @@ ordinary ledger writes, and nothing books from text code has not verified.
    `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v3`; an owner already on `requeue-v1` runs v2 once, and
-   `requeue-v3` runs the same pass again for tolls the footer advice had ruled out):
+   `capture-requeue`, watermark `requeue-v4`; an owner already on `requeue-v1` runs v2 once,
+   `requeue-v3` runs the same pass again for tolls the footer advice had ruled out, and
+   `requeue-v4` runs it again after the review-queue audit — card tag, owner surname, payee
+   history, shop-QR debits, differing references, a card bill already answered for its payee):
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
    question). Then every waiting `gmail` row (not `user_edited`) whose
    open reasons are only `no_account` / `low_confidence` / `possible_duplicate` / `new_account` /
-   `type_unclear` / `type_conflict` is re-verified from its stored extraction and body (no model
+   `type_unclear` / `type_conflict` / `card_unknown` is re-verified from its stored extraction and body (no model
    call) and re-resolved **in place**: a FASTag gets its wallet account, Head, tags, title and plaza;
    a proven spend drops `low_confidence`; the owner's own account digits are read by code; the
    own-money rules run as on a fresh booking and a transfer leg then pairs with its other leg. The
    row's type stands (a rule's, or the one an earlier pass gave it) and keeps every doubt the
-   evidence raises about it (`own_money.retyped`); a row the owner's payee rule would type
-   differently is left alone. It is re-matched with its new key and nothing is merged or created:
+   evidence raises about it (`own_money.retyped`), except that a type code decided where the model
+   doubted (payee history, a shop-QR debit) becomes the row's type (an `expense` with no Head takes
+   the resolved Head); a row the owner's payee rule would type differently is left alone. A
+   `card_unknown` row posts as a transfer when the owner already answered "Yes, my card" for the
+   same payee or the card now exists; one whose own-money rule no longer fires is left alone. A
+   `type_unclear` row tagged `loan`/`transfer` keeps that doubt (hygiene's rule; a `credit-card` tag
+   alone no longer raises it, so those purchases post). It is re-matched with its new key and nothing is merged or created:
    only a row whose match is not itself waiting on "a separate payment?" asks it, so of two rows
    that match each other only one ever does. With nothing open it posts; otherwise it asks the
    first open question (the account, then a possible repeat, then the rest). Every other waiting
@@ -1293,9 +1300,19 @@ expense) asking, so the owner is still asked exactly when the history disagrees.
   pattern list: Paytm/BharatPe/PhonePe `Q…`/`MAB.`/`gpay-…`/`@okbiz…` handles, petrol "filling
   station") keeps them out of `looks_like_person`, so they get "spending or money moved?", never
   "spending, family or money moved?". Personal VPAs (names, phone numbers) still offer Family.
+- **A debit to a shop QR is spending.** In `processor.resolve` (after the owner's payee rule and
+  payee history), a proven **debit** whose payee — or a UPI handle inside it — is a merchant handle,
+  with only `low_confidence` and/or `type_unclear` open, books as an `expense` and drops those
+  doubts (`processor._merchant_qr_debit`). Never a credit, a toll, an investment confirmation, a
+  payee rule with a type, or a personal VPA; own-money rules still run afterwards.
 - **The staged listing hides answered rows.** `GET /api/finance/review` lists a `staged` candidate
-  only while its row still waits: a candidate whose transaction is `posted` or deleted (answered in
-  the feed, which does not move the candidate off `staged`) is not shown.
+  only while its row still waits: a candidate whose transaction is `posted` or deleted is not shown.
+- **A candidate follows its row.** Posting a waiting row through `service.update_transaction`
+  (an answer in the feed or the Assistant, an own-money or investment pass) or through
+  `service._confirm_account` ("Yes, mine", or an alert proving the account) closes every `staged`
+  candidate on it (`service._sync_candidates`): `approved` for the owner's own edit, `auto_posted`
+  for an automated post, as the requeue does. Putting a posted row back to waiting (an undo) reopens
+  the candidate that closed, unless the caller already staged one.
 - **Trusted parses post; everything else stages.** Auto-book requires a
   trusted source, an amount, a direction, a card/account hint, no source
   `stage_reason` and a non-medium dedupe result. A staged candidate with an
