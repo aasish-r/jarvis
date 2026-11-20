@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+# A newer push cancels the run in progress. On main that is safe because no
+# decision rests on a single push's diff: `changes` diffs against the last main
+# commit whose CI passed, so a cancelled push's code is tested by the next run,
+# and deploy-staging.yml compares main with what the staging VM actually serves.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -12,6 +16,7 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
+  actions: read
 
 jobs:
   changes:
@@ -19,13 +24,33 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
-      deploy: ${{ steps.filter.outputs.deploy }}
       mobile: ${{ steps.filter.outputs.mobile }}
     steps:
       - uses: actions/checkout@v7
+
+      # On a push to main, diff against the last main commit whose CI passed,
+      # not the push's own `before`: when a code push is cancelled by a newer
+      # docs-only push, the newer run must still test the code. Empty output
+      # (no green run yet, or its commit can't be fetched) falls back to `before`.
+      - name: Find the last green main commit
+        id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty') || sha=""
+          if [ -n "$sha" ] && git fetch --depth=1 --no-tags origin "$sha"; then
+            echo "Detecting changes since the last green commit $sha"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          else
+            echo "No fetchable green commit; detecting changes since this push's parent."
+          fi
+
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          base: ${{ steps.base.outputs.sha }}
           filters: |
             backend:
               - 'backend/**'
@@ -39,30 +64,9 @@ jobs:
               - 'docker-compose.yml'
               - 'docker-compose.prod.yml'
               - '.github/workflows/ci.yml'
-            deploy:
-              - 'backend/**'
-              - 'frontend/**'
-              - 'Dockerfile'
-              - 'docker-compose.yml'
-              - 'docker-compose.prod.yml'
-              - '.github/workflows/deploy-staging.yml'
-              - '.github/workflows/deploy-prod.yml'
-              - '.github/workflows/_deploy-env.yml'
-              - 'deploy/**'
-              - 'Caddyfile'
             mobile:
               - 'mobile/**'
               - '.github/workflows/ci.yml'
-
-      - name: Save deploy flag
-        run: echo "${{ steps.filter.outputs.deploy }}" > deploy-flag.txt
-
-      - name: Upload deploy flag artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: deploy-flag
-          path: deploy-flag.txt
-
 
   backend:
     needs: changes

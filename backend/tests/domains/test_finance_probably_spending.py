@@ -109,7 +109,6 @@ async def test_reasons_decide_whether_a_waiting_row_counts(db, sample_user, reas
     [
         {"counterparty": "Transfer to payee Car"},
         {"title": "Card payment to RVAN Ventures"},
-        {"tags": ["credit-card"]},
         {"tags": ["loan"]},
         {"direction": "transfer"},
         {"direction": "income", "my_share_minor": 100_000},

@@ -40,4 +40,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     DATABASE_URL=sqlite+aiosqlite:////data/jarvis.db
 EXPOSE 8000
 
+# The commit this image was built from, reported by /api/health. Declared last so
+# a new sha only rebuilds this one layer; _deploy-env.yml passes it as a build arg.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
+
 CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
