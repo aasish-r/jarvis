@@ -265,9 +265,9 @@ finance_summary_capability = Capability(
     name="finance.summary",
     description=(
         "Money available before payday (salary not added), this month's "
-        "spent, invested, income, moved and family, CAS holdings, and spending by "
-        "month and Head; head/tag/direction/months filter the trends like the Money page. "
-        "Also the open loans (what is owed, pledge cover, EMI) in `loans`."
+        "spent, invested, income, moved and family, CAS holdings, loans owed (pledge "
+        "cover, EMI) and spending by month and Head; head/tag/direction/months filter "
+        "the trends like the Money page."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,

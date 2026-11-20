@@ -77,7 +77,7 @@ A **loan account** is money you owe, such as a loan against shares, a home loan 
 - **Next due**: when it is due.
 - **Rate**: the interest rate.
 
-A row the report doesn't state is left out. If your cover is short, a warning shows "Short by ₹X: the lender may ask you to add collateral or repay". Payments made since the report are taken off what you owe, and the shortfall is worked out again.
+Interest and charges due show only when they are above zero. A row the report doesn't state is left out. If your cover is short, a warning shows "Short by ₹X: the lender may ask you to add collateral or repay". Payments made since the report are taken off what you owe, and the shortfall is worked out again.
 
 ### Investments and family
 
