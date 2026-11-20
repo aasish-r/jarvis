@@ -23,6 +23,7 @@ import {
   disconnectGmail,
   fetchGmailConnection,
   fetchHoldings,
+  fetchLoans,
   fetchMonth,
   fetchOverview,
   fetchSettings,
@@ -273,6 +274,15 @@ export function useFinanceHoldings() {
     queryKey: queryKeys.finance.holdings(),
     queryFn: fetchHoldings,
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Open loans (#541); `data === null` means the read isn't shipped yet. */
+export function useFinanceLoans() {
+  return useQuery({
+    queryKey: queryKeys.finance.loans(),
+    queryFn: fetchLoans,
+    staleTime: QUERY_STALE_MS,
   });
 }
 
