@@ -32,10 +32,12 @@ from whom — first rule wins:
    ``transfer`` when the alert names another own account, else it stages
    ``self_transfer_unpaired`` ("Moved to your own account?") until its other leg
    pairs.
-7. **Loan payment** (#541) — a bank or card debit to a Bajaj Finance lender
-   (``bajajfinservlr``, "Bajaj Finance") when the owner has exactly one live ``loan`` account at
-   that lender → ``transfer`` into that loan, which lowers its outstanding
-   (:func:`outstanding_after`). With no such loan, or two, the row stays as it was.
+7. **Loan payment** (#541, checked first on a bank or card debit) — the debit names
+   one live ``loan`` account: its last-4 next to "loan"/"EMI", or, for a non-bank
+   lender, its institution or newest report's ``lender_name`` (compacted, 6+ chars)
+   in the payee, UPI handle or body → ``transfer`` into that loan, which lowers its
+   outstanding (:func:`outstanding_after`). No lender is named in code. With no such
+   loan, or two, the row stays as it was.
 8. **Moved wording** — "Transfer to payee Car", "Card payment to ...": no own account
    named, so the row stays an expense but asks "spending or money moved?".
 
@@ -73,6 +75,7 @@ from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
     FinanceImportCursor,
+    FinanceLoanReport,
     FinanceSourceRecord,
 )
 from app.domains.finance.capture.trust import BANK_DKIM_DOMAINS
@@ -307,30 +310,97 @@ def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Fl
     return None
 
 
-# The lender of the owner's loan against securities (#541): the payee or UPI handle.
-_BAJAJ_LENDER_RE = re.compile(r"\bbajajfinservlr\b|\bbajaj finance\b")
-_BAJAJ_HANDLE_RE = re.compile(r"bajajfinservlr")
-_BAJAJ_KEY = "bajaj"
+# Loan payments (#541). Nothing here names a lender: a loan is found by its own digits or
+# by the name the owner's loan account (or its newest report) carries.
+_BANK_KEYS = frozenset(institution_key(name) for name in BANK_DKIM_DOMAINS.values())
+_COMPANY_SUFFIX_RE = re.compile(r"\b(?:limited|ltd)\b\.?")
+_MIN_LENDER_KEY = 6  # "bajaj" alone is a family of companies, not a lender
 
 
-def _loan_payment(normalized: str, body: str, others: list[FinanceAccount]) -> Flow | None:
-    """A debit paid to the owner's Bajaj Finance loan (rule 7, see the module).
+def _compact(text: str | None) -> str:
+    """Lowercase alphanumerics only, NFKC-folded (``bajajfinservlr.ccav＠hdfcbank``)."""
+    return re.sub(r"[^a-z0-9]+", "", unicodedata.normalize("NFKC", text or "").lower())
 
-    Fires only with exactly one live ``loan`` account at that lender: with none the
-    payment has nowhere to go, with two we cannot tell which one it paid. The payee
-    says it; the body speaks only through the UPI handle (it may carry a full-width ``@``).
+
+def _lender_key(name: str | None) -> str:
+    """A lender's compacted name minus "limited"/"ltd"; ``""`` when too short to trust."""
+    folded = unicodedata.normalize("NFKC", name or "").lower()
+    key = _compact(_COMPANY_SUFFIX_RE.sub(" ", folded))
+    return key if len(key) >= _MIN_LENDER_KEY else ""
+
+
+def _is_bank(institution: str | None) -> bool:
+    key = institution_key(institution)
+    return bool(key) and key in _BANK_KEYS
+
+
+def _names_loan_digits(text: str, last4: str | None) -> bool:
+    """The loan's last-4 next to "loan" or "EMI" ("EMI for loan a/c XX1234")."""
+    if not last4 or not last4.isdigit():
+        return False
+    pattern = rf"\b(?:loan|emi)\b\D{{0,30}}?(?<!\d){last4}(?!\d)"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _loan_payment(
+    payee_text: str,
+    body: str,
+    others: list[FinanceAccount],
+    lender_names: dict[str, str] | None = None,
+) -> Flow | None:
+    """A debit paid to one of the owner's loans (rule 7, see the module).
+
+    A live ``loan`` account matches when (a) the debit names its last-4 next to
+    "loan"/"EMI", or (b) its lender is not a bank and the compacted payee or body
+    contains the compacted institution or the newest report's ``lender_name``. A bank
+    lender matches by (a) only: its name is on every alert it sends. Exactly one loan
+    must match (a digit match narrows several); otherwise the row stays as it was.
     """
-    folded = unicodedata.normalize("NFKC", body or "").lower()
-    if not (_BAJAJ_LENDER_RE.search(normalized) or _BAJAJ_HANDLE_RE.search(folded)):
+    loans = [account for account in others if account.kind == "loan"]
+    if not loans:
         return None
-    loans = [
-        account
-        for account in others
-        if account.kind == "loan" and institution_key(account.institution) == _BAJAJ_KEY
-    ]
-    if len(loans) != 1:
+    text = unicodedata.normalize("NFKC", f"{payee_text} {body or ''}")
+    compacted = _compact(text)
+    by_digits = [loan for loan in loans if _names_loan_digits(text, loan.last4)]
+    by_name = []
+    for loan in loans:
+        if _is_bank(loan.institution):
+            continue
+        keys = {_lender_key(loan.institution), _lender_key((lender_names or {}).get(loan.id))}
+        if any(key and key in compacted for key in keys):
+            by_name.append(loan)
+    matched = list({loan.id: loan for loan in by_digits + by_name}.values())
+    if len(matched) > 1:
+        matched = by_digits
+    if len(matched) != 1:
         return None
-    return Flow("loan_payment", "transfer", counter_account_id=loans[0].id)
+    return Flow("loan_payment", "transfer", counter_account_id=matched[0].id)
+
+
+async def _lender_names(
+    db: AsyncSession, user_id: str, owned: list[FinanceAccount]
+) -> dict[str, str]:
+    """Each loan's ``lender_name`` from its newest ``ok`` report."""
+    loan_ids = [account.id for account in owned if account.kind == "loan"]
+    if not loan_ids:
+        return {}
+    result = await db.execute(
+        select(FinanceLoanReport)
+        .where(
+            FinanceLoanReport.user_id == user_id,
+            FinanceLoanReport.account_id.in_(loan_ids),
+            FinanceLoanReport.status == "ok",
+            FinanceLoanReport.lender_name.is_not(None),
+        )
+        .order_by(
+            FinanceLoanReport.as_of.desc().nulls_last(),
+            FinanceLoanReport.received_at.desc().nulls_last(),
+        )
+    )
+    names: dict[str, str] = {}
+    for report in result.scalars().all():
+        names.setdefault(report.account_id, report.lender_name)
+    return names
 
 
 def outstanding_after(
@@ -379,8 +449,12 @@ def classify(
     body: str,
     owner_name: str | None,
     owned: list[FinanceAccount],
+    lender_names: dict[str, str] | None = None,
 ) -> Flow | None:
-    """The first deterministic rule that fires for one leg, else ``None``."""
+    """The first deterministic rule that fires for one leg, else ``None``.
+
+    ``lender_names`` maps a loan account id to its newest report's ``lender_name``.
+    """
     if side not in ("debit", "credit"):
         return None
     payee_text = " ".join(payee for payee in payees if payee)
@@ -388,11 +462,12 @@ def classify(
     others = [a for a in owned if account is None or a.id != account.id]
     kind = account.kind if account is not None else account_kind
     named = [a for a in others if names_last4(payee_text, a.last4)]
+    debit_out = side == "debit" and kind in ("bank", "credit_card")
+    if debit_out and (paid := _loan_payment(payee_text, body, others, lender_names)):
+        return paid
     if len(named) == 1:
         return Flow("own_account", "transfer", counter_account_id=named[0].id)
     if side == "debit" and kind in ("bank", "credit_card"):
-        if (paid := _loan_payment(normalized, body, others)) is not None:
-            return paid
         if (load := _wallet_load(payee_text, body, others)) is not None:
             return load
     elif side == "credit" and kind == "wallet" and fastag.says_load(body):
@@ -878,7 +953,8 @@ async def book(
             payees=[parsed.counterparty, parsed.merchant],
             body=_body(record),
             owner_name=await _owner_name(db, user_id),
-            owned=await _owned_accounts(db, user_id),
+            owned=(owned := await _owned_accounts(db, user_id)),
+            lender_names=await _lender_names(db, user_id, owned),
         )
         flow = await _without_repeat_card_question(
             db, user_id, flow, [parsed.counterparty, parsed.merchant]
@@ -1072,6 +1148,7 @@ async def reclassify_existing(
     """
     owner_name = await _owner_name(db, user_id)
     owned = await _owned_accounts(db, user_id)
+    lender_names = await _lender_names(db, user_id, owned)
     by_id = {account.id: account for account in owned}
     statuses = ("needs_review",) if waiting_for is not None else ("posted", "needs_review")
     result = await db.execute(
@@ -1119,6 +1196,7 @@ async def reclassify_existing(
             body=_body(record),
             owner_name=owner_name,
             owned=owned,
+            lender_names=lender_names,
         )
         if flow is not None and flow.stage_reason and row.counter_account_id:
             flow = replace(flow, stage_reason=None)  # already paired: the destination is known
@@ -1171,7 +1249,7 @@ async def backfill_once(db: AsyncSession, user_id: str) -> None:
 
 
 async def loan_payments_existing(db: AsyncSession, user_id: str) -> int:
-    """Move the owner's Bajaj payments already booked as anything but a loan move.
+    """Move the owner's loan payments already booked as anything but a loan move.
 
     Unlike :func:`reclassify_existing` it also reads rows the owner *answered* as
     spending (their type question stands there), because the answer predates the
@@ -1180,6 +1258,7 @@ async def loan_payments_existing(db: AsyncSession, user_id: str) -> int:
     step lowers the outstanding, so a re-read changes nothing.
     """
     owned = await _owned_accounts(db, user_id)
+    lender_names = await _lender_names(db, user_id, owned)
     if not any(account.kind == "loan" for account in owned):
         return 0
     by_id = {account.id: account for account in owned}
@@ -1216,6 +1295,7 @@ async def loan_payments_existing(db: AsyncSession, user_id: str) -> int:
             body=_body(record),
             owner_name=None,
             owned=owned,
+            lender_names=lender_names,
         )
         if flow is None or flow.rule != "loan_payment":
             continue
@@ -1225,7 +1305,7 @@ async def loan_payments_existing(db: AsyncSession, user_id: str) -> int:
 
 
 async def loan_backfill_once(db: AsyncSession, user_id: str) -> None:
-    """Move Bajaj payments booked before the loan account existed, once per owner.
+    """Move loan payments booked before the loan account existed, once per owner.
 
     Marker: a ``finance_import_cursors`` row (source :data:`LOAN_BACKFILL_SOURCE`,
     watermark :data:`LOAN_BACKFILL_VERSION`). With no loan account yet nothing is
