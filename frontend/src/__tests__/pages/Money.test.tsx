@@ -22,6 +22,7 @@ import {
   disconnectGmail,
   fetchGmailConnection,
   fetchHoldings,
+  fetchLoans,
   fetchMonth,
   fetchOverview,
   fetchSettings,
@@ -58,6 +59,7 @@ import type {
   FinanceGmailConnection,
   FinanceHead,
   FinanceHoldings,
+  FinanceLoans,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -402,6 +404,7 @@ function mockReads() {
   vi.mocked(fetchGmailConnection).mockResolvedValue(gmail());
   vi.mocked(listTransactionEvidence).mockResolvedValue(EVIDENCE);
   vi.mocked(fetchHoldings).mockResolvedValue(null);
+  vi.mocked(fetchLoans).mockResolvedValue(null);
 }
 
 let queryClient: QueryClient;
@@ -1519,6 +1522,47 @@ describe("Holdings (#359)", () => {
     renderMoney();
     await screen.findByTestId("money-invested");
     expect(screen.queryByTestId("money-holdings-line")).not.toBeInTheDocument();
+  });
+});
+
+const LOANS: FinanceLoans = {
+  total_outstanding_minor: 98_000_000,
+  loans: [
+    {
+      account_id: "acc-loan",
+      name: "Bajaj loan against securities",
+      institution: "Bajaj Finserv",
+      account_ref: "234760",
+      sanction_minor: 150_000_000,
+      outstanding_minor: 98_000_000,
+      outstanding_interest_minor: null,
+      outstanding_charges_minor: null,
+      drawing_power_minor: 120_000_000,
+      available_for_disbursement_minor: 22_000_000,
+      shortfall_minor: null,
+      dp_to_loan_percent: "122.45",
+      pledged_value_minor: 240_000_000,
+      as_of: "2026-11-15",
+      low_coverage: false,
+      note: null,
+    },
+  ],
+};
+
+describe("Loans (#541)", () => {
+  it("shows the Loan block when a loan exists, leaving Available alone", async () => {
+    vi.mocked(fetchLoans).mockResolvedValue(LOANS);
+    renderMoney();
+    const card = await screen.findByTestId("money-loans");
+    expect(card).toHaveTextContent("₹9,80,000");
+    expect(card).toHaveTextContent("122.45%");
+    expect(screen.getByTestId("money-available")).toBeInTheDocument();
+  });
+
+  it("shows no Loan block without loans", async () => {
+    renderMoney();
+    await screen.findByTestId("money-invested");
+    expect(screen.queryByTestId("money-loans")).not.toBeInTheDocument();
   });
 });
 
