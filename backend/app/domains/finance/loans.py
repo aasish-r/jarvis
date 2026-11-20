@@ -1,11 +1,12 @@
 """Loans: what the owner owes, read from the lender's valuation reports (#541).
 
-A ``loan`` account is a liability that never counts in Available (that sums only
+Any lender's loan fits: home, vehicle, personal, a loan against securities. A
+``loan`` account is a liability that never counts in Available (that sums only
 bank and credit-card accounts), never in Spent, and never as money on hand. Its
-balance is the outstanding amount; every other figure (sanction, drawing power,
-DP to Loan, pledged value ...) is the newest ``ok`` report's own, ``None`` before
-any. Newest is by ``(as_of, received_at)``, the way ``holdings._age`` orders CAS
-statements. A payment to a loan is a ``transfer``, never spending.
+balance is the outstanding amount; every other figure (limit, cover, collateral,
+EMI, rate ...) is the newest ``ok`` report's own, ``None`` before any or when the
+report does not state it. Newest is by ``(as_of, received_at)``, the way
+``holdings._age`` orders CAS statements. A payment to a loan is a ``transfer``, never spending.
 """
 
 from __future__ import annotations
@@ -19,7 +20,19 @@ from app.domains.finance.capture.models import FinanceLoanReport
 from app.domains.finance.holdings import _age
 from app.domains.finance.models import FinanceAccount
 from app.domains.finance.money import format_inr
-from app.domains.finance.schemas import LoanResponse, LoansResponse, is_short
+from app.domains.finance.schemas import LoanFact, LoanResponse, LoansResponse, is_short
+
+KIND_LABELS: dict[str, str] = {
+    "securities": "loan against securities",
+    "home": "home loan",
+    "personal": "personal loan",
+    "vehicle": "vehicle loan",
+    "education": "education loan",
+    "gold": "gold loan",
+    "business": "business loan",
+    "credit_line": "credit line",
+}
+"""Words for each ``loan_kind``; ``other`` and unknown kinds get none."""
 
 
 async def _newest_reports(
@@ -50,6 +63,18 @@ async def _newest_reports(
     return newest
 
 
+def _facts(raw: object) -> list[LoanFact]:
+    if not isinstance(raw, list):
+        return []
+    return [
+        LoanFact(label=item["label"], value=item["value"])
+        for item in raw
+        if isinstance(item, dict)
+        and isinstance(item.get("label"), str)
+        and isinstance(item.get("value"), str)
+    ]
+
+
 def _loan(account: FinanceAccount, report: FinanceLoanReport | None) -> LoanResponse:
     return LoanResponse(
         account_id=account.id,
@@ -67,6 +92,12 @@ def _loan(account: FinanceAccount, report: FinanceLoanReport | None) -> LoanResp
         shortfall_minor=report.shortfall_minor if report else None,
         dp_to_loan_percent=report.dp_to_loan_percent if report else None,
         pledged_value_minor=report.pledged_value_minor if report else None,
+        lender_name=report.lender_name if report else None,
+        loan_kind=report.loan_kind if report else None,
+        emi_minor=report.emi_minor if report else None,
+        next_due_on=report.next_due_on if report else None,
+        interest_rate_percent=report.interest_rate_percent if report else None,
+        facts=_facts(report.facts_json) if report else [],
         as_of=report.as_of if report else None,
         low_coverage=bool(report) and is_short(report.shortfall_minor, report.dp_to_loan_percent),
     )
@@ -101,22 +132,34 @@ def _day(value: date) -> str:
 
 
 def loan_label(loan: LoanResponse) -> str:
-    """One line for the Assistant, e.g. "₹4,60,000 owed to Bajaj Finance as of 18 Nov 2026 ·
-    drawing power ₹4,65,099 · DP to Loan 101.98% · no shortfall"."""
+    """One line for the Assistant with only the figures the lender stated, e.g.
+    "₹4,60,000 owed to Bajaj Finserv (loan against securities) as of 18 Nov 2026 ·
+    limit ₹4,65,099 · cover 101.98% · not short", or for a term loan
+    "₹12,40,000 owed to HDFC Bank (home loan) · EMI ₹24,500 due 5 Dec · 8.6%"."""
     owed = f"{format_inr(loan.outstanding_minor)} owed to {loan.institution or loan.name}"
+    kind = KIND_LABELS.get(loan.loan_kind or "")
+    if kind:
+        owed += f" ({kind})"
     if loan.as_of:
         owed += f" as of {_day(loan.as_of)}"
     parts = [owed]
     if loan.drawing_power_minor is not None:
-        parts.append(f"drawing power {format_inr(loan.drawing_power_minor)}")
+        parts.append(f"limit {format_inr(loan.drawing_power_minor)}")
     if loan.dp_to_loan_percent is not None:
-        parts.append(f"DP to Loan {loan.dp_to_loan_percent}%")
+        parts.append(f"cover {loan.dp_to_loan_percent}%")
     if loan.shortfall_minor is not None and loan.shortfall_minor > 0:
-        parts.append(f"shortfall {format_inr(loan.shortfall_minor)}")
+        parts.append(f"short by {format_inr(loan.shortfall_minor)}")
     elif loan.low_coverage:
-        parts.append("below 100% cover")
-    elif loan.as_of is not None:
-        parts.append("no shortfall")
+        parts.append("cover below 100%")
+    elif loan.shortfall_minor is not None or loan.dp_to_loan_percent is not None:
+        parts.append("not short")
+    due = f"due {loan.next_due_on.day} {loan.next_due_on:%b}" if loan.next_due_on else None
+    if loan.emi_minor is not None:
+        parts.append(" ".join(filter(None, [f"EMI {format_inr(loan.emi_minor)}", due])))
+    elif due:
+        parts.append(due)
+    if loan.interest_rate_percent is not None:
+        parts.append(f"{loan.interest_rate_percent}%")
     return " · ".join(parts)
 
 

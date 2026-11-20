@@ -35,7 +35,9 @@ async def _report(db, user_id, account, n, **figures):
     await db.flush()
     fields = {
         "status": "ok",
-        "lender": "bajaj",
+        "lender": "Bajaj Finserv",
+        "lender_name": "Bajaj Finance Limited",
+        "loan_kind": "securities",
         "account_ref": "234760",
         "as_of": date(2026, 11, 18),
         "received_at": datetime(2026, 11, 18, 9, 0),
@@ -92,8 +94,53 @@ async def test_a_loan_with_a_report_returns_every_figure(db, sample_user):
     assert loan.shortfall_minor == 0
     assert loan.dp_to_loan_percent == "101.98"
     assert loan.pledged_value_minor == 90_000_000
+    assert loan.lender_name == "Bajaj Finance Limited"
+    assert loan.loan_kind == "securities"
+    assert loan.emi_minor is None
+    assert loan.next_due_on is None
+    assert loan.interest_rate_percent is None
+    assert loan.facts == []
     assert loan.as_of == date(2026, 11, 18)
     assert loan.low_coverage is False
+
+
+async def test_a_term_loan_maps_its_emi_due_date_rate_and_facts(db, sample_user):
+    account = await _loan_account(db, sample_user.id, balance=124_000_000)
+    await _report(
+        db,
+        sample_user.id,
+        account,
+        1,
+        lender="HDFC Bank",
+        lender_name="HDFC Bank Ltd",
+        loan_kind="home",
+        outstanding_minor=124_000_000,
+        drawing_power_minor=None,
+        dp_to_loan_percent=None,
+        shortfall_minor=None,
+        pledged_value_minor=None,
+        available_for_disbursement_minor=None,
+        emi_minor=2_450_000,
+        next_due_on=date(2026, 12, 5),
+        interest_rate_percent="8.6",
+        facts_json=[{"label": "Tenure left", "value": "212 months"}, {"label": 3}],
+    )
+    (loan,) = (await loans.loans_response(db, sample_user.id)).loans
+    assert loan.loan_kind == "home"
+    assert loan.emi_minor == 2_450_000
+    assert loan.next_due_on == date(2026, 12, 5)
+    assert loan.interest_rate_percent == "8.6"
+    assert [(f.label, f.value) for f in loan.facts] == [("Tenure left", "212 months")]
+    assert loan.pledged_value_minor is None
+    assert loan.low_coverage is False
+
+
+async def test_a_loan_from_any_lender_is_listed(db, sample_user):
+    account = await _loan_account(db, sample_user.id)
+    await _report(db, sample_user.id, account, 1, lender="Tata Capital", loan_kind="personal")
+    (loan,) = (await loans.loans_response(db, sample_user.id)).loans
+    assert loan.loan_kind == "personal"
+    assert loan.drawing_power_minor == 46_509_900
 
 
 async def test_the_newest_report_wins_and_only_ok_ones_count(db, sample_user):
@@ -135,11 +182,12 @@ async def test_archived_loans_are_left_out(db, sample_user):
     assert (await loans.loans_response(db, sample_user.id)).loans == []
 
 
-def test_label_formats_in_indian_grouping():
+def test_label_for_a_loan_against_securities():
     loan = LoanResponse(
         account_id="a",
         name="Bajaj LAS",
-        institution="Bajaj Finance",
+        institution="Bajaj Finserv",
+        loan_kind="securities",
         outstanding_minor=OUTSTANDING,
         drawing_power_minor=46_509_900,
         dp_to_loan_percent="101.98",
@@ -147,13 +195,34 @@ def test_label_formats_in_indian_grouping():
         as_of=date(2026, 11, 18),
     )
     assert loans.loan_label(loan) == (
-        "₹4,60,000 owed to Bajaj Finance as of 18 Nov 2026 · drawing power ₹4,65,099"
-        " · DP to Loan 101.98% · no shortfall"
+        "₹4,60,000 owed to Bajaj Finserv (loan against securities) as of 18 Nov 2026"
+        " · limit ₹4,65,099 · cover 101.98% · not short"
     )
     short = loan.model_copy(update={"shortfall_minor": 250_000, "low_coverage": True})
-    assert loans.loan_label(short).endswith("· shortfall ₹2,500")
+    assert loans.loan_label(short).endswith("· short by ₹2,500")
     bare = LoanResponse(account_id="a", name="Bajaj LAS", outstanding_minor=OUTSTANDING)
     assert loans.loan_label(bare) == "₹4,60,000 owed to Bajaj LAS"
+
+
+def test_label_for_a_home_loan_states_only_its_own_figures():
+    loan = LoanResponse(
+        account_id="h",
+        name="Home loan",
+        institution="HDFC Bank",
+        loan_kind="home",
+        outstanding_minor=124_000_000,
+        emi_minor=2_450_000,
+        next_due_on=date(2026, 12, 5),
+        interest_rate_percent="8.6",
+    )
+    label = loans.loan_label(loan)
+    assert label == "₹12,40,000 owed to HDFC Bank (home loan) · EMI ₹24,500 due 5 Dec · 8.6%"
+    for absent in ("limit", "cover", "short", "Bajaj", "drawing", "DP"):
+        assert absent not in label
+    other = loan.model_copy(
+        update={"loan_kind": "other", "emi_minor": None, "interest_rate_percent": None}
+    )
+    assert loans.loan_label(other) == "₹12,40,000 owed to HDFC Bank · due 5 Dec"
 
 
 async def test_available_and_month_spent_ignore_a_loan(db, sample_user, monkeypatch):
