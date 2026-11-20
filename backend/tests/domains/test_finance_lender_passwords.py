@@ -29,7 +29,11 @@ from app.domains.finance.capture.statement_patterns import (
     loan_candidates,
     normalise_account,
 )
-from app.domains.finance.capture.trust import BANK_DKIM_DOMAINS, MERCHANT_DKIM_DOMAINS
+from app.domains.finance.capture.trust import (
+    BANK_DKIM_DOMAINS,
+    LENDER_DKIM_DOMAINS,
+    MERCHANT_DKIM_DOMAINS,
+)
 from app.domains.finance.models import FinanceAccount
 
 FIRST, LAST = "Zorblax", "Quillfeather"
@@ -172,7 +176,11 @@ def test_a_masked_account_gives_its_last_digits_but_no_full_number():
 
 
 def test_lender_institutions_match_the_dkim_names_trust_uses():
-    trusted = set(BANK_DKIM_DOMAINS.values()) | set(MERCHANT_DKIM_DOMAINS.values())
+    trusted = (
+        set(BANK_DKIM_DOMAINS.values())
+        | set(MERCHANT_DKIM_DOMAINS.values())
+        | set(LENDER_DKIM_DOMAINS.values())
+    )
     assert lender_for_institution("Bajaj Finserv") == "bajaj"
     assert lender_for_institution("HDFC Bank") == "hdfc"
     for institution in ("Bajaj Finserv", "HDFC Bank", "ICICI Bank", "SBI", "Axis Bank"):
