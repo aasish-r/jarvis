@@ -1390,7 +1390,7 @@ def _evidence_kind(record_kind: str | None, account_kind: str | None) -> str:
         return "card_alert"
     if account_kind == "investment":
         return "investment"
-    return "other"
+    return "other"  # wallet, loan and unknown kinds
 
 
 async def transaction_evidence(
@@ -3145,6 +3145,9 @@ async def get_overview(
     day = as_of or await today(db, user_id)
     window_end = windows.next_payday(day, settings.payday_day)
     accounts = await list_accounts(db, user_id)
+    # Available sums only bank and credit-card accounts. A ``loan`` account is a
+    # liability (its balance is the amount outstanding): it is neither money on hand
+    # nor a card due, and a payment to it is a transfer, so it never changes Available.
     money_on_hand = sum(account.balance_minor for account in accounts if account.kind == "bank")
     card_dues = sum(account.balance_minor for account in accounts if account.kind == "credit_card")
 
