@@ -216,16 +216,15 @@ _REPORT_TAG_RE = re.compile(r"<\s*/?\s*report(?:[^>]{0,500}>)?", re.IGNORECASE)
 _PAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{5}[0-9]{4}[A-Za-z](?![A-Za-z0-9])")
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _PHONE_RE = re.compile(r"(?<![\w])(?:\+?91[\s-]?)?[6-9]\d{9}(?![\w])")
-# A ten-digit number right after an account label is the loan reference, not a phone.
-_ACCOUNT_LABEL_RE = re.compile(
-    r"(?:loan|account|a/c|acct|\bLAN\b|agreement|contract|reference|ref)\W{0,20}$", re.IGNORECASE
-)
+# Only a ten-digit number with a phone label just before it is masked; a bare one may be
+# the loan reference.
+_PHONE_LABEL_RE = re.compile(r"mobile|phone|contact|\btel\b|whatsapp|\bmob\b", re.IGNORECASE)
 
 
 def _mask_phones(text: str) -> str:
     def replace(match: re.Match) -> str:
         before = text[max(0, match.start() - 40) : match.start()]
-        return match.group(0) if _ACCOUNT_LABEL_RE.search(before) else "[phone]"
+        return "[phone]" if _PHONE_LABEL_RE.search(before) else match.group(0)
 
     return _PHONE_RE.sub(replace, text)
 
@@ -310,6 +309,29 @@ def _amount(value: str | None, figures: set[int]) -> int | None:
     return minor
 
 
+# Lender-agnostic words that label the amount a borrower owes (never "sanction").
+_OWED_LABEL_RE = re.compile(
+    r"outstanding|loan\s+amount|principal|balance|amount\s+due|total\s+due|owed"
+    r"|utili[sz]ed|debit\s+balance",
+    re.IGNORECASE,
+)
+OWED_LABEL_REACH = 80
+
+
+def labelled_owed(minor: int, text: str) -> bool:
+    """True when ``minor`` is the figure nearest after an owed-label (pure).
+
+    A figure that appears only elsewhere (the sanction amount, say) is not the
+    outstanding, however much the text states it.
+    """
+    figures = [f for f in amounts.money_figures(text) if not f.foreign]
+    for label in _OWED_LABEL_RE.finditer(text):
+        after = [f for f in figures if f.start >= label.end()]
+        if after and after[0].start - label.end() <= OWED_LABEL_REACH and after[0].value == minor:
+            return True
+    return False
+
+
 def _percent(value: str | None, text: str) -> str | None:
     match = _PERCENT_RE.match(amounts.normalize_text(value or ""))
     if match is None:
@@ -321,9 +343,17 @@ def _percent(value: str | None, text: str) -> str | None:
         return None
     if not (0 < parsed < PERCENT_MAX):
         return None
-    if not re.search(rf"(?<![\d.,]){re.escape(number)}(?![\d,]|\.\d)", text):
+    stated = re.findall(r"(?<![\d.,])\d+(?:\.\d+)?(?![\d,]|\.\d)", text)
+    if not any(_decimal(item) == parsed for item in stated):
         return None
     return number
+
+
+def _decimal(value: str) -> Decimal | None:
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        return None
 
 
 def _compact(text: str) -> str:
@@ -376,7 +406,7 @@ def ground(
     figures = _figures(text)
     compact_text = _compact(text)
     stated = {name: _amount(getattr(reading, name), figures) for name in AMOUNT_FIELDS}
-    if stated["outstanding"] is None:
+    if stated["outstanding"] is None or not labelled_owed(stated["outstanding"], text):
         return None
 
     received = (received_at or datetime.now()).date()  # noqa: DTZ005 - naive like the rows

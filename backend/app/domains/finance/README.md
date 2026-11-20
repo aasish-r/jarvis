@@ -1427,9 +1427,12 @@ lender, not one.
   named like a loan report (triage reason `loan_report`, `kind = statement`) to `loan_report.register`
   (`processor.handle_statement`); `run_after_sync` then runs `loan_report.process_statements` after the
   card pass. One model call per report (`capture/loan_reader.py`); the PAN, email and phone are masked
-  first.
+  first (a ten-digit number is a phone only with a mobile/phone/contact/tel/whatsapp label in the 40
+  characters before it; a bare one may be the loan number and is kept).
 - **The grounding gate.** `loan_reader.ground` is pure and the trust boundary: an amount survives only if
-  the report text states that exact rupee figure, a percent only if stated, the account reference and
+  the report text states that exact rupee figure (the outstanding also only when it is the figure nearest
+  after an owed-label such as outstanding, loan amount, principal or balance, so a sanction figure is
+  never read as the balance), a percent only if stated (compared as a number: 8.6 equals 8.60), the account reference and
   lender name only if they appear. Anything else is dropped (null), never guessed.
 - **The lender trust table.** `trust.LENDER_DKIM_DOMAINS`, one line per lender (domain to name), beside the
   banks (`BANK_DKIM_DOMAINS`). Only mail signed by a bank or by one of these lenders can set a balance.
@@ -1445,12 +1448,18 @@ lender, not one.
   (`statement_identity.set_statement_password`); saving it or the identity retries the locked reports.
   The identity's `mobile` is encrypted and write-only (`mobile_set`).
 - **Newest report wins.** The report with the latest `(as_of, received_at)` owns the account and sets its
-  balance; an older one is `superseded` and changes nothing; two loans at one lender never supersede each
-  other.
+  balance, minus posted transfers into the loan dated after its `as_of` (payments the report could not
+  include; never below 0); an older one is `superseded` and changes nothing. Two loans at one lender never
+  supersede each other: a pending mail that names no digits is superseded only when the lender has exactly
+  one live loan, otherwise it is read.
 - **Payments.** A debit to a loan (its last four beside "loan"/"EMI", or the lender's name for a non-bank
-  lender; `own_money.classify` with `lender_names`, also on the requeue path) is money **Moved** to the
-  loan, not spending. It lowers the balance only when dated on or after `balance_as_of` (a payment before
-  the last report is already in it); a balance with no date is lowered. Never below 0.
+  lender; `own_money.classify` with `lender_names` and the debit's `amount_minor`) is money **Moved** to
+  the loan, not spending. A name-only match (no digits) also needs exactly one live loan at that lender and
+  a debit of at least 10% of its balance or Rs 10,000; a small instalment to the same lender stays as it
+  was. A payment lowers the balance only when dated after `balance_as_of` (one on or before that day is
+  already in the report); a balance with no date is lowered. Never below 0. `GET /loans` recomputes a
+  report's shortfall as max(0, balance - drawing power) once payments took the balance below the report's
+  outstanding, and `low_coverage` follows it (the cover % stays as stated).
 - **The one-time backfill.** `own_money.loan_backfill_once` (run after `backfill_once`, marker
   `loan-payment-backfill`) moves payments booked before the loan account existed, once per owner. With no
   loan yet it waits.

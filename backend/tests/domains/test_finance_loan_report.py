@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
+from app.domains.finance import service as finance_service
 from app.domains.finance import statement_bell
 from app.domains.finance.capture import (
     card_statements,
@@ -27,7 +28,7 @@ from app.domains.finance.capture.models import (
     FinanceLoanReport,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FinanceAccount
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
 from app.domains.suggestions.finance_statement_password import FINANCE_STATEMENT_PASSWORD
 from app.domains.suggestions.models import Suggestion
 from tests.domains import finance_card_fixtures as card_fx
@@ -359,6 +360,95 @@ async def test_an_older_pending_report_is_superseded_without_a_model_call(db, ow
     assert result.by_status == {"ok": 1, "superseded": 1}
     assert len(llm.prompts) == 1 and fetcher.calls == ["att-new"]
     assert (await _report(db, "old")).status == "superseded"
+
+
+NO_DIGITS = "Loan Against Securities - Holding Statement"
+
+
+async def test_a_mail_with_no_digits_is_superseded_only_for_a_lenders_sole_loan(db, owner):
+    await _arrive(
+        db,
+        owner.id,
+        _email("old", received=datetime(2026, 10, 15, 6, 0), subject=NO_DIGITS),
+        _email("new", received=datetime(2026, 11, 15, 6, 0)),
+    )
+    llm = FakeLLM({"14/11/2026": fx.LAS_READING, "14/10/2026": OLD_LAS_READING})
+    result, fetcher = await _run(
+        db, owner.id, llm, {"att-new": _pdf(fx.LAS_TEXT), "att-old": _pdf(OLD_LAS_TEXT)}
+    )
+    assert result.by_status == {"ok": 1, "superseded": 1}
+    assert fetcher.calls == ["att-new"]  # one loan at the lender: the old mail is skipped
+
+
+async def test_a_mail_with_no_digits_is_read_when_the_lender_has_two_loans(db, owner):
+    await finance_service.create_account(
+        db,
+        owner.id,
+        {"name": "Second", "kind": "loan", "institution": "Bajaj Finserv", "last4": "9999"},
+    )
+    await db.commit()
+    await _arrive(
+        db,
+        owner.id,
+        _email("old", received=datetime(2026, 10, 15, 6, 0), subject=NO_DIGITS),
+        _email("new", received=datetime(2026, 11, 15, 6, 0)),
+    )
+    llm = FakeLLM({"14/11/2026": fx.LAS_READING, "14/10/2026": OLD_LAS_READING})
+    _, fetcher = await _run(
+        db, owner.id, llm, {"att-new": _pdf(fx.LAS_TEXT), "att-old": _pdf(OLD_LAS_TEXT)}
+    )
+    assert sorted(fetcher.calls) == ["att-new", "att-old"]  # it may be the other loan's
+
+
+def _transfer(user_id, loan_id, day, amount, **kw):
+    return FinanceTransaction(
+        user_id=user_id,
+        occurred_on=day,
+        amount_minor=amount,
+        my_share_minor=amount,
+        direction="transfer",
+        counter_account_id=loan_id,
+        source="gmail",
+        status=kw.pop("status", "posted"),
+        **kw,
+    )
+
+
+def test_balance_after_payments_counts_only_payments_the_report_missed():
+    as_of = date(2026, 11, 18)
+    paid = [(date(2026, 11, 18), 5), (date(2026, 11, 20), 30), (date(2026, 11, 17), 7)]
+    assert loan_report.balance_after_payments(100, as_of, paid) == 70
+    assert loan_report.balance_after_payments(20, as_of, paid) == 0  # never below zero
+    assert loan_report.balance_after_payments(100, as_of, []) == 100
+
+
+async def test_a_newer_report_is_reduced_by_payments_booked_after_its_date(db, owner):
+    await _arrive(db, owner.id, _email("las"))
+    llm = FakeLLM({"14/11/2026": fx.LAS_READING})
+    await _run(db, owner.id, llm, {"att-las": _pdf(fx.LAS_TEXT)})
+    [loan] = await _loans(db)
+    uid, loan_id = owner.id, loan.id
+    gone = datetime(2026, 11, 22)
+    db.add_all(
+        [
+            _transfer(uid, loan_id, date(2026, 11, 20), 10_000_000),  # after: counts
+            _transfer(uid, loan_id, date(2026, 11, 18), 2_000_000),  # on the day: in the report
+            _transfer(uid, loan_id, date(2026, 11, 21), 3_000_000, deleted_at=gone),
+            _transfer(uid, loan_id, date(2026, 11, 22), 4_000_000, status="needs_review"),
+        ]
+    )
+    await db.commit()
+    text = fx.LAS_TEXT.replace("14/11/2026", "18/11/2026").replace("4,60,000.00", "4,40,000.00")
+    reading = fx.LAS_READING.model_copy(
+        update={"as_of": date(2026, 11, 18), "outstanding": "4,40,000.00"}
+    )
+    llm.readings = {"18/11/2026": reading}
+    await _arrive(db, owner.id, _email("new18", received=datetime(2026, 11, 23, 6, 0)))
+    result, _ = await _run(db, owner.id, llm, {"att-new18": _pdf(text)})
+    assert result.by_status == {"ok": 1}
+    [loan] = await _loans(db)
+    assert loan.balance_minor == 44_000_000 - 10_000_000
+    assert loan.balance_as_of == datetime(2026, 11, 18)
 
 
 async def test_a_mail_that_is_not_a_report_is_never_read_again(db, owner):
