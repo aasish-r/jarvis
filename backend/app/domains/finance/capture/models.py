@@ -423,22 +423,48 @@ LOAN_REPORT_STATUSES = (
 )
 
 
-class FinanceLoanReport(OwnedBase, TimestampMixin):
-    """One lender valuation report email and the loan figures read from it (#541).
+# What kind of loan a report describes (#541, ADR-0057); mirrors the CHECK
+# ``ck_finance_loan_reports_kind``. ``credit_line`` is a revolving limit drawn
+# against (a loan against securities that is not pledge-led, an overdraft).
+LOAN_KINDS: tuple[str, ...] = (
+    "securities",
+    "home",
+    "personal",
+    "vehicle",
+    "education",
+    "gold",
+    "business",
+    "credit_line",
+    "other",
+)
 
+
+class FinanceLoanReport(OwnedBase, TimestampMixin):
+    """One lender report and the loan figures read from it (#541, ADR-0057).
+
+    Any lender's report fits: the model reads it and code grounds every figure
+    against the source text, so a column holds what the report states or ``None``.
     One row per evidence record (unique), so the import is idempotent per message.
     The newest ``ok`` report by ``as_of`` (the report's "as on" date, then
     ``received_at``) owns the loan account's figures, the way the newest CAS owns
-    holdings: it sets the account's ``balance_minor`` to ``outstanding_minor`` (the
-    report's "Loan Amount") and every other loan figure is read from it. An older
-    report never overwrites a newer one. The PDF and its text are never stored, only
-    these figures. ``lender`` is a short key (``bajaj``); ``account_ref`` is the
-    lender's loan account number (``"234760"``) and the loan account is keyed on its
-    last four digits in ``finance_accounts.last4``, the way a card is. Interest and
-    charges are recorded here, on the loan, and never booked as spending. All money is
-    paise; ``dp_to_loan_percent`` is a decimal string as the report states it
-    (``"132.40"``), never a float. The report states its own safety: a positive
-    ``shortfall_minor`` or a DP-to-loan below 100 means the loan is short.
+    holdings: it sets the account's ``balance_minor`` to ``outstanding_minor`` and
+    every other loan figure is read from it. An older report never overwrites a newer
+    one. The PDF and its text are never stored, only these figures.
+
+    ``lender`` is the DKIM signer's display name ("Bajaj Finserv", "HDFC Bank") and
+    is the account's institution; ``lender_name`` is the name the report states and
+    is never trusted for identity. ``account_ref`` is the lender's loan account
+    number and the loan account is keyed on its last four digits in
+    ``finance_accounts.last4``, the way a card is. Interest and charges are recorded
+    here, on the loan, and never booked as spending. All money is paise; percents are
+    decimal strings as the report states them, never floats.
+
+    Secured and revolving figures are ``None`` for a term loan:
+    ``pledged_value_minor`` is the collateral's stated value, ``dp_to_loan_percent``
+    the stated coverage percent, ``drawing_power_minor`` the limit or drawing power
+    of a credit line. A positive ``shortfall_minor`` or a coverage below 100 means the
+    loan is short. ``facts_json`` is a list of grounded ``{"label", "value"}`` pairs
+    the report states beyond these columns; only the Assistant reads it.
     """
 
     __tablename__ = "finance_loan_reports"
@@ -449,6 +475,10 @@ class FinanceLoanReport(OwnedBase, TimestampMixin):
             "'unreadable', 'not_report', 'failed')",
             name="ck_finance_loan_reports_status",
         ),
+        CheckConstraint(
+            "loan_kind IN (" + ", ".join(f"'{k}'" for k in LOAN_KINDS) + ")",
+            name="ck_finance_loan_reports_kind",
+        ),
         Index("ix_finance_loan_reports_user_status", "user_id", "status"),
         Index("ix_finance_loan_reports_account", "account_id", "as_of"),
     )
@@ -456,7 +486,9 @@ class FinanceLoanReport(OwnedBase, TimestampMixin):
     source_record_id: Mapped[str] = mapped_column(
         ForeignKey("finance_source_records.id", ondelete="CASCADE"), nullable=False
     )
-    lender: Mapped[str] = mapped_column(String(16), nullable=False)
+    lender: Mapped[str] = mapped_column(String(80), nullable=False)
+    lender_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    loan_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     account_id: Mapped[str | None] = mapped_column(
         ForeignKey("finance_accounts.id", ondelete="SET NULL"), nullable=True
     )
@@ -475,6 +507,10 @@ class FinanceLoanReport(OwnedBase, TimestampMixin):
     shortfall_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     dp_to_loan_percent: Mapped[str | None] = mapped_column(String(16), nullable=True)
     pledged_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    emi_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    next_due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    interest_rate_percent: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    facts_json: Mapped[list[dict[str, str]] | None] = mapped_column(JSON, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
