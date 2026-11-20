@@ -636,7 +636,8 @@ answers keep their empty patch.
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
 - `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend (`month` also carries `probably_spending_minor`/`_count`).
-- `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment balances with
+- `GET /loans` — the owner's open loans and the total owed (#541, see "Loans").
+- `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment/loan balances with
   `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than
   delete (archiving takes its captured rows out of the totals; un-archiving restores them).
 - `GET|POST /heads`, `PATCH /heads/{id}` — list (lazily seeds the fifteen defaults), rename, reorder,
@@ -698,15 +699,16 @@ answers keep their empty patch.
   in the background. A dedicated route rather than a `/settings` field because `PUT /settings`
   ignores nulls.
 - `PUT /statement-identity` `{first_name?, last_name?, date_of_birth? ("YYYY-MM-DD"), pan?,
-  card_last4s?}` (#528) — merge parts of the Statement identity, Fernet-encrypted and **write-only**; a
+  card_last4s?, mobile?}` (#528, #541) — merge parts of the Statement identity, Fernet-encrypted and **write-only**; a
   key sent as `null` or `""` clears it. Returns `statement` state only. A malformed field is a 400 that
   names the field and never echoes any value (the body fields are untyped so a validation error cannot
-  echo them). `PUT /statement-password` `{account_id, password}` stores (or clears) one credit card's own
-  statement password, encrypted on the account; 404 for an account that is not the owner's card.
+  echo them). `PUT /statement-password` `{account_id, password}` stores (or clears) one credit card's or
+  loan's own statement password, encrypted on the account; 404 for an account that is neither (it calls
+  `statement_identity.set_statement_password`).
   `GET|PUT /settings` also return `statement: {identity: {first_name_set, last_name_set,
-  date_of_birth_set, pan_set, card_last4s_set}, questions: [{account_id, account_name, issuer,
+  date_of_birth_set, pan_set, card_last4s_set, mobile_set}, questions: [{account_id, account_name, issuer,
   status: "needs_password"|"wrong_password", statement_date}]}`: which parts are saved, and the cards
-  whose newest statement could not be opened (one per card). Never a value or a pattern id.
+  (or loans) whose newest statement or report could not be opened (one per account). Never a value or a pattern id.
 - `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
   isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence;
@@ -1408,6 +1410,57 @@ column for either.
 - **Validated against a real statement: pending.** The parsers are tested on synthetic statements in
   the shape text extraction gives; an anonymised real HDFC and ICICI statement stays to be added.
 
+### Loans (#541, ADR-0057)
+
+Why: the owner wants "how much do I owe" and "is my pledge safe" answered from Jarvis, for any
+lender, not one.
+
+- **The loan account.** `FinanceAccount.kind = "loan"` (home, vehicle, personal, a loan against
+  securities ...). Its `balance_minor` is what is **owed**. It is a liability: never in Available
+  (that sums bank and credit-card accounts only), never in Spent, never money on hand. `loans.py`
+  reads it: `loans_response` (one `LoanResponse` per open loan plus `total_outstanding_minor`),
+  `loan_label` (one line for the Assistant) and `loans_summary`. `GET /loans` returns the response.
+  Every figure besides the balance (limit, can still draw, collateral, cover %, shortfall, EMI, next
+  due, rate, other facts) is the newest `ok` report's own and null when the report does not state it.
+- **The AI reader.** A lender's loan report is read by the model, not a per-lender parser. The email
+  pass routes a PDF mail that is DKIM-signed by a bank or a trusted lender (`trust.loan_signer`) and is
+  named like a loan report (triage reason `loan_report`, `kind = statement`) to `loan_report.register`
+  (`processor.handle_statement`); `run_after_sync` then runs `loan_report.process_statements` after the
+  card pass. One model call per report (`capture/loan_reader.py`); the PAN, email and phone are masked
+  first.
+- **The grounding gate.** `loan_reader.ground` is pure and the trust boundary: an amount survives only if
+  the report text states that exact rupee figure, a percent only if stated, the account reference and
+  lender name only if they appear. Anything else is dropped (null), never guessed.
+- **The lender trust table.** `trust.LENDER_DKIM_DOMAINS`, one line per lender (domain to name), beside the
+  banks (`BANK_DKIM_DOMAINS`). Only mail signed by a bank or by one of these lenders can set a balance.
+  The account's institution comes from the signer, never from the model's lender name. A lender never
+  books an expense on its own mail (it is a `merchant` signer for ordinary mail). Adding a lender is
+  one table line.
+- **Locked PDFs.** The loan's own typed password first, then the lender's known formats and a generic
+  fallback built from the Statement identity (name, date of birth, PAN, the optional registered mobile)
+  and the loan account number (`statement_patterns.loan_candidates`). Bajaj, ICICI and Axis have their
+  own formats; the rest get the fallback. Only the id of the pattern that opened it is stored. When
+  none opens it the loan asks **once**: the same quiet Money question as a card
+  ("Password for <loan> statement?"), answered through `PUT /statement-password`
+  (`statement_identity.set_statement_password`); saving it or the identity retries the locked reports.
+  The identity's `mobile` is encrypted and write-only (`mobile_set`).
+- **Newest report wins.** The report with the latest `(as_of, received_at)` owns the account and sets its
+  balance; an older one is `superseded` and changes nothing; two loans at one lender never supersede each
+  other.
+- **Payments.** A debit to a loan (its last four beside "loan"/"EMI", or the lender's name for a non-bank
+  lender; `own_money.classify` with `lender_names`, also on the requeue path) is money **Moved** to the
+  loan, not spending. It lowers the balance only when dated on or after `balance_as_of` (a payment before
+  the last report is already in it); a balance with no date is lowered. Never below 0.
+- **The one-time backfill.** `own_money.loan_backfill_once` (run after `backfill_once`, marker
+  `loan-payment-backfill`) moves payments booked before the loan account existed, once per owner. With no
+  loan yet it waits.
+- **The Assistant.** `finance.summary` carries `loans` (one line per loan from `loans_summary`, quoted
+  through `capabilities.finance.untrusted` because the figures came from email) and `loans_label`
+  ("₹4,60,000 owed across 1 loan"; null with no loan). No new tool.
+- **LoanCard wording.** The Money `LoanCard` shows "Owed" with the lender and "as of <date>", then only the
+  figures the report stated (Limit, Can still draw, Collateral, Cover, EMI, Next due, rate). A short cover
+  adds "Short by ₹X: the lender may ask you to add collateral or repay".
+
 ### Holdings from CAS statements (#359)
 
 A **Holding** is what the owner holds per the last Consolidated Account Statement: instrument,
@@ -1552,7 +1605,8 @@ in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`. Under the Invested tile
 (`HoldingsDrawer`, grouped by kind); the settings drawer carries the two write-only CAS passwords (NSDL/CDSL and
 CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`), and the "Card
 statements" section (`StatementIdentityCard`, #528): the write-only Statement identity fields (a saved
-field shows only "Saved" with a Remove) and one password prompt per locked card.
+field shows only "Saved" with a Remove; the registered mobile is optional) and one password prompt per
+locked card or loan. The `LoanCard` (#541) sits in the Money workspace.
 "Needs a look" rows open their question in the Conversation (`useConversation.startMoneyReview`,
 then `conversationReveal` shows the rail); the Pane is `viewComponents/FinanceReviewView.tsx`, and
 the evidence list is one component (`components/finance/EvidenceItems.tsx`) shared with the drawer.

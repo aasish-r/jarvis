@@ -183,6 +183,7 @@ async def test_identity_is_write_only_encrypted_and_never_echoed(db, client, own
         "date_of_birth_set": True,
         "pan_set": True,
         "card_last4s_set": True,
+        "mobile_set": False,
     }
     settings = (await client.get("/api/finance/settings")).json()
     assert settings["statement"]["identity"]["pan_set"] is True
