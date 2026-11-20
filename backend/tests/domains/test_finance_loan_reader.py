@@ -163,7 +163,7 @@ def test_private_details_are_masked_and_the_account_number_kept():
         sender="Bajaj Finserv <noreply@bajajfinserv.in>",
         subject="LAS holding statement",
         received_at=RECEIVED,
-        body="Call us on 9123456780.",
+        body="Call us, mobile 9123456780.",
         pdf_text=fx.LAS_TEXT,
         nonce="n1",
     )
@@ -219,3 +219,53 @@ async def test_read_report_makes_one_deterministic_call_and_grounds_it():
     assert figures.emi_minor == 1_487_000
     assert figures.outstanding_charges_minor == 59_000
     assert figures.collateral_value_minor is None and figures.coverage_percent is None
+
+
+BAJAJ_LABELS = """Sanction Amount (Rs.)            10,00,000.00
+Loan Amount (Rs.)                 4,60,000.00
+"""
+
+
+@pytest.mark.parametrize(
+    ("minor", "text", "expected"),
+    [
+        (100_000_000, BAJAJ_LABELS, False),  # the sanction figure is not what is owed
+        (46_000_000, BAJAJ_LABELS, True),
+        (387_241_562, "Principal Outstanding      Rs. 38,72,415.62", True),
+        (46_000_000, "LOAN AMOUNT: 4,60,000.00", True),  # case-insensitive
+        (46_000_000, "Outstanding " + "x" * 90 + " 4,60,000.00", False),  # too far
+        (46_000_000, "Sanction 4,60,000.00 and nothing owed", False),
+    ],
+)
+def test_outstanding_must_follow_an_owed_label(minor, text, expected):
+    assert loan_reader.labelled_owed(minor, text) is expected
+
+
+def test_a_model_that_returns_the_sanction_as_outstanding_is_unreadable():
+    text = fx.LAS_TEXT
+    reading = fx.LAS_READING.model_copy(update={"outstanding": "10,00,000.00"})
+    assert _ground(reading, text) is None
+
+
+def test_a_percent_is_compared_as_a_number():
+    reading = fx.LAS_READING.model_copy(update={"interest_rate_percent": "8.6"})
+    figures = _ground(reading, fx.LAS_TEXT.replace("10.75%", "8.60%"))
+    assert figures is not None and figures.interest_rate_percent == "8.6"
+
+
+def test_only_a_labelled_phone_is_masked():
+    table = "Loan No   9876543210   Outstanding"
+    assert "9876543210" in loan_reader.mask_private(table)
+    assert "9876543210" not in loan_reader.mask_private("Contact No. 9876543210")
+    assert "9876543210" not in loan_reader.mask_private("Call Mobile: 9876543210")
+
+
+def test_a_bare_ten_digit_loan_number_in_a_table_cell_grounds():
+    text = fx.LAS_TEXT.replace("4LAS0000234760", "9123456780").replace(
+        "Mobile: " + fx.LAS_PHONE, ""
+    )
+    reading = fx.LAS_READING.model_copy(update={"account_ref": "9123456780"})
+    shown = loan_reader.source_text(subject="s", body="", pdf_text=text)
+    assert "9123456780" in loan_reader.report_text("", text)[1]
+    figures = ground(reading, source_text=shown, received_at=RECEIVED)
+    assert figures is not None and figures.last4 == "6780"
