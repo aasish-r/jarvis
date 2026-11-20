@@ -1,6 +1,23 @@
 import { Banner, Card, SectionLabel, Text } from "../../ui";
 import { formatInr, formatShortDate } from "../../lib/money";
-import type { FinanceLoan, FinanceLoans } from "../../types/finance";
+import type {
+  FinanceLoan,
+  FinanceLoanKind,
+  FinanceLoans,
+} from "../../types/finance";
+
+const KIND_LABELS: Partial<Record<FinanceLoanKind, string>> = {
+  securities: "Loan against securities",
+  home: "Home loan",
+  personal: "Personal loan",
+  vehicle: "Vehicle loan",
+  education: "Education loan",
+  gold: "Gold loan",
+  business: "Business loan",
+  credit_line: "Credit line",
+};
+
+const WARNING = "the lender may ask you to add collateral or repay";
 
 interface Props {
   /** Absent until read, and null when the read isn't shipped. */
@@ -26,16 +43,65 @@ function Figure({
   );
 }
 
+function money(minor: number | null | undefined): string | null {
+  return minor === null || minor === undefined ? null : formatInr(minor);
+}
+
 function LoanRow({ loan }: { loan: FinanceLoan }) {
   const shortfall = loan.shortfall_minor ?? 0;
+  const subtitle = [
+    loan.loan_kind ? KIND_LABELS[loan.loan_kind] : undefined,
+    loan.institution,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const figures: Array<[string, string | null, string]> = [
+    ["Limit", money(loan.drawing_power_minor), "loan-limit"],
+    [
+      "Can still draw",
+      money(loan.available_for_disbursement_minor),
+      "loan-can-draw",
+    ],
+    ["Collateral", money(loan.pledged_value_minor), "loan-collateral"],
+    [
+      "Cover",
+      loan.dp_to_loan_percent === null ? null : `${loan.dp_to_loan_percent}%`,
+      "loan-cover",
+    ],
+    ["EMI", money(loan.emi_minor), "loan-emi"],
+    [
+      "Next due",
+      loan.next_due_on ? formatShortDate(loan.next_due_on) : null,
+      "loan-next-due",
+    ],
+    [
+      "Rate",
+      loan.interest_rate_percent ? `${loan.interest_rate_percent}%` : null,
+      "loan-rate",
+    ],
+    [
+      "Interest",
+      loan.outstanding_interest_minor
+        ? formatInr(loan.outstanding_interest_minor)
+        : null,
+      "loan-interest",
+    ],
+    [
+      "Charges",
+      loan.outstanding_charges_minor
+        ? formatInr(loan.outstanding_charges_minor)
+        : null,
+      "loan-charges",
+    ],
+  ];
   return (
     <div className="space-y-2" data-testid={`money-loan-${loan.account_id}`}>
       <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
           <Text variant="body">{loan.name}</Text>
-          {loan.institution ? (
-            <Text variant="muted" className="block">
-              {loan.institution}
+          {subtitle ? (
+            <Text variant="muted" className="block" data-testid="loan-kind">
+              {subtitle}
             </Text>
           ) : null}
         </div>
@@ -52,35 +118,11 @@ function LoanRow({ loan }: { loan: FinanceLoan }) {
           </Text>
         </div>
       </div>
-      {loan.drawing_power_minor !== null ? (
-        <Figure
-          label="Drawing power"
-          value={formatInr(loan.drawing_power_minor)}
-        />
-      ) : null}
-      {loan.dp_to_loan_percent !== null ? (
-        <Figure label="DP to Loan" value={`${loan.dp_to_loan_percent}%`} />
-      ) : null}
-      {loan.pledged_value_minor !== null ? (
-        <Figure
-          label="Pledged value"
-          value={formatInr(loan.pledged_value_minor)}
-        />
-      ) : null}
-      {loan.outstanding_interest_minor ? (
-        <Figure
-          label="Interest"
-          value={formatInr(loan.outstanding_interest_minor)}
-          testId="loan-interest"
-        />
-      ) : null}
-      {loan.outstanding_charges_minor ? (
-        <Figure
-          label="Charges"
-          value={formatInr(loan.outstanding_charges_minor)}
-          testId="loan-charges"
-        />
-      ) : null}
+      {figures.map(([label, value, testId]) =>
+        value === null ? null : (
+          <Figure key={label} label={label} value={value} testId={testId} />
+        ),
+      )}
       {loan.as_of ? (
         <Text variant="dim" className="block">
           {`as of ${formatShortDate(loan.as_of)}`}
@@ -90,8 +132,8 @@ function LoanRow({ loan }: { loan: FinanceLoan }) {
         <Banner variant="inline" icon="⚠">
           <span data-testid="loan-shortfall">
             {shortfall > 0
-              ? `Shortfall ${formatInr(shortfall)}: ${loan.institution ?? "The lender"} may ask you to add shares or repay`
-              : `Coverage is low: ${loan.institution ?? "The lender"} may ask you to add shares or repay`}
+              ? `Short by ${formatInr(shortfall)}: ${WARNING}`
+              : `Cover is below 100%: ${WARNING}`}
           </span>
         </Banner>
       ) : null}
@@ -100,8 +142,8 @@ function LoanRow({ loan }: { loan: FinanceLoan }) {
 }
 
 /**
- * What is owed on each loan and how well the pledged shares cover it. Loans
- * are debts held beside the month, never part of Available.
+ * What is owed on each loan, from any lender, and the figures its newest report
+ * stated. Loans are debts held beside the month, never part of Available.
  */
 export function LoanCard({ loans }: Props) {
   if (!loans || loans.loans.length === 0) return null;
