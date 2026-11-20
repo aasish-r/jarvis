@@ -281,8 +281,9 @@ MONEY_REVIEW_GUIDANCE = (
     'expense" and call the tool it returns. To pick one of the answers (including '
     '"yes it\'s mine"), pass it as the answer; to say what it is in other words (a '
     "title, Head, tags, type or who was paid), set those fields with status "
-    '"posted" so it stops waiting. If it holds for this payee from now on ("always", '
-    '"every time"), also pass for_payee=true. Leave the id out to mean this payment, and pass the '
+    '"posted" so it stops waiting. A question about what the payee is is '
+    "answered for the payee from now on by default; pass for_payee=false only if the user "
+    "says it is just this one. Leave the id out to mean this payment, and pass the "
     'id for any other one. An account that is not theirs ("not my card") is archived by '
     "the user in Money settings, never from chat. Each answer returns the next open "
     "question: offer it. This state is re-read every turn — trust it over anything said earlier."

@@ -929,13 +929,13 @@ async def _teach_payee(
     rule_before: dict[str, Any],
     siblings: Sequence[FinanceTransaction],
 ) -> tuple[str, int]:
-    """Teach the answered row's payee rule, then post the siblings the rule filled.
+    """Teach the answered row's payee rule; it answers the siblings it fills.
 
     The rule learns the fields the answer changed (mirroring the Money screen's
     "Always for this payee" after a correction); an answer that changed none is
     the owner confirming the row as it stands, so the server default applies.
-    Posting is a status-only update, which never claims a row (``user_edited``).
-    Returns ``(rule undo token, siblings posted)``.
+    The rule application posts the group's siblings itself (a status-only
+    update, which never claims a row). Returns ``(rule undo token, siblings posted)``.
     """
     now = service.rule_values(row)
     # Only a changed field that now holds a value is taught: one the answer
@@ -948,10 +948,9 @@ async def _teach_payee(
     _rule, _applied, token = await service.apply_rule_from_transaction(
         db, user_id, row, fields=changed or None
     )
-    posted = 0
-    for sibling in siblings:
-        await service.update_transaction(db, user_id, sibling, {"status": "posted"})
-        posted += sibling.status == "posted"
+    # The rule application already posted the waiting rows of this payee's
+    # group (status-only, never claiming them); count the ones it answered.
+    posted = sum(1 for sibling in siblings if sibling.status == "posted")
     return token, posted
 
 
@@ -964,9 +963,9 @@ async def _apply_answer(
 ) -> CapabilityResult:
     """Write one answer exactly like the Money PATCH and move on to the next question.
 
-    ``for_payee`` left unset is on when the question is a payee group (the
-    review said "…and N more"): one answer covers the group. ``False`` answers
-    this payment alone.
+    ``for_payee`` left unset is on whenever the row waits on a payee (type)
+    question and the answer posts it, group or not: the answer teaches the
+    payee and covers the rest of the group. ``False`` answers this payment alone.
     """
     db, user_id = context.db, context.user_id
     question = await review_queue.question_for_transaction(db, user_id, row.id)
@@ -979,7 +978,7 @@ async def _apply_answer(
         for_payee = (
             question is not None
             and question.kind == "row"
-            and question.waiting_count > 1
+            and review_queue.payee_group_key(row) is not None
             and data.get("status") == "posted"
         )
     if for_payee and data.get("status") != "posted":
@@ -1217,7 +1216,7 @@ class UpdateExpenseInput(BaseModel):
     status: TransactionStatus | None = None
     for_payee: bool | None = Field(
         default=None,
-        description="Teach the payee rule; unset = on when more from the payee wait.",
+        description="Teach the payee rule; unset = on when the row asks what its payee is.",
     )
     value_from: str | None = Field(
         default=None, description="Bill (name or id) that saved/earned this; empty unlinks."
@@ -1318,6 +1317,14 @@ async def _run_update_expense(
         )
     if was_waiting and params.value_from is not None:
         raise ValueError("Answer that payment's question first; then link it to a Bill.")
+    if (
+        was_waiting
+        and "status" not in data
+        and {"head", "direction", "tags", "title"} & set(data)
+        and review_queue.payee_group_key(transaction) is not None
+    ):
+        # Saying what a payee-question row is answers that question.
+        data["status"] = "posted"
     if was_waiting:
         # An edit on a row that needs a look answers it (an option, or the
         # owner's own words with status posted).

@@ -181,7 +181,12 @@ describe("finance.review View Component", () => {
   });
 
   it("answers a payee group for the payee unless switched off", async () => {
-    const invoke = renderView(payload({ payee_waiting_count: 4 }));
+    const invoke = renderView(
+      payload({
+        payee_waiting_count: 4,
+        transaction: row({ payee_question: true }),
+      }),
+    );
 
     expect(screen.getByText("4 more from Sri Sita Rama Fuels")).toBeVisible();
     const toggle = screen.getByRole("switch", {
@@ -196,6 +201,26 @@ describe("finance.review View Component", () => {
         expense_id: "t-fuel",
         answer: "Travel",
         for_payee: false,
+      }),
+    );
+  });
+
+  it("teaches the payee by default on a lone payee question too", async () => {
+    const invoke = renderView(
+      payload({ transaction: row({ payee_question: true }) }),
+    );
+
+    expect(screen.queryByText(/more from/)).toBeNull();
+    expect(
+      screen.getByRole("switch", { name: "Always for Sri Sita Rama Fuels" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Travel" }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("finance.review", "answer", {
+        expense_id: "t-fuel",
+        answer: "Travel",
+        for_payee: true,
       }),
     );
   });

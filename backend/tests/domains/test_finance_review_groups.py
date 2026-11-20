@@ -195,9 +195,11 @@ async def test_an_assistant_answer_on_a_group_covers_it_unless_it_does_not_post(
     rows = [await _person_row(db, sample_user.id, amount=100000 + n * 100) for n in range(3)]
     await db.commit()
 
-    # An edit that does not post the row answers nothing, so nothing rides along;
-    # the owner's edit also takes that row out of the group (a rule never claims it).
-    await _run(db, sample_user, "finance.update_expense", {"expense_id": rows[0].id, "title": "x"})
+    # A note says nothing about what the payee is, so nothing is answered. A
+    # title the owner set takes that row out of the group (a rule never claims
+    # it) without answering it: the edit goes straight to the service.
+    await _run(db, sample_user, "finance.update_expense", {"expense_id": rows[0].id, "note": "x"})
+    await service.update_transaction(db, sample_user.id, rows[0], {"title": "Mine to sort"})
     for row in rows:
         await db.refresh(row)
     assert [row.status for row in rows] == ["needs_review"] * 3
@@ -228,3 +230,174 @@ async def test_a_one_payment_question_never_rides_along(db, sample_user):
 
     await db.refresh(duplicate)
     assert duplicate.status == "needs_review"
+
+
+# --- A rule application answers the payee's waiting type questions -------------
+
+
+async def _rule_from(db, user, source, **changes):
+    """The drawer path: the owner's edit posts the row, then "Always for this payee"."""
+    await service.update_transaction(db, user.id, source, {"status": "posted", **changes})
+    await db.commit()
+    return await service.apply_rule_from_transaction(db, user.id, source, fields=["direction"])
+
+
+async def test_the_drawer_rule_posts_the_waiting_group_and_undo_restores_it(db, sample_user):
+    source = await _person_row(db, sample_user.id, amount=100000)
+    sibling = await _person_row(db, sample_user.id, amount=200000)
+    other_side = await _person_row(db, sample_user.id, amount=700000, direction="income")
+    await db.commit()
+
+    _rule, applied, token = await _rule_from(db, sample_user, source, direction="family")
+
+    await db.refresh(sibling)
+    await db.refresh(other_side)
+    assert (sibling.status, sibling.direction, sibling.user_edited) == ("posted", "family", False)
+    assert other_side.status == "needs_review"  # the other side of the money flow
+    assert applied == 2  # the sibling, and the other side retyped (family is both sides)
+    questions = await review_queue.open_questions(db, sample_user.id)
+    assert [q.member_ids for q in questions] == [(other_side.id,)]
+    assert len(await _pending_items(db, sample_user.id)) == 1
+
+    assert await service.undo_rule_application(db, sample_user.id, token)
+
+    await db.refresh(sibling)
+    assert (sibling.status, sibling.direction) == ("needs_review", "expense")
+    groups = await review_queue.open_questions(db, sample_user.id)
+    assert any(sibling.id in q.member_ids for q in groups)
+
+
+async def test_the_rule_leaves_edited_account_and_one_payment_rows_waiting(db, sample_user):
+    source = await _person_row(db, sample_user.id, amount=100000)
+    edited = await _person_row(db, sample_user.id, amount=200000)
+    await service.update_transaction(db, sample_user.id, edited, {"title": "Mine to sort"})
+    duplicate = await _one_payment_row(db, sample_user.id, amount=300000)
+    account = await service.create_account(
+        db, sample_user.id, {"name": "HDFC", "kind": "bank", "discovered": True}
+    )
+    asking_account = await service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "amount_minor": 400000,
+            "occurred_on": DAY,
+            "direction": "expense",
+            "counterparty": PERSON,
+            "merchant": PERSON,
+            "source": "gmail",
+            "account_id": account.id,
+            "status": "needs_review",
+            "review_question": service.account_review_question(account),
+            "review_options": service.account_review_options(),
+        },
+    )
+    await db.commit()
+
+    await _rule_from(db, sample_user, source, direction="family")
+
+    for row in (edited, duplicate, asking_account):
+        await db.refresh(row)
+        assert row.status == "needs_review"
+
+
+async def test_a_lone_type_question_teaches_the_payee_and_reapplies_to_posted_rows(db, sample_user):
+    earlier = await service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "amount_minor": 50000,
+            "occurred_on": DAY - timedelta(days=30),
+            "direction": "expense",
+            "counterparty": PERSON,
+            "merchant": PERSON,
+            "source": "gmail",
+        },
+    )
+    lone = await _person_row(db, sample_user.id, amount=100000)
+    await db.commit()
+    view = (await finance_review_view(db, sample_user.id, lone.id)).params
+    assert view["transaction"]["payee_question"] is True
+    assert view["payee_waiting_count"] == 0
+
+    result = await _run(
+        db, sample_user, "finance.answer_review", {"expense_id": lone.id, "answer": "Family"}
+    )
+
+    assert result.undo.params["rule_undo"]
+    rule = await service.find_payee_rule(db, sample_user.id, PERSON)
+    assert rule is not None and rule.direction == "family"
+    await db.refresh(earlier)
+    assert earlier.direction == "family"
+
+
+async def test_for_payee_false_on_a_lone_question_teaches_nothing(db, sample_user):
+    lone = await _person_row(db, sample_user.id, amount=100000)
+    await db.commit()
+
+    await _run(
+        db,
+        sample_user,
+        "finance.answer_review",
+        {"expense_id": lone.id, "answer": "Spending", "for_payee": False},
+    )
+
+    assert await service.find_payee_rule(db, sample_user.id, PERSON) is None
+
+
+async def test_a_per_payment_question_does_not_teach_by_default(db, sample_user):
+    duplicate = await _one_payment_row(db, sample_user.id, amount=100000)
+    await db.commit()
+    view = (await finance_review_view(db, sample_user.id, duplicate.id)).params
+    assert view["transaction"]["payee_question"] is False
+
+    await _run(
+        db,
+        sample_user,
+        "finance.answer_review",
+        {"expense_id": duplicate.id, "answer": "Yes, separate"},
+    )
+
+    assert await service.find_payee_rule(db, sample_user.id, PERSON) is None
+
+
+async def test_own_words_on_a_type_question_post_it_and_sweep_the_payee(db, sample_user):
+    rows = [await _person_row(db, sample_user.id, amount=100000 + n * 100) for n in range(3)]
+    await db.commit()
+
+    result = await _run(
+        db, sample_user, "finance.update_expense", {"expense_id": rows[0].id, "tags": ["rent"]}
+    )
+
+    for row in rows:
+        await db.refresh(row)
+        assert row.status == "posted"
+        assert row.tags == ["rent"]
+    assert "2 more from them resolved" in result.output["summary"]
+    assert await review_queue.open_questions(db, sample_user.id) == []
+
+
+async def test_own_words_on_a_per_payment_question_still_wait(db, sample_user):
+    duplicate = await _one_payment_row(db, sample_user.id, amount=100000)
+    await db.commit()
+
+    await _run(
+        db, sample_user, "finance.update_expense", {"expense_id": duplicate.id, "tags": ["rent"]}
+    )
+
+    await db.refresh(duplicate)
+    assert duplicate.status == "needs_review"
+
+
+async def test_one_undo_restores_the_whole_answer(db, sample_user):
+    rows = [await _person_row(db, sample_user.id, amount=100000 + n * 100) for n in range(3)]
+    await db.commit()
+    result = await _run(
+        db, sample_user, "finance.answer_review", {"expense_id": rows[0].id, "answer": "Family"}
+    )
+
+    await _run(db, sample_user, result.undo.capability, result.undo.params)
+
+    for row in rows:
+        await db.refresh(row)
+        assert (row.status, row.direction) == ("needs_review", "expense")
+    assert await service.find_payee_rule(db, sample_user.id, PERSON) is None

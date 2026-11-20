@@ -109,6 +109,8 @@ export interface FinanceTransaction {
   review_options: FinanceReviewOption[];
   /** True after any owner edit; automated passes never overwrite it. */
   user_edited: boolean;
+  /** Waiting on a payee (type) question: an answer teaches the payee by default. */
+  payee_question?: boolean;
   evidence_count: number;
   created_at: string;
   updated_at: string;

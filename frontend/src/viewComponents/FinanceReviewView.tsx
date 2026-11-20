@@ -56,10 +56,11 @@ export function FinanceReviewView({
     DIRECTION_LABELS[row.direction as keyof typeof DIRECTION_LABELS] ??
     row.direction;
   const teachPayee = Boolean(payload.can_teach_payee && payee);
-  // A payee group (more payments from the payee wait on this same question)
+  // A question about what the payee is (alone or with more from the payee)
   // is answered for the payee unless the owner switches it off.
-  const grouped = teachPayee && payload.payee_waiting_count > 0;
-  const always = teachPayee && (flipped?.row === row.id ? flipped.on : grouped);
+  const payeeQuestion = teachPayee && Boolean(row.payee_question);
+  const always =
+    teachPayee && (flipped?.row === row.id ? flipped.on : payeeQuestion);
   const meta = [formatShortDate(row.occurred_on), account, row.place]
     .filter(Boolean)
     .join(" · ");
@@ -72,7 +73,7 @@ export function FinanceReviewView({
       await viewActions.invokeAction(componentId, "answer", {
         expense_id: row.id,
         answer: label,
-        ...(always || grouped ? { for_payee: always } : {}),
+        ...(always || payeeQuestion ? { for_payee: always } : {}),
       });
     } catch {
       setError("That answer didn't save. Try again, or tell me in chat.");
