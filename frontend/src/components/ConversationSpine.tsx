@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useConversation } from "../hooks/useConversation";
 import { ViewActionsProvider } from "../viewComponents";
 import { BoardCoachProvider } from "./BoardCoachContext";
@@ -10,6 +11,34 @@ export function ConversationSpineProvider({
   children: ReactNode;
 }) {
   const conversation = useConversation();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  /**
+   * A destructive view write comes back staged, with the confirmation as the
+   * new Panel Set. The Panel Set lives at `/` (a Workspace route shows the
+   * Workspace instead), so a write staged from a Workspace — a goal card's
+   * Delete — goes home to its confirm, the way a Money review and Clear do.
+   */
+  const invokeAction: typeof conversation.invokeAction = async (
+    componentId,
+    actionId,
+    params,
+  ) => {
+    const result = await conversation.invokeAction(
+      componentId,
+      actionId,
+      params,
+    );
+    if (
+      result.status === "pending" &&
+      result.views?.length &&
+      location.pathname !== "/"
+    ) {
+      navigate("/");
+    }
+    return result;
+  };
 
   return (
     <ConversationSpineContext.Provider value={conversation}>
@@ -24,7 +53,7 @@ export function ConversationSpineProvider({
             approvePending: conversation.approvePending,
             rejectPending: conversation.rejectPending,
             undoAction: conversation.undoAction,
-            invokeAction: conversation.invokeAction,
+            invokeAction,
           }}
         >
           {children}

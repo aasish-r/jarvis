@@ -25,35 +25,58 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     outputs:
-      deploy: ${{ steps.filter.outputs.deploy }}
+      sha: ${{ steps.decide.outputs.sha }}
+      deploy: ${{ steps.decide.outputs.deploy }}
+    env:
+      SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      # Same host as e2e-staging.yml. Public, so this job needs no environment.
+      STAGING_URL: https://staging.jarvis-assist.help
     steps:
-      - name: Download deploy flag
-        if: ${{ github.event_name == 'workflow_run' }}
-        uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: deploy-flag
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-          path: /tmp
+          ref: ${{ env.SHA }}
 
-      - name: Determine if deploy is needed
-        id: filter
+      # Compare this commit with what the staging VM actually serves (the sha
+      # /api/health reports), not with the previous push. A push's own diff
+      # missed code on 2026-11-19: the code push's CI was cancelled by a newer
+      # docs-only push, whose diff said "no deploy". Diffing against the served
+      # sha means any deployable change still missing from staging deploys,
+      # however many pushes or cancelled runs came in between, while a docs-only
+      # push on top of an up-to-date staging leaves the VM alone. When the
+      # served sha can't be read or fetched, deploy: a redundant deploy is cheap,
+      # a stale staging is not.
+      - name: Decide whether the VM needs this commit
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "Manual dispatch: deploying $SHA."
             echo "deploy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          if [ -f /tmp/deploy-flag.txt ]; then
-            val=$(cat /tmp/deploy-flag.txt)
-            echo "Found deploy flag from triggering run: $val"
-            echo "deploy=$val" >> "$GITHUB_OUTPUT"
+          served=$(curl -fsS --max-time 10 --retry 3 --retry-all-errors "$STAGING_URL/api/health" \
+            | jq -r '.sha // "unknown"') || served=unknown
+          echo "Staging serves: $served; this run: $SHA"
+
+          # What changes the running app (git pathspecs).
+          deployable=(backend frontend Dockerfile 'docker-compose*.yml' deploy Caddyfile
+            .github/workflows/deploy-staging.yml .github/workflows/deploy-prod.yml .github/workflows/_deploy-env.yml)
+
+          if ! [[ "$served" =~ ^[0-9a-f]{40}$ ]] || ! git fetch --depth=1 --no-tags origin "$served"; then
+            echo "Can't tell which commit staging runs; deploying."
+            deploy=true
+          elif git diff --quiet "$served" "$SHA" -- "${deployable[@]}"; then
+            echo "Staging already serves this commit's deployable code; building the image only."
+            deploy=false
           else
-            # Build the image even if the flag is missing, but still deploy: the
-            # image must exist on every main commit so a release tag can promote it.
-            echo "Deploy flag artifact not found, defaulting to true to be safe."
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Deployable files staging lacks:"
+            git diff --name-only "$served" "$SHA" -- "${deployable[@]}"
+            deploy=true
           fi
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: changes
@@ -61,13 +84,13 @@ jobs:
     with:
       environment: staging
       mode: build
-      sha: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      sha: ${{ needs.changes.outputs.sha }}
       service: jarvis-staging.service
       workdir: /opt/jarvis-staging
       compose_file: docker-compose.staging.yml
       image_env: /etc/jarvis-staging/image.env
       project: jarvis-staging
       env_tag: staging
-      # Docs-only pushes still build the image (so a later release tag can
-      # promote it) but do not touch the VM.
+      # Every main commit still builds its image (so a later release tag can
+      # promote it); only commits that change what staging serves touch the VM.
       deploy_to_vm: ${{ needs.changes.outputs.deploy == 'true' }}

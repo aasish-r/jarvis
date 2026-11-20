@@ -1,7 +1,7 @@
 name: E2E Staging
 
-# Runs the committed Playwright journey specs headless against staging once a
-# staging deploy has actually landed. Never targets production: the Playwright
+# Runs the committed Playwright journey specs headless against staging after
+# every successful staging deploy. Never targets production: the Playwright
 # config refuses the prod host.
 on:
   workflow_run:
@@ -25,50 +25,31 @@ jobs:
     env:
       E2E_BASE_URL: https://staging.jarvis-assist.help
     steps:
-      # A docs-only push reports "Deploy Staging" as green without touching the
-      # VM. The deploy job's smoke test only runs when it really deployed.
-      - name: Check that staging was actually deployed
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          smoke=$(gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/jobs" \
-            --jq '[.jobs[].steps[]? | select(.name == "Smoke test") | .conclusion] | first // "none"')
-          echo "Smoke test step conclusion: $smoke"
-          if [ "$smoke" = "success" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Staging was not redeployed for this run; skipping e2e."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
+      # The journeys run after every green Deploy Staging; nothing here skips
+      # them. They used to be skipped when that run hadn't touched the VM, and
+      # the run still showed green: on 2026-11-19 staging lacked a feature
+      # while E2E passed having tested nothing. A green Deploy Staging now
+      # means staging serves this commit's code (deployed and smoke-tested at
+      # this sha, or already serving identical code), and the journeys take
+      # ~1.5 min, so re-running them after a docs-only push costs little.
+      # The one reason left to not run them, missing secrets, fails the run.
       - name: Check test account secrets
-        id: secrets
-        if: steps.gate.outputs.run == 'true'
         env:
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
         run: |
           if [ -z "$E2E_EMAIL" ] || [ -z "$E2E_PASSWORD" ]; then
-            echo "E2E_EMAIL / E2E_PASSWORD are not set; skipping e2e."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::error::E2E_EMAIL / E2E_PASSWORD are not set, so no journey can run. Add them as repository secrets."
+            exit 1
           fi
+          echo "Staging serves: $(curl -fsS --max-time 10 "$E2E_BASE_URL/api/health" || echo unreachable)"
 
       - name: Checkout
-        if: steps.secrets.outputs.run == 'true'
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Set up Node
-        if: steps.secrets.outputs.run == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -76,17 +57,14 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        if: steps.secrets.outputs.run == 'true'
         working-directory: frontend
         run: npm ci
 
       - name: Install Chromium
-        if: steps.secrets.outputs.run == 'true'
         working-directory: frontend
         run: npx playwright install --with-deps chromium
 
       - name: Run journeys
-        if: steps.secrets.outputs.run == 'true'
         working-directory: frontend
         env:
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
@@ -94,7 +72,7 @@ jobs:
         run: npx playwright test
 
       - name: Upload report
-        if: ${{ !cancelled() && steps.secrets.outputs.run == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report

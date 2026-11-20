@@ -71,4 +71,4 @@ async def test_spa_fallback_api_routes_return_json_404(spa_client):
 async def test_spa_fallback_api_health_still_works(spa_client):
     response = await spa_client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json()["status"] == "ok"

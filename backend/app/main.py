@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -135,7 +136,10 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok"}
+    # GIT_SHA is baked into the image at build time (Dockerfile ARG). The
+    # staging deploy compares it with main to decide whether the VM is stale,
+    # and the smoke test waits until it matches the commit it just deployed.
+    return {"status": "ok", "sha": os.environ.get("GIT_SHA") or "unknown"}
 
 
 static_dir = Path(__file__).parent.parent / "static"

@@ -115,6 +115,9 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          # Reported by /api/health, so a deploy can prove which commit is live.
+          build-args: |
+            GIT_SHA=${{ inputs.sha }}
           tags: |
             ${{ steps.image.outputs.pinned }}
             ${{ env.IMAGE_BASE }}:${{ inputs.env_tag }}
@@ -161,21 +164,34 @@ jobs:
       # App boot dominates this step; poll tightly so a fast boot is not
       # rounded up to the next 10s tick. The 300s budget covers the observed
       # 53-149s boots with room to spare.
+      #
+      # Healthy is not enough: /api/health must report the sha this run
+      # deployed, so an old container still answering can't pass. Promoted
+      # images built before the sha was baked in report "unknown"; those pass
+      # with a warning so a rollback to an old tag keeps working.
       - name: Smoke test
         if: inputs.deploy_to_vm
+        env:
+          EXPECTED_SHA: ${{ inputs.sha }}
+          MODE: ${{ inputs.mode }}
         run: |
           deadline=$((SECONDS + 300))
           attempt=0
           while (( SECONDS < deadline )); do
             attempt=$((attempt + 1))
-            if curl -fsS --max-time 5 -o /dev/null "${SMOKE_URL}/api/health"; then
-              echo "Healthy after ${attempt} attempt(s)."
+            served=$(curl -fsS --max-time 5 "${SMOKE_URL}/api/health" | jq -r '.sha // "unknown"') || served=""
+            if [[ "$served" == "$EXPECTED_SHA" ]]; then
+              echo "Healthy and serving ${EXPECTED_SHA} after ${attempt} attempt(s)."
               exit 0
             fi
-            echo "Attempt ${attempt}: not healthy yet; retrying in 2s"
+            if [[ "$served" == "unknown" && "$MODE" == "promote" ]]; then
+              echo "::warning::Healthy, but this image predates sha reporting; can't confirm it is ${EXPECTED_SHA}."
+              exit 0
+            fi
+            echo "Attempt ${attempt}: ${served:-not healthy} (want ${EXPECTED_SHA}); retrying in 2s"
             sleep 2
           done
-          echo "Smoke test failed after ${attempt} attempts (~300s)." >&2
+          echo "Smoke test failed after ${attempt} attempts (~300s): never saw ${EXPECTED_SHA} served." >&2
           exit 1
 
       # Reclaim disk by deleting images not in use by a running container.
