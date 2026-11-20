@@ -26,6 +26,7 @@ from app.domains.finance.capture.amounts import money_figures
 from app.domains.finance.capture.trust import (
     BANK_DKIM_DOMAINS,
     INVESTMENT_DKIM_DOMAINS,
+    LENDER_DKIM_DOMAINS,
     MERCHANT_DKIM_DOMAINS,
     sender_class,
 )
@@ -310,7 +311,12 @@ def _clean_name(raw: str) -> str | None:
 def institution_known(name: str) -> bool:
     """A bank, platform or merchant name is not a person."""
     lowered = name.lower()
-    tables = (BANK_DKIM_DOMAINS, INVESTMENT_DKIM_DOMAINS, MERCHANT_DKIM_DOMAINS)
+    tables = (
+        BANK_DKIM_DOMAINS,
+        INVESTMENT_DKIM_DOMAINS,
+        MERCHANT_DKIM_DOMAINS,
+        LENDER_DKIM_DOMAINS,
+    )
     return any(
         institution.lower() in lowered or lowered in institution.lower()
         for table in tables

@@ -360,6 +360,7 @@ export interface FinanceStatementIdentityState {
   date_of_birth_set: boolean;
   pan_set: boolean;
   card_last4s_set: boolean;
+  mobile_set: boolean;
 }
 
 /** One card whose statement PDF is locked and needs its own password (#528). */
@@ -383,6 +384,7 @@ export interface FinanceStatementIdentityUpdate {
   date_of_birth?: string | null;
   pan?: string | null;
   card_last4s?: string[] | null;
+  mobile?: string | null;
 }
 
 export interface FinanceSettings {

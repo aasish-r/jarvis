@@ -17,6 +17,7 @@ const EMPTY: FinanceStatementState = {
     date_of_birth_set: false,
     pan_set: false,
     card_last4s_set: false,
+    mobile_set: false,
   },
   questions: [],
 };
@@ -76,6 +77,40 @@ describe("StatementIdentityCard", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Remove PAN" }));
     expect(onSaveIdentity).toHaveBeenCalledWith({ pan: null });
+  });
+
+  it("takes the optional registered mobile, write-only like PAN", async () => {
+    const onSaveIdentity = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <StatementIdentityCard
+        state={EMPTY}
+        onSaveIdentity={onSaveIdentity}
+        onSavePassword={vi.fn()}
+      />,
+    );
+    type("Registered mobile", "9876543210");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save statement identity" }),
+    );
+    await waitFor(() =>
+      expect(onSaveIdentity).toHaveBeenCalledWith({ mobile: "9876543210" }),
+    );
+    rerender(
+      <StatementIdentityCard
+        state={{ ...EMPTY, identity: { ...EMPTY.identity, mobile_set: true } }}
+        onSaveIdentity={onSaveIdentity}
+        onSavePassword={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("Registered mobile")).toHaveValue("");
+    expect(screen.getByLabelText("Registered mobile")).toHaveAttribute(
+      "placeholder",
+      "Saved",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Registered mobile" }),
+    );
+    expect(onSaveIdentity).toHaveBeenLastCalledWith({ mobile: null });
   });
 
   it("asks for a locked card's password, one question per card", async () => {

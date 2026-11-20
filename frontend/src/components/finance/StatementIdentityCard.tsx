@@ -13,12 +13,17 @@ interface Props {
   onSavePassword(accountId: string, password: string | null): Promise<void>;
 }
 
-type TextKey = "first_name" | "last_name" | "date_of_birth" | "pan";
+type TextKey = "first_name" | "last_name" | "date_of_birth" | "pan" | "mobile";
 
 const FIELDS: {
   key: TextKey;
   label: string;
-  setKey: "first_name_set" | "last_name_set" | "date_of_birth_set" | "pan_set";
+  setKey:
+    | "first_name_set"
+    | "last_name_set"
+    | "date_of_birth_set"
+    | "pan_set"
+    | "mobile_set";
   type?: "date";
 }[] = [
   { key: "first_name", label: "First name", setKey: "first_name_set" },
@@ -30,6 +35,7 @@ const FIELDS: {
     type: "date",
   },
   { key: "pan", label: "PAN", setKey: "pan_set" },
+  { key: "mobile", label: "Registered mobile", setKey: "mobile_set" },
 ];
 
 /**
@@ -50,6 +56,7 @@ export function StatementIdentityCard({
     last_name: "",
     date_of_birth: "",
     pan: "",
+    mobile: "",
   });
   const [cards, setCards] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,7 +82,13 @@ export function StatementIdentityCard({
     setError(null);
     try {
       await onSaveIdentity(body);
-      setValues({ first_name: "", last_name: "", date_of_birth: "", pan: "" });
+      setValues({
+        first_name: "",
+        last_name: "",
+        date_of_birth: "",
+        pan: "",
+        mobile: "",
+      });
       setCards("");
     } catch (err) {
       console.error("Statement identity save failed", err);
@@ -105,7 +118,9 @@ export function StatementIdentityCard({
       <SectionLabel>Card statements</SectionLabel>
       <Text variant="muted" className="mt-2 block">
         Enter these yourself. They unlock your HDFC and ICICI card statement
-        PDFs so Jarvis can read fees, cashback and reward points. They are
+        PDFs and your lenders' loan reports so Jarvis can read fees, cashback,
+        reward points and what you owe. The registered mobile is optional; some
+        lenders lock their PDF with it. They are
         encrypted when saved, never shown again and never shared with the
         assistant.
       </Text>
