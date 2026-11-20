@@ -56,6 +56,29 @@ The Available line shows what you can spend from today to the next payday. Expan
 
 When Jarvis can't settle an entry, it asks you. Waiting items show on the Spent tile ("+ ₹X waiting on you") and under the "Needs a look" filter. Tap **Answer ›** to reply with one tap, such as a Head, "Always for {payee}", or "Not mine" for an unknown account. A "probably" figure estimates the waiting items that are likely real spending, but it is never added to Spent.
 
+### Loans
+
+A **loan account** is money you owe, such as a loan against shares, a home loan or a vehicle loan. Its balance is what you still **owe**. It is a debt, not money you have, so it never counts in **Available** or in **Spent**.
+
+**How a loan appears.** When a bank or a lender Jarvis trusts emails you a loan report as a PDF, Jarvis reads it with AI. It then checks every figure against the report text. A figure the report doesn't state word for word is dropped, never guessed. The lender is taken from who really sent the mail, not from what the report says. The newest report wins and sets what you owe; an older one changes nothing.
+
+**Locked PDFs.** Jarvis tries the password formats lenders commonly use, built from your Statement identity in Money settings (name, date of birth, PAN and, if you add it, your registered mobile number) and the loan number. If none opens the report, Jarvis asks you once: "Password for <loan> statement?". Your answer is saved and the locked reports are tried again. The mobile number is write-only.
+
+**Payments count as moved, not spent.** A payment from your bank to the lender is money **moved** to the loan, not spending. It also lowers what you owe if it was made after the report's date. A small payment to the same lender that Jarvis can't tie to one loan stays as it was.
+
+**The Loan card.** Money shows a **Loan** card with, for each loan, the lender and "as of" date, and these rows when the report states them:
+
+- **Owed**: what you still owe.
+- **Limit**: the most the lender will lend against your collateral.
+- **Can still draw**: how much more you can take.
+- **Collateral**: the value of what you pledged.
+- **Cover**: the limit as a percent of what you owe.
+- **EMI**: your monthly instalment.
+- **Next due**: when it is due.
+- **Rate**: the interest rate.
+
+A row the report doesn't state is left out. If your cover is short, a warning shows "Short by ₹X: the lender may ask you to add collateral or repay". Payments made since the report are taken off what you owe, and the shortfall is worked out again.
+
 ### Investments and family
 
 The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual funds and bonds. They come from your latest statement and are "Not live prices." Money sent to or received from family appears on its own "Family" line and is never counted as spending or income.
@@ -68,6 +91,7 @@ The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual fund
 - "Track Netflix as a monthly bill of ₹499, due on the 5th."
 - "That Swiggy one is Dining, and always do that for Swiggy."
 - "Set ₹8,000 as the planned cost of the flight-booking task."
+- "How much do I owe on my loan, and is my pledge safe?"
 
 Money changes apply straight away with an "Undo" button. Deleting an expense from its drawer also shows an undo toast. See [trust and privacy](/start/trust-and-privacy/). Jarvis can't add Heads or rename accounts for you.
 
@@ -79,4 +103,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 - **Head**: an expense category.
 - **One-off**: an irregular spend, flagged so trends can separate it.
 - **Moved between yours**: transfers between your own accounts, never spending.
+- **Owed**: what a loan account still costs you to clear. Never part of Available.
 - **Money on hand**: the sum of your bank balances only.
