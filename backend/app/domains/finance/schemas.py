@@ -255,6 +255,8 @@ class TransactionResponse(BaseModel):
     review_question: str | None = None
     review_options: list[ReviewOption] = Field(default_factory=list)
     user_edited: bool = False
+    payee_question: bool = False
+    """The row waits on a payee (type) question: an answer teaches the payee by default."""
     evidence_count: int = 0
     remembered: RememberedValue | None = None
     """The value distilled from the Note, with its Memory id so the drawer can forget it."""
@@ -270,6 +272,8 @@ def serialize_transaction(
     evidence_count: int = 0,
     remembered: RememberedValue | None = None,
 ) -> TransactionResponse:
+    from app.domains.finance.review_queue import payee_group_key  # lazy: it builds on service
+
     return TransactionResponse(
         id=transaction.id,
         occurred_on=transaction.occurred_on,
@@ -299,6 +303,8 @@ def serialize_transaction(
             ReviewOption.model_validate(option) for option in transaction.review_options or []
         ],
         user_edited=bool(transaction.user_edited),
+        payee_question=transaction.status == "needs_review"
+        and payee_group_key(transaction) is not None,
         evidence_count=evidence_count,
         remembered=remembered,
         created_at=transaction.created_at,

@@ -69,7 +69,7 @@ function DrawerBody({
 }: Props & { transaction: FinanceTransaction }) {
   const [draft, setDraft] = useState(() => draftFrom(transaction));
   const [errors, setErrors] = useState<DraftErrors>({});
-  const [always, setAlways] = useState(false);
+  const [always, setAlways] = useState(Boolean(transaction.payee_question));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);

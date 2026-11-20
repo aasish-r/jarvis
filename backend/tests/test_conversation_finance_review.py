@@ -430,7 +430,8 @@ async def test_own_words_answer_posts_and_reclassifies(db, sample_user):
         "HP Petrol Pump",
         True,
     )
-    assert "no longer needs a look" in result.output["summary"]
+    # A payee question's answer teaches the payee by default, even alone.
+    assert "taught the rule for this payee" in result.output["summary"]
     assert (await _item_for(db, sample_user.id, "row", row.id)).status == "approved"
 
     await _undo(db, sample_user, result)
@@ -454,7 +455,7 @@ async def test_an_edit_that_does_not_post_keeps_the_question_open(db, sample_use
         "finance.update_expense",
         {
             "expense_id": row.id,
-            "title": "Fuel at HP",
+            "note": "check this one",
         },
     )
 
@@ -814,16 +815,16 @@ async def test_an_implicit_target_already_written_this_turn_is_refused(client, d
 
     import pytest
 
-    # A title-only edit keeps the row waiting; a second implicit call in the
+    # A note-only edit keeps the row waiting; a second implicit call in the
     # same turn is still refused (the model must name the row).
-    await capability.run(context, capability.input_schema.model_validate({"title": "Fuel"}))
+    await capability.run(context, capability.input_schema.model_validate({"note": "Fuel"}))
     with pytest.raises(ValueError, match="already answered"):
-        await capability.run(context, capability.input_schema.model_validate({"title": "Gas"}))
+        await capability.run(context, capability.input_schema.model_validate({"note": "Gas"}))
     # A new turn may act on it again.
     later = CapabilityContext(db=db, user_id=sample_user.id, today=DAY, message_id="turn-2")
-    await capability.run(later, capability.input_schema.model_validate({"title": "Gas"}))
+    await capability.run(later, capability.input_schema.model_validate({"note": "Gas"}))
     await db.refresh(row)
-    assert row.title == "Gas"
+    assert row.note == "Gas"
 
 
 async def test_undoing_mine_keeps_a_later_edit(db, sample_user):
@@ -1098,7 +1099,7 @@ async def test_for_payee_is_refused_unless_a_row_question_is_being_answered(db, 
         params = {"head": "Travel", "for_payee": True}
     else:
         row = await _payee_row(db, sample_user.id)
-        params = {"head": "Travel", "for_payee": True}  # an edit that does not post it
+        params = {"note": "x", "for_payee": True}  # an edit that does not post it
     other = await _payee_row(db, sample_user.id, amount=30000)
     await db.commit()
     head_before = row.head_id

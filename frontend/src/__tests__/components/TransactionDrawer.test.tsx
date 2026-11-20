@@ -251,3 +251,26 @@ describe("Transaction drawer cashback", () => {
     );
   });
 });
+
+describe("Transaction drawer payee rule default", () => {
+  beforeEach(() => {
+    vi.mocked(listTransactionEvidence).mockResolvedValue([]);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("starts Always for the payee on only for a row waiting on a payee question", () => {
+    renderDrawer(transaction({ status: "needs_review", payee_question: true }));
+    expect(
+      screen.getByRole("switch", { name: "Always for Fabindia" }),
+    ).toHaveAttribute("aria-checked", "true");
+    cleanup();
+
+    renderDrawer(transaction({ status: "needs_review" }));
+    expect(
+      screen.getByRole("switch", { name: "Always for Fabindia" }),
+    ).toHaveAttribute("aria-checked", "false");
+  });
+});

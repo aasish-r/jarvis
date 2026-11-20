@@ -135,7 +135,7 @@ async def open_questions(db: AsyncSession, user_id: str) -> list[OpenQuestion]:
                 continue
             waiting.setdefault(account.id, []).append(row)
             continue
-        key = _payee_group_key(row)
+        key = payee_group_key(row)
         if key is not None and key in by_payee:
             by_payee[key].append(row)
             continue
@@ -180,8 +180,18 @@ async def open_questions(db: AsyncSession, user_id: str) -> list[OpenQuestion]:
     return account_questions + row_questions
 
 
-def _payee_group_key(row) -> tuple[str, bool] | None:
-    """``(payee key, incoming)`` when ``row``'s question is one answer per payee, else None."""
+def incoming_side(row) -> bool:
+    """Whether ``row``'s money came in (income, refund, or family received)."""
+    return row.direction in ("income", "refund") or (row.direction == "family" and row.flow == "in")
+
+
+def payee_group_key(row) -> tuple[str, bool] | None:
+    """``(payee key, incoming)`` when ``row``'s question is one answer per payee, else None.
+
+    The one definition of a payee (type) question: the queue groups by it, an
+    answer to one teaches the payee by default, and a rule application answers
+    the payee's other waiting rows that share it.
+    """
     if row.user_edited:
         return None
     options = list(row.review_options or [])
@@ -194,10 +204,7 @@ def _payee_group_key(row) -> tuple[str, bool] | None:
     key = payee_key_of(row.counterparty, row.merchant)
     if key is None:
         return None
-    incoming = row.direction in ("income", "refund") or (
-        row.direction == "family" and row.flow == "in"
-    )
-    return key, incoming
+    return key, incoming_side(row)
 
 
 async def question_for_transaction(
@@ -235,4 +242,11 @@ async def question_for_transaction(
     return None
 
 
-__all__ = ["OpenQuestion", "QuestionKind", "open_questions", "question_for_transaction"]
+__all__ = [
+    "OpenQuestion",
+    "QuestionKind",
+    "incoming_side",
+    "open_questions",
+    "payee_group_key",
+    "question_for_transaction",
+]

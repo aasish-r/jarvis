@@ -2924,10 +2924,17 @@ async def apply_rule_from_transaction(
     owner's other live, not-``user_edited`` rows of the same payee without
     claiming them. A row's type is never moved across the inflow/outflow
     boundary (a family rule retypes either side but never a refund or an
-    investment, see :func:`rule_retypes`) and its status is never changed: a
-    row that was asking a question keeps asking, with the fields filled in.
+    investment, see :func:`rule_retypes`). A row that was asking a question
+    keeps asking, with the fields filled in, except one case: when the source
+    row is posted (the owner just answered it), the payee's other waiting rows
+    that share its payee question (``review_queue.payee_group_key``: a type
+    question on the same side, never an account question, a question about one
+    payment or a row the owner edited) are answered too, posted with a
+    status-only update that never claims them. Undo puts them back to waiting.
     Returns ``(rule, applied_count, undo_token)``.
     """
+    from app.domains.finance import review_queue  # lazy: review_queue builds on this
+
     payee = _row_payee(transaction)
     if payee is None:
         raise ValueError("That payee has nothing identifying left to match on.")
@@ -2985,10 +2992,14 @@ async def apply_rule_from_transaction(
         .all()
     )
     snapshots: list[dict] = []
+    answers_group = transaction.status == "posted"
+    source_incoming = review_queue.incoming_side(transaction)
     for row in candidates:
         row_payee = _row_payee(row)
         if row_payee is None or row_payee[0] != key:
             continue
+        group_key = review_queue.payee_group_key(row) if row.status == "needs_review" else None
+        answered = answers_group and group_key is not None and group_key[1] == source_incoming
         wanted: dict = {}
         if rule.head_id is not None:
             wanted["head_id"] = rule.head_id
@@ -3006,17 +3017,21 @@ async def apply_rule_from_transaction(
             wanted["title"] = rule.title
         before = _values_of(row, wanted)
         changes = {field: value for field, value in wanted.items() if before[field] != value}
-        if not changes:
+        if not changes and not answered:
             continue
-        snapshots.append(
-            {
-                "id": row.id,
-                "before": {field: before[field] for field in changes},
-                "after": changes,
-            }
-        )
+        snapshot = {
+            "id": row.id,
+            "before": {field: before[field] for field in changes},
+            "after": dict(changes),
+        }
+        if answered:
+            snapshot["before"]["status"] = "needs_review"
+            snapshot["after"]["status"] = "posted"
+        snapshots.append(snapshot)
         for field, value in changes.items():
             setattr(row, field, value)
+        if answered:
+            await update_transaction(db, user_id, row, {"status": "posted"})
     await db.flush()
 
     undo = FinanceRuleUndo(
@@ -3084,13 +3099,17 @@ async def undo_rule_application(db: AsyncSession, user_id: str, token: str) -> b
             continue
         restored: set[str] = set()
         for field, old in snap["before"].items():
-            if field == "flow":
-                continue  # a side goes back only with its type, below
+            if field in ("flow", "status"):
+                continue  # a side goes back only with its type; status is put back below
             current = getattr(row, field)
             current = list(current) if isinstance(current, list) else current
             if current == snap["after"][field]:
                 setattr(row, field, old)
                 restored.add(field)
+        if "status" in snap["before"] and row.status == snap["after"]["status"]:
+            # A waiting row the rule answered goes back to asking (through the
+            # service, so its capture candidate reopens with it).
+            await update_transaction(db, user_id, row, {"status": snap["before"]["status"]})
         if "direction" in restored and "flow" in snap["before"]:
             row.flow = snap["before"]["flow"]
         if row.direction != FAMILY:

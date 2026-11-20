@@ -212,16 +212,23 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   the payee's expenses, income and transfers either way (each keeping its side), but never a
   refund (a merchant's money back) or an investment (`service.rule_retypes`). A non-family rule
   retypes a family row only on the same side, and clears its `flow`. Undo restores `flow` only together with the
-  type. My share follows a type that is not expense/refund, and status is never changed: a row that was
-  asking a question keeps asking, now with the fields filled in. Returns
+  type. My share follows a type that is not expense/refund. Status stays as it is, with one
+  exception: when the source row is **posted** (the owner just answered it), the payee's other
+  waiting rows in the same *payee group* (`review_queue.payee_group_key`: a type question on the
+  same side of the money flow; never an account question, a question about one payment, or a row
+  the owner edited) are answered too: filled by the rule and posted with a status-only update that
+  never sets `user_edited`. So marking one payment "rent" or "friend" clears that payee's other
+  waiting questions and their bell items. Undo puts those rows back to `needs_review` (only while
+  they still hold `posted`) along with the fields. Returns
   `{rule, applied_count, undo_token}`. The token is a `finance_rule_undos` row holding, per changed
   row and for the rule, the before and applied values; `POST /rules/undo/{token}` (204) reverts each
   field only while it still holds the applied value (so later edits or a newer application stay),
   deletes a rule the action created only if it is unchanged, skips rows the owner has edited since,
   never resurrects a deleted rule, expires after 24 hours, and is a 404 when unknown, used, expired
   or another owner's. Both writes emit the finance effect.
-  A Money answer with `for_payee` (#522) calls this same service and also posts the payee's other
-  waiting row questions.
+  A Money answer with `for_payee` (#522) calls this same service, which posts the payee's other
+  waiting group rows itself. The drawer's "Always for {payee}" starts on when the row is waiting
+  and its question is a payee question (`TransactionResponse.payee_question`), off otherwise.
 
 ## Available
 
@@ -592,19 +599,25 @@ answers keep their empty patch.
   applies as above; the row then becomes a payee rule via `apply_rule_from_transaction`, learning
   the rule fields the answer actually changed (Head, type, tags, title; none changed = the server
   default, the owner confirming the row as it stands). The other rows of its payee group (above:
-  never an account question, never a question about one payment) are filled by the rule and posted
-  with a status-only update, which never sets `user_edited`; a waiting row the owner already edited
+  never an account question, never a question about one payment) are filled and posted by the rule
+  application itself (a status-only update, which never sets `user_edited`); a waiting row the owner already edited
   is left to its own question (and not counted). It is refused (model-readable, nothing written) on an account
   question, a row with no payee key, a row that is not waiting, or an edit that does not post it.
-  The summary never echoes the payee. **On a payee group `for_payee` defaults on**: left unset, an
-  answer that posts a row of a group of two or more answers the whole group (the siblings are the
-  group's other rows, `capabilities.finance.payee_waiting_ids`); `for_payee: false` answers that
-  payment alone. On a lone question it stays opt-in. The Pane's payload carries `can_teach_payee`
-  and `payee_waiting_count` (the group's other rows), and shows an "Always for {payee}" toggle —
-  on by default for a group, and the tap then sends `for_payee` explicitly — with "{n} more from
-  {payee}" beside the chips; the seed turn and the "Next:" line say "{n} more from the same
-  payee", and the `MONEY QUESTION OPEN` block states the count and the default (code fact, no
-  payee name). Android only lists the bell item, so it gets the group through the body text. ONE undo reverts it all: `finance.restore_review`
+  The summary never echoes the payee. **On a payee question `for_payee` defaults on**, group or not:
+  left unset, an answer that posts a row whose question is a payee (type) question teaches the
+  payee and answers the rest of the group (the siblings are the group's other rows,
+  `capabilities.finance.payee_waiting_ids`); a lone question teaches the rule and re-applies it
+  to the payee's posted rows. `for_payee: false` answers that payment alone. Account questions and
+  questions about one payment never teach by default (opt-in, and an account question refuses).
+  **Own words post**: on a row under a payee question, `finance.update_expense` with a Head, type,
+  tags or title and no `status` implies `status: "posted"` (it is the answer); per-payment and
+  account questions still need an explicit post. The Pane's payload carries `can_teach_payee`
+  and `payee_waiting_count` (the group's other rows), and the transaction's `payee_question`; it shows an
+  "Always for {payee}" toggle, on by default exactly when `payee_question` (the tap then sends
+  `for_payee` explicitly), with "{n} more from {payee}" beside the chips when others wait; the
+  seed turn and the "Next:" line say "{n} more from the same payee", and the `MONEY QUESTION OPEN`
+  block states the count and the default (code fact, no payee name). Android only lists the bell
+  item, so it gets the group through the body text. ONE undo reverts it all: `finance.restore_review`
   takes an optional `rule_undo` token (the rule's own undo, run first), and the snapshot taken
   before the answer includes the resolved siblings, so each is put back only while it still holds
   what was written. Bell cap and order are unchanged.
