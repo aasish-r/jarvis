@@ -2,13 +2,16 @@
 
 The owner types these into Money settings, nowhere else. One Fernet-encrypted JSON
 blob on ``finance_settings`` holds first name, last name, date of birth, PAN and
-optionally each card's last four digits; the capture crypto seam encrypts it
+optionally each card's last four digits and the mobile number (for lenders whose
+loan reports open with it, #541); the capture crypto seam encrypts it
 exactly as the CAS passwords. Nothing here is ever returned by an API (a read says
 only which fields are set), written to memory, a prompt, a view, a turn context or a
 log, and no error raised from here carries a submitted value.
 
-A card's own password (the fallback when no pattern opens its statement) is stored
-encrypted on that card's account the same way.
+A card's or loan's own password (the fallback when no pattern opens its statement
+or report) is stored encrypted on that account the same way:
+:func:`set_statement_password` / :func:`statement_password`, with the card-only
+names :func:`set_card_password` / :func:`card_password` kept for card callers.
 """
 
 from __future__ import annotations
@@ -24,8 +27,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
-from app.domains.finance.capture.models import FinanceCardStatement, FinanceCasStatement
-from app.domains.finance.capture.statement_patterns import LAST4_RE, PAN_RE, Identity
+from app.domains.finance.capture.models import (
+    FinanceCardStatement,
+    FinanceCasStatement,
+    FinanceLoanReport,
+)
+from app.domains.finance.capture.statement_patterns import LAST4_RE, MOBILE_RE, PAN_RE, Identity
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
     DEFAULT_CURRENCY,
@@ -40,7 +47,9 @@ NAME_MAX = 60
 PASSWORD_MAX = 128
 MAX_CARDS = 12
 _RETRY_ON_SECRET = ("needs_password", "wrong_password", "unreadable")
-FIELDS = ("first_name", "last_name", "date_of_birth", "pan", "card_last4s")
+FIELDS = ("first_name", "last_name", "date_of_birth", "pan", "card_last4s", "mobile")
+# Accounts that can hold their own statement password: a card's statement, a loan's report.
+PASSWORD_KINDS = ("credit_card", "loan")
 
 
 class InvalidIdentity(ValueError):  # noqa: N818 - a refusal, not a failure
@@ -60,6 +69,7 @@ class IdentityState:
     date_of_birth_set: bool = False
     pan_set: bool = False
     card_last4s_set: bool = False
+    mobile_set: bool = False
 
 
 async def _settings_row(db: AsyncSession, user_id: str) -> FinanceSettings | None:
@@ -135,12 +145,33 @@ def _clean_last4s(value: Any) -> list[str] | None:
     return digits or None
 
 
+def _clean_mobile(value: Any) -> str | None:
+    """Ten digits; a ``+91``/``91``/``0`` prefix, spaces and dashes are dropped."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise InvalidIdentity("mobile")
+    digits = "".join(char for char in value if char not in " -()")
+    if not digits:
+        return None
+    if digits.startswith("+91"):
+        digits = digits[3:]
+    elif len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if not MOBILE_RE.match(digits):
+        raise InvalidIdentity("mobile")
+    return digits
+
+
 _CLEANERS = {
     "first_name": lambda value: _clean_text("first_name", value),
     "last_name": lambda value: _clean_text("last_name", value),
     "date_of_birth": _clean_dob,
     "pan": _clean_pan,
     "card_last4s": _clean_last4s,
+    "mobile": _clean_mobile,
 }
 
 
@@ -153,6 +184,7 @@ async def identity_state(db: AsyncSession, user_id: str) -> IdentityState:
         date_of_birth_set=bool(data.get("date_of_birth")),
         pan_set=bool(data.get("pan")),
         card_last4s_set=bool(data.get("card_last4s")),
+        mobile_set=bool(data.get("mobile")),
     )
 
 
@@ -172,6 +204,7 @@ async def load_identity(db: AsyncSession, user_id: str) -> Identity | None:
         date_of_birth=dob,
         pan=data.get("pan"),
         card_last4s=tuple(data.get("card_last4s") or ()),
+        mobile=data.get("mobile"),
     )
 
 
@@ -207,6 +240,7 @@ async def set_identity(db: AsyncSession, user_id: str, submitted: dict[str, Any]
     )
     if cleaned and any(value is not None for value in cleaned.values()):
         await requeue_locked(db, user_id)
+        await requeue_locked_loans(db, user_id)
         # The PAN may open a depository CAS that was waiting for a password.
         await db.execute(
             update(FinanceCasStatement)
@@ -232,13 +266,32 @@ async def requeue_locked(db: AsyncSession, user_id: str, account_id: str | None 
     await db.execute(statement.values(status="pending", attempts=0, note=None))
 
 
-async def set_card_password(
-    db: AsyncSession, user_id: str, account_id: str, password: Any
-) -> bool | None:
-    """Store (or clear) one card's statement password; ``None`` when it is not the owner's card.
+async def requeue_locked_loans(
+    db: AsyncSession, user_id: str, account_id: str | None = None
+) -> None:
+    """Put locked or unreadable loan reports back to ``pending`` (all, or one loan's)."""
+    statement = update(FinanceLoanReport).where(
+        FinanceLoanReport.user_id == user_id,
+        FinanceLoanReport.status.in_(_RETRY_ON_SECRET),
+    )
+    if account_id is not None:
+        statement = statement.where(FinanceLoanReport.account_id == account_id)
+    await db.execute(statement.values(status="pending", attempts=0, note=None))
 
-    The password is kept exactly as typed. Saving it retries that card's waiting
-    statements; there is no other retry.
+
+async def set_statement_password(
+    db: AsyncSession,
+    user_id: str,
+    account_id: str,
+    password: Any,
+    *,
+    kinds: tuple[str, ...] = PASSWORD_KINDS,
+) -> bool | None:
+    """Store (or clear) one card's or loan's own password; ``None`` when it is not the
+    owner's account of one of ``kinds``.
+
+    The password is kept exactly as typed. Saving it retries that account's waiting
+    card statements or loan reports; there is no other retry.
     """
     if password is not None and (not isinstance(password, str) or len(password) > PASSWORD_MAX):
         raise InvalidIdentity("password")
@@ -247,7 +300,7 @@ async def set_card_password(
             select(FinanceAccount).where(
                 FinanceAccount.user_id == user_id,
                 FinanceAccount.id == account_id,
-                FinanceAccount.kind == "credit_card",
+                FinanceAccount.kind.in_(kinds),
             )
         )
     ).scalar_one_or_none()
@@ -256,17 +309,31 @@ async def set_card_password(
     stored = bool(password) and bool(password.strip())
     account.statement_password_encrypted = encrypt_secret(password) if stored else None
     if stored:
-        await requeue_locked(db, user_id, account_id)
+        if account.kind == "loan":
+            await requeue_locked_loans(db, user_id, account_id)
+        else:
+            await requeue_locked(db, user_id, account_id)
     await db.flush()
     write_effect(EffectResource.finance)
     return stored
 
 
-def card_password(account: FinanceAccount, user_id: str) -> str | None:
+async def set_card_password(
+    db: AsyncSession, user_id: str, account_id: str, password: Any
+) -> bool | None:
+    """Store (or clear) one card's statement password; ``None`` when it is not the owner's card."""
+    return await set_statement_password(db, user_id, account_id, password, kinds=("credit_card",))
+
+
+def statement_password(account: FinanceAccount, user_id: str) -> str | None:
+    """A card's or loan's own decrypted password, for in-memory PDF opening only."""
     if not account.statement_password_encrypted:
         return None
     try:
         return decrypt_secret(account.statement_password_encrypted)
     except Exception:  # noqa: BLE001 - a rotated secret reads as "no password"
-        logger.warning("finance card statement password cannot be decrypted user=%s", user_id)
+        logger.warning("finance statement password cannot be decrypted user=%s", user_id)
         return None
+
+
+card_password = statement_password
