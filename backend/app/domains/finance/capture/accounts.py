@@ -217,7 +217,11 @@ async def update_balance(
     balance_minor: int,
     stated_at: datetime | None,
 ) -> None:
-    """A proven available balance updates a bank account unless a newer one exists."""
+    """A proven available balance updates a bank account unless a newer one exists.
+
+    Bank only: a loan's balance is the amount owed, set by the lender's report, never
+    by an alert's available balance.
+    """
     if account.kind != "bank" or stated_at is None:
         return
     if account.balance_as_of is not None and account.balance_as_of >= stated_at:
