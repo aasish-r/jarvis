@@ -37,6 +37,10 @@ type; a ``card_unknown`` row is re-assessed too, so a card bill the owner alread
 answered for the same payee (or whose card now exists) posts, while one whose rule
 no longer fires is left alone; a "loan"/"transfer"-tagged row keeps hygiene's
 "spending or money moved?" doubt (a "credit-card" tag alone no longer raises it).
+``requeue-v5`` runs it once more now that every proven debit is spending unless the
+owner says otherwise (people and personal VPAs included): a debit waiting only on
+"spending, family or money moved?" re-resolves through ``processor.resolve`` and posts
+as an expense, unless a payee rule, history or an own-money rule decides otherwise.
 
 Never a ``user_edited`` or manual row, never a new row, never an amount change.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
@@ -72,8 +76,9 @@ REQUEUE_SOURCE = "capture-requeue"
 # re-applied to rows already waiting: the "credit-card" tag is no longer own money,
 # the owner's surname, payee history, shop-QR debits are spending, differing
 # references are not repeats, and a card bill the owner already answered for the
-# same payee (``card_unknown`` is now re-assessed).
-REQUEUE_VERSION = "requeue-v4"
+# same payee (``card_unknown`` is now re-assessed). v5: a proven debit whose only
+# doubt is its type is spending, people included (``processor.resolve``).
+REQUEUE_VERSION = "requeue-v5"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
@@ -252,7 +257,7 @@ async def _reassess(
         None,
         assessment.booking_type,
     ):
-        # Code typed it where the model doubted (the payee's history, a shop QR).
+        # Code typed it where the model doubted (the payee's history, a plain debit).
         direction = resolved.booking_type
     else:
         direction = row.direction

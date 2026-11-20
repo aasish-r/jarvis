@@ -147,12 +147,13 @@ HDFC_NEFT_LOW_CONFIDENCE = Email(
     dkim="hdfcbank.bank.in",
     received=datetime(2026, 11, 13, 6, 0),
     body=(
-        "Dear Customer, This is to inform you that an amount of Rs. 25,000.00 has been debited "
-        "from your account No. XXXX4321 on 13-11-2026 towards NEFT to RAJESH KUMAR (ref "
+        "Dear Customer, This is to inform you that an amount of Rs. 25,000.00 has been credited "
+        "to your account No. XXXX4321 on 13-11-2026 through NEFT from RAJESH KUMAR (ref "
         "N317265432198765). The Available Balance in your account is Rs. 1,23,456.50."
     ),
     llm=_alert(
         kind="bank_alert",
+        direction="credit",
         amount="Rs. 25,000.00",
         account_last4="4321",
         institution="HDFC Bank",
@@ -160,13 +161,13 @@ HDFC_NEFT_LOW_CONFIDENCE = Email(
         occurred_on="2026-11-13",
         reference_id="N317265432198765",
         available_balance="Rs. 1,23,456.50",
-        title="NEFT to Rajesh Kumar",
+        title="NEFT from Rajesh Kumar",
         head=None,
-        # Unsure it is not a move to the owner's other bank: a TYPE doubt, which
-        # still holds the row (a plain spend's doubt never does, #354).
-        transaction_type="transfer",
+        # Money in from a person: income, family or a move from the owner's other
+        # bank is a TYPE doubt, which still holds the row (a debit's never does).
+        transaction_type="income",
         confidence=0.55,
-        review_question="Is ₹25,000 to Rajesh Kumar yours?",
+        review_question="Is ₹25,000 from Rajesh Kumar yours?",
         review_options=[
             {"label": "Paid someone", "patch": {"direction": "expense"}},
             {"label": "Moved to my other bank", "patch": {"direction": "transfer"}},

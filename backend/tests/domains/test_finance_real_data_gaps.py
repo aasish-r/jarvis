@@ -344,14 +344,13 @@ async def test_a_proven_card_spend_with_no_head_posts_without_one(db, sample_use
     assert row.status == "posted" and row.head_id is None
 
 
-async def test_a_doubtful_upi_debit_waits_on_its_type_on_the_account_code_read(db, sample_user):
-    # A debit verb proves the direction, not the type (a UPI debit may be a move).
+async def test_a_doubtful_upi_debit_is_spending_on_the_account_code_read(db, sample_user):
+    # A debit verb proves the direction; a plain debit is spending unless the owner says so.
     user_id = sample_user.id
     await _own_hdfc(db, user_id, ("9556", "bank"))
     await _run(db, user_id, UPI_SMALL, llm=_llm(UPI_SMALL), own=False)
     (row,) = await _rows(db, user_id)
-    assert row.status == "needs_review"
-    assert row.review_question == "₹20 to RAMU TEA — spending or money moved?"
+    assert row.status == "posted" and row.direction == "expense"
     # E: "from account 9556" is the owner's account even though the model missed it.
     (account,) = await finance_service.list_accounts(db, user_id)
     assert row.account_id == account.id
