@@ -40,6 +40,8 @@ Ask:
 
 The Money page shows tiles for **Spent**, **Invested**, **Came in**, **Moved between yours** and **Family**. **Available** is the money in your bank, less card dues, bills due, planned task costs and your buffer. Open **Why this number** to see each part. Use the arrows beside the title to change month. **Where it went** breaks spending down by **Head** (your category, such as Dining or Fuel).
 
+Paying back a loan is not spending. A payment from your bank to your lender is counted as **Moved between yours**, and it lowers what you owe. What you owe sits on the **Loan** card on Money and never changes **Available**. See [Loans](/modules/money/#loans).
+
 ## 4. Answer "Needs a look"
 
 Sometimes Jarvis cannot settle a row, such as which Head a payment belongs to. Those rows wait for you. You see them in the bell, and on Money as a "+ waiting on you" button on the Spent tile, which opens **Needs a look**.
