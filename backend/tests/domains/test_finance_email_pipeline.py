@@ -313,12 +313,12 @@ async def test_a_type_doubt_asks_a_short_question_in_codes_words(db, sample_user
     (row,) = await _rows(db, sample_user.id)
     assert row.status == "needs_review"
     # Never the model's text: one short question, the amount formatted by code.
-    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
+    assert row.review_question == "₹25,000 from RAJESH KUMAR — income, family or money moved?"
     # A person may be family; the booked type is offered first.
     assert [option["patch"]["direction"] for option in row.review_options] == [
-        "transfer",
-        "expense",
+        "income",
         "family",
+        "transfer",
     ]
     assert row.counterparty == "RAJESH KUMAR"
 
@@ -895,7 +895,7 @@ async def test_the_account_question_is_asked_first_then_the_rows_own(db, sample_
     )
     assert not account.discovered
     assert row.status == "needs_review"
-    assert row.review_question == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
+    assert row.review_question == "₹25,000 from RAJESH KUMAR — income, family or money moved?"
     await db.refresh(candidate)
     assert candidate.review_reasons == ["low_confidence"]
     # Answering that one posts it.
@@ -912,15 +912,15 @@ async def test_a_model_question_that_misstates_the_amount_is_replaced(db, sample
             "llm": {
                 **corpus.HDFC_NEFT_LOW_CONFIDENCE.llm,
                 "review_question": "Is ₹250 to Rajesh Kumar yours?",
-                "review_options": [{"label": "Income", "patch": {"direction": "income"}}],
+                "review_options": [{"label": "Spent", "patch": {"direction": "expense"}}],
             },
         }
     )
     await _run(db, sample_user.id, lying, llm=corpus.RecordedLLM([lying]))
     (row,) = await _rows(db, sample_user.id)
     assert "₹250 " not in row.review_question and "₹25,000" in row.review_question
-    # An answer that would retype a proven debit as income is never offered.
-    assert {"direction": "income"} not in [option["patch"] for option in row.review_options]
+    # An answer that would retype a proven credit as an expense is never offered.
+    assert {"direction": "expense"} not in [option["patch"] for option in row.review_options]
 
 
 # --- Investment pairing guards ------------------------------------------------

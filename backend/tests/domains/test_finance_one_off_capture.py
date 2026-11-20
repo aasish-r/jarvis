@@ -147,6 +147,17 @@ def _debit(id, subject, rupees, received, *, title="Purchase", counterparty="ACM
     )
 
 
+def _without_account(email):
+    """The same alert with no account digits anywhere: it waits on "which account?"."""
+    return corpus.Email(
+        **{
+            **email.__dict__,
+            "body": email.body.replace("from account **9556 ", ""),
+            "llm": {**email.llm, "account_last4": None},
+        }
+    )
+
+
 async def _history(db, user_id, head_id, amounts):
     """Posted My share spend in the months before November 2026, newest first."""
     for offset, amount in enumerate(amounts, start=1):
@@ -281,7 +292,7 @@ async def test_a_staged_expense_is_proposed_too(db, sample_user):
         title="College fee",
         confidence=0.2,
     )
-    row = (await _book(db, sample_user.id, low))["oo-staged"]
+    row = (await _book(db, sample_user.id, _without_account(low)))["oo-staged"]
     assert row.status == "needs_review" and row.one_off is True
 
 
@@ -318,6 +329,7 @@ async def test_an_owner_edited_staged_row_is_never_touched(db, sample_user):
         title="College fee",
         confidence=0.2,
     )
+    staged = _without_account(staged)
     llm = corpus.RecordedLLM([staged])
     row = (await _book(db, sample_user.id, staged))["oo-edited"]
     assert row.status == "needs_review" and row.one_off is True

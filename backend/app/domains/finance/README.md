@@ -1096,10 +1096,11 @@ ordinary ledger writes, and nothing books from text code has not verified.
    `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v4`; an owner already on `requeue-v1` runs v2 once,
+   `capture-requeue`, watermark `requeue-v5`; an owner already on `requeue-v1` runs v2 once,
    `requeue-v3` runs the same pass again for tolls the footer advice had ruled out, and
    `requeue-v4` runs it again after the review-queue audit — card tag, owner surname, payee
-   history, shop-QR debits, differing references, a card bill already answered for its payee):
+   history, shop-QR debits, differing references, a card bill already answered for its payee, and `requeue-v5` once every plain debit is
+   spending, so rows waiting on "spending, family or money moved?" for a debit post as expense):
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
@@ -1311,13 +1312,19 @@ expense) asking, so the owner is still asked exactly when the history disagrees.
   a side with no reference keeps the old behaviour (toll keys do not count as references).
 - **Shop QR handles are merchants.** `pipeline.looks_like_merchant_handle` (one commented
   pattern list: Paytm/BharatPe/PhonePe `Q…`/`MAB.`/`gpay-…`/`@okbiz…` handles, petrol "filling
-  station") keeps them out of `looks_like_person`, so they get "spending or money moved?", never
-  "spending, family or money moved?". Personal VPAs (names, phone numbers) still offer Family.
-- **A debit to a shop QR is spending.** In `processor.resolve` (after the owner's payee rule and
-  payee history), a proven **debit** whose payee — or a UPI handle inside it — is a merchant handle,
-  with only `low_confidence` and/or `type_unclear` open, books as an `expense` and drops those
-  doubts (`processor._merchant_qr_debit`). Never a credit, a toll, an investment confirmation, a
-  payee rule with a type, or a personal VPA; own-money rules still run afterwards.
+  station") keeps them out of `looks_like_person`, so a credit from one asks "spending or money moved?",
+  never "spending, family or money moved?". Personal VPAs (names, phone numbers) credits still
+  offer Family. (Debits no longer ask either way: see the next bullet.)
+- **A plain debit is spending.** In `processor.resolve` (after the owner's payee rule and
+  payee history), every proven **debit** books as an `expense` and drops its
+  `low_confidence` / `type_unclear` doubts, even when another doubt is open (no account, amount,
+  duplicate…): that doubt still holds the row, and answering it posts it as an expense with no
+  second question (`processor._plain_debit_is_spending`): shop QRs
+  and people alike (personal VPAs, names, phone-number VPAs), so nobody is asked "spending,
+  family or money moved?" about money they paid out. Never a credit (incoming from a person keeps
+  its income/family/moved question), a toll, an investment confirmation, or a payee rule with a
+  type (a Family rule still wins); own-money rules still run afterwards (a self-transfer, a card
+  bill). The owner changes it by editing the posted row ("Always for {payee}" teaches a rule).
 - **The staged listing hides answered rows.** `GET /api/finance/review` lists a `staged` candidate
   only while its row still waits: a candidate whose transaction is `posted` or deleted is not shown.
 - **A candidate follows its row.** Posting a waiting row through `service.update_transaction`

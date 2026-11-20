@@ -426,11 +426,11 @@ async def test_requeue_v2_confirms_proven_accounts_and_posts_what_waited_on_them
     rows = {row.external_ref: row for row in await _rows(db, user_id)}
     assert rows[corpus.HDFC_CARD_FUEL.id].status == "posted"
     assert rows[corpus.UNKNOWN_HEAD.id].status == "posted"
-    # The NEFT row waited on its type too: it asks that next.
+    # The NEFT row (money in from a person) waited on its type too: it asks that next.
     assert rows[neft.id].status == "needs_review"
     assert (
         rows[neft.id].review_question
-        == "₹25,000 to RAJESH KUMAR — spending, family or money moved?"
+        == "₹25,000 from RAJESH KUMAR — income, family or money moved?"
     )
     addon = rows[ADD_ON.id]
     assert addon.review_question == "Is HDFC Bank ••7777 yours?"

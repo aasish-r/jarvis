@@ -227,8 +227,9 @@ def _history_may_type(assessment: verify.Assessment, booking_type: str | None) -
 
 
 def _plain_debit_is_spending(assessment: verify.Assessment) -> bool:
-    """A proven debit is spending unless the owner says otherwise: shop QR or person,
-    only the type was in doubt. Never a credit, a toll or an investment confirmation."""
+    """A proven debit is spending unless the owner says otherwise: shop QR or person;
+    its type is never asked, whatever other doubt is open. Never a credit, a toll or an
+    investment confirmation."""
     return (
         assessment.direction == "debit"
         and assessment.kind != "investment_confirmation"
@@ -455,13 +456,13 @@ async def resolve(
                 account, account_last4 = paid_from, paid_from.last4
                 reasons = _without(reasons, verify.NO_ACCOUNT)
     if (
-        reasons
-        and set(reasons) <= _HISTORY_TYPE_REASONS
+        set(reasons) & _HISTORY_TYPE_REASONS
         and _plain_debit_is_spending(assessment)
         and not (rule is not None and rule.direction)
     ):
-        # A proven debit is spending: only the type was in doubt. The owner's payee
-        # rule and history decided above; own-money rules still run after this.
+        # A proven debit is spending: it never asks its type, whatever else is open
+        # (the other doubts stay). The owner's payee rule and history decided above;
+        # own-money rules still run after this.
         booking_type = "expense"
         reasons = _without(reasons, *_HISTORY_TYPE_REASONS)
     if account is not None and account.discovered:

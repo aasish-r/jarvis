@@ -471,3 +471,40 @@ async def test_the_requeue_pairs_the_two_legs_of_a_move(db, sample_user):
     assert rows[0].direction == "transfer" and rows[0].counter_account_id is not None
     assert rows[0].status == "posted"
     assert (await db.get(FinanceTransaction, debit)).deleted_at is None
+
+
+# --- requeue-v5: a plain debit is spending, people included ---------------------
+
+
+async def test_requeue_v5_posts_a_waiting_person_debit_and_leaves_an_edited_one(db, sample_user):
+    from tests.domains.test_finance_payee_history import _qr_email
+
+    uid = sample_user.id
+    await _marker(db, uid)
+    await _own_hdfc(db, uid, ("4321", "bank"))
+    question = "₹231 to ASHA RAO — spending, family or money moved?"
+    waiting = await _legacy(
+        db,
+        uid,
+        _qr_email(1, "asha.rao@okhdfcbank", "ASHA RAO"),
+        reasons=["type_unclear"],
+        question=question,
+    )
+    edited = await _legacy(
+        db,
+        uid,
+        _qr_email(2, "ravi.k@okhdfcbank", "RAVI K"),
+        reasons=["type_unclear"],
+        question=question,
+    )
+    row = await finance_service.get_transaction(db, uid, edited)
+    await finance_service.update_transaction(db, uid, row, {"title": "Mine"})
+    await db.commit()
+    assert (await finance_service.get_transaction(db, uid, waiting)).status == "needs_review"
+
+    await requeue.requeue_once(db, uid)
+    db.expire_all()
+    posted = await finance_service.get_transaction(db, uid, waiting)
+    assert posted.status == "posted" and posted.direction == "expense"
+    untouched = await finance_service.get_transaction(db, uid, edited)
+    assert untouched.title == "Mine" and untouched.status == "needs_review"

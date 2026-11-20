@@ -13,7 +13,7 @@ from tests.domains.test_finance_email_pipeline import _head_name, _rows, _run
 PAYEE = "zorbo@okbank"
 
 
-def _alert_email(n: int, *, confidence=0.5, last4="4321", **llm) -> corpus.Email:
+def _alert_email(n: int, *, confidence=0.5, last4="4321", credit=False, **llm) -> corpus.Email:
     body_last4 = f"from account {last4} " if last4 else ""
     return corpus.Email(
         id=f"hist-{n}",
@@ -22,13 +22,19 @@ def _alert_email(n: int, *, confidence=0.5, last4="4321", **llm) -> corpus.Email
         dkim="hdfcbank.bank.in",
         received=datetime(2026, 11, 12, 14, 5),
         body=(
-            f"Dear Customer, Rs.{450 + n}.00 has been debited {body_last4}to VPA "
-            f"{PAYEE} ZORBO TRADERS on 12-11-26. Your UPI transaction reference "
+            f"Dear Customer, Rs.{450 + n}.00 has been "
+            + (
+                f"credited to your account {last4} by VPA "
+                if credit
+                else f"debited {body_last4}to VPA "
+            )
+            + f"{PAYEE} ZORBO TRADERS on 12-11-26. Your UPI transaction reference "
             f"number is 63161234{5000 + n}. Warm Regards, HDFC Bank"
         ),
         llm=corpus._alert(  # noqa: SLF001
             **{
                 "kind": "upi_alert",
+                "direction": "credit" if credit else "debit",
                 "amount": f"Rs.{450 + n}.00",
                 "account_last4": last4,
                 "institution": "HDFC Bank",
@@ -82,15 +88,15 @@ async def test_history_resolves_low_confidence(db, sample_user):
 
 async def test_split_history_still_asks(db, sample_user):
     await _history(db, sample_user.id, directions=["income", "income", "expense", "expense"])
-    email = _alert_email(2)
+    email = _alert_email(2, credit=True)
     await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
     row = await _captured(db, sample_user.id, email.id)
     assert row.status == "needs_review"
 
 
 async def test_thin_history_still_asks(db, sample_user):
-    await _history(db, sample_user.id, directions=["expense", "expense"])
-    email = _alert_email(3)
+    await _history(db, sample_user.id, directions=["income", "income"])
+    email = _alert_email(3, credit=True)
     await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
     row = await _captured(db, sample_user.id, email.id)
     assert row.status == "needs_review"
@@ -232,8 +238,76 @@ async def test_money_in_from_a_shop_qr_still_asks(db, sample_user):
     assert row.status == "needs_review"
 
 
-async def test_a_debit_to_a_personal_vpa_still_asks(db, sample_user):
+async def test_a_debit_to_a_personal_vpa_posts_as_spending(db, sample_user):
     email = _qr_email(3, "asha.rao@okhdfcbank", "ASHA RAO")
     await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
     row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted" and row.direction == "expense"
+    assert not row.review_question
+
+
+async def test_a_debit_to_a_phone_number_vpa_posts_as_spending(db, sample_user):
+    email = _qr_email(4, "9876543210@ybl", "RAVI KUMAR")
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "posted" and row.direction == "expense"
+
+
+async def test_money_in_from_a_person_still_asks(db, sample_user):
+    email = _qr_email(5, "asha.rao@okhdfcbank", "ASHA RAO", credit=True)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
     assert row.status == "needs_review"
+    assert "family" in row.review_question
+
+
+async def test_a_family_rule_still_wins_over_the_spending_default(db, sample_user):
+    await finance_service.create_payee_rule(
+        db, sample_user.id, {"match_key": "asha.rao@okhdfcbank ASHA RAO", "direction": "family"}
+    )
+    await db.commit()
+    email = _qr_email(6, "asha.rao@okhdfcbank", "ASHA RAO")
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.direction == "family"
+
+
+async def test_a_debit_to_an_own_account_is_still_money_moved(db, sample_user):
+    await finance_service.create_account(
+        db,
+        sample_user.id,
+        {"name": "Spare", "kind": "bank", "institution": "HDFC Bank", "last4": "1002"},
+    )
+    await db.commit()
+    email = _qr_email(7, "asha.rao@okhdfcbank", "A/c XX1002")
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]))
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.direction == "transfer"
+
+
+async def test_a_person_debit_with_another_doubt_waits_only_on_the_account_question(
+    db, sample_user
+):
+    base = _qr_email(8, "asha.rao@okhdfcbank", "ASHA RAO")
+    # No account digits anywhere: the account question stays.
+    email = corpus.Email(
+        **{
+            **base.__dict__,
+            "body": base.body.replace("from account 4321 ", ""),
+            "llm": {**base.llm, "account_last4": None},
+        }
+    )
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]), own=False)
+    row = await _captured(db, sample_user.id, email.id)
+    assert row.status == "needs_review"
+    assert row.review_question.endswith("yours?")
+    assert "family" not in row.review_question
+    account = await finance_service.create_account(
+        db,
+        sample_user.id,
+        {"name": "Main", "kind": "bank", "institution": "HDFC Bank", "last4": "4321"},
+    )
+    await finance_service.update_transaction(
+        db, sample_user.id, row, {"account_id": account.id, "status": "posted"}
+    )
+    assert row.status == "posted" and row.direction == "expense"
