@@ -795,13 +795,22 @@ def is_short(shortfall_minor: int | None, dp_to_loan_percent: str | None) -> boo
         return False
 
 
-class LoanResponse(BaseModel):
-    """One loan account and the figures of the lender's newest valuation report.
+class LoanFact(BaseModel):
+    """One figure the lender's report states beyond the named columns, grounded in
+    the report text (ADR-0057): label and value exactly as the report shows them."""
 
-    ``outstanding_minor`` is the account's balance (the report's "Loan Amount",
+    label: str
+    value: str
+
+
+class LoanResponse(BaseModel):
+    """One loan account and the figures of the lender's newest report.
+
+    ``outstanding_minor`` is the account's balance (the report's outstanding,
     lowered by payments since). Every other figure is the report's own and is
-    ``None`` before any report. Interest and charges are recorded on the loan,
-    never booked as spending.
+    ``None`` before any report or when the report does not state it; secured and
+    revolving figures are ``None`` for a term loan. Interest and charges are
+    recorded on the loan, never booked as spending.
     """
 
     account_id: str
@@ -817,9 +826,19 @@ class LoanResponse(BaseModel):
     available_for_disbursement_minor: int | None = None
     shortfall_minor: int | None = None
     dp_to_loan_percent: str | None = None
-    """Decimal string as the report states it ("132.40"); never a float."""
+    """Stated coverage percent, a decimal string ("132.40"); never a float."""
     pledged_value_minor: int | None = None
-    """Sum of the market values of the pledged scrips."""
+    """The collateral's stated value (pledged securities, gold, property)."""
+    lender_name: str | None = None
+    """The lender name the report states; ``institution`` is the trusted signer."""
+    loan_kind: str | None = None
+    """One of ``LOAN_KINDS`` (securities, home, personal, ..., other)."""
+    emi_minor: int | None = None
+    next_due_on: date | None = None
+    interest_rate_percent: str | None = None
+    """Decimal string as the report states it ("10.50"); never a float."""
+    facts: list[LoanFact] = Field(default_factory=list)
+    """Other grounded figures the report states; read by the Assistant."""
     as_of: date | None = None
     """The report's "as on" date; ``None`` before any report."""
     low_coverage: bool = False
