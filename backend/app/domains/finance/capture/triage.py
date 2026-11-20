@@ -11,6 +11,10 @@ rules run first, in order; the first that fires settles the email with no call:
 3. ``statement`` — a CAS registrar's statement mail, or a bank's "statement is
    ready / total amount due / minimum amount due" notice: ``kind = statement``
    (CAS mail still reaches the statement hook, #359).
+   A bank or trusted lender (``trust.loan_signer``) mailing a PDF whose subject or
+   filename reads as a loan report (``_LOAN_RE``), and that is not a card
+   statement, is ``kind = statement`` too (reason ``loan_report``, #541), so it
+   reaches the same statement hook.
 4. ``promo_sender`` — a marketing sender (``mailers.``, ``promomail.``,
    ``offers.``, ``marketing.``, ``news.``, ``digest.``, ``updates.`` …) whose body
    has no transaction verb pointing at a money figure.
@@ -28,7 +32,7 @@ from email.utils import parseaddr
 
 from app.domains.finance.capture import amounts
 from app.domains.finance.capture.extraction import prepare_body
-from app.domains.finance.capture.trust import sender_class
+from app.domains.finance.capture.trust import loan_signer, sender_class
 from app.domains.finance.capture.verify import OTP_LANGUAGE, body_guard
 
 UNTRUSTED_SENDER = "untrusted_sender"
@@ -36,6 +40,7 @@ OTP = "otp"
 STATEMENT = "statement"
 PROMO_SENDER = "promo_sender"
 NO_AMOUNT = "no_amount"
+LOAN_REPORT = "loan_report"
 
 TRIAGE_VERSION = "triage-v1"
 
@@ -74,6 +79,34 @@ _STATEMENT_NOTICE_RE = re.compile(
 # CAS-specific wording only: CAMS/KFintech also send per-transaction
 # confirmations that say "statement" and must reach the model.
 _CAS_RE = re.compile(r"consolidated account statement|\bCAS\b", re.IGNORECASE)
+# A lender's report by its subject or PDF name (#541): a valuation report, a loan or
+# EMI statement, a credit line. The model decides whether it really is one.
+_LOAN_RE = re.compile(
+    r"\bloan\b|\bLAS\b|valuation report|drawing power|\bEMI\b|repayment|credit line|overdraft",
+    re.IGNORECASE,
+)
+
+_FILENAME_SPLIT_RE = re.compile(r"[_\-.]|(?<=[a-z])(?=[A-Z])")
+
+
+def looks_like_loan_report(
+    dkim_domain: str | None, subject: str | None, pdf_names: tuple[str, ...]
+) -> bool:
+    """A bank or trusted lender mailed a PDF named like a loan report, not a card statement."""
+    if loan_signer(dkim_domain) is None:
+        return False
+    # A filename's words are split by "_", "-", "." or camel case ("HomeLoan_SOA.pdf").
+    names = tuple(_FILENAME_SPLIT_RE.sub(" ", name or "") for name in pdf_names)
+    if not any(_LOAN_RE.search(text or "") for text in (subject, *names)):
+        return False
+    # Lazy: card_statements reaches the Gmail client; triage stays import-light.
+    from app.domains.finance.capture import card_statements, statement_patterns, trust
+
+    issuer = statement_patterns.issuer_for_institution(trust.institution_for_domain(dkim_domain))
+    return not (
+        issuer is not None
+        and card_statements.looks_like_card_statement("statement", subject, pdf_names)
+    )
 
 
 @dataclass(frozen=True)
@@ -110,6 +143,7 @@ def triage(
     dkim_domain: str | None,
     body: str,
     has_pdf: bool = False,
+    pdf_names: tuple[str, ...] = (),
 ) -> Triage | None:
     """The settled outcome for this email, or ``None`` to ask the model.
 
@@ -130,6 +164,8 @@ def triage(
     dkim = (dkim_domain or "").lower()
     if _matches(dkim, CAS_SENDERS) and (has_pdf or _CAS_RE.search(f"{subject or ''} {text}")):
         return Triage(STATEMENT, "statement")
+    if has_pdf and looks_like_loan_report(dkim_domain, subject, pdf_names):
+        return Triage(LOAN_REPORT, "statement")
     if klass == "bank" and (
         _STATEMENT_NOTICE_RE.search(subject or "")
         or (_STATEMENT_NOTICE_RE.search(text) and not anchoring.verbs)

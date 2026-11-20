@@ -57,7 +57,11 @@ from app.domains.finance.capture import (
     trust,
 )
 from app.domains.finance.capture.crypto import decrypt_body
-from app.domains.finance.capture.models import FinanceCardStatement, FinanceSourceRecord
+from app.domains.finance.capture.models import (
+    FinanceCardStatement,
+    FinanceLoanReport,
+    FinanceSourceRecord,
+)
 from app.domains.finance.models import FinanceAccount, FinanceBill, FinanceTransaction
 
 logger = logging.getLogger(__name__)
@@ -555,14 +559,19 @@ async def _process(
 
 
 async def run_user_import(user_id: str) -> None:
-    """Background target after a password or identity save; never raises."""
+    """Background target after a password or identity save; never raises.
+
+    The same save re-queues locked loan reports (#541), so their pass runs too.
+    """
     from app.core.db import async_session
+    from app.domains.finance.capture import loan_report  # lazy: it builds on this module
 
     try:
         async with async_session() as db:
             await process_statements(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance card statements import failed user=%s", user_id)
+    await loan_report.run_user_import(user_id)
 
 
 # --- Reads ----------------------------------------------------------------------------
@@ -570,17 +579,51 @@ async def run_user_import(user_id: str) -> None:
 
 @dataclass(frozen=True)
 class Question:
-    """One quiet Money question: this card's statements are locked."""
+    """One quiet Money question: this card's statements (or this loan's reports) are locked."""
 
     account_id: str
     account_name: str
-    issuer: str
+    issuer: str  # the card issuer, or the loan's lender (#541)
     status: str  # needs_password | wrong_password
     statement_date: date | None
+    kind: str = "credit_card"  # credit_card | loan
 
 
 async def questions(db: AsyncSession, user_id: str) -> list[Question]:
-    """One per card whose newest statement could not be opened. No password, no value."""
+    """One per card whose newest statement, or loan whose newest report (#541), could
+    not be opened. No password, no value."""
+    return [*await _card_questions(db, user_id), *await _loan_questions(db, user_id)]
+
+
+async def _loan_questions(db: AsyncSession, user_id: str) -> list[Question]:
+    result = await db.execute(
+        select(FinanceLoanReport, FinanceAccount)
+        .join(FinanceAccount, FinanceAccount.id == FinanceLoanReport.account_id)
+        .where(
+            FinanceLoanReport.user_id == user_id,
+            FinanceLoanReport.status.in_(_VISIBLE_QUESTIONS),
+            FinanceAccount.kind == "loan",
+            FinanceAccount.is_archived.is_(False),
+        )
+        .order_by(FinanceLoanReport.received_at.desc(), FinanceLoanReport.created_at.desc())
+    )
+    seen: dict[str, Question] = {}
+    for report, account in result.tuples():
+        seen.setdefault(
+            account.id,
+            Question(
+                account_id=account.id,
+                account_name=account.name,
+                issuer=report.lender,
+                status=report.status,
+                statement_date=report.received_at.date() if report.received_at else None,
+                kind="loan",
+            ),
+        )
+    return list(seen.values())
+
+
+async def _card_questions(db: AsyncSession, user_id: str) -> list[Question]:
     result = await db.execute(
         select(FinanceCardStatement, FinanceAccount)
         .join(FinanceAccount, FinanceAccount.id == FinanceCardStatement.account_id)
