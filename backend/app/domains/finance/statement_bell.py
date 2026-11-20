@@ -1,6 +1,7 @@
-"""Card-statement password needs in the bell: ``finance_statement_password`` items (#537).
+"""Statement password needs in the bell: ``finance_statement_password`` items (#537).
 
-``card_statements.questions`` (one per card whose statement is locked) is mirrored
+``card_statements.questions`` (one per card whose statement is locked, and one per
+loan whose lender report is locked, #541) is mirrored
 into ``Suggestion`` rows, keyed by the card's account id. A reconcile, not an event
 log: one item per card, resolved by the system once the card no longer needs a
 password (``approved``) or went away (``dismissed``), re-opened if the need comes
@@ -29,19 +30,27 @@ def _account_id(suggestion: Suggestion) -> str:
 
 
 def _fields(question: card_statements.Question) -> tuple[str, dict[str, Any]]:
-    body = f"Statement password needed: {question.account_name}"
-    if question.status == "wrong_password":
-        body = f"Statement password not accepted: {question.account_name}"
-    return body, {
+    if question.kind == "loan":
+        body = f"Password for {question.account_name} statement?"
+        if question.status == "wrong_password":
+            body = f"Statement password not accepted: {question.account_name}"
+    else:
+        body = f"Statement password needed: {question.account_name}"
+        if question.status == "wrong_password":
+            body = f"Statement password not accepted: {question.account_name}"
+    parsed = {
         "account_id": question.account_id,
         "account_name": question.account_name,
         "issuer": question.issuer,
         "status": question.status,
     }
+    if question.kind != "credit_card":
+        parsed["kind"] = question.kind
+    return body, parsed
 
 
 async def sync_statement_password_bell(db: AsyncSession, user_id: str) -> bool:
-    """Reconcile the owner's statement-password items with the locked cards."""
+    """Reconcile the owner's statement-password items with the locked cards and loans."""
     questions = {q.account_id: q for q in await card_statements.questions(db, user_id)}
     existing = (
         (
