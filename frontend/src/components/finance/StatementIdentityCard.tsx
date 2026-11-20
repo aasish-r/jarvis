@@ -120,9 +120,8 @@ export function StatementIdentityCard({
         Enter these yourself. They unlock your HDFC and ICICI card statement
         PDFs and your lenders' loan reports so Jarvis can read fees, cashback,
         reward points and what you owe. The registered mobile is optional; some
-        lenders lock their PDF with it. They are
-        encrypted when saved, never shown again and never shared with the
-        assistant.
+        lenders lock their PDF with it. They are encrypted when saved, never
+        shown again and never shared with the assistant.
       </Text>
 
       <div className="mt-3 space-y-3">
