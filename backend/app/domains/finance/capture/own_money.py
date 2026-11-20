@@ -342,11 +342,30 @@ def _names_loan_digits(text: str, last4: str | None) -> bool:
     return re.search(pattern, text, re.IGNORECASE) is not None
 
 
+_NAME_ONLY_FLOOR = 10_000_00  # paise: Rs 10,000
+
+
+def _big_enough_for_name_only(
+    loan: FinanceAccount, loans: list[FinanceAccount], amount_minor: int | None
+) -> bool:
+    """A name-only payment: the lender's only live loan, and a payment-sized debit."""
+    key = _lender_key(loan.institution)
+    same = [
+        other
+        for other in loans
+        if not other.is_archived and key and _lender_key(other.institution) == key
+    ]
+    if len(same) > 1 or not amount_minor or amount_minor <= 0:
+        return False
+    return amount_minor >= _NAME_ONLY_FLOOR or amount_minor * 10 >= (loan.balance_minor or 0)
+
+
 def _loan_payment(
     payee_text: str,
     body: str,
     others: list[FinanceAccount],
     lender_names: dict[str, str] | None = None,
+    amount_minor: int | None = None,
 ) -> Flow | None:
     """A debit paid to one of the owner's loans (rule 7, see the module).
 
@@ -355,6 +374,9 @@ def _loan_payment(
     contains the compacted institution or the newest report's ``lender_name``. A bank
     lender matches by (a) only: its name is on every alert it sends. Exactly one loan
     must match (a digit match narrows several); otherwise the row stays as it was.
+    A name-only match (no digits) also needs the owner to hold exactly one live loan at
+    that lender and a debit of at least 10% of its balance or ``_NAME_ONLY_FLOOR``: a
+    small instalment to the same lender (an EMI card) stays as it was.
     """
     loans = [account for account in others if account.kind == "loan"]
     if not loans:
@@ -373,6 +395,9 @@ def _loan_payment(
     if len(matched) > 1:
         matched = by_digits
     if len(matched) != 1:
+        return None
+    loan = matched[0]
+    if loan not in by_digits and not _big_enough_for_name_only(loan, loans, amount_minor):
         return None
     return Flow("loan_payment", "transfer", counter_account_id=matched[0].id)
 
@@ -408,13 +433,13 @@ def outstanding_after(
 ) -> int:
     """The loan's outstanding once a payment is counted (pure).
 
-    Never below 0. A payment dated before the balance was last stated is already in
-    that balance (a newer report includes it), so it changes nothing; a payment on or
-    after that day, or a balance with no date, lowers it.
+    Never below 0. A payment dated on or before the day the balance was last stated is
+    already in that balance (a newer report includes it), so it changes nothing; a
+    payment after that day, or a balance with no date, lowers it.
     """
     if amount_minor <= 0:
         return balance_minor
-    if balance_as_of is not None and paid_on is not None and paid_on < balance_as_of.date():
+    if balance_as_of is not None and paid_on is not None and paid_on <= balance_as_of.date():
         return balance_minor
     return max(0, balance_minor - amount_minor)
 
@@ -450,6 +475,7 @@ def classify(
     owner_name: str | None,
     owned: list[FinanceAccount],
     lender_names: dict[str, str] | None = None,
+    amount_minor: int | None = None,
 ) -> Flow | None:
     """The first deterministic rule that fires for one leg, else ``None``.
 
@@ -463,7 +489,7 @@ def classify(
     kind = account.kind if account is not None else account_kind
     named = [a for a in others if names_last4(payee_text, a.last4)]
     debit_out = side == "debit" and kind in ("bank", "credit_card")
-    if debit_out and (paid := _loan_payment(payee_text, body, others, lender_names)):
+    if debit_out and (paid := _loan_payment(payee_text, body, others, lender_names, amount_minor)):
         return paid
     if len(named) == 1:
         return Flow("own_account", "transfer", counter_account_id=named[0].id)
@@ -955,6 +981,7 @@ async def book(
             owner_name=await _owner_name(db, user_id),
             owned=(owned := await _owned_accounts(db, user_id)),
             lender_names=await _lender_names(db, user_id, owned),
+            amount_minor=parsed.amount_minor,
         )
         flow = await _without_repeat_card_question(
             db, user_id, flow, [parsed.counterparty, parsed.merchant]
@@ -1197,6 +1224,7 @@ async def reclassify_existing(
             owner_name=owner_name,
             owned=owned,
             lender_names=lender_names,
+            amount_minor=row.amount_minor,
         )
         if flow is not None and flow.stage_reason and row.counter_account_id:
             flow = replace(flow, stage_reason=None)  # already paired: the destination is known
@@ -1296,6 +1324,7 @@ async def loan_payments_existing(db: AsyncSession, user_id: str) -> int:
             owner_name=None,
             owned=owned,
             lender_names=lender_names,
+            amount_minor=row.amount_minor,
         )
         if flow is None or flow.rule != "loan_payment":
             continue
@@ -1383,6 +1412,7 @@ async def _hygiene_reason(
             body=_body(record),
             owner_name=owner_name,
             owned=owned,
+            amount_minor=row.amount_minor,
         )
         if flow is not None and flow.booking_type == "transfer":
             return verify.TYPE_UNCLEAR

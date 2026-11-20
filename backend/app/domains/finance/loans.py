@@ -75,7 +75,24 @@ def _facts(raw: object) -> list[LoanFact]:
     ]
 
 
+def _shortfall(account: FinanceAccount, report: FinanceLoanReport | None) -> int | None:
+    """The report's shortfall, recomputed from the drawing power when payments made after
+    the report lowered the balance below the outstanding it stated."""
+    if report is None:
+        return None
+    if (
+        report.drawing_power_minor is not None
+        and report.shortfall_minor is not None
+        and account.balance_minor < report.outstanding_minor
+    ):
+        return max(0, account.balance_minor - report.drawing_power_minor)
+    return report.shortfall_minor
+
+
 def _loan(account: FinanceAccount, report: FinanceLoanReport | None) -> LoanResponse:
+    shortfall = _shortfall(account, report)
+    # The stated cover % is stale once payments moved the balance: only the shortfall counts.
+    stale = report is not None and shortfall != report.shortfall_minor
     return LoanResponse(
         account_id=account.id,
         name=account.name,
@@ -89,7 +106,7 @@ def _loan(account: FinanceAccount, report: FinanceLoanReport | None) -> LoanResp
         available_for_disbursement_minor=(
             report.available_for_disbursement_minor if report else None
         ),
-        shortfall_minor=report.shortfall_minor if report else None,
+        shortfall_minor=shortfall,
         dp_to_loan_percent=report.dp_to_loan_percent if report else None,
         pledged_value_minor=report.pledged_value_minor if report else None,
         lender_name=report.lender_name if report else None,
@@ -99,7 +116,8 @@ def _loan(account: FinanceAccount, report: FinanceLoanReport | None) -> LoanResp
         interest_rate_percent=report.interest_rate_percent if report else None,
         facts=_facts(report.facts_json) if report else [],
         as_of=report.as_of if report else None,
-        low_coverage=bool(report) and is_short(report.shortfall_minor, report.dp_to_loan_percent),
+        low_coverage=bool(report)
+        and is_short(shortfall, None if stale else report.dp_to_loan_percent),
     )
 
 
