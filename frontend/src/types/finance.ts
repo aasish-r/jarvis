@@ -430,7 +430,25 @@ export interface FinanceHoldings {
   holdings: FinanceHolding[];
 }
 
-/** One loan account (#541) and the figures of the lender's newest valuation report. */
+/** A figure the lender's report states beyond the named fields, as shown there. */
+export interface FinanceLoanFact {
+  label: string;
+  value: string;
+}
+
+/** What kind of loan a report describes (#541). */
+export type FinanceLoanKind =
+  | "securities"
+  | "home"
+  | "personal"
+  | "vehicle"
+  | "education"
+  | "gold"
+  | "business"
+  | "credit_line"
+  | "other";
+
+/** One loan account (#541) and the figures of the lender's newest report. */
 export interface FinanceLoan {
   account_id: string;
   name: string;
@@ -445,10 +463,19 @@ export interface FinanceLoan {
   drawing_power_minor: number | null;
   available_for_disbursement_minor: number | null;
   shortfall_minor: number | null;
-  /** Decimal string as the report states it ("132.40"). */
+  /** Stated coverage percent, a decimal string ("132.40"). */
   dp_to_loan_percent: string | null;
-  /** Sum of the market values of the pledged scrips. */
+  /** The collateral's stated value; null for an unsecured loan. */
   pledged_value_minor: number | null;
+  /** The lender name the report states; `institution` is the trusted signer. */
+  lender_name?: string | null;
+  loan_kind?: FinanceLoanKind | null;
+  emi_minor?: number | null;
+  next_due_on?: string | null;
+  /** Decimal string as the report states it ("10.50"). */
+  interest_rate_percent?: string | null;
+  /** Other grounded figures the report states. */
+  facts?: FinanceLoanFact[];
   /** The report's "as on" date; null before any report. */
   as_of: string | null;
   /** True when the report shows a shortfall or DP-to-loan below 100. */
