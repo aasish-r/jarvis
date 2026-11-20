@@ -45,13 +45,15 @@ def _config(tmp_path: Path) -> tuple[Config, str]:
     return config, url
 
 
-def test_loan_migration_is_the_single_head():
+def test_loan_migration_is_on_the_single_chain():
     backend_dir = Path(__file__).parents[2]
     script = ScriptDirectory.from_config(Config(str(backend_dir / "alembic.ini")))
     revision = script.get_revision(REVISION)
     assert revision is not None
     assert revision.down_revision == PARENT_REVISION
-    assert script.get_heads() == [REVISION]
+    heads = script.get_heads()
+    assert len(heads) == 1
+    assert REVISION in {rev.revision for rev in script.iterate_revisions(heads[0], "base")}
 
 
 def test_loan_migration_up_and_down(tmp_path):
