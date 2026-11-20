@@ -32,6 +32,7 @@ const KIND_LABEL: Record<FinanceAccountKind, string> = {
   credit_card: "Card",
   investment: "Investing",
   wallet: "FASTag",
+  loan: "Loan",
 };
 
 interface Draft {
