@@ -177,6 +177,33 @@ async def test_low_coverage_follows_the_reports_own_shortfall(db, sample_user):
     assert loan.low_coverage is True
 
 
+async def test_a_payment_after_the_report_clears_the_shortfall_it_stated(db, sample_user):
+    # Report: outstanding 4,60,000 against drawing power 4,20,000 -> short by 40,000.
+    account = await _loan_account(db, sample_user.id)
+    await _report(
+        db,
+        sample_user.id,
+        account,
+        1,
+        drawing_power_minor=42_000_000,
+        shortfall_minor=4_000_000,
+        dp_to_loan_percent="91.30",
+    )
+    (loan,) = (await loans.loans_response(db, sample_user.id)).loans
+    assert loan.shortfall_minor == 4_000_000 and loan.low_coverage is True
+    # A Rs 1,00,000 payment after the report lowers the balance to 3,60,000.
+    await service.update_account(
+        db,
+        sample_user.id,
+        account,
+        {"balance_minor": OUTSTANDING - 10_000_000, "balance_as_of": account.balance_as_of},
+        owner_edit=False,
+    )
+    (loan,) = (await loans.loans_response(db, sample_user.id)).loans
+    assert loan.shortfall_minor == 0 and loan.low_coverage is False
+    assert loan.dp_to_loan_percent == "91.30"  # the cover % stays as the report stated
+
+
 async def test_archived_loans_are_left_out(db, sample_user):
     await _loan_account(db, sample_user.id, archived=True)
     assert (await loans.loans_response(db, sample_user.id)).loans == []

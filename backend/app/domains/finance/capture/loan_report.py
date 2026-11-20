@@ -41,7 +41,7 @@ import logging
 import re
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from datetime import time as dt_time
 
 from sqlalchemy import select
@@ -60,6 +60,7 @@ from app.domains.finance.capture import (
     cas_pdf,
     gmail_client,
     loan_reader,
+    own_money,
     statement_identity,
     statement_patterns,
     triage,
@@ -68,7 +69,7 @@ from app.domains.finance.capture import (
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.models import FinanceLoanReport, FinanceSourceRecord
 from app.domains.finance.holdings import _age
-from app.domains.finance.models import FinanceAccount
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
 
 logger = logging.getLogger(__name__)
 
@@ -471,6 +472,8 @@ async def superseded_before_read(db: AsyncSession, user_id: str, job: Job) -> bo
     )
     hint = statement_patterns.normalise_account(ref_hint(job.subject, _pdf_names_of(job)))
     tail = hint.digits[-4:] if hint is not None and len(hint.digits) >= 4 else None
+    if tail is None and later and await _live_loans_at(db, user_id, job.institution) != 1:
+        return False  # the mail names no loan and the lender has several: read it
     for other in later:
         other_digits = re.sub(r"\D", "", other.account_ref or "")
         if tail is None or not other_digits or other_digits.endswith(tail):
@@ -478,6 +481,18 @@ async def superseded_before_read(db: AsyncSession, user_id: str, job: Job) -> bo
             await db.flush()
             return True
     return False
+
+
+async def _live_loans_at(db: AsyncSession, user_id: str, institution: str | None) -> int:
+    result = await db.execute(
+        select(FinanceAccount.id).where(
+            FinanceAccount.user_id == user_id,
+            FinanceAccount.kind == "loan",
+            FinanceAccount.institution == institution,
+            FinanceAccount.is_archived.is_(False),
+        )
+    )
+    return len(result.all())
 
 
 def _pdf_names_of(job: Job) -> tuple[str, ...]:
@@ -564,6 +579,38 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
     return status
 
 
+def balance_after_payments(
+    outstanding_minor: int, as_of: date, payments: list[tuple[date, int]]
+) -> int:
+    """The report's outstanding minus the payments it could not include (pure).
+
+    A payment dated on or before ``as_of`` is already in the report
+    (``own_money.outstanding_after``); a later one lowers it; never below 0.
+    """
+    balance = outstanding_minor
+    as_of_at = datetime.combine(as_of, dt_time())
+    for paid_on, amount in payments:
+        balance = own_money.outstanding_after(balance, as_of_at, paid_on, amount)
+    return balance
+
+
+async def _paid_after(
+    db: AsyncSession, user_id: str, loan_id: str, as_of: date
+) -> list[tuple[date, int]]:
+    """Posted, undeleted transfers into this loan dated after ``as_of``."""
+    rows = await db.execute(
+        select(FinanceTransaction.occurred_on, FinanceTransaction.amount_minor).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.counter_account_id == loan_id,
+            FinanceTransaction.direction == "transfer",
+            FinanceTransaction.status == "posted",
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.occurred_on > as_of,
+        )
+    )
+    return [(day, amount) for day, amount in rows.all()]
+
+
 async def _apply_figures(
     db: AsyncSession, user_id: str, report: FinanceLoanReport, job: Job, outcome: ReadOutcome
 ) -> str:
@@ -592,12 +639,15 @@ async def _apply_figures(
         _finish(other, "superseded", _NOTES["superseded"])
     status = _finish(report, "ok", None)
     if account is not None and not account.is_archived:
+        paid_after = await _paid_after(db, user_id, account.id, figures.as_of)
         await finance_service.update_account(
             db,
             user_id,
             account,
             {
-                "balance_minor": figures.outstanding_minor,
+                "balance_minor": balance_after_payments(
+                    figures.outstanding_minor, figures.as_of, paid_after
+                ),
                 "balance_as_of": datetime.combine(figures.as_of, dt_time()),
             },
             owner_edit=False,

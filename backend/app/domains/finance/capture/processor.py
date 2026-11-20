@@ -1015,10 +1015,7 @@ async def _process_pending(
     # Rows booked before #355 get the own-money rules and pairing once.
     await own_money.backfill_once(db, user_id)
     # Payments to a lender booked before the loan account existed move to it once (#541).
-    try:
-        await own_money.loan_backfill_once(db, user_id)
-    except Exception:  # noqa: BLE001
-        logger.exception("finance loan backfill failed user=%s", user_id)
+    await own_money.loan_backfill_once(db, user_id)
     # Posted rows that look like own money or a repeated toll / card bill ask once.
     await own_money.hygiene_once(db, user_id)
     # Card refunds whose email proves cashback are flagged once.

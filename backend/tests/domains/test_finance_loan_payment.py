@@ -107,7 +107,7 @@ async def _balance(db, user_id, loan_id) -> int:
     ("balance", "as_of", "paid_on", "amount", "expected"),
     [
         (500, None, date(2026, 11, 10), 100, 400),  # no stated date: it lowers
-        (500, datetime(2026, 11, 10), date(2026, 11, 10), 100, 400),  # on the day: lowers
+        (500, datetime(2026, 11, 10), date(2026, 11, 10), 100, 500),  # on the day: already in
         (500, datetime(2026, 11, 10), date(2026, 11, 11), 100, 400),  # after: lowers
         (500, datetime(2026, 11, 10), date(2026, 11, 9), 100, 500),  # before: already in
         (50, None, date(2026, 11, 10), 100, 0),  # never below zero
@@ -275,7 +275,9 @@ def _acct(id: str, kind: str, institution: str | None, last4: str | None = None)
 BANK = _acct("bank", "bank", "HDFC Bank", "9556")
 
 
-def _debit(body: str, *owned: FinanceAccount, payees=(), lender_names=None):
+def _debit(
+    body: str, *owned: FinanceAccount, payees=(), lender_names=None, amount_minor=10_000_000
+):
     return own_money.classify(
         side="debit",
         account=BANK,
@@ -285,6 +287,7 @@ def _debit(body: str, *owned: FinanceAccount, payees=(), lender_names=None):
         owner_name=None,
         owned=[BANK, *owned],
         lender_names=lender_names,
+        amount_minor=amount_minor,
     )
 
 
@@ -423,3 +426,32 @@ async def test_lender_names_read_the_newest_ok_report(db, owner):
     owned = await own_money._owned_accounts(db, owner.id)
     names = await own_money._lender_names(db, owner.id, owned)
     assert names == {loan_id: "Bajaj Finance Ltd"}
+
+
+def test_a_small_name_only_debit_to_the_lender_is_left_as_it_is():
+    loan = _acct("las", "loan", "Bajaj Finance")
+    loan.balance_minor = 100_000_000  # Rs 10,00,000
+    small = _debit("debited", loan, payees=["Bajaj Finance Ltd"], amount_minor=299_900)
+    assert small is None  # an EMI-card instalment, not the loan
+    big = _debit("debited", loan, payees=["Bajaj Finance Ltd"], amount_minor=10_000_000)
+    assert big is not None and big.counter_account_id == "las"
+
+
+def test_a_name_only_debit_of_a_tenth_of_the_balance_moves():
+    loan = _acct("las", "loan", "Bajaj Finance")
+    loan.balance_minor = 3_000_000  # Rs 30,000: Rs 2,999 is under 10%, Rs 3,000 is 10%
+    assert _debit("d", loan, payees=["Bajaj Finance"], amount_minor=299_900) is None
+    assert _debit("d", loan, payees=["Bajaj Finance"], amount_minor=300_000) is not None
+
+
+def test_a_name_only_debit_with_two_loans_at_the_lender_stays():
+    one = _acct("a", "loan", "Bajaj Finance", "1111")
+    two = _acct("b", "loan", "Bajaj Finance", "2222")
+    assert _debit("d", one, two, payees=["Bajaj Finance"]) is None
+
+
+def test_a_debit_that_names_the_loan_digits_moves_whatever_its_size():
+    loan = _acct("home", "loan", "Bajaj Finance", "1234")
+    loan.balance_minor = 100_000_000
+    flow = _debit(HDFC_EMI, loan, amount_minor=100)
+    assert flow is not None and flow.counter_account_id == "home"
