@@ -18,7 +18,9 @@ signed by ``hsbc.com`` (owner mailbox, 16 Nov 2026). Every other bank's DKIM dom
 equalled its From domain there, mostly the RBI ``.bank.in`` domains.
 
 Payment apps and lenders (CRED, Bajaj Finserv) describe money a bank already
-alerted on; they are merchants here and never book on their own. Pairing a CRED
+alerted on; they are merchants here and never book on their own. A lender on
+:data:`LENDER_DKIM_DOMAINS` is believed for one more thing: the figures of its own
+loan report (#541, :func:`loan_signer`). Pairing a CRED
 card-bill payment with the card's "payment received" is transfer pairing (#355).
 
 This is not the Gmail *search* allowlist (``gmail_query.SENDER_ALLOWLIST``): that
@@ -187,7 +189,22 @@ MERCHANT_DKIM_DOMAINS: dict[str, str] = {
     "airtel.com": "Airtel",
     "jio.com": "Jio",
     "cred.club": "CRED",
+}
+
+# Lenders that are not banks (#541, ADR-0057): trusted to state a loan's figures in
+# their own report (``loan_signer``), never to book money (``sender_class`` is
+# ``merchant``). One line per lender: its mail-signing domain and display name, the
+# name ``statement_patterns.LENDER_BY_INSTITUTION`` keys its password formats on.
+# Domains are the lenders' own customer-care mail domains (checked Nov 2026).
+LENDER_DKIM_DOMAINS: dict[str, str] = {
     "bajajfinserv.in": "Bajaj Finserv",
+    "tatacapital.com": "Tata Capital",
+    "adityabirlacapital.com": "Aditya Birla Capital",
+    "mahindrafinance.com": "Mahindra Finance",
+    "lichousing.com": "LIC Housing Finance",
+    "ltfs.com": "L&T Finance",
+    "iifl.com": "IIFL Finance",
+    "muthootgroup.com": "Muthoot Finance",
 }
 
 
@@ -213,8 +230,8 @@ def sender_class(dkim_domain: str | None) -> str | None:
         return "bank"
     if _lookup(dkim_domain, INVESTMENT_DKIM_DOMAINS):
         return "investment"
-    if _lookup(dkim_domain, MERCHANT_DKIM_DOMAINS):
-        return "merchant"
+    if _lookup(dkim_domain, MERCHANT_DKIM_DOMAINS) or _lookup(dkim_domain, LENDER_DKIM_DOMAINS):
+        return "merchant"  # a lender never books an expense on its own
     return None
 
 
@@ -224,4 +241,14 @@ def institution_for_domain(dkim_domain: str | None) -> str | None:
         _lookup(dkim_domain, BANK_DKIM_DOMAINS)
         or _lookup(dkim_domain, INVESTMENT_DKIM_DOMAINS)
         or _lookup(dkim_domain, MERCHANT_DKIM_DOMAINS)
+        or _lookup(dkim_domain, LENDER_DKIM_DOMAINS)
     )
+
+
+def loan_signer(dkim_domain: str | None) -> str | None:
+    """The bank or lender that may state a loan's figures (ADR-0057), else ``None``.
+
+    Its display name is the loan account's institution; the report's own lender name
+    never is.
+    """
+    return _lookup(dkim_domain, BANK_DKIM_DOMAINS) or _lookup(dkim_domain, LENDER_DKIM_DOMAINS)
