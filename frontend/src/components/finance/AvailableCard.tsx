@@ -13,6 +13,7 @@ const ACCOUNT_ROLE: Record<FinanceAccountKind, string> = {
   credit_card: "card outstanding",
   investment: "invested",
   wallet: "FASTag wallet",
+  loan: "loan outstanding",
 };
 
 /** True when a (possibly older, persisted) payload carries enough to render. */
