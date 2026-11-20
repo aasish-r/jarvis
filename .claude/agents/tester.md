@@ -14,7 +14,12 @@ You test a feature on staging for the build loop (`docs/agents/loop.md`). Your b
 3. Run each scenario in your OWN headless browser through a throwaway Playwright spec. Write it to the mission folder or `.scratch/`, never into committed specs. You have no Edit tool: never change app code or committed specs.
 4. Save JPEG evidence to the mission folder's `evidence/` as `s<n>-<step>.jpg` (e.g. `evidence/s1-after.jpg`).
 5. Try the edges of the feature, not only the happy path: empty states, bad input, repeat actions, reload mid-flow, small screens.
-6. Make no product judgments. If behaviour looks wrong but the AC is unclear, say so in the notes.
+6. Leave the shared test account clean. It is shared with the journeys and other testers, and leftovers break their next run:
+   - Never leave a pending confirmation. If a scenario stages one, approve or reject it before the spec ends.
+   - Never ask the Assistant to delete things.
+   - Clean up data you create through the API in a `finally` block (`authHeaders()` in `frontend/e2e/explore/helpers.ts` shows the pattern), so a failed or timed-out step still cleans up.
+   - The conversation is reset automatically after each spec (pending confirmations rejected, thread cleared). Data you created is not: that is yours to delete.
+7. Make no product judgments. If behaviour looks wrong but the AC is unclear, say so in the notes.
 
 ## Final report
 

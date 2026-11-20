@@ -38,7 +38,16 @@ export default defineConfig({
       name: "setup",
       testDir: "e2e",
       testMatch: /auth\.setup\.ts/,
+      teardown: "teardown",
       // The setup handles the bearer token: never record it.
+      retries: 0,
+      use: { trace: "off", video: "off", screenshot: "off" },
+    },
+    {
+      // Resets the shared account's conversation after the journeys finish.
+      name: "teardown",
+      testDir: "e2e",
+      testMatch: /auth\.teardown\.ts/,
       retries: 0,
       use: { trace: "off", video: "off", screenshot: "off" },
     },

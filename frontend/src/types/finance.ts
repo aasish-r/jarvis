@@ -4,7 +4,8 @@ export type FinanceAccountKind =
   | "bank"
   | "credit_card"
   | "investment"
-  | "wallet";
+  | "wallet"
+  | "loan";
 export type FinanceTransactionDirection =
   | "expense"
   | "refund"
@@ -427,6 +428,38 @@ export interface FinanceHoldings {
   total_value_minor: number;
   sources: { kind: FinanceCasKind; as_of: string }[];
   holdings: FinanceHolding[];
+}
+
+/** One loan account (#541) and the figures of the lender's newest valuation report. */
+export interface FinanceLoan {
+  account_id: string;
+  name: string;
+  institution: string | null;
+  /** The lender's loan account number ("234760"). */
+  account_ref: string | null;
+  sanction_minor: number | null;
+  /** What is owed: the report's "Loan Amount", lowered by payments since. */
+  outstanding_minor: number;
+  outstanding_interest_minor: number | null;
+  outstanding_charges_minor: number | null;
+  drawing_power_minor: number | null;
+  available_for_disbursement_minor: number | null;
+  shortfall_minor: number | null;
+  /** Decimal string as the report states it ("132.40"). */
+  dp_to_loan_percent: string | null;
+  /** Sum of the market values of the pledged scrips. */
+  pledged_value_minor: number | null;
+  /** The report's "as on" date; null before any report. */
+  as_of: string | null;
+  /** True when the report shows a shortfall or DP-to-loan below 100. */
+  low_coverage: boolean;
+  note: string | null;
+}
+
+/** Every open loan; never part of Available. */
+export interface FinanceLoans {
+  loans: FinanceLoan[];
+  total_outstanding_minor: number;
 }
 
 export interface FinanceSettingsUpdate {

@@ -26,6 +26,9 @@ export default defineConfig({
   testMatch: `${specName}.spec.ts`,
   workers: 1,
   retries: 0,
+  // Assistant replies are slow; a timeout mid-spec skips the spec's own
+  // cleanup, so leave room for it.
+  timeout: 120_000,
   reporter: [["list"]],
   outputDir: resolve(mission, "explore", `.results-${specName}`),
   use: {

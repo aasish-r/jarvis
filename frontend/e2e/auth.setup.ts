@@ -1,11 +1,12 @@
 import { expect, test as setup } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { SEED, requireCredentials } from "./support";
+import { SEED, requireCredentials, resetConversation } from "./support";
 
 const STATE = "e2e/.auth/state.json";
 
 // Logs in through the API, stores the session token where the app reads it
-// (localStorage "jarvis_token") and seeds baseline data idempotently.
+// (localStorage "jarvis_token"), resets the conversation and seeds baseline
+// data idempotently.
 setup("sign in and seed baseline data", async ({ playwright, baseURL }) => {
   const { email, password } = requireCredentials();
   const api = await playwright.request.newContext({ baseURL });
@@ -16,6 +17,10 @@ setup("sign in and seed baseline data", async ({ playwright, baseURL }) => {
   expect(login.ok(), `login failed: ${login.status()}`).toBeTruthy();
   const { token } = (await login.json()) as { token: string };
   const headers = { Authorization: `Bearer ${token}` };
+
+  // The account is shared with exploration testers: a leftover Assistant view
+  // or pending confirmation would take over the home screen and break journeys.
+  await resetConversation(api, token);
 
   // Goal: create only when no goal with the seed name exists.
   const goals = (await (await api.get("/api/goals", { headers })).json()) as {
