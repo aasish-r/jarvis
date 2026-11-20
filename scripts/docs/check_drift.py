@@ -11,15 +11,19 @@ Usage (from anywhere in the repo)::
 
     python3 scripts/docs/check_drift.py --since origin/main
     python3 scripts/docs/check_drift.py --since HEAD~1 --strict
+    python3 scripts/docs/check_drift.py --since <sha> --paths-from <mission-dir>/mission.json
 
 The diff is ``git diff --name-only <since>``: committed and uncommitted changes
-to tracked files. Exit status is 0, or 1 with ``--strict`` when a page drifted.
-Standard library only.
+to tracked files. ``--paths <glob>...`` and ``--paths-from <mission.json>``
+(every task's ``owns``) narrow it to one feature's files, so changes other
+sessions pushed meanwhile are not reported. Exit status is 0, or 1 with
+``--strict`` when a page drifted. Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -190,6 +194,26 @@ def changed_files(since: str, repo_root: Path = REPO_ROOT) -> list[str]:
     return sorted(line for line in result.stdout.splitlines() if line.strip())
 
 
+def mission_owns(mission_json: Path) -> list[str]:
+    """Every task's ``owns`` entries in a loop ``mission.json``."""
+    try:
+        mission = json.loads(Path(mission_json).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"cannot read {mission_json}: {exc}") from exc
+    waves = (mission.get("plan") or {}).get("waves") or []
+    return [
+        glob
+        for wave in waves
+        for task in wave.get("tasks") or []
+        for glob in task.get("owns") or []
+    ]
+
+
+def scope(changed: list[str], paths: list[str]) -> list[str]:
+    """The changed files that match any of ``paths`` (repo globs)."""
+    return [f for f in changed if any(matches(f, p) for p in paths)]
+
+
 def report(drifts: list[Drift], uncovered: list[str], *, annotate: bool) -> str:
     lines = []
     for drift in drifts:
@@ -220,10 +244,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="also list changed module files that no page covers",
     )
+    parser.add_argument(
+        "--paths",
+        nargs="+",
+        metavar="GLOB",
+        help="only consider changed files matching these globs (a feature's files)",
+    )
+    parser.add_argument(
+        "--paths-from",
+        metavar="MISSION_JSON",
+        help="like --paths, with every task's owns from a loop mission.json",
+    )
     args = parser.parse_args(argv)
 
     pages = load_pages()
     changed = changed_files(args.since)
+    paths = list(args.paths or [])
+    if args.paths_from:
+        paths += mission_owns(Path(args.paths_from))
+    if args.paths is not None or args.paths_from:
+        if not paths:
+            raise SystemExit("--paths/--paths-from gave no paths to scope to")
+        changed = scope(changed, paths)
     drifts = find_drift(pages, changed)
     uncovered = find_uncovered(pages, changed) if args.uncovered else []
 

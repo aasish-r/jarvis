@@ -38,7 +38,7 @@ DEFAULT_CURRENCY = "INR"
 DEFAULT_PAYDAY_DAY = 29
 DEFAULT_BUFFER_MINOR = 1_000_000  # ₹10,000
 
-ACCOUNT_KINDS = ("bank", "credit_card", "investment", "wallet")
+ACCOUNT_KINDS = ("bank", "credit_card", "investment", "wallet", "loan")
 TRANSACTION_DIRECTIONS = ("expense", "refund", "income", "transfer", "investment", "family")
 # Spending, trends, month spend and a task's Actual cost count only these two
 # (refunds subtract); transfers, investments, income and family never count.
@@ -80,13 +80,17 @@ DEFAULT_HEADS = (
 
 class FinanceAccount(OwnedBase, TimestampMixin):
     """A bank account (money on hand), a credit card (outstanding dues) or an
-    investment platform (where Invested money goes).
+    investment platform (where Invested money goes), a FASTag ``wallet`` or a
+    ``loan`` owed to a lender.
 
     For a ``bank`` row ``balance_minor`` is money the owner has. For a
     ``credit_card`` row it is the amount owed, so both kinds are positive
     numbers in their own direction and Available subtracts card dues. An
     ``investment`` row is never part of Available, nor is a ``wallet`` (a FASTag,
-    identified by the vehicle's last four digits, #354). ``discovered`` marks a row
+    identified by the vehicle's last four digits, #354). For a ``loan`` row (#541,
+    a loan against securities) ``balance_minor`` is the outstanding owed: the
+    lender's newest valuation report sets it, a payment to the lender (Moved,
+    bank -> loan) lowers it, and it is never part of Available. ``discovered`` marks a row
     Jarvis created from evidence until the owner confirms it (any owner PATCH);
     ``balance_as_of`` is when the balance was last stated.
     """
@@ -94,7 +98,7 @@ class FinanceAccount(OwnedBase, TimestampMixin):
     __tablename__ = "finance_accounts"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('bank', 'credit_card', 'investment', 'wallet')",
+            "kind IN ('bank', 'credit_card', 'investment', 'wallet', 'loan')",
             name="ck_finance_accounts_kind",
         ),
         Index("ix_finance_accounts_user_kind", "user_id", "kind"),

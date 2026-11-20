@@ -8,6 +8,7 @@ Run with either:
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -71,9 +72,15 @@ class GlobTest(unittest.TestCase):
         )
 
     def test_directory_entry_covers_everything_under_it(self) -> None:
-        self.assertTrue(check_drift.matches("backend/app/domains/tasks/a/b.py", "backend/app/domains/tasks/"))
-        self.assertTrue(check_drift.matches("backend/app/ai/capabilities/x.py", "backend/app/ai/capabilities"))
-        self.assertFalse(check_drift.matches("backend/app/ai/capabilitiesx/x.py", "backend/app/ai/capabilities"))
+        self.assertTrue(
+            check_drift.matches("backend/app/domains/tasks/a/b.py", "backend/app/domains/tasks/")
+        )
+        self.assertTrue(
+            check_drift.matches("backend/app/ai/capabilities/x.py", "backend/app/ai/capabilities")
+        )
+        self.assertFalse(
+            check_drift.matches("backend/app/ai/capabilitiesx/x.py", "backend/app/ai/capabilities")
+        )
 
     def test_single_star_stays_in_directory(self) -> None:
         self.assertTrue(
@@ -172,6 +179,71 @@ class EndToEndDriftTest(unittest.TestCase):
             _git(repo, "commit", "-qam", "docs too")
             changed = check_drift.changed_files(base, repo)
             self.assertEqual(check_drift.find_drift(check_drift.load_pages(repo), changed), [])
+
+
+class ScopedDriftTest(unittest.TestCase):
+    """--paths / --paths-from report only the feature's own pages."""
+
+    def test_scope_keeps_matching_files(self) -> None:
+        changed = ["backend/goals/a.py", "backend/finance/b.py", "frontend/src/Goal.tsx"]
+        self.assertEqual(
+            check_drift.scope(changed, ["backend/goals/**", "frontend/src/Goal.tsx"]),
+            ["backend/goals/a.py", "frontend/src/Goal.tsx"],
+        )
+        self.assertEqual(check_drift.scope(changed, ["nothing/**"]), [])
+
+    def test_paths_from_mission_ignores_other_sessions_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _git(repo, "init", "-q")
+            _git(repo, "config", "user.email", "t@example.com")
+            _git(repo, "config", "user.name", "t")
+            docs = repo / check_drift.DOCS_DIR / "modules"
+            docs.mkdir(parents=True)
+            for name in ("goals", "finance"):
+                (docs / f"{name}.md").write_text(
+                    f"---\ntitle: {name}\ncovers:\n  - backend/{name}/**\n---\nHi\n"
+                )
+                (repo / f"backend/{name}").mkdir(parents=True)
+                (repo / f"backend/{name}/service.py").write_text("x = 1\n")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-qm", "base")
+            base = _git(repo, "rev-parse", "HEAD")
+            # The feature changed goals; another session changed finance.
+            for name in ("goals", "finance"):
+                (repo / f"backend/{name}/service.py").write_text("x = 2\n")
+            _git(repo, "commit", "-qam", "code only")
+
+            mission = repo / "mission.json"
+            mission.write_text(
+                json.dumps(
+                    {
+                        "plan": {
+                            "waves": [
+                                {"n": 1, "tasks": [{"id": "T1", "owns": ["backend/goals/**"]}]}
+                            ]
+                        }
+                    }
+                )
+            )
+            self.assertEqual(check_drift.mission_owns(mission), ["backend/goals/**"])
+
+            target = repo / "scripts/docs/check_drift.py"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(Path(check_drift.__file__).read_text())
+
+            def run(*extra: str) -> str:
+                args = [sys.executable, str(target), "--since", base, *extra]
+                result = subprocess.run(args, cwd=repo, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result.stdout
+
+            unscoped = run()
+            self.assertIn("modules/finance.md", unscoped)
+            self.assertIn("modules/goals.md", unscoped)
+            for scoped in (run("--paths-from", str(mission)), run("--paths", "backend/goals/**")):
+                self.assertIn("modules/goals.md", scoped)
+                self.assertNotIn("modules/finance.md", scoped)
 
 
 class GenCapabilitiesTest(unittest.TestCase):

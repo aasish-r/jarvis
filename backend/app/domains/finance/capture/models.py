@@ -405,3 +405,76 @@ class FinanceCardStatement(OwnedBase, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+# Where one lender valuation report is in the loan import (#541). ``superseded`` is
+# an ``ok`` report a newer one replaced; an older report that arrives late is
+# ``superseded`` straight away and never touches the loan. ``needs_password`` and
+# ``wrong_password`` exist in case the lender protects the PDF.
+LOAN_REPORT_STATUSES = (
+    "pending",
+    "needs_password",
+    "wrong_password",
+    "ok",
+    "superseded",
+    "unreadable",
+    "not_report",
+    "failed",
+)
+
+
+class FinanceLoanReport(OwnedBase, TimestampMixin):
+    """One lender valuation report email and the loan figures read from it (#541).
+
+    One row per evidence record (unique), so the import is idempotent per message.
+    The newest ``ok`` report by ``as_of`` (the report's "as on" date, then
+    ``received_at``) owns the loan account's figures, the way the newest CAS owns
+    holdings: it sets the account's ``balance_minor`` to ``outstanding_minor`` (the
+    report's "Loan Amount") and every other loan figure is read from it. An older
+    report never overwrites a newer one. The PDF and its text are never stored, only
+    these figures. ``lender`` is a short key (``bajaj``); ``account_ref`` is the
+    lender's loan account number (``"234760"``) and the loan account is keyed on its
+    last four digits in ``finance_accounts.last4``, the way a card is. Interest and
+    charges are recorded here, on the loan, and never booked as spending. All money is
+    paise; ``dp_to_loan_percent`` is a decimal string as the report states it
+    (``"132.40"``), never a float. The report states its own safety: a positive
+    ``shortfall_minor`` or a DP-to-loan below 100 means the loan is short.
+    """
+
+    __tablename__ = "finance_loan_reports"
+    __table_args__ = (
+        UniqueConstraint("source_record_id", name="uq_finance_loan_reports_source_record"),
+        CheckConstraint(
+            "status IN ('pending', 'needs_password', 'wrong_password', 'ok', 'superseded', "
+            "'unreadable', 'not_report', 'failed')",
+            name="ck_finance_loan_reports_status",
+        ),
+        Index("ix_finance_loan_reports_user_status", "user_id", "status"),
+        Index("ix_finance_loan_reports_account", "account_id", "as_of"),
+    )
+
+    source_record_id: Mapped[str] = mapped_column(
+        ForeignKey("finance_source_records.id", ondelete="CASCADE"), nullable=False
+    )
+    lender: Mapped[str] = mapped_column(String(16), nullable=False)
+    account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("finance_accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    received_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    as_of: Mapped[date | None] = mapped_column(Date, nullable=True)
+    account_ref: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sanction_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    outstanding_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    outstanding_interest_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    outstanding_charges_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    drawing_power_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    available_for_disbursement_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    shortfall_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dp_to_loan_percent: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    pledged_value_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
