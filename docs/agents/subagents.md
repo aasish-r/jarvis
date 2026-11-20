@@ -28,11 +28,15 @@ Routing, in short: `opus` for judgment (contracts, migrations, auth, cross-domai
 
 ## Runners
 
-A task's `runner` (see [loop.md › Runners](loop.md#runners)) decides how it starts:
+**Cloud is the default for all delegated work, not only loop tasks.** Bug fixes, audit fixes, chores and one-off changes run in the cloud too. The owner wants this work off their machine. Run work locally only when it needs something only this machine has: staging SSH, the Android SDK, the owner's browser or credentials, or live back-and-forth with the owner. "It's small", "it's outside the loop", "it's faster to merge" and "I want to watch it" are not reasons.
+
+A loop task's `runner` (see [loop.md › Runners](loop.md#runners)) decides how it starts:
 
 - `cloud` (the default): a separate cloud session with a self-contained brief. It pushes its own branch and comments on the issue, because it can't message the orchestrator. The orchestrator pushes its own branch first (a session started from a worktree starts from it) and starts the whole wave in the owner's turn right after plan approval. The brief opens with an "already landed?" check and a `T<n> started` comment; see the `build` skill, step 3.
 - `local`: an `Agent` call with `isolation: "worktree"`, the task's model and its role. It reports in its final message. Only for tasks that need local-only access, with the reason recorded as `local_because`.
 - `lead:<name>`: a `lead` agent, local or cloud, that dispatches its own workers.
+
+Work outside the loop (a bug fix, an audit item, a chore) has no issue to report on. Dispatch it as an `Agent` call with `isolation: "remote"`, plus its role and model. It runs in a cloud environment, starts from `main` on GitHub (push first if `main` is ahead), pushes its own named branch, and reports in its final message like a local agent does. The orchestrator then fetches that branch, reviews it and merges it. Use `isolation: "worktree"` only under the local-only exception above, and say why in the dispatch.
 
 ## Nesting
 
