@@ -235,10 +235,15 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
                 <option value="credit_card">Credit card (dues)</option>
                 <option value="investment">Investment platform</option>
                 <option value="wallet">FASTag (tolls)</option>
+                <option value="loan">Loan (owed)</option>
               </Select>
             </Field>
             <Field
-              label={draft.kind === "credit_card" ? "Outstanding" : "Balance"}
+              label={
+                draft.kind === "credit_card" || draft.kind === "loan"
+                  ? "Outstanding"
+                  : "Balance"
+              }
               hint="In rupees."
               htmlFor="finance-account-balance"
             >

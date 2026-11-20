@@ -17,6 +17,7 @@ import type {
   FinanceGmailConnection,
   FinanceHead,
   FinanceHoldings,
+  FinanceLoans,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -206,6 +207,16 @@ export async function putStatementPassword(
 export function fetchHoldings(): Promise<FinanceHoldings | null> {
   return orNullOn404(async () => {
     const res = await api.get<FinanceHoldings>("/finance/holdings");
+    return res.data;
+  });
+}
+
+// --- Loans (#541) --------------------------------------------------------------
+
+/** Open loans and their newest lender report; null when the read isn't shipped. */
+export function fetchLoans(): Promise<FinanceLoans | null> {
+  return orNullOn404(async () => {
+    const res = await api.get<FinanceLoans>("/finance/loans");
     return res.data;
   });
 }

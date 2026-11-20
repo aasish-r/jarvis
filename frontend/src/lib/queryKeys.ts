@@ -79,6 +79,7 @@ export const queryKeys = {
     bills: (): QueryKey => ["finance", "bills"] as const,
     suggestedBills: (): QueryKey => ["finance", "suggested-bills"] as const,
     settings: (): QueryKey => ["finance", "settings"] as const,
+    loans: (): QueryKey => ["finance", "loans"] as const,
     holdings: (): QueryKey => ["finance", "holdings"] as const,
     transactions: (filters?: Record<string, unknown>): QueryKey =>
       filters

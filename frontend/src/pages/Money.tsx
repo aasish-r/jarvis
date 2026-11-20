@@ -9,6 +9,7 @@ import { CashFlowSummary } from "../components/finance/CashFlowSummary";
 import { TransactionModal } from "../components/finance/TransactionModal";
 import { AvailableLine } from "../components/finance/AvailableLine";
 import { GmailStatusChip } from "../components/finance/GmailStatusChip";
+import { LoanCard } from "../components/finance/LoanCard";
 import { HoldingsDrawer } from "../components/finance/HoldingsDrawer";
 import {
   flattenFeed,
@@ -34,6 +35,7 @@ import {
   useFinanceFeed,
   useFinanceHeads,
   useFinanceHoldings,
+  useFinanceLoans,
   useFinanceMonth,
   useFinanceTransactions,
   useFinanceTrends,
@@ -239,6 +241,7 @@ export function Money() {
   const accountsQuery = useFinanceAccounts();
   const gmailQuery = useGmailConnection();
   const holdingsQuery = useFinanceHoldings();
+  const loansQuery = useFinanceLoans();
   const feedQuery = useFinanceFeed(feedFilters);
   // The all-months waiting count behind the "Needs a look" button.
   const waitingQuery = useFinanceTransactions(WAITING_COUNT_FILTERS);
@@ -514,6 +517,8 @@ export function Money() {
             onShowHoldings={() => setHoldingsOpen(true)}
           />
         )}
+
+        <LoanCard loans={loansQuery.data} />
 
         {overviewQuery.isError ? (
           <ReadErrorCard
