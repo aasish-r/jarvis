@@ -244,7 +244,8 @@ async def _reassess(
             payees=[resolved.counterparty, resolved.merchant],
             body=body,
             owner_name=owner_name,
-            owned=await own_money._owned_accounts(db, user_id),
+            owned=(owned := await own_money._owned_accounts(db, user_id)),
+            lender_names=await own_money._lender_names(db, user_id, owned),
         )
         flow = await own_money._without_repeat_card_question(
             db, user_id, flow, [resolved.counterparty, resolved.merchant]

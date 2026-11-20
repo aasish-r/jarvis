@@ -653,6 +653,7 @@ class StatementIdentityState(BaseModel):
     date_of_birth_set: bool = False
     pan_set: bool = False
     card_last4s_set: bool = False
+    mobile_set: bool = False
 
 
 class StatementQuestion(BaseModel):
@@ -682,6 +683,7 @@ class StatementIdentityUpdate(BaseModel):
     date_of_birth: Any = None  # ISO ``YYYY-MM-DD``
     pan: Any = None
     card_last4s: Any = None  # a list of four-digit strings
+    mobile: Any = None  # the registered mobile (some lenders' PDF password)
 
 
 class StatementPasswordUpdate(BaseModel):

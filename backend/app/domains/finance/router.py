@@ -656,20 +656,20 @@ async def put_statement_password_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Store (or clear, with null/"") one card's own statement password. Write-only (#528).
+    """Store (or clear, with null/"") one card's or loan's own statement password. Write-only.
 
-    The answer to the card's quiet Money question when no known pattern opens its
-    statement. Saving it retries that card's statements, and only those.
+    The answer to the quiet Money question when no known pattern opens its
+    statement (#528, #541). Saving it retries that account's statements, and only those.
     """
     try:
-        stored = await statement_identity.set_card_password(
+        stored = await statement_identity.set_statement_password(
             db, current_user.id, req.account_id, req.password
         )
     except statement_identity.InvalidIdentity as exc:
         await db.rollback()
         raise _bad_request(exc) from None
     if stored is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Card not found.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
     await statement_bell.sync_statement_password_bell(db, current_user.id)
     await db.commit()
     if stored:
