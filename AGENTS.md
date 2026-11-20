@@ -86,7 +86,7 @@ Other skills: `/diagnosing-bugs`, `/production-debug`, `/tdd`, `/domain-modeling
 | `chores` | haiku | Exact-spec mechanical work. |
 | `tester` | haiku | Runs written scenarios against staging in its own headless browser; never edits app code. |
 
-Model routing, runners and nesting: `docs/agents/subagents.md`.
+Model routing, runners and nesting: `docs/agents/subagents.md`. **All delegated work runs in the cloud by default, loop or not** (loop tasks as cloud sessions, other work as `Agent` with `isolation: "remote"`). Run locally only when a task needs local-only access, and say why.
 
 ### Issue tracker
 

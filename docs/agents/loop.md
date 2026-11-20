@@ -96,7 +96,7 @@ Pick the cheapest model that will get it right:
 
 ### Runners
 
-**Cloud is the default.** The owner wants as much of the loop as possible to run on cloud agents, not on their machine. Every task is `cloud` unless it needs something only this machine has. A `local` task says what that is in its task block (`- local because: …`) and in `mission.json` (`local_because`), and `check_plan.mjs` fails a `local` task that has no reason. "It's small", "it's faster to merge" and "I want to watch it" are not reasons.
+**Cloud is the default.** The owner wants as much of the loop as possible to run on cloud agents, not on their machine. The same default covers delegated work outside the loop; see [subagents.md › Runners](subagents.md#runners). Every task is `cloud` unless it needs something only this machine has. A `local` task says what that is in its task block (`- local because: …`) and in `mission.json` (`local_because`), and `check_plan.mjs` fails a `local` task that has no reason. "It's small", "it's faster to merge" and "I want to watch it" are not reasons.
 
 | Runner | Use when | How it reports |
 | --- | --- | --- |
