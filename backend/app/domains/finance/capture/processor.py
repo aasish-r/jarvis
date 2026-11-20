@@ -62,6 +62,7 @@ from app.domains.finance.capture import (
     fastag,
     history,
     investments,
+    loan_report,
     one_off,
     own_money,
     pipeline,
@@ -252,6 +253,8 @@ async def handle_statement(
     await cas_import.register(db, user_id, record, kind="statement")
     # A card statement from HDFC or ICICI (#528) is read for its facts the same way.
     await card_statements.register(db, user_id, record, kind="statement")
+    # A loan report from a bank or a trusted lender (#541) is read the same way.
+    await loan_report.register(db, user_id, record, kind="statement")
 
 
 # --- Triage (no model call) ---------------------------------------------------
@@ -289,6 +292,7 @@ def triage_record(record: FinanceSourceRecord, body: str) -> triage.Triage | Non
         dkim_domain=record.dkim_domain,
         body=body,
         has_pdf=bool(record.attachments_json),
+        pdf_names=tuple(str(a.get("filename") or "") for a in cas_import.pdf_attachments(record)),
     )
 
 
@@ -1010,6 +1014,11 @@ async def _process_pending(
             await _write_one(db, user_id, item, extraction, model, context, report)
     # Rows booked before #355 get the own-money rules and pairing once.
     await own_money.backfill_once(db, user_id)
+    # Payments to a lender booked before the loan account existed move to it once (#541).
+    try:
+        await own_money.loan_backfill_once(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("finance loan backfill failed user=%s", user_id)
     # Posted rows that look like own money or a repeated toll / card bill ask once.
     await own_money.hygiene_once(db, user_id)
     # Card refunds whose email proves cashback are flagged once.
@@ -1140,3 +1149,7 @@ async def run_after_sync(db: AsyncSession, user_id: str) -> None:
         await card_statements.process_statements(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance card statements after sync failed user=%s", user_id)
+    try:
+        await loan_report.process_statements(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("finance loan reports after sync failed user=%s", user_id)
