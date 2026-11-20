@@ -32,7 +32,11 @@ from whom — first rule wins:
    ``transfer`` when the alert names another own account, else it stages
    ``self_transfer_unpaired`` ("Moved to your own account?") until its other leg
    pairs.
-7. **Moved wording** — "Transfer to payee Car", "Card payment to ...": no own account
+7. **Loan payment** (#541) — a bank or card debit to a Bajaj Finance lender
+   (``bajajfinservlr``, "Bajaj Finance") when the owner has exactly one live ``loan`` account at
+   that lender → ``transfer`` into that loan, which lowers its outstanding
+   (:func:`outstanding_after`). With no such loan, or two, the row stays as it was.
+8. **Moved wording** — "Transfer to payee Car", "Card payment to ...": no own account
    named, so the row stays an expense but asks "spending or money moved?".
 
 :func:`pair` then merges the two legs of one move into **one** row: a debit on
@@ -52,8 +56,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,6 +95,8 @@ BACKFILL_SOURCE = "flow-backfill"
 # Bumped when a rule is added: the next pass re-runs the rules over the ledger once.
 # v2: wallet loads (FASTag recharges) are transfers into the tag.
 BACKFILL_VERSION = "own-money-v2"
+LOAN_BACKFILL_SOURCE = "loan-payment-backfill"
+LOAN_BACKFILL_VERSION = "loan-payment-v1"
 _PAIR_NOTE = "The other side of a move between your accounts."
 
 
@@ -206,8 +213,8 @@ def says_payment_received(body: str | None) -> bool:
 class Flow:
     """What a deterministic rule says one leg is."""
 
-    # own_account | wallet_load | card_bill | card_payment | investment | redemption | self_name
-    # | moved_wording
+    # own_account | wallet_load | loan_payment | card_bill | card_payment | investment
+    # | redemption | self_name | moved_wording
     rule: str
     booking_type: str
     counterparty: str | None = None
@@ -300,6 +307,69 @@ def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Fl
     return None
 
 
+# The lender of the owner's loan against securities (#541): the payee or UPI handle.
+_BAJAJ_LENDER_RE = re.compile(r"\bbajajfinservlr\b|\bbajaj finance\b")
+_BAJAJ_HANDLE_RE = re.compile(r"bajajfinservlr")
+_BAJAJ_KEY = "bajaj"
+
+
+def _loan_payment(normalized: str, body: str, others: list[FinanceAccount]) -> Flow | None:
+    """A debit paid to the owner's Bajaj Finance loan (rule 7, see the module).
+
+    Fires only with exactly one live ``loan`` account at that lender: with none the
+    payment has nowhere to go, with two we cannot tell which one it paid. The payee
+    says it; the body speaks only through the UPI handle (it may carry a full-width ``@``).
+    """
+    folded = unicodedata.normalize("NFKC", body or "").lower()
+    if not (_BAJAJ_LENDER_RE.search(normalized) or _BAJAJ_HANDLE_RE.search(folded)):
+        return None
+    loans = [
+        account
+        for account in others
+        if account.kind == "loan" and institution_key(account.institution) == _BAJAJ_KEY
+    ]
+    if len(loans) != 1:
+        return None
+    return Flow("loan_payment", "transfer", counter_account_id=loans[0].id)
+
+
+def outstanding_after(
+    balance_minor: int, balance_as_of: datetime | None, paid_on: date | None, amount_minor: int
+) -> int:
+    """The loan's outstanding once a payment is counted (pure).
+
+    Never below 0. A payment dated before the balance was last stated is already in
+    that balance (a newer report includes it), so it changes nothing; a payment on or
+    after that day, or a balance with no date, lowers it.
+    """
+    if amount_minor <= 0:
+        return balance_minor
+    if balance_as_of is not None and paid_on is not None and paid_on < balance_as_of.date():
+        return balance_minor
+    return max(0, balance_minor - amount_minor)
+
+
+async def _lower_outstanding(
+    db: AsyncSession, user_id: str, loan_id: str, row: FinanceTransaction
+) -> None:
+    """Count one payment against its loan. The caller guarantees once per row: it runs
+    only on the step that gives the row its loan as ``counter_account_id``."""
+    loan = await finance_service.get_account(db, user_id, loan_id)
+    if loan is None or loan.kind != "loan":
+        return
+    after = outstanding_after(
+        loan.balance_minor, loan.balance_as_of, row.occurred_on, row.amount_minor
+    )
+    if after != loan.balance_minor:
+        await finance_service.update_account(
+            db,
+            user_id,
+            loan,
+            {"balance_minor": after, "balance_as_of": loan.balance_as_of},  # not a new statement
+            owner_edit=False,
+        )
+
+
 def classify(
     *,
     side: str | None,
@@ -321,6 +391,8 @@ def classify(
     if len(named) == 1:
         return Flow("own_account", "transfer", counter_account_id=named[0].id)
     if side == "debit" and kind in ("bank", "credit_card"):
+        if (paid := _loan_payment(normalized, body, others)) is not None:
+            return paid
         if (load := _wallet_load(payee_text, body, others)) is not None:
             return load
     elif side == "credit" and kind == "wallet" and fastag.says_load(body):
@@ -880,6 +952,8 @@ async def book(
         await finance_service.update_transaction(
             db, user_id, row, {"counter_account_id": flow.counter_account_id}, owner_edit=False
         )
+        if flow.rule == "loan_payment" and row.direction == "transfer":
+            await _lower_outstanding(db, user_id, flow.counter_account_id, row)
     paired = await pair(db, user_id, row, side=assessment.direction)
     if paired is None:
         return outcome, tuple(reasons)
@@ -965,7 +1039,10 @@ async def _apply_flow(
             own.reviewed_at = pipeline.utcnow()
     if not update:
         return False
+    sets_loan = flow.rule == "loan_payment" and "counter_account_id" in update
     await finance_service.update_transaction(db, user_id, row, update, owner_edit=False)
+    if sets_loan and row.direction == "transfer":
+        await _lower_outstanding(db, user_id, flow.counter_account_id, row)
     return True
 
 
@@ -1091,6 +1168,93 @@ async def backfill_once(db: AsyncSession, user_id: str) -> None:
     except Exception:  # noqa: BLE001 - the next pass retries
         await db.rollback()
         logger.exception("finance own-money backfill failed user=%s", user_id)
+
+
+async def loan_payments_existing(db: AsyncSession, user_id: str) -> int:
+    """Move the owner's Bajaj payments already booked as anything but a loan move.
+
+    Unlike :func:`reclassify_existing` it also reads rows the owner *answered* as
+    spending (their type question stands there), because the answer predates the
+    loan account. Rows with ``user_edited`` (the owner typed them) are never read, nor
+    rows a payee rule types. Each row is retyped and given its loan once, and only that
+    step lowers the outstanding, so a re-read changes nothing.
+    """
+    owned = await _owned_accounts(db, user_id)
+    if not any(account.kind == "loan" for account in owned):
+        return 0
+    by_id = {account.id: account for account in owned}
+    result = await db.execute(
+        select(FinanceTransaction)
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == "gmail",
+            FinanceTransaction.user_edited.is_(False),
+            FinanceTransaction.status.in_(("posted", "needs_review")),
+            FinanceTransaction.direction.in_(("expense", "transfer")),
+            FinanceTransaction.counter_account_id.is_(None),
+        )
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    changed = 0
+    for row in result.scalars().all():
+        record = await _record_of(db, user_id, row)
+        reading = _reading(record)
+        if record is None or reading is None or reading.direction != "debit":
+            continue
+        rule = await finance_service.find_payee_rule(db, user_id, row.counterparty)
+        if rule is None:
+            rule = await finance_service.find_payee_rule(db, user_id, row.merchant)
+        if rule is not None and rule.direction:
+            continue
+        account = by_id.get(row.account_id) if row.account_id else None
+        flow = classify(
+            side="debit",
+            account=account,
+            account_kind=reading.account_kind,
+            payees=[row.counterparty, row.merchant],
+            body=_body(record),
+            owner_name=None,
+            owned=owned,
+        )
+        if flow is None or flow.rule != "loan_payment":
+            continue
+        if await _apply_flow(db, user_id, row, record, flow, reading, account):
+            changed += 1
+    return changed
+
+
+async def loan_backfill_once(db: AsyncSession, user_id: str) -> None:
+    """Move Bajaj payments booked before the loan account existed, once per owner.
+
+    Marker: a ``finance_import_cursors`` row (source :data:`LOAN_BACKFILL_SOURCE`,
+    watermark :data:`LOAN_BACKFILL_VERSION`). With no loan account yet nothing is
+    marked, so the pass waits for the account. Never raises; a failure rolls back and
+    retries on the next pass.
+    """
+    result = await db.execute(
+        select(FinanceImportCursor).where(
+            FinanceImportCursor.user_id == user_id,
+            FinanceImportCursor.source == LOAN_BACKFILL_SOURCE,
+        )
+    )
+    marker = result.scalar_one_or_none()
+    if marker is not None and marker.watermark == LOAN_BACKFILL_VERSION:
+        return
+    try:
+        if not any(a.kind == "loan" for a in await _owned_accounts(db, user_id)):
+            return
+        changed = await loan_payments_existing(db, user_id)
+        if marker is None:
+            marker = FinanceImportCursor(user_id=user_id, source=LOAN_BACKFILL_SOURCE)
+            db.add(marker)
+        marker.watermark = LOAN_BACKFILL_VERSION
+        marker.last_synced_at = pipeline.utcnow()
+        await db.commit()
+        logger.info("finance loan-payment backfill user=%s changed=%d", user_id, changed)
+    except Exception:  # noqa: BLE001 - the next pass retries
+        await db.rollback()
+        logger.exception("finance loan-payment backfill failed user=%s", user_id)
 
 
 # --- One-time questions over rows that look like own money or repeats --------
