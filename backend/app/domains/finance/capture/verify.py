@@ -42,6 +42,14 @@ and truncated), so nothing past the cut can prove anything.
   tag a toll was charged to. Never an add-on / secondary card, never digits that
   are only the other leg's ("to A/c XX4321"). The account is then confirmed
   without a question.
+* **Wallet mail** (#544, ``trust.wallet_signer``: Amazon Pay). The wallet's own
+  "payment … successful" mail is a debit on the wallet, and its "refund / cashback
+  … to your Amazon Pay balance" mail a credit, both on the wallet account only
+  (kind ``wallet``, no digits, the owner's by construction). The amount is proven
+  and anchored like any alert; a payment whose body says it failed never books,
+  and one that names another instrument (UPI, a card, a bank account, Pay Later)
+  and not the balance is left to that instrument's own alert (the mail stays a
+  merchant's). Anything else the wallet mails falls through as a merchant's.
 * **Then the gate.** A proven alert with an account and a clear type may book.
   A debit verb proves the direction, not the type, so the model's confidence <
   :data:`AUTO_BOOK_CONFIDENCE` stages the row — unless the model called it spending
@@ -71,6 +79,7 @@ from app.domains.finance.capture.trust import (
     NON_BANK_INSTITUTIONS,
     institution_for_domain,
     sender_class,
+    wallet_signer,
 )
 from app.domains.finance.money import format_inr
 
@@ -442,6 +451,98 @@ def body_guard(body: str) -> str | None:
     return None
 
 
+# --- Wallet mail (#544) --------------------------------------------------------
+
+_WALLET_PAID_RE = re.compile(
+    r"\bpayment\b[^\n]{0,80}?\b(?:successful|successfully|approved|completed?)\b"
+    r"|\bpaid\s+to\b",
+    re.IGNORECASE,
+)
+_WALLET_MONEY_BACK_RE = re.compile(r"\brefund(?:ed)?\b|\bcash\s*-?\s*back\b", re.IGNORECASE)
+_WALLET_CREDIT_VERB_RE = re.compile(
+    r"\b(?:credited|added|refunded|received|deposited|transferred)\b", re.IGNORECASE
+)
+# Another instrument named in a payment mail: that instrument's own alert books it.
+_OTHER_INSTRUMENT_RE = re.compile(
+    r"\bUPI\b|\b(?:credit|debit)\s*card\b|\bcard\s+(?:ending|no\b|number)|\bbank\s+account\b"
+    r"|\bnet\s*-?\s*banking\b|\bpay\s*later\b|\bEMI\b|\ba/c\b",
+    re.IGNORECASE,
+)
+
+
+def says_wallet_balance(wallet: str, body: str) -> bool:
+    """The body names the wallet's own balance ("your Amazon Pay balance")."""
+    name = r"\s*".join(re.escape(word) for word in wallet.split())
+    return bool(re.search(rf"\b{name}\s+(?:wallet\s+)?balance\b", body, re.IGNORECASE))
+
+
+def wallet_flow(wallet: str, body: str) -> str | None:
+    """``debit`` for a payment from the wallet, ``credit`` for money back into its
+    balance, else ``None`` (pure; ``body`` is the model's view)."""
+    balance = says_wallet_balance(wallet, body)
+    if balance and _WALLET_MONEY_BACK_RE.search(body) and _WALLET_CREDIT_VERB_RE.search(body):
+        return "credit"
+    if _WALLET_MONEY_BACK_RE.search(body):
+        return None  # money back somewhere else (the card, the bank): not the wallet's
+    if _WALLET_PAID_RE.search(body) and (balance or not _OTHER_INSTRUMENT_RE.search(body)):
+        return "debit"
+    return None
+
+
+def _assess_wallet(
+    extraction: EmailExtraction,
+    *,
+    wallet: str,
+    body: str,
+    raw_body: str,
+    received_at: datetime | None,
+    base: dict,
+) -> Assessment | None:
+    """A wallet's own payment or money-back mail on its wallet account, else ``None``."""
+    direction = wallet_flow(wallet, body)
+    if direction is None:
+        return None
+    reasons: list[str] = []
+    if direction == "debit" and body_guard(raw_body) == FAILURE_LANGUAGE:
+        reasons.append(FAILURE_LANGUAGE)
+    written = extraction.amount or (
+        extraction.receipt.order_total if extraction.receipt is not None else None
+    )
+    amount_minor = parse_amount_minor(written)
+    amount_verified = amount_in_body(written, body)
+    kind = extraction.kind if extraction.kind in MONEY_MOVING_KINDS else "bank_alert"
+    proven = {
+        **base,
+        "kind": kind,
+        "institution": wallet,
+        "sender_trusted": True,
+        "amount_minor": amount_minor if amount_verified else None,
+        "amount_verified": amount_verified,
+        "account_kind": "wallet",
+        "reference_id": reference_in_body(extraction.reference_id, body),
+        "occurred_on": _bounded_date(extraction.occurred_on, received_at),
+        "direction": direction,
+        "credit_proven": direction == "credit",
+        "booking_type": "refund" if direction == "credit" else "expense",
+        "confidence": extraction.confidence,
+        "account_owned": True,
+        "extras": {"wallet": wallet},
+    }
+    if amount_minor is None or amount_minor <= 0:
+        return Assessment(**proven, action=EVIDENCE, reasons=(*reasons, NO_AMOUNT))
+    if not amount_verified:
+        return Assessment(**proven, action=EVIDENCE, reasons=(*reasons, AMOUNT_UNVERIFIED))
+    if FAILURE_LANGUAGE in reasons:
+        return Assessment(**proven, action=EVIDENCE, reasons=tuple(reasons))
+    anchoring = anchor(body)
+    if len(anchoring.figures) > 1:
+        if amount_minor not in anchoring.transaction:
+            reasons.append(AMOUNT_UNANCHORED)
+        elif (anchoring.figures - {amount_minor}) - (anchoring.balance - set(anchoring.verbs)):
+            reasons.append(AMOUNT_AMBIGUOUS)
+    return Assessment(**proven, action=STAGE if reasons else BOOK, reasons=tuple(reasons))
+
+
 def assess(
     extraction: EmailExtraction,
     *,
@@ -457,6 +558,19 @@ def assess(
     body = model_view(body, klass)  # verify against exactly what the model saw
     institution = institution_for_domain(dkim_domain)
     base = {"kind": kind, "sender_class": klass, "institution": institution}
+
+    wallet = wallet_signer(dkim_domain)
+    if wallet is not None and kind not in IGNORED_KINDS and kind != "promo":
+        assessed = _assess_wallet(
+            extraction,
+            wallet=wallet,
+            body=body,
+            raw_body=raw_body,
+            received_at=received_at,
+            base=base,
+        )
+        if assessed is not None:
+            return assessed
 
     if kind == "merchant_receipt":
         receipt = extraction.receipt
