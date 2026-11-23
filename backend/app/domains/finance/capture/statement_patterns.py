@@ -1,5 +1,11 @@
 """Statement password patterns, derived in memory from the Statement identity (#528).
 
+**Legacy (#543).** Capture no longer tries these: the statement unlock resolver
+(``unlock``) builds passwords from :data:`recipes.SEED` (re-exported here as
+:data:`SEED`, same ids and order) and the owner's private facts. This module stays
+only for its remaining importers (``statement_identity``, the institution-to-key
+maps and ``normalise_account``) until #543's clean-up removes them.
+
 Card issuers lock a statement PDF with a password built from details the owner
 already knows: the first letters of the name plus the day and month of birth, the
 card's last four digits, the PAN. Each issuer has a small table of those known
@@ -35,6 +41,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+
+from app.domains.finance.capture.recipes import SEED  # noqa: E402,F401 - the re-export
 
 PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 LAST4_RE = re.compile(r"^[0-9]{4}$")

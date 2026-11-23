@@ -6,22 +6,24 @@ Follows the CAS pass (``cas_import``, ADR-0055 Addendum #6) step for step:
    and reading as a card statement, gets one ``finance_card_statements`` row
    (``pending``) from the email pass's statement hook or from :func:`discover`. One
    row per evidence record: idempotent.
-2. **Read, then commit.** Pending rows, each card's remembered pattern id, its own
-   password and the Statement identity are read, and the candidate passwords
-   derived in memory, before any network call; the transaction commits first.
+2. **Read, then commit.** Pending rows, each card's remembered format and the owner's
+   private facts are read, and the candidate passwords built in memory
+   (``unlock.prepare``), before any network call; the transaction commits first.
 3. **Fetch** each PDF (``gmail_client.fetch_attachment``, in a thread), **open and parse**
-   it in a thread under a timeout (``cas_pdf`` + ``card_parsers``). The bytes and the
-   text are discarded; only the facts are written.
+   it in a thread under a timeout (``cas_pdf`` + ``card_parsers``). When nothing opens
+   it, the resolver may look the issuer's format up on the web once and retry the same
+   bytes (``unlock.Unlock.research``). The bytes and the text are discarded; only the
+   facts are written.
 4. **Write** one statement's outcome and commit.
 
-**Passwords.** For each statement the candidates are: the pattern id remembered for
-that card, the card's own stored password, then every other pattern for the issuer
-(``statement_patterns``), all derived from the encrypted Statement identity in
-memory. The id of the pattern that worked is stored on the card account; the derived
-password never is. When nothing opens the PDF the statement waits as
-``needs_password`` / ``wrong_password``: that is the one quiet Money question for
-that card (:func:`questions`), and it stays quiet. A statement is retried only when
-the owner saves that card's password or the identity; there is no retry loop.
+**Passwords** come from the statement unlock resolver (``unlock``, #543): the format
+remembered on the card, the issuer's verified formats, researched candidates, then
+the card's own private ``statement_password``. The id of the format that worked is
+stored on the card account; the derived password never is. When nothing opens the
+PDF the statement waits as ``needs_password`` / ``wrong_password`` with a
+``waiting_on`` (the one missing fact, or the password with every format tried), which
+the bell mirrors. A statement is retried only when the owner answers; there is no
+retry loop.
 
 **Facts, not ledger rows.** A statement never books or changes an Expense. Its fee
 and cashback lines are kept as facts and matched, at read time, to the rows alerts
@@ -30,7 +32,7 @@ twice (:func:`card_facts`). A fee suggests the card's yearly fee Bill
 (:func:`fee_suggestions`, surfaced through ``service.suggested_bills``). Reward points
 are a balance only.
 
-Nothing here logs a body, a figure, an identity field or a password.
+Nothing here logs a body, a figure, a private fact or a password.
 """
 
 from __future__ import annotations
@@ -52,9 +54,10 @@ from app.domains.finance.capture import (
     cas_import,
     cas_pdf,
     gmail_client,
-    statement_identity,
+    recipes,
     statement_patterns,
     trust,
+    unlock,
 )
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.models import (
@@ -62,7 +65,9 @@ from app.domains.finance.capture.models import (
     FinanceLoanReport,
     FinanceSourceRecord,
 )
+from app.domains.finance.capture.unlock_contract import FormatResearcher, dump_waiting_on
 from app.domains.finance.models import FinanceAccount, FinanceBill, FinanceTransaction
+from app.domains.memory.private import private_values
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +75,6 @@ PASS_LIMIT = 4
 PASS_BUDGET_SECONDS = 90.0
 PDF_TIMEOUT_SECONDS = 60.0
 MAX_ATTEMPTS = 3
-CARD_PASSWORD_LABEL = "card_password"  # noqa: S105  # pragma: allowlist secret
 MATCH_DAYS = 5
 _CARD_RE = re.compile(r"\bcard\b|\bcredit\s*card\b", re.IGNORECASE)
 _STATEMENT_RE = re.compile(r"\bstatement\b|\be-?stmt\b|\bbill\b", re.IGNORECASE)
@@ -217,9 +221,18 @@ class Job:
     received_at: datetime | None
     attachments: tuple[dict, ...]
     account_id: str | None
-    # Derived in memory for this one pass; never logged (repr hidden) or stored.
-    candidates: tuple[tuple[str, str], ...] = field(default=(), repr=False)
-    had_card_password: bool = False
+    # Built in memory for this one pass; never logged (repr hidden) or stored.
+    unlock: unlock.Unlock | None = field(default=None, repr=False, compare=False)
+
+
+def _candidates(job: Job) -> list[tuple[str, str]]:
+    return job.unlock.candidates() if job.unlock is not None else []
+
+
+def _locked_status(job: Job) -> str:
+    """``wrong_password`` when the card's own typed password was tried and failed."""
+    own = job.unlock is not None and job.unlock.has_own_password
+    return "wrong_password" if own else "needs_password"
 
 
 @dataclass(frozen=True)
@@ -229,37 +242,27 @@ class ReadOutcome:
     opened_with: str | None = None
 
 
-def build_candidates(
-    issuer: str,
-    identity: statement_patterns.Identity | None,
-    account: FinanceAccount | None,
-    user_id: str,
-) -> tuple[tuple[tuple[str, str], ...], bool]:
-    """The ordered ``(label, password)`` to try for one statement, and whether the card
-    has its own stored password. Remembered pattern first, then the card's own password,
-    then every other pattern for the issuer."""
-    own = statement_identity.card_password(account, user_id) if account is not None else None
-    derived: list[tuple[str, str]] = []
-    if identity is not None:
-        last4s = (account.last4,) if account is not None and account.last4 else identity.card_last4s
-        remembered = account.statement_pattern_id if account is not None else None
-        derived = statement_patterns.candidates(
-            issuer, identity, last4s=tuple(last4s), remembered=remembered
-        )
-    ordered = list(derived)
-    if own:
-        at = (
-            1
-            if derived and account is not None and derived[0][0] == account.statement_pattern_id
-            else 0
-        )
-        ordered.insert(at, (CARD_PASSWORD_LABEL, own))
-    return tuple(ordered), bool(own)
-
-
 def _open_and_parse(issuer: str, data: bytes, candidates: list[tuple[str, str]]):
     pdf = cas_pdf.open_statement(data, candidates)
     return pdf, card_parsers.parse_card_statement(issuer, pdf.text)
+
+
+async def _open_or_research(job: Job, data: bytes, seconds: float):
+    """Open with every known password; when none works, research the issuer's format
+    once and retry the same bytes with what it found."""
+
+    async def attempt(candidates: list[tuple[str, str]]):
+        return await asyncio.wait_for(
+            asyncio.to_thread(_open_and_parse, job.issuer, data, candidates), seconds
+        )
+
+    try:
+        return await attempt(_candidates(job))
+    except (cas_pdf.PdfPasswordRequired, cas_pdf.PdfWrongPassword):
+        extra = await job.unlock.research() if job.unlock is not None else []
+        if not extra:
+            raise
+        return await attempt(extra)
 
 
 async def read_statement(
@@ -271,6 +274,7 @@ async def read_statement(
     """
     fallback: ReadOutcome | None = None
     rank = {"wrong_password": 3, "needs_password": 2, "not_statement": 1, "unreadable": 0}
+    seconds = timeout if timeout is not None else PDF_TIMEOUT_SECONDS
     for attachment in job.attachments:
         data = await asyncio.to_thread(
             fetcher,
@@ -280,15 +284,9 @@ async def read_statement(
             part_id=str(attachment.get("part_id") or ""),
         )
         try:
-            pdf, parsed = await asyncio.wait_for(
-                asyncio.to_thread(_open_and_parse, job.issuer, data, list(job.candidates)),
-                timeout if timeout is not None else PDF_TIMEOUT_SECONDS,
-            )
-        except cas_pdf.PdfPasswordRequired:
-            outcome = ReadOutcome(parsed=None, status="needs_password")
-        except cas_pdf.PdfWrongPassword:
-            status = "wrong_password" if job.had_card_password else "needs_password"
-            outcome = ReadOutcome(parsed=None, status=status)
+            pdf, parsed = await _open_or_research(job, data, seconds)
+        except (cas_pdf.PdfPasswordRequired, cas_pdf.PdfWrongPassword):
+            outcome = ReadOutcome(parsed=None, status=_locked_status(job))
         except (cas_pdf.PdfUnreadable, TimeoutError):
             outcome = ReadOutcome(parsed=None, status="unreadable")
         else:
@@ -312,7 +310,18 @@ async def read_statement(
 # --- The pass ----------------------------------------------------------------------
 
 
-async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Job]:
+def format_issuer(statement: FinanceCardStatement, institution: str) -> str:
+    """The issuer key a card's formats are stored, learned and researched under."""
+    return institution or statement.issuer
+
+
+async def pending_jobs(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    limit: int,
+    session: unlock.ResearchSession | None = None,
+) -> list[Job]:
     rows = (
         await db.execute(
             select(FinanceCardStatement, FinanceSourceRecord)
@@ -332,7 +341,7 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
     rows = list(rows)
     if not rows:
         return []
-    identity = await statement_identity.load_identity(db, user_id)
+    private = await private_values(db, user_id)
     jobs: list[Job] = []
     for statement, record in rows:
         institution = trust.institution_for_domain(record.dkim_domain) or ""
@@ -343,8 +352,21 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
             account = await resolve_card(db, user_id, institution, _hint(record))
             if account is not None:
                 statement.account_id = account.id
-        # With no card known yet, card-bound patterns try each last-4 the owner listed.
-        candidates, had_own = build_candidates(statement.issuer, identity, account, user_id)
+        # With no card known yet, card-bound formats try each last-4 the owner saved.
+        account_id = account.id if account is not None else None
+        resolver = await unlock.prepare(
+            db,
+            session,
+            kind="card",
+            issuer=format_issuer(statement, institution),
+            private=private,
+            issuer_seed=recipes.seed_for_issuer(statement.issuer),
+            remembered=account.statement_pattern_id if account is not None else None,
+            account_id=account_id,
+            institution=institution or None,
+            context=recipes.Context(card_last4=account.last4 if account is not None else None),
+            own=unlock.own_password(private, account_id),
+        )
         jobs.append(
             Job(
                 statement_id=statement.id,
@@ -353,9 +375,8 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
                 message_id=record.external_message_id,
                 received_at=record.received_at,
                 attachments=cas_import.pdf_attachments(record),
-                account_id=account.id if account is not None else None,
-                candidates=candidates,
-                had_card_password=had_own,
+                account_id=account_id,
+                unlock=resolver,
             )
         )
     await db.flush()
@@ -364,7 +385,7 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
 
 _NOTES = {
     # pragma: allowlist nextline secret
-    "needs_password": "Encrypted: add this card's password in Money settings.",
+    "needs_password": "Encrypted: no known password format opens it yet.",
     "wrong_password": "The saved statement password does not open it.",  # pragma: allowlist secret
     "unreadable": "The statement PDF could not be read.",
     "not_statement": "The attachment is not a credit-card statement.",
@@ -398,14 +419,8 @@ async def _note_failure(db: AsyncSession, user_id: str, statement_id: str, error
 
 
 async def _sync_bell(db: AsyncSession, user_id: str) -> None:
-    """Mirror the locked cards into the bell (#537); a bell failure never costs the import."""
-    from app.domains.finance import statement_bell  # lazy: it builds on this module
-
-    try:
-        async with db.begin_nested():
-            await statement_bell.sync_statement_password_bell(db, user_id)
-    except Exception:  # noqa: BLE001
-        logger.exception("finance statement bell sync failed user=%s", user_id)
+    """Mirror what locked statements wait on into the bell; never costs the import."""
+    await unlock.sync_bell(db, user_id)
 
 
 async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome) -> str:
@@ -413,9 +428,15 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
     if statement is None or statement.user_id != user_id or statement.status != "pending":
         return "skipped"
     parsed = outcome.parsed
+    if job.unlock is not None:
+        # Research results are kept even when the statement stays locked (once a week).
+        await job.unlock.record(db, None)
     if parsed is None or not parsed.is_statement:
         status = outcome.status or "unreadable"
         await _finish(db, user_id, job.statement_id, status, _NOTES[status])
+        locked = status in _VISIBLE_QUESTIONS and job.unlock is not None
+        statement.waiting_on = dump_waiting_on(job.unlock.waiting_on()) if locked else None
+        await db.flush()
         return status
 
     account = await db.get(FinanceAccount, statement.account_id) if statement.account_id else None
@@ -427,14 +448,13 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
             user_id,
             job.statement_id,
             "unreadable",
-            "Could not tell which card this statement is for. "
-            "List the card's last 4 digits in Statement identity.",
+            "Could not tell which card this statement is for: it names no last 4 digits.",
         )
         return "unreadable"
     statement.account_id = account.id
-
-    if outcome.opened_with in statement_patterns.known_pattern_ids():
-        account.statement_pattern_id = outcome.opened_with
+    statement.waiting_on = None
+    if job.unlock is not None:
+        await job.unlock.record(db, outcome.opened_with, account)
 
     twin = (
         await db.execute(
@@ -487,23 +507,37 @@ async def process_statements(
     fetcher=gmail_client.fetch_attachment,
     limit: int = PASS_LIMIT,
     budget_seconds: float = PASS_BUDGET_SECONDS,
+    researcher: FormatResearcher | None | object = unlock.DEFAULT,
 ) -> CardReport:
-    """One bounded card-statement pass for one owner."""
+    """One bounded card-statement pass for one owner.
+
+    ``researcher`` looks up an unknown issuer's password format (``None``: no research;
+    the default is the production researcher when one is configured).
+    """
     if user_id in _in_flight:
         return CardReport(status="busy")
     _in_flight.add(user_id)
     try:
-        return await _process(db, user_id, fetcher=fetcher, limit=limit, budget=budget_seconds)
+        session = unlock.ResearchSession(unlock.resolve_researcher(researcher))
+        return await _process(
+            db, user_id, fetcher=fetcher, limit=limit, budget=budget_seconds, session=session
+        )
     finally:
         _in_flight.discard(user_id)
 
 
 async def _process(
-    db: AsyncSession, user_id: str, *, fetcher, limit: int, budget: float
+    db: AsyncSession,
+    user_id: str,
+    *,
+    fetcher,
+    limit: int,
+    budget: float,
+    session: unlock.ResearchSession | None = None,
 ) -> CardReport:
     report = CardReport()
     report.discovered = await discover(db, user_id)
-    jobs = await pending_jobs(db, user_id, limit=limit)
+    jobs = await pending_jobs(db, user_id, limit=limit, session=session)
     token = await cas_import.gmail_token(db, user_id) if jobs else None
     # End the read transaction: the network call must not hold the SQLite writer.
     await db.commit()

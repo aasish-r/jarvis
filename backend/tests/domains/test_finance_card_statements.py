@@ -4,14 +4,17 @@ Each case stores a statement email as the sync does, lets the extraction pass re
 (recorded model answer), then runs the card-statement pass with a fetcher that returns
 an in-test encrypted PDF. Assertions are on what the REST surface and the database
 show: the facts, the quiet per-card question, the suggested fee Bill, and above all that
-the Statement identity, passwords and PDF bytes appear nowhere they must not.
+the owner's private facts, passwords and PDF bytes appear nowhere they must not.
+
+Since #543 passwords are built from private facts in Memory (``memory.private``) by the
+statement unlock resolver (``unlock``); these tests save the facts there directly.
 """
 
 import logging
 from datetime import date, datetime
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from app.core.models import User
 from app.domains.finance.capture import (
@@ -27,6 +30,7 @@ from app.domains.finance.capture.models import (
     FinanceSourceRecord,
 )
 from app.domains.finance.models import FinanceAccount, FinanceSettings, FinanceTransaction
+from app.domains.memory.private import set_private
 from tests.domains import finance_card_fixtures as fx
 from tests.domains import finance_cas_fixtures as cas_fx
 
@@ -110,6 +114,8 @@ def _no_background_import(monkeypatch):
         return None
 
     monkeypatch.setattr(card_statements, "run_user_import", inline_only)
+    # No web research unless a test injects a fake researcher.
+    monkeypatch.setattr(card_statements.unlock, "default_researcher", lambda: None)
     StatementLLM.prompts = []
 
 
@@ -127,17 +133,40 @@ async def owner(db, client):
     return user
 
 
-async def _identity(client, **fields):
-    body = {
+async def _identity(db, user_id, **fields):
+    """Save the owner's private facts (``None`` leaves one unsaved)."""
+    values = {
         "first_name": fx.FAKE_FIRST,
         "last_name": fx.FAKE_LAST,
         "date_of_birth": fx.FAKE_DOB_ISO,
         "pan": fx.FAKE_PAN,
         **fields,
     }
-    response = await client.put("/api/finance/statement-identity", json=body)
-    assert response.status_code == 200, response.text
-    return response.json()
+    for name, value in values.items():
+        if value is not None:
+            await set_private(db, user_id, name, None, value)
+    await db.commit()
+
+
+async def _own_password(db, user_id, account, password):
+    """The card's own typed password, saved as its private fact; its statements retry."""
+    from app.domains.finance import statement_bell
+
+    await set_private(db, user_id, "statement_password", account.id, password)
+    await db.execute(
+        update(FinanceCardStatement)
+        .where(
+            FinanceCardStatement.account_id == account.id,
+            FinanceCardStatement.status.in_(("needs_password", "wrong_password")),
+        )
+        .values(status="pending", waiting_on=None)
+    )
+    await statement_bell.sync_statement_password_bell(db, user_id)
+    await db.commit()
+
+
+async def _questions(client):
+    return (await client.get("/api/finance/settings")).json()["statement"]["questions"]
 
 
 async def _statement(db, user_id, message_id) -> FinanceCardStatement:
@@ -176,7 +205,18 @@ def _hdfc_pdf(password=fx.HDFC_PASSWORD, text=fx.HDFC_STATEMENT) -> bytes:
 
 async def test_identity_is_write_only_encrypted_and_never_echoed(db, client, owner, caplog):
     caplog.set_level(logging.DEBUG)
-    state = await _identity(client, card_last4s=["1234"])
+    response = await client.put(
+        "/api/finance/statement-identity",
+        json={
+            "first_name": fx.FAKE_FIRST,
+            "last_name": fx.FAKE_LAST,
+            "date_of_birth": fx.FAKE_DOB_ISO,
+            "pan": fx.FAKE_PAN,
+            "card_last4s": ["1234"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    state = response.json()
     assert state["identity"] == {
         "first_name_set": True,
         "last_name_set": True,
@@ -231,7 +271,7 @@ async def test_hdfc_statement_opens_by_pattern_and_the_pattern_id_is_remembered(
     db, client, owner, caplog
 ):
     caplog.set_level(logging.DEBUG)
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(db, owner.id, _email("m1"))
     pdf = _hdfc_pdf()
     fetcher = Fetcher({"att-m1": pdf})
@@ -252,15 +292,12 @@ async def test_hdfc_statement_opens_by_pattern_and_the_pattern_id_is_remembered(
     assert card.statement_pattern_id == "hdfc_name4_ddmm_upper"
     assert card.statement_password_encrypted is None
 
-    # The next statement for the card tries the remembered pattern first.
-    identity = await card_statements.statement_identity.load_identity(db, owner.id)
-    candidates, _ = card_statements.build_candidates("hdfc", identity, card, owner.id)
-    assert candidates[0] == ("hdfc_name4_ddmm_upper", fx.HDFC_PASSWORD)
+    assert statement.waiting_on is None
     assert not any(secret in caplog.text for secret in fx.FAKE_SECRETS)
 
 
 async def test_icici_statement_opens_by_its_own_pattern(db, client, owner):
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(
         db,
         owner.id,
@@ -286,7 +323,7 @@ async def test_icici_statement_opens_by_its_own_pattern(db, client, owner):
 
 
 async def test_an_untrusted_sender_or_a_savings_statement_is_never_read(db, client, owner):
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(
         db,
         owner.id,
@@ -304,7 +341,7 @@ async def test_an_untrusted_sender_or_a_savings_statement_is_never_read(db, clie
 
 async def test_no_pattern_means_one_quiet_question_per_card_and_no_retry(db, client, owner):
     other_password = "unguessable-pw"  # noqa: S105  # pragma: allowlist secret
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(
         db,
         owner.id,
@@ -328,56 +365,58 @@ async def test_no_pattern_means_one_quiet_question_per_card_and_no_retry(db, cli
     assert len(questions) == 1
     assert questions[0]["account_id"] == card.id and questions[0]["status"] == "needs_password"
     assert other_password not in str(settings)
+    # Every format was built and failed: each statement waits on the password, naming
+    # the formats it tried (labels only).
+    statement = await _statement(db, owner.id, "m1")
+    assert statement.waiting_on["need"] == "password"
+    assert statement.waiting_on["account_id"] == card.id
+    tried = [item["format_id"] for item in statement.waiting_on["tried"]]
+    assert tried[:2] == ["hdfc_name4_ddmm_upper", "hdfc_name4_card4_upper"]
+    assert other_password not in str(statement.waiting_on)
 
-    # The owner's answer is stored encrypted, retries that card's statements, opens them.
-    response = await client.put(
-        "/api/finance/statement-password",
-        json={"account_id": card.id, "password": other_password},
-    )
-    # The question is answered the moment the password is saved; the read runs in the pass.
-    assert response.status_code == 200 and response.json()["questions"] == []
-    await db.refresh(card)
-    assert card.statement_password_encrypted
-    assert other_password.encode() not in card.statement_password_encrypted
-    assert other_password not in response.text
-
+    # The owner's answer is kept as the card's private password; its statements open.
+    await _own_password(db, owner.id, card, other_password)
+    assert await _questions(client) == []
     done = await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     assert done.by_status == {"ok": 1, "duplicate": 1}  # same cycle in both PDFs
-    assert (await client.get("/api/finance/settings")).json()["statement"]["questions"] == []
+    assert await _questions(client) == []
     await db.refresh(card)
-    # The card's own password opened it, so no pattern id was invented.
+    # The card's own password opened it, so no format id was invented.
     assert card.statement_pattern_id is None
 
 
 async def test_a_wrong_card_password_is_one_question_and_stays_quiet(db, client, owner):
     await _arrive(db, owner.id, _email("m1"))
     fetcher = Fetcher({"att-m1": _hdfc_pdf(password="the-real-one")})
-    await card_statements.process_statements(db, owner.id, fetcher=fetcher)  # no identity yet
+    await card_statements.process_statements(db, owner.id, fetcher=fetcher)  # no facts yet
     card = await _card(db)
-    await client.put(
-        "/api/finance/statement-password", json={"account_id": card.id, "password": "wrong"}
-    )
+    await _own_password(db, owner.id, card, "wrong")
     await card_statements.process_statements(db, owner.id, fetcher=fetcher)
-    questions = (await client.get("/api/finance/settings")).json()["statement"]["questions"]
-    assert [q["status"] for q in questions] == ["wrong_password"]
+    assert [q["status"] for q in await _questions(client)] == ["wrong_password"]
     calls = len(fetcher.calls)
     await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     assert len(fetcher.calls) == calls
 
 
-async def test_saving_the_identity_retries_locked_statements(db, client, owner):
+async def test_saved_facts_open_a_requeued_statement(db, client, owner):
     await _arrive(db, owner.id, _email("m1"))
     fetcher = Fetcher({"att-m1": _hdfc_pdf()})
     first = await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     assert first.by_status == {"needs_password": 1}
-    await _identity(client)
+    # With no facts at all, the first format short of a single fact names that fact.
+    statement = await _statement(db, owner.id, "m1")
+    assert statement.waiting_on == {"need": "fact", "field": "first_name", "scope": None}
+    await _identity(db, owner.id)
+    await db.execute(update(FinanceCardStatement).values(status="pending"))
+    await db.commit()
     second = await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     assert second.by_status == {"ok": 1}
 
 
-async def test_card_bound_pattern_uses_last_digits_the_owner_listed(db, client, owner):
-    await _identity(client, date_of_birth=None, card_last4s=["1234"])
-    # With no date of birth only the name + card digits pattern can be derived.
+async def test_card_bound_pattern_uses_the_cards_last_digits(db, client, owner):
+    await _identity(db, owner.id, date_of_birth=None)
+    # With no date of birth only the name + card digits pattern can be built; the
+    # digits are the card's own (from the mail), not a saved fact.
     await _arrive(db, owner.id, _email("m1"))
     pdf = _hdfc_pdf(password="ZORB1234")
     report = await card_statements.process_statements(
@@ -388,7 +427,7 @@ async def test_card_bound_pattern_uses_last_digits_the_owner_listed(db, client, 
 
 
 async def test_a_statement_that_names_no_card_asks_for_the_last_four(db, client, owner):
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(db, owner.id, _email("m1", subject="HDFC Bank Credit Card Statement"))
     pdf = _hdfc_pdf(text=fx.HDFC_STATEMENT.replace("4386 76XX XXXX 1234", "No card"))
     report = await card_statements.process_statements(
@@ -402,7 +441,7 @@ async def test_a_statement_that_names_no_card_asks_for_the_last_four(db, client,
 
 
 async def _read_hdfc(db, client, owner, message="m1"):
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(db, owner.id, _email(message))
     await card_statements.process_statements(
         db, owner.id, fetcher=Fetcher({f"att-{message}": _hdfc_pdf()})
@@ -510,7 +549,7 @@ async def test_an_annual_fee_suggests_the_cards_yearly_bill(db, client, owner):
 
 
 async def test_a_statement_without_a_fee_suggests_nothing(db, client, owner):
-    await _identity(client)
+    await _identity(db, owner.id)
     text = "\n".join(line for line in fx.HDFC_STATEMENT.splitlines() if "ANNUAL FEE" not in line)
     await _arrive(db, owner.id, _email("m1"))
     await card_statements.process_statements(
@@ -551,7 +590,7 @@ async def _all_text(db) -> str:
 
 async def test_identity_passwords_and_pdf_bytes_appear_nowhere(db, client, owner, caplog):
     caplog.set_level(logging.DEBUG)
-    await _identity(client, card_last4s=["1234"])
+    await _identity(db, owner.id)
     alert = gmail_client.FetchedEmail(
         message_id="alert1",
         sender="HDFC Bank <alerts@hdfcbank.net>",
@@ -573,11 +612,9 @@ async def test_identity_passwords_and_pdf_bytes_appear_nowhere(db, client, owner
     fetcher = Fetcher({"att-m1": pdf, "att-m2": other})
     await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     card9999 = await _card(db, "9999")
-    await client.put(
-        "/api/finance/statement-password",
-        json={"account_id": card9999.id, "password": OWN_PASSWORD},
-    )
+    await _own_password(db, owner.id, card9999, OWN_PASSWORD)
     await card_statements.process_statements(db, owner.id, fetcher=fetcher)
+    assert (await _statement(db, owner.id, "m2")).status == "ok"
 
     everything = await _all_text(db)
     for secret in (*fx.FAKE_SECRETS, OWN_PASSWORD):
@@ -613,16 +650,15 @@ async def test_the_assistant_has_no_way_to_read_or_write_the_identity():
     assert "statement password" not in blob and "pan " not in blob.replace("span ", "")
 
 
-# --- A depository CAS opens by the identity's PAN -------------------------------------
+# --- A depository CAS opens by the saved PAN ---------------------------------------------
 
 
-async def test_a_depository_cas_opens_by_the_identity_pan_when_no_password_is_saved(
-    db, client, owner
-):
+async def test_a_depository_cas_opens_by_the_saved_pan_when_no_password_is_saved(db, client, owner):
     from app.domains.finance.capture import cas_import
     from tests.domains import test_finance_holdings as holdings_tests
 
-    await client.put("/api/finance/statement-identity", json={"pan": cas_fx.PAN})
+    await set_private(db, owner.id, "pan", None, cas_fx.PAN)
+    await db.commit()
     pdf = cas_fx.make_pdf(cas_fx.NSDL_ECAS, password=cas_fx.PAN)
     await holdings_tests._arrive(db, owner.id, holdings_tests._email("cas1"))
     fetcher = holdings_tests.Fetcher({"att-cas1": pdf})
@@ -632,68 +668,59 @@ async def test_a_depository_cas_opens_by_the_identity_pan_when_no_password_is_sa
     assert state["password_set"] is False  # nothing was typed or stored for the CAS
 
 
-# --- The bell: one item per locked card (#537) ----------------------------------------
+# --- The bell mirrors what a locked card waits on (#537, #543) ------------------------
 
 
-async def _bell(db, user_id, *, status=None):
-    from app.domains.suggestions.finance_statement_password import FINANCE_STATEMENT_PASSWORD
-    from app.domains.suggestions.models import Suggestion
+@pytest.fixture
+def bell_syncs(monkeypatch):
+    """Record every bell sync the pass asks for (the bell's own items are T6's)."""
+    from app.domains.finance import statement_bell
 
-    query = select(Suggestion).where(
-        Suggestion.user_id == user_id, Suggestion.type == FINANCE_STATEMENT_PASSWORD
-    )
-    if status:
-        query = query.where(Suggestion.status == status)
-    return list((await db.execute(query)).scalars().all())
+    calls: list[str] = []
+
+    async def record(db, user_id):
+        calls.append(user_id)
+        return False
+
+    monkeypatch.setattr(statement_bell, "sync_statement_password_bell", record)
+    return calls
 
 
-async def test_a_locked_card_is_raised_once_in_the_bell_and_resolves_when_it_opens(
-    db, client, owner
-):
+async def test_a_locked_card_waits_once_and_clears_when_it_opens(db, client, owner, bell_syncs):
     user_id = owner.id
     other_password = "unguessable-pw"  # noqa: S105  # pragma: allowlist secret
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(db, user_id, _email("m1"), _email("m2", received=datetime(2026, 12, 16, 6, 0)))
     pdf = _hdfc_pdf(password=other_password)
     fetcher = Fetcher({"att-m1": pdf, "att-m2": pdf})
     await card_statements.process_statements(db, user_id, fetcher=fetcher)
+    assert bell_syncs == [user_id, user_id]  # once per statement written
     await card_statements.process_statements(db, user_id, fetcher=fetcher)
 
     card = await _card(db)
-    items = await _bell(db, user_id, status="pending")
-    assert len(items) == 1  # one per card, not per statement
-    assert items[0].parsed_data["account_id"] == card.id
-    assert items[0].parsed_data["status"] == "needs_password"
-    assert card.name in items[0].body_text
-    assert other_password not in str(items[0].parsed_data) + items[0].body_text
+    questions = await card_statements.questions(db, user_id)
+    assert [(q.account_id, q.status) for q in questions] == [(card.id, "needs_password")]
+    waits = [(await _statement(db, user_id, m)).waiting_on for m in ("m1", "m2")]
+    assert {w["need"] for w in waits} == {"password"}
+    assert other_password not in str(waits)
 
-    # Saving the password answers it at once; it never re-raises while the read runs.
-    await client.put(
-        "/api/finance/statement-password",
-        json={"account_id": card.id, "password": other_password},
-    )
-    await db.rollback()
-    assert await _bell(db, user_id, status="pending") == []
+    await _own_password(db, user_id, card, other_password)
     await card_statements.process_statements(db, user_id, fetcher=fetcher)
-    assert await _bell(db, user_id, status="pending") == []
-    resolved = await _bell(db, user_id)
-    assert [item.status for item in resolved] == ["approved"]
+    assert await card_statements.questions(db, user_id) == []
+    for message in ("m1", "m2"):
+        assert (await _statement(db, user_id, message)).waiting_on is None
 
 
-async def test_a_wrong_password_re_raises_the_same_item(db, client, owner):
+async def test_a_wrong_password_is_still_one_question(db, client, owner, bell_syncs):
     user_id = owner.id
     await _arrive(db, user_id, _email("m1"))
     fetcher = Fetcher({"att-m1": _hdfc_pdf(password="the-real-one")})
     await card_statements.process_statements(db, user_id, fetcher=fetcher)
     card = await _card(db)
-    await client.put(
-        "/api/finance/statement-password", json={"account_id": card.id, "password": "wrong"}
-    )
-    await db.rollback()
+    await _own_password(db, user_id, card, "wrong")
     await card_statements.process_statements(db, user_id, fetcher=fetcher)
-    items = await _bell(db, user_id)
-    assert len(items) == 1 and items[0].status == "pending"
-    assert items[0].parsed_data["status"] == "wrong_password"
+    [question] = await card_statements.questions(db, user_id)
+    assert question.status == "wrong_password"
 
 
 async def test_a_dismissed_annual_fee_is_not_suggested_again(db, client, owner):
