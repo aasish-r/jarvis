@@ -15,6 +15,7 @@ ledger rows the owner already reviewed (ADR-0055).
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -35,7 +36,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.models import OwnedBase, TimestampMixin
+from app.core.models import Base, OwnedBase, TimestampMixin
 
 # ``phone``/``sms`` are retired (phone capture removed, #351) but stay valid so
 # existing rows keep satisfying the CHECK constraint; only ``gmail`` is written.
@@ -332,6 +333,10 @@ class FinanceCasStatement(OwnedBase, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # What this statement waits on while locked (#543): a ``WaitingOn`` dict from
+    # ``capture/unlock_contract.py`` (``need: fact`` or ``need: password``), never a
+    # value. ``None`` when nothing is missing.
+    waiting_on: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 # Where one card statement is in the facts import (#528). ``needs_password`` and
@@ -405,6 +410,10 @@ class FinanceCardStatement(OwnedBase, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # What this statement waits on while locked (#543): a ``WaitingOn`` dict from
+    # ``capture/unlock_contract.py`` (``need: fact`` or ``need: password``), never a
+    # value. ``None`` when nothing is missing.
+    waiting_on: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 # Where one lender valuation report is in the loan import (#541). ``superseded`` is
@@ -514,3 +523,58 @@ class FinanceLoanReport(OwnedBase, TimestampMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # What this statement waits on while locked (#543): a ``WaitingOn`` dict from
+    # ``capture/unlock_contract.py`` (``need: fact`` or ``need: password``), never a
+    # value. ``None`` when nothing is missing.
+    waiting_on: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+# A statement password format (#543): a token recipe shared by every owner, since
+# it holds no personal data. ``seed`` rows come from the built-in pattern table,
+# ``research`` rows from a web lookup (``candidate`` until one opens a real PDF),
+# ``learned`` rows from a password the owner typed that a recipe rebuilt.
+STATEMENT_FORMAT_KINDS = ("card", "loan", "cas")
+STATEMENT_FORMAT_ORIGINS = ("seed", "research", "learned")
+STATEMENT_FORMAT_STATUSES = ("candidate", "verified", "failed")
+
+
+class StatementFormat(Base, TimestampMixin):
+    """One issuer's password recipe for one document kind (#543). Global, not owner-scoped.
+
+    ``recipe`` is a list of token names from ``capture/recipes.py`` (e.g.
+    ``["NAME4_UPPER", "DDMM"]``), never a password or a fact. ``issuer`` is the
+    issuer's display key (the card issuer or the DKIM signer's display name).
+    ``researched_at`` stamps every row a research run wrote, so an issuer is looked
+    up at most once a week; ``verified_at`` is when the recipe first opened a PDF.
+    """
+
+    __tablename__ = "statement_formats"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN (" + ", ".join(f"'{k}'" for k in STATEMENT_FORMAT_KINDS) + ")",
+            name="ck_statement_formats_kind",
+        ),
+        CheckConstraint(
+            "origin IN (" + ", ".join(f"'{o}'" for o in STATEMENT_FORMAT_ORIGINS) + ")",
+            name="ck_statement_formats_origin",
+        ),
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{s}'" for s in STATEMENT_FORMAT_STATUSES) + ")",
+            name="ck_statement_formats_status",
+        ),
+        Index("ix_statement_formats_issuer_kind", "issuer", "kind", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    issuer: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    recipe: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    label: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="candidate", server_default="candidate"
+    )
+    researched_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
