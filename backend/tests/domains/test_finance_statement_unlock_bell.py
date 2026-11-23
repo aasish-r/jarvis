@@ -92,7 +92,7 @@ class Resolver:
         self.runs = 0
         self.stuck = False  # keep every statement waiting on what it waited on
 
-    async def __call__(self, db, user_id: str, kinds: frozenset[str]) -> None:
+    async def __call__(self, db, user_id: str, kinds: frozenset[str], **_kwargs) -> None:
         self.runs += 1
         values = await private.private_values(db, user_id)
         models = {
@@ -339,6 +339,20 @@ async def test_a_statement_locked_before_543_asks_for_its_account_password(db, o
     assert item.parsed_data["need"] == "password"
     assert item.parsed_data["tried"] == []
     assert item.body_text == "Statement password needed: HDFC Regalia"
+
+
+async def test_a_password_item_carries_the_institution_as_the_customer_id_scope(
+    db, owner, resolver
+):
+    """W2fix item 5: a row queued before #543 holds "sbi"; the item names the institution
+    the resolver matches a customer ID by ("SBI Card"), and keeps ``issuer`` for display."""
+    card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
+    await _card_statement(db, resolver, owner.id, card, "m1", password="x", waiting_on=None)
+
+    await statement_bell.sync_statement_password_bell(db, owner.id)
+    [item] = await _items(db, owner.id)
+    assert item.parsed_data["institution"] == "SBI Card"
+    assert item.parsed_data["issuer"] == "sbi"
 
 
 async def test_items_resolve_when_nothing_waits_and_a_dismissal_sticks(db, owner, resolver):
@@ -832,7 +846,7 @@ async def test_answer_password_builds_facts_with_captures_builder(
 async def test_a_busy_pass_never_says_still_didnt_open(db, client, owner, monkeypatch):
     """Item 5: a pass that did not read the requeued statements leaves the item alone."""
 
-    async def busy(db, user_id, kinds):
+    async def busy(db, user_id, kinds, **_kwargs):
         return False  # a background pass for this owner was in flight
 
     monkeypatch.setattr(unlock_answers, "run_pass", busy)
@@ -857,7 +871,7 @@ async def test_a_pass_that_leaves_a_statement_pending_never_says_still_didnt_ope
 ):
     """Item 5: a pass that ran but did not reach a statement (budget) leaves the item."""
 
-    async def partial(db, user_id, kinds):
+    async def partial(db, user_id, kinds, **_kwargs):
         return True  # ran, but read nothing (the statement stays pending)
 
     monkeypatch.setattr(unlock_answers, "run_pass", partial)

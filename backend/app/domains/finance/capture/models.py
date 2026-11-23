@@ -380,7 +380,7 @@ class FinanceCardStatement(OwnedBase, TimestampMixin):
     source_record_id: Mapped[str] = mapped_column(
         ForeignKey("finance_source_records.id", ondelete="CASCADE"), nullable=False
     )
-    issuer: Mapped[str] = mapped_column(String(16), nullable=False)
+    issuer: Mapped[str] = mapped_column(String(80), nullable=False)
     account_id: Mapped[str | None] = mapped_column(
         ForeignKey("finance_accounts.id", ondelete="SET NULL"), nullable=True
     )

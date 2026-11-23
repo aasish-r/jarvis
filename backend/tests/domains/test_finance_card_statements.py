@@ -891,3 +891,135 @@ async def test_a_model_failure_costs_one_attempt_and_three_fail_it(db, client, o
     statement = await _statement(db, owner.id, "a1")
     assert statement.status == "failed" and statement.attempts == card_statements.MAX_ATTEMPTS
     assert Broken.calls == card_statements.MAX_ATTEMPTS
+
+
+# --- W2fix: every attachment is tried; a model failure keeps the unlock ----------------
+
+MITC_TEXT = """\
+Axis Bank Credit Cards
+Most Important Terms and Conditions
+Fees and charges apply as per the schedule. Late payment fee up to 1,300.00.
+"""
+
+
+def _two_pdf_email(message_id="a1"):
+    email = _axis_email(message_id)
+    leaflet = gmail_client.AttachmentMeta(
+        attachment_id=f"mitc-{message_id}",
+        filename="MITC.pdf",
+        size=40_000,
+        mime="application/pdf",
+        part_id="2",
+    )
+    return gmail_client.FetchedEmail(
+        message_id=email.message_id,
+        sender=email.sender,
+        subject=email.subject,
+        received_at=email.received_at,
+        body_text=email.body_text,
+        dkim_domain=email.dkim_domain,
+        attachments=(leaflet, *email.attachments),
+    )
+
+
+async def test_an_unlocked_leaflet_before_a_locked_statement_still_asks(
+    db, client, owner, card_llm
+):
+    await _identity(db, owner.id, date_of_birth=None)
+    await _arrive(db, owner.id, _two_pdf_email())
+    fetcher = Fetcher(
+        {
+            "mitc-a1": cas_fx.make_pdf(MITC_TEXT, password=None),
+            "att-a1": cas_fx.make_pdf(fx.AXIS_STATEMENT, password=fx.AXIS_PASSWORD),
+        }
+    )
+    report = await card_statements.process_statements(
+        db, owner.id, fetcher=fetcher, researcher=None
+    )
+    assert fetcher.calls == ["mitc-a1", "att-a1"]  # the leaflet did not end the search
+    assert report.by_status == {"needs_password": 1}
+    assert (await _statement(db, owner.id, "a1")).status == "needs_password"
+
+
+async def test_an_unlocked_leaflet_before_the_statement_still_reads_it(db, client, owner, card_llm):
+    await _identity(db, owner.id)
+    await _arrive(db, owner.id, _two_pdf_email())
+    fetcher = Fetcher(
+        {
+            "mitc-a1": cas_fx.make_pdf(MITC_TEXT, password=None),
+            "att-a1": cas_fx.make_pdf(fx.AXIS_STATEMENT, password=None),
+        }
+    )
+    report = await card_statements.process_statements(
+        db, owner.id, fetcher=fetcher, researcher=None
+    )
+    assert report.by_status == {"ok": 1}
+    assert len(card_llm.prompts) == 2  # the leaflet and the statement, one read each
+    assert (await _statement(db, owner.id, "a1")).total_due_minor == 2_345_678
+
+
+async def test_a_model_failure_after_opening_keeps_the_format_that_opened_it(
+    db, client, owner, card_llm
+):
+    from app.domains.finance.capture.models import StatementFormat
+
+    class Broken:
+        model = "recorded/broken"
+
+        async def complete(self, *args, **kwargs):
+            raise RuntimeError("provider down")
+
+    await _identity(db, owner.id)
+    await _arrive(db, owner.id, _axis_email())
+    pdf = cas_fx.make_pdf(fx.AXIS_STATEMENT, password=fx.AXIS_PASSWORD)
+    researcher = _Researcher(("NAME4_UPPER", "DDMM"))
+    report = await card_statements.process_statements(
+        db, owner.id, llm=Broken(), fetcher=Fetcher({"att-a1": pdf}), researcher=researcher
+    )
+    assert report.by_status == {"retry": 1}
+    statement = await _statement(db, owner.id, "a1")
+    assert (statement.status, statement.attempts) == ("pending", 1)
+    verified = (
+        (
+            await db.execute(
+                select(StatementFormat).where(
+                    StatementFormat.issuer == "Axis Bank",
+                    StatementFormat.kind == "card",
+                    StatementFormat.status == "verified",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [row.recipe for row in verified] == [["NAME4_UPPER", "DDMM"]]
+
+    # The next pass opens it with the kept format: no second web lookup.
+    again = _Researcher()
+    report = await card_statements.process_statements(
+        db, owner.id, fetcher=Fetcher({"att-a1": pdf}), researcher=again
+    )
+    assert report.by_status == {"ok": 1} and again.calls == []
+
+
+async def test_an_answer_reads_only_its_own_statements_inline_capped(
+    db, client, owner, monkeypatch
+):
+    from app.domains.finance import unlock_answers
+
+    seen: list[dict] = []
+
+    async def fake(db, user_id, **kwargs):
+        seen.append(kwargs)
+        return card_statements.CardReport()
+
+    monkeypatch.setattr(card_statements, "process_statements", fake)
+    assert await unlock_answers.run_pass(db, owner.id, frozenset({"card"}), card_ids=["s1", "s2"])
+    assert seen == [
+        {
+            "researcher": None,
+            "only": frozenset({"s1", "s2"}),
+            "limit": unlock_answers.INLINE_CARD_READS,
+        }
+    ]
+    assert unlock_answers.INLINE_CARD_READS == 2

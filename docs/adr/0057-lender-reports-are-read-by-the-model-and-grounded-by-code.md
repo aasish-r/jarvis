@@ -79,8 +79,15 @@ ICICI only), so a card from any other bank got no statement facts. They now foll
   words: a credit is cashback only when `cashback.says_cashback` proves it (an offer or a debit never
   counts), and a fee is never a credit or a reversal. The card's last four digits are read by code, not
   by the model. A statement with no grounded total due and cycle is `not_statement`.
-- **Cost is bounded** as for loans: the first PDF that opens is read once per pass; a Gmail or model
-  error costs one attempt, and after 3 attempts the statement is `failed`.
+- **Cost is bounded**: each PDF that opens is read once per pass, and the first that reads as a
+  statement wins; one that is not a statement (a terms leaflet) is only a low-ranked fallback, so a
+  locked statement after it still asks for its password. A long statement shows the model its head
+  plus the later fee, tax, cashback and reward-points rows within the same character budget, and
+  grounding reads exactly that text. A total or minimum due of 0 is kept when printed; a fee or
+  cashback row of 0 never is. A Gmail or model error costs one attempt (a model error after the PDF
+  opened still records the format that opened it), and after 3 attempts the statement is `failed`.
+- The owner's mobile is masked in every printed form (`+91`, `91` or `0` prefix, spaces or hyphens
+  inside), whatever character precedes it.
 - `ParsedCardStatement` and the stored `finance_card_statements` facts keep their shape, so
   `card_statements.card_facts`, the Bill value ledger and the fee suggestions read them unchanged; the
   old parser fixtures are kept as regression cases for the reader.

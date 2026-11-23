@@ -283,6 +283,16 @@ async def _open_or_research(job: Job, data: bytes, seconds: float) -> cas_pdf.Pd
         return await attempt(extra)
 
 
+class ModelReadError(Exception):
+    """The PDF opened but the model read failed. Carries only the id of the format that
+    opened it (never a password) so the pass still records the unlock."""
+
+    def __init__(self, opened_with: str | None, error: str):
+        super().__init__(error)
+        self.opened_with = opened_with
+        self.error = error
+
+
 async def read_statement(
     fetcher,
     token: str,
@@ -292,13 +302,18 @@ async def read_statement(
     *,
     timeout: float | None = None,
 ) -> ReadOutcome:
-    """Fetch and open ``job``'s PDFs; the first that opens is read by the model, once.
+    """Fetch and open ``job``'s PDFs; each that opens is read by the model, and the first
+    that reads as a card statement wins.
 
-    Gmail and model errors propagate for the caller's attempt counter.
+    A PDF that opens but is not a statement (a "Most Important Terms" leaflet) is kept
+    only as a low-ranked fallback and the remaining attachments are still tried, so a
+    locked statement after it still reaches ``needs_password``. Gmail errors propagate
+    for the caller's attempt counter; a model error raises :class:`ModelReadError`.
     """
     fallback: ReadOutcome | None = None
-    rank = {"wrong_password": 3, "needs_password": 2, "unreadable": 0}
+    rank = {"wrong_password": 3, "needs_password": 2, "not_statement": 1, "unreadable": 0}
     seconds = timeout if timeout is not None else PDF_TIMEOUT_SECONDS
+    calls: list = []
     for attachment in job.attachments:
         data = await asyncio.to_thread(
             fetcher,
@@ -314,26 +329,34 @@ async def read_statement(
         except (cas_pdf.PdfUnreadable, TimeoutError):
             outcome = ReadOutcome(parsed=None, status="unreadable")
         else:
-            calls: list = []
-            with telemetry.llm_call_scope(TELEMETRY_PURPOSE, user_id=user_id, sink=calls.append):
-                parsed = await card_reader.read_statement(
-                    llm,
-                    issuer=job.issuer,
-                    sender=job.sender,
-                    subject=job.subject,
-                    received_at=job.received_at,
-                    body=job.body,
-                    pdf_text=pdf.text,
-                    redactions=job.redactions,
-                )
             opened_with = pdf.opened_with
-            del pdf  # the text lives only for this call
-            return ReadOutcome(
+            try:
+                with telemetry.llm_call_scope(
+                    TELEMETRY_PURPOSE, user_id=user_id, sink=calls.append
+                ):
+                    parsed = await card_reader.read_statement(
+                        llm,
+                        issuer=job.issuer,
+                        sender=job.sender,
+                        subject=job.subject,
+                        received_at=job.received_at,
+                        body=job.body,
+                        pdf_text=pdf.text,
+                        redactions=job.redactions,
+                    )
+            except Exception as exc:  # noqa: BLE001 - surfaced with the opening format
+                raise ModelReadError(opened_with, type(exc).__name__) from exc
+            finally:
+                del pdf  # the text lives only for this call
+            outcome = ReadOutcome(
                 parsed=parsed,
                 status=None if parsed.is_statement else "not_statement",
                 opened_with=opened_with,
-                calls=tuple(calls),
             )
+            if parsed.is_statement:
+                return ReadOutcome(
+                    parsed=parsed, status=None, opened_with=opened_with, calls=tuple(calls)
+                )
         finally:
             del data  # the bytes live only for this call
         if (
@@ -341,7 +364,13 @@ async def read_statement(
             or rank[outcome.status or "unreadable"] > rank[fallback.status or "unreadable"]
         ):
             fallback = outcome
-    return fallback or ReadOutcome(parsed=None, status="unreadable")
+    fallback = fallback or ReadOutcome(parsed=None, status="unreadable")
+    return ReadOutcome(
+        parsed=fallback.parsed,
+        status=fallback.status,
+        opened_with=fallback.opened_with,
+        calls=tuple(calls),
+    )
 
 
 # --- The pass ----------------------------------------------------------------------
@@ -358,23 +387,25 @@ async def pending_jobs(
     *,
     limit: int,
     session: unlock.ResearchSession | None = None,
+    only: frozenset[str] | None = None,
 ) -> list[Job]:
-    rows = (
-        await db.execute(
-            select(FinanceCardStatement, FinanceSourceRecord)
-            .join(
-                FinanceSourceRecord,
-                FinanceSourceRecord.id == FinanceCardStatement.source_record_id,
-            )
-            .where(
-                FinanceCardStatement.user_id == user_id,
-                FinanceCardStatement.status == "pending",
-                FinanceSourceRecord.user_id == user_id,
-            )
-            .order_by(FinanceCardStatement.received_at.desc())
-            .limit(limit)
+    query = (
+        select(FinanceCardStatement, FinanceSourceRecord)
+        .join(
+            FinanceSourceRecord,
+            FinanceSourceRecord.id == FinanceCardStatement.source_record_id,
         )
-    ).tuples()
+        .where(
+            FinanceCardStatement.user_id == user_id,
+            FinanceCardStatement.status == "pending",
+            FinanceSourceRecord.user_id == user_id,
+        )
+        .order_by(FinanceCardStatement.received_at.desc())
+        .limit(limit)
+    )
+    if only is not None:
+        query = query.where(FinanceCardStatement.id.in_(only))
+    rows = (await db.execute(query)).tuples()
     rows = list(rows)
     if not rows:
         return []
@@ -477,6 +508,33 @@ async def _sync_bell(db: AsyncSession, user_id: str) -> None:
     await unlock.sync_bell(db, user_id)
 
 
+async def _record_unlock(db: AsyncSession, user_id: str, job: Job, opened_with: str | None):
+    """Store this pass's research and the format that opened the PDF, even though the
+    read failed; a failure here never costs the attempt bookkeeping."""
+    if job.unlock is None:
+        return
+    try:
+        statement = await db.get(FinanceCardStatement, job.statement_id)
+        account_id = (
+            statement.account_id
+            if statement is not None and statement.user_id == user_id
+            else job.account_id
+        ) or job.account_id
+        account = await db.get(FinanceAccount, account_id) if account_id else None
+        if account is not None and account.user_id != user_id:
+            account = None
+        await job.unlock.record(db, opened_with, account)
+        await db.flush()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        logger.warning(
+            "finance card statement unlock record failed user=%s statement=%s error=%s",
+            user_id,
+            job.statement_id,
+            type(exc).__name__,
+        )
+
+
 async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome) -> str:
     statement = await db.get(FinanceCardStatement, job.statement_id)
     if statement is None or statement.user_id != user_id or statement.status != "pending":
@@ -565,11 +623,13 @@ async def process_statements(
     limit: int = PASS_LIMIT,
     budget_seconds: float = PASS_BUDGET_SECONDS,
     researcher: FormatResearcher | None | object = unlock.DEFAULT,
+    only: frozenset[str] | None = None,
 ) -> CardReport:
     """One bounded card-statement pass for one owner (at most ``limit`` model reads).
 
     ``researcher`` looks up an unknown issuer's password format (``None``: no research;
-    the default is the production researcher when one is configured).
+    the default is the production researcher when one is configured). ``only`` limits
+    the pass to those statement ids (an answer's inline pass); others stay pending.
     """
     if user_id in _in_flight:
         return CardReport(status="busy")
@@ -584,6 +644,7 @@ async def process_statements(
             limit=limit,
             budget=budget_seconds,
             session=session,
+            only=only,
         )
     finally:
         _in_flight.discard(user_id)
@@ -598,10 +659,11 @@ async def _process(
     limit: int,
     budget: float,
     session: unlock.ResearchSession | None = None,
+    only: frozenset[str] | None = None,
 ) -> CardReport:
     report = CardReport()
     report.discovered = await discover(db, user_id)
-    jobs = await pending_jobs(db, user_id, limit=limit, session=session)
+    jobs = await pending_jobs(db, user_id, limit=limit, session=session, only=only)
     token = await cas_import.gmail_token(db, user_id) if jobs else None
     # End the read transaction: the network and model calls must not hold the writer.
     await db.commit()
@@ -620,6 +682,19 @@ async def _process(
         except gmail_client.GmailReauthRequired:
             report.status = "reauth_required"
             break
+        except ModelReadError as exc:
+            # The PDF opened: keep what opened it before the attempt is counted.
+            logger.warning(
+                "finance card statement read failed user=%s statement=%s error=%s",
+                user_id,
+                job.statement_id,
+                exc.error,
+            )
+            await _record_unlock(db, user_id, job, exc.opened_with)
+            await _note_failure(db, user_id, job.statement_id, exc.error)
+            await db.commit()
+            report.count("retry")
+            continue
         except Exception as exc:  # noqa: BLE001 - one statement costs one attempt
             logger.warning(
                 "finance card statement read failed user=%s statement=%s error=%s",

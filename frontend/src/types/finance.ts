@@ -369,7 +369,10 @@ export interface FinanceStatementIdentityState {
 export interface FinanceStatementQuestion {
   account_id: string;
   account_name: string;
+  /** Display only. */
   issuer: string;
+  /** The account's institution ("HDFC Bank"): the scope a customer ID is saved under. */
+  institution?: string | null;
   status: "needs_password" | "wrong_password";
   statement_date: string | null;
 }
@@ -890,7 +893,10 @@ export interface StatementUnlockPasswordData {
   cas_scope: CasUnlockScope | null;
   kind: StatementKind;
   account_name: string;
+  /** Display only. */
   issuer: string;
+  /** The account's institution ("HDFC Bank"): the scope a customer ID is saved under. */
+  institution?: string | null;
   status: "needs_password" | "wrong_password";
   tried: TriedFormat[];
   statements: WaitingStatement[];

@@ -157,7 +157,9 @@ class StatementUnlockPasswordData(BaseModel):
     cas_scope: CasScope | None = None
     kind: StatementKind
     account_name: str
-    issuer: str
+    issuer: str  # display only
+    # The account's institution ("HDFC Bank"): the scope a customer ID is saved under.
+    institution: str | None = None
     status: Literal["needs_password", "wrong_password"] = "needs_password"
     tried: list[TriedFormat] = Field(default_factory=list)
     statements: list[WaitingStatement] = Field(default_factory=list)

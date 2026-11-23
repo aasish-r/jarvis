@@ -28,8 +28,10 @@ A statement with no grounded total due and cycle is not a statement
 **What the model sees.** A stable system prompt, then the statement as data inside a
 per-call nonce tag it cannot guess or close. Card numbers, PAN, email addresses,
 labelled phone numbers and every private fact of the owner (:class:`Redactions`) are
-masked first; grounding reads exactly the text the model was shown
-(:func:`source_text`). No password or identity field is ever in the prompt.
+masked first (the owner's mobile in every printed form); a long statement is cut to
+its head plus the later fee, tax, cashback and reward-points rows (:func:`_fit`), and
+grounding reads exactly the text the model was shown (:func:`source_text`). No password
+or identity field is ever in the prompt.
 
 Pure except :func:`read_card` / :func:`read_statement` (one model call). Nothing here
 logs statement text or a figure.
@@ -178,9 +180,13 @@ class Redactions:
 
     __slots__ = ("_patterns",)
 
-    def __init__(self, values: tuple[str, ...] = ()):
+    def __init__(self, values: tuple[str, ...] = (), mobiles: tuple[str, ...] = ()):
         words = sorted({v.strip() for v in values if v and len(v.strip()) >= 2}, key=len)
+        # A mobile number is masked in every form a statement prints it ("+91 98765
+        # 43210", "919876543210", "98765-43210"), whatever precedes or follows it.
         self._patterns = tuple(
+            _mobile_pattern(digits) for digits in {_mobile_digits(m) for m in mobiles} if digits
+        ) + tuple(
             re.compile(r"(?<![A-Za-z0-9])" + re.escape(word) + r"(?![A-Za-z0-9])", _FLAGS)
             for word in reversed(words)
         )
@@ -196,6 +202,7 @@ class Redactions:
             value = getattr(private, name, None)
             if value:
                 values.append(str(value))
+        mobile = getattr(private, "mobile", None)
         dob = getattr(private, "date_of_birth", None)
         if isinstance(dob, date):
             values += [
@@ -204,7 +211,7 @@ class Redactions:
             ]
         for name in ("customer_id", "statement_password"):
             values += [str(v) for v in (getattr(private, name, None) or {}).values() if v]
-        return cls(tuple(values))
+        return cls(tuple(values), (str(mobile),) if mobile else ())
 
     def apply(self, text: str) -> str:
         for pattern in self._patterns:
@@ -221,6 +228,21 @@ class Redactions:
 
 
 _NO_REDACTIONS = Redactions()
+
+
+def _mobile_digits(value: str | None) -> str | None:
+    """The ten-digit Indian mobile number in ``value`` (country code dropped), else None."""
+    digits = re.sub(r"\D", "", value or "")
+    if len(digits) > 10 and digits.startswith(("91", "091", "0")):
+        digits = digits[-10:]
+    return digits if len(digits) == 10 else None
+
+
+def _mobile_pattern(digits: str) -> re.Pattern[str]:
+    """The ten digits with an optional ``+91``/``91``/``0`` prefix and any single space or
+    hyphen between digits; no boundary on either side."""
+    body = r"[ -]?".join(re.escape(d) for d in digits)
+    return re.compile(r"(?:\+?\s*91[ -]?|0)?" + body)
 
 
 def mask_private(text: str, redactions: Redactions | None = None) -> str:
@@ -348,10 +370,50 @@ def _clean(text: str | None, limit: int) -> str:
     return _STATEMENT_TAG_RE.sub(" ", cleaned)[:limit]
 
 
+# Rows a long statement prints late that the facts need: fee, tax and cashback rows and
+# the reward-points summary (whose balances sit on the rows after its heading).
+_LATE_ROW_RE = re.compile(
+    r"\b(?:fees?|charges?|(?:i|c|s)?gst|cash\s*back|revers(?:al|ed)|waive[dr]?|refund(?:ed)?)\b"
+    r"|\bCr\b",
+    _FLAGS,
+)
+_POINTS_ROW_RE = re.compile(r"\b(?:reward|points?)\b", _FLAGS)
+POINTS_FOLLOW_ROWS = 4
+LATE_ROWS_MARK = "[... later statement rows ...]"
+
+
+def _fit(text: str, limit: int) -> str:
+    """``text`` within ``limit`` characters: the head, then the rows past it that carry a
+    fee, tax, cashback or reward-points figure, until the budget runs out."""
+    if len(text) <= limit:
+        return text
+    head_limit = limit * 3 // 5
+    cut = text.rfind("\n", 0, head_limit)
+    head = text[:cut] if cut > 0 else text[:head_limit]
+    rest = text[cut + 1 :] if cut > 0 else text[head_limit:]
+    kept: list[str] = []
+    budget = limit - len(head) - len(LATE_ROWS_MARK) - 2
+    follow = 0
+    for row in rest.splitlines():
+        wanted = follow > 0
+        follow -= 1
+        if _POINTS_ROW_RE.search(row):
+            wanted, follow = True, POINTS_FOLLOW_ROWS
+        elif _LATE_ROW_RE.search(row):
+            wanted = True
+        if not wanted or not row.strip():
+            continue
+        if len(row) + 1 > budget:
+            break
+        kept.append(row)
+        budget -= len(row) + 1
+    return "\n".join([head, LATE_ROWS_MARK, *kept])[:limit]
+
+
 def _pdf_shown(pdf_text: str | None, redactions: Redactions | None) -> str:
     normalized = amounts.normalize_text(pdf_text)
     masked = mask_private(normalized, redactions)
-    return _clean(masked, PDF_TEXT_CHARS)
+    return _fit(_clean(masked, len(masked)), PDF_TEXT_CHARS)
 
 
 def statement_text(
@@ -433,9 +495,24 @@ def _figures(text: str) -> set[int]:
     return {figure.value for figure in amounts.money_figures(text) if not figure.foreign}
 
 
-def _amount(value: str | None, figures: set[int]) -> int | None:
-    minor = amounts.parse_amount_minor(value)
-    if minor is None or minor <= 0 or minor not in figures:
+_CR_DR_TAIL_RE = re.compile(r"\s*\b(?:Cr|Dr)\.?\s*$", _FLAGS)
+# The rupee sign as text extraction often decays it ("C50.00"), or written out.
+_RUPEE_HEAD_RE = re.compile(r"^\s*(?:C(?=\s?\d)|₹|Rs\.?(?=\s*\d)|INR(?=\s*\d))\s*", _FLAGS)
+
+
+def parse_amount(value: str | None) -> int | None:
+    """One printed amount in paise: a trailing ``Cr``/``Dr`` and a leading rupee glyph
+    (``C``, ``₹``, ``Rs``, ``INR``) are dropped before ``amounts.parse_amount_minor``."""
+    text = amounts.normalize_text(value).strip()
+    text = _CR_DR_TAIL_RE.sub("", text)
+    text = _RUPEE_HEAD_RE.sub("", text)
+    return amounts.parse_amount_minor(text)
+
+
+def _amount(value: str | None, figures: set[int], *, zero: bool = False) -> int | None:
+    """``value`` in paise when the text states that figure; 0 only when ``zero``."""
+    minor = parse_amount(value)
+    if minor is None or minor < 0 or (minor == 0 and not zero) or minor not in figures:
         return None
     return minor
 
@@ -469,7 +546,7 @@ def _lines(reading: CardReading, pdf_text: str) -> list[StatementLine]:
         description = _compact(amounts.normalize_text(item.description))
         if item.kind is None or len(description) < DESCRIPTION_MIN:
             continue
-        amount = amounts.parse_amount_minor(item.amount)
+        amount = parse_amount(item.amount)
         if amount is None or amount <= 0:
             continue
         found: tuple[int, list[date]] | None = None
@@ -550,10 +627,11 @@ def ground(
         )
         parsed.due_on = _in(reading.due_on, end, end + timedelta(days=DUE_AHEAD_DAYS), printed)
 
-    total = _amount(reading.total_due, figures)
+    # A paid-up card prints "Total Amount Due 0.00": zero is a stated due, kept.
+    total = _amount(reading.total_due, figures, zero=True)
     if total is not None:
         parsed.total_due_minor = total
-        minimum = _amount(reading.min_due, figures)
+        minimum = _amount(reading.min_due, figures, zero=True)
         # A minimum above the total is a misread: drop it rather than keep a lie.
         if minimum is not None and minimum <= total:
             parsed.min_due_minor = minimum
