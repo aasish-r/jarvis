@@ -58,10 +58,14 @@ CORE_BUDGET_CHARS = 19_250
 # parameter (an on/never enum with a short description); the renewal answers ride hidden
 # capabilities (finance.answer_renewal, finance.restore_renewal) and the Pane's answer action.
 # Finance measures 7,164 (6 tools), +150. Raised to 7,400 = 7,164 + ~250 headroom (ADR-0042 #12 note).
+# #542 landed 2026-11-23: the "paid for someone / gift / family / who was it for" rules ride the
+# finance tool descriptions (the model reads them at the moment of choice; the system prompt holds
+# no money guidance). After trimming the wording, Finance measures 7,624 (6 tools), +373 over
+# 7,251 on main. Raised to 7,900 = 7,624 + ~250 headroom (ADR-0042 #12 note).
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 7_400,  # 6 tools, 7,164 measured (after #521); see the arithmetic above
+    "finance": 7_900,  # 6 tools, 7,624 measured (after #542); see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured

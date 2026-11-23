@@ -288,7 +288,9 @@ class ListTransactionsInput(BaseModel):
     one_off: bool | None = None
     direction: TransactionDirection | None = None
     tag: str | None = None
-    query: str | None = None
+    query: str | None = Field(
+        default=None, description="Matches title, merchant, counterparty, Comment."
+    )
     limit: int = Field(default=25, ge=1, le=100)
 
 
@@ -348,7 +350,7 @@ finance_list_transactions_capability = Capability(
     name="finance.list_transactions",
     description=(
         "List/search expenses by date, Head, tag, type, account, one-off or "
-        "text, with the net total."
+        "text (also Comments: 'for dad'), with the net total."
     ),
     input_schema=ListTransactionsInput,
     output_schema=ListTransactionsOutput,
@@ -380,7 +382,7 @@ class LogExpenseInput(BaseModel):
     tags: list[str] = Field(default_factory=list)
     direction: TransactionDirection = "expense"
     flow: FamilyFlow = Field(default="out", description="Family: in if received.")
-    note: str | None = None
+    note: str | None = Field(default=None, description="Comment: who it was for ('for dad').")
     occurred_on: date | None = None
     one_off: bool = False
     account_id: str | None = None
@@ -471,7 +473,8 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
 finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
-        "Record an expense or investment (My share if paying for others). Applies now; undoable."
+        "Record an expense or investment. Paid for someone who repays: my_share 0 + "
+        "note, still expense. Gift: full share, Gift Head. Applies now; undoable."
     ),
     input_schema=LogExpenseInput,
     output_schema=LogExpenseOutput,
@@ -1220,7 +1223,7 @@ class UpdateExpenseInput(BaseModel):
     # undo of a type change sends it back (the tool surface is budgeted).
     flow: SkipJsonSchema[FamilyFlow | None] = None
     counterparty: str | None = None
-    note: str | None = None
+    note: str | None = Field(default=None, description="Comment: who it was for ('for dad').")
     occurred_on: date | None = None
     one_off: bool | None = None
     # Not on the model's schema (the tool surface is budgeted): Cashback is code-proven
@@ -1469,7 +1472,9 @@ finance_update_expense_capability = Capability(
     name="finance.update_expense",
     description=(
         "Fix an expense or answer one that needs a look (answer=, or fields + "
-        "status 'posted'; no id: the open one). Applies now; undoable."
+        "status 'posted'; no id: the open one). Paid for someone who repays: my_share "
+        "0 + note. Sent to a relative, or one repaying: direction family + note. "
+        "Applies now; undoable."
     ),
     input_schema=UpdateExpenseInput,
     output_schema=UpdateExpenseOutput,

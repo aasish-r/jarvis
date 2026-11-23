@@ -396,6 +396,13 @@ to trim already-trimmed descriptions to land.
 raised to 7,300 (7,014 plus ~250 headroom). No new tool; the ledger rides on `finance.summary`'s
 `tracked_bills` (output only, not part of the tool definition).
 
+**Re-measure, #542 (2026-11-23):** the rules for an expense paid for someone else ("for dad", a gift,
+money sent to a relative, a relative repaying, "who was this for?") are carried by the finance tool
+descriptions (`log_expense`, `update_expense`, `list_transactions` and the `note` / `query`
+parameters), not the system prompt. After trimming, Finance measures 7,624 chars across 6 tools,
+373 more than the 7,251 on `main`, so its allowance is raised from 7,400 to 7,900 (7,624 plus ~250
+headroom). No new tool or parameter; `flow` stays off the schema.
+
 The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
 titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
 amendments; owner decision.
