@@ -12,6 +12,7 @@ covers:
   - frontend/src/viewComponents/WhiteboardView.tsx
   - frontend/src/viewComponents/SuggestionReviewView.tsx
   - frontend/src/components/Bell*.tsx
+  - frontend/src/components/StatementUnlockItem.tsx
   - frontend/src/components/CoachMargin.tsx
   - frontend/src/components/NotificationsPanel.tsx
   - backend/app/domains/conversation/**
@@ -63,6 +64,12 @@ Beside the board, a coach margin may show one observation, a few suggested moves
 
 Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
+### Unlock a statement
+
+When a bank, card, loan or fund statement arrives locked, Jarvis tries to open it itself, building the password from your [private facts](/modules/memory/) and the formats banks commonly use. For a bank it doesn't know, it looks the format up on the web. If it is missing one detail, the bell shows a single item asking for just that, such as "Your date of birth". One item covers every statement waiting on that detail. Type the answer in the masked box right there; it is never shown back and it is not an item you open in the conversation. When it works, the statement opens and the item clears itself. If the answer was saved but the statement still didn't open, the item stays, so you can try again.
+
+Only as a last resort does the bell ask for the statement's password itself, one item per card, loan or fund scope, listing the formats Jarvis tried. If your password matches a format Jarvis could have built, it learns it, so the next one needs no question. If it was a typo in a saved detail, Jarvis fixes the detail and offers **Undo**. Dismiss an item and it stays dismissed.
+
 ## Ask Jarvis
 
 - "What's on my board today?"
@@ -71,6 +78,7 @@ Ordinary changes apply straight away, and an **Undo** button appears under Jarvi
 - "Show me what's waiting in my review queue."
 - "Approve it, and make it repeat every Monday."
 - "What did I write in my reflection last night?"
+- "My PAN is ..." (saved privately and hidden; see [What Jarvis knows](/modules/memory/)).
 
 Jarvis can read your stored reflections but never writes them. Approving a suggestion has no undo: once approved, it becomes an ordinary task (or other record) that you edit or delete in its own module.
 
@@ -82,4 +90,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 - **Whiteboard**: today's board, grouped into zones.
 - **Zone**: one of Today, This week, Someday or Crossed off.
 - **Check-back**: an overdue task that appears in the bell the day after it was due. It never sends a push.
+- **Statement unlock**: a bell item asking for one missing private detail, or last of all a statement's password, answered in a masked box.
 - **Coach margin**: the read-only coaching notes beside the board.

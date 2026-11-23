@@ -23,7 +23,7 @@ When you ask about something visual, the assistant opens a view in the side pane
 
 ## It remembers what you tell it
 
-Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. You can see, edit or forget everything it remembers in Settings. See [Memory](/modules/memory/).
+Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. You can see, edit or forget everything it remembers in Settings. Sensitive details it needs to open your locked statements, such as your date of birth or PAN, are kept encrypted, listed with their values hidden, and never shown or sent to the AI model. Jarvis works out statement passwords itself and asks only for what it is missing. See [Memory](/modules/memory/).
 
 ## It is honest about limits
 
