@@ -1,4 +1,4 @@
-"""Synthetic card-statement text and the fake Statement identity (#528).
+"""Synthetic card-statement text, the fake identity and recorded model readings (#528, #543).
 
 SYNTHETIC: every statement below is invented for tests. The layouts follow how
 text extraction reads an HDFC and an ICICI credit-card statement (header rows over
@@ -69,3 +69,144 @@ Date SerNo Transaction Details Reward Points Intl.# Amount (in Rs.)
 12/11/2026 12345678904 CASHBACK CREDITED 0 150.00 CR
 13/11/2026 12345678905 BBPS PAYMENT RECEIVED 0 3,000.00 CR
 """
+
+# A bank with no seed format and no parser of its own (#543 AC17): Axis Bank prints its
+# own labels, "Dr" on every debit and the GST on its own row.
+AXIS_STATEMENT = """\
+Axis Bank Credit Card Statement
+SYNTHETIC SAMPLE - NOT A REAL STATEMENT
+Card No: 5241 XXXX XXXX 7788
+Statement Generation Date 18/11/2026
+Statement Period 19/10/2026 - 18/11/2026
+Payment Due Date 08/12/2026
+Total Payment Due 23,456.78 Dr
+Minimum Payment Due 1,180.00 Dr
+EDGE REWARD Points balance 3,210
+Transaction Details
+DATE TRANSACTION DETAILS AMOUNT (Rs.)
+20/10/2026 FLIPKART INTERNET BANGALORE 3,499.00 Dr
+02/11/2026 ANNUAL FEE 500.00 Dr
+02/11/2026 GST ON ANNUAL FEE 90.00 Dr
+05/11/2026 CASHBACK CREDITED 349.90 Cr
+07/11/2026 BBPS PAYMENT RECEIVED 10,000.00 Cr
+Earn 10% cashback on dining this weekend 250.00
+"""
+AXIS_PASSWORD = "ZORB0703"  # what the owner types or research finds  # pragma: allowlist secret
+
+# --- Recorded model readings (#543): what the card reader's model returns -------------
+# Each figure is copied as the statement prints it; the grounding step proves it.
+
+HDFC_READING = {
+    "is_card_statement": True,
+    "period_start": "2026-10-16",
+    "period_end": "2026-11-15",
+    "statement_date": "2026-11-15",
+    "due_on": "2026-12-05",
+    "total_due": "12,345.67",
+    "min_due": "617.00",
+    "reward_points": "1,450",
+    "lines": [
+        {
+            "kind": "annual_fee",
+            "on": "2026-11-11",
+            "description": "ANNUAL FEE",
+            "amount": "2,500.00",
+        },
+        {"kind": "gst", "on": "2026-11-11", "description": "IGST-CI @18%", "amount": "450.00"},
+        {
+            "kind": "cashback",
+            "on": "2026-11-12",
+            "description": "CASHBACK CREDIT",
+            "amount": "150.00",
+        },
+        {
+            "kind": "late_fee",
+            "on": "2026-11-13",
+            "description": "LATE PAYMENT FEE",
+            "amount": "500.00",
+        },
+        {"kind": "gst", "on": "2026-11-13", "description": "CGST-CI @9%", "amount": "45.00"},
+        {
+            "kind": "cashback",
+            "on": "2026-11-14",
+            "description": "ANNUAL FEE REVERSAL",
+            "amount": "2,500.00",
+        },
+    ],
+}
+
+ICICI_READING = {
+    "is_card_statement": True,
+    "period_start": "2026-10-16",
+    "period_end": "2026-11-15",
+    "statement_date": "2026-11-15",
+    "due_on": "2026-12-05",
+    "total_due": "8,765.43",
+    "min_due": "440.00",
+    "reward_points": "1,042",
+    "lines": [
+        {
+            "kind": "annual_fee",
+            "on": "2026-11-11",
+            "description": "JOINING FEE",
+            "amount": "1,000.00",
+        },
+        {"kind": "gst", "on": "2026-11-11", "description": "GST @ 18%", "amount": "180.00"},
+        {
+            "kind": "cashback",
+            "on": "2026-11-12",
+            "description": "CASHBACK CREDITED",
+            "amount": "150.00",
+        },
+    ],
+}
+
+AXIS_READING = {
+    "is_card_statement": True,
+    "period_start": "2026-10-19",
+    "period_end": "2026-11-18",
+    "statement_date": "2026-11-18",
+    "due_on": "2026-12-08",
+    "total_due": "23,456.78",
+    "min_due": "1,180.00",
+    "reward_points": "3,210",
+    "lines": [
+        {"kind": "annual_fee", "on": "2026-11-02", "description": "ANNUAL FEE", "amount": "500.00"},
+        {"kind": "gst", "on": "2026-11-02", "description": "GST ON ANNUAL FEE", "amount": "90.00"},
+        {
+            "kind": "cashback",
+            "on": "2026-11-05",
+            "description": "CASHBACK CREDITED",
+            "amount": "349.90",
+        },
+    ],
+}
+
+NOT_A_STATEMENT = {"is_card_statement": False}
+
+# The line each fixture alone prints: how the fake model tells them apart.
+READINGS = {
+    "Billing Period:": HDFC_READING,
+    "Statement period :": ICICI_READING,
+    "Statement Generation Date": AXIS_READING,
+}
+
+
+class FakeCardLLM:
+    """The card reader's model, recorded: returns the reading whose key is in the prompt.
+
+    Records every prompt (to prove nothing private reaches it) and counts calls.
+    """
+
+    model = "recorded/card-statement"
+
+    def __init__(self, readings: dict[str, dict] | None = None):
+        self.readings = READINGS if readings is None else readings
+        self.prompts: list[str] = []
+
+    async def complete(self, prompt, response_model=None, system_prompt=None, temperature=None):
+        self.prompts.append(f"{system_prompt}\n{prompt}")
+        for key, reading in self.readings.items():
+            if key in prompt:
+                return response_model.model_validate(reading)
+        return response_model.model_validate(NOT_A_STATEMENT)
