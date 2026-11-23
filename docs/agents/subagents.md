@@ -68,6 +68,7 @@ Start every cloud session, loop task or not, as a **one-shot routine** through t
    }
    ```
 
+   - **The brief lives on the issue, the prompt points at it.** Post the brief as an issue comment (`gh api repos/aasish-r/jarvis/issues/<n>/comments -F body=@<brief.md> --jq .id`), then make the routine's `content` a short pointer: "You are task T<n> of issue #<issue> … Your complete, self-contained brief is the issue comment with id <id>. Fetch it with `gh api repos/aasish-r/jarvis/issues/comments/<id> --jq .body`, read it in full and follow it exactly." This keeps the create call small and leaves the brief on the issue beside the task's status comments. Proven on #543 Wave 1 (2026-11-23). A brief carries no secrets, so it can go on the issue.
    - **Model:** the task's tier, as the current full id (the aliases `opus`/`sonnet`/`haiku` are for `Agent` calls only). A cloud lead can be started on its own model and still use `Agent` subagents for its workers.
    - **`clear_mcp_connections: true`:** without it the server attaches the owner's connectors, which a task doesn't need.
    - **The environment id** is the account's default cloud environment. If creation fails on it, look it up again (the `schedule` skill lists environments).
