@@ -1,38 +1,13 @@
-"""Statement password patterns, derived in memory from the Statement identity (#528).
+"""Institution keys and loan-account normalisation for statement capture (#528, #541).
 
-**Legacy (#543).** Capture no longer tries these: the statement unlock resolver
-(``unlock``) builds passwords from :data:`recipes.SEED` (re-exported here as
-:data:`SEED`, same ids and order) and the owner's private facts. This module stays
-only for its remaining importers (``statement_identity``, the institution-to-key
-maps and ``normalise_account``) until #543's clean-up removes them.
-
-Card issuers lock a statement PDF with a password built from details the owner
-already knows: the first letters of the name plus the day and month of birth, the
-card's last four digits, the PAN. Each issuer has a small table of those known
-patterns here, one **id** per pattern. Capture tries the derived candidates
-against a PDF in memory; only the id of the one that opened it is ever stored
-(per card account), never the derived password and never an identity field.
-
-Loan reports (#541) work the same way through a second table keyed by lender
-(:data:`LENDER_PATTERNS`), whose patterns may also use the owner's mobile number
-and the loan account number. A lender with no table falls back to
-:data:`FALLBACK_PATTERNS`, the common formats Indian lenders use.
-
-Pure: no I/O, no logging. The identity never leaves this module's callers except
-as candidate passwords handed straight to ``cas_pdf.open_statement``.
-
-**For the loan reader (#541 T10).** Two calls, both pure::
-
-    lender = lender_for_institution(trust.institution_for_domain(record.dkim_domain))
-    tries = loan_candidates(lender, identity, account_ref=report.account_ref,
-                            remembered=account.statement_pattern_id)
-    pdf = cas_pdf.open_statement(data, tries)  # opened_with is the pattern id
-
-``lender`` may be ``None`` (fallback only). Store ``pdf.opened_with`` as the loan
-account's ``statement_pattern_id`` only when it is in :func:`known_pattern_ids`.
-The owner's own typed password for the loan is
-``statement_identity.statement_password(account, user_id)``, set through
-``statement_identity.set_statement_password`` (cards and loans).
+**Legacy password tables (#543).** Capture no longer tries the pattern tables
+below: the statement unlock resolver (``unlock``) builds passwords from
+:data:`recipes.SEED` (re-exported here as :data:`SEED`, same ids and order) and the
+owner's private facts (ADR-0058). What capture still uses from this module is the
+institution-to-key maps (:func:`issuer_for_institution`, :func:`lender_for_institution`,
+which pick the seed formats for a bank or lender) and :func:`normalise_account`.
+The pattern tables stay only so ids already remembered on accounts keep their
+meaning; nothing here is ever logged.
 """
 
 from __future__ import annotations
