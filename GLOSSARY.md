@@ -266,9 +266,9 @@ _Avoid_: Finance app, budget, wallet, money mode, net worth.
 **Money on hand**:
 The sum of the owner's tracked bank-account balances — the positive starting
 figure of Available. Credit-card outstanding is tracked separately as card dues;
-cash, savings and investments are not part of it, nor is a FASTag's balance (an
-account of kind `wallet` that tolls are paid from, named "ICICI FASTag TG08BG5569"
-and keyed by the vehicle number), and a manual cash spend is recorded without
+cash, savings and investments are not part of it, nor is a wallet (any prepaid
+balance the owner spends from: a FASTag, named "ICICI FASTag TG08BG5569" and keyed by
+the vehicle number, or the Amazon Pay balance; account kind `wallet`), and a manual cash spend is recorded without
 moving it.
 _Avoid_: Balance (every account row has one, and a card's is its dues), net
 worth, total cash.
@@ -323,8 +323,8 @@ _Avoid_: Subscription (as a stored type), repeating, regular, Bill (a Bill is de
 
 **Transfer**:
 Money moving between the owner's own places — a credit-card bill payment, a
-bank-to-bank move, a load into a wallet the owner tracks (a FASTag recharge,
-whose tolls are the spending), or a payment to a Loan (bank -> loan account) —
+bank-to-bank move, a load into a wallet the owner tracks (a FASTag recharge or an Amazon Pay
+top-up, whose payments are the spending), or a payment to a Loan (bank -> loan account) —
 recorded in Money but never counted as spending or income.
 The row may name the other own account it went to. Cash is not a tracked place.
 The month shows transfers as **Moved between yours**. Domain:

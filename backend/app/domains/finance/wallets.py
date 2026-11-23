@@ -147,12 +147,15 @@ def _net_spend(row: FinanceTransaction) -> int:
     return 0
 
 
-async def wallets_response(db: AsyncSession, user_id: str) -> WalletsResponse:
-    """Every live wallet, oldest first, with its balance and this month's spend.
+async def wallets_response(
+    db: AsyncSession, user_id: str, *, as_of: date | None = None
+) -> WalletsResponse:
+    """Every live wallet, oldest first, with its balance now and a month's spend.
 
-    "Spent this month" is the same net My share Spent counts (expenses minus
-    refunds, waiting rows excluded) for rows on the wallet in the owner-local
-    month containing today.
+    The spend is the same net My share Spent counts (expenses minus refunds,
+    waiting rows excluded) for rows on the wallet in the owner-local month
+    containing ``as_of`` (default: today), so it can be negative in a month of
+    cashback with no spending.
     """
     accounts = list(
         (
@@ -172,8 +175,8 @@ async def wallets_response(db: AsyncSession, user_id: str) -> WalletsResponse:
     if not accounts:
         return WalletsResponse()
     balances = await current_balances(db, user_id, accounts)
-    today = await local_today(db, user_id)
-    start, end = windows.month_start(today), windows.month_end_exclusive(today)
+    day = as_of or await local_today(db, user_id)
+    start, end = windows.month_start(day), windows.month_end_exclusive(day)
     rows = await _live_rows(db, user_id, [account.id for account in accounts])
     wallets: list[WalletResponse] = []
     for account in accounts:
@@ -202,18 +205,30 @@ async def wallets_response(db: AsyncSession, user_id: str) -> WalletsResponse:
     )
 
 
-def wallet_label(wallet: WalletResponse) -> str:
-    """One line for the Assistant, e.g. "Amazon Pay: ₹1,240 · ₹488.31 spent this month"
-    or "FASTag ••5569: balance not set · ₹125 spent this month"."""
+def spend_phrase(minor: int, when: str = "this month") -> str:
+    """ "₹488.31 spent this month", or "₹50 back this month" when refunds and cashback
+    outweighed spending (never a negative "spent")."""
+    if minor < 0:
+        return f"{format_inr(-minor)} back {when}"
+    return f"{format_inr(minor)} spent {when}"
+
+
+def wallet_label(wallet: WalletResponse, when: str = "this month") -> str:
+    """One line for the Assistant, e.g. "Amazon Pay: ₹1,240 now · ₹488.31 spent this month"
+    or "FASTag ••5569 (not confirmed yet): balance not set · ₹125 spent this month"."""
     name = wallet.name
     if wallet.last4 and wallet.last4 not in name:
         name = f"{name} ••{wallet.last4}"
+    if wallet.discovered:
+        name = f"{name} (not confirmed yet)"
     balance = (
-        format_inr(wallet.balance_minor) if wallet.balance_minor is not None else "balance not set"
+        f"{format_inr(wallet.balance_minor)} now"
+        if wallet.balance_minor is not None
+        else "balance not set"
     )
-    return f"{name}: {balance} · {format_inr(wallet.spent_this_month_minor)} spent this month"
+    return f"{name}: {balance} · {spend_phrase(wallet.spent_this_month_minor, when)}"
 
 
-def wallets_summary(wallets: WalletsResponse) -> list[str]:
+def wallets_summary(wallets: WalletsResponse, when: str = "this month") -> list[str]:
     """The Assistant's lines for ``finance.summary``: one per wallet, none when no wallet."""
-    return [wallet_label(wallet) for wallet in wallets.wallets]
+    return [wallet_label(wallet, when) for wallet in wallets.wallets]

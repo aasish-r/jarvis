@@ -8,13 +8,15 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 ## Files
 
 - `models.py` — `FinanceAccount` (bank money on hand, credit-card dues, an investment platform or a
-  `wallet`: a FASTag, keyed by the vehicle's last four digits, #354),
+  `wallet`: a FASTag keyed by the vehicle's last four digits (#354), or the Amazon Pay balance (#544)),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
   upcoming charge), `FinanceValueLink` (a manual saved / earned link, #520), `FinanceSettings` (payday day + buffer + the encrypted CAS passwords),
   `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
+- `wallets.py` — the wallet read side (#544): derived balance, month spend, `wallet_label` / `wallets_summary` for the Assistant (see "Wallets").
+- `capture/amazon_pay.py` — pairs an Amazon Pay wallet payment with the bank or card charge of the same payment (`find_pair` / `fold`, #544).
 - `places.py` — the curated city gazetteer, FASTag plaza table and the evidence check (#361).
 - `trips.py` — home-city inference and derived trip tags (#361).
 - `normalize.py` — pure text normalisers: `payee_match_key` (the **one** payee-rule key; the email
@@ -273,6 +275,40 @@ Edits, deletes and restores follow with no bookkeeping, and capture never writes
 `balance_minor`. The accounts list returns a wallet's current balance, so a re-typed balance
 starts from the number shown. A wallet never counts in Available or money on hand.
 
+**Amazon Pay capture.** Amazon Pay's own mail (DKIM `amazonpay.in`, `trust.wallet_signer`) may
+book only the Amazon Pay wallet, never a bank or card account; `sender_class` still calls the
+domain a merchant. The wallet is created on first use ("Amazon Pay", confirmed at once, no
+balance) and the owner's own "Amazon Pay" wallet is reused, never duplicated.
+- A "payment … successful" or "Paid to" mail is an Expense on the wallet. A mail that names
+  another instrument (UPI, card, bank account, Pay Later, EMI) and not the balance is left to
+  that instrument's own alert; failure wording or an unproven amount is evidence only. A top-up
+  ("add money", "added to your Amazon Pay balance") never books on the wallet.
+- A refund or cashback "credited to your Amazon Pay balance" is a refund on the wallet
+  (cashback flagged, no Head). **These mail formats are unverified**: no real sample exists and
+  the tests use synthetic bodies.
+- A bank or card debit that loads the balance ("Amazon Pay balance", "add money", "wallet
+  load" naming Amazon) becomes a Transfer into the wallet (`counter_account_id`), shown as
+  Moved between yours, while a live Amazon Pay wallet exists; a plain "AMAZON PAY" purchase
+  descriptor stays spending (`own_money._wallet_load`).
+- **One row per payment.** A bank or card charge of the same amount within `PAIR_WINDOW_DAYS`
+  that names Amazon Pay, or shares a distinctive word with the merchant (IRCTC APP. / IRCTC WEB),
+  folds into one row in either arrival order: the bank or card account wins and the Amazon mail
+  stays as evidence. This is the one related repeat that merges automatically (every other
+  asks); fold only happens when the wallet row is posted and the bank account confirmed. A
+  same-amount match with no name match raises `possible_duplicate` on the newer row. An Amazon
+  mail never merges into a charge that already has one, so two same-amount payments stay two rows.
+- An unmatched wallet payment's evidence reads "From your Amazon Pay balance — no bank or card
+  charge matched this payment." Receipts (e.g. IRCTC) enrich a wallet expense like a bank debit.
+- Fetch: `amazonpay` is in the payments/wallets sender group, and each connected owner gets one
+  re-read of Amazon Pay mail over the import window (`gmail_service.reread_amazon_pay`, marker
+  `finance_import_cursors` source `amazonpay-reread`, watermark `page:<token>` then `done`),
+  after the backfill is done; stored message ids are skipped.
+- Known edges: answering "same payment" on a *bank* row that asked about a wallet row deletes the
+  bank row, so the payment stays on the wallet; after a fold the merchant reads as Amazon's
+  descriptor, so a second alert from the same bank may ask "same payment?".
+- Money shows a Wallets block under the Loan block (hidden with no wallet): each wallet's month
+  spend, its balance or "Set balance", and "Not part of Available".
+
 ## Bills (#519)
 
 A **Bill** is a declared charge: `none` (one-off), `monthly` or `yearly` recurrence. A yearly Bill
@@ -414,6 +450,8 @@ rule. Deleting a Bill deletes its links.
   deleted) while leaving Actual cost intact.
 
 ## Assistant surface
+
+Wallets ride on `finance.summary` too (`wallets`: one line per wallet from `wallets_summary`, quoted through `untrusted`; `wallets_label`), so "how much is in my Amazon Pay" and "what did I pay from it this month" need no new tool. The spend is for the asked month (`as_of`, "in October 2026" when it is not this month), reads "₹50 back" when refunds and cashback outweighed spending, and an unconfirmed wallet says "(not confirmed yet)"; the balance is always the balance now.
 
 All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes undoable:
 
@@ -846,7 +884,7 @@ ordinary ledger writes, and nothing books from text code has not verified.
   `backfill_extend_before` is set to the old window start, `backfill_window_start` moves to today − 730,
   and the state returns to `running`. While it is set the query is
   `build_extension_query(after, before)`: `[window_start, extend_before)` from the `banks_cards`
-  senders only (no keywords, merchants, wallets or investments; trust still comes from DKIM). It is
+  senders only (no keywords, merchants or investments; trust still comes from DKIM). It is
   idempotent (stored ids are skipped; a duplicate leaves the record and its `parse_state` alone), uses
   the same per-pass caps and processor pre-triage, and clears `backfill_extend_before` when exhausted.
   Backfill passes never advance `history_id`/`history_synced_at`, so the next incremental pass covers
