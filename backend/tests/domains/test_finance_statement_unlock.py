@@ -68,6 +68,10 @@ class BrokenResearcher:
         raise RuntimeError("search is down")
 
 
+# Card passes read statements with the model (#543 T11): the recorded readings.
+card_llm = card_t.card_llm
+
+
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch):
     async def inline_only(user_id):
