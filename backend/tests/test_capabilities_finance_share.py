@@ -121,3 +121,21 @@ async def test_search_text_is_literal_not_a_like_pattern(db, sample_user):
 
     assert await titles("50%") == ["50% off shoes"]
     assert await titles("_") == ["under_score"]
+
+
+def test_the_prompt_sends_a_referenced_payment_to_money_not_notes():
+    # Staging (#542 S7): told "the train tickets today were for dad", the model searched
+    # Notes, then logged a new row with a guessed amount. The prompt names the two
+    # searches that find and fix the existing row; each must load the finance tool first.
+    from app.ai.assistant import ASSISTANT_SYSTEM_PROMPT
+    from app.ai.tool_discovery import ToolDiscovery
+
+    assert "already in Money" in ASSISTANT_SYSTEM_PROMPT
+    assert "never guess an amount" in ASSISTANT_SYSTEM_PROMPT
+    discovery = ToolDiscovery(build_default_registry())
+    for query, tool in (
+        ("list transactions", "finance__list_transactions"),
+        ("update expense", "finance__update_expense"),
+    ):
+        assert f"'{query}'" in ASSISTANT_SYSTEM_PROMPT
+        assert discovery.search({"query": query})["matches"][0]["tool"] == tool
