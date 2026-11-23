@@ -64,11 +64,9 @@ test("a private fact is saved privately, hidden in Settings, replaceable and for
 
     // Replace works: the new value is taken and still never shown.
     await row.getByRole("button", { name: /^Replace/ }).click();
-    const editor = page
-      .getByRole("dialog")
-      .or(page.getByRole("listitem").filter({ hasText: /\bPAN\b/ }))
-      .first();
-    await editor.getByRole("textbox").fill(REPLACEMENT_PAN);
+    // The replace field is a masked input (type=password has no textbox role).
+    const editor = page.getByRole("listitem").filter({ hasText: /\bPAN\b/ });
+    await editor.getByLabel(/^New PAN/).fill(REPLACEMENT_PAN);
     const saved = page.waitForResponse(
       (res) =>
         res.request().method() === "PUT" &&
