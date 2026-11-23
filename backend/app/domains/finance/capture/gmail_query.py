@@ -66,6 +66,8 @@ SENDER_ALLOWLIST: dict[str, tuple[str, ...]] = {
         "phonepe",
         "cred",
         "mobikwik",
+        # Whole-token match: ``amazon.in`` does not match ``amazonpay.in``.
+        "amazonpay",
     ),
     "merchants": (
         "swiggy",
@@ -193,3 +195,12 @@ def build_extension_query(after: date, before: date) -> str:
     if len(query) > MAX_QUERY_CHARS:
         raise ValueError("Gmail finance query exceeds its size bound")
     return query
+
+
+def build_amazon_pay_query(window_start: date) -> str:
+    """The one-time Amazon Pay re-read: its mail over the import window (#544).
+
+    The incremental sync keeps only *new* mail, so Amazon Pay mail that arrived
+    before ``amazonpay`` joined the sender search is read once through this query.
+    """
+    return f"{after_clause(window_start)} from:(amazonpay)"
