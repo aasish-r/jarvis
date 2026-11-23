@@ -22,6 +22,7 @@ from app.domains.memory.schemas import (
     MemoryListResponse,
     MemoryResponse,
     MemoryUpdate,
+    PrivateFactInfo,
 )
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,11 @@ _LIST_STATUSES = Literal["active", "forgotten", "all"]
 
 def _memory_response(memory, now, tz) -> MemoryResponse:
     response = MemoryResponse.model_validate(memory)
+    if memory.category == "private" and memory.private_field:
+        # Which fact and its label, never the value (#543).
+        response.private = PrivateFactInfo(
+            field=memory.private_field, scope=memory.private_scope, scope_label=memory.text
+        )
     if memory.status == "active":
         response.next_occurrence = service.next_occurrence(memory.schedule, now, tz)
     return response
@@ -105,7 +111,11 @@ async def update_memory_route(
     if memory is None:
         logger.info("Memory not found id=%s user=%s", memory_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
-    updated = await service.update_memory(db, memory, req.model_dump(exclude_unset=True))
+    try:
+        updated = await service.update_memory(db, memory, req.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        # A private fact is replaced through PUT /private, never edited (#543).
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await db.commit()
     local_now, tz = await _local_clock(db, current_user.id)
     return _memory_response(updated, local_now, tz)

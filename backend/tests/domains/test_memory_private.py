@@ -200,3 +200,44 @@ def test_waiting_on_round_trips_through_its_json_column():
     assert parse_waiting_on({"need": "guess"}) is None
     with pytest.raises(ValueError):
         WaitingOnPassword()
+
+
+async def test_a_private_fact_is_never_edited_or_matched_as_a_plain_memory(db, sample_user):
+    from app.domains.memory import service
+
+    written = await private.set_private(db, sample_user.id, "pan", None, PAN)
+    row = await db.get(Memory, written.memory_id)
+    with pytest.raises(ValueError):
+        await service.update_memory(db, row, {"category": "other"})
+    with pytest.raises(ValueError):
+        await service.remember(db, sample_user.id, {"text": "x", "category": "private"})
+    plain = await service.remember(db, sample_user.id, {"text": "PAN", "category": "other"})
+    assert plain.id != row.id and plain.category == "other"
+    assert (await db.get(Memory, row.id)).category == "private"
+
+
+async def test_undo_of_a_replace_restores_the_old_value(db, sample_user):
+    from app.domains.memory import service
+
+    first = await private.set_private(db, sample_user.id, "date_of_birth", None, "1990-04-07")
+    await private.set_private(db, sample_user.id, "date_of_birth", None, "1990-04-08")
+    await service.restore_memory(db, await db.get(Memory, first.memory_id))
+    await db.flush()
+    facts = await private.private_values(db, sample_user.id)
+    assert facts.date_of_birth == date(1990, 4, 7)
+
+
+async def test_private_facts_stay_out_of_the_assistant_digest(db, sample_user):
+    from datetime import UTC, datetime
+
+    from app.domains.memory import service
+
+    await private.set_private(db, sample_user.id, "date_of_birth", None, "1990-04-07")
+    await service.remember(db, sample_user.id, {"text": "Maid comes Tuesdays"})
+    rows = await service.memory_digest_rows(db, sample_user.id, datetime.now(UTC))
+    assert [row["text"] for row in rows] == ["Maid comes Tuesdays"]
+
+
+async def test_a_blank_scope_is_refused_for_a_scoped_fact(db, sample_user):
+    with pytest.raises(private.InvalidPrivateFact):
+        await private.set_private(db, sample_user.id, "customer_id", "   ", "CUST42")

@@ -259,3 +259,20 @@ def test_nothing_private_shows_in_repr_or_errors() -> None:
     with pytest.raises(ValueError) as err:
         r.build(r.Recipe("z", ("NOPE",)), secret_facts, r.Context())
     assert "Zebulon" not in str(err.value)
+
+
+def test_a_tried_recipe_with_an_unknown_token_is_skipped_not_an_error() -> None:
+    researched = r.Recipe("research_x", ("NAME4_UPPER", "DOB_MMDD"))
+    tried = r.seed_recipe("hdfc_name4_ddmm_upper")
+    assert tried
+    assert r.match_password("PEMB0705", FACTS, r.Context(), tried=[researched, tried]) == (
+        r.Learned(tried)
+    )
+    assert r.match_password("zzzz", FACTS, r.Context(), tried=[researched]) is None
+
+
+def test_no_near_miss_for_a_fact_stored_per_card_or_institution() -> None:
+    tried = r.seed_recipe("hdfc_name4_card4_upper")
+    assert tried
+    facts = r.Facts({**FACTS, "card_last4": ("1111", "2222")})
+    assert r.match_password("PEMB3333", facts, r.Context(), tried=[tried]) is None
