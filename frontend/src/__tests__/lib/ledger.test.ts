@@ -6,6 +6,7 @@ import {
   flattenFeed,
   groupByDay,
   payeeOf,
+  shareParts,
   transactionUpdateFrom,
 } from "../../components/finance/ledger";
 import type { FinanceTransaction } from "../../types/finance";
@@ -158,5 +159,32 @@ describe("family money", () => {
       flow: "in",
     });
     expect(transactionUpdateFrom(row())).not.toHaveProperty("flow");
+  });
+});
+
+describe("feedAmount and shareParts by My share", () => {
+  it("S4: a ₹0 share is the unsigned total, muted, 'Not yours'", () => {
+    const r = row({ my_share_minor: 0, note: "for dad\nhe pays back" });
+    expect(feedAmount(r)).toEqual({ text: "₹6,000", tone: "unshared" });
+    expect(shareParts(r)).toEqual(["Not yours", "for dad"]);
+    expect(shareParts(row({ my_share_minor: 0 }))).toEqual(["Not yours"]);
+  });
+
+  it("S5: a partial share keeps −My share and reads 'of total'", () => {
+    const r = row({ note: "split with Ravi" });
+    expect(feedAmount(r)).toEqual({ text: "−₹2,000", tone: "spend" });
+    expect(shareParts(r)).toEqual(["of ₹6,000", "split with Ravi"]);
+  });
+
+  it("S6: a full share is unchanged and hides the Comment", () => {
+    const r = row({ my_share_minor: 600000, note: "lunch" });
+    expect(feedAmount(r)).toEqual({ text: "−₹6,000", tone: "spend" });
+    expect(shareParts(r)).toEqual([]);
+  });
+
+  it("leaves other directions alone", () => {
+    const r = row({ direction: "income", my_share_minor: 0, note: "x" });
+    expect(feedAmount(r).text).toBe("+₹6,000");
+    expect(shareParts(r)).toEqual([]);
   });
 });
