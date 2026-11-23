@@ -564,33 +564,42 @@ describe("Money questions in the bell (finance_review)", () => {
   });
 });
 
-describe("Statement password need in the bell (finance_statement_password)", () => {
-  const need = () =>
+describe("Statement unlock in the bell (statement_unlock)", () => {
+  const fact = () =>
     make({
-      id: "pw-1",
-      type: "finance_statement_password",
+      id: "su-1",
+      type: "statement_unlock",
       input_source_id: null,
-      body_text: "Statement password needed: HDFC Regalia",
-      parsed_data: { account_id: "a1", account_name: "HDFC Regalia" },
+      body_text: "Your date of birth",
+      parsed_data: {
+        need: "fact",
+        key: "date_of_birth:",
+        field: "date_of_birth",
+        scope: null,
+        label: "Your date of birth",
+        statements: [
+          {
+            kind: "card",
+            statement_id: "st1",
+            account_id: "a1",
+            name: "SBI Card",
+          },
+        ],
+        still_locked: false,
+        resolved_by: null,
+      },
     });
 
-  it("opens Money settings at the statements, never a chat", async () => {
-    hooks.suggestions = [need()];
+  it("answers in place: no navigation, no chat, no open route", () => {
+    hooks.suggestions = [fact()];
     const onOpenConversation = renderBell();
     openBell();
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Statement password: Statement password needed: HDFC Regalia",
-      }),
-    );
-
-    await waitFor(() =>
-      expect(screen.getByText("/money?settings=statements")).toBeVisible(),
-    );
+    expect(screen.getByLabelText("Your date of birth")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save" })).toBeVisible();
     expect(seedReview).not.toHaveBeenCalled();
     expect(seedCheckBack).not.toHaveBeenCalled();
     expect(onOpenConversation).not.toHaveBeenCalled();
-    expect(hooks.approve).not.toHaveBeenCalled();
+    expect(screen.queryByText(/settings=statements/)).not.toBeInTheDocument();
   });
 });
