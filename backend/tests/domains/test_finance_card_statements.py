@@ -31,8 +31,8 @@ from app.domains.finance.capture.models import (
     FinanceGmailConnection,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FinanceAccount, FinanceSettings, FinanceTransaction
-from app.domains.memory.private import set_private
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.memory.private import private_state, set_private
 from tests.domains import finance_card_fixtures as fx
 from tests.domains import finance_cas_fixtures as cas_fx
 
@@ -175,8 +175,12 @@ async def _own_password(db, user_id, account, password):
     await db.commit()
 
 
-async def _questions(client):
-    return (await client.get("/api/finance/settings")).json()["statement"]["questions"]
+async def _questions(db, user_id) -> list[dict]:
+    """The cards whose newest statement is locked: account and status, never a value."""
+    return [
+        {"account_id": q.account_id, "status": q.status}
+        for q in await card_statements.questions(db, user_id)
+    ]
 
 
 async def _statement(db, user_id, message_id) -> FinanceCardStatement:
@@ -208,73 +212,6 @@ async def _card(db, last4="1234") -> FinanceAccount:
 
 def _hdfc_pdf(password=fx.HDFC_PASSWORD, text=fx.HDFC_STATEMENT) -> bytes:
     return cas_fx.make_pdf(text, password=password)
-
-
-# --- The Statement identity: write-only, encrypted ------------------------------
-
-
-async def test_identity_is_write_only_encrypted_and_never_echoed(db, client, owner, caplog):
-    caplog.set_level(logging.DEBUG)
-    # A saved last four lands on the card with those digits (#543: a private fact).
-    db.add(FinanceAccount(user_id=owner.id, name="HDFC", kind="credit_card", last4="1234"))
-    await db.commit()
-    response = await client.put(
-        "/api/finance/statement-identity",
-        json={
-            "first_name": fx.FAKE_FIRST,
-            "last_name": fx.FAKE_LAST,
-            "date_of_birth": fx.FAKE_DOB_ISO,
-            "pan": fx.FAKE_PAN,
-            "card_last4s": ["1234"],
-        },
-    )
-    assert response.status_code == 200, response.text
-    state = response.json()
-    assert state["identity"] == {
-        "first_name_set": True,
-        "last_name_set": True,
-        "date_of_birth_set": True,
-        "pan_set": True,
-        "card_last4s_set": True,
-        "mobile_set": False,
-    }
-    settings = (await client.get("/api/finance/settings")).json()
-    assert settings["statement"]["identity"]["pan_set"] is True
-    dumped = str(settings) + str(state)
-    for secret in fx.FAKE_SECRETS:
-        assert secret not in dumped
-
-    row = (await db.execute(select(FinanceSettings))).scalar_one()
-    blob = row.statement_identity_encrypted
-    assert blob
-    for secret in fx.FAKE_SECRETS:
-        assert secret.encode() not in blob
-    # Saving other settings never touches it.
-    await client.put("/api/finance/settings", json={"payday_day": 1})
-    again = (await client.get("/api/finance/settings")).json()
-    assert again["statement"]["identity"]["pan_set"] is True
-    # Clearing one field leaves the rest.
-    cleared = await client.put("/api/finance/statement-identity", json={"pan": ""})
-    assert cleared.json()["identity"]["pan_set"] is False
-    assert cleared.json()["identity"]["first_name_set"] is True
-    assert not any(secret in caplog.text for secret in fx.FAKE_SECRETS)
-
-
-async def test_a_bad_identity_is_refused_without_echoing_the_value(db, client, owner):
-    for body in (
-        {"pan": "not-a-pan-12345"},
-        {"date_of_birth": "07/03/1991"},
-        {"card_last4s": ["12345"]},
-        {"first_name": 12345},
-        {"card_last4s": "1234"},
-    ):
-        response = await client.put("/api/finance/statement-identity", json=body)
-        assert response.status_code == 400, body
-        assert str(next(iter(body.values()))) not in response.text
-    # Nothing was written by the refusals.
-    assert (await client.get("/api/finance/settings")).json()["statement"]["identity"][
-        "pan_set"
-    ] is False
 
 
 # --- A statement opened by a known pattern ----------------------------------------
@@ -373,12 +310,11 @@ async def test_no_pattern_means_one_quiet_question_per_card_and_no_retry(db, cli
     assert again.by_status == {} and len(fetcher.calls) == calls
 
     # One question for the card, not one per statement; it names the card, not a value.
-    settings = (await client.get("/api/finance/settings")).json()
-    questions = settings["statement"]["questions"]
+    questions = await _questions(db, owner.id)
     card = await _card(db)
     assert len(questions) == 1
     assert questions[0]["account_id"] == card.id and questions[0]["status"] == "needs_password"
-    assert other_password not in str(settings)
+    assert other_password not in str(questions)
     # Every format was built and failed: each statement waits on the password, naming
     # the formats it tried (labels only).
     statement = await _statement(db, owner.id, "m1")
@@ -390,10 +326,10 @@ async def test_no_pattern_means_one_quiet_question_per_card_and_no_retry(db, cli
 
     # The owner's answer is kept as the card's private password; its statements open.
     await _own_password(db, owner.id, card, other_password)
-    assert await _questions(client) == []
+    assert await _questions(db, owner.id) == []
     done = await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     assert done.by_status == {"ok": 1, "duplicate": 1}  # same cycle in both PDFs
-    assert await _questions(client) == []
+    assert await _questions(db, owner.id) == []
     await db.refresh(card)
     # The card's own password opened it, so no format id was invented.
     assert card.statement_pattern_id is None
@@ -406,7 +342,7 @@ async def test_a_wrong_card_password_is_one_question_and_stays_quiet(db, client,
     card = await _card(db)
     await _own_password(db, owner.id, card, "wrong")
     await card_statements.process_statements(db, owner.id, fetcher=fetcher)
-    assert [q["status"] for q in await _questions(client)] == ["wrong_password"]
+    assert [q["status"] for q in await _questions(db, owner.id)] == ["wrong_password"]
     calls = len(fetcher.calls)
     await card_statements.process_statements(db, owner.id, fetcher=fetcher)
     assert len(fetcher.calls) == calls
@@ -682,9 +618,9 @@ async def test_a_depository_cas_opens_by_the_saved_pan_when_no_password_is_saved
     await holdings_tests._arrive(db, owner.id, holdings_tests._email("cas1"))
     fetcher = holdings_tests.Fetcher({"att-cas1": pdf})
     await cas_import.process_statements(db, owner.id, fetcher=fetcher)
-    state = (await client.get("/api/finance/settings")).json()["cas"]["depository"]
-    assert state["status"] == "ok"
-    assert state["password_set"] is False  # nothing was typed or stored for the CAS
+    assert (await holdings_tests._cas(db, owner.id))["status"] == "ok"
+    # Nothing was typed or stored for the CAS: the PAN fact alone opened it.
+    assert not [f for f in await private_state(db, owner.id) if f.field == "statement_password"]
 
 
 # --- The bell mirrors what a locked card waits on (#537, #543) ------------------------

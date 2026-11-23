@@ -12,10 +12,8 @@ from io import BytesIO
 
 import pytest
 from pypdf import PdfWriter
-from sqlalchemy import select
 
-from app.domains.finance.capture import cas_pdf, statement_identity
-from app.domains.finance.capture.models import FinanceLoanReport, FinanceSourceRecord
+from app.domains.finance.capture import cas_pdf
 from app.domains.finance.capture.statement_patterns import (
     FALLBACK_MAX,
     FALLBACK_PATTERNS,
@@ -34,7 +32,6 @@ from app.domains.finance.capture.trust import (
     LENDER_DKIM_DOMAINS,
     MERCHANT_DKIM_DOMAINS,
 )
-from app.domains.finance.models import FinanceAccount
 
 FIRST, LAST = "Zorblax", "Quillfeather"
 DOB = date(1991, 3, 7)
@@ -248,90 +245,3 @@ def test_a_locked_pdf_opens_with_the_derived_candidates(lender, password, expect
     pdf = cas_pdf.open_statement(data, tries)
     assert pdf.encrypted and pdf.opened_with == expected_id
     assert expected_id in known_pattern_ids()
-
-
-# --- The identity store: mobile, and a loan's own password -----------------------------
-
-
-async def test_mobile_is_stored_encrypted_and_only_reported_as_set(db, sample_user):
-    await statement_identity.set_identity(
-        db, sample_user.id, {"first_name": FIRST, "mobile": "+91 98765-01234"}
-    )
-    state = await statement_identity.identity_state(db, sample_user.id)
-    assert state.mobile_set and state.first_name_set and not state.pan_set
-    identity = await statement_identity.load_identity(db, sample_user.id)
-    assert identity is not None and identity.mobile == MOBILE
-    assert MOBILE not in repr(identity)
-    await statement_identity.set_identity(db, sample_user.id, {"mobile": ""})
-    assert not (await statement_identity.identity_state(db, sample_user.id)).mobile_set
-
-
-@pytest.mark.parametrize("bad", ["12345", "1234567890", "98765012345", 9876501234, "98765O1234"])
-async def test_a_bad_mobile_is_refused_naming_only_the_field(db, sample_user, bad):
-    with pytest.raises(statement_identity.InvalidIdentity) as refused:
-        await statement_identity.set_identity(db, sample_user.id, {"mobile": bad})
-    assert refused.value.field == "mobile"
-    assert str(bad) not in str(refused.value)
-
-
-async def _account(db, user_id, kind) -> FinanceAccount:
-    account = FinanceAccount(user_id=user_id, name=f"My {kind}", kind=kind, last4="4321")
-    db.add(account)
-    await db.flush()
-    return account
-
-
-async def _locked_report(db, user_id, account_id) -> FinanceLoanReport:
-    record = FinanceSourceRecord(user_id=user_id, source="gmail", external_message_id="loan-1")
-    db.add(record)
-    await db.flush()
-    report = FinanceLoanReport(
-        user_id=user_id,
-        source_record_id=record.id,
-        lender="bajaj",
-        account_id=account_id,
-        status="needs_password",
-        attempts=2,
-    )
-    db.add(report)
-    await db.flush()
-    return report
-
-
-async def test_a_loan_takes_its_own_password_and_its_locked_reports_retry(db, sample_user):
-    loan = await _account(db, sample_user.id, "loan")
-    report = await _locked_report(db, sample_user.id, loan.id)
-    own = "my-own-loan-pass"  # pragma: allowlist secret
-    stored = await statement_identity.set_statement_password(db, sample_user.id, loan.id, own)
-    assert stored is True
-    assert (
-        loan.statement_password_encrypted and own.encode() not in loan.statement_password_encrypted
-    )
-    assert statement_identity.statement_password(loan, sample_user.id) == own
-    await db.refresh(report)
-    assert report.status == "pending" and report.attempts == 0
-    assert (
-        await statement_identity.set_statement_password(db, sample_user.id, loan.id, None) is False
-    )
-    assert statement_identity.statement_password(loan, sample_user.id) is None
-
-
-async def test_card_password_callers_are_unchanged(db, sample_user):
-    loan = await _account(db, sample_user.id, "loan")
-    card = await _account(db, sample_user.id, "credit_card")
-    bank = await _account(db, sample_user.id, "bank")
-    # The card-only name still refuses a loan, and neither name takes a bank account.
-    assert await statement_identity.set_card_password(db, sample_user.id, loan.id, "x") is None
-    assert await statement_identity.set_statement_password(db, sample_user.id, bank.id, "x") is None
-    assert await statement_identity.set_card_password(db, sample_user.id, card.id, "pw") is True
-    assert statement_identity.card_password(card, sample_user.id) == "pw"
-
-
-async def test_saving_the_identity_retries_locked_loan_reports(db, sample_user):
-    loan = await _account(db, sample_user.id, "loan")
-    report = await _locked_report(db, sample_user.id, loan.id)
-    await statement_identity.set_identity(db, sample_user.id, {"mobile": MOBILE})
-    await db.refresh(report)
-    assert report.status == "pending"
-    rows = (await db.execute(select(FinanceLoanReport))).scalars().all()
-    assert len(rows) == 1

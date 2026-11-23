@@ -25,7 +25,7 @@ Money is your personal ledger. It keeps your bank and card accounts, your expens
 
 ### Connect Gmail and accounts
 
-Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform", "Wallet (FASTag, Amazon Pay)" and "Loan (owed)". You can archive an account you no longer use. Statements for holdings and cards arrive as Gmail attachments; you give Jarvis the passwords and details once in Money settings, and they are write-only.
+Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform", "Wallet (FASTag, Amazon Pay)" and "Loan (owed)". You can archive an account you no longer use. Statements for holdings, cards and loans arrive as Gmail attachments. When one is locked, Jarvis builds the password from what it already knows about you (name, date of birth, PAN, a card's last four digits, kept privately in What Jarvis knows) and asks in the notification bell for anything it is missing, so you don't type statement passwords into settings.
 
 ### Log an expense
 
@@ -64,7 +64,7 @@ A **loan account** is money you owe, such as a loan against shares, a home loan 
 
 **How a loan appears.** When a bank or a lender Jarvis trusts emails you a loan report as a PDF, Jarvis reads it with AI. It then checks every figure against the report text. A figure the report doesn't state word for word is dropped, never guessed. The lender is taken from who really sent the mail, not from what the report says. The newest report wins and sets what you owe; an older one changes nothing.
 
-**Locked PDFs.** Jarvis tries the password formats lenders commonly use, built from your Statement identity in Money settings (name, date of birth, PAN and, if you add it, your registered mobile number) and the loan number. If none opens the report, Jarvis asks you once: "Password for <loan> statement?". Your answer is saved and the locked reports are tried again. The mobile number is write-only.
+**Locked PDFs.** Jarvis builds the password from what it knows about you and the loan number, using the formats lenders commonly use and, for a lender it doesn't know, a format it looks up once a week. If something it needs is missing, such as your date of birth, the notification bell asks for that one detail; only as a last resort does it ask for the password itself. Your answer opens the locked reports right away, and nothing you give is shown back.
 
 **Payments count as moved, not spent.** A payment from your bank to the lender is money **moved** to the loan, not spending. It also lowers what you owe if it was made after the report's date. A small payment to the same lender that Jarvis can't tie to one loan stays as it was.
 

@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
-from app.domains.finance import service
 from app.domains.finance.capture import (
     card_statements,
     evidence,
@@ -77,49 +76,6 @@ async def test_a_loan_report_email_reaches_the_loan_queue(db, owner):
     await processor.process_pending(db, owner.id, llm=NeverAsked())
     rows = (await db.execute(select(FinanceLoanReport))).scalars().all()
     assert [(r.user_id, r.status) for r in rows] == [(owner.id, "pending")]
-
-
-async def test_the_password_endpoint_takes_a_loan_account(db, client, owner):
-    loan = await service.create_account(
-        db, owner.id, {"name": "Bajaj LAS", "kind": "loan", "institution": "Bajaj Finserv"}
-    )
-    await db.commit()
-    typed = "lender-pw-1"  # pragma: allowlist secret
-    response = await client.put(
-        "/api/finance/statement-password", json={"account_id": loan.id, "password": typed}
-    )
-    assert response.status_code == 200, response.text
-    assert typed not in response.text
-    await db.refresh(loan)
-    assert loan.statement_password_encrypted
-    assert typed.encode() not in loan.statement_password_encrypted
-
-
-async def test_the_password_endpoint_still_refuses_other_accounts(db, client, owner):
-    savings = await service.create_account(db, owner.id, {"name": "Savings", "kind": "bank"})
-    await db.commit()
-    response = await client.put(
-        "/api/finance/statement-password", json={"account_id": savings.id, "password": "x"}
-    )
-    assert response.status_code == 404
-
-
-async def test_the_registered_mobile_is_write_only(client, owner):
-    response = await client.put("/api/finance/statement-identity", json={"mobile": MOBILE})
-    assert response.status_code == 200, response.text
-    assert response.json()["identity"]["mobile_set"] is True
-    assert MOBILE not in response.text
-    settings = await client.get("/api/finance/settings")
-    assert settings.json()["statement"]["identity"]["mobile_set"] is True
-    assert MOBILE not in settings.text
-    cleared = await client.put("/api/finance/statement-identity", json={"mobile": None})
-    assert cleared.json()["identity"]["mobile_set"] is False
-
-
-async def test_a_bad_mobile_is_refused_by_field_name(client, owner):
-    response = await client.put("/api/finance/statement-identity", json={"mobile": "12"})
-    assert response.status_code == 400
-    assert "mobile" in response.text
 
 
 def test_a_lender_name_is_not_a_person_name():

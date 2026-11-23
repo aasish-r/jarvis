@@ -224,8 +224,10 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # update_expense / the Pane's answer_review (#522) teaches the rule and
         # resolves the payee's other waiting rows in the same undoable write,
         # not a second write the model must choose. Holdings
-        # from CAS statements (#359) ride on finance.summary too; the CAS
-        # password is a settings-drawer secret with no Assistant tool by design.
+        # from CAS statements (#359) ride on finance.summary too. A statement's
+        # password is derived from private facts (#543), not typed anywhere: a
+        # private fact (name, date of birth, PAN, a card's last four) rides on
+        # memory.remember, with no finance tool; the settings-drawer CAS password is gone.
         # Loan accounts (#541: outstanding, pledged value, drawing power and
         # shortfall from the lender's valuation report) ride on finance.summary
         # too; a payment to the lender is a Moved row the existing tools already
@@ -233,8 +235,9 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # Wallets (#544: FASTag, the Amazon Pay balance) ride on finance.summary the
         # same way: one line each with the balance when known and this month's spend.
         # No new tool.
-        # So is a card's statement password: its bell item (finance_statement_password,
-        # #537) opens Money settings, never a chat, so no tool and no seeded Pane.
+        # What a locked statement still lacks is asked by its bell item
+        # (statement_unlock, #543), answered in the bell outside the chat, so no
+        # tool and no seeded Pane: a value never goes to the model.
         # Family money rides on the same tools: the `family` type on list/log/
         # update, `flow` on log, and the month's family figures on summary.
         # Money questions ("Needs a look", the bell's finance_review items) ride
