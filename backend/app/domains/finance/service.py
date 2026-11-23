@@ -1163,11 +1163,15 @@ def _transaction_conditions(
             _tag_condition(normalized) if normalized else FinanceTransaction.id.is_(None)
         )
     if query:
-        needle = f"%{query.strip().lower()}%"
+        # The owner's text is literal: % and _ are not wildcards.
+        literal = (
+            query.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        needle = f"%{literal}%"
         conditions.append(
             or_(
                 *(
-                    func.lower(func.coalesce(column, "")).like(needle)
+                    func.lower(func.coalesce(column, "")).like(needle, escape="\\")
                     for column in (
                         FinanceTransaction.title,
                         FinanceTransaction.merchant,

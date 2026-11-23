@@ -121,15 +121,18 @@ export function feedAmount(transaction: FinanceTransaction): {
 
 /**
  * What an expense says about its share beside the title: "Not yours" when
- * My share is 0, "of ₹<total>" when it is only part, then the first line of
- * the Comment. A full-share row (or any other direction) says nothing.
+ * My share is 0, "of ₹<total>" when it is only part, then the first non-empty
+ * line of the Comment. A full-share row (or any other direction) says nothing.
  */
 export function shareParts(transaction: FinanceTransaction): string[] {
   if (transaction.direction !== "expense") return [];
   const { amount_minor: total, my_share_minor: mine } = transaction;
   if (mine >= total) return [];
   const parts = [mine === 0 ? "Not yours" : `of ${formatInr(total)}`];
-  const comment = transaction.note?.split(/\r?\n/)[0]?.trim();
+  const comment = transaction.note
+    ?.split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
   if (comment) parts.push(comment);
   return parts;
 }

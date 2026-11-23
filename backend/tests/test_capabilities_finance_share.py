@@ -96,3 +96,28 @@ async def test_searching_a_name_finds_a_row_by_its_comment_and_returns_it(db, sa
     found = result.output["transactions"][0]
     assert found["note"] == "for dad"
     assert "dad" not in f"{found['title']} {found['merchant']} {found['counterparty']}".lower()
+
+
+def test_the_gift_rule_names_a_seeded_head():
+    # A Head the description names but the defaults lack would be created as a duplicate.
+    from app.domains.finance.models import DEFAULT_HEADS
+
+    description = _capability("finance.log_expense").description
+    named = [head for head in DEFAULT_HEADS if f"{head} Head" in description]
+    assert named == ["Gifts"]
+
+
+async def test_search_text_is_literal_not_a_like_pattern(db, sample_user):
+    for title in ("50% off shoes", "500 rupees fuel", "under_score"):
+        await service.create_transaction(
+            db, sample_user.id, {"amount_minor": 10_000, "occurred_on": DAY, "title": title}
+        )
+
+    async def titles(query: str) -> list[str]:
+        result = await _capability("finance.list_transactions").run(
+            _context(db, sample_user), ListTransactionsInput(query=query)
+        )
+        return sorted(t["title"] for t in result.output["transactions"])
+
+    assert await titles("50%") == ["50% off shoes"]
+    assert await titles("_") == ["under_score"]
