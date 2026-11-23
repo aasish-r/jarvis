@@ -7,7 +7,41 @@ export type MemoryCategory =
   | "schedule"
   | "home"
   | "money"
-  | "other";
+  | "other"
+  | "private";
+
+/** What a plain create or edit may set; `private` is written only through `PUT /api/memories/private`. */
+export type EditableMemoryCategory = Exclude<MemoryCategory, "private">;
+
+/**
+ * The private-fact vocabulary (#543). Scope: `card_last4` -> card account id,
+ * `customer_id` -> institution name, `statement_password` -> account id or
+ * `cas:depository` / `cas:rta`; the rest are unscoped.
+ */
+export type PrivateField =
+  | "first_name"
+  | "last_name"
+  | "date_of_birth"
+  | "pan"
+  | "mobile"
+  | "card_last4"
+  | "customer_id"
+  | "statement_password";
+
+/** What a read says about a private fact: which one, its label, that it is set. Never a value. */
+export interface PrivateFactInfo {
+  field: PrivateField;
+  scope: string | null;
+  scope_label: string;
+  set: boolean;
+}
+
+/** `PUT /api/memories/private`: replace (or set) one private fact. */
+export interface PrivateFactPut {
+  field: PrivateField;
+  scope?: string | null;
+  value: string;
+}
 
 /** Where the fact came from: told, or distilled from a purchase comment. */
 export type MemorySource = "user_stated" | "journal_extracted" | "finance_note";
@@ -36,6 +70,8 @@ export interface Memory {
   updated_at: string;
   /** ISO datetime with the user-local offset, or null when the fact has no schedule. */
   next_occurrence: string | null;
+  /** Set only when `category` is `private` (#543); never carries the value. */
+  private?: PrivateFactInfo | null;
 }
 
 export interface MemoryListResponse {
@@ -46,12 +82,12 @@ export interface MemoryListResponse {
 
 export interface MemoryCreate {
   text: string;
-  category?: MemoryCategory;
+  category?: EditableMemoryCategory;
   schedule?: MemorySchedule | null;
 }
 
 export interface MemoryPatch {
   text?: string;
-  category?: MemoryCategory;
+  category?: EditableMemoryCategory;
   schedule?: MemorySchedule | null;
 }

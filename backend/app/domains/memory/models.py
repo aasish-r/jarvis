@@ -5,21 +5,54 @@ recurring schedule, a preference — kept with its provenance so the Assistant c
 recall it in a later conversation. ``schedule`` is an *optional weekly
 recurrence* that describes the fact ("this comes around every Tue/Fri"), never
 an action: capabilities use it only to resolve the fact's next occurrence.
+
+A **private fact** (#543, category ``private``) is one of a fixed vocabulary of
+details Jarvis uses only in code to open locked statements: ``text`` is a
+non-secret label ("Date of birth", "HDFC Regalia card") and the value lives only in
+``value_encrypted`` (the ``app.core.secrets`` seam). ``memory/private.py`` is the
+only reader and writer of the value; no read path, prompt or log ever carries it.
 """
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, String, text
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import OwnedBase, TimestampMixin
 
-MEMORY_CATEGORIES = ("person", "schedule", "preference", "home", "money", "other")
+MEMORY_CATEGORIES = ("person", "schedule", "preference", "home", "money", "other", "private")
 MEMORY_SOURCES = ("user_stated", "journal_extracted", "finance_note")
 MEMORY_STATUSES = ("active", "forgotten")
 
-_CATEGORY_CHECK = "category IN ('person', 'schedule', 'preference', 'home', 'money', 'other')"
+# The private-fact vocabulary (#543). Scope: ``card_last4`` -> card account id,
+# ``customer_id`` -> institution name, ``statement_password`` -> account id or
+# ``cas:depository`` / ``cas:rta``; the identity fields are unscoped.
+PRIVATE_FIELDS = (
+    "first_name",
+    "last_name",
+    "date_of_birth",
+    "pan",
+    "mobile",
+    "card_last4",
+    "customer_id",
+    "statement_password",
+)
+
+_CATEGORY_CHECK = (
+    "category IN ('person', 'schedule', 'preference', 'home', 'money', 'other', 'private')"
+)
+_PRIVATE_FIELD_CHECK = (
+    "private_field IS NULL OR private_field IN ("
+    + ", ".join(f"'{f}'" for f in PRIVATE_FIELDS)
+    + ")"
+)
+# A private row has a field and a value; no other row has either.
+_PRIVATE_SHAPE_CHECK = (
+    "(category = 'private' AND private_field IS NOT NULL AND value_encrypted IS NOT NULL)"
+    " OR (category != 'private' AND private_field IS NULL AND private_scope IS NULL"
+    " AND value_encrypted IS NULL)"
+)
 _SOURCE_CHECK = "source IN ('user_stated', 'journal_extracted', 'finance_note')"
 _STATUS_CHECK = "status IN ('active', 'forgotten')"
 
@@ -30,12 +63,25 @@ class Memory(OwnedBase, TimestampMixin):
         CheckConstraint(_CATEGORY_CHECK, name="ck_memories_category"),
         CheckConstraint(_SOURCE_CHECK, name="ck_memories_source"),
         CheckConstraint(_STATUS_CHECK, name="ck_memories_status"),
+        CheckConstraint(_PRIVATE_FIELD_CHECK, name="ck_memories_private_field"),
+        CheckConstraint(_PRIVATE_SHAPE_CHECK, name="ck_memories_private_shape"),
         # The digest reads the active set for one owner; forgotten rows are only
         # ever fetched by id/status, so (user, status, recency) covers both.
         Index("ix_memories_user_status_updated", "user_id", "status", "updated_at"),
         # A self-authored fact finds its record by (type, id): the Expense drawer's
         # receipt reads the active fact its Note produced.
         Index("ix_memories_user_source_ref", "user_id", "source_ref_type", "source_ref_id"),
+        # At most one active private fact per (owner, field, scope); an unscoped
+        # fact's scope reads as ''. Replacing one forgets the old row first.
+        Index(
+            "uq_memories_private_active",
+            "user_id",
+            "private_field",
+            text("coalesce(private_scope, '')"),
+            unique=True,
+            sqlite_where=text("category = 'private' AND status = 'active'"),
+            postgresql_where=text("category = 'private' AND status = 'active'"),
+        ),
     )
 
     # One fact in the user's own words, whitespace-normalized, at most 500 chars.
@@ -54,3 +100,12 @@ class Memory(OwnedBase, TimestampMixin):
     source_ref_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     forgotten_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Private facts only (#543): which vocabulary field, its scope (account id,
+    # institution name or CAS scope; ``None`` when unscoped) and the Fernet-encrypted
+    # value. Never serialized, never logged.
+    private_field: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    private_scope: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    value_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+
+    def __repr__(self) -> str:
+        return f"Memory(id={self.id!r}, category={self.category!r})"
