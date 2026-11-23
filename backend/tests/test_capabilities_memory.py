@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import select
 
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import CapabilityContext, PermissionScope
@@ -520,3 +521,157 @@ async def test_get_memory_enabled_helper_is_read_only(db, sample_user):
 
     assert await settings_service.get_memory_enabled(db, sample_user.id) is True
     assert (await db.execute(select(UserSettings))).scalars().all() == []
+
+
+# --- Private facts stated in the Conversation (#543 T3) ---------------------
+
+_PAN = "ABCDE1234F"  # a fixture PAN  # pragma: allowlist secret
+
+
+def _owned(model, user_id):
+    return select(model).where(model.user_id == user_id)
+
+
+async def test_remember_private_stores_an_encrypted_fact_and_never_returns_the_value(
+    db, sample_user
+):
+    from app.domains.memory import private
+
+    registry = build_default_registry()
+
+    result = await _run(
+        registry, db, sample_user, "memory.remember", {"text": _PAN.lower(), "private": "pan"}
+    )
+
+    assert result.output["saved"] is True
+    assert result.output["private"] is True
+    assert result.output["text"] == "PAN"
+    assert "privately" in result.output["reason"]
+    assert _PAN not in str(result.output) and _PAN.lower() not in str(result.output)
+    assert result.views == []
+    assert (await private.private_values(db, sample_user.id)).pan == _PAN
+    row = await db.get(Memory, result.output["memory_id"])
+    assert row.category == "private" and row.text == "PAN"
+    assert _PAN.encode() not in row.value_encrypted
+    assert result.undo.capability == "memory.forget"
+
+
+async def test_remember_private_params_dump_and_repr_carry_the_mask(db, sample_user):
+    capability = build_default_registry().get("memory.remember")
+
+    params = capability.input_schema.model_validate({"text": _PAN, "private": "pan"})
+
+    assert params.model_dump(mode="json")["text"] == "••••"
+    assert params.model_dump()["text"] == "••••"
+    assert _PAN not in repr(params) and _PAN not in str(params)
+    # A plain fact is untouched.
+    plain = capability.input_schema.model_validate({"text": "Arjun is my brother"})
+    assert plain.model_dump(mode="json")["text"] == "Arjun is my brother"
+
+
+async def test_remember_private_audit_and_action_rows_hold_only_the_mask(db, sample_user):
+    from app.ai.trust import execute
+    from app.domains.assistant_actions.models import AssistantAction
+    from app.domains.audit.models import AiAuditLog
+
+    capability = build_default_registry().get("memory.remember")
+    params = capability.input_schema.model_validate(
+        {"text": "1990-04-07", "private": "date_of_birth"}
+    )
+
+    outcome = await execute(
+        db, user_id=sample_user.id, conversation_id=None, capability=capability, params=params
+    )
+
+    assert outcome.result.output["saved"] is True
+    audit = (await db.execute(_owned(AiAuditLog, sample_user.id))).scalars().all()
+    actions = (await db.execute(_owned(AssistantAction, sample_user.id))).scalars().all()
+    assert audit and actions
+    for row in audit:
+        assert "1990" not in row.input_summary and "1990" not in str(row.output_data)
+    for row in actions:
+        assert row.params["text"] == "••••"
+
+
+async def test_remember_private_refuses_an_invalid_value_without_echoing_it(db, sample_user):
+    registry = build_default_registry()
+
+    result = await _run(
+        registry, db, sample_user, "memory.remember", {"text": "NOTAPAN-99", "private": "pan"}
+    )
+
+    assert result.output["saved"] is False
+    assert "PAN" in result.output["reason"]
+    assert "NOTAPAN" not in str(result.output)
+    assert await list_memories(db, sample_user.id) == []
+
+
+async def test_remember_private_validation_errors_hide_the_input(db, sample_user):
+    from pydantic import ValidationError
+
+    capability = build_default_registry().get("memory.remember")
+
+    with pytest.raises(ValidationError) as caught:
+        capability.input_schema.model_validate({"text": "SENTINEL-X", "private": "passport"})
+
+    assert "SENTINEL-X" not in str(caught.value)
+
+
+async def test_remember_private_replacement_undo_restores_the_previous_value(db, sample_user):
+    from app.domains.memory import private
+
+    registry = build_default_registry()
+    await _run(
+        registry, db, sample_user, "memory.remember", {"text": "Asha", "private": "first_name"}
+    )
+    second = await _run(
+        registry, db, sample_user, "memory.remember", {"text": "Asha R", "private": "first_name"}
+    )
+    assert second.undo.capability == "memory.restore"
+    assert (await private.private_values(db, sample_user.id)).first_name == "Asha R"
+
+    await _undo(db, sample_user, second)
+
+    assert (await private.private_values(db, sample_user.id)).first_name == "Asha"
+
+
+async def test_remember_private_respects_the_pause_toggle(db, sample_user):
+    from app.domains.memory import private
+
+    settings = await settings_service.get_or_create(db, sample_user.id)
+    settings.memory_enabled = False
+    await db.flush()
+
+    result = await _run(
+        build_default_registry(),
+        db,
+        sample_user,
+        "memory.remember",
+        {"text": _PAN, "private": "pan"},
+    )
+
+    assert result.output["saved"] is False
+    assert await private.private_state(db, sample_user.id) == []
+
+
+async def test_memory_list_never_shows_private_facts(db, sample_user):
+    from app.domains.memory import private
+
+    await private.set_private(db, sample_user.id, "pan", None, _PAN)
+    await _memory(db, sample_user, "Arjun is my brother", category="person")
+
+    result = await _run(build_default_registry(), db, sample_user, "memory.list", {})
+
+    assert result.output["total"] == 1
+    assert "PAN" not in str(result.output) and _PAN not in str(result.output)
+    assert _PAN not in str(result.views[0].params)
+
+
+def test_private_masks_for_call_reads_only_a_private_remember():
+    from app.ai.capabilities.memory import private_masks_for_call
+
+    assert private_masks_for_call("memory__remember", {"text": "Arjun is my brother"}) == []
+    assert private_masks_for_call("tasks__create", {"text": _PAN, "private": "pan"}) == []
+    patterns = private_masks_for_call("memory__remember", {"text": _PAN, "private": "pan"})
+    assert patterns and all(not p.search("nothing here") for p in patterns)
+    assert any(p.search(f"my pan is {_PAN.lower()}") for p in patterns)

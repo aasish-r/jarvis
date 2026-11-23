@@ -3,19 +3,25 @@
 Every row is owner-scoped and carries the derived, tz-aware ``next_occurrence``
 for schedule-bearing facts. Writes emit the ``memory`` Effect; the router
 commits.
+
+A private fact (#543) is listed with ``private: {field, scope, scope_label, set}``
+and never its value; ``PUT /private`` replaces (or sets) one. That route reads its
+own body so a validation error never echoes the submitted value.
 """
 
+import json
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import now as user_now
-from app.domains.memory import service
+from app.domains.memory import private, service
 from app.domains.memory.schemas import (
     MemoryClearResponse,
     MemoryCreate,
@@ -23,6 +29,7 @@ from app.domains.memory.schemas import (
     MemoryResponse,
     MemoryUpdate,
     PrivateFactInfo,
+    PrivateFactPut,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,6 +91,62 @@ async def clear_memories_route(
     forgotten = await service.clear_memories(db, current_user.id)
     await db.commit()
     return MemoryClearResponse(forgotten=forgotten)
+
+
+def _private_put_errors(exc: ValidationError) -> list[dict]:
+    """Validation details without the submitted input (it may be the value)."""
+    return [
+        {"loc": ["body", *error["loc"]], "msg": error["msg"], "type": error["type"]}
+        for error in exc.errors(include_input=False, include_url=False, include_context=False)
+    ]
+
+
+@router.put(
+    "/private",
+    response_model=MemoryResponse,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": PrivateFactPut.model_json_schema()}},
+        }
+    },
+)
+async def put_private_fact_route(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Replace (or set) one private fact; the response names it and never its value.
+
+    Replacing forgets the previous row, so restoring that row is the Undo.
+    """
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Body must be JSON."
+        ) from None
+    try:
+        req = PrivateFactPut.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_private_put_errors(exc)
+        ) from None
+    try:
+        written = await private.set_private(db, current_user.id, req.field, req.scope, req.value)
+    except private.InvalidPrivateFact as refusal:
+        # Names the field, never the value.
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(refusal)) from None
+    await db.commit()
+    logger.info(
+        "Private fact set user=%s field=%s replaced=%s",
+        current_user.id,
+        req.field,
+        written.replaced_id is not None,
+    )
+    memory = await service.get_memory(db, current_user.id, written.memory_id)
+    local_now, tz = await _local_clock(db, current_user.id)
+    return _memory_response(memory, local_now, tz)
 
 
 @router.get("/{memory_id}", response_model=MemoryResponse)
