@@ -4,6 +4,7 @@ import {
   accountLabel,
   DIRECTION_LABELS,
   feedAmount,
+  shareParts,
 } from "../components/finance/ledger";
 import { formatShortDate, transactionTitle } from "../lib/money";
 import type { FinanceReviewPayload } from "../types/finance";
@@ -61,7 +62,9 @@ export function FinanceReviewView({
   const payeeQuestion = teachPayee && Boolean(row.payee_question);
   const always =
     teachPayee && (flipped?.row === row.id ? flipped.on : payeeQuestion);
-  const meta = [formatShortDate(row.occurred_on), account, row.place]
+  // "Not yours" / "of ₹<total>" only; the Comment stays off the card.
+  const share = shareParts(row).slice(0, 1);
+  const meta = [formatShortDate(row.occurred_on), account, row.place, ...share]
     .filter(Boolean)
     .join(" · ");
 
@@ -94,7 +97,13 @@ export function FinanceReviewView({
           </Heading>
           <Text
             variant="body-strong"
-            tone={amount.tone === "invested" ? "gold" : "primary"}
+            tone={
+              amount.tone === "invested"
+                ? "gold"
+                : amount.tone === "unshared"
+                  ? "muted"
+                  : "primary"
+            }
             className="shrink-0 whitespace-nowrap tabular-nums"
           >
             {amount.text}
