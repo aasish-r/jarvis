@@ -29,7 +29,8 @@ PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 MOBILE_RE = re.compile(r"^[6-9][0-9]{9}$")  # an Indian mobile, without +91
 _MASKED_RE = re.compile(r"^[Xx*•]{2,}")
 
-MAX_TOKENS = 3  # the longest recipe match_password will learn
+MAX_TOKENS = 3  # the longest recipe match_password will learn by search
+_SCOPED_FIELDS = frozenset({"card_last4", "customer_id", "statement_password"})
 _MAX_VALUES = 8  # card last-4s tried per token: bounds the search
 
 # The private fields a token may need, and the scope each is stored under.
@@ -604,6 +605,10 @@ def _near_miss(
             continue
         name, actual = differing[0]
         token = TOKENS[name]
+        if token.field in _SCOPED_FIELDS:
+            # card_last4 / customer_id are stored per card or institution; the caller
+            # cannot tell which saved fact a corrected value would replace.
+            return None
         corrected = _recover(token, actual, facts)
         if corrected is not None and token.field is not None:
             return NearMiss(recipe, token.field, corrected)
@@ -628,6 +633,9 @@ def match_password(
     """
     if not password:
         return None
+    # Tried recipes may come from web research: one naming a token outside TOKENS is
+    # skipped, never an error.
+    tried = [r for r in tried if all(name in TOKENS for name in r.tokens)]
     for recipe in tried:
         built = build_all(recipe, facts, context)
         if not isinstance(built, Missing) and password in built:

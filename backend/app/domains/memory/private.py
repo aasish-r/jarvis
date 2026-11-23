@@ -243,7 +243,7 @@ def clean_scope(field_name: str, scope: Any) -> str | None:
         raise InvalidPrivateFact("field")
     if scope is not None and not isinstance(scope, str):
         raise InvalidPrivateFact("scope")
-    scope = scope.strip() if scope else None
+    scope = (scope.strip() or None) if scope else None
     if field_name in UNSCOPED_FIELDS:
         if scope:
             raise InvalidPrivateFact("scope")

@@ -141,6 +141,8 @@ class ListMemoriesInput(BaseModel):
 @typed_runner(ListMemoriesInput)
 async def _run_list(context: CapabilityContext, params: ListMemoriesInput) -> CapabilityResult:
     memories = await memory_service.list_memories(context.db, context.user_id, status=params.status)
+    # Private facts (#543) are code-only; the model and its views never list them.
+    memories = [m for m in memories if m.category != memory_service.PRIVATE_CATEGORY]
     enabled = await settings_service.get_memory_enabled(context.db, context.user_id)
     now, tz = await _clock(context)
     payload = _list_payload(memories, now, tz, enabled=enabled)

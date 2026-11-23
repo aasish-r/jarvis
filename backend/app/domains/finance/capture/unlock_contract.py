@@ -45,7 +45,9 @@ FactField = Literal[
     "customer_id",
 ]
 
-MAX_TOKENS = 4
+MAX_RESEARCHED_TOKENS = (
+    4  # longest researched recipe kept; recipes.MAX_TOKENS bounds learning by search
+)
 VALUE_MAX = 128
 
 
@@ -255,7 +257,7 @@ class FormatResearcher(Protocol):
 
 
 __all__ = [
-    "MAX_TOKENS",
+    "MAX_RESEARCHED_TOKENS",
     "STATEMENT_UNLOCK_DATA",
     "STATEMENT_UNLOCK_TYPE",
     "CasScope",

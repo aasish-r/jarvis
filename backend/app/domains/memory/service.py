@@ -15,7 +15,7 @@ import logging
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -49,7 +49,9 @@ _UPDATABLE_FIELDS = frozenset({"text", "category", "schedule"})
 
 _DEFAULT_DIGEST_LIMIT = 20
 # Finance reads serve money values on demand; keeping them out stops them crowding the digest slots.
-DIGEST_EXCLUDED_CATEGORIES = frozenset({"money"})
+# Private facts (#543) are code-only: the model never sees even their labels here.
+DIGEST_EXCLUDED_CATEGORIES = frozenset({"money", "private"})
+PRIVATE_CATEGORY = "private"
 
 
 def normalize_text(text: str) -> str:
@@ -209,6 +211,9 @@ async def _find_active_by_normalized_text(
     db: AsyncSession, user_id: str, normalized: str
 ) -> Memory | None:
     for memory in await list_memories(db, user_id, status="active"):
+        # A private fact's text is only its label; it is written through memory.private.
+        if memory.category == PRIVATE_CATEGORY:
+            continue
         if normalize_text(memory.text) == normalized:
             return memory
     return None
@@ -231,7 +236,7 @@ async def remember(
     if not text:
         raise ValueError("memory text is required")
     category = str(data.get("category") or "other")
-    if category not in MEMORY_CATEGORIES:
+    if category not in MEMORY_CATEGORIES or category == PRIVATE_CATEGORY:
         raise ValueError(f"unknown memory category: {category}")
     source = str(data.get("source") or "user_stated")
     if source not in MEMORY_SOURCES:
@@ -274,7 +279,13 @@ async def remember(
 
 
 async def update_memory(db: AsyncSession, memory: Memory, data: dict) -> Memory:
-    """Partial edit of text/category/schedule; an explicit ``schedule=None`` clears it."""
+    """Partial edit of text/category/schedule; an explicit ``schedule=None`` clears it.
+
+    A private fact (#543) is replaced through ``memory.private.set_private``, never
+    edited here, and no fact moves into or out of the ``private`` category.
+    """
+    if memory.category == PRIVATE_CATEGORY:
+        raise ValueError("a private fact is replaced, not edited")
     for key in data:
         if key not in _UPDATABLE_FIELDS:
             continue
@@ -289,7 +300,7 @@ async def update_memory(db: AsyncSession, memory: Memory, data: dict) -> Memory:
         elif key == "category":
             if value is None:
                 continue
-            if value not in MEMORY_CATEGORIES:
+            if value not in MEMORY_CATEGORIES or value == PRIVATE_CATEGORY:
                 raise ValueError(f"unknown memory category: {value}")
             memory.category = value
         else:
@@ -313,7 +324,24 @@ async def forget_memory(db: AsyncSession, memory: Memory) -> Memory:
 
 
 async def restore_memory(db: AsyncSession, memory: Memory) -> Memory:
-    """Undo a forget: the fact is active (and injected) again."""
+    """Undo a forget: the fact is active (and injected) again.
+
+    A private fact has at most one active row per (field, scope): restoring an
+    older value (the Undo of a replace, #543) forgets the one that replaced it.
+    """
+    if memory.category == PRIVATE_CATEGORY and memory.status != "active":
+        await db.execute(
+            update(Memory)
+            .where(
+                Memory.user_id == memory.user_id,
+                Memory.status == "active",
+                Memory.category == PRIVATE_CATEGORY,
+                Memory.private_field == memory.private_field,
+                func.coalesce(Memory.private_scope, "") == (memory.private_scope or ""),
+                Memory.id != memory.id,
+            )
+            .values(status="forgotten", forgotten_at=to_naive_utc(datetime.now(UTC)))
+        )
     memory.status = "active"
     memory.forgotten_at = None
     await db.flush()
