@@ -7,6 +7,7 @@ covers:
   - frontend/src/pages/Journal.tsx
   - frontend/src/components/BellDropdown.tsx
   - frontend/src/components/BellCard.tsx
+  - frontend/src/components/StatementUnlockItem.tsx
   - frontend/src/viewComponents/SuggestionReviewView.tsx
   - backend/app/domains/journal/**
   - backend/app/domains/suggestions/**
@@ -53,7 +54,7 @@ Then say "Approve it" or "Dismiss it." Jarvis acts on the item you are looking a
 
 ## Other things you might find in the bell
 
-The bell also holds Money questions, check-backs for overdue tasks and renewal prompts. A check-back opens a conversation when you tap it. Money questions open in a review. See [Track spending](/guides/track-spending/).
+The bell also holds Money questions, check-backs for overdue tasks, renewal prompts and statement unlocks. A check-back opens a conversation when you tap it. Money questions open in a review. A statement unlock is answered right in the bell: when a locked statement needs a detail such as your date of birth, type it in the masked box. It is never shown back, and it never goes through the conversation. See [Today](/modules/today/). See [Track spending](/guides/track-spending/).
 
 ## Tips
 
