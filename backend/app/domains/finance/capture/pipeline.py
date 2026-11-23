@@ -382,7 +382,8 @@ async def facts_of_transaction(
 def _clean_note(note: str | None) -> str | None:
     text = note or ""
     for auto in _AUTO_DUPLICATE_NOTES:
-        text = text.replace(auto, "")
+        # Only the system's own prefix or suffix, never the same words inside the owner's text.
+        text = text.strip().removeprefix(auto).removesuffix(auto)
     return " ".join(text.split()) or None
 
 
