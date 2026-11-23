@@ -9,9 +9,8 @@ import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
 import {
   bellRank,
   COACHING_CHECK_BACK,
-  FINANCE_STATEMENT_PASSWORD,
   moneyQueueRemaining,
-  STATEMENT_PASSWORD_LINK,
+  STATEMENT_UNLOCK,
   suggestionBellRank,
 } from "../lib/coachingBell";
 import { applyEffects } from "../lib/effects";
@@ -20,6 +19,7 @@ import { OptionRow, Popover, Text } from "../ui";
 import { BellCard } from "./BellCard";
 import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
 import { useConversationSpine } from "./useConversationSpine";
+import { StatementUnlockItem } from "./StatementUnlockItem";
 import { WeeklyReflectionBellItem } from "./WeeklyReflectionBellItem";
 
 type BellFeedItem =
@@ -108,12 +108,6 @@ export function BellDropdown({ onOpenConversation }: Props) {
    */
   async function openSuggestion(suggestion: Suggestion) {
     setOpen(false);
-    if (suggestion.type === FINANCE_STATEMENT_PASSWORD) {
-      // Never the open route and never a chat: a password must not be typed to
-      // the assistant. The statement card in Money settings takes it.
-      navigate(STATEMENT_PASSWORD_LINK);
-      return;
-    }
     if (suggestion.type === COACHING_CHECK_BACK) {
       try {
         // `seedCoachingCheckBack` reconciles the Conversation and suggestion
@@ -196,7 +190,13 @@ export function BellDropdown({ onOpenConversation }: Props) {
           </p>
         ) : (
           feed.map((item) =>
-            item.kind === "suggestion" ? (
+            item.kind === "suggestion" &&
+            item.suggestion.type === STATEMENT_UNLOCK ? (
+              <StatementUnlockItem
+                key={item.suggestion.id}
+                suggestion={item.suggestion}
+              />
+            ) : item.kind === "suggestion" ? (
               <BellCard
                 key={item.suggestion.id}
                 suggestion={item.suggestion}
