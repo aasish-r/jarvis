@@ -40,9 +40,6 @@ import {
   listTransactionEvidence,
   getTrends,
   listTransactions,
-  putCasPassword,
-  putStatementIdentity,
-  putStatementPassword,
   putTaskBudget,
   restoreTransaction,
   updateAccount,
@@ -57,13 +54,10 @@ import type {
   FinanceBillCreate,
   FinanceBillUpdate,
   FinanceValueLinkSet,
-  FinanceCasScope,
-  FinanceCasState,
   FinanceGmailConnection,
   FinancePayeeRuleCreate,
   FinanceRuleField,
   FinanceSettingsUpdate,
-  FinanceStatementIdentityUpdate,
   FinanceTransactionCreate,
   FinanceTransactionFilters,
   FinanceTrendsFilters,
@@ -228,28 +222,11 @@ export function useFinanceBills() {
   });
 }
 
-/**
- * A saved CAS password starts a background import the client hears nothing
- * from, so settings poll while a statement is pending — for a short window
- * after the save only, never forever when Gmail is not connected.
- */
-export const CAS_IMPORT_POLL_MS = 5_000;
-const CAS_IMPORT_WATCH_MS = 120_000;
-let casImportWatchUntil = 0;
-
-function casPending(cas: FinanceCasState | undefined): boolean {
-  return cas?.depository.status === "pending" || cas?.rta.status === "pending";
-}
-
 export function useFinanceSettings() {
   return useQuery({
     queryKey: queryKeys.finance.settings(),
     queryFn: fetchSettings,
     staleTime: 5 * 60_000,
-    refetchInterval: (query) =>
-      casPending(query.state.data?.cas) && Date.now() < casImportWatchUntil
-        ? CAS_IMPORT_POLL_MS
-        : false,
   });
 }
 
@@ -485,55 +462,6 @@ export function useUpdateBill() {
 export function useDeleteBill() {
   return useMutation({
     mutationFn: (id: string) => deleteBill(id),
-  });
-}
-
-/** Save (or clear, with null) the CAS password; the drawer's state follows. */
-export function useSetCasPassword() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      scope,
-      password,
-    }: {
-      scope: FinanceCasScope;
-      password: string | null;
-    }) => putCasPassword(scope, password),
-    onSuccess: (state, { scope }) => {
-      if (state[scope].password_set) {
-        casImportWatchUntil = Date.now() + CAS_IMPORT_WATCH_MS;
-      }
-      return queryClient.invalidateQueries({
-        queryKey: queryKeys.finance.settings(),
-      });
-    },
-  });
-}
-
-/** Save (or clear) parts of the Statement identity; the drawer's state follows (#528). */
-export function useSetStatementIdentity() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: FinanceStatementIdentityUpdate) =>
-      putStatementIdentity(body),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.finance.settings() }),
-  });
-}
-
-/** Save (or clear) one card's own statement password (#528). */
-export function useSetStatementPassword() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      accountId,
-      password,
-    }: {
-      accountId: string;
-      password: string | null;
-    }) => putStatementPassword(accountId, password),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.finance.settings() }),
   });
 }
 
