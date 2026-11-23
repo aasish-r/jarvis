@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useUndoToast } from "../hooks/useMoneyActions";
 import { useMemories } from "../hooks/useMemories";
 import type { Memory, MemoryCategory, MemorySource } from "../types/memories";
 import {
@@ -6,7 +7,9 @@ import {
   Card,
   Chip,
   Divider,
+  Field,
   Heading,
+  Input,
   SectionLabel,
   Text,
   Toggle,
@@ -131,6 +134,116 @@ function buildMemoryGroups(memories: Memory[]): MemoryListViewGroup[] {
   return groups;
 }
 
+/**
+ * One saved private fact (#543): its label with the value hidden, Replace
+ * (a masked, write-only input) and Forget. The value is never read back, so
+ * there is no edit; the input is cleared as soon as it is submitted.
+ */
+function PrivateFactRow({
+  memory,
+  onReplace,
+  onForget,
+}: {
+  memory: Memory;
+  onReplace: (value: string) => Promise<void>;
+  onForget: () => Promise<void>;
+}) {
+  const info = memory.private;
+  const label = info?.scope_label ?? "Private fact";
+  const [replacing, setReplacing] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputId = `private-fact-${memory.id}`;
+  const isDate = info?.field === "date_of_birth";
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const next = value.trim();
+    if (!next) return;
+    setBusy(true);
+    setError(null);
+    setValue("");
+    try {
+      await onReplace(next);
+      setReplacing(false);
+    } catch {
+      setError("Could not save that. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="py-2" data-testid="private-fact">
+      <div className="flex items-center justify-between gap-4">
+        <Text variant="body-strong" as="p">
+          {label} · hidden
+        </Text>
+        {replacing ? null : (
+          <div className="flex gap-2">
+            <Button
+              variant="text"
+              aria-label={`Replace ${label}`}
+              onClick={() => setReplacing(true)}
+            >
+              Replace
+            </Button>
+            <Button
+              variant="danger-text"
+              aria-label={`Forget ${label}`}
+              onClick={() => void onForget()}
+            >
+              Forget
+            </Button>
+          </div>
+        )}
+      </div>
+      {replacing ? (
+        <form className="mt-2 space-y-2" onSubmit={(e) => void submit(e)}>
+          <Field
+            label={`New ${label}`}
+            htmlFor={inputId}
+            hint={isDate ? "As YYYY-MM-DD." : undefined}
+            error={error}
+          >
+            <Input
+              id={inputId}
+              type="password"
+              autoComplete="off"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={isDate ? "YYYY-MM-DD" : undefined}
+            />
+          </Field>
+          <div className="flex gap-2">
+            <Button
+              type="submit"
+              size="sm"
+              loading={busy}
+              disabled={!value.trim()}
+            >
+              Save
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setValue("");
+                setError(null);
+                setReplacing(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </li>
+  );
+}
+
 function countLabel(total: number): string {
   return `${total} ${total === 1 ? "thing" : "things"}`;
 }
@@ -159,13 +272,25 @@ export function MemoryPanel() {
     refetch,
     update,
     forget,
+    restore,
+    replacePrivate,
     clearAll,
     setEnabled,
   } = useMemories();
   const confirm = useConfirm();
+  const undoToast = useUndoToast();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const groups = useMemo(() => buildMemoryGroups(memories), [memories]);
+
+  const privateFacts = useMemo(
+    () =>
+      memories.filter(
+        (memory) =>
+          memory.category === "private" && memory.status !== "forgotten",
+      ),
+    [memories],
+  );
 
   const viewActions = useMemo<ViewActions>(
     () => ({
@@ -276,16 +401,60 @@ export function MemoryPanel() {
       </div>
       <Divider />
 
-      <div className="mt-2">
-        <ViewActionsProvider value={viewActions}>
-          <ViewComponentHost
-            form="workspace"
-            componentId="memory.list"
-            payload={{ groups, total, enabled }}
-            onActionComplete={() => void refetch()}
-          />
-        </ViewActionsProvider>
-      </div>
+      {groups.length > 0 || privateFacts.length === 0 ? (
+        <div className="mt-2">
+          <ViewActionsProvider value={viewActions}>
+            <ViewComponentHost
+              form="workspace"
+              componentId="memory.list"
+              payload={{ groups, total, enabled }}
+              onActionComplete={() => void refetch()}
+            />
+          </ViewActionsProvider>
+        </div>
+      ) : null}
+
+      {privateFacts.length > 0 ? (
+        <div className="mt-4" data-testid="private-facts">
+          <SectionLabel>Private</SectionLabel>
+          <Text variant="muted" as="p" className="mt-1">
+            Details Jarvis uses to open your statements. Their values stay
+            hidden.
+          </Text>
+          <ul className="mt-1 divide-y divide-border-subtle">
+            {privateFacts.map((memory) => (
+              <PrivateFactRow
+                key={memory.id}
+                memory={memory}
+                onReplace={async (value) => {
+                  const info = memory.private;
+                  if (!info) return;
+                  await replacePrivate({
+                    field: info.field,
+                    scope: info.scope,
+                    value,
+                  });
+                }}
+                onForget={async () => {
+                  setError(null);
+                  try {
+                    await forget(memory.id);
+                  } catch {
+                    setError("Could not forget that. Please try again.");
+                    return;
+                  }
+                  undoToast({
+                    message: `${memory.private?.scope_label ?? "Private fact"} forgotten.`,
+                    undo: async () => {
+                      await restore(memory.id);
+                    },
+                  });
+                }}
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {total > 0 && (
         <div className="mt-4 flex items-center justify-between gap-4 border-t border-border-subtle pt-4">

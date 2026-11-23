@@ -11,8 +11,6 @@ import type {
   FinanceSuggestedBill,
   FinanceValueLink,
   FinanceValueLinkSet,
-  FinanceCasScope,
-  FinanceCasState,
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
@@ -25,8 +23,6 @@ import type {
   FinancePayeeRuleCreate,
   FinanceSettings,
   FinanceSettingsUpdate,
-  FinanceStatementIdentityUpdate,
-  FinanceStatementState,
   FinanceTaskBudget,
   FinanceTransaction,
   FinanceTransactionCreate,
@@ -164,41 +160,6 @@ export async function updateSettings(
   body: FinanceSettingsUpdate,
 ): Promise<FinanceSettings> {
   const res = await api.put<FinanceSettings>("/finance/settings", body);
-  return res.data;
-}
-
-/** Store one scope's CAS PDF password (write-only); `null` clears it (#359). */
-export async function putCasPassword(
-  scope: FinanceCasScope,
-  password: string | null,
-): Promise<FinanceCasState> {
-  const res = await api.put<FinanceCasState>("/finance/cas-password", {
-    scope,
-    password,
-  });
-  return res.data;
-}
-
-/** Save parts of the Statement identity (write-only); a `null` part clears it (#528). */
-export async function putStatementIdentity(
-  body: FinanceStatementIdentityUpdate,
-): Promise<FinanceStatementState> {
-  const res = await api.put<FinanceStatementState>(
-    "/finance/statement-identity",
-    body,
-  );
-  return res.data;
-}
-
-/** Store (or, with `null`, clear) one card's own statement password (#528). */
-export async function putStatementPassword(
-  accountId: string,
-  password: string | null,
-): Promise<FinanceStatementState> {
-  const res = await api.put<FinanceStatementState>(
-    "/finance/statement-password",
-    { account_id: accountId, password },
-  );
   return res.data;
 }
 

@@ -3,6 +3,7 @@ import type {
   MemoryCreate,
   MemoryListResponse,
   MemoryPatch,
+  PrivateFactPut,
 } from "../types/memories";
 import api from "./client";
 
@@ -42,4 +43,13 @@ export async function restoreMemory(id: string): Promise<Memory> {
 /** Forget every active fact. */
 export async function clearMemories(): Promise<void> {
   await api.delete("/memories");
+}
+
+/**
+ * Replace (or set) one private fact (#543). Write-only: the answer is the
+ * row, which never carries the value.
+ */
+export async function putPrivateFact(body: PrivateFactPut): Promise<Memory> {
+  const res = await api.put<Memory>("/memories/private", body);
+  return res.data;
 }
