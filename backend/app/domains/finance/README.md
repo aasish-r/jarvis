@@ -303,9 +303,9 @@ balance) and the owner's own "Amazon Pay" wallet is reused, never duplicated.
   re-read of Amazon Pay mail over the import window (`gmail_service.reread_amazon_pay`, marker
   `finance_import_cursors` source `amazonpay-reread`, watermark `page:<token>` then `done`),
   after the backfill is done; stored message ids are skipped.
-- Known edges: answering "same payment" on a *bank* row that asked about a wallet row deletes the
+- Known edges: answering that a payment is not separate on a *bank* row that asked about a wallet row deletes the
   bank row, so the payment stays on the wallet; after a fold the merchant reads as Amazon's
-  descriptor, so a second alert from the same bank may ask "same payment?".
+  descriptor, so a second alert from the same bank may ask whether it is a separate payment.
 - Money shows a Wallets block under the Loan block (hidden with no wallet): each wallet's month
   spend, its balance or "Set balance", and "Not part of Available".
 

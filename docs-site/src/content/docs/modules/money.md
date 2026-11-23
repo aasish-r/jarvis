@@ -25,7 +25,7 @@ Money is your personal ledger. It keeps your bank and card accounts, your expens
 
 ### Connect Gmail and accounts
 
-Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform" and "Wallet (FASTag, Amazon Pay)". You can archive an account you no longer use. Statements for holdings and cards arrive as Gmail attachments; you give Jarvis the passwords and details once in Money settings, and they are write-only.
+Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform", "Wallet (FASTag, Amazon Pay)" and "Loan (owed)". You can archive an account you no longer use. Statements for holdings and cards arrive as Gmail attachments; you give Jarvis the passwords and details once in Money settings, and they are write-only.
 
 ### Log an expense
 
@@ -85,7 +85,7 @@ Interest and charges due show only when they are above zero. A row the report do
 
 A **wallet** is any prepaid balance you spend from, such as a FASTag or your Amazon Pay balance. It is not money on hand and never counts in **Available**.
 
-**Amazon Pay.** Amazon Pay's own "payment successful" emails are booked as spending from an Amazon Pay wallet, which Jarvis creates for you the first time one arrives. If your bank or card also reports the same payment, you still see one row. Jarvis merges the two when the charge names Amazon Pay or the same shop; otherwise it asks "same payment?". A refund or cashback into your Amazon Pay balance goes back into the wallet. Jarvis reads your past Amazon Pay mail once.
+**Amazon Pay.** Amazon Pay's own "payment successful" emails are booked as spending from an Amazon Pay wallet, which Jarvis creates for you the first time one arrives. If your bank or card also reports the same payment (the same amount within a day), you still see one row: Jarvis merges the two when the charge names Amazon Pay or the same shop. When it can't tell, or the card isn't confirmed yet, it asks whether the newer one is a separate payment. A refund or cashback into your Amazon Pay balance goes back into the wallet. Jarvis reads your past Amazon Pay mail once.
 
 **Top-ups are moved, not spent.** Adding money to your Amazon Pay balance from a bank or card is **Moved between yours**. The spending is counted when the wallet pays for something.
 
