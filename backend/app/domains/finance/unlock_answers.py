@@ -1,0 +1,465 @@
+"""The two answers to a ``statement_unlock`` bell item (#543).
+
+- :func:`answer_fact` (``POST /api/finance/unlock/fact``) saves one missing private
+  fact through ``memory.private.set_private``, requeues every statement waiting on
+  it (or whose tried formats used it, AC14) and runs the capture pass straight away
+  (AC7). An item that is still waiting after the pass says so.
+- :func:`answer_password` (``POST /api/finance/unlock/password``) works backwards
+  from the typed password with ``recipes.match_password`` against the formats tried:
+
+  - ``Learned``: the recipe is stored as a ``learned``, ``verified`` format for the
+    issuer and the password is not kept (AC9, AC16);
+  - ``NearMiss``: that private fact is replaced and named back as
+    ``corrected_fact``, whose ``memory_id`` (the replaced row) the client restores
+    for Undo; the format is kept (AC15);
+  - neither: the password is stored as the account's (or CAS scope's) private
+    ``statement_password`` (AC9).
+
+  In every case the account's statements are requeued and the pass runs.
+
+Hard rule: no fact value or password is logged, returned, put in an exception or
+handed to a model. A refusal names the field only.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.effects import EffectResource, write_effect
+from app.domains.finance import statement_bell
+from app.domains.finance.capture import recipes, trust
+from app.domains.finance.capture.models import (
+    FinanceCardStatement,
+    FinanceCasStatement,
+    FinanceLoanReport,
+    FinanceSourceRecord,
+    StatementFormat,
+)
+from app.domains.finance.capture.unlock_contract import (
+    CorrectedFact,
+    LearnedFormat,
+    UnlockFactRequest,
+    UnlockFactResponse,
+    UnlockPasswordRequest,
+    UnlockPasswordResponse,
+    WaitingOnFact,
+    WaitingOnPassword,
+    fact_key,
+)
+from app.domains.finance.models import FinanceAccount
+from app.domains.memory import private
+
+logger = logging.getLogger(__name__)
+
+PASSWORD_ACCOUNT_KINDS = ("credit_card", "loan")
+OPENED_STATUSES = ("ok", "duplicate", "superseded", "suspect")
+_REQUEUE_STATUSES = (*statement_bell.LOCKED_STATUSES, "unreadable")
+_MODELS = {
+    "card": FinanceCardStatement,
+    "loan": FinanceLoanReport,
+    "cas": FinanceCasStatement,
+}
+
+
+class AccountNotFound(LookupError):  # noqa: N818 - a refusal, not a failure
+    """The answer names an account that is not the owner's card or loan."""
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+# --- The capture pass -------------------------------------------------------------
+
+
+async def run_pass(db: AsyncSession, user_id: str, kinds: frozenset[str]) -> None:
+    """Run the capture pass of each statement kind that was requeued; never raises."""
+    from app.domains.finance.capture import card_statements, cas_import, loan_report
+
+    passes = {
+        "card": card_statements.process_statements,
+        "loan": loan_report.process_statements,
+        "cas": cas_import.process_statements,
+    }
+    for kind in ("card", "loan", "cas"):
+        if kind not in kinds:
+            continue
+        try:
+            await passes[kind](db, user_id)
+        except Exception as exc:  # noqa: BLE001 - an answer is saved even if the pass fails
+            await db.rollback()
+            logger.warning(
+                "finance unlock pass failed user=%s kind=%s error=%s",
+                user_id,
+                kind,
+                type(exc).__name__,
+            )
+
+
+@dataclass(frozen=True)
+class _Requeued:
+    ids: dict[str, list[str]]  # kind -> statement ids
+
+    @property
+    def kinds(self) -> frozenset[str]:
+        return frozenset(kind for kind, ids in self.ids.items() if ids)
+
+
+async def _requeue(db: AsyncSession, user_id: str, ids: dict[str, list[str]]) -> _Requeued:
+    for kind, statement_ids in ids.items():
+        if not statement_ids:
+            continue
+        model = _MODELS[kind]
+        await db.execute(
+            update(model)
+            .where(model.user_id == user_id, model.id.in_(statement_ids))
+            .values(status="pending", attempts=0, note=None)
+        )
+    await db.flush()
+    write_effect(EffectResource.finance)
+    return _Requeued(ids)
+
+
+async def _outcome(db: AsyncSession, user_id: str, requeued: _Requeued) -> tuple[int, int]:
+    """``(opened, still_waiting)`` among the requeued statements after the pass."""
+    opened = waiting = 0
+    for kind, statement_ids in requeued.ids.items():
+        if not statement_ids:
+            continue
+        model = _MODELS[kind]
+        statuses = (
+            await db.execute(
+                select(model.status).where(model.user_id == user_id, model.id.in_(statement_ids))
+            )
+        ).scalars()
+        for status in statuses:
+            if status in OPENED_STATUSES:
+                opened += 1
+            elif status in (*statement_bell.LOCKED_STATUSES, "pending"):
+                waiting += 1
+    return opened, waiting
+
+
+async def _resume(db: AsyncSession, user_id: str, requeued: _Requeued) -> tuple[int, int]:
+    """Commit the answer, run the pass on what it requeued, then reconcile the bell."""
+    await statement_bell.sync_statement_password_bell(db, user_id)
+    await db.commit()
+    if requeued.kinds:
+        await run_pass(db, user_id, requeued.kinds)
+    await statement_bell.sync_statement_password_bell(db, user_id)
+    await db.commit()
+    return await _outcome(db, user_id, requeued)
+
+
+# --- The fact answer ----------------------------------------------------------------
+
+
+def _uses_field(need: WaitingOnPassword, field_name: str) -> bool:
+    return any(field_name in tried.fields_used for tried in need.tried)
+
+
+async def answer_fact(db: AsyncSession, user_id: str, req: UnlockFactRequest) -> UnlockFactResponse:
+    """Save one private fact and retry every statement waiting on it (AC7, AC14).
+
+    Raises :class:`private.InvalidPrivateFact` (naming the field) on a bad value.
+    """
+    label = None
+    if req.scope and req.field in ("card_last4", "customer_id"):
+        # The scope's own name ("HDFC Regalia card") labels the stored fact.
+        label = await _scope_label(db, user_id, req.field, req.scope)
+    await private.set_private(db, user_id, req.field, req.scope, req.value, label=label)
+    scope = private.clean_scope(req.field, req.scope)
+
+    ids: dict[str, list[str]] = {kind: [] for kind in _MODELS}
+    for waiting in await statement_bell.waiting_statements(db, user_id):
+        need = waiting.need
+        if isinstance(need, WaitingOnFact):
+            retry = need.field == req.field and (need.scope or None) == scope
+        else:
+            # A fact the tried formats used was fixed (AC14), or the row was locked
+            # before #543 and never said what it needs.
+            retry = _uses_field(need, req.field) or not need.tried
+        if retry and waiting.status != "pending":
+            ids[waiting.kind].append(waiting.statement_id)
+    requeued = await _requeue(db, user_id, ids)
+    opened, still_waiting = await _resume(db, user_id, requeued)
+    if requeued.kinds and opened == 0 and still_waiting:
+        await statement_bell.mark_still_locked(db, user_id, fact_key(req.field, scope))
+        await db.commit()
+    return UnlockFactResponse(opened=opened, still_waiting=still_waiting)
+
+
+async def _scope_label(db: AsyncSession, user_id: str, field_name: str, scope: str) -> str | None:
+    if field_name == "card_last4":
+        account = await db.get(FinanceAccount, scope)
+        if account is not None and account.user_id == user_id:
+            return f"{account.name} last 4 digits"
+        return None
+    return f"{scope} customer ID"
+
+
+# --- The password answer ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Target:
+    """What a typed password is for: the account (or CAS scope) and its statements."""
+
+    kind: str  # card | loan | cas
+    issuer: str
+    institution: str | None
+    account: FinanceAccount | None
+    cas_scope: str | None
+    context: recipes.Context
+    tried: tuple[recipes.Recipe, ...]
+    statement_ids: tuple[str, ...]
+    label: str  # the non-secret label of a stored password
+
+
+async def _account(db: AsyncSession, user_id: str, account_id: str) -> FinanceAccount:
+    account = (
+        await db.execute(
+            select(FinanceAccount).where(
+                FinanceAccount.user_id == user_id,
+                FinanceAccount.id == account_id,
+                FinanceAccount.kind.in_(PASSWORD_ACCOUNT_KINDS),
+            )
+        )
+    ).scalar_one_or_none()
+    if account is None:
+        raise AccountNotFound(account_id)
+    return account
+
+
+async def _recipe(db: AsyncSession, format_id: str) -> recipes.Recipe | None:
+    seed = recipes.seed_recipe(format_id)
+    if seed is not None:
+        return seed
+    row = await db.get(StatementFormat, format_id)
+    if row is None or not row.recipe:
+        return None
+    return recipes.Recipe(row.id, tuple(str(token) for token in row.recipe))
+
+
+async def _issuer_formats(db: AsyncSession, issuer: str, kind: str) -> list[recipes.Recipe]:
+    rows = (
+        await db.execute(
+            select(StatementFormat)
+            .where(
+                StatementFormat.issuer == issuer,
+                StatementFormat.kind == kind,
+                StatementFormat.status != "failed",
+            )
+            .order_by(StatementFormat.created_at, StatementFormat.id)
+        )
+    ).scalars()
+    return [recipes.Recipe(row.id, tuple(str(t) for t in row.recipe)) for row in rows if row.recipe]
+
+
+async def _tried(
+    db: AsyncSession, waiting: list[statement_bell.Waiting], issuer: str, kind: str
+) -> tuple[recipes.Recipe, ...]:
+    """The formats tried for these statements; the issuer's known ones when none is named."""
+    found: list[recipes.Recipe] = []
+    for item in waiting:
+        if isinstance(item.need, WaitingOnPassword):
+            for tried in item.need.tried:
+                recipe = await _recipe(db, tried.format_id)
+                if recipe is not None and recipe not in found:
+                    found.append(recipe)
+    if found:
+        return tuple(found)
+    if kind == "card":
+        found.extend(recipes.seed_for_issuer(issuer))
+    elif kind == "cas":
+        found.extend(recipes.seed_for_issuer("cas"))
+    found.extend(r for r in await _issuer_formats(db, issuer, kind) if r not in found)
+    return tuple(found)
+
+
+async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) -> _Target:
+    every = await statement_bell.waiting_statements(db, user_id)
+    if req.cas_scope is not None:
+        waiting = [w for w in every if w.cas_scope == req.cas_scope]
+        locked = (
+            await db.execute(
+                select(FinanceCasStatement.id, FinanceCasStatement.cas_kind).where(
+                    FinanceCasStatement.user_id == user_id,
+                    FinanceCasStatement.status.in_(_REQUEUE_STATUSES),
+                )
+            )
+        ).tuples()
+        in_scope = {
+            sid
+            for sid, cas_kind in locked
+            if statement_bell.cas_scope_of(cas_kind) == req.cas_scope
+        }
+        ids = {w.statement_id for w in waiting} | in_scope
+        return _Target(
+            kind="cas",
+            issuer="cas",
+            institution=None,
+            account=None,
+            cas_scope=req.cas_scope,
+            context=recipes.Context(),
+            tried=await _tried(db, waiting, "cas", "cas"),
+            statement_ids=tuple(sorted(ids)),
+            label=private.default_label("statement_password", req.cas_scope),
+        )
+
+    account = await _account(db, user_id, req.account_id or "")
+    kind = "loan" if account.kind == "loan" else "card"
+    waiting = [w for w in every if w.account_id == account.id and w.kind == kind]
+    model = _MODELS[kind]
+    newest = (
+        await db.execute(
+            select(model)
+            .where(
+                model.user_id == user_id,
+                model.account_id == account.id,
+            )
+            .order_by(model.received_at.desc(), model.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    locked = (
+        await db.execute(
+            select(model.id).where(
+                model.user_id == user_id,
+                model.account_id == account.id,
+                model.status.in_(_REQUEUE_STATUSES),
+            )
+        )
+    ).scalars()
+    ids = {w.statement_id for w in waiting} | set(locked)
+    if kind == "loan":
+        issuer = newest.lender if newest is not None else (account.institution or "")
+        institution = issuer
+        context = recipes.Context(loan_account=newest.account_ref if newest is not None else None)
+    else:
+        issuer = newest.issuer if newest is not None else ""
+        institution = account.institution
+        if institution is None and newest is not None:
+            record = await db.get(FinanceSourceRecord, newest.source_record_id)
+            institution = trust.institution_for_domain(record.dkim_domain) if record else None
+        context = recipes.Context(card_last4=account.last4)
+    return _Target(
+        kind=kind,
+        issuer=issuer,
+        institution=institution,
+        account=account,
+        cas_scope=None,
+        context=context,
+        tried=await _tried(db, waiting, issuer, kind),
+        statement_ids=tuple(sorted(ids)),
+        label=f"{account.name} statement password",
+    )
+
+
+def _facts(values: private.PrivateFacts, target: _Target) -> recipes.Facts:
+    """The owner's facts as the recipe module reads them (never logged: repr hides them)."""
+    facts = recipes.Facts()
+    for name in ("first_name", "last_name", "pan", "mobile"):
+        value = getattr(values, name)
+        if value:
+            facts[name] = value
+    if values.date_of_birth is not None:
+        facts["date_of_birth"] = values.date_of_birth
+    account_id = target.account.id if target.account is not None else None
+    if account_id and account_id in values.card_last4:
+        facts["card_last4"] = (values.card_last4[account_id],)
+    elif values.card_last4s:
+        facts["card_last4"] = values.card_last4s
+    if target.institution and target.institution in values.customer_id:
+        facts["customer_id"] = values.customer_id[target.institution]
+    return facts
+
+
+async def _learn(db: AsyncSession, target: _Target, recipe: recipes.Recipe) -> str:
+    """Upsert the recipe as a verified format for the issuer; returns its label."""
+    tokens = list(recipe.tokens)
+    label = recipes.label(recipe)
+    now = _utcnow()
+    rows = (
+        await db.execute(
+            select(StatementFormat).where(
+                StatementFormat.issuer == target.issuer,
+                StatementFormat.kind == target.kind,
+            )
+        )
+    ).scalars()
+    row = next((r for r in rows if list(r.recipe or []) == tokens), None)
+    if row is None:
+        db.add(
+            StatementFormat(
+                issuer=target.issuer,
+                kind=target.kind,
+                recipe=tokens,
+                label=label[:255],
+                origin="learned",
+                status="verified",
+                verified_at=now,
+            )
+        )
+    else:
+        row.status = "verified"
+        row.verified_at = row.verified_at or now
+    await db.flush()
+    return label
+
+
+def _fact_value(field_name: str, value: object) -> str:
+    return value.isoformat() if isinstance(value, date) else str(value)
+
+
+async def answer_password(
+    db: AsyncSession, user_id: str, req: UnlockPasswordRequest
+) -> UnlockPasswordResponse:
+    """Learn from (or keep) a typed last-resort password, then retry the statements.
+
+    Raises :class:`AccountNotFound` for an account that is not the owner's card or
+    loan, and :class:`private.InvalidPrivateFact` (naming the field) on a bad value.
+    """
+    target = await _target(db, user_id, req)
+    facts = _facts(await private.private_values(db, user_id), target)
+    match = recipes.match_password(req.password, facts, target.context, target.tried)
+    learned: LearnedFormat | None = None
+    corrected: CorrectedFact | None = None
+    if isinstance(match, recipes.Learned) and target.issuer:
+        learned = LearnedFormat(label=await _learn(db, target, match.recipe))
+    elif isinstance(match, recipes.NearMiss) and match.field in private.UNSCOPED_FIELDS:
+        write = await private.set_private(
+            db, user_id, match.field, None, _fact_value(match.field, match.corrected_value)
+        )
+        corrected = CorrectedFact(
+            memory_id=write.replaced_id or write.memory_id,
+            field=match.field,  # type: ignore[arg-type]
+            label=write.label,
+        )
+    else:
+        await private.set_private(
+            db,
+            user_id,
+            "statement_password",
+            target.cas_scope or (target.account.id if target.account else None),
+            req.password,
+            label=target.label,
+        )
+    del facts, match
+    requeued = await _requeue(db, user_id, {target.kind: list(target.statement_ids)})
+    opened, _waiting = await _resume(db, user_id, requeued)
+    return UnlockPasswordResponse(opened=opened, learned_format=learned, corrected_fact=corrected)
+
+
+__all__ = [
+    "OPENED_STATUSES",
+    "AccountNotFound",
+    "answer_fact",
+    "answer_password",
+    "run_pass",
+]
