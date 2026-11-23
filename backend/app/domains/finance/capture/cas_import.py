@@ -69,11 +69,9 @@ from app.domains.finance.models import (
     DEFAULT_PAYDAY_DAY,
     FinanceSettings,
 )
-from app.domains.finance.schemas import CasScopeState, CasState
 from app.domains.memory.private import (
     PrivateFacts,
     forget_private,
-    private_state,
     private_values,
     set_private,
 )
@@ -90,9 +88,6 @@ MAX_ATTEMPTS = 3
 # the snapshot is then dated by the email instead.
 AS_OF_WINDOW_BEFORE = timedelta(days=400)
 AS_OF_WINDOW_AFTER = timedelta(days=1)
-# Statuses the owner sees as the CAS state (superseded/suspect/not_cas/failed
-# are history: the snapshot they would have replaced is still shown).
-_VISIBLE_STATUSES = ("pending", "needs_password", "wrong_password", "unreadable", "ok")
 _RETRY_ON_PASSWORD = ("needs_password", "wrong_password")
 _PASSWORD_COLUMNS = {
     "depository": "cas_depository_password_encrypted",
@@ -223,40 +218,6 @@ async def set_password(db: AsyncSession, user_id: str, scope: str, password: str
     await db.flush()
     write_effect(EffectResource.finance)
     return stored
-
-
-async def cas_state(db: AsyncSession, user_id: str) -> CasState:
-    saved = {
-        fact.scope
-        for fact in await private_state(db, user_id)
-        if fact.field == "statement_password" and fact.scope
-    }
-    result = await db.execute(
-        select(FinanceCasStatement)
-        .where(
-            FinanceCasStatement.user_id == user_id,
-            FinanceCasStatement.status.in_(_VISIBLE_STATUSES),
-        )
-        .order_by(FinanceCasStatement.received_at.desc(), FinanceCasStatement.created_at.desc())
-    )
-    latest: dict[str, FinanceCasStatement] = {}
-    for statement in result.scalars().all():
-        latest.setdefault(scope_of(statement.cas_kind), statement)
-
-    def scope_state(scope: str) -> CasScopeState:
-        statement = latest.get(scope)
-        day: date | None = None
-        if statement is not None:
-            day = statement.as_of or (
-                statement.received_at.date() if statement.received_at else None
-            )
-        return CasScopeState(
-            password_set=_private_scope(scope) in saved,
-            status=statement.status if statement is not None else "none",
-            statement_date=day,
-        )
-
-    return CasState(depository=scope_state("depository"), rta=scope_state("rta"))
 
 
 # --- Discovery ----------------------------------------------------------------

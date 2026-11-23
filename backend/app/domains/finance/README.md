@@ -11,7 +11,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `wallet`: a FASTag keyed by the vehicle's last four digits (#354), or the Amazon Pay balance (#544)),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
-  upcoming charge), `FinanceValueLink` (a manual saved / earned link, #520), `FinanceSettings` (payday day + buffer + the encrypted CAS passwords),
+  upcoming charge), `FinanceValueLink` (a manual saved / earned link, #520), `FinanceSettings` (payday day + buffer),
   `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
@@ -35,8 +35,9 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   four answers (see "Renewal prompts").
 - `review_bell.py` — mirrors those questions into a few `finance_review` bell suggestions after
   every ledger write (see "Money questions in the bell and the Conversation").
-- `statement_bell.py` — mirrors the locked cards (`card_statements.questions`) into one
-  `finance_statement_password` bell item per card (see "Card statements", "The bell item").
+- `statement_bell.py` — mirrors what locked card statements, loan reports and CAS statements wait on
+  (`waiting_on`) into `statement_unlock` bell items (see "Statement unlock").
+- `unlock_answers.py` — the two bell answers, `POST /unlock/fact` and `POST /unlock/password`.
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
   capability layer accepts rupees and converts once).
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
@@ -62,13 +63,13 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
-  holdings), `cas_import.py` (the bounded import pass, queued from `processor.handle_statement`,
-  and the write-only per-scope passwords) and `cas_tools.py` (`cas-check`, `cas-requeue`). Card
-  statements (#528) add `statement_patterns.py` (the per-issuer password pattern table, pure),
-  `statement_identity.py` (the write-only encrypted Statement identity and per-card passwords),
-  `card_parsers.py` (HDFC and ICICI statement text → facts, pure) and `card_statements.py` (the
-  bounded pass, the facts read with alert dedupe, the quiet per-card question and the fee Bill
-  suggestion).
+  holdings), `cas_import.py` (the bounded import pass, queued from `processor.handle_statement`)
+  and `cas_tools.py` (`cas-check`, `cas-requeue`). Card statements (#528) add `card_reader.py`
+  (one model read of any trusted bank's statement, grounded by code, #543) and `card_statements.py`
+  (the bounded pass, the facts read with alert dedupe and the fee Bill suggestion). Locked
+  statements (#543) add `unlock.py` (the resolver every pass shares), `recipes.py` (the seed password
+  formats as token recipes), `unlock_contract.py` (the `waiting_on` and answer shapes) and
+  `statement_patterns.py` (legacy: only the institution-to-issuer helpers are still used).
 - Capabilities live beside the other Assistant surfaces in `backend/app/ai/capabilities/finance.py`;
   View Component specs for `finance.overview` and `finance.trends` are in
   `backend/app/ai/capabilities/views.py`.
@@ -615,8 +616,8 @@ answers keep their empty patch.
   - Items are opened, never approved (`409 opened_not_approved`).
   - **Android** shows `finance_renewal` and `finance_review` with a readable label and an Open
     button (no Approve, no Dismiss) that calls the open route and shows the conversation; a
-    `finance_renewal` push (url `/?suggestion=<id>`) does the same. `finance_statement_password` is
-    never listed on Android (no Money settings there; a password never goes to chat).
+    `finance_renewal` push (url `/?suggestion=<id>`) does the same. `statement_unlock` is
+    answered in the bell (a value never goes to chat); opening it is refused (`409 answer_in_bell`).
 - **Opening is a Conversation** (the bell only pulls). The bell item (`POST
   /api/conversation/suggestions/{id}/open`) and a Money "Needs a look" row (`POST
   /api/conversation/finance/transactions/{id}/review`) seed the same assistant message with the
@@ -735,32 +736,13 @@ answers keep their empty patch.
   intersects with spending (investment, transfer, income and family give all-zero months); a bad
   type is a 400. Each month also carries `probably_spending_minor`/`_count` (and the response
   `current_month_probably_spending_*`) under the same filters; `total_minor` never includes them. Each month's `total_minor` equals `GET /transactions?month=…&<filter>` `total_minor`.
-- `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000); a GET never creates a row.
-  Both also return the CAS state as `cas: {depository, rta}`, each
-  `{password_set, status, statement_date}` with `status` one of
-  `none|pending|needs_password|wrong_password|unreadable|ok` (the newest statement of that scope).
-- `PUT /cas-password` `{scope: "depository"|"rta", password}` — store one scope's CAS PDF password
-  (Fernet-encrypted, write-only, kept exactly as typed); `null` or `""` clears it. Returns the CAS
-  state only, never a password. Longer than 128 characters is a 400 that never echoes the value.
-  Saving one re-queues statements that were `needs_password`/`wrong_password` and starts an import
-  in the background. A dedicated route rather than a `/settings` field because `PUT /settings`
-  ignores nulls.
-- `PUT /statement-identity` `{first_name?, last_name?, date_of_birth? ("YYYY-MM-DD"), pan?,
-  card_last4s?, mobile?}` (#528, #541) — merge parts of the Statement identity, Fernet-encrypted and **write-only**; a
-  key sent as `null` or `""` clears it. Returns `statement` state only. A malformed field is a 400 that
-  names the field and never echoes any value (the body fields are untyped so a validation error cannot
-  echo them). `PUT /statement-password` `{account_id, password}` stores (or clears) one credit card's or
-  loan's own statement password, encrypted on the account; 404 for an account that is neither (it calls
-  `statement_identity.set_statement_password`). Since #543 capture reads only private facts, so both
-  routes also write through `memory.private.set_private`, mapped as the `2026_11_23` migration maps them
-  (identity fields unscoped; each last four on the card with those digits, or on the one card with none
-  when exactly one number is left, else not stored; a card's or loan's password as `statement_password`
-  scoped to the account); a cleared field forgets its fact, and `statement.identity` reads the private
-  facts. Both routes are retired later in #543.
-  `GET|PUT /settings` also return `statement: {identity: {first_name_set, last_name_set,
-  date_of_birth_set, pan_set, card_last4s_set, mobile_set}, questions: [{account_id, account_name, issuer,
-  status: "needs_password"|"wrong_password", statement_date}]}`: which parts are saved, and the cards
-  (or loans) whose newest statement or report could not be opened (one per account). Never a value or a pattern id.
+- `GET|PUT /settings` — payday day and buffer (defaults 29 and ₹10,000), the home city override and
+  the inferred one; a GET never creates a row. They carry nothing about statements (#543): no
+  password, no identity, no question. Private facts are written through Memory (`PUT /api/memories/private`, `memory.remember`) or answered in the bell.
+- `POST /unlock/fact` `{field, scope?, value}` → `{opened, still_waiting}` and `POST /unlock/password`
+  `{account_id | cas_scope, password}` → `{opened, learned_format?, corrected_fact?}` — the bell's two
+  answers (see "Statement unlock"). Neither echoes a value; a bad value is a 400 naming the field, and
+  their 422s carry only `loc`, `msg` and `type`.
 - `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
   isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence;
@@ -1425,48 +1407,45 @@ expense) asking, so the owner is still asked exactly when the history disagrees.
   a weaker gate**: an imported item auto-books exactly when a live one would; only lower-confidence
   items stage, with an "Imported from your message history" note.
 
-### Card statements → facts on the card (#528, ADR-0055 Addendum #9)
+### Card statements → facts on the card (#528, #543, ADR-0055 Addendum #9, ADR-0057 card addendum)
 
-A monthly credit-card statement from a DKIM-trusted issuer (`trust.institution_for_domain` →
-HDFC Bank / ICICI Bank) with a PDF whose subject or filename says card is queued as one
-`finance_card_statements` row by the same statement hook as a CAS (`processor.handle_statement`;
-`card_statements.discover` is the backstop). `card_statements.process_statements` runs after the email
-pass (`run_after_sync`), after a save of the identity or a card password, and follows the CAS pass:
-read pending rows and derive candidate passwords, commit, then fetch / open / parse each PDF in a
-thread under a timeout, then write and commit. The bytes and the text are discarded; no table has a
-column for either.
+A monthly credit-card statement from **any DKIM-trusted bank** (`card_statements.issuer_of` /
+`trust.BANK_DKIM_DOMAINS`; the row's `issuer` is the signer's display name, up to 80 characters) with a
+PDF whose subject or filename says card is queued as one `finance_card_statements` row by the same
+statement hook as a CAS (`processor.handle_statement`; `card_statements.discover` is the backstop).
+`card_statements.process_statements` runs after the email pass (`run_after_sync`) and after an unlock
+answer, and follows the CAS pass: read pending rows and build the unlock, commit, then fetch / open / read
+each PDF in a thread under a timeout, then write and commit. The bytes and the text are discarded; no
+table has a column for either.
 
 - **Which card.** The last four from the subject, a filename or the email body (in memory), else the
   card in the PDF's own text, else the owner's only live card at that issuer. A new last four
   discovers a `discovered` card account (as an alert would); a statement that names no card with
-  several cards at the issuer is `unreadable` with a note to list the card's last 4 in Statement
-  identity.
-- **Passwords.** For each statement, in order: the pattern id remembered on the card
-  (`finance_accounts.statement_pattern_id`), the card's own stored password
-  (`statement_password_encrypted`), then every other pattern for the issuer from
-  `statement_patterns.PATTERNS` (HDFC: name4 caps + DDMM, name4 caps + card last4, card last4 + DDMM,
-  DDMMYYYY, PAN; ICICI: name4 lower + DDMM, name4 lower + card last4, DDMMYYYY, PAN; CAS: PAN), all
-  derived in memory from the encrypted identity (`finance_settings.statement_identity_encrypted`).
-  `Identity.__repr__` hides everything. The id that worked is stored; the derived password never is.
-  A depository CAS with no typed password opens by the `cas` PAN pattern.
-- **The quiet question.** Nothing opens the PDF → status `needs_password` (`wrong_password` when the
-  card's own saved password failed). `card_statements.questions` lists the newest such statement per
-  card (surfaced as `statement.questions` in settings; the drawer asks "What is its password?"). A
-  locked statement is not retried by any later pass; saving that card's password retries that card's
-  statements and saving the identity retries all of them (also locked CAS statements).
-- **The bell item** (#537). `statement_bell.sync_statement_password_bell` mirrors the same questions
-  into `Suggestion` rows of type `finance_statement_password`, one per card, keyed by `account_id`
-  (`parsed_data`: `account_id`, `account_name`, `issuer`, `status`; never a password or any identity
-  value). It runs after each statement is applied in a pass and after a password or identity save, so
-  the item is raised when a card's newest statement is `needs_password`/`wrong_password` and resolved
-  (`approved`, `resolved_by: "system"`) the moment the card no longer needs one (password saved, which
-  requeues the statements, or a later read succeeded); a wrong password raises it again. The owner's
-  Dismiss sticks for that card. Bell rank 4 (with the Money account questions); **open-only** (no
-  Approve; the materializer refuses). **It never opens a chat**: `POST
-  /conversation/suggestions/{id}/open` answers `409 open_in_money_settings` for this type, because a
-  password must never be typed to the LLM. The web bell navigates to `/money?settings=statements`,
-  which opens Money settings scrolled to the statement card. CAS passwords have no bell item (they stay
-  a settings-only question).
+  several cards at the issuer waits on the `card_last4` fact (see "Statement unlock").
+- **Opening it.** The unlock resolver (see "Statement unlock") opens the PDF. Nothing is typed into a
+  Money form: the passwords are built from private facts.
+- **One model read, grounded by code** (`card_reader.py`, mirrors `loan_reader.py`). Every attachment is
+  tried: each PDF that opens is read, a not-a-statement result is only a fallback and the loop goes on, so
+  the statement is found wherever the mail put it. The text is masked first (card numbers, PAN, emails,
+  labelled phones and every private fact: name, date of birth, **mobile in every printed form** — ten
+  digits, with or without `+91`/`91`/`0`, spaced or hyphenated — customer ids and typed passwords). A long
+  statement keeps its head (three fifths of the 14,000-character budget) and then the later rows that name
+  fees, charges, GST, cashback, reversals, waivers, refunds or `Cr`, and each reward/points row with the
+  four rows after it, under a marker; grounding reads exactly the text the model saw. One call per
+  statement (temperature 0, nonce-tagged, telemetry stored under purpose `finance_card_statement`). A
+  model error costs one attempt and after three the statement is `failed`; **a model failure keeps the
+  format that opened the PDF** (the account remembers it).
+- **Grounding** (`card_reader.ground`, pure and the trust boundary). An amount survives only when the text
+  prints that exact rupee figure; amounts read with a trailing `Cr`/`Dr` and a leading `C`/`₹`/`Rs`/`INR`
+  (`card_reader.parse_amount`). A **zero** total or minimum due is kept (a paid-up card), fee and cashback
+  lines stay above zero. A minimum above the total is dropped. Dates must be printed and bounded by when
+  the mail arrived; reward points must be printed. A fee or cashback row survives only when one printed
+  PDF row holds its description and its amount and code agrees with its kind; cashback must pass
+  `cashback.says_cashback` on a `Cr` row, so offers and debits never count, and a fee is never a credit or
+  a reversal. The card's last four are read by code, never by the model.
+- **Waiting.** A statement nothing opens is `needs_password` (`wrong_password` when a typed password
+  failed) with a `waiting_on` (a missing fact first, a password last). It is not retried by a later pass
+  until an answer requeues it. See "Statement unlock" for the bell item.
 - **Facts** (`FinanceCardStatement`, per card per cycle; a second `ok` statement for the same
   `period_end` is `duplicate`): period, due date, total and minimum due, `annual_fee_minor` (annual,
   renewal, joining or membership fee), `late_fee_minor`, `gst_minor` (GST/IGST/CGST/SGST lines),
@@ -1484,8 +1463,63 @@ column for either.
   statement-only cashback, and the statement fee lines are the fee Bill's paid.
 - A statement never creates, edits or deletes a ledger row, and a fee never creates a Bill by itself:
   it is a suggestion (see Bills).
-- **Validated against a real statement: pending.** The parsers are tested on synthetic statements in
-  the shape text extraction gives; an anonymised real HDFC and ICICI statement stays to be added.
+- **Validated against a real statement: pending.** The reader is tested on synthetic HDFC, ICICI and
+  Axis statements in the shape text extraction gives, with recorded model readings; an anonymised real
+  statement stays to be added.
+
+### Statement unlock — private facts, formats and the bell (#543, ADR-0058)
+
+Locked card statements, loan reports and CAS PDFs open the same way: `capture/unlock.py`, shared by the
+three passes. The owner is never asked to type a statement password up front.
+
+- **Private facts.** What the passwords are made of (first and last name, date of birth, PAN, mobile,
+  each card's last four, a customer id per institution, a typed statement password per account or CAS
+  scope) is stored as `private` Memory rows (`memory/private.py`, encrypted; "What Jarvis knows" lists
+  them as known, never their value). The owner states one to the Assistant (`memory.remember`), adds it in
+  What Jarvis knows, or answers the bell. Capture reads **only** private facts; the old
+  `finance_settings` and per-account columns are unused and kept only for the migration's downgrade.
+- **Try order** (`unlock.prepare`): the format remembered on the account (`statement_pattern_id`); the
+  issuer's verified formats (the seed recipes in `recipes.py`, then `statement_formats` rows a statement
+  proved); the common fallback recipes (loans); candidate formats from research; the account's or CAS
+  scope's own typed `statement_password`. Every password is built in memory; only a format's id is stored.
+- **`statement_formats`** (a global table, a recipe is a list of token names and holds no personal data):
+  `origin` is `seed` (the table in code), `research` or `learned`; `status` is `candidate`, `verified` or
+  `failed`. A researched recipe is `candidate` and becomes `verified` only when it opens a real PDF. Issuer
+  keys: card = the DKIM signer's display name ("HDFC Bank"), loan = the lender, CAS = `NSDL`, `CDSL`,
+  `CAMS`, `KFintech` (`unlock.CAS_ISSUERS`).
+- **Research** (`app/ai/statement_format_research.py`, injected as a `FormatResearcher`): when nothing
+  opened the PDF and the issuer has no format of its own, or every one was built and failed, the issuer is
+  looked up on the web **once per issuer and kind per 7 days** (a lookup that finds nothing writes a
+  `failed` marker row). It sees only the issuer name and the document kind, never a user, a fact or a
+  filename, and returns recipes, never passwords. Recipes are audited, built and tried on the same bytes.
+- **Learning.** A password the owner types that a recipe built from their facts rebuilds teaches that recipe
+  (`learned`, `verified`) and is not kept; a near miss (an unscoped fact off by a typo) replaces the fact
+  and returns `corrected_fact.memory_id` for Undo; otherwise the password is kept as the private
+  `statement_password` of that account or CAS scope.
+- **`waiting_on`** (`finance_card_statements`, `finance_loan_reports`, `finance_cas_statements`, never a
+  value): `{need: "fact", field, scope}` when a format could be built but for one missing fact, else
+  `{need: "password", account_id | cas_scope, tried: [{format_id, label, source_url, fields_used}]}`.
+- **The bell item** (`statement_unlock`, `statement_bell.sync_statement_password_bell`). It mirrors
+  `waiting_on` after every statement pass and every answer: **one item per missing `field:scope`**
+  however many statements wait on it ("Your date of birth: your X statement opens with it", "… and N more
+  open with it", `still_locked` when a saved answer was tried and it came back), and, last, **one item per
+  account or CAS scope needing a password**, with the formats `tried` (merged across its statements) and
+  the `institution` (card: the signer's institution; loan: the lender; CAS: none; the web saves a
+  customer id under it). A locked row from before #543 with no `waiting_on` gets a password item with
+  `tried: []`. Items resolve as `approved`, `resolved_by: "system"`, when the statement opens; the owner's
+  Dismiss sticks. Statements of archived accounts are skipped. Bell rank 4, answered in place, **never in
+  chat**: `POST /conversation/suggestions/{id}/open` is `409 answer_in_bell`. Rows of the
+  earlier bell type are retired (`RETIRED_SUGGESTION_TYPES`: hidden, 404 on open).
+- **The answers.** `POST /unlock/fact` writes the fact (`set_private`, labelled with the account name for
+  `card_last4`), requeues the statements that wait on that `field:scope` (or on a password whose `tried`
+  used the field, or were locked before #543), then runs the card, loan and CAS passes in the request so
+  the counts are real; **an answer reads at most 2 of its own card statements inline**
+  (`INLINE_CARD_READS`), the rest are left to the background pass. `POST /unlock/password` resolves each
+  `tried.format_id` (a seed id or a `statement_formats` id), learns or keeps as above and requeues that
+  account's (or scope's) locked or unreadable statements. Someone else's account is a 404.
+- **Hard rule.** No private-fact value, identity field or password is logged, returned, put in an
+  exception, a view or a prompt, or sent to the LLM; a statement's text reaches the model only after the
+  facts are masked.
 
 ### Loans (#541, ADR-0057)
 
@@ -1516,14 +1550,13 @@ lender, not one.
   The account's institution comes from the signer, never from the model's lender name. A lender never
   books an expense on its own mail (it is a `merchant` signer for ordinary mail). Adding a lender is
   one table line.
-- **Locked PDFs.** The loan's own typed password first, then the lender's known formats and a generic
-  fallback built from the Statement identity (name, date of birth, PAN, the optional registered mobile)
-  and the loan account number (`statement_patterns.loan_candidates`). Bajaj, ICICI and Axis have their
-  own formats; the rest get the fallback. Only the id of the pattern that opened it is stored. When
-  none opens it the loan asks **once**: the same quiet Money question as a card
-  ("Password for <loan> statement?"), answered through `PUT /statement-password`
-  (`statement_identity.set_statement_password`); saving it or the identity retries the locked reports.
-  The identity's `mobile` is encrypted and write-only (`mobile_set`).
+- **Locked PDFs and passwords.** A locked report goes through the unlock resolver ("Statement unlock"):
+  the format remembered on the loan, the lender's seed and stored formats (Bajaj, ICICI and Axis have
+  their own; the rest get the generic fallback built from name, date of birth, PAN, mobile and the loan
+  account number), researched candidates, then the loan's own typed password. Only the id of the format
+  that opened it is stored. When none opens it the report records a `waiting_on`: a missing fact is asked
+  first, and the password last, as `statement_unlock` bell items answered in place (no Money form, no
+  chat). Answering retries that lender's locked reports.
 - **Newest report wins.** The report with the latest `(as_of, received_at)` owns the account and sets its
   balance, minus posted transfers into the loan dated after its `as_of` (payments the report could not
   include; never below 0); an older one is `superseded` and changes nothing. Two loans at one lender never
@@ -1568,16 +1601,18 @@ shaped like real pypdf output; #359's "parser tests over an anonymised real CAS"
   import pass discovers those itself, so it never waits for extraction). The bank allowlist in `trust.py` is
   untouched. Each such record gets one `finance_cas_statements` row (unique per record, so the
   import is idempotent).
-- **Two passwords, one per scope.** Depository statements (NSDL/CDSL) usually open with the PAN;
-  registrar statements (CAMS/KFintech) with a password the owner chose. Each is stored separately,
-  encrypted and exactly as typed. A statement tries the empty password (owner-password-only
-  PDFs), then its own scope's password (the depository one also stripped and in capitals; the
-  registrar one only as typed), then the other scope's. With its own scope's password missing it
-  is `needs_password`; with every password failing, `wrong_password`.
+- **Passwords, one scope each.** Depository statements (NSDL/CDSL) usually open with the PAN;
+  registrar statements (CAMS/KFintech) with a password the owner chose. The resolver tries the empty
+  password (owner-password-only PDFs), then the issuer's seed and stored formats built from the owner's
+  private facts (the PAN for a depository CAS), researched candidates, then the scope's typed
+  `statement_password` (`cas:depository` / `cas:rta`; the depository one also stripped and in capitals),
+  then the other scope's. A statement nothing opens records its `waiting_on` (`needs_password` /
+  `wrong_password`) and the bell asks for the missing fact, or last the password, by `cas_scope`. There is
+  no CAS password field in settings any more.
 - **The pass** (`cas_import.process_statements`, after every extraction pass in
   `processor.run_after_sync` — outside the email pass's write transactions — and in the
-  background after a password save): read pending rows,
-  the Gmail credential and the passwords, **commit**, then per statement fetch each PDF
+  background after an unlock answer): read pending rows,
+  the Gmail credential and the unlock, **commit**, then per statement fetch each PDF
   (`gmail_client.fetch_attachment`; a stale attachment id is re-found by `part_id`), and open,
   extract and parse it in a thread under a 60 s timeout (`cas_pdf`, pypdf; ≤ 10 MB, ≤ 80 pages,
   ≤ 40k characters a page). The first attachment that reads as a CAS wins. At most 3 statements
@@ -1588,7 +1623,7 @@ shaped like real pypdf output; #359's "parser tests over an anonymised real CAS"
   from which no holding could be proven — never allowed to wipe the snapshot), `not_cas` (no
   "Consolidated Account Statement" header, spaces optional), `ok`, `superseded` (a newer statement
   of the same scope already holds), `suspect` (see below), `failed` (Gmail refused three passes).
-  A revoked grant stops the pass and leaves the rest `pending`. Saving a password returns
+  A revoked grant stops the pass and leaves the rest `pending`. An answer returns
   `needs_password` and `wrong_password` rows to `pending`. `superseded`/`suspect`/`not_cas`/
   `failed` are history: the settings drawer keeps showing the last visible state.
 - **Parser** (`cas_parser.parse_cas_text`, pure, no model), written for real extraction shapes:
@@ -1688,11 +1723,8 @@ strip and the task Planned/Actual section are live (#327/#328/#329). The spendin
 by-Head renderers under `frontend/src/components/charts/` are shared by the page and the Pane; the
 one-off split is data from this read, not a second query. The effect token and query-key family live
 in `frontend/src/lib/effects.ts` and `lib/queryKeys.ts`. Under the Invested tile a "Holdings · ₹X as of <date>" line (#359) opens the holdings list
-(`HoldingsDrawer`, grouped by kind); the settings drawer carries the two write-only CAS passwords (NSDL/CDSL and
-CAMS/KFintech) with each scope's needs/wrong-password prompt (`CasPasswordCard`), and the "Card
-statements" section (`StatementIdentityCard`, #528): the write-only Statement identity fields (a saved
-field shows only "Saved" with a Remove; the registered mobile is optional) and one password prompt per
-locked card or loan. The `LoanCard` (#541) sits in the Money workspace.
+(`HoldingsDrawer`, grouped by kind); the Money settings drawer carries nothing about statements (#543): the private facts live in
+What Jarvis knows and the bell asks for what is missing. The `LoanCard` (#541) sits in the Money workspace.
 "Needs a look" rows open their question in the Conversation (`useConversation.startMoneyReview`,
 then `conversationReveal` shows the rail); the Pane is `viewComponents/FinanceReviewView.tsx`, and
 the evidence list is one component (`components/finance/EvidenceItems.tsx`) shared with the drawer.
@@ -1801,13 +1833,16 @@ other failure says it did not open.
   newer-replaces / older-ignored per scope, idempotence, cross-scope folio de-duplication,
   untrusted senders, not-a-CAS and unreadable statements leave the snapshot alone, fetch retries
   and reauth, owner scoping, the background kick.
-- `backend/tests/domains/test_finance_card_parsers.py` (HDFC and ICICI statement facts, unproven
-  figures dropped, offers never cashback, last-4 hints, the password pattern table) and
-  `test_finance_card_statements.py` (end to end with Gmail stubbed: the write-only encrypted identity
-  and 400s that never echo, pattern open and remembered id, the one quiet question per card with no
-  retry and the encrypted per-card password, alert dedupe, the fee Bill suggestion, and that the
-  identity, passwords, PDF bytes and statement text appear in no response, row, log or prompt), plus
-  `test_finance_card_statements_migration.py`.
+- `backend/tests/domains/test_finance_card_reader.py` (the generic card reader over HDFC, ICICI and Axis
+  fixtures with recorded model readings: grounding, dropped invented figures, offers never cashback,
+  zero dues, Cr/Dr and rupee glyphs, long statements, every attachment, mobile masking) and
+  `test_finance_card_statements.py` (end to end with Gmail stubbed: remembered formats, alert dedupe, the
+  fee Bill suggestion, and that facts, passwords, PDF bytes and statement text appear in no response, row,
+  log or prompt), plus `test_finance_card_statements_migration.py` and
+  `test_finance_card_statement_issuer_migration.py`.
+- `backend/tests/domains/test_finance_recipes.py` (the seed recipes), `test_finance_statement_unlock.py`
+  (the resolver: try order, research once per week, learning, `waiting_on`) and
+  `test_finance_statement_unlock_bell.py` (the `statement_unlock` items and the two `/unlock/*` answers).
 - `backend/tests/domains/test_finance_gmail_attachment.py` — `fetch_attachment` decoding, a stale id
   re-found by part id, 401 as reauth, the size cap.
 - `backend/tests/domains/test_finance_holdings_migration.py` — the #359 migration up/down.
