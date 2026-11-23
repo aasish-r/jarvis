@@ -28,7 +28,15 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.views import render
-from app.domains.finance import holdings, loans, money_values, review_queue, service, windows
+from app.domains.finance import (
+    holdings,
+    loans,
+    money_values,
+    review_queue,
+    service,
+    wallets,
+    windows,
+)
 from app.domains.finance.capture.extraction import _sanitize
 from app.domains.finance.models import FinanceTransaction
 from app.domains.finance.money import format_inr, rupees_to_minor
@@ -145,6 +153,14 @@ class SummaryOutput(OverviewResponse):
     loans_label: str | None = None
     """E.g. "₹4,60,000 owed across 1 loan"; null when there is no loan. Owed money
     is never part of Available or Spent."""
+    wallets: list[str] = Field(default_factory=list)
+    """One line per wallet (#544: FASTag, Amazon Pay balance): the balance when the owner
+    or an alert stated it, and this month's spend from it. Answer "how much is in my
+    Amazon Pay" and "what did I pay from Amazon Pay this month" from these lines only.
+    Empty when there is no wallet."""
+    wallets_label: str | None = None
+    """E.g. "₹488.31 spent from 1 wallet this month"; null when there is no wallet.
+    A wallet is never part of Available or money on hand."""
     money_values: list[str] = Field(default_factory=list)
     """What the owner has said they value or will pay (from purchase comments)."""
     usual_prices: list[UsualPrice] = Field(default_factory=list)
@@ -180,6 +196,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
         heads=[(head.head_id, head.name) for head in trends.by_head if head.head_id][:3],
     )
     loan_data = await loans.loans_response(context.db, context.user_id)
+    wallet_data = await wallets.wallets_response(context.db, context.user_id)
     overview_payload = overview.model_dump(mode="json")
     trends_payload = trends.model_dump(mode="json")
     trends_payload["filter_label"] = (
@@ -249,6 +266,15 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
                 if loan_data.loans
                 else None
             ),
+            # Wallet names come from the owner or email: quoted only through ``untrusted``.
+            "wallets": [untrusted(line, 400) for line in wallets.wallets_summary(wallet_data)],
+            "wallets_label": (
+                f"{_money(wallet_data.spent_this_month_minor)} spent from "
+                f"{len(wallet_data.wallets)} "
+                f"{'wallet' if len(wallet_data.wallets) == 1 else 'wallets'} this month"
+                if wallet_data.wallets
+                else None
+            ),
             **advice.model_dump(mode="json"),
         }
     )
@@ -266,8 +292,8 @@ finance_summary_capability = Capability(
     description=(
         "Money available before payday (salary not added), this month's "
         "spent, invested, income, moved and family, CAS holdings, loans owed (pledge "
-        "cover, EMI) and spending by month and Head; head/tag/direction/months filter "
-        "the trends like the Money page."
+        "cover, EMI), wallet balances and spend, and spending by month and Head; "
+        "head/tag/direction/months filter the trends like the Money page."
     ),
     input_schema=SummaryInput,
     output_schema=SummaryOutput,
