@@ -140,3 +140,22 @@ async def test_s5_both_answers_behave_as_before(db, sample_user):
     other = await finance_service.get_transaction(db, sample_user.id, outcome.transaction_id)
     await finance_service.update_transaction(db, sample_user.id, other, {"status": "posted"})
     assert other.status == "posted" and other.deleted_at is None
+
+
+async def test_s2_a_repeat_that_waited_on_the_account_asks_with_both_expenses(db, sample_user):
+    await _setup(db, sample_user.id)
+    row = await _repeat(db, sample_user.id)
+    account = (await finance_service.list_accounts(db, sample_user.id))[0]
+    candidate = await finance_service._staged_candidate_of(db, sample_user.id, row.id)
+    candidate.review_reasons = ["no_account", "possible_duplicate"]
+    row.review_question = "Which account paid ₹450 to Zomato?"
+    await db.flush()
+
+    await finance_service.update_transaction(
+        db, sample_user.id, row, {"account_id": account.id, "status": "posted"}
+    )
+
+    assert row.status == "needs_review"
+    lines = _lines(row.review_question)
+    assert lines["question"].endswith("a separate payment?")
+    assert "Zomato" in lines["This one"] and "Swiggy" in lines["Earlier"]
