@@ -68,3 +68,11 @@ def test_query_reaches_cashback_reward_and_fee_reversal_mail():
     query = gmail_query.build_query(date(2026, 1, 1))
     assert '"annual fee"' in query and "cashback" in query
     assert len(query) < gmail_query.MAX_QUERY_CHARS
+
+
+def test_amazon_pay_is_searched_and_its_reread_query_is_bounded():
+    assert "amazonpay" in gmail_query.sender_terms()
+    assert "amazonpay" in gmail_query.build_query(date(2026, 1, 1))
+    query = gmail_query.build_amazon_pay_query(date(2025, 1, 2))
+    assert query == "after:2025/01/02 from:(amazonpay)"
+    assert len(gmail_query.build_query(date(2026, 1, 1))) < gmail_query.MAX_QUERY_CHARS
