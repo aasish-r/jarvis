@@ -9,8 +9,9 @@ and again whenever the owner saves a CAS password:
    statement hook (``processor.handle_statement`` → :func:`register`). The pass
    also discovers CAS mail not yet routed (subject or attachment name says CAS),
    so it never waits on extraction. One row per evidence record: idempotent.
-2. **Read, then commit.** Pending rows, the Gmail credential and the stored
-   passwords are read and the transaction committed *before* any network call.
+2. **Read, then commit.** Pending rows, the Gmail credential and the owner's
+   private facts are read, the candidate passwords built in memory
+   (``unlock.prepare``), and the transaction committed *before* any network call.
 3. **Fetch** each PDF attachment (``gmail_client.fetch_attachment``, in a
    thread), **decrypt, extract and parse** it in a thread under
    :data:`PDF_TIMEOUT_SECONDS` (``cas_pdf`` + ``cas_parser``). The first
@@ -21,11 +22,14 @@ and again whenever the owner saves a CAS password:
    when a newer statement already holds them, or ``suspect`` when it looks
    partial and would shrink the snapshot by more than half.
 
-**Passwords, one per scope.** Depository statements (NSDL/CDSL) are usually
-opened by the PAN; registrar statements (CAMS/KFintech) by a password the owner
-chose. Each statement tries the empty password, then its own scope's password
-(the depository one also stripped and in capitals; the registrar one exactly as
-typed), then the other scope's.
+**Passwords** come from the statement unlock resolver (``unlock``, #543).
+Depository statements (NSDL/CDSL) usually open by the PAN; registrar statements
+(CAMS/KFintech) by a password the owner chose. Each statement tries the empty
+password, the CAS formats (``recipes.CARD_SEED["cas"]``: the PAN, then any verified
+or researched format for that CAS issuer), then its own scope's private
+``statement_password`` (the depository one also stripped and in capitals; the
+registrar one exactly as typed), then the other scope's. A statement that stays
+locked gets a ``waiting_on`` the bell mirrors.
 
 **Bounded.** At most :data:`PASS_LIMIT` statements and :data:`PASS_BUDGET_SECONDS`
 per owner per pass, so the serial Gmail sync loop over owners is never held up
@@ -41,7 +45,7 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -49,7 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance import holdings
-from app.domains.finance.capture import cas_pdf, gmail_client
+from app.domains.finance.capture import cas_pdf, gmail_client, recipes, unlock
 from app.domains.finance.capture.cas import cas_kind_for_domain, looks_like_cas, scope_of
 from app.domains.finance.capture.cas_parser import ParsedStatement, parse_cas_text
 from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
@@ -58,6 +62,7 @@ from app.domains.finance.capture.models import (
     FinanceGmailConnection,
     FinanceSourceRecord,
 )
+from app.domains.finance.capture.unlock_contract import FormatResearcher, dump_waiting_on
 from app.domains.finance.models import (
     DEFAULT_BUFFER_MINOR,
     DEFAULT_CURRENCY,
@@ -65,6 +70,13 @@ from app.domains.finance.models import (
     FinanceSettings,
 )
 from app.domains.finance.schemas import CasScopeState, CasState
+from app.domains.memory.private import (
+    PrivateFacts,
+    forget_private,
+    private_state,
+    private_values,
+    set_private,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +123,8 @@ class Job:
     message_id: str
     received_at: datetime | None
     attachments: tuple[dict, ...]
+    # Built in memory for this one pass; never logged (repr hidden) or stored.
+    unlock: unlock.Unlock | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -133,21 +147,23 @@ async def _settings_row(db: AsyncSession, user_id: str) -> FinanceSettings | Non
     return result.scalar_one_or_none()
 
 
-async def stored_passwords(db: AsyncSession, user_id: str) -> dict[str, str]:
-    """{scope: password} for the scopes with a readable stored password."""
-    row = await _settings_row(db, user_id)
+def _private_scope(scope: str) -> str:
+    """The private ``statement_password`` scope of a CAS scope (``cas:depository``)."""
+    return f"cas:{scope}"
+
+
+def _scope_passwords(private: PrivateFacts) -> dict[str, str]:
     found: dict[str, str] = {}
-    if row is None:
-        return found
-    for scope, column in _PASSWORD_COLUMNS.items():
-        ciphertext = getattr(row, column)
-        if not ciphertext:
-            continue
-        try:
-            found[scope] = decrypt_secret(ciphertext)
-        except Exception:  # noqa: BLE001 - a rotated secret reads as "no password"
-            logger.warning("finance cas password cannot be decrypted user=%s", user_id)
+    for scope in SCOPES:
+        password = private.statement_password.get(_private_scope(scope))
+        if password:
+            found[scope] = password
     return found
+
+
+async def stored_passwords(db: AsyncSession, user_id: str) -> dict[str, str]:
+    """{scope: password} for the scopes with a saved private ``statement_password``."""
+    return _scope_passwords(await private_values(db, user_id))
 
 
 def _variants(scope: str, password: str) -> list[str]:
@@ -172,12 +188,19 @@ def password_candidates(scope: str, passwords: dict[str, str]) -> list[tuple[str
 async def set_password(db: AsyncSession, user_id: str, scope: str, password: str | None) -> bool:
     """Store (or with ``None``/``""`` clear) one scope's password; ``True`` when set.
 
-    The password is stored exactly as given. Saving one puts every statement
+    The password is stored exactly as given, as the scope's private
+    ``statement_password`` (``cas:depository`` / ``cas:rta``, #543; the old settings
+    column is kept in step until it is dropped). Saving one puts every statement
     that was waiting for a password (or had a wrong one) back to ``pending``:
     statements try both scopes' passwords, so any of them may open now.
     """
     if scope not in _PASSWORD_COLUMNS:
         raise ValueError("unknown CAS password scope")
+    stored = bool(password) and bool(password.strip())
+    if stored:
+        await set_private(db, user_id, "statement_password", _private_scope(scope), password)
+    else:
+        await forget_private(db, user_id, "statement_password", _private_scope(scope))
     row = await _settings_row(db, user_id)
     if row is None:
         row = FinanceSettings(
@@ -187,7 +210,6 @@ async def set_password(db: AsyncSession, user_id: str, scope: str, password: str
             currency=DEFAULT_CURRENCY,
         )
         db.add(row)
-    stored = bool(password) and bool(password.strip())
     setattr(row, _PASSWORD_COLUMNS[scope], encrypt_secret(password) if stored else None)
     if stored:
         await db.execute(
@@ -204,7 +226,11 @@ async def set_password(db: AsyncSession, user_id: str, scope: str, password: str
 
 
 async def cas_state(db: AsyncSession, user_id: str) -> CasState:
-    row = await _settings_row(db, user_id)
+    saved = {
+        fact.scope
+        for fact in await private_state(db, user_id)
+        if fact.field == "statement_password" and fact.scope
+    }
     result = await db.execute(
         select(FinanceCasStatement)
         .where(
@@ -225,7 +251,7 @@ async def cas_state(db: AsyncSession, user_id: str) -> CasState:
                 statement.received_at.date() if statement.received_at else None
             )
         return CasScopeState(
-            password_set=bool(row is not None and getattr(row, _PASSWORD_COLUMNS[scope])),
+            password_set=_private_scope(scope) in saved,
             status=statement.status if statement is not None else "none",
             statement_date=day,
         )
@@ -330,9 +356,21 @@ async def read_statement(
 ) -> ReadOutcome:
     """Fetch, open and parse ``job``'s PDFs; the first one that reads as a CAS wins.
 
+    With ``job.unlock`` the resolver's passwords are tried (and, on a miss, the CAS
+    issuer's format researched once); without it, ``passwords`` (``{scope: password}``).
     Gmail errors propagate for the caller's attempt counter.
     """
-    candidates = password_candidates(scope_of(job.cas_kind), passwords)
+    resolver = job.unlock
+    candidates = (
+        resolver.candidates()
+        if resolver is not None
+        else password_candidates(scope_of(job.cas_kind), passwords)
+    )
+    seconds = timeout if timeout is not None else PDF_TIMEOUT_SECONDS
+
+    async def attempt(data: bytes, tries: list[tuple[str, str]]):
+        return await asyncio.wait_for(asyncio.to_thread(_open_and_parse, data, tries), seconds)
+
     fallback: ReadOutcome | None = None
     rank = {"wrong_password": 3, "needs_password": 2, "not_cas": 1, "unreadable": 0}
     for attachment in job.attachments:
@@ -344,10 +382,13 @@ async def read_statement(
             part_id=str(attachment.get("part_id") or ""),
         )
         try:
-            pdf, parsed = await asyncio.wait_for(
-                asyncio.to_thread(_open_and_parse, data, candidates),
-                timeout if timeout is not None else PDF_TIMEOUT_SECONDS,
-            )
+            try:
+                pdf, parsed = await attempt(data, candidates)
+            except (cas_pdf.PdfPasswordRequired, cas_pdf.PdfWrongPassword):
+                extra = await resolver.research() if resolver is not None else []
+                if not extra:
+                    raise
+                pdf, parsed = await attempt(data, extra)
         except cas_pdf.PdfPasswordRequired:
             outcome = ReadOutcome(parsed=None, status="needs_password", encrypted=True)
         except cas_pdf.PdfWrongPassword:
@@ -475,34 +516,73 @@ async def process_statements(
     fetcher=gmail_client.fetch_attachment,
     limit: int = PASS_LIMIT,
     budget_seconds: float = PASS_BUDGET_SECONDS,
+    researcher: FormatResearcher | None | object = unlock.DEFAULT,
 ) -> CasReport:
-    """One bounded holdings-import pass for one owner."""
+    """One bounded holdings-import pass for one owner.
+
+    ``researcher`` looks up a CAS issuer's password format (``None``: no research;
+    the default is the production researcher when one is configured).
+    """
     if user_id in _in_flight:
         return CasReport(status="busy")
     _in_flight.add(user_id)
     try:
-        return await _process(db, user_id, fetcher=fetcher, limit=limit, budget=budget_seconds)
+        session = unlock.ResearchSession(unlock.resolve_researcher(researcher))
+        return await _process(
+            db, user_id, fetcher=fetcher, limit=limit, budget=budget_seconds, session=session
+        )
     finally:
         _in_flight.discard(user_id)
 
 
+def own_passwords(scope: str, passwords: dict[str, str]) -> list[tuple[str, str]]:
+    """The saved CAS passwords to try after the formats, labelled by the private scope:
+    this scope's first (with its variants), then the other's."""
+    return [
+        (_private_scope(label), password)
+        for label, password in password_candidates(scope, passwords)
+    ]
+
+
+async def _with_unlock(
+    db: AsyncSession,
+    session: unlock.ResearchSession | None,
+    job: Job,
+    private: PrivateFacts,
+) -> Job:
+    scope = scope_of(job.cas_kind)
+    resolver = await unlock.prepare(
+        db,
+        session,
+        kind="cas",
+        issuer=unlock.CAS_ISSUERS.get(job.cas_kind, job.cas_kind),
+        private=private,
+        issuer_seed=recipes.seed_for_issuer("cas"),
+        cas_scope=_private_scope(scope),
+        own=own_passwords(scope, _scope_passwords(private)),
+    )
+    return replace(job, unlock=resolver)
+
+
 async def _process(
-    db: AsyncSession, user_id: str, *, fetcher, limit: int, budget: float
+    db: AsyncSession,
+    user_id: str,
+    *,
+    fetcher,
+    limit: int,
+    budget: float,
+    session: unlock.ResearchSession | None = None,
 ) -> CasReport:
     report = CasReport()
     report.discovered = await discover(db, user_id)
     jobs = await pending_jobs(db, user_id, limit=limit)
     token = await gmail_token(db, user_id) if jobs else None
-    passwords = await stored_passwords(db, user_id) if token else {}
-    if token and "depository" not in passwords:
-        # No typed password: a depository CAS opens by the PAN, which the Statement
-        # identity (#528) already holds. Derived in memory, never stored again.
-        from app.domains.finance.capture import statement_identity, statement_patterns
-
-        identity = await statement_identity.load_identity(db, user_id)
-        derived = statement_patterns.candidates("cas", identity) if identity else []
-        if derived:
-            passwords["depository"] = derived[0][1]
+    passwords: dict[str, str] = {}
+    if token:
+        # Every password is built in memory from the owner's private facts (#543).
+        private = await private_values(db, user_id)
+        passwords = _scope_passwords(private)
+        jobs = [await _with_unlock(db, session, job, private) for job in jobs]
     # End the read transaction: the network call must not hold the SQLite writer.
     await db.commit()
     if jobs and token is None:
@@ -532,6 +612,7 @@ async def _process(
             continue
         try:
             status = await _apply(db, user_id, job, outcome)
+            await unlock.sync_bell(db, user_id)
             await db.commit()
         except Exception as exc:  # noqa: BLE001
             await db.rollback()
@@ -557,9 +638,16 @@ async def _process(
 
 async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome) -> str:
     parsed = outcome.parsed
+    if job.unlock is not None:
+        # The format that opened it becomes verified; research is kept either way.
+        await job.unlock.record(db, outcome.opened_with if parsed is not None else None)
     if parsed is None or not parsed.is_cas:
         status = outcome.status or "unreadable"
-        await _finish(db, user_id, job.statement_id, status, _NOTES[status])
+        statement = await _finish(db, user_id, job.statement_id, status, _NOTES[status])
+        if statement is not None:
+            locked = status in _RETRY_ON_PASSWORD and job.unlock is not None
+            statement.waiting_on = dump_waiting_on(job.unlock.waiting_on()) if locked else None
+            await db.flush()
         return status
     if not parsed.holdings:
         # Never let a layout we cannot read wipe the snapshot we have.
@@ -572,6 +660,7 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
     statement = await db.get(FinanceCasStatement, job.statement_id)
     if statement is None or statement.user_id != user_id or statement.status != "pending":
         return "skipped"
+    statement.waiting_on = None
     statement.as_of = _bounded_as_of(parsed.as_of, job.received_at)
     statement.unparsed_count = parsed.unparsed
     statement.processed_at = _utcnow()
