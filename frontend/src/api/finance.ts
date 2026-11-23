@@ -18,6 +18,7 @@ import type {
   FinanceHead,
   FinanceHoldings,
   FinanceLoans,
+  FinanceWallets,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -217,6 +218,16 @@ export function fetchHoldings(): Promise<FinanceHoldings | null> {
 export function fetchLoans(): Promise<FinanceLoans | null> {
   return orNullOn404(async () => {
     const res = await api.get<FinanceLoans>("/finance/loans");
+    return res.data;
+  });
+}
+
+// --- Wallets (#544) ------------------------------------------------------------
+
+/** Live wallets with balance and this month's spend; null when the read isn't shipped. */
+export function fetchWallets(): Promise<FinanceWallets | null> {
+  return orNullOn404(async () => {
+    const res = await api.get<FinanceWallets>("/finance/wallets");
     return res.data;
   });
 }
