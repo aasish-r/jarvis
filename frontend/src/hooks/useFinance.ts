@@ -1,5 +1,4 @@
 /** Money (#327, #350): React Query reads and writes over `/api/finance`. */
-import { useEffect, useRef } from "react";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -230,24 +229,11 @@ export function useFinanceSettings() {
   });
 }
 
-/** CAS holdings (#359); `data === null` means the read isn't shipped yet. */
+/**
+ * CAS holdings (#359); `data === null` means the read isn't shipped yet.
+ * An import refreshes it through the finance effect (a bell answer) or on focus.
+ */
 export function useFinanceHoldings() {
-  const queryClient = useQueryClient();
-  const settings = useFinanceSettings();
-  const casMark = settings.data
-    ? JSON.stringify(settings.data.cas ?? null)
-    : null;
-  const seenMark = useRef<string | null>(null);
-  // A statement that finished importing changes the CAS state: re-read.
-  useEffect(() => {
-    if (casMark === null) return;
-    if (seenMark.current !== null && seenMark.current !== casMark) {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.finance.holdings(),
-      });
-    }
-    seenMark.current = casMark;
-  }, [casMark, queryClient]);
   return useQuery({
     queryKey: queryKeys.finance.holdings(),
     queryFn: fetchHoldings,
