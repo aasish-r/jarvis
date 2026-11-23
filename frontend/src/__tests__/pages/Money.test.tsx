@@ -34,7 +34,6 @@ import {
   listRules,
   listTransactionEvidence,
   listTransactions,
-  putCasPassword,
   restoreTransaction,
   updateAccount,
   updateSettings,
@@ -53,8 +52,6 @@ import { ConfirmProvider, ToastProvider } from "../../ui";
 import type {
   FinanceAccount,
   FinanceBill,
-  FinanceCasScopeState,
-  FinanceCasState,
   FinanceEvidence,
   FinanceGmailConnection,
   FinanceHead,
@@ -1463,9 +1460,6 @@ describe("Settings drawer", () => {
   });
 });
 
-// A synthetic PAN-shaped CAS password.
-const CAS_PASSWORD = "ABCDE1234F"; // pragma: allowlist secret
-
 const HOLDINGS: FinanceHoldings = {
   as_of: "2026-10-31",
   total_value_minor: 72783375,
@@ -1563,139 +1557,6 @@ describe("Loans (#541)", () => {
     renderMoney();
     await screen.findByTestId("money-invested");
     expect(screen.queryByTestId("money-loans")).not.toBeInTheDocument();
-  });
-});
-
-function casState(
-  depository: Partial<FinanceCasScopeState> = {},
-  rta: Partial<FinanceCasScopeState> = {},
-): FinanceCasState {
-  const base: FinanceCasScopeState = {
-    password_set: false,
-    status: "none",
-    statement_date: null,
-  };
-  return {
-    depository: { ...base, ...depository },
-    rta: { ...base, ...rta },
-  };
-}
-
-describe("CAS passwords (#359)", () => {
-  async function openSettings() {
-    renderMoney();
-    await findRow("t-fuel");
-    fireEvent.click(screen.getByRole("button", { name: "Money settings" }));
-    return screen.findByTestId("money-settings-drawer");
-  }
-
-  it("asks for the depository password a locked statement needs, and saves it write-only", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue({
-      ...SETTINGS,
-      cas: casState({ status: "needs_password", statement_date: "2026-11-10" }),
-    });
-    vi.mocked(putCasPassword).mockResolvedValue(
-      casState({ password_set: true, status: "pending" }),
-    );
-    const drawer = await openSettings();
-    const row = await within(drawer).findByTestId("money-cas-depository");
-    expect(row).toHaveTextContent("Your statement from 10 Nov 2026 is locked.");
-    const input = within(row).getByLabelText("NSDL/CDSL password");
-    expect(input).toHaveAttribute("type", "password");
-    expect(row).toHaveTextContent("Usually your PAN in capitals.");
-    fireEvent.change(input, { target: { value: CAS_PASSWORD } });
-    vi.mocked(fetchSettings).mockResolvedValue({
-      ...SETTINGS,
-      cas: casState({ password_set: true, status: "pending" }),
-    });
-    fireEvent.click(
-      within(row).getByRole("button", { name: "Save NSDL/CDSL password" }),
-    );
-    await waitFor(() =>
-      expect(putCasPassword).toHaveBeenCalledWith("depository", CAS_PASSWORD),
-    );
-    expect(
-      await within(row).findByTestId("money-cas-depository-saved"),
-    ).toHaveTextContent("Saved");
-    expect(
-      within(row).queryByLabelText("NSDL/CDSL password"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("keeps the registrar password as typed, spaces included", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue({
-      ...SETTINGS,
-      cas: casState(),
-    });
-    vi.mocked(putCasPassword).mockResolvedValue(
-      casState({}, { password_set: true }),
-    );
-    const drawer = await openSettings();
-    const row = await within(drawer).findByTestId("money-cas-rta");
-    fireEvent.change(within(row).getByLabelText("CAMS/KFintech password"), {
-      target: { value: " my pass " },
-    });
-    fireEvent.click(
-      within(row).getByRole("button", { name: "Save CAMS/KFintech password" }),
-    );
-    await waitFor(() =>
-      expect(putCasPassword).toHaveBeenCalledWith("rta", " my pass "),
-    );
-  });
-
-  it("says when a saved password is wrong and offers its field again", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue({
-      ...SETTINGS,
-      cas: casState(
-        { password_set: true, status: "ok", statement_date: "2026-10-31" },
-        {
-          password_set: true,
-          status: "wrong_password",
-          statement_date: "2026-10-31",
-        },
-      ),
-    });
-    const drawer = await openSettings();
-    const rta = await within(drawer).findByTestId("money-cas-rta");
-    expect(within(rta).getByRole("alert")).toHaveTextContent(
-      "The saved password didn't open your statement from 31 Oct 2026.",
-    );
-    expect(within(rta).getByLabelText("CAMS/KFintech password")).toHaveValue(
-      "",
-    );
-    const depository = within(drawer).getByTestId("money-cas-depository");
-    expect(depository).toHaveTextContent(
-      "Holdings read from your statement of 31 Oct 2026.",
-    );
-  });
-
-  it("removes a saved password", async () => {
-    vi.mocked(fetchSettings).mockResolvedValue({
-      ...SETTINGS,
-      cas: casState({
-        password_set: true,
-        status: "ok",
-        statement_date: "2026-10-31",
-      }),
-    });
-    vi.mocked(putCasPassword).mockResolvedValue(casState({ status: "ok" }));
-    const drawer = await openSettings();
-    const row = await within(drawer).findByTestId("money-cas-depository");
-    expect(
-      within(row).getByTestId("money-cas-depository-saved"),
-    ).toHaveTextContent("NSDL/CDSL password saved");
-    fireEvent.click(
-      within(row).getByRole("button", { name: "Remove NSDL/CDSL password" }),
-    );
-    await waitFor(() =>
-      expect(putCasPassword).toHaveBeenCalledWith("depository", null),
-    );
-  });
-
-  it("hides the section on a backend without CAS support", async () => {
-    const drawer = await openSettings();
-    await within(drawer).findByLabelText("Payday day");
-    expect(within(drawer).queryByTestId("money-cas")).not.toBeInTheDocument();
   });
 });
 
@@ -1855,10 +1716,21 @@ describe("Money: reading progress and account questions (#354)", () => {
   });
 });
 
-describe("Statement password link from the bell", () => {
-  it("opens Money settings at the statements for ?settings=statements", async () => {
-    renderMoney(["/money?settings=statements"]);
+describe("Statement details moved to What Jarvis knows (#543)", () => {
+  it("shows no statement identity or CAS password card in Money settings", async () => {
+    renderMoney();
+    await findRow("t-fuel");
+    fireEvent.click(screen.getByRole("button", { name: "Money settings" }));
     const drawer = await screen.findByTestId("money-settings-drawer");
-    expect(drawer).toBeVisible();
+    await within(drawer).findByLabelText("Payday day");
+    expect(within(drawer).queryByTestId("money-statements")).toBeNull();
+    expect(within(drawer).queryByTestId("money-statement-identity")).toBeNull();
+    expect(within(drawer).queryByTestId("money-cas")).toBeNull();
+  });
+
+  it("no longer opens the settings drawer from ?settings=statements", async () => {
+    renderMoney(["/money?settings=statements"]);
+    await findRow("t-fuel");
+    expect(screen.queryByTestId("money-settings-drawer")).toBeNull();
   });
 });

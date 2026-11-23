@@ -3,11 +3,17 @@ import {
   clearMemories,
   forgetMemory,
   listMemories,
+  putPrivateFact,
+  restoreMemory,
   updateMemory,
 } from "../api/memories";
 import { updateSettings } from "../api/settings";
 import { queryKeys } from "../lib/queryKeys";
-import type { MemoryListResponse, MemoryPatch } from "../types/memories";
+import type {
+  MemoryListResponse,
+  MemoryPatch,
+  PrivateFactPut,
+} from "../types/memories";
 
 const QUERY_KEY = queryKeys.memories();
 
@@ -35,6 +41,14 @@ export function useMemories() {
 
   const forget = useMutation({
     mutationFn: (id: string) => forgetMemory(id),
+  });
+
+  const restore = useMutation({
+    mutationFn: (id: string) => restoreMemory(id),
+  });
+
+  const replacePrivate = useMutation({
+    mutationFn: (body: PrivateFactPut) => putPrivateFact(body),
   });
 
   const clearAll = useMutation({
@@ -70,6 +84,8 @@ export function useMemories() {
     update: (id: string, patch: MemoryPatch) =>
       update.mutateAsync({ id, patch }),
     forget: (id: string) => forget.mutateAsync(id),
+    restore: (id: string) => restore.mutateAsync(id),
+    replacePrivate: (body: PrivateFactPut) => replacePrivate.mutateAsync(body),
     clearAll: () => clearAll.mutateAsync(),
     setEnabled: (enabled: boolean) => setEnabled.mutateAsync(enabled),
   };
