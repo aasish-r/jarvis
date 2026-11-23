@@ -238,8 +238,10 @@ async def test_card_first_without_a_name_match_asks_on_the_amazon_row(db, sample
     report = await _run(db, uid, fx.irctc_payment())
 
     assert report.by_status == {"staged": 1}
-    card_row, wallet_row = await _live_rows(db, uid)
-    assert card_row.account_id == card.id and card_row.status == "posted"
+    rows = await _live_rows(db, uid)
+    [card_row] = [row for row in rows if row.account_id == card.id]
+    [wallet_row] = [row for row in rows if row.account_id != card.id]
+    assert card_row.status == "posted"
     assert wallet_row.account_id == (await _wallet(db, uid)).id
     assert wallet_row.status == "needs_review"
     candidate = await _candidate(db, uid, (await _record(db, uid, "amazonpay-irctc-23nov")).id)
@@ -255,9 +257,11 @@ async def test_amazon_first_without_a_name_match_asks_on_the_card_row(db, sample
     report = await _run(db, uid, fx.card_elsewhere())
 
     assert report.by_status == {"staged": 1}
-    wallet_row, card_row = await _live_rows(db, uid)
-    assert wallet_row.status == "posted" and wallet_row.account_id != card.id
-    assert card_row.account_id == card.id and card_row.status == "needs_review"
+    rows = await _live_rows(db, uid)
+    [card_row] = [row for row in rows if row.account_id == card.id]
+    [wallet_row] = [row for row in rows if row.account_id != card.id]
+    assert wallet_row.status == "posted"
+    assert card_row.status == "needs_review"
     candidate = await _candidate(db, uid, (await _record(db, uid, "hdfc-cc-fuel")).id)
     assert candidate.review_reasons[0] == "possible_duplicate"
     assert await _spent(db, uid) == AMOUNT
@@ -302,7 +306,7 @@ async def test_a_refund_to_the_balance_books_a_refund_on_the_wallet(db, sample_u
     report = await _run(db, uid, fx.balance_refund())
 
     assert report.by_status == {"posted": 1}
-    payment, refund = await _live_rows(db, uid)
+    [refund] = [row for row in await _live_rows(db, uid) if row.direction != "expense"]
     assert (refund.direction, refund.status, refund.account_id) == ("refund", "posted", wallet.id)
     assert refund.amount_minor == AMOUNT
     assert refund.cashback is False
