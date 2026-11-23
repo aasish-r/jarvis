@@ -4,6 +4,7 @@ wallets endpoint and Available untouched (#544)."""
 from datetime import UTC, datetime, timedelta
 
 from app.core.time import today as local_today
+from app.core.time import user_tz
 from app.domains.finance import service, wallets
 from app.domains.finance.schemas import WalletResponse
 
@@ -91,15 +92,16 @@ async def test_a_row_dated_before_the_statement_is_already_in_it(db, sample_user
 
 async def test_same_day_rows_count_only_when_booked_after_the_statement(db, sample_user):
     uid = sample_user.id
-    today = await local_today(db, uid)
     stated_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=30)
+    # The statement's own owner-local day (not "today": the two differ near midnight).
+    day = stated_at.replace(tzinfo=UTC).astimezone(await user_tz(db, uid)).date()
     wallet = await _wallet(db, uid)
-    before = await _row(db, uid, wallet, 10_000, today)
+    before = await _row(db, uid, wallet, 10_000, day)
     before.created_at = stated_at - timedelta(minutes=5)  # booked before the owner typed it
     await _state(db, uid, wallet, 100_000, at=stated_at)
     assert (await _only(db, uid)).balance_minor == 100_000
 
-    after = await _row(db, uid, wallet, 5_000, today)
+    after = await _row(db, uid, wallet, 5_000, day)
     after.created_at = stated_at + timedelta(minutes=5)  # it left the wallet since
     await db.flush()
     assert (await _only(db, uid)).balance_minor == 95_000
