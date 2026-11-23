@@ -760,3 +760,146 @@ async def test_a_password_for_someone_elses_account_is_not_found(db, client, own
     assert both.status_code == 422
     assert "abc12345" not in both.text
     assert await private.private_state(db, owner.id) == []
+
+
+# --- W1fix: capture's keys and facts, settled passes, no research in the request -------------
+
+
+async def test_a_learned_card_format_is_filed_under_the_key_capture_reads(
+    db, client, owner, resolver
+):
+    """Items 3 and 4: the issuer key and the customer-ID institution come from the
+    newest statement's DKIM signer (as capture builds them), not the account's own
+    institution, and the customer ID matches its institution case-insensitively."""
+    card = await _account(db, owner.id, "Elite", "credit_card", "Some Other Name", "5678")
+    await private.set_private(db, owner.id, "customer_id", "sbi card", "CUST98765")
+    typed = "CUST98765"  # pragma: allowlist secret
+    need = WaitingOnPassword(account_id=card.id, tried=[])
+    # The statement came from sbicard.com: capture keys its formats "SBI Card".
+    await _card_statement(db, resolver, owner.id, card, "m1", password=typed, waiting_on=need)
+    await statement_bell.sync_statement_password_bell(db, owner.id)
+    await db.commit()
+
+    response = await client.post(
+        "/api/finance/unlock/password", json={"account_id": card.id, "password": typed}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["learned_format"] is not None
+    assert typed not in response.text
+    learned = (
+        (await db.execute(select(StatementFormat).where(StatementFormat.origin == "learned")))
+        .scalars()
+        .all()
+    )
+    assert [(f.issuer, f.recipe) for f in learned] == [
+        (
+            card_statements.format_issuer(SimpleNamespace(issuer="sbi"), "SBI Card"),
+            ["CUSTOMER_ID"],
+        )
+    ]
+    assert learned[0].issuer == "SBI Card"
+    assert (await private.private_values(db, owner.id)).statement_password == {}
+
+
+async def test_answer_password_builds_facts_with_captures_builder(
+    db, client, owner, resolver, monkeypatch
+):
+    """Item 4: the answer sees exactly the facts capture's ``unlock.facts_for`` builds."""
+    from app.domains.finance.capture import unlock
+
+    seen: list[dict] = []
+    real = unlock.facts_for
+
+    def spy(values, *, account_id=None, institution=None):
+        seen.append({"account_id": account_id, "institution": institution})
+        return real(values, account_id=account_id, institution=institution)
+
+    monkeypatch.setattr(unlock, "facts_for", spy)
+    card = await _account(db, owner.id, "Elite", "credit_card", "Some Other Name", "5678")
+    need = WaitingOnPassword(account_id=card.id, tried=[])
+    typed = "zz-9"  # pragma: allowlist secret
+    await _card_statement(db, resolver, owner.id, card, "m1", password=typed, waiting_on=need)
+    await db.commit()
+
+    await client.post(
+        "/api/finance/unlock/password", json={"account_id": card.id, "password": typed}
+    )
+
+    assert seen == [{"account_id": card.id, "institution": "SBI Card"}]
+
+
+async def test_a_busy_pass_never_says_still_didnt_open(db, client, owner, monkeypatch):
+    """Item 5: a pass that did not read the requeued statements leaves the item alone."""
+
+    async def busy(db, user_id, kinds):
+        return False  # a background pass for this owner was in flight
+
+    monkeypatch.setattr(unlock_answers, "run_pass", busy)
+    card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
+    dob = WaitingOnFact(field="date_of_birth")
+    row = await _card_statement(db, Resolver(), owner.id, card, "m1", password="x", waiting_on=dob)
+    row.status = "needs_password"
+    await statement_bell.sync_statement_password_bell(db, owner.id)
+    await db.commit()
+
+    response = await client.post(
+        "/api/finance/unlock/fact", json={"field": "date_of_birth", "value": DOB_ISO}
+    )
+
+    assert response.json() == {"opened": 0, "still_waiting": 1}
+    items = await _items(db, owner.id)
+    assert all(not item.parsed_data.get("still_locked") for item in items)
+
+
+async def test_a_pass_that_leaves_a_statement_pending_never_says_still_didnt_open(
+    db, client, owner, monkeypatch
+):
+    """Item 5: a pass that ran but did not reach a statement (budget) leaves the item."""
+
+    async def partial(db, user_id, kinds):
+        return True  # ran, but read nothing (the statement stays pending)
+
+    monkeypatch.setattr(unlock_answers, "run_pass", partial)
+    card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
+    dob = WaitingOnFact(field="date_of_birth")
+    await _card_statement(db, Resolver(), owner.id, card, "m1", password="x", waiting_on=dob)
+    await statement_bell.sync_statement_password_bell(db, owner.id)
+    await db.commit()
+
+    response = await client.post(
+        "/api/finance/unlock/fact", json={"field": "date_of_birth", "value": DOB_ISO}
+    )
+
+    assert response.json() == {"opened": 0, "still_waiting": 1}
+    items = await _items(db, owner.id)
+    assert all(not item.parsed_data.get("still_locked") for item in items)
+
+
+async def test_the_request_pass_never_researches_and_reports_busy(db, owner, monkeypatch):
+    """Item 6: the inline passes run with ``researcher=None``; a busy one is reported."""
+    from app.domains.finance.capture import cas_import, loan_report
+
+    calls: list[tuple[str, dict]] = []
+
+    def fake(kind, status):
+        async def run(db, user_id, **kwargs):
+            calls.append((kind, kwargs))
+            return SimpleNamespace(status=status)
+
+        return run
+
+    monkeypatch.setattr(card_statements, "process_statements", fake("card", "done"))
+    monkeypatch.setattr(loan_report, "process_statements", fake("loan", "busy"))
+    monkeypatch.setattr(cas_import, "process_statements", fake("cas", "done"))
+
+    settled = await unlock_answers.run_pass(db, owner.id, frozenset({"card", "loan", "cas"}))
+
+    assert settled is False
+    assert calls == [
+        ("card", {"researcher": None}),
+        ("loan", {"researcher": None}),
+        ("cas", {"researcher": None}),
+    ]
+    calls.clear()
+    assert await unlock_answers.run_pass(db, owner.id, frozenset({"card"})) is True

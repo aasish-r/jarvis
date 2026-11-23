@@ -696,3 +696,38 @@ def test_private_value_patterns_leave_other_words_alone():
         f"Ashan is {service.PRIVATE_MASK}'s cousin"
     )
     assert service.private_value_patterns("pan", "   ") == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "text"),
+    [
+        ("last_name", "Will", "willow and goodwill"),
+        ("first_name", "Asha", "A s h a"),  # no separators inside a name
+        ("date_of_birth", "1990-04-07", "the bill was ₹7490"),
+        ("date_of_birth", "1990-04-07", "order 7490 shipped"),
+        ("date_of_birth", "1990-04-07", "in 1990 and 0704"),
+        ("date_of_birth", "1990-04-07", "07/04-1990 mixes separators"),
+        ("pan", "ABCDE1234F", "a b c d e 1 2 3 4 f"),  # pragma: allowlist secret
+        ("mobile", "9876543210", "98 76 54 32 10 and 98765432101"),
+        ("card_last4", "1234", "12345 and 01234"),
+    ],
+)
+def test_private_value_patterns_match_exactly(field, value, text):
+    """W1fix item 2: no loose matches (separators inside a value, bare date digits)."""
+    assert service.mask_private_text(text, service.private_value_patterns(field, value)) == text
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "text"),
+    [
+        ("date_of_birth", "1990-04-07", "dob 07041990"),
+        ("date_of_birth", "1990-04-07", "dob 19900407"),
+        ("date_of_birth", "1990-04-07", "dob 7.4.90"),
+        ("last_name", "Will", "I'm WILL."),
+        ("pan", "ABCDE1234F", "pan abcde1234f"),  # pragma: allowlist secret
+        ("mobile", "9876543210", "+919876543210"),
+    ],
+)
+def test_private_value_patterns_mask_exact_forms(field, value, text):
+    masked = service.mask_private_text(text, service.private_value_patterns(field, value))
+    assert service.PRIVATE_MASK in masked

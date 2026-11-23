@@ -214,25 +214,3 @@ async def find_seeded_coaching_message(
         if message.role == "assistant" and message.content == text:
             return message
     return None
-
-
-async def mask_messages(db: AsyncSession, conversation_id: str, mask: Callable[[str], str]) -> int:
-    """Rewrite every stored message of a Conversation through ``mask``.
-
-    Used when the owner states a private fact in the Conversation (#543): the
-    value is masked in the stored user message and in any reply that echoed it, so
-    no later turn's history, transcript or API read carries it. Returns how many
-    messages changed; flushes, the caller commits. Logs counts only.
-    """
-    changed = 0
-    for message in await list_messages(db, conversation_id):
-        if not message.content:
-            continue
-        masked = mask(message.content)
-        if masked != message.content:
-            message.content = masked
-            changed += 1
-    if changed:
-        await db.flush()
-        logger.info("Masked private values conversation=%s messages=%d", conversation_id, changed)
-    return changed

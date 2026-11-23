@@ -713,7 +713,12 @@ answers keep their empty patch.
   names the field and never echoes any value (the body fields are untyped so a validation error cannot
   echo them). `PUT /statement-password` `{account_id, password}` stores (or clears) one credit card's or
   loan's own statement password, encrypted on the account; 404 for an account that is neither (it calls
-  `statement_identity.set_statement_password`).
+  `statement_identity.set_statement_password`). Since #543 capture reads only private facts, so both
+  routes also write through `memory.private.set_private`, mapped as the `2026_11_23` migration maps them
+  (identity fields unscoped; each last four on the card with those digits, or on the one card with none
+  when exactly one number is left, else not stored; a card's or loan's password as `statement_password`
+  scoped to the account); a cleared field forgets its fact, and `statement.identity` reads the private
+  facts. Both routes are retired later in #543.
   `GET|PUT /settings` also return `statement: {identity: {first_name_set, last_name_set,
   date_of_birth_set, pan_set, card_last4s_set, mobile_set}, questions: [{account_id, account_name, issuer,
   status: "needs_password"|"wrong_password", statement_date}]}`: which parts are saved, and the cards
