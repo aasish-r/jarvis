@@ -272,11 +272,28 @@ async def _store_emails(db: AsyncSession, user_id: str, emails, report: SyncRepo
 
 
 async def _settle_failed(
-    db: AsyncSession, conn: FinanceGmailConnection, user_id: str, failed_ids, report: SyncReport
+    db: AsyncSession,
+    conn: FinanceGmailConnection,
+    user_id: str,
+    failed_ids,
+    report: SyncReport,
+    *,
+    scope: str = "",
 ) -> bool:
     """Retry Gmail-refused messages next pass (True = hold the cursors); give up on a
-    permanently failing one with a failed evidence stub so it cannot block forever."""
-    previous = json.loads(conn.fetch_retries or "{}")
+    permanently failing one with a failed evidence stub so it cannot block forever.
+
+    ``scope`` keeps each pass's counts apart in the one ``fetch_retries`` store (the
+    main sync uses ``""``, the Amazon Pay re-read ``"apay:"``): a pass rewrites only
+    its own entries, so neither resets the other's attempts.
+    """
+    stored = json.loads(conn.fetch_retries or "{}")
+
+    def mine(key: str) -> bool:
+        return key.startswith(scope) if scope else not key.startswith(_SCOPED_PREFIXES)
+
+    previous = {key[len(scope) :]: count for key, count in stored.items() if mine(key)}
+    others = {key: count for key, count in stored.items() if not mine(key)}
     retries: dict[str, int] = {}
     hold = False
     for message_id in failed_ids:
@@ -291,15 +308,18 @@ async def _settle_failed(
         else:
             retries[message_id] = attempts
             hold = True
-    conn.fetch_retries = json.dumps(retries) if retries else None
+    merged = {**others, **{f"{scope}{key}": count for key, count in retries.items()}}
+    conn.fetch_retries = json.dumps(merged) if merged else None
     return hold
 
 
 AMAZON_PAY_SOURCE = "amazonpay-reread"
 _AMAZON_PAY_DONE = "done"
 _AMAZON_PAY_PAGE = "page:"
-# A page token that would not fit the marker's watermark ends the re-read.
-_MAX_PAGE_TOKEN = 100
+_AMAZON_PAY_SCOPE = "apay:"
+_SCOPED_PREFIXES = (_AMAZON_PAY_SCOPE,)
+# A page token that would not fit the marker's watermark (128) ends the re-read.
+_MAX_PAGE_TOKEN = 128 - len(_AMAZON_PAY_PAGE)
 
 
 async def _amazon_pay_marker(db: AsyncSession, user_id: str) -> FinanceImportCursor | None:
@@ -329,6 +349,16 @@ async def reread_amazon_pay(
     ``finance_import_cursors`` marker (source ``amazonpay-reread``) holds the next
     page, then ``done``, so a re-run adds nothing. Never raises.
     """
+    if user_id in _in_flight:
+        return  # a sync for this owner is running; the next pass re-reads
+    _in_flight.add(user_id)
+    try:
+        await _reread_amazon_pay(db, user_id, fetcher=fetcher, max_messages=max_messages)
+    finally:
+        _in_flight.discard(user_id)
+
+
+async def _reread_amazon_pay(db: AsyncSession, user_id: str, *, fetcher, max_messages: int) -> None:
     fetcher = fetcher or gmail_client.fetch_pass
     try:
         conn = await get_connection(db, user_id)
@@ -366,12 +396,18 @@ async def reread_amazon_pay(
         report = SyncReport(status="synced", mode="backfill", listed=result.listed)
         await _store_emails(db, user_id, result.emails, report)
         marker = await _amazon_pay_marker(db, user_id)  # the commit above expired it
-        hold = await _settle_failed(db, conn, user_id, result.failed_ids, report)
+        hold = await _settle_failed(
+            db, conn, user_id, result.failed_ids, report, scope=_AMAZON_PAY_SCOPE
+        )
         if not hold:
             if marker is None:
                 marker = FinanceImportCursor(user_id=user_id, source=AMAZON_PAY_SOURCE)
                 db.add(marker)
             next_page = result.page_token
+            if next_page is not None and len(next_page) > _MAX_PAGE_TOKEN:
+                logger.warning(
+                    "finance amazon pay re-read stops: page token too long user=%s", user_id
+                )
             done = next_page is None or len(next_page) > _MAX_PAGE_TOKEN
             marker.watermark = _AMAZON_PAY_DONE if done else f"{_AMAZON_PAY_PAGE}{next_page}"
             marker.last_synced_at = _utcnow()

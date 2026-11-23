@@ -33,13 +33,13 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture.accounts import at_institution
+from app.domains.finance.capture.accounts import at_institution, institution_key
 from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
-from app.domains.finance.capture.trust import WALLET_INSTITUTIONS
+from app.domains.finance.capture.trust import WALLET_DKIM_DOMAINS, WALLET_INSTITUTIONS
 from app.domains.finance.models import FinanceAccount, FinanceTransaction
 from app.domains.finance.money import format_inr
 
@@ -118,8 +118,33 @@ async def wallet_ids(db: AsyncSession, user_id: str) -> set[str]:
     return {
         account.id
         for account in result.scalars().all()
-        if any(at_institution(account, name) for name in WALLET_INSTITUTIONS)
+        if any(
+            at_institution(account, name)
+            or (not account.institution and institution_key(account.name) == institution_key(name))
+            for name in WALLET_INSTITUTIONS
+        )
     }
+
+
+async def _carries_wallet_mail(db: AsyncSession, user_id: str, transaction_id: str) -> bool:
+    """The row already has a wallet's own mail as evidence (it paired once already)."""
+    found = await db.execute(
+        select(FinanceSourceRecord.id)
+        .join(
+            FinanceCaptureCandidate,
+            FinanceCaptureCandidate.source_record_id == FinanceSourceRecord.id,
+        )
+        .where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == transaction_id,
+            or_(
+                FinanceSourceRecord.dkim_domain.in_(list(WALLET_DKIM_DOMAINS)),
+                *(FinanceSourceRecord.dkim_domain.like(f"%.{d}") for d in WALLET_DKIM_DOMAINS),
+            ),
+        )
+        .limit(1)
+    )
+    return found.first() is not None
 
 
 def _payees(row: FinanceTransaction) -> list[str | None]:
@@ -177,6 +202,8 @@ async def find_pair(
     medium: FinanceTransaction | None = None
     for row in rows:
         if on_wallet:
+            if await _carries_wallet_mail(db, user_id, row.id):
+                continue  # that charge already has its Amazon mail: this is another payment
             # The Amazon mail: the bank or card side must name Amazon Pay or the merchant.
             named = names_wallet(*_payees(row), row.title) or same_merchant(names, _payees(row))
             if named:
