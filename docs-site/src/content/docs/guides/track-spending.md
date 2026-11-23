@@ -29,7 +29,21 @@ If you paid for others, only your part should count as spending. Say so:
 
 - "Dinner was 3,000, my share is 1,000."
 
-Jarvis keeps the full amount paid and records 1,000 as **My share**. Spending, categories and trends count only My share. You can fix a row later: "Change my share on that dinner to 750."
+Jarvis keeps the full amount paid and records 1,000 as **My share**. Spending, categories and trends count only My share. You can fix a row later: "Change my share on that dinner to 750." On Money the row shows −₹1,000 with "of ₹3,000" under it.
+
+### Paid for someone else
+
+When you pay for something that isn't yours at all and the person will pay you back, say who it was for:
+
+- "The train tickets today were for dad, he'll pay me back."
+
+Jarvis sets My share to 0 and writes "for dad" in the row's comment, so it never counts as your spending. On Money the row shows what you paid, in grey with no minus sign, and "Not yours · for dad" under it.
+
+- If it was a gift, say so ("dad's tickets are a gift"). A gift is your spending, under the **Gifts** Head.
+- Money you send to a relative, and money they send back, is **Family**: "that UPI is dad paying me back". It never counts as spending or as income.
+- If you forget who something was for, ask: "Who were the train tickets for?" or "What did I pay for dad this month?" Jarvis reads the comments to answer.
+
+Jarvis doesn't keep a list of who owes you. The comment is the record.
 
 ## 3. Check the month
 
