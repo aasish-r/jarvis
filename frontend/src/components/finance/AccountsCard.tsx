@@ -163,9 +163,14 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
                 ) : null}
               </div>
               <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
-                <Text variant="body" className="tabular-nums">
-                  {formatInr(account.balance_minor)}
-                </Text>
+                {account.kind === "wallet" && account.balance_as_of === null ? (
+                  // Nobody has stated this wallet's balance: never show ₹0.
+                  <Text variant="dim">Balance not set</Text>
+                ) : (
+                  <Text variant="body" className="tabular-nums">
+                    {formatInr(account.balance_minor)}
+                  </Text>
+                )}
                 <div className="flex flex-wrap items-center gap-x-3">
                   {account.discovered ? (
                     <Button

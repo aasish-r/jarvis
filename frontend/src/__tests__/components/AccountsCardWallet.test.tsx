@@ -62,4 +62,25 @@ describe("AccountsCard wallets (#544)", () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
     expect(onUpdate.mock.calls[0][1].balance_minor).toBe(124_000);
   });
+
+  it("lists a wallet with no stated balance as not set, never ₹0", () => {
+    render(
+      <AccountsCard
+        accounts={[
+          account(),
+          account({
+            id: "w2",
+            name: "FASTag",
+            balance_minor: 31_000,
+            balance_as_of: "2026-11-20T06:00:00Z",
+          }),
+        ]}
+        onCreate={vi.fn()}
+        onUpdate={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Balance not set")).toBeInTheDocument();
+    expect(screen.queryByText("₹0")).not.toBeInTheDocument();
+    expect(screen.getByText("₹310")).toBeInTheDocument();
+  });
 });
