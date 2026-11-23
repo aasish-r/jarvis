@@ -66,7 +66,13 @@ export function accountLabel(
   return `${name} ••${last4}`;
 }
 
-export type AmountTone = "spend" | "credit" | "invested" | "moved" | "family";
+export type AmountTone =
+  | "spend"
+  | "unshared"
+  | "credit"
+  | "invested"
+  | "moved"
+  | "family";
 
 /**
  * What the row's amount reads as. Spending shows My share with a minus; money
@@ -80,6 +86,13 @@ export function feedAmount(transaction: FinanceTransaction): {
 } {
   switch (transaction.direction) {
     case "expense":
+      // Paid for someone else: the total paid, unsigned and muted — never −₹0.
+      if (transaction.my_share_minor === 0) {
+        return {
+          text: formatInr(transaction.amount_minor),
+          tone: "unshared",
+        };
+      }
       return {
         text: formatInr(-transaction.my_share_minor),
         tone: "spend",
@@ -104,6 +117,21 @@ export function feedAmount(transaction: FinanceTransaction): {
     default:
       return { text: formatInr(transaction.amount_minor), tone: "moved" };
   }
+}
+
+/**
+ * What an expense says about its share beside the title: "Not yours" when
+ * My share is 0, "of ₹<total>" when it is only part, then the first line of
+ * the Comment. A full-share row (or any other direction) says nothing.
+ */
+export function shareParts(transaction: FinanceTransaction): string[] {
+  if (transaction.direction !== "expense") return [];
+  const { amount_minor: total, my_share_minor: mine } = transaction;
+  if (mine >= total) return [];
+  const parts = [mine === 0 ? "Not yours" : `of ${formatInr(total)}`];
+  const comment = transaction.note?.split(/\r?\n/)[0]?.trim();
+  if (comment) parts.push(comment);
+  return parts;
 }
 
 export interface FeedDay {
