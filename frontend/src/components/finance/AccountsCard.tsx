@@ -13,16 +13,16 @@ import {
 } from "../../ui";
 import { formatInr, minorToRupeeInput, parseRupeeInput } from "../../lib/money";
 import { accountLabel } from "./ledger";
+import type { AccountCreateBody } from "../../hooks/useFinance";
 import type {
   FinanceAccount,
-  FinanceAccountCreate,
   FinanceAccountKind,
   FinanceAccountUpdate,
 } from "../../types/finance";
 
 interface Props {
   accounts: FinanceAccount[];
-  onCreate(body: FinanceAccountCreate): Promise<void>;
+  onCreate(body: AccountCreateBody): Promise<void>;
   /** Any patch confirms a discovered account (the backend clears `discovered`). */
   onUpdate(id: string, body: FinanceAccountUpdate): Promise<void>;
 }
@@ -31,7 +31,7 @@ const KIND_LABEL: Record<FinanceAccountKind, string> = {
   bank: "Bank",
   credit_card: "Card",
   investment: "Investing",
-  wallet: "FASTag",
+  wallet: "Wallet",
   loan: "Loan",
 };
 
@@ -41,6 +41,8 @@ interface Draft {
   kind: FinanceAccountKind;
   balance: string;
   last4: string;
+  /** A wallet whose balance was never stated: a blank field leaves it unset. */
+  balanceUnstated: boolean;
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -48,6 +50,7 @@ const EMPTY_DRAFT: Draft = {
   kind: "bank",
   balance: "",
   last4: "",
+  balanceUnstated: false,
 };
 
 /**
@@ -73,11 +76,19 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
       kind: account.kind,
       balance: minorToRupeeInput(account.balance_minor),
       last4: account.last4 ?? "",
+      balanceUnstated:
+        account.kind === "wallet" && account.balance_as_of === null,
     });
   }
 
   async function handleSave() {
     if (!draft) return;
+    // A wallet's balance is optional: blank never sets it to ₹0 (a rename of
+    // an unstated wallet, or a new wallet, must leave it unknown).
+    const omitBalance =
+      draft.balance.trim() === "" &&
+      draft.kind === "wallet" &&
+      (!draft.id || draft.balanceUnstated);
     const balanceMinor = parseRupeeInput(draft.balance || "0");
     if (!draft.name.trim()) {
       setError("Give the account a name.");
@@ -87,12 +98,14 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
       setError("Enter a valid balance in rupees.");
       return;
     }
-    const body: FinanceAccountCreate = {
+    const fields = {
       name: draft.name.trim(),
       kind: draft.kind,
-      balance_minor: balanceMinor,
       last4: draft.last4.trim() ? draft.last4.trim() : null,
     };
+    const body: AccountCreateBody = omitBalance
+      ? fields
+      : { ...fields, balance_minor: balanceMinor };
     setSaving(true);
     setError(null);
     try {
@@ -234,7 +247,7 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
                 <option value="bank">Bank (money on hand)</option>
                 <option value="credit_card">Credit card (dues)</option>
                 <option value="investment">Investment platform</option>
-                <option value="wallet">FASTag (tolls)</option>
+                <option value="wallet">Wallet (FASTag, Amazon Pay)</option>
                 <option value="loan">Loan (owed)</option>
               </Select>
             </Field>
