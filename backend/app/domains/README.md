@@ -16,7 +16,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [conversation](./conversation/README.md) | The Conversation: the persistent thread of user and assistant turns, plus Capability execution, confirmation, approval, and undo. |
 | [daily_reflections](./daily_reflections/README.md) | The once-a-day AI reflection: a short narrative and one reflection question per local calendar date. |
 | [events](./events/README.md) | Generic, user-recorded dated `GenericEvent`s with a free-form JSON payload. |
-| [finance](./finance/README.md) | The owner's money ledger: bank, credit-card and loan accounts, Heads, the Expense primitive (total paid + My share), One-off flags, Bills, one itemised Available read over a payday window, and finance-owned planned/actual task costs. |
+| [finance](./finance/README.md) | The owner's money ledger: bank, credit-card and loan accounts, Heads, the Expense primitive (total paid + My share), One-off flags, Bills, one itemised Available read over a payday window, finance-owned planned/actual task costs, and the unlock resolver that opens locked card, loan and CAS statements from private facts (asking in the bell for what is missing). |
 | [fitness](./fitness/README.md) | Workout/activity logging, body-weight tracking, calorie and MET estimation, and the fitness dashboard, charts, and milestones. |
 | [foods](./foods/README.md) | The food catalogue, meal ingredients, and per-user unit conversions used to resolve and price meals. |
 | [gcal](./gcal/README.md) | Google Calendar integration: OAuth connection lifecycle, calendar selection, and read-through event fetches that feed the day plan. |
@@ -27,7 +27,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [journal](./journal/README.md) | The daily journal entry and the extraction run that turns it into suggestions. |
 | [learnings](./learnings/README.md) | A user's distilled lessons and the dated evidence that they were followed, drifted from, or noticed. |
 | [limitations](./limitations/README.md) | Distinct user intents the Assistant could not fulfil, auto-merged by similarity and counted as demand. |
-| [memory](./memory/README.md) | The "what Jarvis knows" record: durable facts in the user's words with provenance and an optional weekly recurrence, recalled across conversations, edited/forgotten through Capabilities, and reviewed in Settings. |
+| [memory](./memory/README.md) | The "what Jarvis knows" record: durable facts in the user's words with provenance and an optional weekly recurrence, recalled across conversations, edited/forgotten through Capabilities, and reviewed in Settings; also holds the encrypted private facts (name, date of birth, PAN, card last fours) that statement passwords are derived from. |
 | [mental](./mental/README.md) | Mental-fitness logs and the focus system: habits, focus dashboard/overview, the rule-based coach, and the plan-vs-reality overlay. |
 | [monthly_reflections](./monthly_reflections/README.md) | The month-scoped AI reflection: a narrative and one reflection question per calendar month. |
 | [notes](./notes/README.md) | The user's note lists: named collections of notes (body, URL, favourite, tags) that can be linked to tasks. |
