@@ -451,7 +451,7 @@ rule. Deleting a Bill deletes its links.
 
 ## Assistant surface
 
-Wallets ride on `finance.summary` too (`wallets`: one line per wallet from `wallets_summary`, quoted through `untrusted`; `wallets_label`), so "how much is in my Amazon Pay" and "what did I pay from it this month" need no new tool.
+Wallets ride on `finance.summary` too (`wallets`: one line per wallet from `wallets_summary`, quoted through `untrusted`; `wallets_label`), so "how much is in my Amazon Pay" and "what did I pay from it this month" need no new tool. The spend is for the asked month (`as_of`, "in October 2026" when it is not this month), reads "₹50 back" when refunds and cashback outweighed spending, and an unconfirmed wallet says "(not confirmed yet)"; the balance is always the balance now.
 
 All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes undoable:
 
