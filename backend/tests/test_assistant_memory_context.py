@@ -165,3 +165,40 @@ def test_memory_policy_keeps_recall_language_out_of_write_claims():
 
     assert "recall or list facts" in ASSISTANT_SYSTEM_PROMPT
     assert "do not describe them as" in ASSISTANT_SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_turn_says_a_private_fact_is_known_and_never_its_value(db, sample_user):
+    """#543 AC10/AC11: the per-turn context names saved private facts, not values."""
+    from app.domains.memory import private
+
+    await private.set_private(db, sample_user.id, "date_of_birth", None, "1990-04-07")
+    pan = "ABCDE1234F"  # a fixture PAN  # pragma: allowlist secret
+    await private.set_private(db, sample_user.id, "pan", None, pan)
+    llm = _CapturingLLM()
+
+    _ = [event async for event in stream_turn(db, sample_user.id, "hi", llm)]
+
+    prompt = llm.system_prompts[0]
+    assert "- Date of birth: known" in prompt
+    assert "- PAN: known" in prompt
+    assert "1990" not in prompt.split("PRIVATE DETAILS", 1)[1]
+    assert pan not in prompt
+    # The plain-facts digest stays free of private rows.
+    assert "FACTS YOU KNOW ABOUT THIS USER (from" not in prompt
+
+
+@pytest.mark.asyncio
+async def test_turn_has_no_private_block_without_private_facts(db, sample_user):
+    llm = _CapturingLLM()
+
+    _ = [event async for event in stream_turn(db, sample_user.id, "hi", llm)]
+
+    assert "PRIVATE DETAILS" not in llm.system_prompts[0]
+
+
+def test_memory_policy_routes_stated_private_details_to_remember():
+    from app.ai.assistant import ASSISTANT_SYSTEM_PROMPT
+
+    assert "saved privately" in ASSISTANT_SYSTEM_PROMPT
+    assert "never repeat" in ASSISTANT_SYSTEM_PROMPT

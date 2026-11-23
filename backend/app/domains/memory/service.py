@@ -12,6 +12,8 @@ Every write emits ``EffectResource.memory``; services flush, routers commit.
 from __future__ import annotations
 
 import logging
+import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -20,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.time import to_naive_utc
+from app.domains.memory import private as private_facts
 from app.domains.memory.models import (
     MEMORY_CATEGORIES,
     MEMORY_SOURCES,
@@ -422,3 +425,120 @@ async def _user_zone(db: AsyncSession, user_id: str) -> ZoneInfo:
     from app.core.time import user_tz
 
     return await user_tz(db, user_id)
+
+
+# --- Private facts in the Conversation (#543) ----------------------------------
+#
+# The model never sees a private value after the turn that stated it: the per-turn
+# context says only which facts are known, and every stored copy of a stated value
+# (the user's message, the reply, the tool-call arguments) is masked.
+
+PRIVATE_MASK = "••••"
+PRIVATE_CONTEXT_HEADER = (
+    "PRIVATE DETAILS THE USER HAS SAVED. Their values are hidden from you and only "
+    "code uses them, to open the user's locked statements. Never ask the user to "
+    "repeat one, and never guess or repeat a value:"
+)
+
+_SEPARATORS = r"[\s\-./]*"
+_BEFORE = r"(?<![A-Za-z0-9])"
+_AFTER = r"(?![A-Za-z0-9])"
+_MONTH_WORDS = (
+    ("january", "jan"),
+    ("february", "feb"),
+    ("march", "mar"),
+    ("april", "apr"),
+    ("may",),
+    ("june", "jun"),
+    ("july", "jul"),
+    ("august", "aug"),
+    ("september", "sept", "sep"),
+    ("october", "oct"),
+    ("november", "nov"),
+    ("december", "dec"),
+)
+
+
+def private_fact_line(state: private_facts.PrivateFactState) -> str:
+    """One context line for a set fact: its label and "known", never a value."""
+    label = state.label
+    field_label = private_facts.FIELD_LABELS.get(state.field, state.field)
+    if state.field in {"card_last4", "statement_password"} and label not in {
+        field_label,
+        private_facts.default_label(state.field, state.scope),
+    }:
+        label = f"{field_label} for {label}"
+    return f"- {label}: known"
+
+
+async def private_context_block(db: AsyncSession, user_id: str) -> str:
+    """The per-turn block naming each saved private fact as known; ``""`` when none.
+
+    Built from ``private_state`` (labels and set-flags only), so it decrypts nothing.
+    """
+    states = await private_facts.private_state(db, user_id)
+    if not states:
+        return ""
+    return "\n".join([PRIVATE_CONTEXT_HEADER, *(private_fact_line(state) for state in states)])
+
+
+def _spaced(chars: str) -> str:
+    """``chars`` with separators allowed between them, case-insensitively matched."""
+    return _SEPARATORS.join(re.escape(char) for char in chars)
+
+
+def _date_patterns(value: date) -> list[str]:
+    day = rf"0?{value.day}"
+    month = rf"0?{value.month}"
+    year = rf"(?:{value.year}|{value.year % 100:02d})"
+    numeric_sep = r"[\s/.\-]?"
+    day_word = rf"0?{value.day}(?:st|nd|rd|th)?"
+    month_word = "(?:" + "|".join(_MONTH_WORDS[value.month - 1]) + r")\.?"
+    return [
+        rf"{day}{numeric_sep}{month}{numeric_sep}{year}",
+        rf"{month}{numeric_sep}{day}{numeric_sep}{year}",
+        rf"{value.year}{numeric_sep}{month}{numeric_sep}{day}",
+        rf"{day_word}[\s,\-]*(?:of\s+)?{month_word}[\s,\-]*{year}",
+        rf"{month_word}[\s,\-]*{day_word}[\s,\-]*{year}",
+    ]
+
+
+def private_value_patterns(field_name: str, value: str) -> list[re.Pattern[str]]:
+    """Patterns that find a stated private value in free text, for masking.
+
+    Tolerates the spacing, punctuation and case a person types ("abcde 1234 f",
+    "+91 98765-43210", "7th April 1990"). An unknown field or an invalid value
+    still masks its literal text. Never logs anything.
+    """
+    raw = value.strip() if isinstance(value, str) else ""
+    if not raw:
+        return []
+    sources: list[str] = []
+    try:
+        cleaned = private_facts.clean_value(field_name, raw)
+    except private_facts.InvalidPrivateFact:
+        cleaned = None
+    if field_name == "date_of_birth" and cleaned:
+        sources.extend(_date_patterns(date.fromisoformat(cleaned)))
+    elif field_name == "mobile" and cleaned:
+        sources.append(r"(?:\+?\s*91[\s\-]*|0)?" + _spaced(cleaned))
+    for literal in dict.fromkeys(item for item in (raw, cleaned) if item):
+        compact = "".join(char for char in literal if char.isalnum())
+        if compact:
+            sources.append(_spaced(compact))
+        sources.append(re.escape(literal))
+    return [re.compile(_BEFORE + source + _AFTER, re.IGNORECASE) for source in sources]
+
+
+def mask_private_text(text: str, patterns: list[re.Pattern[str]]) -> str:
+    """``text`` with every match of ``patterns`` replaced by the mask."""
+    for pattern in patterns:
+        text = pattern.sub(PRIVATE_MASK, text)
+    return text
+
+
+def private_masker(patterns: list[re.Pattern[str]]) -> Callable[[str], str]:
+    """A ``str -> str`` masker over ``patterns`` (identity when there are none)."""
+    if not patterns:
+        return lambda text: text
+    return lambda text: mask_private_text(text, patterns) if text else text
