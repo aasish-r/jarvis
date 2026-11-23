@@ -395,9 +395,9 @@ class FinanceSettings(OwnedBase, TimestampMixin):
         LargeBinary, nullable=True
     )
     cas_rta_password_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    # The Statement identity (#528): one Fernet-encrypted JSON blob (first name, last
-    # name, date of birth, PAN, optional card last-4s) the statement password patterns
-    # are derived from. Write-only: no read ever returns a value, only which fields are set.
+    # Legacy (#528): the old Statement identity blob. Nothing writes or reads it since
+    # #543 moved these details to private facts in Memory (ADR-0058); kept only so the
+    # 2026_11_23 migration can downgrade. The two CAS password columns above likewise.
     statement_identity_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     # The owner's home city override (#361); NULL means inferred from spending.
     home_city: Mapped[str | None] = mapped_column(String(120), nullable=True)

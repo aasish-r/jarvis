@@ -1,7 +1,8 @@
 """CAS emails → holdings: fetch, decrypt, parse, replace (#359).
 
 The pass runs right after the email-extraction pass (``processor.run_after_sync``)
-and again whenever the owner saves a CAS password:
+and again whenever a ``statement_unlock`` bell answer requeues a locked CAS
+(``unlock_answers``):
 
 1. **Queue.** Gmail evidence whose DKIM domain is on ``cas.CAS_DKIM_DOMAINS``,
    that carries a PDF, and that triage or the model read as a statement gets

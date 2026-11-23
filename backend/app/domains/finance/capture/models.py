@@ -340,8 +340,8 @@ class FinanceCasStatement(OwnedBase, TimestampMixin):
 
 
 # Where one card statement is in the facts import (#528). ``needs_password`` and
-# ``wrong_password`` are the quiet per-card question; they return to ``pending`` only
-# when the owner saves that card's password or the Statement identity.
+# ``wrong_password`` wait on the owner (``waiting_on`` says for what); they return to
+# ``pending`` when a ``statement_unlock`` bell answer supplies it (``unlock_answers``).
 CARD_STATEMENT_STATUSES = (
     "pending",
     "needs_password",

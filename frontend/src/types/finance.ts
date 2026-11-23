@@ -331,72 +331,7 @@ export interface FinanceTrends {
   current_month_probably_spending_count?: number;
 }
 
-/** Where the newest CAS statement is in the holdings import (#359). */
-export type FinanceCasStatus =
-  | "none"
-  | "pending"
-  | "needs_password"
-  | "wrong_password"
-  | "unreadable"
-  | "ok";
-
-/**
- * CAS passwords are per scope: `depository` (NSDL/CDSL, usually the PAN) and
- * `rta` (CAMS/KFintech, owner-chosen). Write-only: a read only says whether
- * each is set, with the newest statement's state for that scope.
- */
-export type FinanceCasScope = "depository" | "rta";
-
-export interface FinanceCasScopeState {
-  password_set: boolean;
-  status: FinanceCasStatus;
-  statement_date: string | null;
-}
-
-export type FinanceCasState = Record<FinanceCasScope, FinanceCasScopeState>;
-
-/** Which parts of the Statement identity are saved (#528). Never a value. */
-export interface FinanceStatementIdentityState {
-  first_name_set: boolean;
-  last_name_set: boolean;
-  date_of_birth_set: boolean;
-  pan_set: boolean;
-  card_last4s_set: boolean;
-  mobile_set: boolean;
-}
-
-/** One card whose statement PDF is locked and needs its own password (#528). */
-export interface FinanceStatementQuestion {
-  account_id: string;
-  account_name: string;
-  /** Display only. */
-  issuer: string;
-  /** The account's institution ("HDFC Bank"): the scope a customer ID is saved under. */
-  institution?: string | null;
-  status: "needs_password" | "wrong_password";
-  statement_date: string | null;
-}
-
-export interface FinanceStatementState {
-  identity: FinanceStatementIdentityState;
-  questions: FinanceStatementQuestion[];
-}
-
-/** Parts to save; a key sent as `null` clears it. Write-only. */
-export interface FinanceStatementIdentityUpdate {
-  first_name?: string | null;
-  last_name?: string | null;
-  date_of_birth?: string | null;
-  pan?: string | null;
-  card_last4s?: string[] | null;
-  mobile?: string | null;
-}
-
 export interface FinanceSettings {
-  /** Absent on a backend without CAS support (#359). */
-  cas?: FinanceCasState;
-  /** Absent on a backend without card statements (#528). */
-  statement?: FinanceStatementState;
   payday_day: number;
   buffer_minor: number;
   currency: string;
