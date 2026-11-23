@@ -42,7 +42,7 @@ from app.domains.learnings.models import Learning
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.suggestions import coaching as coaching_suggestions
-from app.domains.suggestions import finance_renewal, finance_review, finance_statement_password
+from app.domains.suggestions import finance_renewal, finance_review, statement_unlock
 from app.domains.suggestions.models import Suggestion
 from app.domains.suggestions.schemas import SuggestionFieldsEdit
 from app.domains.tasks import creation
@@ -69,8 +69,12 @@ GOAL_NUDGE_COOLDOWN_DAYS = 14
 
 # Types retired from the product. A pending row can only exist in a database
 # that has not run the retirement migration; reads hide it rather than render a
-# dead affordance, and the migration dismisses it.
-RETIRED_SUGGESTION_TYPES: tuple[str, ...] = ("coaching_candidate",)
+# dead affordance, and the migration dismisses it. ``finance_statement_password``
+# (#537) was replaced by ``statement_unlock`` (#543): an old pending row is hidden.
+RETIRED_SUGGESTION_TYPES: tuple[str, ...] = (
+    "coaching_candidate",
+    "finance_statement_password",  # pragma: allowlist secret
+)
 
 #: Approving a goal nudge is the "keep it active" answer for both generated
 #: variants: ``activate`` (inactive goal) and ``park_or_keep`` (slipping active
@@ -1247,15 +1251,16 @@ async def _materialize_finance_renewal(
     raise ValueError("A renewal prompt is opened from the bell and answered, not approved")
 
 
-async def _materialize_finance_statement_password(
+async def _materialize_statement_unlock(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
-    raise ValueError("A statement-password need is answered in Money settings, not approved")
+    raise ValueError("A statement unlock need is answered in the bell, not approved")
 
 
-def _validate_finance_statement_password(suggestion: Suggestion, source_date: date) -> None:
-    if not (suggestion.parsed_data or {}).get("account_id"):
-        raise ValueError("A statement-password need names the card it is for")
+def _validate_statement_unlock(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if parsed.get("need") not in ("fact", "password") or not parsed.get("key"):
+        raise ValueError("A statement unlock need names what it waits on")
 
 
 def _validate_finance_renewal(suggestion: Suggestion, source_date: date) -> None:
@@ -1351,10 +1356,10 @@ REGISTRY: dict[str, Materializer] = {
     finance_renewal.FINANCE_RENEWAL: Materializer(
         "finance_bills", _validate_finance_renewal, _materialize_finance_renewal
     ),
-    finance_statement_password.FINANCE_STATEMENT_PASSWORD: Materializer(
+    statement_unlock.STATEMENT_UNLOCK: Materializer(
         "finance_accounts",
-        _validate_finance_statement_password,
-        _materialize_finance_statement_password,
+        _validate_statement_unlock,
+        _materialize_statement_unlock,
     ),
 }
 

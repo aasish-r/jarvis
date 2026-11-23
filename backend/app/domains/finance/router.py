@@ -10,16 +10,33 @@ from __future__ import annotations
 
 import logging
 from datetime import date
+from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, loans, service, statement_bell, wallets
+from app.domains.finance import holdings, loans, service, statement_bell, unlock_answers, wallets
 from app.domains.finance.capture import card_statements, cas_import, statement_identity
+from app.domains.finance.capture.unlock_contract import (
+    UnlockFactRequest,
+    UnlockFactResponse,
+    UnlockPasswordRequest,
+    UnlockPasswordResponse,
+)
 from app.domains.finance.schemas import (
     CAS_PASSWORD_MAX,
     AccountCreate,
@@ -67,6 +84,7 @@ from app.domains.finance.schemas import (
     serialize_payee_rule,
     serialize_settings,
 )
+from app.domains.memory import private as private_facts
 
 logger = logging.getLogger(__name__)
 
@@ -689,6 +707,73 @@ async def put_statement_password_route(
     if stored:
         background.add_task(card_statements.run_user_import, current_user.id)
     return await _statement_state(db, current_user.id)
+
+
+# --- Statement unlock answers (#543) ------------------------------------------
+
+
+def _parse_secret_body(model, body: Any):
+    """Validate a body that carries a value or a password, refusing without echoing it.
+
+    FastAPI's own 422 lists each error's ``input`` (the whole body for a model-level
+    check), which would send the secret back; this keeps the location and message only.
+    """
+    try:
+        return model.model_validate(body)
+    except ValidationError as exc:
+        errors = exc.errors(include_url=False, include_context=False, include_input=False)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=[{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in errors],
+        ) from None
+
+
+@router.post("/unlock/fact", response_model=UnlockFactResponse)
+async def unlock_fact_route(
+    body: Any = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UnlockFactResponse:
+    """Answer a ``statement_unlock`` fact item: save the private fact, retry now.
+
+    Saves the fact privately, requeues every statement waiting on it and runs the
+    capture pass straight away. The response counts what opened and what still
+    waits; it never echoes the value, and a refusal names the field only.
+    Body: ``UnlockFactRequest`` (``{field, scope?, value}``).
+    """
+    req = _parse_secret_body(UnlockFactRequest, body)
+    try:
+        return await unlock_answers.answer_fact(db, current_user.id, req)
+    except private_facts.InvalidPrivateFact as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+
+
+@router.post("/unlock/password", response_model=UnlockPasswordResponse)
+async def unlock_password_route(
+    body: Any = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UnlockPasswordResponse:
+    """Answer a ``statement_unlock`` password item: learn from it or keep it, retry now.
+
+    A password a recipe rebuilds teaches that format for the issuer and is not kept;
+    one a tried format almost rebuilds corrects that fact (``corrected_fact``, undone
+    through the memory restore path); any other is kept privately for that account
+    or CAS scope. The response never echoes the password.
+    Body: ``UnlockPasswordRequest`` (``{account_id | cas_scope, password}``).
+    """
+    req = _parse_secret_body(UnlockPasswordRequest, body)
+    try:
+        return await unlock_answers.answer_password(db, current_user.id, req)
+    except unlock_answers.AccountNotFound:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Account not found."
+        ) from None
+    except private_facts.InvalidPrivateFact as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
 
 
 # --- Holdings -----------------------------------------------------------------

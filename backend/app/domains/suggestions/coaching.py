@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
-from app.domains.suggestions import finance_renewal, finance_review, finance_statement_password
+from app.domains.suggestions import finance_renewal, finance_review, statement_unlock
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
@@ -78,13 +78,13 @@ def is_coaching(suggestion_type: str | None) -> bool:
 
 #: Bell items that are opened into a Conversation and answered there, never
 #: approved: a check-back, a Money question (``finance_review``), a renewal
-#: prompt (``finance_renewal``) and a statement-password need
-#: (``finance_statement_password``, which opens Money settings, never a chat).
+#: prompt (``finance_renewal``) and a locked statement's unlock need
+#: (``statement_unlock``, answered in the bell itself, never in a chat).
 OPENED_NOT_APPROVED_TYPES: tuple[str, ...] = (
     COACHING_CHECK_BACK,
     finance_review.FINANCE_REVIEW,
     finance_renewal.FINANCE_RENEWAL,
-    finance_statement_password.FINANCE_STATEMENT_PASSWORD,
+    statement_unlock.STATEMENT_UNLOCK,
 )
 
 
@@ -110,8 +110,8 @@ def suggestion_bell_rank(suggestion: Suggestion) -> int:
         return finance_review.bell_rank(suggestion.parsed_data)
     if finance_renewal.is_finance_renewal(suggestion.type):
         return finance_renewal.RENEWAL_RANK
-    if finance_statement_password.is_finance_statement_password(suggestion.type):
-        return finance_statement_password.STATEMENT_PASSWORD_RANK
+    if statement_unlock.is_statement_unlock(suggestion.type):
+        return statement_unlock.STATEMENT_UNLOCK_RANK
     return bell_rank(suggestion.type)
 
 
