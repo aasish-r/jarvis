@@ -16,6 +16,7 @@ import { ReadErrorCard } from "./ReadErrorCard";
 import {
   accountLabel,
   feedAmount,
+  shareParts,
   groupByDay,
   type AmountTone,
 } from "./ledger";
@@ -68,6 +69,7 @@ const FILTERS: { id: Exclude<FeedFilter, "review">; label: string }[] = [
 
 const AMOUNT_TONE: Record<AmountTone, TextTone> = {
   spend: "primary",
+  unshared: "muted",
   credit: "primary",
   invested: "gold",
   moved: "dim",
@@ -253,6 +255,7 @@ function FeedRow({
     subParts.push(row.flow === "in" ? "From family" : "To family");
   }
   if (row.place) subParts.push(row.place);
+  const shareLine = shareParts(row);
 
   return (
     <li
@@ -274,6 +277,11 @@ function FeedRow({
               {subParts.length > 0 ? (
                 <Text variant="muted" className="min-w-0 break-words">
                   {subParts.join(" · ")}
+                </Text>
+              ) : null}
+              {shareLine.length > 0 ? (
+                <Text variant="muted" className="min-w-0 max-w-full truncate">
+                  {shareLine.join(" · ")}
                 </Text>
               ) : null}
               {row.cashback ? <Chip variant="neutral">Cashback</Chip> : null}

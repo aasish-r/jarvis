@@ -148,6 +148,27 @@ describe("finance.review View Component", () => {
     ).toHaveAttribute("href", "https://mail.google.com/mail/u/0/#all/abc");
   });
 
+  it("reads My share: ₹0 is the unsigned muted total, 'Not yours' in the meta", () => {
+    renderView(
+      payload({
+        transaction: row({ my_share_minor: 0, note: "for dad" }),
+      }),
+    );
+    const view = screen.getByTestId("finance-review-view");
+    const amount = within(view).getByText("₹3,883");
+    expect(amount.className).toContain("text-text-muted");
+    expect(view).not.toHaveTextContent("−₹");
+    expect(view).toHaveTextContent("Visakhapatnam · Not yours");
+    expect(view).not.toHaveTextContent("for dad");
+  });
+
+  it("reads a partial share as −My share with 'of ₹total'", () => {
+    renderView(payload({ transaction: row({ my_share_minor: 100000 }) }));
+    const view = screen.getByTestId("finance-review-view");
+    expect(view).toHaveTextContent("−₹1,000");
+    expect(view).toHaveTextContent("Visakhapatnam · of ₹3,883");
+  });
+
   it("answers in one tap through the answer action", async () => {
     const invoke = renderView();
 
