@@ -831,6 +831,8 @@ async def _merge(
                 day=debit.occurred_on,
                 account=account,
             )
+            if remaining[0] == pipeline.REASON_DUPLICATE:
+                question = await pipeline.row_duplicate_question(db, user_id, question, debit)
             update["review_question"] = question
             update["review_options"] = options
         if staged is not None:
@@ -1127,6 +1129,8 @@ async def _apply_flow(
                 account=account,
                 issuer=flow.issuer,
             )
+            if reasons[0] == pipeline.REASON_DUPLICATE:
+                question = await pipeline.row_duplicate_question(db, user_id, question, row)
             update.update(
                 {"status": "needs_review", "review_question": question, "review_options": options}
             )
@@ -1485,6 +1489,18 @@ async def raise_hygiene_questions(db: AsyncSession, user_id: str) -> int:
             day=row.occurred_on,
             account=account,
         )
+        if reason == pipeline.REASON_DUPLICATE:
+            repeat = await pipeline._find_related_repeat(  # noqa: SLF001 - the capture matcher
+                db,
+                user_id,
+                candidate,
+                exclude_transaction_id=row.id,
+                direction=row.direction,
+                flow=row.flow,
+            )
+            question = await pipeline.row_duplicate_question(
+                db, user_id, question, row, earlier=repeat.transaction_id
+            )
         candidate.status = pipeline.STAGED
         candidate.review_reasons = [reason]
         candidate.transaction_id = row.id

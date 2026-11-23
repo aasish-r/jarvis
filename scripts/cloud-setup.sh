@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install everything a Claude Code cloud session needs to run the backend and
 # frontend tests, lint and typecheck (make test-backend / test-frontend / lint /
-# typecheck). Wired as a SessionStart hook in .claude/settings.json; see
+# typecheck) and, for e2e, Playwright Chromium. Wired as a SessionStart hook in .claude/settings.json; see
 # docs/agents/cloud-sessions.md.
 #
 # - Runs only in cloud sessions (CLAUDE_CODE_REMOTE=true); local sessions,
@@ -90,6 +90,21 @@ else
   log "frontend deps up to date"
 fi
 
+# ── Playwright Chromium (journey specs + tester exploration) ─────────────────
+# Needs cdn.playwright.dev / playwright.download.prss.microsoft.com on the
+# environment's network allowlist (docs/agents/cloud-sessions.md). A blocked
+# download only warns: tests, lint and typecheck don't need the browser.
+pw_version="$(cd frontend && node -p 'require("@playwright/test/package.json").version' 2>/dev/null || echo none)"
+pw_stamp="frontend/node_modules/.cloud-setup.playwright"
+if [ "$pw_version" != "none" ] && [ "$(cat "$pw_stamp" 2>/dev/null)" != "$pw_version" ]; then
+  log "installing Chromium for Playwright $pw_version"
+  if (cd frontend && { npx playwright install --with-deps chromium || npx playwright install chromium; }) >&2; then
+    echo "$pw_version" >"$pw_stamp"
+  else
+    log "WARNING: Chromium download failed (network allowlist?); e2e unavailable in this session"
+  fi
+fi
+
 # ── Git pre-commit hooks (same as `make setup`) ──────────────────────────────
 precommit_hook="$(git rev-parse --git-path hooks/pre-commit)"
 if ! grep -qs "pre-commit" "$precommit_hook"; then
@@ -97,4 +112,4 @@ if ! grep -qs "pre-commit" "$precommit_hook"; then
   (cd backend && uv run pre-commit install && uv run pre-commit install-hooks)
 fi
 
-log "ready: make test-backend | make test-frontend | make lint | make typecheck"
+log "ready: make test-backend | make test-frontend | make lint | make typecheck | make e2e-staging"

@@ -1688,6 +1688,10 @@ async def _confirm_account(db: AsyncSession, user_id: str, account: FinanceAccou
             day=row.occurred_on,
             account=account,
         )
+        if remaining[0] == "possible_duplicate":
+            from app.domains.finance.capture import pipeline  # lazy: capture builds on this
+
+            question = await pipeline.row_duplicate_question(db, user_id, question, row)
         row.review_question = question
         row.review_options = await _review_options(db, user_id, options)
         candidate.review_reasons = remaining
@@ -2127,6 +2131,10 @@ async def update_transaction(
             day=transaction.occurred_on,
             account=await get_account(db, user_id, transaction.account_id),
         )
+        if next_reasons[0] == "possible_duplicate":
+            from app.domains.finance.capture import pipeline  # lazy: capture builds on this
+
+            question = await pipeline.row_duplicate_question(db, user_id, question, transaction)
         transaction.review_question = question
         transaction.review_options = await _review_options(db, user_id, options)
     await _sync_candidates(

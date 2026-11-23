@@ -18,7 +18,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, loans, service, statement_bell
+from app.domains.finance import holdings, loans, service, statement_bell, wallets
 from app.domains.finance.capture import card_statements, cas_import, statement_identity
 from app.domains.finance.schemas import (
     CAS_PASSWORD_MAX,
@@ -61,6 +61,7 @@ from app.domains.finance.schemas import (
     TrendsResponse,
     ValueLinkResponse,
     ValueLinkSet,
+    WalletsResponse,
     serialize_account,
     serialize_head,
     serialize_payee_rule,
@@ -103,7 +104,20 @@ async def list_accounts_route(
     db: AsyncSession = Depends(get_db),
 ):
     accounts = await service.list_accounts(db, current_user.id, include_archived=include_archived)
-    return [serialize_account(account) for account in accounts]
+    return await _serialize_accounts(db, current_user.id, accounts)
+
+
+async def _serialize_accounts(db: AsyncSession, user_id: str, accounts) -> list[AccountResponse]:
+    """Accounts as the client sees them: a wallet's balance is its current one
+    (``wallets.current_balances``), so a re-typed balance starts from what was shown."""
+    balances = await wallets.current_balances(db, user_id, accounts)
+    out = []
+    for account in accounts:
+        item = serialize_account(account)
+        if balances.get(account.id) is not None:
+            item.balance_minor = balances[account.id]
+        out.append(item)
+    return out
 
 
 @router.post("/accounts", response_model=AccountResponse)
@@ -114,7 +128,7 @@ async def create_account_route(
 ):
     account = await service.create_account(db, current_user.id, req.model_dump(exclude_unset=True))
     await db.commit()
-    return serialize_account(account)
+    return (await _serialize_accounts(db, current_user.id, [account]))[0]
 
 
 @router.patch("/accounts/{account_id}", response_model=AccountResponse)
@@ -134,7 +148,7 @@ async def update_account_route(
     except ValueError as exc:
         raise _bad_request(exc) from exc
     await db.commit()
-    return serialize_account(updated)
+    return (await _serialize_accounts(db, current_user.id, [updated]))[0]
 
 
 # --- Heads --------------------------------------------------------------------
@@ -686,6 +700,15 @@ async def loans_route(
     current_user: User = Depends(get_current_user),
 ) -> LoansResponse:
     return await loans.loans_response(db, current_user.id)
+
+
+@router.get("/wallets", response_model=WalletsResponse)
+async def wallets_route(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> WalletsResponse:
+    """Every live wallet with its balance (``None`` until set) and this month's spend."""
+    return await wallets.wallets_response(db, current_user.id)
 
 
 @router.get("/holdings", response_model=HoldingsResponse)
