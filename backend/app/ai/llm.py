@@ -286,6 +286,14 @@ class LiteLLMClient:
                 scope=scope,
             )
 
+    async def complete_with_web_search(self, prompt: str, system_prompt: str | None = None) -> str:
+        """One completion that may search the web first; the model's final text.
+
+        Anthropic models get the server-side ``web_search`` tool; other providers
+        get LiteLLM's ``web_search_options``. Raises on failure like ``complete``.
+        """
+        return await _complete_with_web_search(self, prompt, system_prompt)
+
     async def complete_tool_call(
         self,
         prompt: str,
@@ -499,6 +507,69 @@ class LiteLLMClient:
                 error_class=error_class,
                 scope=scope,
             )
+
+
+# Anthropic's server-side web search tool: the provider runs the searches and the
+# reply is one finished message. ``max_uses`` bounds the cost of a single call.
+ANTHROPIC_WEB_SEARCH_TOOL: dict[str, Any] = {
+    "type": "web_search_20250305",
+    "name": "web_search",
+    "max_uses": 3,
+}
+WEB_SEARCH_TIMEOUT_SECONDS = 90.0
+
+
+@runtime_checkable
+class WebSearchClient(Protocol):
+    """An ``LLMClient`` that can also answer from a live web search."""
+
+    async def complete_with_web_search(
+        self, prompt: str, system_prompt: str | None = None
+    ) -> str: ...
+
+
+async def _complete_with_web_search(
+    client: "LiteLLMClient", prompt: str, system_prompt: str | None = None
+) -> str:
+    messages: list[dict] = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
+    messages.append({"role": "user", "content": prompt})
+
+    kwargs: dict[str, Any] = {
+        "model": client.model,
+        "messages": messages,
+        "api_key": client.api_key if client.api_key else None,
+        "timeout": WEB_SEARCH_TIMEOUT_SECONDS,
+        **client._provider_params(),
+    }
+    if client.provider == "anthropic":
+        kwargs["tools"] = [dict(ANTHROPIC_WEB_SEARCH_TOOL)]
+    else:
+        # LiteLLM maps this to each provider's own search option; one that has
+        # none rejects the call, which the caller treats as "no answer".
+        kwargs["web_search_options"] = {"search_context_size": "medium"}
+
+    logger.info("LLM web search call model=%s prompt_len=%d", client.model, len(prompt))
+    scope = telemetry.current_scope()
+    started = time.monotonic()
+    tokens: tuple[int | None, int | None] = (None, None)
+    status = telemetry.STATUS_OK
+    error_class: str | None = None
+    try:
+        response = await asyncio.wait_for(
+            _acompletion_with_retry(**kwargs), timeout=WEB_SEARCH_TIMEOUT_SECONDS
+        )
+        tokens = _add_usage(tokens, getattr(response, "usage", None))
+        return response.choices[0].message.content or ""
+    except Exception as exc:
+        status = telemetry.STATUS_ERROR
+        error_class = type(exc).__name__
+        raise
+    finally:
+        await client._record_call(
+            started=started, tokens=tokens, status=status, error_class=error_class, scope=scope
+        )
 
 
 def get_llm_client(model: str | None = None) -> LLMClient:
