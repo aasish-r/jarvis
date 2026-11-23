@@ -25,7 +25,7 @@ Money is your personal ledger. It keeps your bank and card accounts, your expens
 
 ### Connect Gmail and accounts
 
-Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform" and "FASTag (tolls)". You can archive an account you no longer use. Statements for holdings and cards arrive as Gmail attachments; you give Jarvis the passwords and details once in Money settings, and they are write-only.
+Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform" and "Wallet (FASTag, Amazon Pay)". You can archive an account you no longer use. Statements for holdings and cards arrive as Gmail attachments; you give Jarvis the passwords and details once in Money settings, and they are write-only.
 
 ### Log an expense
 
@@ -81,6 +81,16 @@ A **loan account** is money you owe, such as a loan against shares, a home loan 
 
 Interest and charges due show only when they are above zero. A row the report doesn't state is left out. If your cover is short, a warning shows "Short by ₹X: the lender may ask you to add collateral or repay". Payments made since the report are taken off what you owe, and the shortfall is worked out again.
 
+### Wallets
+
+A **wallet** is any prepaid balance you spend from, such as a FASTag or your Amazon Pay balance. It is not money on hand and never counts in **Available**.
+
+**Amazon Pay.** Amazon Pay's own "payment successful" emails are booked as spending from an Amazon Pay wallet, which Jarvis creates for you the first time one arrives. If your bank or card also reports the same payment, you still see one row. Jarvis merges the two when the charge names Amazon Pay or the same shop; otherwise it asks "same payment?". A refund or cashback into your Amazon Pay balance goes back into the wallet. Jarvis reads your past Amazon Pay mail once.
+
+**Top-ups are moved, not spent.** Adding money to your Amazon Pay balance from a bank or card is **Moved between yours**. The spending is counted when the wallet pays for something.
+
+**The Wallets block.** Money shows a **Wallets** block under the Loan card, once you have a wallet. Each wallet lists what you spent from it this month and its balance. Until you tell Jarvis the balance, tap **Set balance** and type it. After that, payments, refunds and top-ups move it for you. The block says "Not part of Available".
+
 ### Investments and family
 
 The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual funds and bonds. They come from your latest statement and are "Not live prices." Money sent to or received from family appears on its own "Family" line and is never counted as spending or income.
@@ -94,6 +104,7 @@ The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual fund
 - "That Swiggy one is Dining, and always do that for Swiggy."
 - "Set ₹8,000 as the planned cost of the flight-booking task."
 - "How much do I owe on my loan, and is my pledge safe?"
+- "How much is in my Amazon Pay, and what did I pay from it this month?"
 
 Money changes apply straight away with an "Undo" button. Deleting an expense from its drawer also shows an undo toast. See [trust and privacy](/start/trust-and-privacy/). Jarvis can't add Heads or rename accounts for you.
 
@@ -105,5 +116,6 @@ See [everything the assistant can do](/assistant/capabilities/).
 - **Head**: an expense category.
 - **One-off**: an irregular spend, flagged so trends can separate it.
 - **Moved between yours**: transfers between your own accounts, never spending.
+- **Wallet**: a prepaid balance you spend from, such as a FASTag or Amazon Pay. Never part of Available.
 - **Owed**: what a loan account still costs you to clear. Never part of Available.
 - **Money on hand**: the sum of your bank balances only.
