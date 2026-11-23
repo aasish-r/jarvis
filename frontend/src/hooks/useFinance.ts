@@ -25,6 +25,7 @@ import {
   fetchHoldings,
   fetchLoans,
   fetchMonth,
+  fetchWallets,
   fetchOverview,
   fetchSettings,
   getGmailConnectUrl,
@@ -286,6 +287,27 @@ export function useFinanceLoans() {
   });
 }
 
+/** Live wallets (#544); `data === null` means the read isn't shipped yet. */
+export function useWallets() {
+  return useQuery({
+    // Under the `["finance"]` family, so the finance effect refetches it too.
+    queryKey: [...queryKeys.finance.all(), "wallets"],
+    queryFn: fetchWallets,
+    staleTime: QUERY_STALE_MS,
+  });
+}
+
+/** State a wallet's balance through the account PATCH; the finance reads follow. */
+export function useSetWalletBalance() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, balanceMinor }: { id: string; balanceMinor: number }) =>
+      updateAccount(id, { balance_minor: balanceMinor }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.finance.all() }),
+  });
+}
+
 /** Payee rules; `data === null` means the rules surface isn't shipped yet. */
 export function usePayeeRules() {
   return useQuery({
@@ -414,9 +436,16 @@ export function useDisconnectGmail() {
   });
 }
 
+/** The balance may be left out: a wallet created without one stays unstated (#544). */
+export type AccountCreateBody =
+  | FinanceAccountCreate
+  | Omit<FinanceAccountCreate, "balance_minor">;
+
 export function useCreateAccount() {
   return useMutation({
-    mutationFn: (body: FinanceAccountCreate) => createAccount(body),
+    // The backend defaults a missing balance to 0 without stamping it as stated.
+    mutationFn: (body: AccountCreateBody) =>
+      createAccount(body as FinanceAccountCreate),
   });
 }
 

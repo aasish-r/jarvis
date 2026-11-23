@@ -33,7 +33,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.effects import EffectResource, write_effect
 from app.core.time import user_tz
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import fastag, hygiene
+from app.domains.finance.capture import amazon_pay, fastag, hygiene
 from app.domains.finance.capture.accounts import at_institution
 from app.domains.finance.capture.candidate import (
     BOOKABLE_KINDS,
@@ -856,7 +856,14 @@ async def _find_related_repeat(
     direction: str | None,
     flow: str | None,
 ) -> MatchResult:
-    """Tolls and card bills that two senders report once each (never merged: asked).
+    """Tolls and card bills that two senders report once each (never merged: asked),
+    and an Amazon Pay payment with its bank or card charge (merged on a name match).
+
+    * **Amazon Pay** (#544, :func:`amazon_pay.find_pair`): the same spend within
+      :data:`PAIR_WINDOW_DAYS`, one side on the Amazon Pay wallet and the other on a
+      bank or card account. When the charge names Amazon Pay or the merchant it is
+      one payment (strong: the Amazon mail joins the bank row, or the wallet row folds
+      onto the bank account, ``FOLD_REASON``); else the newer row asks.
 
     * **Toll**: a FASTag toll (the tag's own alert, account kind ``wallet``) and the
       same amount within :data:`PAIR_WINDOW_DAYS` on another account that names a toll /
@@ -867,6 +874,25 @@ async def _find_related_repeat(
     """
     if candidate.amount_minor is None or candidate.occurred_on is None:
         return MatchResult(kind="none")
+    if (direction or candidate.direction) == "expense":
+        # An Amazon Pay payment and its bank or card charge (#544, ``amazon_pay``).
+        paired = await amazon_pay.find_pair(
+            db,
+            user_id,
+            amount_minor=candidate.amount_minor,
+            occurred_on=candidate.occurred_on,
+            account_id=candidate.account_id,
+            names=[candidate.merchant],
+            window_days=PAIR_WINDOW_DAYS,
+            exclude_transaction_id=exclude_transaction_id,
+        )
+        if paired is not None:
+            kind, transaction_id, reason = paired
+            return MatchResult(
+                kind="strong" if kind == "fold" else kind,
+                transaction_id=transaction_id,
+                reason=reason,
+            )
     keyed = fastag.is_toll_key(candidate.reference_id)
     reads_toll = keyed or hygiene.reads_toll(candidate.merchant)
     reads_bill = hygiene.reads_card_bill(candidate.merchant)
@@ -1145,6 +1171,8 @@ async def book_parsed(
         candidate.transaction_id = match.transaction_id
         candidate.note = match.reason or "Matched an existing expense"
         candidate.reviewed_at = utcnow()
+        if match.reason == amazon_pay.FOLD_REASON and candidate.account_id:
+            await amazon_pay.fold(db, user_id, match.transaction_id or "", candidate.account_id)
         write_effect(EffectResource.finance)
         await db.flush()
         return IngestOutcome(
@@ -1419,6 +1447,8 @@ async def accept_candidate(
         if existing is not None:
             if staged_row is not None:
                 await finance_service.soft_delete_transaction(db, staged_row)
+            if match.reason == amazon_pay.FOLD_REASON and candidate.account_id:
+                await amazon_pay.fold(db, user_id, existing.id, candidate.account_id)
             candidate.status = MERGED
             candidate.transaction_id = existing.id
             candidate.note = "Accepted as the existing expense (strong match)."

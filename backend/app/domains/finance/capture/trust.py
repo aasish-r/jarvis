@@ -20,7 +20,10 @@ equalled its From domain there, mostly the RBI ``.bank.in`` domains.
 Payment apps and lenders (CRED, Bajaj Finserv) describe money a bank already
 alerted on; they are merchants here and never book on their own. A lender on
 :data:`LENDER_DKIM_DOMAINS` is believed for one more thing: the figures of its own
-loan report (#541, :func:`loan_signer`). Pairing a CRED
+loan report (#541, :func:`loan_signer`). A wallet on :data:`WALLET_DKIM_DOMAINS`
+(Amazon Pay) is believed for one thing too: money in or out of its own balance, booked
+only on its own ``wallet`` account (#544, :func:`wallet_signer`), never on a bank or
+card account. Pairing a CRED
 card-bill payment with the card's "payment received" is transfer pairing (#355).
 
 This is not the Gmail *search* allowlist (``gmail_query.SENDER_ALLOWLIST``): that
@@ -208,6 +211,16 @@ LENDER_DKIM_DOMAINS: dict[str, str] = {
 }
 
 
+# Stored-value wallets (#544): trusted to describe payments from, and refunds into,
+# their own balance, booked only on the owner's wallet account of this name (never a
+# bank or card account). ``sender_class`` stays ``merchant``: everything else such a
+# sender mails is a receipt at most.
+WALLET_DKIM_DOMAINS: dict[str, str] = {
+    "amazonpay.in": "Amazon Pay",
+}
+WALLET_INSTITUTIONS = frozenset(WALLET_DKIM_DOMAINS.values())
+
+
 # Card issuers and lenders that sign mail as a "bank" here but hold no savings
 # account: a digit-less alert from them never names the owner's bank account.
 NON_BANK_INSTITUTIONS = frozenset({"SBI Card", "Bajaj Finserv"})
@@ -252,3 +265,12 @@ def loan_signer(dkim_domain: str | None) -> str | None:
     never is.
     """
     return _lookup(dkim_domain, BANK_DKIM_DOMAINS) or _lookup(dkim_domain, LENDER_DKIM_DOMAINS)
+
+
+def wallet_signer(dkim_domain: str | None) -> str | None:
+    """The wallet whose own balance this mail may move (#544), else ``None``.
+
+    Its display name is the wallet account's name and institution; the mail can book
+    on that account only.
+    """
+    return _lookup(dkim_domain, WALLET_DKIM_DOMAINS)

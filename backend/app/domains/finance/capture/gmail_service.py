@@ -36,8 +36,12 @@ from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance.capture import evidence, gmail_client, processor
 from app.domains.finance.capture.crypto import decrypt_secret, encrypt_secret
-from app.domains.finance.capture.gmail_query import build_extension_query, build_query
-from app.domains.finance.capture.models import FinanceGmailConnection
+from app.domains.finance.capture.gmail_query import (
+    build_amazon_pay_query,
+    build_extension_query,
+    build_query,
+)
+from app.domains.finance.capture.models import FinanceGmailConnection, FinanceImportCursor
 from app.domains.finance.capture.schemas import (
     GmailBackfillStatus,
     GmailConnectionStatus,
@@ -244,11 +248,191 @@ class SyncReport:
     backfill_done: bool = False
 
 
+async def _store_emails(db: AsyncSession, user_id: str, emails, report: SyncReport) -> None:
+    for email in emails:
+        try:
+            # A savepoint per message: one bad row never strands the pass.
+            async with db.begin_nested():
+                stored = await evidence.store_email(db, user_id, email)
+        except IntegrityError:
+            stored = False
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "finance gmail evidence write failed user=%s message=%s error=%s",
+                user_id,
+                email.message_id,
+                type(exc).__name__,
+            )
+            report.failed += 1
+            continue
+        if stored:
+            report.stored += 1
+        else:
+            report.duplicates += 1
+
+
+async def _settle_failed(
+    db: AsyncSession,
+    conn: FinanceGmailConnection,
+    user_id: str,
+    failed_ids,
+    report: SyncReport,
+    *,
+    scope: str = "",
+) -> bool:
+    """Retry Gmail-refused messages next pass (True = hold the cursors); give up on a
+    permanently failing one with a failed evidence stub so it cannot block forever.
+
+    ``scope`` keeps each pass's counts apart in the one ``fetch_retries`` store (the
+    main sync uses ``""``, the Amazon Pay re-read ``"apay:"``): a pass rewrites only
+    its own entries, so neither resets the other's attempts.
+    """
+    stored = json.loads(conn.fetch_retries or "{}")
+
+    def mine(key: str) -> bool:
+        return key.startswith(scope) if scope else not key.startswith(_SCOPED_PREFIXES)
+
+    previous = {key[len(scope) :]: count for key, count in stored.items() if mine(key)}
+    others = {key: count for key, count in stored.items() if not mine(key)}
+    retries: dict[str, int] = {}
+    hold = False
+    for message_id in failed_ids:
+        attempts = previous.get(message_id, 0) + 1
+        if attempts >= MAX_FETCH_ATTEMPTS:
+            try:
+                async with db.begin_nested():
+                    await evidence.store_failed_stub(db, user_id, message_id)
+            except IntegrityError:
+                pass
+            report.failed += 1
+        else:
+            retries[message_id] = attempts
+            hold = True
+    merged = {**others, **{f"{scope}{key}": count for key, count in retries.items()}}
+    conn.fetch_retries = json.dumps(merged) if merged else None
+    return hold
+
+
+AMAZON_PAY_SOURCE = "amazonpay-reread"
+_AMAZON_PAY_DONE = "done"
+_AMAZON_PAY_PAGE = "page:"
+_AMAZON_PAY_SCOPE = "apay:"
+_SCOPED_PREFIXES = (_AMAZON_PAY_SCOPE,)
+# A page token that would not fit the marker's watermark (128) ends the re-read.
+_MAX_PAGE_TOKEN = 128 - len(_AMAZON_PAY_PAGE)
+
+
+async def _amazon_pay_marker(db: AsyncSession, user_id: str) -> FinanceImportCursor | None:
+    return (
+        await db.execute(
+            select(FinanceImportCursor).where(
+                FinanceImportCursor.user_id == user_id,
+                FinanceImportCursor.source == AMAZON_PAY_SOURCE,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def reread_amazon_pay(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    fetcher=None,
+    max_messages: int = gmail_client.DEFAULT_MAX_MESSAGES,
+) -> None:
+    """Read the owner's Amazon Pay mail over the import window once (#544).
+
+    Incremental sync keeps only new mail, so Amazon Pay mail that arrived before
+    ``amazonpay`` joined the sender search is never fetched by it. This pages that
+    mail through the normal evidence path (already-stored ids are skipped), one
+    capped page per call, once the owner's own backfill is done. A
+    ``finance_import_cursors`` marker (source ``amazonpay-reread``) holds the next
+    page, then ``done``, so a re-run adds nothing. Never raises.
+    """
+    if user_id in _in_flight:
+        return  # a sync for this owner is running; the next pass re-reads
+    _in_flight.add(user_id)
+    try:
+        await _reread_amazon_pay(db, user_id, fetcher=fetcher, max_messages=max_messages)
+    finally:
+        _in_flight.discard(user_id)
+
+
+async def _reread_amazon_pay(db: AsyncSession, user_id: str, *, fetcher, max_messages: int) -> None:
+    fetcher = fetcher or gmail_client.fetch_pass
+    try:
+        conn = await get_connection(db, user_id)
+        if conn is None or conn.status != "active":
+            return
+        if conn.backfill_state != "done" or not conn.history_id:
+            return
+        conn_id = conn.id
+        token = decrypt_secret(conn.refresh_token_encrypted)
+        window_start = _utcnow().date() - BACKFILL_WINDOW
+        marker = await _amazon_pay_marker(db, user_id)
+        if marker is not None and marker.watermark == _AMAZON_PAY_DONE:
+            return
+        page = None
+        if marker is not None and (marker.watermark or "").startswith(_AMAZON_PAY_PAGE):
+            page = marker.watermark[len(_AMAZON_PAY_PAGE) :]
+        conn = await db.get(FinanceGmailConnection, conn_id)
+        if conn is None:
+            return
+        plan = {
+            "mode": "backfill",
+            "query": build_amazon_pay_query(window_start),
+            "page_token": page,
+            "history_id": conn.history_id,
+            "since": window_start,
+        }
+        known_ids = await evidence.stored_message_ids(db, user_id)
+        await db.commit()  # no network call inside a write transaction
+        result = await asyncio.to_thread(
+            fetcher, token, known_ids=known_ids, max_messages=max_messages, **plan
+        )
+        conn = await db.get(FinanceGmailConnection, conn_id)
+        if conn is None:
+            return
+        report = SyncReport(status="synced", mode="backfill", listed=result.listed)
+        await _store_emails(db, user_id, result.emails, report)
+        marker = await _amazon_pay_marker(db, user_id)  # the commit above expired it
+        hold = await _settle_failed(
+            db, conn, user_id, result.failed_ids, report, scope=_AMAZON_PAY_SCOPE
+        )
+        if not hold:
+            if marker is None:
+                marker = FinanceImportCursor(user_id=user_id, source=AMAZON_PAY_SOURCE)
+                db.add(marker)
+            next_page = result.page_token
+            if next_page is not None and len(next_page) > _MAX_PAGE_TOKEN:
+                logger.warning(
+                    "finance amazon pay re-read stops: page token too long user=%s", user_id
+                )
+            done = next_page is None or len(next_page) > _MAX_PAGE_TOKEN
+            marker.watermark = _AMAZON_PAY_DONE if done else f"{_AMAZON_PAY_PAGE}{next_page}"
+            marker.last_synced_at = _utcnow()
+        await db.flush()
+        if report.stored:
+            write_effect(EffectResource.finance)
+        await db.commit()
+        logger.info(
+            "finance amazon pay re-read user=%s listed=%d stored=%d",
+            user_id,
+            report.listed,
+            report.stored,
+        )
+    except Exception as exc:  # noqa: BLE001 - the next pass retries; never crash the sync
+        await db.rollback()
+        logger.warning(
+            "finance amazon pay re-read failed user=%s error=%s", user_id, type(exc).__name__
+        )
+
+
 async def sync_user(
     db: AsyncSession,
     user_id: str,
     *,
-    fetcher=gmail_client.fetch_pass,
+    fetcher=None,
     max_messages: int = gmail_client.DEFAULT_MAX_MESSAGES,
 ) -> SyncReport:
     """One bounded Gmail pass for one owner (backfill page(s) or incremental)."""
@@ -256,7 +440,9 @@ async def sync_user(
         return SyncReport(status="busy")
     _in_flight.add(user_id)
     try:
-        return await _sync_user(db, user_id, fetcher=fetcher, max_messages=max_messages)
+        return await _sync_user(
+            db, user_id, fetcher=fetcher or gmail_client.fetch_pass, max_messages=max_messages
+        )
     finally:
         _in_flight.discard(user_id)
 
@@ -346,46 +532,12 @@ async def _sync_user(db: AsyncSession, user_id: str, *, fetcher, max_messages: i
         return SyncReport(status="disconnected", mode=mode)
 
     report = SyncReport(status="synced", mode=mode, listed=result.listed)
-    for email in result.emails:
-        try:
-            # A savepoint per message: one bad row never strands the pass.
-            async with db.begin_nested():
-                stored = await evidence.store_email(db, user_id, email)
-        except IntegrityError:
-            stored = False
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "finance gmail evidence write failed user=%s message=%s error=%s",
-                user_id,
-                email.message_id,
-                type(exc).__name__,
-            )
-            report.failed += 1
-            continue
-        if stored:
-            report.stored += 1
-        else:
-            report.duplicates += 1
+    await _store_emails(db, user_id, result.emails, report)
 
     # Messages Gmail would not return: retry next pass (cursors held), then give
     # up on a permanently failing one with a failed evidence stub so it cannot
     # block progress forever.
-    previous = json.loads(conn.fetch_retries or "{}")
-    retries: dict[str, int] = {}
-    hold = False
-    for message_id in result.failed_ids:
-        attempts = previous.get(message_id, 0) + 1
-        if attempts >= MAX_FETCH_ATTEMPTS:
-            try:
-                async with db.begin_nested():
-                    await evidence.store_failed_stub(db, user_id, message_id)
-            except IntegrityError:
-                pass
-            report.failed += 1
-        else:
-            retries[message_id] = attempts
-            hold = True
-    conn.fetch_retries = json.dumps(retries) if retries else None
+    hold = await _settle_failed(db, conn, user_id, result.failed_ids, report)
 
     if mode == "backfill":
         conn.backfill_imported += report.stored
@@ -452,6 +604,7 @@ async def sync_all_connections() -> dict[str, int]:
         try:
             async with async_session() as db:
                 report = await sync_user(db, user_id)
+                await reread_amazon_pay(db, user_id)
                 # Read what was just stored (#354); the extraction job is the
                 # backstop, so a failure here never fails the sync.
                 await processor.run_after_sync(db, user_id)
@@ -473,6 +626,7 @@ async def run_user_sync(user_id: str) -> None:
     try:
         async with async_session() as db:
             await sync_user(db, user_id)
+            await reread_amazon_pay(db, user_id)
             await processor.run_after_sync(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance gmail manual sync failed user=%s", user_id)

@@ -56,6 +56,7 @@ from app.domains.finance import places
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture import (
     accounts,
+    amazon_pay,
     card_statements,
     cas_import,
     cashback,
@@ -480,9 +481,15 @@ async def resolve(
     title = (rule.title if rule is not None and rule.title else None) or extraction.title
     tags = list(rule.tags) if rule is not None and rule.tags else list(extraction.tags)
     counterparty = extraction.counterparty
+    if "wallet" in assessment.extras:
+        # A wallet's own mail (#544): the payee it names titles the row.
+        receipt_merchant = extraction.receipt.merchant if extraction.receipt else None
+        title = title or extraction.merchant or receipt_merchant or counterparty
     if assessment.kind == "investment_confirmation" and assessment.sender_class == "investment":
         counterparty = assessment.institution or counterparty
     merchant = extraction.merchant
+    if "wallet" in assessment.extras and not merchant and extraction.receipt is not None:
+        merchant = extraction.receipt.merchant
     place = extraction.place
     reference_id = assessment.reference_id
 
@@ -590,7 +597,8 @@ async def _propose_one_off(
 
 
 def _is_cashback_credit(resolved: Resolution, assessment: verify.Assessment, body: str) -> bool:
-    """A credit on a card, typed refund/income, whose own wording proves cashback.
+    """A credit on a card (or a wallet, #544), typed refund/income, whose own wording
+    proves cashback.
 
     The owner's payee rule with a type wins; so does any own-money rule later,
     since a cashback credit is never "payment received" (see ``own_money``).
@@ -599,7 +607,11 @@ def _is_cashback_credit(resolved: Resolution, assessment: verify.Assessment, bod
     return (
         resolved.booking_type in ("refund", "income")
         and assessment.direction == "credit"
-        and (assessment.account_kind == "credit_card" or assessment.kind == "card_alert")
+        and (
+            assessment.account_kind == "credit_card"
+            or assessment.kind == "card_alert"
+            or "wallet" in assessment.extras
+        )
         and not (rule is not None and rule.direction)
         and cashback.says_cashback(body)
     )
@@ -738,6 +750,17 @@ async def apply_extraction(
     record.parse_state = "ignored" if assessment.action == verify.IGNORE else "extracted"
     record.kind = extraction.kind
     record.summary = verify.summary_for(assessment, merchant)
+    if "wallet" in assessment.extras:
+        # A wallet's own mail (#544) is an alert, never a receipt waiting to enrich.
+        record.kind = assessment.kind
+        if status in ("posted", "staged") and assessment.direction == "debit":
+            record.summary = amazon_pay.UNMATCHED_SUMMARY  # booked on the wallet itself
+        elif assessment.amount_verified:
+            record.summary = amazon_pay.summary(
+                direction=assessment.direction,
+                amount_minor=assessment.amount_minor,
+                merchant=merchant,
+            )
     record.parser_version = PROMPT_VERSION
     record.extraction_model = model[:120]
     record.parse_note = _note(assessment, status, reasons)

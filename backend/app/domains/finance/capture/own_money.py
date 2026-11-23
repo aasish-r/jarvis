@@ -12,7 +12,8 @@ from whom — first rule wins:
    other accounts' last-4 in a masked context (``A/c XX1002``) → ``transfer``
    with ``counter_account_id`` set.
 2. **Wallet load** — a bank or card debit that recharges a FASTag ("FASTAG RECHARGE
-   PAYTM") or loads a prepaid wallet ("PAYTM WALLET ADD MONEY") the owner tracks →
+   PAYTM") or loads a prepaid wallet ("PAYTM WALLET ADD MONEY", "Amazon Pay balance")
+   the owner tracks →
    ``transfer`` into that wallet (counter = the tag its vehicle / issuer names, else
    their only tag). The money is spent when the wallet spends it (a toll), so the
    load must not count too. With no live wallet of that sort the wallet's spends are
@@ -264,6 +265,16 @@ def _token_in(token: str, text: str) -> bool:
     return bool(token) and re.search(rf"\b{re.escape(token)}\b", text) is not None
 
 
+# Wording that loads the Amazon Pay balance without the generic wallet words:
+# "Amazon Pay balance", "APAY BALANCE". A bare "AMAZON PAY" is Amazon shopping.
+_AMAZON_PAY_BALANCE_RE = re.compile(r"\b(?:amazon\s*pay|a\s?pay)\s+(?:wallet\s+)?balance\b")
+
+
+def _says_amazon_pay_load(raw: str) -> bool:
+    """The payee (or, with no payee, the body) loads the Amazon Pay balance."""
+    return bool(_AMAZON_PAY_BALANCE_RE.search(normalize_merchant(raw)))
+
+
 def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Flow | None:
     """A debit that loads one of the owner's tracked wallets (rule 2, see the module).
 
@@ -297,6 +308,12 @@ def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Fl
             if len(narrowed) == 1:
                 return Flow("wallet_load", "transfer", counter_account_id=narrowed[0].id)
         return Flow("wallet_load", "transfer")  # one of their tags; its alert says which
+    if _says_amazon_pay_load(raw):
+        amazon = [
+            w for w in wallets if "amazon pay" in normalize_merchant(f"{w.name} {w.institution}")
+        ]
+        if len(amazon) == 1:
+            return Flow("wallet_load", "transfer", counter_account_id=amazon[0].id)
     if not _WALLET_WORDS_RE.search(text):
         return None
     named = [
