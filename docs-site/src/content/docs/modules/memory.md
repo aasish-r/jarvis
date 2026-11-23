@@ -4,6 +4,8 @@ description: The durable facts Jarvis remembers about you, and how to review, co
 sidebar:
   order: 14
 covers:
+  - frontend/src/components/StatementUnlockItem.tsx
+  - backend/app/domains/finance/capture/unlock.py
   - backend/app/domains/memory/**
   - backend/app/ai/capabilities/memory.py
   - frontend/src/components/MemoryPanel.tsx
@@ -16,15 +18,26 @@ Jarvis remembers lasting facts you tell it, in your own words: a person, a recur
 
 ## Where to find it
 
-In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows"). There is no form for adding a fact; you add facts by telling the assistant.
+In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows"). There is no form for adding a fact; you add facts by telling the assistant. Private details (below) are the one thing the section can also change: you can replace or forget them there.
 
 ## What you can do
 
 - **Review.** Facts are grouped as "People & home", "Rhythms & schedules", "Preferences", "Money" and "Other". Each shows where it came from, such as "You told me" or "Learned from your journal", and a schedule shows its next occurrence. The "Money" group holds spending values distilled from purchase comments.
+- **Private.** Details Jarvis uses only to open your locked statements (see below) are listed apart as "<label> · hidden", for example "Date of birth · hidden". You can **Replace** one (a masked box, nothing is shown back) or **Forget** it.
 - **Edit.** Change a fact's text, category or schedule in place.
 - **Forget one.** Remove a single fact. This can't be undone.
 - **Pause learning.** Switch off "Let Jarvis remember things from our conversations" and no new facts are saved. What it already knows stays until you forget it.
 - **Forget everything.** The **Forget everything** button asks you to confirm, then removes all facts. This can't be undone. The assistant can't do this for you.
+
+## Private facts
+
+Some things are too sensitive to leave lying around, yet Jarvis needs them to open locked bank, card, loan and fund statements for you. These are **private facts**: your first and last name, date of birth, PAN and mobile number, each card's last four digits, a bank's customer ID and, only as a last resort, a statement's own password.
+
+- They are kept encrypted. Jarvis uses them only to build statement passwords. It never shows them, never reads them aloud and never sends them to the AI model. Asked, the assistant can say only that a detail is known.
+- You rarely add them yourself. When a locked statement needs one, the notification bell asks for just that detail, with a masked box you answer in place. See [Today](/modules/today/).
+- You can also say one in the conversation, such as "my PAN is ...". Jarvis saves it privately, says it saved it, and hides the value in that message. The assistant doesn't take a card's last four digits or a customer ID this way; the bell asks for those.
+- Forget one and Jarvis asks again the next time a statement needs it. If Jarvis learns a better format for your statements, it keeps the format, not your details.
+- With learning paused, saying a private fact in the conversation is not saved either.
 
 ## Ask Jarvis
 
@@ -32,6 +45,7 @@ In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows")
 - "What do you know about me?"
 - "Forget the fact about my old gym."
 - "Correct that: the maid now comes on Mondays."
+- "My date of birth is 7 April 1990." Saved privately, and masked in the conversation.
 
 The assistant can remember, list, update and forget single facts, with an "Undo" on each. It can't change the pause switch; use Settings. See [trust and privacy](/start/trust-and-privacy/).
 
@@ -40,4 +54,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 ## Words you'll see
 
 - **Fact**: one remembered thing, in your words.
+- **Private fact**: a detail kept encrypted and used only to open locked statements. Its value is always hidden.
 - **Provenance**: the line saying where Jarvis learned it.
