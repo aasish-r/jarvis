@@ -9,17 +9,15 @@ one quiet password question.
 from datetime import date, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.models import User
 from app.domains.finance import service as finance_service
-from app.domains.finance import statement_bell
 from app.domains.finance.capture import (
     card_statements,
     evidence,
     gmail_client,
     loan_report,
-    statement_identity,
     triage,
 )
 from app.domains.finance.capture.crypto import encrypt_secret
@@ -29,14 +27,13 @@ from app.domains.finance.capture.models import (
     FinanceSourceRecord,
 )
 from app.domains.finance.models import FinanceAccount, FinanceTransaction
-from app.domains.suggestions.finance_statement_password import FINANCE_STATEMENT_PASSWORD
-from app.domains.suggestions.models import Suggestion
+from app.domains.memory.private import set_private
 from tests.domains import finance_card_fixtures as card_fx
 from tests.domains import finance_cas_fixtures as cas_fx
 from tests.domains import finance_loan_fixtures as fx
 
 PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
-BAJAJ_DOB_PASSWORD = "07031991"  # the fake identity's DOB, DDMMYYYY  # pragma: allowlist secret
+BAJAJ_DOB_PASSWORD = "07031991"  # the fake date of birth, DDMMYYYY  # pragma: allowlist secret
 
 OLD_LAS_TEXT = fx.LAS_TEXT.replace("14/11/2026", "14/10/2026").replace("4,60,000.00", "4,50,000.00")
 OLD_LAS_READING = fx.LAS_READING.model_copy(
@@ -128,6 +125,8 @@ def _no_background_import(monkeypatch):
 
     monkeypatch.setattr(card_statements, "run_user_import", inline_only)
     monkeypatch.setattr(loan_report, "run_user_import", inline_only)
+    # No web research unless a test injects a fake researcher.
+    monkeypatch.setattr(loan_report.unlock, "default_researcher", lambda: None)
 
 
 @pytest.fixture
@@ -475,21 +474,33 @@ async def test_a_report_with_no_outstanding_is_unreadable(db, owner):
 # --- Locked reports --------------------------------------------------------------------------
 
 
-async def _identity(client):
-    response = await client.put(
-        "/api/finance/statement-identity",
-        json={
-            "first_name": card_fx.FAKE_FIRST,
-            "last_name": card_fx.FAKE_LAST,
-            "date_of_birth": card_fx.FAKE_DOB_ISO,
-            "pan": card_fx.FAKE_PAN,
-        },
+async def _identity(db, user_id):
+    for name, value in (
+        ("first_name", card_fx.FAKE_FIRST),
+        ("last_name", card_fx.FAKE_LAST),
+        ("date_of_birth", card_fx.FAKE_DOB_ISO),
+        ("pan", card_fx.FAKE_PAN),
+    ):
+        await set_private(db, user_id, name, None, value)
+    await db.commit()
+
+
+async def _own_password(db, user_id, loan, password):
+    """The loan's own typed password, saved as its private fact; its reports retry."""
+    await set_private(db, user_id, "statement_password", loan.id, password)
+    await db.execute(
+        update(FinanceLoanReport)
+        .where(
+            FinanceLoanReport.account_id == loan.id,
+            FinanceLoanReport.status.in_(("needs_password", "wrong_password")),
+        )
+        .values(status="pending")
     )
-    assert response.status_code == 200, response.text
+    await db.commit()
 
 
 async def test_a_pdf_locked_with_a_derived_password_opens(db, client, owner):
-    await _identity(client)
+    await _identity(db, owner.id)
     await _arrive(db, owner.id, _email("las"))
     llm = FakeLLM({fx.LAS_ACCOUNT: fx.LAS_READING})
     result, _ = await _run(
@@ -503,7 +514,10 @@ async def test_a_pdf_locked_with_a_derived_password_opens(db, client, owner):
 
 async def test_a_pdf_nothing_opens_asks_once_for_that_loan(db, client, owner):
     unguessable = "zz-unguessable-9"  # noqa: S105  # pragma: allowlist secret
-    await _identity(client)
+    await _identity(db, owner.id)
+    # Every fact a Bajaj or common format needs is saved: no fact is left to ask for.
+    await set_private(db, owner.id, "mobile", None, "9876543210")
+    await db.commit()
     await _arrive(
         db,
         owner.id,
@@ -522,39 +536,30 @@ async def test_a_pdf_nothing_opens_asks_once_for_that_loan(db, client, owner):
     assert [(q.account_id, q.kind, q.status) for q in questions] == [
         (loan.id, "loan", "needs_password")
     ]
-    items = (
-        (
-            await db.execute(
-                select(Suggestion).where(
-                    Suggestion.user_id == owner.id, Suggestion.type == FINANCE_STATEMENT_PASSWORD
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(items) == 1 and items[0].status == "pending"
-    assert items[0].body_text == f"Password for {loan.name} statement?"
+    # Every format was built with the saved facts and failed: both wait on the password.
+    for message in ("las1", "las2"):
+        waiting = (await _report(db, message)).waiting_on
+        assert waiting["need"] == "password" and waiting["account_id"] == loan.id
+        assert waiting["tried"][0]["format_id"] == "bajaj_dob_ddmmyyyy"
+        assert waiting["tried"][0]["fields_used"] == ["date_of_birth"]
+        assert unguessable not in str(waiting)
 
     # No retry spam.
     again, fetcher = await _run(db, owner.id, llm, {"att-las1": pdf, "att-las2": pdf})
     assert again.by_status == {} and fetcher.calls == []
 
     # A wrong typed password is the same one question, now wrong_password.
-    await statement_identity.set_statement_password(db, owner.id, loan.id, "nope")
-    await db.commit()
+    await _own_password(db, owner.id, loan, "nope")
     wrong, _ = await _run(db, owner.id, llm, {"att-las1": pdf, "att-las2": pdf})
     assert wrong.by_status == {"wrong_password": 2}
     [question] = await card_statements.questions(db, owner.id)
     assert question.status == "wrong_password"
 
     # The right password retries that loan's reports and opens them.
-    await statement_identity.set_statement_password(db, owner.id, loan.id, unguessable)
-    await db.commit()
+    await _own_password(db, owner.id, loan, unguessable)
     done, _ = await _run(db, owner.id, llm, {"att-las1": pdf, "att-las2": pdf})
     assert done.by_status.get("ok") == 1
     assert await card_statements.questions(db, owner.id) == []
-    await statement_bell.sync_statement_password_bell(db, owner.id)
     await db.refresh(loan)
     assert loan.balance_minor == 46_000_000
     assert loan.statement_pattern_id is None  # the owner's own password opened it
