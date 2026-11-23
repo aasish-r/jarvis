@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance import statement_bell
-from app.domains.finance.capture import recipes, trust
+from app.domains.finance.capture import card_statements, recipes, statement_patterns, trust, unlock
 from app.domains.finance.capture.models import (
     FinanceCardStatement,
     FinanceCasStatement,
@@ -211,7 +211,8 @@ class _Target:
     """What a typed password is for: the account (or CAS scope) and its statements."""
 
     kind: str  # card | loan | cas
-    issuer: str
+    issuer: str  # the format key capture uses (unlock.prepare's issuer)
+    learn_issuers: tuple[str, ...]  # every key a learned format is stored under
     institution: str | None
     account: FinanceAccount | None
     cas_scope: str | None
@@ -262,7 +263,11 @@ async def _issuer_formats(db: AsyncSession, issuer: str, kind: str) -> list[reci
 
 
 async def _tried(
-    db: AsyncSession, waiting: list[statement_bell.Waiting], issuer: str, kind: str
+    db: AsyncSession,
+    waiting: list[statement_bell.Waiting],
+    issuer: str,
+    kind: str,
+    seed: tuple[recipes.Recipe, ...] = (),
 ) -> tuple[recipes.Recipe, ...]:
     """The formats tried for these statements; the issuer's known ones when none is named."""
     found: list[recipes.Recipe] = []
@@ -274,10 +279,7 @@ async def _tried(
                     found.append(recipe)
     if found:
         return tuple(found)
-    if kind == "card":
-        found.extend(recipes.seed_for_issuer(issuer))
-    elif kind == "cas":
-        found.extend(recipes.seed_for_issuer("cas"))
+    found.extend(r for r in seed if r not in found)
     found.extend(r for r in await _issuer_formats(db, issuer, kind) if r not in found)
     return tuple(found)
 
@@ -300,14 +302,29 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
             if statement_bell.cas_scope_of(cas_kind) == req.cas_scope
         }
         ids = {w.statement_id for w in waiting} | in_scope
+        # Formats are keyed per registrar/depository, exactly as capture keys them.
+        kinds = {
+            cas_kind
+            for sid, cas_kind in (
+                await db.execute(
+                    select(FinanceCasStatement.id, FinanceCasStatement.cas_kind).where(
+                        FinanceCasStatement.user_id == user_id, FinanceCasStatement.id.in_(ids)
+                    )
+                )
+            ).tuples()
+        }
+        issuers = tuple(sorted({unlock.CAS_ISSUERS.get(k, k) for k in kinds if k}))
         return _Target(
             kind="cas",
-            issuer="cas",
+            issuer=issuers[0] if issuers else "",
+            learn_issuers=issuers,
             institution=None,
             account=None,
             cas_scope=req.cas_scope,
             context=recipes.Context(),
-            tried=await _tried(db, waiting, "cas", "cas"),
+            tried=await _tried(
+                db, waiting, issuers[0] if issuers else "", "cas", recipes.seed_for_issuer("cas")
+            ),
             statement_ids=tuple(sorted(ids)),
             label=private.default_label("statement_password", req.cas_scope),
         )
@@ -337,25 +354,41 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
         )
     ).scalars()
     ids = {w.statement_id for w in waiting} | set(locked)
+    record = (
+        await db.get(FinanceSourceRecord, newest.source_record_id) if newest is not None else None
+    )
     if kind == "loan":
-        issuer = newest.lender if newest is not None else (account.institution or "")
+        # The same key loan capture uses: the DKIM signer, else the report's lender.
+        signer = trust.loan_signer(record.dkim_domain) if record is not None else None
+        issuer = signer or (newest.lender if newest is not None else (account.institution or ""))
         institution = issuer
+        lender = statement_patterns.lender_for_institution(issuer)
+        seed = (*recipes.LENDER_SEED.get(lender or "", ()), *recipes.FALLBACK_SEED)
         context = recipes.Context(loan_account=newest.account_ref if newest is not None else None)
     else:
-        issuer = newest.issuer if newest is not None else ""
         institution = account.institution
-        if institution is None and newest is not None:
-            record = await db.get(FinanceSourceRecord, newest.source_record_id)
-            institution = trust.institution_for_domain(record.dkim_domain) if record else None
+        if institution is None and record is not None:
+            institution = trust.institution_for_domain(record.dkim_domain)
+        # The same key card capture uses (card_statements.format_issuer).
+        issuer = (
+            card_statements.format_issuer(newest, institution or "")
+            if newest is not None
+            else (institution or "")
+        )
+        seed_key = statement_patterns.issuer_for_institution(institution) or (
+            newest.issuer if newest is not None else ""
+        )
+        seed = recipes.seed_for_issuer(seed_key or "")
         context = recipes.Context(card_last4=account.last4)
     return _Target(
         kind=kind,
         issuer=issuer,
+        learn_issuers=(issuer,) if issuer else (),
         institution=institution,
         account=account,
         cas_scope=None,
         context=context,
-        tried=await _tried(db, waiting, issuer, kind),
+        tried=await _tried(db, waiting, issuer, kind, tuple(seed)),
         statement_ids=tuple(sorted(ids)),
         label=f"{account.name} statement password",
     )
@@ -381,34 +414,20 @@ def _facts(values: private.PrivateFacts, target: _Target) -> recipes.Facts:
 
 
 async def _learn(db: AsyncSession, target: _Target, recipe: recipes.Recipe) -> str:
-    """Upsert the recipe as a verified format for the issuer; returns its label."""
-    tokens = list(recipe.tokens)
+    """Store the recipe as a verified format under every key capture reads it by."""
     label = recipes.label(recipe)
     now = _utcnow()
-    rows = (
-        await db.execute(
-            select(StatementFormat).where(
-                StatementFormat.issuer == target.issuer,
-                StatementFormat.kind == target.kind,
-            )
+    for issuer in target.learn_issuers:
+        await unlock.upsert_format(
+            db,
+            issuer=issuer,
+            kind=target.kind,
+            tokens=recipe.tokens,
+            origin="learned",
+            status="verified",
+            label=label[:255],
+            verified_at=now,
         )
-    ).scalars()
-    row = next((r for r in rows if list(r.recipe or []) == tokens), None)
-    if row is None:
-        db.add(
-            StatementFormat(
-                issuer=target.issuer,
-                kind=target.kind,
-                recipe=tokens,
-                label=label[:255],
-                origin="learned",
-                status="verified",
-                verified_at=now,
-            )
-        )
-    else:
-        row.status = "verified"
-        row.verified_at = row.verified_at or now
     await db.flush()
     return label
 
@@ -430,7 +449,7 @@ async def answer_password(
     match = recipes.match_password(req.password, facts, target.context, target.tried)
     learned: LearnedFormat | None = None
     corrected: CorrectedFact | None = None
-    if isinstance(match, recipes.Learned) and target.issuer:
+    if isinstance(match, recipes.Learned) and target.learn_issuers:
         learned = LearnedFormat(label=await _learn(db, target, match.recipe))
     elif isinstance(match, recipes.NearMiss) and match.field in private.UNSCOPED_FIELDS:
         write = await private.set_private(

@@ -43,7 +43,6 @@ Nothing here logs, returns or raises with a fact, a password or a candidate:
 from __future__ import annotations
 
 import asyncio
-import importlib
 import logging
 import uuid
 from collections.abc import Sequence
@@ -342,28 +341,18 @@ def own_password(private: PrivateFacts, account_id: str | None) -> list[tuple[st
 def default_researcher() -> FormatResearcher | None:
     """The production researcher (``app.ai.statement_format_research``), or ``None``.
 
-    ``None`` when that module is not there yet, builds nothing, or no model key is
-    configured: a pass then simply does no research.
+    ``None`` when no model key is configured or it cannot be built: a pass then
+    simply does no research.
     """
     from app.config import settings
 
     if not settings.llm_api_key:
         return None
     try:
-        module = importlib.import_module("app.ai.statement_format_research")
-    except ImportError:
-        return None
-    try:
-        for name in ("get_researcher", "get_format_researcher", "default_researcher"):
-            factory = getattr(module, name, None)
-            if callable(factory):
-                built = factory()
-                if built is not None and hasattr(built, "research"):
-                    return built
-        for name in ("StatementFormatResearcher", "WebFormatResearcher", "FormatResearcher"):
-            cls = getattr(module, name, None)
-            if isinstance(cls, type) and hasattr(cls, "research"):
-                return cls()
+        from app.ai.llm import get_llm_client
+        from app.ai.statement_format_research import WebFormatResearcher
+
+        return WebFormatResearcher(get_llm_client())
     except Exception as exc:  # noqa: BLE001 - no researcher is never a capture failure
         logger.warning("statement format researcher unavailable error=%s", type(exc).__name__)
     return None

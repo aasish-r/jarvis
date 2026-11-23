@@ -41,6 +41,7 @@ class FinanceSuggestionTest {
         )
         assertEquals(listOf("r1"), agenda.map { it.id })
         assertTrue(isHiddenOnAndroid("finance_statement_password"))
+        assertTrue(isHiddenOnAndroid("statement_unlock"))
         assertFalse(isHiddenOnAndroid("finance_renewal"))
     }
 

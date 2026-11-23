@@ -9,7 +9,7 @@ a log, a stored row or the research request.
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -383,7 +383,9 @@ async def test_a_failing_candidate_is_never_verified_and_the_issuer_waits_a_week
     # A week later the issuer may be looked up again.
     await db.execute(
         update(StatementFormat).values(
-            researched_at=datetime.now() - unlock.RESEARCH_COOLDOWN - timedelta(hours=1)
+            researched_at=datetime.now(UTC).replace(tzinfo=None)
+            - unlock.RESEARCH_COOLDOWN
+            - timedelta(hours=1)
         )
     )
     await db.execute(update(FinanceLoanReport).values(status="pending"))

@@ -21,7 +21,13 @@ from sqlalchemy import select
 
 from app.core.models import User
 from app.domains.finance import statement_bell, unlock_answers
-from app.domains.finance.capture import cas_pdf, evidence, gmail_client, recipes
+from app.domains.finance.capture import (
+    card_statements,
+    cas_pdf,
+    evidence,
+    gmail_client,
+    recipes,
+)
 from app.domains.finance.capture.models import (
     FinanceCardStatement,
     FinanceCasStatement,
@@ -109,7 +115,12 @@ class Resolver:
         if self.stuck:
             row.status = "needs_password"
             return
-        issuer = row.issuer if kind == "card" else row.lender if kind == "loan" else "cas"
+        # The keys real capture uses (card_statements.format_issuer, the loan signer).
+        if kind == "card":
+            account = await db.get(FinanceAccount, row.account_id)
+            issuer = card_statements.format_issuer(row, account.institution or "")
+        else:
+            issuer = row.lender if kind == "loan" else "cas"
         scope = row.account_id if kind != "cas" else statement_bell.cas_scope_of(row.cas_kind)
         facts = recipes.Facts()
         for name in ("first_name", "last_name", "pan", "mobile"):
@@ -381,7 +392,7 @@ async def test_saving_the_fact_opens_every_statement_waiting_on_it(
     db, client, owner, resolver, caplog
 ):
     caplog.set_level(logging.DEBUG)
-    resolver.formats = {"sbi": [DOB_FULL], "Bajaj Finserv": [DOB_FULL]}
+    resolver.formats = {"SBI Card": [DOB_FULL], "Bajaj Finserv": [DOB_FULL]}
     card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
     loan = await _account(db, owner.id, "Bajaj Finserv loan", "loan", "Bajaj Finserv", "4760")
     dob = WaitingOnFact(field="date_of_birth")
@@ -416,7 +427,7 @@ async def test_saving_the_fact_opens_every_statement_waiting_on_it(
 async def test_a_saved_fact_that_still_does_not_open_asks_for_the_password(
     db, client, owner, resolver
 ):
-    resolver.formats = {"sbi": [DOB_FULL]}
+    resolver.formats = {"SBI Card": [DOB_FULL]}
     card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
     dob = WaitingOnFact(field="date_of_birth")
     row = await _card_statement(
@@ -468,7 +479,7 @@ async def test_a_fact_item_that_comes_back_says_the_statement_still_did_not_open
 
 
 async def test_fixing_a_fact_from_the_explanation_retries_at_once(db, client, owner, resolver):
-    resolver.formats = {"sbi": [DOB_FULL]}
+    resolver.formats = {"SBI Card": [DOB_FULL]}
     card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
     await private.set_private(db, owner.id, "date_of_birth", None, "1990-05-15")  # wrong day
     need = WaitingOnPassword(account_id=card.id, tried=[_tried(DOB_FULL)])
@@ -546,7 +557,7 @@ async def test_a_password_a_recipe_rebuilds_teaches_the_format_and_is_not_kept(
     await _facts(db, owner.id)
     # Search said PAN; the statement actually opens with NAME4 + DDMM (AC16).
     research = StatementFormat(
-        issuer="sbi",
+        issuer="SBI Card",
         kind="card",
         recipe=list(PAN_ONLY.tokens),
         label=recipes.label(PAN_ONLY),
@@ -556,7 +567,7 @@ async def test_a_password_a_recipe_rebuilds_teaches_the_format_and_is_not_kept(
     )
     db.add(research)
     await db.flush()
-    resolver.formats = {"sbi": [recipes.Recipe(research.id, PAN_ONLY.tokens)]}
+    resolver.formats = {"SBI Card": [recipes.Recipe(research.id, PAN_ONLY.tokens)]}
     card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
     typed = "KAVY1405"  # pragma: allowlist secret
     tried = TriedFormat(
@@ -581,7 +592,7 @@ async def test_a_password_a_recipe_rebuilds_teaches_the_format_and_is_not_kept(
     assert body["learned_format"]["label"] == recipes.label(NAME_DDMM)
 
     formats = (
-        (await db.execute(select(StatementFormat).where(StatementFormat.issuer == "sbi")))
+        (await db.execute(select(StatementFormat).where(StatementFormat.issuer == "SBI Card")))
         .scalars()
         .all()
     )
@@ -624,7 +635,7 @@ async def test_a_password_a_recipe_rebuilds_teaches_the_format_and_is_not_kept(
         (
             await db.execute(
                 select(StatementFormat).where(
-                    StatementFormat.issuer == "sbi", StatementFormat.origin == "learned"
+                    StatementFormat.issuer == "SBI Card", StatementFormat.origin == "learned"
                 )
             )
         )
@@ -637,7 +648,7 @@ async def test_a_password_a_recipe_rebuilds_teaches_the_format_and_is_not_kept(
 
 async def test_a_password_one_fact_off_corrects_that_fact_with_undo(db, client, owner, resolver):
     await _facts(db, owner.id)
-    resolver.formats = {"sbi": [NAME_DDMM]}
+    resolver.formats = {"SBI Card": [NAME_DDMM]}
     card = await _account(db, owner.id, "SBI Card Elite", "credit_card", "SBI Card", "5678")
     need = WaitingOnPassword(account_id=card.id, tried=[_tried(NAME_DDMM)])
     typed = "KAVY1505"  # the day of birth is the 15th, not the 14th  # pragma: allowlist secret
