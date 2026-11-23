@@ -15,8 +15,9 @@ changes.
 - `schemas.py` — create/update/list/clear schemas and the `MemorySchedule`
   validator (weekdays Mon=0, 24-hour `HH:MM`).
 - `service.py` — CRUD, idempotent `remember`, soft forget/restore, clear-all,
-  `next_occurrence`, and the bounded `memory_digest_rows` the Assistant prompt
-  consumes.
+  `next_occurrence`, the bounded `memory_digest_rows` the Assistant prompt
+  consumes, and the private-fact context block and value masking (below).
+- `private.py` — private facts (#543): the only reader and writer of a value.
 - `router.py` — HTTP surface, mounted at `/api/memories`.
 
 ## Model and invariants
@@ -25,8 +26,8 @@ changes.
   the normalized text** of an active fact: re-telling the same fact updates it
   instead of duplicating it. Semantic near-duplicates are accepted in v1 and
   resolved by the user via edit/forget.
-- `category` is one of `person | schedule | preference | home | money | other`; it drives
-  display grouping only. `money` is written only by the purchase-comment extractor
+- `category` is one of `person | schedule | preference | home | money | other | private`; it
+  drives display grouping only (`private` is the private-fact kind, below). `money` is written only by the purchase-comment extractor
   (below) and is not offered on the `memory.remember`/`memory.update` schemas.
 - `schedule` is **nullable weekly recurrence only**:
   `{"weekdays": [1, 4], "time": "10:00", "duration_minutes": 60}` with Monday=0
@@ -64,6 +65,8 @@ changes.
   `schedule` (`schedule: null` clears it); soft forget.
 - `POST /{memory_id}/restore` — undo a forget.
 - `DELETE ""` — forget every active fact; returns `{ok, forgotten}`.
+- `PUT /private` — `{field, scope?, value}` replaces (or sets) one private fact; returns
+  the new row. Errors name the field and never echo the value (below).
 
 ## Behavior and gotchas
 
@@ -140,6 +143,11 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
 
 ## Tests
 
+- Private facts: `backend/tests/domains/test_memory_private.py` (storage, validation,
+  migration shapes), `backend/tests/domains/test_memory.py` (`PUT /private`, list,
+  forget/restore, masking patterns, context block),
+  `backend/tests/test_capabilities_memory.py` (chat saves),
+  `backend/tests/test_private_fact_leaks.py` (no value on any surface).
 - Backend: `backend/tests/domains/test_finance_money_values.py` (purchase-comment values,
   the extractor with the LLM faked, receipts, forget/undo, `memory_enabled`, owner scoping),
   `backend/tests/domains/test_memory.py`,
@@ -148,3 +156,58 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
   exposure, view payload, pause toggle).
 - Frontend: T4 — Settings "What Jarvis knows" section and the `memory.list`
   View Component Pane.
+
+## Private facts (#543, ADR-0058)
+
+A **private fact** is a detail Jarvis uses only in code, to open the owner's locked
+statements: a Memory row with `category = "private"`.
+
+- **Vocabulary** (`models.PRIVATE_FIELDS`): `first_name`, `last_name`, `date_of_birth`,
+  `pan`, `mobile` (unscoped); `card_last4` (scope: card account id), `customer_id` (scope:
+  institution name), `statement_password` (scope: account id, or `cas:depository` /
+  `cas:rta`). One active row per owner, field and scope (partial unique index).
+- **Storage**: `text` is a non-secret label ("Date of birth", "HDFC Regalia card");
+  the value lives only in `value_encrypted` (Fernet, `app.core.secrets`).
+  `private.py` validates and normalizes on write (`set_private`; PAN upper-cased, mobile
+  to ten digits, date of birth ISO), and is the only module that decrypts
+  (`private_values` -> `PrivateFacts`, whose `repr`/`str`/`format` hide everything).
+  `private_state` lists labels and set-flags and decrypts nothing.
+- **Replacing** a fact forgets the previous row and inserts a new one, so restoring
+  the old row is the Undo; `restore_memory` of a private row forgets its active
+  successor. A private row is never edited (`PATCH` answers 400) and no fact moves in
+  or out of the `private` category. `POST ""`/`remember` refuse the category.
+- **Endpoints**: `GET ""` lists private rows like any memory, with
+  `private: {field, scope, scope_label, set: true}` and never a value.
+  `PUT /private` replaces one. Its route reads the body itself, so a 422 lists only
+  `loc`/`msg`/`type` (never `input`), and a refusal is 400 with `"<field> is not
+  valid."`. Forget (`DELETE /{id}`) and restore work as for any memory; a forgotten
+  fact is simply not in `private_values`, so the next locked statement that needs it
+  asks for it again in the bell (AC12).
+- **Digest rule**: `memory_digest_rows` and `memory.list` exclude private rows. The
+  Assistant's per-turn system prompt instead carries `private_context_block`: a
+  "PRIVATE DETAILS THE USER HAS SAVED" header and one `- <label>: known` line per fact
+  (`- Date of birth: known`, `- Card's last 4 digits for HDFC Regalia card: known`).
+- **Stated in chat**: when the owner tells Jarvis their own first or last name, date
+  of birth, PAN or mobile, the model calls `memory.remember` with `private=<field>` and
+  `text=<value>` (DOB as `YYYY-MM-DD`). The capability writes it through
+  `set_private` (undo: forget, or restore of the replaced row) and returns the label,
+  `private: true` and a reason telling the model to confirm "saved privately" without
+  repeating the value. Scoped fields are not taken in chat (the bell and What Jarvis
+  knows take them). Memory paused in Settings refuses this like any save.
+- **Masking in chat** (AC10): the value is masked as `••••` everywhere the turn keeps
+  it. `RememberMemoryInput` serializes `text` as the mask and hides it in `repr` and
+  validation errors, so the stored `AssistantAction.params` and the audit row carry
+  the mask. After the save, `assistant.stream_turn` masks the value in the current
+  turn only: the stored user message that stated it, the model's in-turn history and
+  tool-call arguments from that message on, streamed tokens and the persisted reply.
+  Earlier turns are never rewritten, so later turns' history never carries it.
+  `service.private_value_patterns` matches exactly: a name as whole words,
+  case-insensitive; a PAN as its exact token (case-insensitive, spaces only between
+  its 5-4-1 groups); a mobile as its ten digits, `98765 43210` / `98765-43210`, with an
+  optional `+91` / `91` / `0`; a date of birth only in forms with a separator
+  ("07/04/1990", "1990-04-07"), a month word ("7th April 1990") or all eight digits
+  ("07041990"), so "will" or "₹7490" is never masked; anything else as its exact text.
+- **Logs**: nothing logs a value; refusals (`InvalidPrivateFact`) name the field only.
+  `backend/tests/test_private_fact_leaks.py` seeds sentinel values and proves none
+  reaches any memory or Conversation response, turn context, stored message, action
+  or audit row, or captured log.

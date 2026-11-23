@@ -113,7 +113,8 @@ def test_the_migration_is_the_single_head():
     backend_dir = Path(__file__).parents[2]
     script = ScriptDirectory.from_config(Config(str(backend_dir / "alembic.ini")))
     assert script.get_revision(REVISION).down_revision == PARENT_REVISION
-    assert script.get_heads() == [REVISION]
+    # A later #543 data migration may sit on top; there is still one head.
+    assert len(script.get_heads()) == 1
 
 
 def test_up_moves_every_secret_into_private_facts(tmp_path):

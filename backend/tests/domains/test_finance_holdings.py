@@ -22,6 +22,7 @@ from app.domains.finance.capture.models import (
     FinanceSourceRecord,
 )
 from app.domains.finance.models import FinanceHolding, FinanceSettings
+from app.domains.memory.private import set_private
 from tests.domains import finance_cas_fixtures as fx
 
 PASSWORD = "secret123"  # noqa: S105  # pragma: allowlist secret
@@ -411,9 +412,8 @@ async def test_holdings_and_passwords_are_owner_scoped(db, client, owner):
     report = await cas_import.process_statements(db, other.id, fetcher=fetcher)
     assert report.by_status == {"needs_password": 1}
 
-    other_settings = FinanceSettings(user_id=other.id, payday_day=1, buffer_minor=0, currency="INR")
-    other_settings.cas_depository_password_encrypted = encrypt_secret(fx.PAN)
-    db.add(other_settings)
+    # The other owner's own saved CAS password (a private fact, #543) opens it.
+    await set_private(db, other.id, "statement_password", "cas:depository", fx.PAN)
     (await _statement(db, other.id, "theirs")).status = "pending"
     await db.commit()
     assert (await cas_import.process_statements(db, other.id, fetcher=fetcher)).by_status == {

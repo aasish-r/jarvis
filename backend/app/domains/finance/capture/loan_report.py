@@ -9,9 +9,9 @@ place of a per-issuer parser:
    ``finance_loan_reports`` row (``pending``) from the email pass's statement hook
    (:func:`register`) or from :func:`discover`. One row per evidence record: the row
    is the cache, so a record is read at most once (``attempts`` caps retries).
-2. **Read, then commit.** Pending rows (newest first), the loan's own typed password
-   and the Statement identity are read and the candidate passwords derived in
-   memory, before any network call; the transaction commits first. A pending row
+2. **Read, then commit.** Pending rows (newest first) and the owner's private facts
+   are read and the candidate passwords built in memory (``unlock.prepare``), before
+   any network call; the transaction commits first. A pending row
    whose lender already has an ``ok`` report received later is ``superseded`` here,
    with no fetch and no model call.
 3. **Fetch** each PDF, **open** it in a thread under a timeout, then **one model call**
@@ -23,15 +23,17 @@ place of a per-issuer parser:
    ``(as_of, received_at)`` owns the account: it sets ``balance_minor`` to the
    outstanding; an older one is ``superseded`` and changes nothing.
 
-**Passwords.** The loan's own typed password first, then the lender's known formats
-and the common fallback (``statement_patterns.loan_candidates``) derived from the
-Statement identity and the account number in the subject or filename. Only the id
-of the pattern that opened it is stored on the loan account. When nothing opens it
-the row waits as ``needs_password`` (``wrong_password`` when the typed one fails):
-the one quiet question for that loan (``card_statements.questions``). Saving the
-password or the identity re-queues it (``statement_identity``).
+**Passwords** come from the statement unlock resolver (``unlock``, #543): the format
+remembered on the loan, the lender's verified formats (``recipes.LENDER_SEED``, then
+learned or researched ones), the common fallback (``recipes.FALLBACK_SEED``),
+researched candidates, then the loan's own private ``statement_password``, built from
+the owner's private facts and the account number in the subject or filename. On a
+miss the lender's format may be looked up on the web once (the same bytes are
+retried). Only the id of the format that opened it is stored on the loan account.
+When nothing opens it the row waits as ``needs_password`` (``wrong_password`` when
+the typed one fails) with a ``waiting_on`` the bell mirrors.
 
-Nothing here logs a body, a figure, an identity field or a password.
+Nothing here logs a body, a figure, a private fact or a password.
 """
 
 from __future__ import annotations
@@ -61,15 +63,18 @@ from app.domains.finance.capture import (
     gmail_client,
     loan_reader,
     own_money,
-    statement_identity,
+    recipes,
     statement_patterns,
     triage,
     trust,
+    unlock,
 )
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.models import FinanceLoanReport, FinanceSourceRecord
+from app.domains.finance.capture.unlock_contract import FormatResearcher, dump_waiting_on
 from app.domains.finance.holdings import _age
 from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.memory.private import private_values
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +83,6 @@ PASS_LIMIT = 4
 PASS_BUDGET_SECONDS = 120.0
 PDF_TIMEOUT_SECONDS = 60.0
 MAX_ATTEMPTS = 3
-LOAN_PASSWORD_LABEL = "loan_password"  # noqa: S105  # pragma: allowlist secret
 BODY_CHARS = 4_000
 # An account number in a subject or filename: optionally masked, five or more digits.
 _REF_HINT_RE = re.compile(r"(?<![A-Za-z0-9])(?:[0-9]*[Xx*]+[0-9Xx*]*?\d{4,}|\d{5,})(?![0-9A-Za-z])")
@@ -238,8 +242,7 @@ class Job:
     account_id: str | None
     # In memory for this one pass; never logged (repr hidden) or stored.
     body: str = field(default="", repr=False)
-    candidates: tuple[tuple[str, str], ...] = field(default=(), repr=False)
-    had_own_password: bool = False
+    unlock: unlock.Unlock | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -251,34 +254,33 @@ class ReadOutcome:
     calls: tuple = ()
 
 
-def build_candidates(
-    lender: str | None,
-    identity: statement_patterns.Identity | None,
-    account: FinanceAccount | None,
-    user_id: str,
-    hint: str | None,
-) -> tuple[tuple[tuple[str, str], ...], bool]:
-    """The ordered ``(label, password)`` to try, and whether the loan has its own.
-
-    The owner's typed password first, then the lender's formats and the fallback,
-    the remembered pattern first among those.
-    """
-    own = statement_identity.statement_password(account, user_id) if account is not None else None
-    derived = statement_patterns.loan_candidates(
-        lender,
-        identity,
-        account_ref=hint,
-        remembered=account.statement_pattern_id if account is not None else None,
-    )
-    ordered = ([(LOAN_PASSWORD_LABEL, own)] if own else []) + list(derived)
-    return tuple(ordered), bool(own)
-
-
 def _open(data: bytes, candidates: list[tuple[str, str]]) -> cas_pdf.PdfText:
     return cas_pdf.open_statement(data, candidates)
 
 
 _RANK = {"wrong_password": 3, "needs_password": 2, "unreadable": 1}
+
+
+def _locked_status(job: Job) -> str:
+    """``wrong_password`` when the loan's own typed password was tried and failed."""
+    own = job.unlock is not None and job.unlock.has_own_password
+    return "wrong_password" if own else "needs_password"
+
+
+async def _open_or_research(job: Job, data: bytes, seconds: float) -> cas_pdf.PdfText:
+    """Open with every known password; when none works, research the lender's format
+    once and retry the same bytes with what it found."""
+
+    async def attempt(candidates: list[tuple[str, str]]) -> cas_pdf.PdfText:
+        return await asyncio.wait_for(asyncio.to_thread(_open, data, candidates), seconds)
+
+    try:
+        return await attempt(job.unlock.candidates() if job.unlock is not None else [])
+    except (cas_pdf.PdfPasswordRequired, cas_pdf.PdfWrongPassword):
+        extra = await job.unlock.research() if job.unlock is not None else []
+        if not extra:
+            raise
+        return await attempt(extra)
 
 
 async def read_job(
@@ -298,16 +300,11 @@ async def read_job(
             part_id=str(attachment.get("part_id") or ""),
         )
         try:
-            pdf = await asyncio.wait_for(
-                asyncio.to_thread(_open, data, list(job.candidates)),
-                timeout if timeout is not None else PDF_TIMEOUT_SECONDS,
+            pdf = await _open_or_research(
+                job, data, timeout if timeout is not None else PDF_TIMEOUT_SECONDS
             )
-        except cas_pdf.PdfPasswordRequired:
-            outcome = ReadOutcome(status="needs_password")
-        except cas_pdf.PdfWrongPassword:
-            outcome = ReadOutcome(
-                status="wrong_password" if job.had_own_password else "needs_password"
-            )
+        except (cas_pdf.PdfPasswordRequired, cas_pdf.PdfWrongPassword):
+            outcome = ReadOutcome(status=_locked_status(job))
         except (cas_pdf.PdfUnreadable, TimeoutError):
             outcome = ReadOutcome(status="unreadable")
         else:
@@ -371,7 +368,13 @@ async def _known_loan(
     return loans[0] if len(loans) == 1 else None
 
 
-async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Job]:
+async def pending_jobs(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    limit: int,
+    session: unlock.ResearchSession | None = None,
+) -> list[Job]:
     rows = list(
         (
             await db.execute(
@@ -392,18 +395,27 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
     )
     if not rows:
         return []
-    identity = await statement_identity.load_identity(db, user_id)
+    private = await private_values(db, user_id)
     jobs: list[Job] = []
     for report, record in rows:
         institution = trust.loan_signer(record.dkim_domain) or report.lender
         hint = ref_hint(record.subject, _pdf_names(record))
         account = await _known_loan(db, user_id, report, institution, hint)
-        candidates, had_own = build_candidates(
-            statement_patterns.lender_for_institution(institution),
-            identity,
-            account,
-            user_id,
-            hint,
+        account_id = account.id if account is not None else None
+        lender = statement_patterns.lender_for_institution(institution)
+        resolver = await unlock.prepare(
+            db,
+            session,
+            kind="loan",
+            issuer=institution,
+            private=private,
+            issuer_seed=recipes.LENDER_SEED.get(lender or "", ()),
+            fallback_seed=recipes.FALLBACK_SEED,
+            remembered=account.statement_pattern_id if account is not None else None,
+            account_id=account_id,
+            institution=institution or None,
+            context=recipes.Context(loan_account=hint),
+            own=unlock.own_password(private, account_id),
         )
         jobs.append(
             Job(
@@ -414,10 +426,9 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
                 subject=record.subject,
                 received_at=record.received_at,
                 attachments=cas_import.pdf_attachments(record),
-                account_id=account.id if account is not None else None,
+                account_id=account_id,
                 body=_decrypted_body(record),
-                candidates=candidates,
-                had_own_password=had_own,
+                unlock=resolver,
             )
         )
     return jobs
@@ -425,7 +436,7 @@ async def pending_jobs(db: AsyncSession, user_id: str, *, limit: int) -> list[Jo
 
 _NOTES = {
     # pragma: allowlist nextline secret
-    "needs_password": "Encrypted: add this loan's statement password in Money settings.",
+    "needs_password": "Encrypted: no known password format opens it yet.",
     "wrong_password": "The saved statement password does not open it.",  # pragma: allowlist secret
     "unreadable": "The loan report PDF could not be read.",
     "not_report": "The attachment is not a loan report.",
@@ -557,6 +568,10 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
         return "skipped"
     for call in outcome.calls:
         db.add(LLMCall(**asdict(call)))
+    if job.unlock is not None:
+        # Research results are kept even when the report stays locked (once a week).
+        await job.unlock.record(db, None)
+    report.waiting_on = None
 
     if outcome.status in ("needs_password", "wrong_password"):
         account = await db.get(FinanceAccount, job.account_id) if job.account_id else None
@@ -566,6 +581,8 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
             )
         report.account_id = account.id if account is not None else None
         status = _finish(report, outcome.status, _NOTES[outcome.status])
+        if job.unlock is not None:
+            report.waiting_on = dump_waiting_on(job.unlock.waiting_on(account_id=report.account_id))
     elif outcome.status is not None:
         status = _finish(report, outcome.status, _NOTES.get(outcome.status))
     elif outcome.reading is None or not outcome.reading.is_loan_report:
@@ -625,8 +642,8 @@ async def _apply_figures(
         # The lender's own report proves the loan is the owner's, unless the digits
         # are another kind's or bank's (the owner is asked then).
         await accounts.confirm_owned(db, user_id, account)
-    if account is not None and outcome.opened_with in statement_patterns.known_pattern_ids():
-        account.statement_pattern_id = outcome.opened_with
+    if job.unlock is not None:
+        await job.unlock.record(db, outcome.opened_with, account)
 
     report.lender = job.institution
     report.account_id = account.id if account is not None else None
@@ -673,26 +690,45 @@ async def process_statements(
     fetcher=gmail_client.fetch_attachment,
     limit: int = PASS_LIMIT,
     budget_seconds: float = PASS_BUDGET_SECONDS,
+    researcher: FormatResearcher | None | object = unlock.DEFAULT,
 ) -> LoanPassReport:
-    """One bounded loan-report pass for one owner (at most ``limit`` model reads)."""
+    """One bounded loan-report pass for one owner (at most ``limit`` model reads).
+
+    ``researcher`` looks up an unknown lender's password format (``None``: no
+    research; the default is the production researcher when one is configured).
+    """
     if user_id in _in_flight:
         return LoanPassReport(status="busy")
     _in_flight.add(user_id)
     try:
+        session = unlock.ResearchSession(unlock.resolve_researcher(researcher))
         return await _process(
-            db, user_id, llm=llm, fetcher=fetcher, limit=limit, budget=budget_seconds
+            db,
+            user_id,
+            llm=llm,
+            fetcher=fetcher,
+            limit=limit,
+            budget=budget_seconds,
+            session=session,
         )
     finally:
         _in_flight.discard(user_id)
 
 
 async def _process(
-    db: AsyncSession, user_id: str, *, llm: LLMClient | None, fetcher, limit: int, budget: float
+    db: AsyncSession,
+    user_id: str,
+    *,
+    llm: LLMClient | None,
+    fetcher,
+    limit: int,
+    budget: float,
+    session: unlock.ResearchSession | None = None,
 ) -> LoanPassReport:
     report = LoanPassReport()
     report.discovered = await discover(db, user_id)
     # Superseded rows cost no read, so look past them for up to ``limit`` reads.
-    jobs = await pending_jobs(db, user_id, limit=limit * 4)
+    jobs = await pending_jobs(db, user_id, limit=limit * 4, session=session)
     token = await cas_import.gmail_token(db, user_id) if jobs else None
     # End the read transaction: the network and model calls must not hold the writer.
     await db.commit()
@@ -733,7 +769,7 @@ async def _process(
             continue
         try:
             status = await _apply(db, user_id, job, outcome)
-            await card_statements._sync_bell(db, user_id)
+            await unlock.sync_bell(db, user_id)
             await db.commit()
         except Exception as exc:  # noqa: BLE001
             await db.rollback()

@@ -12,6 +12,12 @@ A card's or loan's own password (the fallback when no pattern opens its statemen
 or report) is stored encrypted on that account the same way:
 :func:`set_statement_password` / :func:`statement_password`, with the card-only
 names :func:`set_card_password` / :func:`card_password` kept for card callers.
+
+Since #543 capture reads only private facts (``memory.private.private_values``), so
+both writers also store what they save there through ``memory.private.set_private``
+(mapped as the ``2026_11_23_private_facts_and_statement_formats`` data step maps
+them) and :func:`identity_state` reads the private facts. The legacy columns are still
+written so a rollback reads current values; these routes go in a later #543 wave.
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ from app.domains.finance.models import (
     FinanceAccount,
     FinanceSettings,
 )
+from app.domains.memory import private as private_facts
 
 logger = logging.getLogger(__name__)
 
@@ -176,16 +183,92 @@ _CLEANERS = {
 
 
 async def identity_state(db: AsyncSession, user_id: str) -> IdentityState:
-    row = await _settings_row(db, user_id)
-    data = _decode(row.statement_identity_encrypted if row else None, user_id)
+    """Which identity facts capture can use: read from the private facts, decrypting nothing."""
+    fields = {fact.field for fact in await private_facts.private_state(db, user_id)}
     return IdentityState(
-        first_name_set=bool(data.get("first_name")),
-        last_name_set=bool(data.get("last_name")),
-        date_of_birth_set=bool(data.get("date_of_birth")),
-        pan_set=bool(data.get("pan")),
-        card_last4s_set=bool(data.get("card_last4s")),
-        mobile_set=bool(data.get("mobile")),
+        first_name_set="first_name" in fields,
+        last_name_set="last_name" in fields,
+        date_of_birth_set="date_of_birth" in fields,
+        pan_set="pan" in fields,
+        card_last4s_set="card_last4" in fields,
+        mobile_set="mobile" in fields,
     )
+
+
+_IDENTITY_FACTS = ("first_name", "last_name", "date_of_birth", "pan", "mobile")
+
+
+def _card_label(name: str) -> str:
+    return name if "card" in name.lower() else f"{name} card"
+
+
+async def _put_fact(
+    db: AsyncSession,
+    user_id: str,
+    current: private_facts.PrivateFacts,
+    field: str,
+    scope: str | None,
+    value: str,
+    label: str | None = None,
+) -> None:
+    """Store one private fact unless the same value is already stored (no churn)."""
+    known = current.get(field, scope)
+    if isinstance(known, date):
+        known = known.isoformat()
+    if known == value:
+        return
+    await private_facts.set_private(db, user_id, field, scope, value, label=label)
+
+
+async def _cards(db: AsyncSession, user_id: str) -> list[FinanceAccount]:
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(FinanceAccount.user_id == user_id, FinanceAccount.kind == "credit_card")
+        .order_by(FinanceAccount.created_at, FinanceAccount.id)
+    )
+    return list(result.scalars().all())
+
+
+async def _sync_private_identity(db: AsyncSession, user_id: str, cleaned: dict[str, Any]) -> None:
+    """Write the submitted identity into private facts, as the #543 migration maps it.
+
+    An identity field is an unscoped fact. Each card's last four goes on the card
+    account with those digits, or on the one card with no digits when exactly one
+    number is left; a number that fits no card is not stored. A cleared field forgets
+    its fact (all ``card_last4`` facts for a cleared list).
+    """
+    current = await private_facts.private_values(db, user_id)
+    for field in _IDENTITY_FACTS:
+        if field not in cleaned:
+            continue
+        value = cleaned[field]
+        if value is None:
+            await private_facts.forget_private(db, user_id, field, None)
+        else:
+            await _put_fact(db, user_id, current, field, None, value)
+    if "card_last4s" not in cleaned:
+        return
+    cards = await _cards(db, user_id)
+    digits = cleaned["card_last4s"]
+    if digits is None:
+        for card in cards:
+            await private_facts.forget_private(db, user_id, "card_last4", card.id)
+        return
+    placed: set[str] = set()
+    unmatched: list[str] = []
+    for last4 in digits:
+        card = next((c for c in cards if c.last4 == last4 and c.id not in placed), None)
+        if card is None:
+            unmatched.append(last4)
+            continue
+        placed.add(card.id)
+        await _put_fact(db, user_id, current, "card_last4", card.id, last4, _card_label(card.name))
+    blank = [c for c in cards if not c.last4 and c.id not in placed]
+    if len(unmatched) == 1 and len(blank) == 1:
+        card = blank[0]
+        await _put_fact(
+            db, user_id, current, "card_last4", card.id, unmatched[0], _card_label(card.name)
+        )
 
 
 async def load_identity(db: AsyncSession, user_id: str) -> Identity | None:
@@ -238,6 +321,7 @@ async def set_identity(db: AsyncSession, user_id: str, submitted: dict[str, Any]
     row.statement_identity_encrypted = (
         encrypt_secret(json.dumps(data, sort_keys=True)) if data else None
     )
+    await _sync_private_identity(db, user_id, cleaned)
     if cleaned and any(value is not None for value in cleaned.values()):
         await requeue_locked(db, user_id)
         await requeue_locked_loans(db, user_id)
@@ -308,6 +392,20 @@ async def set_statement_password(
         return None
     stored = bool(password) and bool(password.strip())
     account.statement_password_encrypted = encrypt_secret(password) if stored else None
+    # Capture reads the private fact: the account's ``statement_password``.
+    if stored:
+        current = await private_facts.private_values(db, user_id)
+        await _put_fact(
+            db,
+            user_id,
+            current,
+            "statement_password",
+            account.id,
+            password,
+            f"{account.name} statement password",
+        )
+    else:
+        await private_facts.forget_private(db, user_id, "statement_password", account.id)
     if stored:
         if account.kind == "loan":
             await requeue_locked_loans(db, user_id, account_id)
