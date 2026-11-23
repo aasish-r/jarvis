@@ -1039,7 +1039,11 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    by code): `new_account` "Is <Institution> ••<last4> yours?"; `type_unclear` / `type_conflict` /
    `low_confidence` "₹X to <Payee> — spending or money moved?" (Spending / Moved to my account /
    Investment; a credit: "₹X from <Payee> — income or money moved?", Income / Moved from my account
-   / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" (Yes,
+   / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" followed by a
+   "This one:" line and an "Earlier:" line, each listing every known field (amount, payee, date,
+   account, source, reference, Head, title, note; unknown ones left out; capped at 500 characters,
+   notes shortened first), built by code on every path that asks it (capture, requeue, hygiene)
+   (Yes,
    separate / No, same one: `duplicate_answer: same` removes the row, restorable; a 400 on a row
    not asking it, and when the payment it would repeat is gone — the last copy is never removed);
    `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?"; `no_account`

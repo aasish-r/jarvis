@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -151,7 +152,25 @@ async def _question(
     institution: str | None = None,
     tail: str | None = None,
     issuer: str | None = None,
+    earlier: str | None = None,
 ) -> tuple[str | None, list[dict]]:
+    if reason == verify.POSSIBLE_DUPLICATE:
+        question, options = pipeline.review_prompt(
+            reason,
+            amount_minor=row.amount_minor,
+            payee=row.merchant or row.counterparty,
+            direction=row.direction,
+            day=row.occurred_on,
+        )
+        this = await pipeline.facts_of_transaction(db, user_id, row)
+        if account is not None:
+            this = replace(this, account_id=account.id)
+        if earlier is None:
+            found = await pipeline.earlier_of(db, user_id, row)
+            earlier = found.id if found is not None else None
+        return await pipeline.duplicate_question(
+            db, user_id, question, this=this, earlier=earlier
+        ), options
     if reason == verify.NO_ACCOUNT:
         return pipeline.review_prompt(
             reason,
@@ -345,6 +364,7 @@ async def _reassess(
             institution=assessment.institution,
             tail=assessment.account_tail,
             issuer=flow.issuer if flow is not None else None,
+            earlier=match.transaction_id,
         )
         update.update({"review_question": question, "review_options": options})
     else:
