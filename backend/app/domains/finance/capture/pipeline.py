@@ -303,6 +303,236 @@ def looks_like_person(payee: str | None) -> bool:
     return not _BUSINESS_WORDS_RE.search(payee)
 
 
+@dataclass(frozen=True)
+class ExpenseFacts:
+    """Everything known about one expense, for the "is it the same one?" question."""
+
+    amount_minor: int | None
+    payee: str | None
+    day: date | None
+    account_id: str | None = None
+    account_last4: str | None = None
+    source: str | None = None
+    reference: str | None = None
+    head_id: str | None = None
+    title: str | None = None
+    note: str | None = None
+
+
+QUESTION_LIMIT = 500  # the review_question column
+_SOURCE_NAMES = {
+    "gmail": "Gmail",
+    "sms": "SMS",
+    "phone": "Phone",
+    "manual": "Manual",
+    "import": "Import",
+}
+_AUTO_DUPLICATE_NOTES = ("Possible duplicate — review before booking.", "Possible duplicate.")
+
+
+def facts_of_candidate(
+    candidate: FinanceCaptureCandidate, parsed: ParsedCandidate, payee: str | None
+) -> ExpenseFacts:
+    return ExpenseFacts(
+        amount_minor=candidate.amount_minor,
+        payee=payee,
+        day=candidate.occurred_on,
+        account_id=candidate.account_id or parsed.account_id,
+        account_last4=candidate.account_last4 or parsed.account_tail,
+        source=candidate.source,
+        reference=candidate.reference_id,
+        head_id=candidate.suggested_head_id or parsed.head_id,
+        title=parsed.title,
+        note=parsed.note,
+    )
+
+
+async def facts_of_transaction(
+    db: AsyncSession, user_id: str, row: FinanceTransaction
+) -> ExpenseFacts:
+    """A ledger row's facts; its reference comes from the capture that booked it."""
+    reference = (
+        (
+            await db.execute(
+                select(FinanceCaptureCandidate.reference_id)
+                .where(
+                    FinanceCaptureCandidate.user_id == user_id,
+                    FinanceCaptureCandidate.transaction_id == row.id,
+                    FinanceCaptureCandidate.reference_id.is_not(None),
+                )
+                .order_by(FinanceCaptureCandidate.created_at)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    return ExpenseFacts(
+        amount_minor=row.amount_minor,
+        payee=row.merchant or row.counterparty,
+        day=row.occurred_on,
+        account_id=row.account_id,
+        source=row.source,
+        reference=reference,
+        head_id=row.head_id,
+        title=row.title,
+        note=row.note,
+    )
+
+
+def _clean_note(note: str | None) -> str | None:
+    text = note or ""
+    for auto in _AUTO_DUPLICATE_NOTES:
+        text = text.replace(auto, "")
+    return " ".join(text.split()) or None
+
+
+async def _describe(
+    db: AsyncSession, user_id: str, facts: ExpenseFacts, *, with_year: bool
+) -> dict[str, str]:
+    """The known fields as short strings, in display order; unknown ones are absent."""
+    parts: dict[str, str] = {}
+    if facts.amount_minor is not None:
+        parts["amount"] = format_inr(facts.amount_minor)
+    if facts.payee:
+        parts["payee"] = facts.payee
+    if facts.day:
+        year = f" {facts.day.year}" if with_year else ""
+        parts["date"] = f"{facts.day.day} {facts.day:%b}{year}"
+    account = (
+        await finance_service.get_account(db, user_id, facts.account_id)
+        if facts.account_id
+        else None
+    )
+    if account is not None:
+        parts["account"] = account_label(account)
+    elif facts.account_last4:
+        parts["account"] = f"••{facts.account_last4}"
+    if facts.source:
+        parts["source"] = _SOURCE_NAMES.get(facts.source, facts.source)
+    if facts.reference:
+        parts["reference"] = f"Ref {facts.reference}"
+    if facts.head_id:
+        head = await db.get(FinanceHead, facts.head_id)
+        if head is not None and head.user_id == user_id:
+            parts["head"] = head.name
+    if facts.title:
+        parts["title"] = facts.title
+    if note := _clean_note(facts.note):
+        parts["note"] = f"“{note}”"
+    return parts
+
+
+def _fit(question: str, this: dict[str, str], earlier: dict[str, str]) -> str:
+    """Both lines under the column limit: notes shrink first, then the optional
+    fields go; amount, payee, date and account stay."""
+
+    def render(note_cap: int | None, dropped: tuple[str, ...]) -> str:
+        lines = []
+        for label, parts in (("This one", this), ("Earlier", earlier)):
+            shown = []
+            for key, value in parts.items():
+                if key in dropped:
+                    continue
+                if key == "note":
+                    if note_cap == 0:
+                        continue
+                    if note_cap is not None and len(value) > note_cap:
+                        value = value[: max(note_cap - 2, 1)].rstrip() + "…”"
+                shown.append(value)
+            lines.append(f"{label}: {' · '.join(shown)}")
+        return "\n".join([question, *lines])
+
+    for cap in (None, 60, 30, 10, 0):
+        text = render(cap, ())
+        if len(text) <= QUESTION_LIMIT:
+            return text
+    dropped: tuple[str, ...] = ()
+    for key in ("title", "head", "reference", "source"):
+        dropped += (key,)
+        text = render(0, dropped)
+        if len(text) <= QUESTION_LIMIT:
+            return text
+    return text[: QUESTION_LIMIT - 1] + "…"
+
+
+async def duplicate_question(
+    db: AsyncSession,
+    user_id: str,
+    question: str,
+    *,
+    this: ExpenseFacts,
+    earlier: FinanceTransaction | str | None,
+) -> str:
+    """The possible-duplicate question followed by a "This one" and an "Earlier" line."""
+    if isinstance(earlier, str):
+        earlier = await finance_service.get_transaction(db, user_id, earlier)
+    if earlier is None:
+        return question
+    earlier_facts = await facts_of_transaction(db, user_id, earlier)
+    with_year = bool(this.day and earlier_facts.day and this.day.year != earlier_facts.day.year)
+    return _fit(
+        question,
+        await _describe(db, user_id, this, with_year=with_year),
+        await _describe(db, user_id, earlier_facts, with_year=with_year),
+    )
+
+
+async def earlier_of(
+    db: AsyncSession, user_id: str, row: FinanceTransaction
+) -> FinanceTransaction | None:
+    """The earlier expense a waiting row may repeat, found again by the capture matcher."""
+    candidate = (
+        (
+            await db.execute(
+                select(FinanceCaptureCandidate)
+                .where(
+                    FinanceCaptureCandidate.user_id == user_id,
+                    FinanceCaptureCandidate.transaction_id == row.id,
+                )
+                .order_by(FinanceCaptureCandidate.created_at.desc())
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if candidate is None:
+        return None
+    match = await _find_match(
+        db,
+        user_id,
+        candidate,
+        exclude_candidate_id=candidate.id,
+        exclude_transaction_id=row.id,
+        direction=row.direction,
+        flow=row.flow,
+    )
+    if match.kind == "none" or not match.transaction_id:
+        return None
+    return await finance_service.get_transaction(db, user_id, match.transaction_id)
+
+
+async def row_duplicate_question(
+    db: AsyncSession,
+    user_id: str,
+    question: str | None,
+    row: FinanceTransaction,
+    *,
+    earlier: FinanceTransaction | str | None = None,
+) -> str | None:
+    """A waiting row's duplicate question with both expenses laid out (re-finds the
+    earlier one unless the caller already has it)."""
+    if question is None:
+        return None
+    other = earlier if earlier is not None else await earlier_of(db, user_id, row)
+    return await duplicate_question(
+        db,
+        user_id,
+        question,
+        this=await facts_of_transaction(db, user_id, row),
+        earlier=other,
+    )
+
+
 def review_prompt(
     reason: str | None,
     *,
@@ -955,6 +1185,7 @@ async def book_parsed(
             parsed,
             reason=reason,
             imported_history=imported_history,
+            match_id=match.transaction_id if match.kind == "medium" else None,
         )
 
     try:
@@ -1015,6 +1246,7 @@ async def _stage(
     *,
     reason: str,
     imported_history: bool,
+    match_id: str | None = None,
 ) -> IngestOutcome:
     """Stage a candidate: with a proven amount it becomes a ``needs_review`` row.
 
@@ -1056,6 +1288,14 @@ async def _stage(
                 else None
             ),
         )
+        if first == REASON_DUPLICATE and match_id:
+            question = await duplicate_question(
+                db,
+                user_id,
+                question,
+                this=facts_of_candidate(candidate, parsed, parsed.merchant or parsed.counterparty),
+                earlier=match_id,
+            )
         if parsed.review_question and first == parsed.stage_reason:
             # The source's own deterministic question (the account, own money).
             question = parsed.review_question

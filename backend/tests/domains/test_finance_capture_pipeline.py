@@ -181,7 +181,10 @@ async def test_medium_duplicate_is_staged_for_a_human(db, sample_user):
     assert await _count(db, user_id, FinanceTransaction, *POSTED) == 1
     staged = await finance_service.get_transaction(db, user_id, possible_duplicate.transaction_id)
     assert staged.status == "needs_review"
-    assert staged.review_question == "₹6,000 to UBER again on 26 Oct — a separate payment?"
+    assert staged.review_question.startswith(
+        "₹6,000 to UBER again on 26 Oct — a separate payment?\nThis one: "
+    )
+    assert "\nEarlier: " in staged.review_question
     assert staged.review_options == [
         {"label": "Yes, separate", "patch": {}},
         {"label": "No, same one", "patch": {"duplicate_answer": "same"}},

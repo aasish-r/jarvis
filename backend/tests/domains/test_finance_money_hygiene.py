@@ -197,9 +197,8 @@ async def test_a_toll_seen_by_fastag_and_upi_asks_once(db, owner, order):
     assert by_ref[first.id].status == "posted"
     waiting = by_ref[second.id]
     assert waiting.status == "needs_review"
-    assert (
-        waiting.review_question
-        == "₹45 to " + (waiting.merchant or "") + " again on 10 Nov — a separate payment?"
+    assert waiting.review_question.splitlines()[0] == (
+        "₹45 to " + (waiting.merchant or "") + " again on 10 Nov — a separate payment?"
     )
     candidate = (
         await db.execute(
@@ -332,6 +331,9 @@ async def test_existing_rows_are_asked_about_not_rewritten(db, owner, monkeypatc
     assert rows[gaps.DUKKA.id].status == "posted"
     assert rows[TOLL_UPI.id].status == "needs_review"
     assert "a separate payment?" in rows[TOLL_UPI.id].review_question
+    # The hygiene pass lays out both expenses, like a fresh booking does (#545).
+    assert "\nThis one: " in rows[TOLL_UPI.id].review_question
+    assert "\nEarlier: " in rows[TOLL_UPI.id].review_question
     assert rows[own.STRANGER_DEBIT.id].status == "posted"
     # Nothing was retyped or re-valued.
     assert {
