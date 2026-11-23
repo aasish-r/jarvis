@@ -4,7 +4,7 @@ Each case stores a CAS email exactly as the sync does (``evidence.store_email``
 with its PDF attachment metadata), lets the extraction pass read it as a
 ``statement`` (recorded model answer), then runs the holdings import with a
 fetcher that returns an in-test encrypted PDF. Assertions are on what the REST
-surface shows: the holdings snapshot, and the CAS state in settings.
+surface shows: the holdings snapshot, and the CAS statements' status.
 """
 
 from datetime import date, datetime
@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 
 from app.core.models import User
 from app.domains.finance.capture import cas_import, evidence, gmail_client, processor
+from app.domains.finance.capture.cas import scope_of
 from app.domains.finance.capture.crypto import encrypt_secret
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import (
@@ -21,7 +22,7 @@ from app.domains.finance.capture.models import (
     FinanceGmailConnection,
     FinanceSourceRecord,
 )
-from app.domains.finance.models import FinanceHolding, FinanceSettings
+from app.domains.finance.models import FinanceHolding
 from app.domains.memory.private import set_private
 from tests.domains import finance_cas_fixtures as fx
 
@@ -162,41 +163,39 @@ async def _statement(db, user_id, message_id) -> FinanceCasStatement:
     ).scalar_one()
 
 
-async def _set_password(client, password, scope="depository"):
-    response = await client.put(
-        "/api/finance/cas-password", json={"scope": scope, "password": password}
+async def _set_password(db, user_id, password, scope="depository"):
+    """Save (or clear) a scope's CAS password as a private fact, as the bell's answer does."""
+    saved = await cas_import.set_password(db, user_id, scope, password)
+    await db.commit()
+    return saved
+
+
+async def _cas(db, user_id, scope="depository") -> dict:
+    """The newest visible statement of a scope: its status and valuation date."""
+    rows = (
+        (
+            await db.execute(
+                select(FinanceCasStatement)
+                .where(
+                    FinanceCasStatement.user_id == user_id,
+                    FinanceCasStatement.status.in_(
+                        ("pending", "needs_password", "wrong_password", "unreadable", "ok")
+                    ),
+                )
+                .order_by(FinanceCasStatement.received_at.desc())
+            )
+        )
+        .scalars()
+        .all()
     )
-    assert response.status_code == 200, response.text
-    return response.json()
+    for row in rows:
+        if scope_of(row.cas_kind) == scope:
+            day = row.as_of or (row.received_at.date() if row.received_at else None)
+            return {"status": row.status, "statement_date": day}
+    return {"status": "none", "statement_date": None}
 
 
 # --- Password ------------------------------------------------------------------
-
-
-async def test_password_is_write_only_and_clearable(db, client, owner):
-    settings = (await client.get("/api/finance/settings")).json()
-    assert settings["cas"]["depository"]["password_set"] is False
-    assert settings["cas"]["depository"]["status"] == "none"
-
-    state = await _set_password(client, fx.PAN)
-    assert state["depository"] == {"password_set": True, "status": "none", "statement_date": None}
-    assert state["rta"]["password_set"] is False
-    settings = (await client.get("/api/finance/settings")).json()
-    assert settings["cas"]["depository"]["password_set"] is True
-    assert fx.PAN not in str(settings) and "password" not in {
-        k for k in settings["cas"]["depository"] if k != "password_set"
-    }
-    row = (await db.execute(select(FinanceSettings))).scalar_one()
-    secret = row.cas_depository_password_encrypted
-    assert secret and fx.PAN.encode() not in secret
-    # Saving other settings never touches the password.
-    await client.put("/api/finance/settings", json={"payday_day": 1})
-    settings = (await client.get("/api/finance/settings")).json()
-    assert settings["cas"]["depository"]["password_set"] is True
-
-    assert (await _set_password(client, None))["depository"]["password_set"] is False
-    await _set_password(client, fx.PAN)
-    assert (await _set_password(client, ""))["depository"]["password_set"] is False
 
 
 # --- The import ----------------------------------------------------------------
@@ -208,13 +207,12 @@ async def test_needs_password_then_the_saved_password_imports_holdings(db, clien
 
     report = await cas_import.process_statements(db, owner.id, fetcher=fetcher)
     assert report.by_status == {"needs_password": 1}
-    settings = (await client.get("/api/finance/settings")).json()
-    assert settings["cas"]["depository"]["status"] == "needs_password"
-    assert settings["cas"]["depository"]["statement_date"] == "2026-11-10"
-    assert settings["cas"]["rta"]["status"] == "none"
+    state = await _cas(db, owner.id)
+    assert (state["status"], state["statement_date"]) == ("needs_password", date(2026, 11, 10))
+    assert (await _cas(db, owner.id, "rta"))["status"] == "none"
     assert (await client.get("/api/finance/holdings")).json()["holdings"] == []
 
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     # The route schedules this in the background; run it inline here.
     report = await cas_import.process_statements(db, owner.id, fetcher=fetcher)
     assert report.by_status == {"ok": 1}
@@ -239,32 +237,29 @@ async def test_needs_password_then_the_saved_password_imports_holdings(db, clien
     # Grouped by kind: equities first, then ETFs, funds, bonds.
     kinds = [row["kind"] for row in snapshot["holdings"]]
     assert kinds == sorted(kinds, key=["equity", "etf", "mutual_fund", "bond", "other"].index)
-    settings = (await client.get("/api/finance/settings")).json()
-    depository = settings["cas"]["depository"]
-    assert (depository["status"], depository["statement_date"]) == ("ok", "2026-10-31")
+    depository = await _cas(db, owner.id)
+    assert (depository["status"], depository["statement_date"]) == ("ok", date(2026, 10, 31))
 
 
 async def test_wrong_password_prompts_and_a_new_password_retries(db, client, owner):
     fetcher = Fetcher({"att-cas-1": fx.make_pdf(NOV_NSDL, password=fx.PAN)})
-    await _set_password(client, "NOTMYPAN1")
+    await _set_password(db, owner.id, "NOTMYPAN1")
     await _arrive(db, owner.id, _email("cas-1"))
     await cas_import.process_statements(db, owner.id, fetcher=fetcher)
-    assert (await client.get("/api/finance/settings")).json()["cas"]["depository"][
-        "status"
-    ] == "wrong_password"
+    assert (await _cas(db, owner.id))["status"] == "wrong_password"
     # A wrong password is terminal until the owner changes it: no refetch.
     await cas_import.process_statements(db, owner.id, fetcher=fetcher)
     assert len(fetcher.calls) == 1
 
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     assert (await _statement(db, owner.id, "cas-1")).status == "pending"
     await cas_import.process_statements(db, owner.id, fetcher=fetcher)
-    assert (await client.get("/api/finance/settings")).json()["cas"]["depository"]["status"] == "ok"
+    assert (await _cas(db, owner.id))["status"] == "ok"
     assert len((await client.get("/api/finance/holdings")).json()["holdings"]) == 7
 
 
 async def test_a_newer_statement_replaces_and_an_older_one_is_ignored(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher(
         {
             "att-oct": fx.make_pdf(NOV_NSDL, password=fx.PAN),
@@ -299,7 +294,7 @@ async def test_a_newer_statement_replaces_and_an_older_one_is_ignored(db, client
 
 
 async def test_the_import_is_idempotent_per_email(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher({"att-cas-1": fx.make_pdf(NOV_NSDL, password=fx.PAN)})
     await _arrive(db, owner.id, _email("cas-1"))
     await cas_import.process_statements(db, owner.id, fetcher=fetcher)
@@ -311,7 +306,7 @@ async def test_the_import_is_idempotent_per_email(db, client, owner):
 
 
 async def test_registrar_and_depository_folios_are_counted_once(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher(
         {
             "att-nsdl": fx.make_pdf(NOV_NSDL, password=fx.PAN),
@@ -340,7 +335,7 @@ async def test_registrar_and_depository_folios_are_counted_once(db, client, owne
 
 
 async def test_only_trusted_cas_senders_with_a_pdf_are_imported(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher({"att-spoof": fx.make_pdf(NOV_NSDL, password=fx.PAN)})
     await _arrive(
         db,
@@ -357,7 +352,7 @@ async def test_only_trusted_cas_senders_with_a_pdf_are_imported(db, client, owne
 
 
 async def test_an_attachment_that_is_not_a_cas_changes_nothing(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher(
         {
             "att-good": fx.make_pdf(NOV_NSDL, password=fx.PAN),
@@ -381,13 +376,11 @@ async def test_an_attachment_that_is_not_a_cas_changes_nothing(db, client, owner
     report = await cas_import.process_statements(db, owner.id, fetcher=fetcher)
     assert report.by_status == {"not_cas": 1, "unreadable": 1}
     assert (await client.get("/api/finance/holdings")).json() == before
-    assert (await client.get("/api/finance/settings")).json()["cas"]["depository"][
-        "status"
-    ] == "unreadable"
+    assert (await _cas(db, owner.id))["status"] == "unreadable"
 
 
 async def test_a_flaky_fetch_retries_then_fails_and_reauth_stops_the_pass(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher()
     fetcher.errors["att-cas-1"] = gmail_client.GmailCaptureError("HTTP 500")
     await _arrive(db, owner.id, _email("cas-1"))
@@ -406,7 +399,7 @@ async def test_a_flaky_fetch_retries_then_fails_and_reauth_stops_the_pass(db, cl
 async def test_holdings_and_passwords_are_owner_scoped(db, client, owner):
     other = await _owner(db, "other@e.com")
     await _connect(db, other.id)
-    await _set_password(client, fx.PAN)  # the owner's password, not the other's
+    await _set_password(db, owner.id, fx.PAN)  # the owner's password, not the other's
     fetcher = Fetcher({"att-theirs": fx.make_pdf(NOV_NSDL, password=fx.PAN)})
     await _arrive(db, other.id, _email("theirs"))
     report = await cas_import.process_statements(db, other.id, fetcher=fetcher)
@@ -422,28 +415,13 @@ async def test_holdings_and_passwords_are_owner_scoped(db, client, owner):
 
     mine = (await client.get("/api/finance/holdings")).json()
     assert mine == {"as_of": None, "total_value_minor": 0, "sources": [], "holdings": []}
-    assert (await client.get("/api/finance/settings")).json()["cas"]["depository"][
-        "status"
-    ] == "none"
+    assert (await _cas(db, owner.id))["status"] == "none"
     # Running the owner's pass never touches the other owner's statement.
     assert (await cas_import.process_statements(db, owner.id, fetcher=fetcher)).by_status == {}
 
 
-async def test_the_password_route_kicks_an_import(db, client, owner, monkeypatch):
-    calls: list[str] = []
-
-    async def fake_import(user_id):
-        calls.append(user_id)
-
-    monkeypatch.setattr(cas_import, "run_user_import", fake_import)
-    await _set_password(client, fx.PAN)
-    assert calls == [owner.id]
-    await _set_password(client, None)
-    assert calls == [owner.id]  # clearing never starts an import
-
-
 async def test_statement_dates_outside_the_email_window_fall_back_to_the_email(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     stale = NOV_NSDL.replace("31-Oct-2026", "31-Oct-2016").replace("01-Oct-2026", "01-Oct-2016")
     fetcher = Fetcher({"att-cas-1": fx.make_pdf(stale, password=fx.PAN)})
     await _arrive(db, owner.id, _email("cas-1", received=datetime(2026, 11, 10, 6)))
@@ -453,9 +431,6 @@ async def test_statement_dates_outside_the_email_window_fall_back_to_the_email(d
 
 async def test_unauthenticated_reads_are_refused(client):
     assert (await client.get("/api/finance/holdings")).status_code == 401
-    assert (
-        await client.put("/api/finance/cas-password", json={"password": "x"})
-    ).status_code == 401
 
 
 def test_extraction_schema_still_reads_statements():
@@ -506,7 +481,7 @@ async def _snapshot(client):
 
 
 async def test_a_newer_depository_cas_covers_every_folio_so_registrar_rows_drop(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher(
         {
             "att-cams": fx.make_pdf(OLD_CAMS, password=fx.PAN),
@@ -524,7 +499,7 @@ async def test_a_newer_depository_cas_covers_every_folio_so_registrar_rows_drop(
 
 
 async def test_a_newer_registrar_cas_replaces_only_the_depository_folio_section(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher(
         {
             "att-nsdl": fx.make_pdf(NOV_NSDL, password=fx.PAN),
@@ -542,7 +517,7 @@ async def test_a_newer_registrar_cas_replaces_only_the_depository_folio_section(
 
 
 async def test_a_partial_statement_that_drops_most_rows_is_suspect(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     partial = (
         DEC_CDSL.replace("Statement for the period", "Statement for the selected AMCs, period")
         .replace("INE002A01018 RELIANCE INDUSTRIES LIMITED 25 0 0 25 2,850.50 71,262.50\n", "")
@@ -564,11 +539,11 @@ async def test_a_partial_statement_that_drops_most_rows_is_suspect(db, client, o
     assert report.by_status == {"suspect": 1}
     assert await _snapshot(client) == before
     # Nothing alarming for the owner: the state still reads as the last good one.
-    assert (await client.get("/api/finance/settings")).json()["cas"]["depository"]["status"] == "ok"
+    assert (await _cas(db, owner.id))["status"] == "ok"
 
 
 async def test_a_whole_pan_statement_with_fewer_rows_still_replaces(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     sold = DEC_CDSL.replace(
         "INE002A01018 RELIANCE INDUSTRIES LIMITED 25 0 0 25 2,850.50 71,262.50\n", ""
     ).replace("INF204KB14I2 NIPPON INDIA ETF NIFTY BEES 500 500 268.45 1,34,225.00\n", "")
@@ -586,8 +561,7 @@ async def test_a_whole_pan_statement_with_fewer_rows_still_replaces(db, client, 
 
 
 async def test_each_scope_uses_its_own_password_kept_exactly(db, client, owner):
-    state = await _set_password(client, RTA_PASSWORD, scope="rta")
-    assert state["rta"]["password_set"] and not state["depository"]["password_set"]
+    assert await _set_password(db, owner.id, RTA_PASSWORD, scope="rta")
     fetcher = Fetcher(
         {
             "att-cams": fx.make_pdf(fx.CAMS_CAS, password=RTA_PASSWORD),
@@ -600,17 +574,19 @@ async def test_each_scope_uses_its_own_password_kept_exactly(db, client, owner):
     # The registrar password (spaces and all) opens CAMS; it does not open the
     # NSDL statement, whose own password is missing: that asks for it.
     assert report.by_status == {"ok": 1, "needs_password": 1}
-    cas = (await client.get("/api/finance/settings")).json()["cas"]
-    assert (cas["rta"]["status"], cas["depository"]["status"]) == ("ok", "needs_password")
+    assert ((await _cas(db, owner.id, "rta"))["status"], (await _cas(db, owner.id))["status"]) == (
+        "ok",
+        "needs_password",
+    )
 
-    await _set_password(client, f"  {fx.PAN.lower()} ")  # the PAN, typed loosely
+    await _set_password(db, owner.id, f"  {fx.PAN.lower()} ")  # the PAN, typed loosely
     assert (await cas_import.process_statements(db, owner.id, fetcher=fetcher)).by_status == {
         "ok": 1
     }
 
 
 async def test_a_statement_tries_the_other_scopes_password_too(db, client, owner):
-    await _set_password(client, fx.PAN)  # only the depository one is saved
+    await _set_password(db, owner.id, fx.PAN)  # only the depository one is saved
     fetcher = Fetcher({"att-cams": fx.make_pdf(fx.CAMS_CAS, password=fx.PAN)})
     await _arrive(db, owner.id, _rta_email("cams", received=datetime(2026, 11, 11)))
     assert (await cas_import.process_statements(db, owner.id, fetcher=fetcher)).by_status == {
@@ -636,7 +612,7 @@ async def test_a_pdf_with_only_an_owner_password_opens_without_one(db, client, o
 
 
 async def test_the_attachment_that_reads_as_a_cas_wins(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     email = _email("two")
     email = gmail_client.FetchedEmail(
         **{
@@ -682,7 +658,7 @@ async def test_a_slow_pdf_times_out_as_unreadable_and_the_pass_is_bounded(
 ):
     import time as clock  # noqa: PLC0415
 
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher(
         {f"att-{name}": fx.make_pdf(NOV_NSDL, password=fx.PAN) for name in ("a", "b")}
     )
@@ -705,17 +681,8 @@ async def test_a_slow_pdf_times_out_as_unreadable_and_the_pass_is_bounded(
     assert (await _statement(db, owner.id, "b")).status == "pending"
 
 
-async def test_an_overlong_password_is_refused_without_echoing_it(client, owner):
-    secret = "Z" * 200  # pragma: allowlist secret
-    response = await client.put(
-        "/api/finance/cas-password", json={"scope": "rta", "password": secret}
-    )
-    assert response.status_code == 400
-    assert secret not in response.text
-
-
 async def test_requeue_reapplies_without_hiding_the_snapshot(db, client, owner):
-    await _set_password(client, fx.PAN)
+    await _set_password(db, owner.id, fx.PAN)
     fetcher = Fetcher({"att-cas-1": fx.make_pdf(NOV_NSDL, password=fx.PAN)})
     await _arrive(db, owner.id, _email("cas-1"))
     await cas_import.process_statements(db, owner.id, fetcher=fetcher)

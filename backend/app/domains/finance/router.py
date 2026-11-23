@@ -14,7 +14,6 @@ from typing import Any
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Body,
     Depends,
     HTTPException,
@@ -29,8 +28,7 @@ from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as clock_today
-from app.domains.finance import holdings, loans, service, statement_bell, unlock_answers, wallets
-from app.domains.finance.capture import card_statements, cas_import, statement_identity
+from app.domains.finance import holdings, loans, service, unlock_answers, wallets
 from app.domains.finance.capture.unlock_contract import (
     UnlockFactRequest,
     UnlockFactResponse,
@@ -38,7 +36,6 @@ from app.domains.finance.capture.unlock_contract import (
     UnlockPasswordResponse,
 )
 from app.domains.finance.schemas import (
-    CAS_PASSWORD_MAX,
     AccountCreate,
     AccountResponse,
     AccountUpdate,
@@ -47,8 +44,6 @@ from app.domains.finance.schemas import (
     BillCreate,
     BillResponse,
     BillUpdate,
-    CasPasswordUpdate,
-    CasState,
     EvidenceResponse,
     HeadCreate,
     HeadResponse,
@@ -62,11 +57,6 @@ from app.domains.finance.schemas import (
     PayeeRuleUpdate,
     SettingsResponse,
     SettingsUpdate,
-    StatementIdentityState,
-    StatementIdentityUpdate,
-    StatementPasswordUpdate,
-    StatementQuestion,
-    StatementState,
     SuggestedBill,
     TaskBudgetPut,
     TaskBudgetResponse,
@@ -587,9 +577,7 @@ async def get_settings_route(
     settings = await service.get_settings(db, current_user.id)
     return serialize_settings(
         settings,
-        await cas_import.cas_state(db, current_user.id),
         await service.inferred_home_city(db, current_user.id),
-        await _statement_state(db, current_user.id),
     )
 
 
@@ -605,108 +593,8 @@ async def update_settings_route(
     await db.commit()
     return serialize_settings(
         settings,
-        await cas_import.cas_state(db, current_user.id),
         await service.inferred_home_city(db, current_user.id),
-        await _statement_state(db, current_user.id),
     )
-
-
-@router.put("/cas-password", response_model=CasState)
-async def put_cas_password_route(
-    req: CasPasswordUpdate,
-    background: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Store (or clear, with null/"") one scope's CAS PDF password. Write-only (#359).
-
-    ``scope`` is ``depository`` (NSDL/CDSL, usually the PAN) or ``rta``
-    (CAMS/KFintech). The response says only whether each password is set.
-    Saving one re-queues the statements that were waiting for a password and
-    starts an import right away.
-    """
-    if req.password is not None and len(req.password) > CAS_PASSWORD_MAX:
-        # Never echo the value back (a validation error would).
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password is too long.")
-    password_set = await cas_import.set_password(db, current_user.id, req.scope, req.password)
-    await db.commit()
-    if password_set:
-        background.add_task(cas_import.run_user_import, current_user.id)
-    return await cas_import.cas_state(db, current_user.id)
-
-
-async def _statement_state(db: AsyncSession, user_id: str) -> StatementState:
-    """Which Statement identity fields are set, and the cards waiting on a password.
-
-    Never a value: not an identity field, not a password, not a pattern id."""
-    identity = await statement_identity.identity_state(db, user_id)
-    return StatementState(
-        identity=StatementIdentityState(**identity.__dict__),
-        questions=[
-            StatementQuestion(
-                account_id=question.account_id,
-                account_name=question.account_name,
-                issuer=question.issuer,
-                status=question.status,
-                statement_date=question.statement_date,
-            )
-            for question in await card_statements.questions(db, user_id)
-        ],
-    )
-
-
-@router.put("/statement-identity", response_model=StatementState)
-async def put_statement_identity_route(
-    req: StatementIdentityUpdate,
-    background: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Set (or, per field with null/"", clear) the Statement identity. Write-only (#528).
-
-    First name, last name, date of birth (``YYYY-MM-DD``), PAN and optionally each
-    card's last four digits, encrypted at rest. The response says only which are set;
-    a refusal names the field, never the value. Saving retries the statements that
-    were waiting on a password and starts an import right away.
-    """
-    submitted = {name: getattr(req, name) for name in req.model_fields_set}
-    try:
-        await statement_identity.set_identity(db, current_user.id, submitted)
-    except statement_identity.InvalidIdentity as exc:
-        await db.rollback()
-        raise _bad_request(exc) from None
-    await statement_bell.sync_statement_password_bell(db, current_user.id)
-    await db.commit()
-    background.add_task(card_statements.run_user_import, current_user.id)
-    return await _statement_state(db, current_user.id)
-
-
-@router.put("/statement-password", response_model=StatementState)
-async def put_statement_password_route(
-    req: StatementPasswordUpdate,
-    background: BackgroundTasks,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Store (or clear, with null/"") one card's or loan's own statement password. Write-only.
-
-    The answer to the quiet Money question when no known pattern opens its
-    statement (#528, #541). Saving it retries that account's statements, and only those.
-    """
-    try:
-        stored = await statement_identity.set_statement_password(
-            db, current_user.id, req.account_id, req.password
-        )
-    except statement_identity.InvalidIdentity as exc:
-        await db.rollback()
-        raise _bad_request(exc) from None
-    if stored is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-    await statement_bell.sync_statement_password_bell(db, current_user.id)
-    await db.commit()
-    if stored:
-        background.add_task(card_statements.run_user_import, current_user.id)
-    return await _statement_state(db, current_user.id)
 
 
 # --- Statement unlock answers (#543) ------------------------------------------
