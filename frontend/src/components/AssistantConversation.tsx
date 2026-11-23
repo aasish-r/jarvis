@@ -55,7 +55,7 @@ export function AssistantConversation() {
   const showEmptyState = !loading && messages.length === 0 && !pendingUser;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mb-4 flex items-center justify-between">
         <Heading variant="hero">Jarvis</Heading>
         <Button
@@ -185,7 +185,7 @@ function MessageBubble({
   return (
     <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       <div
-        className={`max-w-[80%] whitespace-pre-wrap rounded-lg px-4 py-2 text-sm ${
+        className={`max-w-[80%] whitespace-pre-wrap wrap-anywhere rounded-lg px-4 py-2 text-sm ${
           isUser
             ? "bg-bg-button-primary text-text-oncard-dark"
             : "border border-border-subtle bg-bg-card text-text-primary"
