@@ -283,7 +283,8 @@ refunds and income), purchase, spend, bill.
 The part of an Expense that is actually the owner's when other people will pay
 some of it back; it defaults to the total paid and is the only amount spending,
 Heads, trends and a task's Actual cost count. The remainder is a plain note —
-there is no receivable, person, group or settlement ledger. Domain:
+there is no receivable, person, group or settlement ledger. The Comment says who it was
+for ("for dad"), and a ₹0 share reads "Not yours" in the list. Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Split, receivable, owed, debt, settlement, reimbursement.
 
