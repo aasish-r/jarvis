@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memory } from "../../types/memories";
-import { ConfirmProvider } from "../../ui";
+import { ConfirmProvider, ToastProvider } from "../../ui";
 
 const {
   useMemoriesMock,
@@ -16,6 +16,8 @@ const {
   updateMock,
   forgetMock,
   refetchMock,
+  replacePrivateMock,
+  restoreMock,
 } = vi.hoisted(() => ({
   useMemoriesMock: vi.fn(),
   setEnabledMock: vi.fn(),
@@ -23,6 +25,8 @@ const {
   updateMock: vi.fn(),
   forgetMock: vi.fn(),
   refetchMock: vi.fn(),
+  replacePrivateMock: vi.fn(),
+  restoreMock: vi.fn(),
 }));
 
 vi.mock("../../hooks/useMemories", () => ({
@@ -72,6 +76,8 @@ function defaultState() {
     refetch: refetchMock,
     update: updateMock,
     forget: forgetMock,
+    restore: restoreMock,
+    replacePrivate: replacePrivateMock,
     clearAll: clearAllMock,
     setEnabled: setEnabledMock,
   };
@@ -79,9 +85,11 @@ function defaultState() {
 
 function renderPanel() {
   render(
-    <ConfirmProvider>
-      <MemoryPanel />
-    </ConfirmProvider>,
+    <ToastProvider>
+      <ConfirmProvider>
+        <MemoryPanel />
+      </ConfirmProvider>
+    </ToastProvider>,
   );
 }
 
@@ -97,6 +105,10 @@ describe("MemoryPanel", () => {
     forgetMock.mockReset();
     forgetMock.mockResolvedValue(undefined);
     refetchMock.mockReset();
+    replacePrivateMock.mockReset();
+    replacePrivateMock.mockResolvedValue({});
+    restoreMock.mockReset();
+    restoreMock.mockResolvedValue({});
     mockMemories();
   });
 
@@ -255,5 +267,126 @@ describe("MemoryPanel", () => {
     fireEvent.click(screen.getByTestId("memory-action-forget-m2"));
 
     await waitFor(() => expect(forgetMock).toHaveBeenCalledWith("m2"));
+  });
+
+  describe("private facts (#543)", () => {
+    const PRIVATE: Memory[] = [
+      {
+        id: "p1",
+        text: "Date of birth",
+        category: "private",
+        schedule: null,
+        source: "user_stated",
+        status: "active",
+        created_at: "2026-10-12T12:00:00Z",
+        updated_at: "2026-10-12T12:00:00Z",
+        next_occurrence: null,
+        private: {
+          field: "date_of_birth",
+          scope: null,
+          scope_label: "Date of birth",
+          set: true,
+        },
+      },
+      {
+        id: "p2",
+        text: "HDFC card ending 1234",
+        category: "private",
+        schedule: null,
+        source: "user_stated",
+        status: "active",
+        created_at: "2026-10-12T12:00:00Z",
+        updated_at: "2026-10-12T12:00:00Z",
+        next_occurrence: null,
+        private: {
+          field: "card_last4",
+          scope: "acc-1",
+          scope_label: "HDFC card ending 1234",
+          set: true,
+        },
+      },
+    ];
+
+    beforeEach(() => {
+      mockMemories({
+        memories: [...MEMORIES, ...PRIVATE],
+        total: MEMORIES.length + PRIVATE.length,
+      });
+    });
+
+    it("lists each private fact by name with its value hidden", () => {
+      renderPanel();
+      const group = screen.getByTestId("private-facts");
+      expect(within(group).getByText("Date of birth · hidden")).toBeVisible();
+      expect(
+        within(group).getByText("HDFC card ending 1234 · hidden"),
+      ).toBeVisible();
+      expect(
+        within(group).getAllByRole("button", { name: /^Replace / }),
+      ).toHaveLength(2);
+      expect(
+        within(group).getAllByRole("button", { name: /^Forget / }),
+      ).toHaveLength(2);
+    });
+
+    it("replaces a value through a masked input, then clears it", async () => {
+      renderPanel();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Replace Date of birth" }),
+      );
+      const input = screen.getByLabelText("New Date of birth");
+      expect(input).toHaveAttribute("type", "password");
+      expect(input).toHaveAttribute("autocomplete", "off");
+      fireEvent.change(input, { target: { value: "1990-04-02" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(replacePrivateMock).toHaveBeenCalledWith({
+          field: "date_of_birth",
+          scope: null,
+          value: "1990-04-02",
+        }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByLabelText("New Date of birth")).toBeNull(),
+      );
+      expect(screen.queryByDisplayValue("1990-04-02")).toBeNull();
+    });
+
+    it("keeps a failed replace quiet about the value", async () => {
+      replacePrivateMock.mockRejectedValue(new Error("boom 1990-04-02"));
+      renderPanel();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Replace HDFC card ending 1234" }),
+      );
+      fireEvent.change(screen.getByLabelText("New HDFC card ending 1234"), {
+        target: { value: "5678" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByText("Could not save that. Please try again."),
+      ).toBeVisible();
+      expect(replacePrivateMock).toHaveBeenCalledWith({
+        field: "card_last4",
+        scope: "acc-1",
+        value: "5678",
+      });
+      expect(document.body).not.toHaveTextContent("5678");
+    });
+
+    it("forgets a private fact and offers undo", async () => {
+      renderPanel();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Forget Date of birth" }),
+      );
+      await waitFor(() => expect(forgetMock).toHaveBeenCalledWith("p1"));
+      fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(restoreMock).toHaveBeenCalledWith("p1"));
+    });
+
+    it("never offers an edit on a private fact", () => {
+      renderPanel();
+      const group = screen.getByTestId("private-facts");
+      expect(within(group).queryByRole("button", { name: /edit/i })).toBeNull();
+    });
   });
 });
