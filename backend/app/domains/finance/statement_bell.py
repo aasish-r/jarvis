@@ -84,6 +84,7 @@ class Waiting:
     issuer: str
     cas_scope: str | None
     need: WaitingOnFact | WaitingOnPassword
+    institution: str | None = None  # the customer-ID scope, as the unlock resolver uses it
 
     @property
     def statement(self) -> WaitingStatement:
@@ -150,6 +151,9 @@ async def waiting_statements(db: AsyncSession, user_id: str) -> list[Waiting]:
                 issuer=row.issuer,
                 cas_scope=None,
                 need=need,
+                institution=(trust.institution_for_domain(record.dkim_domain) if record else None)
+                or (account.institution if account is not None else None)
+                or None,
             )
         )
     loans = await db.execute(
@@ -176,6 +180,7 @@ async def waiting_statements(db: AsyncSession, user_id: str) -> list[Waiting]:
                 issuer=row.lender,
                 cas_scope=None,
                 need=need,
+                institution=row.lender or None,
             )
         )
     cas = await db.execute(
@@ -293,10 +298,12 @@ async def _wanted(db: AsyncSession, waiting: list[Waiting]) -> dict[tuple[str, s
                 if need.cas_scope is not None:
                     account_name = f"{CAS_SCOPE_NAMES.get(need.cas_scope, need.cas_scope)} CAS"
                     issuer = CAS_SCOPE_NAMES.get(need.cas_scope, need.cas_scope)
+                    institution = None
                     kind = "cas"
                 else:
                     account_name = item.account_name or item.name.removesuffix(" statement")
                     issuer = item.issuer
+                    institution = item.institution
                     kind = item.kind
                 want = _Want(
                     key=key,
@@ -307,6 +314,7 @@ async def _wanted(db: AsyncSession, waiting: list[Waiting]) -> dict[tuple[str, s
                         kind=kind,  # type: ignore[arg-type]
                         account_name=account_name,
                         issuer=issuer,
+                        institution=institution,
                     ),
                 )
                 wants[("password", key)] = want

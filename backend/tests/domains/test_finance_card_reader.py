@@ -322,3 +322,106 @@ def test_remembered_pattern_is_tried_first_and_missing_fields_skip_patterns():
 def test_identity_never_prints():
     assert fx.FAKE_PAN not in repr(IDENTITY) and fx.FAKE_PAN not in str(IDENTITY)
     assert fx.FAKE_FIRST not in repr(IDENTITY)
+
+
+# --- W2fix regressions ---------------------------------------------------------------------
+
+ZERO_DUE_STATEMENT = """\
+Some Bank Credit Card Statement
+Card No: 5241 XXXX XXXX 7788
+Statement Period 19/10/2026 - 18/11/2026
+Payment Due Date 08/12/2026
+Total Amount Due 0.00
+Minimum Amount Due 0.00
+"""
+
+
+def test_a_paid_up_card_with_zero_dues_is_still_a_statement():
+    reading = {
+        "is_card_statement": True,
+        "period_start": "2026-10-19",
+        "period_end": "2026-11-18",
+        "due_on": "2026-12-08",
+        "total_due": "0.00",
+        "min_due": "0.00",
+        "lines": [{"kind": "annual_fee", "description": "Total Amount Due", "amount": "0.00"}],
+    }
+    parsed = _ground(reading, ZERO_DUE_STATEMENT, received=datetime(2026, 11, 19, 6, 0))
+    assert parsed.is_statement
+    assert (parsed.total_due_minor, parsed.min_due_minor) == (0, 0)
+    assert parsed.lines == []  # a fee or cashback line of zero is never kept
+
+
+def test_line_amounts_with_cr_dr_or_a_decayed_rupee_glyph_still_ground():
+    reading = {
+        **fx.AXIS_READING,
+        "total_due": "23,456.78 Dr",
+        "min_due": "C1,180.00",
+        "lines": [
+            {"kind": "annual_fee", "description": "ANNUAL FEE", "amount": "500.00 Dr"},
+            {"kind": "gst", "description": "GST ON ANNUAL FEE", "amount": "Rs. 90.00"},
+            {"kind": "cashback", "description": "CASHBACK CREDITED", "amount": "349.90 Cr"},
+        ],
+    }
+    parsed = _ground(reading, fx.AXIS_STATEMENT)
+    assert (parsed.total_due_minor, parsed.min_due_minor) == (2_345_678, 118_000)
+    assert parsed.total("annual_fee") == 50_000
+    assert parsed.total("gst") == 9_000
+    assert parsed.total("cashback") == 34_990
+    for printed, minor in (("C50.00", 5_000), ("₹ 50.00", 5_000), ("1,050.00 CR", 105_000)):
+        assert card_reader.parse_amount(printed) == minor
+
+
+def test_a_long_statement_still_shows_late_fee_cashback_and_points_rows():
+    filler = "\n".join(
+        f"{(i % 28) + 1:02d}/10/2026 MERCHANT NUMBER {i:04d} BANGALORE 1,{i % 1000:03d}.00"
+        for i in range(600)
+    )
+    text = (
+        fx.AXIS_STATEMENT.split("Transaction Details")[0]
+        + filler
+        + (
+            "\n02/11/2026 ANNUAL FEE 500.00 Dr\n"
+            "05/11/2026 CASHBACK CREDITED 349.90 Cr\n"
+            "Reward Points Summary\n"
+            "Closing Balance 3,210\n"
+        )
+    )
+    assert len(text) > card_reader.PDF_TEXT_CHARS
+    _, shown = card_reader.statement_text("", text)
+    assert len(shown) <= card_reader.PDF_TEXT_CHARS
+    assert "CASHBACK CREDITED 349.90 Cr" in shown and "Closing Balance 3,210" in shown
+    parsed = _ground(fx.AXIS_READING, text)
+    assert parsed.total_due_minor == 2_345_678
+    assert parsed.total("annual_fee") == 50_000
+    assert parsed.total("cashback") == 34_990
+    assert parsed.reward_points == 3210
+
+
+@pytest.mark.parametrize(
+    "printed",
+    [
+        "+919876543210",
+        "919876543210",
+        "+91 98765 43210",
+        "98765 43210",
+        "98765-43210",
+        "M9876543210",
+    ],
+)
+async def test_the_owners_mobile_never_reaches_the_model_in_any_form(printed):
+    redactions = card_reader.Redactions.from_private(_private())
+    llm = fx.FakeCardLLM()
+    await card_reader.read_statement(
+        llm,
+        issuer="Axis Bank",
+        sender="Axis Bank <cc@axisbank.com>",
+        subject=f"Statement for {printed}",
+        received_at=datetime(2026, 11, 19),
+        body=f"Registered mobile {printed}",
+        pdf_text=f"Mobile:{printed}\nContact {printed} anytime\n" + fx.AXIS_STATEMENT,
+        redactions=redactions,
+    )
+    [prompt] = llm.prompts
+    assert printed not in prompt
+    assert "98765" not in prompt and "43210" not in prompt

@@ -24,6 +24,7 @@ handed to a model. A refusal names the field only.
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
@@ -77,18 +78,33 @@ def _utcnow() -> datetime:
 # --- The capture pass -------------------------------------------------------------
 
 
-async def run_pass(db: AsyncSession, user_id: str, kinds: frozenset[str]) -> bool:
+INLINE_CARD_READS = 2
+
+
+async def run_pass(
+    db: AsyncSession,
+    user_id: str,
+    kinds: frozenset[str],
+    card_ids: Collection[str] | None = None,
+) -> bool:
     """Run the capture pass of each statement kind that was requeued; never raises.
 
-    Runs inside the request, so no web research (``researcher=None``): a request is
-    bounded by PDF opens only, and research happens in the background passes.
+    Runs inside the request, so no web research (``researcher=None``). The card pass
+    reads each opened statement with the model, so inline it reads only the requeued
+    statements of this answer (``card_ids``), at most :data:`INLINE_CARD_READS`; the
+    rest stay ``pending`` for the background pass. Loan and CAS passes run as usual.
     ``True`` when every pass ran; ``False`` when one was busy (a background pass for
     this owner was in flight) or failed, so its statements may not have been read.
     """
     from app.domains.finance.capture import card_statements, cas_import, loan_report
 
+    async def card(db: AsyncSession, user_id: str, **kwargs):
+        if card_ids is not None:
+            kwargs.update(only=frozenset(card_ids), limit=INLINE_CARD_READS)
+        return await card_statements.process_statements(db, user_id, **kwargs)
+
     passes = {
-        "card": card_statements.process_statements,
+        "card": card,
         "loan": loan_report.process_statements,
         "cas": cas_import.process_statements,
     }
@@ -177,7 +193,10 @@ async def _resume(db: AsyncSession, user_id: str, requeued: _Requeued) -> _Outco
     await db.commit()
     settled = True
     if requeued.kinds:
-        settled = await run_pass(db, user_id, requeued.kinds) is not False
+        settled = (
+            await run_pass(db, user_id, requeued.kinds, card_ids=requeued.ids.get("card"))
+            is not False
+        )
     await statement_bell.sync_statement_password_bell(db, user_id)
     await db.commit()
     return await _outcome(db, user_id, requeued, settled)

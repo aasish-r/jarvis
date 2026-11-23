@@ -155,7 +155,8 @@ function scopeFor(
   data: StatementUnlockPasswordData,
 ): string | null {
   if (field === "card_last4") return data.account_id;
-  if (field === "customer_id") return data.issuer || null;
+  // The institution, as the resolver matches it; `issuer` ("hdfc") is display only.
+  if (field === "customer_id") return data.institution || null;
   return null;
 }
 

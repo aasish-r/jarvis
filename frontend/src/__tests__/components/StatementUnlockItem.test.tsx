@@ -154,6 +154,33 @@ describe("need: password", () => {
     });
   });
 
+  it("saves a replaced customer ID under the institution, not the issuer key", async () => {
+    api.saveUnlockFact.mockResolvedValue({ opened: 1, still_waiting: 0 });
+    renderItem({
+      ...PASSWORD,
+      issuer: "hdfc",
+      institution: "HDFC Bank",
+      tried: [
+        {
+          format_id: "hdfc-cust",
+          label: "your customer ID",
+          source_url: null,
+          fields_used: ["customer_id"],
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /customer ID/i }));
+    const input = screen.getByLabelText(/^New /);
+    fireEvent.change(input, { target: { value: "C-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save fact" }));
+    await screen.findByText(/Reading the statement/);
+    expect(api.saveUnlockFact).toHaveBeenCalledWith({
+      field: "customer_id",
+      scope: "HDFC Bank",
+      value: "C-1",
+    });
+  });
+
   it("sends the typed password, clears it, and toasts a corrected fact with Undo (AC15)", async () => {
     api.submitUnlockPassword.mockResolvedValue({
       opened: 1,
