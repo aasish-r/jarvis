@@ -440,7 +440,6 @@ PRIVATE_CONTEXT_HEADER = (
     "repeat one, and never guess or repeat a value:"
 )
 
-_SEPARATORS = r"[\s\-./]*"
 _BEFORE = r"(?<![A-Za-z0-9])"
 _AFTER = r"(?![A-Za-z0-9])"
 _MONTH_WORDS = (
@@ -482,52 +481,73 @@ async def private_context_block(db: AsyncSession, user_id: str) -> str:
     return "\n".join([PRIVATE_CONTEXT_HEADER, *(private_fact_line(state) for state in states)])
 
 
-def _spaced(chars: str) -> str:
-    """``chars`` with separators allowed between them, case-insensitively matched."""
-    return _SEPARATORS.join(re.escape(char) for char in chars)
-
-
 def _date_patterns(value: date) -> list[str]:
+    """A date only in forms that carry a separator, a month word, or the full 8 digits.
+
+    A bare run such as ``7490`` (a price) never matches: numeric forms need a
+    separator between day, month and year, or all eight zero-padded digits.
+    """
     day = rf"0?{value.day}"
     month = rf"0?{value.month}"
     year = rf"(?:{value.year}|{value.year % 100:02d})"
-    numeric_sep = r"[\s/.\-]?"
+    sep = r"(?P<sep>[/.\-]|\s)"
     day_word = rf"0?{value.day}(?:st|nd|rd|th)?"
     month_word = "(?:" + "|".join(_MONTH_WORDS[value.month - 1]) + r")\.?"
+    dd, mm, yyyy = f"{value.day:02d}", f"{value.month:02d}", f"{value.year:04d}"
     return [
-        rf"{day}{numeric_sep}{month}{numeric_sep}{year}",
-        rf"{month}{numeric_sep}{day}{numeric_sep}{year}",
-        rf"{value.year}{numeric_sep}{month}{numeric_sep}{day}",
+        rf"{day}{sep}{month}(?P=sep){year}",
+        rf"{month}{sep}{day}(?P=sep){year}",
+        rf"{value.year}{sep}{month}(?P=sep){day}",
+        rf"{dd}{mm}{yyyy}|{mm}{dd}{yyyy}|{yyyy}{mm}{dd}",
         rf"{day_word}[\s,\-]*(?:of\s+)?{month_word}[\s,\-]*{year}",
         rf"{month_word}[\s,\-]*{day_word}[\s,\-]*{year}",
     ]
 
 
+def _token(source: str, *, ignore_case: bool = False) -> re.Pattern[str]:
+    flags = re.IGNORECASE if ignore_case else 0
+    return re.compile(_BEFORE + "(?:" + source + ")" + _AFTER, flags)
+
+
 def private_value_patterns(field_name: str, value: str) -> list[re.Pattern[str]]:
     """Patterns that find a stated private value in free text, for masking.
 
-    Tolerates the spacing, punctuation and case a person types ("abcde 1234 f",
-    "+91 98765-43210", "7th April 1990"). An unknown field or an invalid value
-    still masks its literal text. Never logs anything.
+    Exact matches only, so masking never eats ordinary words or numbers:
+
+    - a name: the whole word(s), case-insensitive, no separators inside a word;
+    - a PAN: the exact token, case-insensitive (spaces only between its 5-4-1 groups);
+    - a mobile: the ten digits as one token, or written ``98765 43210`` /
+      ``98765-43210``, optionally after ``+91`` / ``91`` / ``0``;
+    - a date of birth: only in forms with a separator, a month word, or all 8 digits;
+    - anything else (and an invalid value): its literal text as an exact token.
+
+    Never logs anything.
     """
     raw = value.strip() if isinstance(value, str) else ""
     if not raw:
         return []
-    sources: list[str] = []
     try:
         cleaned = private_facts.clean_value(field_name, raw)
     except private_facts.InvalidPrivateFact:
         cleaned = None
-    if field_name == "date_of_birth" and cleaned:
-        sources.extend(_date_patterns(date.fromisoformat(cleaned)))
-    elif field_name == "mobile" and cleaned:
-        sources.append(r"(?:\+?\s*91[\s\-]*|0)?" + _spaced(cleaned))
+    patterns: list[re.Pattern[str]] = []
+    if cleaned and field_name in ("first_name", "last_name"):
+        words = r"\s+".join(re.escape(word) for word in cleaned.split())
+        return [_token(words, ignore_case=True)]
+    if cleaned and field_name == "pan":
+        grouped = rf"{re.escape(cleaned[:5])}\s?{re.escape(cleaned[5:9])}\s?{re.escape(cleaned[9])}"
+        return [_token(grouped, ignore_case=True)]
+    if cleaned and field_name == "mobile":
+        digits = rf"{cleaned[:5]}[\s\-]?{cleaned[5:]}"
+        return [_token(r"(?:\+91[\s\-]?|91[\s\-]?|0)?" + digits)]
+    if cleaned and field_name == "date_of_birth":
+        patterns.extend(
+            _token(source, ignore_case=True)
+            for source in _date_patterns(date.fromisoformat(cleaned))
+        )
     for literal in dict.fromkeys(item for item in (raw, cleaned) if item):
-        compact = "".join(char for char in literal if char.isalnum())
-        if compact:
-            sources.append(_spaced(compact))
-        sources.append(re.escape(literal))
-    return [re.compile(_BEFORE + source + _AFTER, re.IGNORECASE) for source in sources]
+        patterns.append(_token(re.escape(literal)))
+    return patterns
 
 
 def mask_private_text(text: str, patterns: list[re.Pattern[str]]) -> str:

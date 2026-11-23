@@ -216,3 +216,65 @@ async def test_memory_reads_and_put_never_echo_a_value(client, db, sample_user, 
     assert _leaks(block) == [] and "PAN: known" in block
     assert _leaks(repr(facts)) == [] and _leaks(f"{facts}") == []
     assert _leaks(caplog.text) == []
+
+
+class _SavesLastNameAndDob:
+    """Step 1 saves a last name and a date of birth; step 2 replies in prose."""
+
+    def __init__(self):
+        self.calls = 0
+        self.sent: list[list[dict]] = []
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.calls += 1
+        self.sent.append(json.loads(json.dumps(messages)))
+        if self.calls == 1:
+            for index, (field, value) in enumerate(
+                (("last_name", "Will"), ("date_of_birth", "1990-04-07"))
+            ):
+                yield ChatChunk(
+                    tool_call=ToolCall(
+                        id=f"call_{index}",
+                        name="memory__remember",
+                        arguments={"text": value, "private": field},
+                    )
+                )
+        else:
+            yield ChatChunk(text="Saved privately. I will remember the ₹7490 bill too.")
+
+
+@pytest.mark.asyncio
+async def test_masking_reaches_only_the_current_turn_and_matches_exactly(db, sample_user):
+    """W1fix item 2: earlier turns are never rewritten; "will" and "₹7490" are not values."""
+    from app.domains.conversation.service import append_message, get_or_create_active
+
+    conversation = await get_or_create_active(db, sample_user.id)
+    earlier_user = "I will pay the ₹7490 bill on 07/04 and the 1990s were fun"
+    earlier_reply = "Okay, I will remind you about ₹7490."
+    await append_message(db, conversation.id, "user", earlier_user)
+    await append_message(db, conversation.id, "assistant", earlier_reply)
+    await db.flush()
+    llm = _SavesLastNameAndDob()
+    said = "my last name is Will and I was born on 07/04/1990, will you keep it? ₹7490 is rent"
+
+    events = [event async for event in stream_turn(db, sample_user.id, said, llm)]
+
+    messages = (
+        (await db.execute(select(Message).order_by(Message.created_at, Message.id))).scalars().all()
+    )
+    assert [m.content for m in messages[:2]] == [earlier_user, earlier_reply]
+    stated = messages[2].content
+    assert stated == (
+        f"my last name is {PRIVATE_MASK} and I was born on {PRIVATE_MASK}, "
+        f"{PRIVATE_MASK} you keep it? ₹7490 is rent"
+    )
+    # The price survives in the reply; the reply's "will" is this turn's, so it is masked.
+    reply = messages[3].content
+    assert "₹7490" in reply and "Will" not in reply and "will" not in reply
+    # The model's next step: earlier turns untouched, this turn's user message masked.
+    step_two = llm.sent[1]
+    assert step_two[0]["content"] == earlier_user
+    assert step_two[1]["content"] == earlier_reply
+    assert "1990" not in json.dumps(step_two[2:]) and "Will" not in json.dumps(step_two[2:])
+    tokens = "".join(e.text or "" for e in events if e.type == "token")
+    assert "₹7490" in tokens

@@ -197,12 +197,16 @@ statements: a Memory row with `category = "private"`.
 - **Masking in chat** (AC10): the value is masked as `••••` everywhere the turn keeps
   it. `RememberMemoryInput` serializes `text` as the mask and hides it in `repr` and
   validation errors, so the stored `AssistantAction.params` and the audit row carry
-  the mask. After the save, `assistant.stream_turn` masks the value
-  (`service.private_value_patterns`: tolerant of spacing, case, `+91`, and date
-  spellings such as "7th April 1990" or "07/04/1990") in every stored message of the
-  Conversation (`conversation.service.mask_messages`), in the model's in-turn history
-  and tool-call arguments, in streamed tokens and in the persisted reply. Later turns'
-  history never carries it.
+  the mask. After the save, `assistant.stream_turn` masks the value in the current
+  turn only: the stored user message that stated it, the model's in-turn history and
+  tool-call arguments from that message on, streamed tokens and the persisted reply.
+  Earlier turns are never rewritten, so later turns' history never carries it.
+  `service.private_value_patterns` matches exactly: a name as whole words,
+  case-insensitive; a PAN as its exact token (case-insensitive, spaces only between
+  its 5-4-1 groups); a mobile as its ten digits, `98765 43210` / `98765-43210`, with an
+  optional `+91` / `91` / `0`; a date of birth only in forms with a separator
+  ("07/04/1990", "1990-04-07"), a month word ("7th April 1990") or all eight digits
+  ("07041990"), so "will" or "₹7490" is never masked; anything else as its exact text.
 - **Logs**: nothing logs a value; refusals (`InvalidPrivateFact`) name the field only.
   `backend/tests/test_private_fact_leaks.py` seeds sentinel values and proves none
   reaches any memory or Conversation response, turn context, stored message, action

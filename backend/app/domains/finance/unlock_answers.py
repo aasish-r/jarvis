@@ -77,8 +77,14 @@ def _utcnow() -> datetime:
 # --- The capture pass -------------------------------------------------------------
 
 
-async def run_pass(db: AsyncSession, user_id: str, kinds: frozenset[str]) -> None:
-    """Run the capture pass of each statement kind that was requeued; never raises."""
+async def run_pass(db: AsyncSession, user_id: str, kinds: frozenset[str]) -> bool:
+    """Run the capture pass of each statement kind that was requeued; never raises.
+
+    Runs inside the request, so no web research (``researcher=None``): a request is
+    bounded by PDF opens only, and research happens in the background passes.
+    ``True`` when every pass ran; ``False`` when one was busy (a background pass for
+    this owner was in flight) or failed, so its statements may not have been read.
+    """
     from app.domains.finance.capture import card_statements, cas_import, loan_report
 
     passes = {
@@ -86,11 +92,12 @@ async def run_pass(db: AsyncSession, user_id: str, kinds: frozenset[str]) -> Non
         "loan": loan_report.process_statements,
         "cas": cas_import.process_statements,
     }
+    settled = True
     for kind in ("card", "loan", "cas"):
         if kind not in kinds:
             continue
         try:
-            await passes[kind](db, user_id)
+            report = await passes[kind](db, user_id, researcher=None)
         except Exception as exc:  # noqa: BLE001 - an answer is saved even if the pass fails
             await db.rollback()
             logger.warning(
@@ -99,6 +106,11 @@ async def run_pass(db: AsyncSession, user_id: str, kinds: frozenset[str]) -> Non
                 kind,
                 type(exc).__name__,
             )
+            settled = False
+            continue
+        if getattr(report, "status", None) == "busy":
+            settled = False
+    return settled
 
 
 @dataclass(frozen=True)
@@ -125,9 +137,21 @@ async def _requeue(db: AsyncSession, user_id: str, ids: dict[str, list[str]]) ->
     return _Requeued(ids)
 
 
-async def _outcome(db: AsyncSession, user_id: str, requeued: _Requeued) -> tuple[int, int]:
-    """``(opened, still_waiting)`` among the requeued statements after the pass."""
-    opened = waiting = 0
+@dataclass(frozen=True)
+class _Outcome:
+    opened: int
+    still_waiting: int  # locked again, or not read yet
+    unread: int  # still ``pending``: the pass did not reach them
+    settled: bool  # every pass ran (none was busy or failed)
+
+    @property
+    def all_read(self) -> bool:
+        return self.settled and self.unread == 0
+
+
+async def _outcome(db: AsyncSession, user_id: str, requeued: _Requeued, settled: bool) -> _Outcome:
+    """What became of the requeued statements after the pass."""
+    opened = waiting = unread = 0
     for kind, statement_ids in requeued.ids.items():
         if not statement_ids:
             continue
@@ -142,18 +166,21 @@ async def _outcome(db: AsyncSession, user_id: str, requeued: _Requeued) -> tuple
                 opened += 1
             elif status in (*statement_bell.LOCKED_STATUSES, "pending"):
                 waiting += 1
-    return opened, waiting
+                if status == "pending":
+                    unread += 1
+    return _Outcome(opened=opened, still_waiting=waiting, unread=unread, settled=settled)
 
 
-async def _resume(db: AsyncSession, user_id: str, requeued: _Requeued) -> tuple[int, int]:
+async def _resume(db: AsyncSession, user_id: str, requeued: _Requeued) -> _Outcome:
     """Commit the answer, run the pass on what it requeued, then reconcile the bell."""
     await statement_bell.sync_statement_password_bell(db, user_id)
     await db.commit()
+    settled = True
     if requeued.kinds:
-        await run_pass(db, user_id, requeued.kinds)
+        settled = await run_pass(db, user_id, requeued.kinds) is not False
     await statement_bell.sync_statement_password_bell(db, user_id)
     await db.commit()
-    return await _outcome(db, user_id, requeued)
+    return await _outcome(db, user_id, requeued, settled)
 
 
 # --- The fact answer ----------------------------------------------------------------
@@ -187,11 +214,13 @@ async def answer_fact(db: AsyncSession, user_id: str, req: UnlockFactRequest) ->
         if retry and waiting.status != "pending":
             ids[waiting.kind].append(waiting.statement_id)
     requeued = await _requeue(db, user_id, ids)
-    opened, still_waiting = await _resume(db, user_id, requeued)
-    if requeued.kinds and opened == 0 and still_waiting:
+    outcome = await _resume(db, user_id, requeued)
+    # "Still didn't open" only when the pass really read every requeued statement;
+    # otherwise the background pass settles the item.
+    if requeued.kinds and outcome.all_read and outcome.opened == 0 and outcome.still_waiting:
         await statement_bell.mark_still_locked(db, user_id, fact_key(req.field, scope))
         await db.commit()
-    return UnlockFactResponse(opened=opened, still_waiting=still_waiting)
+    return UnlockFactResponse(opened=outcome.opened, still_waiting=outcome.still_waiting)
 
 
 async def _scope_label(db: AsyncSession, user_id: str, field_name: str, scope: str) -> str | None:
@@ -366,15 +395,14 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
         seed = (*recipes.LENDER_SEED.get(lender or "", ()), *recipes.FALLBACK_SEED)
         context = recipes.Context(loan_account=newest.account_ref if newest is not None else None)
     else:
-        institution = account.institution
-        if institution is None and record is not None:
-            institution = trust.institution_for_domain(record.dkim_domain)
-        # The same key card capture uses (card_statements.format_issuer).
-        issuer = (
-            card_statements.format_issuer(newest, institution or "")
-            if newest is not None
-            else (institution or "")
-        )
+        if newest is not None and record is not None:
+            # Exactly the key card capture builds (card_statements.pending_jobs): the
+            # DKIM signer's institution, else the statement's own issuer.
+            institution = trust.institution_for_domain(record.dkim_domain) or ""
+            issuer = card_statements.format_issuer(newest, institution)
+        else:
+            institution = account.institution or ""
+            issuer = institution
         seed_key = statement_patterns.issuer_for_institution(institution) or (
             newest.issuer if newest is not None else ""
         )
@@ -384,7 +412,7 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
         kind=kind,
         issuer=issuer,
         learn_issuers=(issuer,) if issuer else (),
-        institution=institution,
+        institution=institution or None,
         account=account,
         cas_scope=None,
         context=context,
@@ -392,25 +420,6 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
         statement_ids=tuple(sorted(ids)),
         label=f"{account.name} statement password",
     )
-
-
-def _facts(values: private.PrivateFacts, target: _Target) -> recipes.Facts:
-    """The owner's facts as the recipe module reads them (never logged: repr hides them)."""
-    facts = recipes.Facts()
-    for name in ("first_name", "last_name", "pan", "mobile"):
-        value = getattr(values, name)
-        if value:
-            facts[name] = value
-    if values.date_of_birth is not None:
-        facts["date_of_birth"] = values.date_of_birth
-    account_id = target.account.id if target.account is not None else None
-    if account_id and account_id in values.card_last4:
-        facts["card_last4"] = (values.card_last4[account_id],)
-    elif values.card_last4s:
-        facts["card_last4"] = values.card_last4s
-    if target.institution and target.institution in values.customer_id:
-        facts["customer_id"] = values.customer_id[target.institution]
-    return facts
 
 
 async def _learn(db: AsyncSession, target: _Target, recipe: recipes.Recipe) -> str:
@@ -445,7 +454,12 @@ async def answer_password(
     loan, and :class:`private.InvalidPrivateFact` (naming the field) on a bad value.
     """
     target = await _target(db, user_id, req)
-    facts = _facts(await private.private_values(db, user_id), target)
+    # The same facts capture builds for this statement (unlock.facts_for).
+    facts = unlock.facts_for(
+        await private.private_values(db, user_id),
+        account_id=target.account.id if target.account is not None else None,
+        institution=target.institution,
+    )
     match = recipes.match_password(req.password, facts, target.context, target.tried)
     learned: LearnedFormat | None = None
     corrected: CorrectedFact | None = None
@@ -471,8 +485,10 @@ async def answer_password(
         )
     del facts, match
     requeued = await _requeue(db, user_id, {target.kind: list(target.statement_ids)})
-    opened, _waiting = await _resume(db, user_id, requeued)
-    return UnlockPasswordResponse(opened=opened, learned_format=learned, corrected_fact=corrected)
+    outcome = await _resume(db, user_id, requeued)
+    return UnlockPasswordResponse(
+        opened=outcome.opened, learned_format=learned, corrected_fact=corrected
+    )
 
 
 __all__ = [

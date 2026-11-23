@@ -205,6 +205,9 @@ def _hdfc_pdf(password=fx.HDFC_PASSWORD, text=fx.HDFC_STATEMENT) -> bytes:
 
 async def test_identity_is_write_only_encrypted_and_never_echoed(db, client, owner, caplog):
     caplog.set_level(logging.DEBUG)
+    # A saved last four lands on the card with those digits (#543: a private fact).
+    db.add(FinanceAccount(user_id=owner.id, name="HDFC", kind="credit_card", last4="1234"))
+    await db.commit()
     response = await client.put(
         "/api/finance/statement-identity",
         json={

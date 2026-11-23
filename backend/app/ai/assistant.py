@@ -31,7 +31,6 @@ from app.domains.conversation.service import (
     append_message,
     get_or_create_active,
     list_messages,
-    mask_messages,
 )
 from app.domains.limitations.service import record_limitation
 from app.domains.memory import service as memory_service
@@ -329,11 +328,12 @@ def _assistant_tool_call_message(text: str, tool_calls: list[ToolCall]) -> dict:
 class PrivateMasking:
     """Masks a private value the owner stated this turn (#543).
 
-    When ``memory.remember`` saves a private fact, the value is masked from then
-    on: in the stored user message (and any stored reply that echoed it), in the
-    model's in-turn history (the user message and the tool-call arguments), and in
-    the reply about to be persisted. The params dumped into action and audit rows
-    are masked by the capability's own serializer.
+    When ``memory.remember`` saves a private fact, the value is masked in the
+    current turn only: the stored user message that stated it, the model's in-turn
+    history from that message on (the user message and the tool-call arguments),
+    the streamed tokens and the reply about to be persisted. Earlier turns are
+    never rewritten. The params dumped into action and audit rows are masked by
+    the capability's own serializer.
     """
 
     patterns: list = field(default_factory=list)
@@ -350,6 +350,7 @@ class PrivateMasking:
         return memory_service.private_masker(self.patterns)
 
     def mask_chat_messages(self, chat_messages: list[dict]) -> None:
+        """Mask ``chat_messages`` in place; the caller passes the current turn's slice."""
         mask = self.mask
         for message in chat_messages:
             content = message.get("content")
@@ -513,6 +514,9 @@ async def stream_turn(
 
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
+    # This turn's own messages start at its user message (the last one persisted);
+    # private masking never reaches back past it.
+    turn_start = len(chat_messages) - 1
     now_local = await local_now(db, user_id)
     standing_context = await turn_context.build(db, user_id, now_local)
     # A bell suggestion can be open in the side panel; ``view_references`` never
@@ -694,8 +698,11 @@ async def stream_turn(
                         # A private fact was saved: from here on no stored or
                         # replayed copy of the turn carries its value (AC10).
                         private_masking.add(stated)
-                        private_masking.mask_chat_messages(chat_messages)
-                        await mask_messages(db, conversation.id, private_masking.mask)
+                        private_masking.mask_chat_messages(chat_messages[turn_start:])
+                        masked = private_masking.mask(user_message.content or "")
+                        if masked != user_message.content:
+                            user_message.content = masked
+                            await db.flush()
 
                 chat_messages.append(
                     {
