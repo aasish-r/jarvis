@@ -230,6 +230,9 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # shortfall from the lender's valuation report) ride on finance.summary
         # too; a payment to the lender is a Moved row the existing tools already
         # show. No new tool.
+        # Wallets (#544: FASTag, the Amazon Pay balance) ride on finance.summary the
+        # same way: one line each with the balance when known and this month's spend.
+        # No new tool.
         # So is a card's statement password: its bell item (finance_statement_password,
         # #537) opens Money settings, never a chat, so no tool and no seeded Pane.
         # Family money rides on the same tools: the `family` type on list/log/
