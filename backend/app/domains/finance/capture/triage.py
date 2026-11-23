@@ -13,7 +13,8 @@ rules run first, in order; the first that fires settles the email with no call:
    (CAS mail still reaches the statement hook, #359).
    A bank or trusted lender (``trust.loan_signer``) mailing a PDF whose subject or
    filename reads as a loan report (``_LOAN_RE``), and that is not a card
-   statement, is ``kind = statement`` too (reason ``loan_report``, #541), so it
+   statement from a bank on ``BANK_DKIM_DOMAINS`` (#543: any bank, not only HDFC or
+   ICICI), is ``kind = statement`` too (reason ``loan_report``, #541), so it
    reaches the same statement hook.
 4. ``promo_sender`` — a marketing sender (``mailers.``, ``promomail.``,
    ``offers.``, ``marketing.``, ``news.``, ``digest.``, ``updates.`` …) whose body
@@ -100,11 +101,11 @@ def looks_like_loan_report(
     if not any(_LOAN_RE.search(text or "") for text in (subject, *names)):
         return False
     # Lazy: card_statements reaches the Gmail client; triage stays import-light.
-    from app.domains.finance.capture import card_statements, statement_patterns, trust
+    from app.domains.finance.capture import card_statements
 
-    issuer = statement_patterns.issuer_for_institution(trust.institution_for_domain(dkim_domain))
+    # Any bank's card statement (#543) goes to the card reader, not the loan reader.
     return not (
-        issuer is not None
+        card_statements.bank_signer(dkim_domain) is not None
         and card_statements.looks_like_card_statement("statement", subject, pdf_names)
     )
 

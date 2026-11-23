@@ -7,7 +7,9 @@ show: the facts, the quiet per-card question, the suggested fee Bill, and above 
 the owner's private facts, passwords and PDF bytes appear nowhere they must not.
 
 Since #543 passwords are built from private facts in Memory (``memory.private``) by the
-statement unlock resolver (``unlock``); these tests save the facts there directly.
+statement unlock resolver (``unlock``); these tests save the facts there directly. An
+opened statement is read by one model call (``card_reader``), faked here by
+``fx.FakeCardLLM`` with recorded readings, and grounded by code.
 """
 
 import logging
@@ -106,6 +108,14 @@ async def _arrive(db, user_id: str, *emails) -> None:
         await evidence.store_email(db, user_id, email)
     await db.commit()
     await processor.process_pending(db, user_id, llm=StatementLLM())
+
+
+@pytest.fixture(autouse=True)
+def card_llm(monkeypatch):
+    """The card reader's model for every pass in this module (recorded readings)."""
+    llm = fx.FakeCardLLM()
+    monkeypatch.setattr(card_statements, "get_llm_client", lambda *args, **kwargs: llm)
+    return llm
 
 
 @pytest.fixture(autouse=True)
@@ -332,7 +342,8 @@ async def test_an_untrusted_sender_or_a_savings_statement_is_never_read(db, clie
         owner.id,
         _email("evil", dkim="hdfcbank.net.evil.com"),
         _email("savings", subject="Your HDFC Bank account statement", filename="acct.pdf"),
-        _email("other", dkim="axisbank.com", sender="Axis <cc@axisbank.com>"),
+        _email("other", dkim="cards.example.com", sender="Cards <cc@cards.example.com>"),
+        _email("lender", dkim="bajajfinserv.in", sender="Bajaj <noreply@bajajfinserv.in>"),
     )
     fetcher = Fetcher()
     report = await card_statements.process_statements(db, owner.id, fetcher=fetcher)
@@ -591,7 +602,7 @@ async def _all_text(db) -> str:
     return "\n".join(parts)
 
 
-async def test_identity_passwords_and_pdf_bytes_appear_nowhere(db, client, owner, caplog):
+async def test_identity_passwords_and_pdf_bytes_appear_nowhere(db, client, owner, caplog, card_llm):
     caplog.set_level(logging.DEBUG)
     await _identity(db, owner.id)
     alert = gmail_client.FetchedEmail(
@@ -622,6 +633,11 @@ async def test_identity_passwords_and_pdf_bytes_appear_nowhere(db, client, owner
     everything = await _all_text(db)
     for secret in (*fx.FAKE_SECRETS, OWN_PASSWORD):
         assert secret not in everything, secret
+    # The model read both statements and saw no private fact, password or card number.
+    assert len(card_llm.prompts) == 2
+    for prompt in card_llm.prompts:
+        for secret in (*fx.FAKE_SECRETS, OWN_PASSWORD, "4386 76XX XXXX 1234"):
+            assert secret not in prompt, secret
     assert "%PDF" not in everything and "PDF-1" not in everything  # no PDF bytes
     assert "Closing Balance" not in everything and "SWIGGY" not in everything  # no statement text
     for secret in (*fx.FAKE_SECRETS, OWN_PASSWORD):
@@ -741,3 +757,137 @@ async def test_a_dismissed_annual_fee_is_not_suggested_again(db, client, owner):
     await client.delete(f"/api/finance/bills/suggestions/{fee['payee_match_key']}/dismissal")
     back = (await client.get("/api/finance/bills/suggestions")).json()
     assert [s for s in back if s["account_id"] == card.id] != []
+
+
+# --- Any trusted bank, one model reader (#543 AC17) -----------------------------------
+
+
+class _Researcher:
+    """The format researcher, recorded: finds the bank's format on the web once."""
+
+    def __init__(self, *found: tuple[str, ...]):
+        from app.domains.finance.capture.unlock_contract import ResearchedRecipe
+
+        self.found = [
+            ResearchedRecipe(tokens=tokens, source_url="https://bank.example/pw", quote="format")
+            for tokens in found
+        ]
+        self.calls: list[tuple] = []
+
+    async def research(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        return list(self.found)
+
+
+def _axis_email(message_id="a1"):
+    return _email(
+        message_id,
+        dkim="axisbank.com",
+        sender="Axis Bank <cc.statements@axisbank.com>",
+        subject="Your Axis Bank Credit Card Statement for card ending 7788",
+        filename="Credit_Card_Statement.pdf",
+        received=datetime(2026, 11, 19, 6, 0),
+    )
+
+
+async def test_any_trusted_banks_card_statement_is_queued_opened_and_read(
+    db, client, owner, card_llm
+):
+    await _identity(db, owner.id)
+    await _arrive(db, owner.id, _axis_email())
+    assert await card_statements.discover(db, owner.id) == 1  # queued: a trusted bank
+    statement = await _statement(db, owner.id, "a1")
+    assert (statement.status, statement.issuer) == ("pending", "Axis Bank")
+    await db.commit()
+
+    researcher = _Researcher(("NAME4_UPPER", "DDMM"))
+    pdf = cas_fx.make_pdf(fx.AXIS_STATEMENT, password=fx.AXIS_PASSWORD)
+    report = await card_statements.process_statements(
+        db, owner.id, fetcher=Fetcher({"att-a1": pdf}), researcher=researcher
+    )
+    assert report.by_status == {"ok": 1}
+    assert researcher.calls == [(("Axis Bank", "card"), {})]  # no seed: looked up once
+    assert len(card_llm.prompts) == 1  # one model read
+
+    card = await _card(db, "7788")
+    assert card.institution == "Axis Bank"
+    statement = await _statement(db, owner.id, "a1")
+    assert statement.account_id == card.id
+    assert (statement.period_start, statement.period_end) == (
+        date(2026, 10, 19),
+        date(2026, 11, 18),
+    )
+    assert statement.due_on == date(2026, 12, 8)
+    assert (statement.total_due_minor, statement.min_due_minor) == (2_345_678, 118_000)
+    assert (statement.annual_fee_minor, statement.gst_minor) == (50_000, 9_000)
+    assert (statement.late_fee_minor, statement.cashback_minor) == (0, 34_990)
+    assert statement.reward_points == 3210
+    # The Bill value ledger and fee suggestions read it like any other card's.
+    [facts] = await card_statements.card_facts(db, owner.id, card.id)
+    assert facts.cashback_statement_only_minor == 34_990
+    assert facts.fees_statement_only_minor == 59_000
+    [suggestion] = await card_statements.fee_suggestions(db, owner.id)
+    assert (suggestion.account_id, suggestion.amount_minor) == (card.id, 50_000)
+    assert suggestion.charged_on == date(2026, 11, 2)
+
+
+async def test_a_figure_the_statement_does_not_print_is_dropped(db, client, owner, card_llm):
+    invented = {
+        **fx.AXIS_READING,
+        "min_due": "1,500.00",  # not printed
+        "reward_points": "9,999",  # not printed
+        "lines": [
+            *fx.AXIS_READING["lines"],
+            {"kind": "late_fee", "on": "2026-11-06", "description": "LATE FEE", "amount": "750.00"},
+            # The offer line and the payment are not cashback, whatever the model says.
+            {"kind": "cashback", "description": "Earn 10% cashback on dining", "amount": "250.00"},
+            {"kind": "cashback", "description": "BBPS PAYMENT RECEIVED", "amount": "10,000.00"},
+            # A debit is never cashback.
+            {"kind": "cashback", "description": "FLIPKART INTERNET", "amount": "3,499.00"},
+        ],
+    }
+    card_llm.readings = {"Statement Generation Date": invented}
+    await _identity(db, owner.id)
+    await _arrive(db, owner.id, _axis_email())
+    pdf = cas_fx.make_pdf(fx.AXIS_STATEMENT, password=None)
+    report = await card_statements.process_statements(
+        db, owner.id, fetcher=Fetcher({"att-a1": pdf}), researcher=None
+    )
+    assert report.by_status == {"ok": 1}
+    statement = await _statement(db, owner.id, "a1")
+    assert statement.total_due_minor == 2_345_678
+    assert statement.min_due_minor is None and statement.reward_points is None
+    assert (statement.late_fee_minor, statement.cashback_minor) == (0, 34_990)
+
+
+async def test_a_pdf_the_model_says_is_no_statement_is_not_statement(db, client, owner, card_llm):
+    card_llm.readings = {}
+    await _identity(db, owner.id)
+    await _arrive(db, owner.id, _axis_email())
+    pdf = cas_fx.make_pdf(fx.AXIS_STATEMENT, password=None)
+    report = await card_statements.process_statements(
+        db, owner.id, fetcher=Fetcher({"att-a1": pdf}), researcher=None
+    )
+    assert report.by_status == {"not_statement": 1}
+    assert (await _statement(db, owner.id, "a1")).total_due_minor is None
+
+
+async def test_a_model_failure_costs_one_attempt_and_three_fail_it(db, client, owner, card_llm):
+    class Broken:
+        model = "recorded/broken"
+        calls = 0
+
+        async def complete(self, *args, **kwargs):
+            Broken.calls += 1
+            raise RuntimeError("provider down")
+
+    await _identity(db, owner.id)
+    await _arrive(db, owner.id, _axis_email())
+    pdf = cas_fx.make_pdf(fx.AXIS_STATEMENT, password=None)
+    for _ in range(card_statements.MAX_ATTEMPTS + 1):
+        await card_statements.process_statements(
+            db, owner.id, llm=Broken(), fetcher=Fetcher({"att-a1": pdf}), researcher=None
+        )
+    statement = await _statement(db, owner.id, "a1")
+    assert statement.status == "failed" and statement.attempts == card_statements.MAX_ATTEMPTS
+    assert Broken.calls == card_statements.MAX_ATTEMPTS

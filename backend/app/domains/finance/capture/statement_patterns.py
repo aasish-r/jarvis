@@ -265,9 +265,10 @@ PATTERNS: dict[str, tuple[Pattern, ...]] = {
     ),
 }
 
-# The Gmail DKIM institution name -> the issuer key above. Card issuers only: a
-# name here makes card capture read that sender's mail, so lenders live in
-# LENDER_BY_INSTITUTION below instead.
+# The Gmail DKIM institution name -> the issuer key above: which seed formats a card
+# statement tries first. It no longer decides which mail card capture reads (#543: any
+# bank on ``trust.BANK_DKIM_DOMAINS``); a bank missing here simply has no seed, and the
+# unlock resolver researches its format. Lenders live in LENDER_BY_INSTITUTION below.
 ISSUER_BY_INSTITUTION = {"HDFC Bank": "hdfc", "ICICI Bank": "icici"}
 
 
