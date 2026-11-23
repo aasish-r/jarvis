@@ -1671,3 +1671,62 @@ async def test_field_edit_is_owner_scoped(client, auth_and_user):
         "/api/suggestions/does-not-exist/fields", headers=headers, json={"title": "Nope"}
     )
     assert missing.status_code == 404
+
+
+# --- statement_unlock (#543) --------------------------------------------------
+
+
+def _unlock_item(user_id: str) -> Suggestion:
+    return Suggestion(
+        user_id=user_id,
+        type="statement_unlock",
+        body_text="Your date of birth: your SBI Card statement opens with it",
+        parsed_data={
+            "need": "fact",
+            "key": "date_of_birth:",
+            "field": "date_of_birth",
+            "scope": None,
+            "label": "Your date of birth",
+            "statements": [],
+            "still_locked": False,
+            "resolved_by": None,
+        },
+    )
+
+
+async def test_a_statement_unlock_item_ranks_with_money_account_questions(db, sample_user):
+    from app.domains.suggestions import coaching
+
+    item = _unlock_item(sample_user.id)
+    assert coaching.suggestion_bell_rank(item) == 4
+    assert coaching.is_opened_not_approved("statement_unlock")
+
+
+async def test_a_statement_unlock_item_is_answered_never_approved(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    item = _unlock_item(user_id)
+    db.add(item)
+    await db.commit()
+
+    approved = await client.post(f"/api/suggestions/{item.id}/approve", headers=headers)
+    assert approved.status_code == 409
+    assert approved.json()["error"] == "opened_not_approved"
+    await db.refresh(item)
+    assert item.status == "pending"
+
+
+async def test_a_retired_statement_password_item_is_hidden_from_the_bell(client, auth_and_user, db):
+    headers, user_id = auth_and_user
+    db.add(
+        Suggestion(
+            user_id=user_id,
+            type="finance_statement_password",  # pragma: allowlist secret
+            body_text="Statement password needed: HDFC Regalia",
+            parsed_data={"account_id": "acc-1"},
+        )
+    )
+    db.add(_unlock_item(user_id))
+    await db.commit()
+
+    listed = (await client.get("/api/suggestions", headers=headers)).json()
+    assert [item["type"] for item in listed] == ["statement_unlock"]
