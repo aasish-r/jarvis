@@ -12,7 +12,7 @@ const ACCOUNT_ROLE: Record<FinanceAccountKind, string> = {
   bank: "money in bank",
   credit_card: "card outstanding",
   investment: "invested",
-  wallet: "FASTag wallet",
+  wallet: "wallet",
   loan: "loan outstanding",
 };
 

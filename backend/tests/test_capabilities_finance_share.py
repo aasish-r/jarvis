@@ -132,6 +132,8 @@ def test_the_prompt_sends_a_referenced_payment_to_money_not_notes():
 
     assert "already in Money" in ASSISTANT_SYSTEM_PROMPT
     assert "never guess an amount" in ASSISTANT_SYSTEM_PROMPT
+    # Run 2: "tickets for dad" became Family. A purchase for someone stays an expense.
+    assert "never mark it family" in ASSISTANT_SYSTEM_PROMPT
     discovery = ToolDiscovery(build_default_registry())
     for query, tool in (
         ("list transactions", "finance__list_transactions"),

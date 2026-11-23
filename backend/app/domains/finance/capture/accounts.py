@@ -12,6 +12,10 @@ wait for the owner's one answer to "Is HDFC Bank ••2210 yours?"
 Institution names are compared on a normalised key, so an account the owner
 created as "HDFC" matches alerts from "HDFC Bank". An account the owner archived
 ("not mine / not used") is never re-created.
+
+A wallet that signs its own mail (Amazon Pay, ``trust.wallet_signer``) is one account
+named after it ("Amazon Pay"), found by that exact institution only: never a FASTag,
+never an unnamed wallet the owner made (#544).
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture import fastag
+from app.domains.finance.capture.trust import WALLET_INSTITUTIONS
 from app.domains.finance.models import FinanceAccount
 
 _NOISE_WORDS = frozenset(
@@ -44,6 +49,8 @@ def same_institution(left: str | None, right: str | None) -> bool:
 
 
 def account_name(institution: str, kind: str, *, vehicle: str | None = None) -> str:
+    if kind == "wallet" and institution in WALLET_INSTITUTIONS:
+        return institution  # "Amazon Pay"
     if kind == "wallet":  # "ICICI FASTag TG08BG5569": two cars may end alike
         return (
             f"{fastag.wallet_name(institution)} {vehicle}"
@@ -73,6 +80,15 @@ async def _issuer_wallets(db: AsyncSession, user_id: str, institution: str) -> l
     return [row for row in result.scalars().all() if same_institution(row.institution, institution)]
 
 
+async def _all_wallets(db: AsyncSession, user_id: str) -> list[FinanceAccount]:
+    result = await db.execute(
+        select(FinanceAccount)
+        .where(FinanceAccount.user_id == user_id, FinanceAccount.kind == "wallet")
+        .order_by(FinanceAccount.created_at)
+    )
+    return list(result.scalars().all())
+
+
 async def find_account(
     db: AsyncSession,
     user_id: str,
@@ -87,6 +103,19 @@ async def find_account(
     A toll that names no vehicle (``last4`` None) is on the issuer's tag: the
     "ICICI FASTag" wallet, else the owner's only wallet from that issuer.
     """
+    if kind == "wallet" and institution in WALLET_INSTITUTIONS:
+        wallets = await _issuer_wallets(db, user_id, institution)
+        rows = [row for row in wallets if at_institution(row, institution)]
+        if not any(not row.is_archived for row in rows):
+            # A wallet the owner made by hand ("Amazon Pay", no institution) is the
+            # same wallet: never discover a second one beside it.
+            rows += [
+                row
+                for row in await _all_wallets(db, user_id)
+                if not row.institution and institution_key(row.name) == institution_key(institution)
+            ]
+        live = next((row for row in rows if not row.is_archived), None)
+        return live, live is None and bool(rows)
     if kind == "wallet" and last4 is None:
         wallets = await _issuer_wallets(db, user_id, institution)
         keyed = [row for row in wallets if row.last4 is None]
