@@ -866,7 +866,7 @@ payment was for.
 
 - Paid a merchant for someone who will pay it back → stays an Expense, `my_share` 0, the Comment
   says who ("for dad"). Spent no longer counts it.
-- A gift → full My share, under the Gift Head, never Family.
+- A gift → full My share, under the Gifts Head (the seeded default; a "Gift" Head would be a duplicate), never Family.
 - Money sent to a relative → `family`, sent.
 - A relative paying the owner back → `family` received (`flow` `in`), with a Comment naming who;
   Came in does not count it.

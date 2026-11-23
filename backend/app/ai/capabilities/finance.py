@@ -474,7 +474,7 @@ finance_log_expense_capability = Capability(
     name="finance.log_expense",
     description=(
         "Record an expense or investment. Paid for someone who repays: my_share 0 + "
-        "note, still expense. Gift: full share, Gift Head. Applies now; undoable."
+        "note, still expense. Gift: full share, Gifts Head. Applies now; undoable."
     ),
     input_schema=LogExpenseInput,
     output_schema=LogExpenseOutput,

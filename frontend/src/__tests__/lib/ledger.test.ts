@@ -182,6 +182,11 @@ describe("feedAmount and shareParts by My share", () => {
     expect(shareParts(r)).toEqual([]);
   });
 
+  it("shows the first non-empty line of the Comment", () => {
+    const r = row({ my_share_minor: 0, note: "\n  \nfor dad\nlater" });
+    expect(shareParts(r)).toEqual(["Not yours", "for dad"]);
+  });
+
   it("leaves other directions alone", () => {
     const r = row({ direction: "income", my_share_minor: 0, note: "x" });
     expect(feedAmount(r).text).toBe("+₹6,000");
