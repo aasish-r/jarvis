@@ -1,0 +1,98 @@
+"""#542: an expense paid for someone else, read through the finance capabilities.
+
+S1 · My share 0 + a Comment keeps an Expense and leaves Spent.
+S2 · An incoming payment marked Family keeps its Comment and never counts in Came in.
+S3 · Searching "dad" finds a row only by its Comment and returns it.
+"""
+
+from datetime import date
+
+from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import CapabilityContext
+from app.ai.capabilities.finance import ListTransactionsInput, UpdateExpenseInput
+from app.domains.finance import service
+
+DAY = date(2026, 10, 30)
+
+
+def _capability(name: str):
+    capability = build_default_registry().get(name)
+    assert capability is not None, name
+    return capability
+
+
+def _context(db, user) -> CapabilityContext:
+    return CapabilityContext(db=db, user_id=user.id, today=DAY)
+
+
+async def test_my_share_zero_with_a_comment_keeps_an_expense_and_leaves_spent(db, sample_user):
+    row = await service.create_transaction(
+        db,
+        sample_user.id,
+        {"amount_minor": 234_000, "occurred_on": DAY, "merchant": "IRCTC", "head": "Travel"},
+    )
+    before = await service.month_cash_flow(db, sample_user.id, as_of=DAY)
+    assert before.spent_minor == 234_000
+
+    await _capability("finance.update_expense").run(
+        _context(db, sample_user),
+        UpdateExpenseInput(expense_id=row.id, my_share=0, note="for dad"),
+    )
+
+    updated = await service.get_transaction(db, sample_user.id, row.id)
+    assert (updated.direction, updated.my_share_minor, updated.note) == ("expense", 0, "for dad")
+    after = await service.month_cash_flow(db, sample_user.id, as_of=DAY)
+    assert after.spent_minor == before.spent_minor - 234_000
+
+
+async def test_family_on_an_income_row_is_received_and_leaves_came_in(db, sample_user):
+    row = await service.create_transaction(
+        db,
+        sample_user.id,
+        {"amount_minor": 234_000, "occurred_on": DAY, "direction": "income", "merchant": "UPI"},
+    )
+    before = await service.month_cash_flow(db, sample_user.id, as_of=DAY)
+    assert before.income_minor == 234_000
+
+    await _capability("finance.update_expense").run(
+        _context(db, sample_user),
+        UpdateExpenseInput(expense_id=row.id, direction="family", note="dad paying me back"),
+    )
+
+    updated = await service.get_transaction(db, sample_user.id, row.id)
+    assert (updated.direction, updated.flow, updated.note) == (
+        "family",
+        "in",
+        "dad paying me back",
+    )
+    after = await service.month_cash_flow(db, sample_user.id, as_of=DAY)
+    assert after.income_minor == 0
+    assert after.family_received_minor == 234_000
+
+
+async def test_searching_a_name_finds_a_row_by_its_comment_and_returns_it(db, sample_user):
+    await service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "amount_minor": 234_000,
+            "occurred_on": DAY,
+            "merchant": "IRCTC",
+            "title": "Train tickets",
+            "note": "for dad",
+        },
+    )
+    await service.create_transaction(
+        db,
+        sample_user.id,
+        {"amount_minor": 10_000, "occurred_on": DAY, "merchant": "Cafe", "title": "Coffee"},
+    )
+
+    result = await _capability("finance.list_transactions").run(
+        _context(db, sample_user), ListTransactionsInput(query="dad")
+    )
+
+    assert result.output["count"] == 1
+    found = result.output["transactions"][0]
+    assert found["note"] == "for dad"
+    assert "dad" not in f"{found['title']} {found['merchant']} {found['counterparty']}".lower()
