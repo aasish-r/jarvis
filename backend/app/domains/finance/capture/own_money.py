@@ -267,13 +267,12 @@ def _token_in(token: str, text: str) -> bool:
 
 # Wording that loads the Amazon Pay balance without the generic wallet words:
 # "Amazon Pay balance", "APAY BALANCE". A bare "AMAZON PAY" is Amazon shopping.
-_AMAZON_PAY_BALANCE_RE = re.compile(r"\b(?:amazon\s+pay|apay|a\s?pay)\s+(?:wallet\s+)?balance\b")
+_AMAZON_PAY_BALANCE_RE = re.compile(r"\b(?:amazon\s*pay|a\s?pay)\s+(?:wallet\s+)?balance\b")
 
 
-def _says_amazon_pay_load(payee_text: str, body: str) -> bool:
-    return any(
-        _AMAZON_PAY_BALANCE_RE.search(normalize_merchant(text)) for text in (payee_text, body)
-    )
+def _says_amazon_pay_load(raw: str) -> bool:
+    """The payee (or, with no payee, the body) loads the Amazon Pay balance."""
+    return bool(_AMAZON_PAY_BALANCE_RE.search(normalize_merchant(raw)))
 
 
 def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Flow | None:
@@ -309,7 +308,7 @@ def _wallet_load(payee_text: str, body: str, others: list[FinanceAccount]) -> Fl
             if len(narrowed) == 1:
                 return Flow("wallet_load", "transfer", counter_account_id=narrowed[0].id)
         return Flow("wallet_load", "transfer")  # one of their tags; its alert says which
-    if _says_amazon_pay_load(payee_text, body):
+    if _says_amazon_pay_load(raw):
         amazon = [
             w for w in wallets if "amazon pay" in normalize_merchant(f"{w.name} {w.institution}")
         ]

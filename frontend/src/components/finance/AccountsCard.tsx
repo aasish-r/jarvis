@@ -70,14 +70,16 @@ export function AccountsCard({ accounts, onCreate, onUpdate }: Props) {
 
   function openEdit(account: FinanceAccount) {
     setError(null);
+    const balanceUnstated =
+      account.kind === "wallet" && account.balance_as_of === null;
     setDraft({
       id: account.id,
       name: account.name,
       kind: account.kind,
-      balance: minorToRupeeInput(account.balance_minor),
+      // An unstated wallet balance opens blank, so a rename never sets it to ₹0.
+      balance: balanceUnstated ? "" : minorToRupeeInput(account.balance_minor),
       last4: account.last4 ?? "",
-      balanceUnstated:
-        account.kind === "wallet" && account.balance_as_of === null,
+      balanceUnstated,
     });
   }
 

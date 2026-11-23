@@ -476,17 +476,31 @@ def says_wallet_balance(wallet: str, body: str) -> bool:
     return bool(re.search(rf"\b{name}\s+(?:wallet\s+)?balance\b", body, re.IGNORECASE))
 
 
+# Money loaded into the wallet (a top-up): the bank or card side books it as Moved.
+_WALLET_LOAD_RE = re.compile(
+    r"\badd(?:ed|ing)?\s+money\b|\btop\s*-?\s*up\b|\bload(?:ed|ing)?\s+money\b",
+    re.IGNORECASE,
+)
+_ADDED_TO_RE = re.compile(r"\badded\s+to\s+your\b", re.IGNORECASE)
+
+
 def wallet_flow(wallet: str, body: str) -> str | None:
     """``debit`` for a payment from the wallet, ``credit`` for money back into its
-    balance, else ``None`` (pure; ``body`` is the model's view)."""
+    balance, else ``None`` (pure; ``body`` is the model's view).
+
+    A payment mail stays a payment even when it mentions a cashback to come; a
+    top-up ("add money", "₹500 added to your Amazon Pay balance") is neither: the
+    bank or card charge that funded it is the Transfer into the wallet.
+    """
     balance = says_wallet_balance(wallet, body)
-    if balance and _WALLET_MONEY_BACK_RE.search(body) and _WALLET_CREDIT_VERB_RE.search(body):
+    money_back = bool(_WALLET_MONEY_BACK_RE.search(body))
+    if _WALLET_LOAD_RE.search(body) or (balance and not money_back and _ADDED_TO_RE.search(body)):
+        return None
+    if _WALLET_PAID_RE.search(body):
+        return "debit" if balance or not _OTHER_INSTRUMENT_RE.search(body) else None
+    if balance and money_back and _WALLET_CREDIT_VERB_RE.search(body):
         return "credit"
-    if _WALLET_MONEY_BACK_RE.search(body):
-        return None  # money back somewhere else (the card, the bank): not the wallet's
-    if _WALLET_PAID_RE.search(body) and (balance or not _OTHER_INSTRUMENT_RE.search(body)):
-        return "debit"
-    return None
+    return None  # money back somewhere else (the card, the bank): not the wallet's
 
 
 def _assess_wallet(

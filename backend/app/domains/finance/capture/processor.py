@@ -753,7 +753,7 @@ async def apply_extraction(
     if "wallet" in assessment.extras:
         # A wallet's own mail (#544) is an alert, never a receipt waiting to enrich.
         record.kind = assessment.kind
-        if status == "posted" and assessment.direction == "debit":
+        if status in ("posted", "staged") and assessment.direction == "debit":
             record.summary = amazon_pay.UNMATCHED_SUMMARY  # booked on the wallet itself
         elif assessment.amount_verified:
             record.summary = amazon_pay.summary(
