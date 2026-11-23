@@ -33,7 +33,7 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Journal](/modules/journal/) | `journal.read`, `journal.search` | `journal.append` — Append a passage to the user's journal for a day, creating the day's entry if needed. |
 | [Learnings](/modules/learnings/) | `learnings.list` | `learnings.create` — Save a learning. |
 | [Meals](/modules/fitness/) | `nutrition.log` | `nutrition.log_meal` — Log food or drink the user ate. |
-| [Money](/modules/money/) | `finance.list_transactions`, `finance.summary` | `finance.log_expense` — Record an expense or investment (My share if paying for others). |
+| [Money](/modules/money/) | `finance.list_transactions`, `finance.summary` | `finance.log_expense` — Record an expense or investment. |
 | [Notes](/modules/notes/) | `notes.comments`, `notes.lists`, `notes.search` | `notes.add` — Save one note — a candidate item the user is considering, or reference material — to a list, creating it if needed. |
 | [Notes — comments](/modules/notes/) | `notes.comments` | `notes.comment` — Add a comment (a thought, a thing to try, progress) to a note. |
 | [Progress](/modules/progress/) | `progress.summary` | Read-only. The transformation-calendar aggregation owns no records and writes nothing; it has no user write surface. |
@@ -157,8 +157,8 @@ More about this area: [Money](/modules/money/).
 | Action | What it does | Kind |
 | --- | --- | --- |
 | `finance.summary` | Money available before payday (salary not added), this month's spent, invested, income, moved and family, CAS holdings, loans owed (pledge cover, EMI) and spending by month and Head. | Answers |
-| `finance.list_transactions` | List/search expenses by date, Head, tag, type, account, one-off or text, with the net total. | Answers |
-| `finance.log_expense` | Record an expense or investment (My share if paying for others). | Does it right away |
+| `finance.list_transactions` | List/search expenses by date, Head, tag, type, account, one-off or text (also Comments: 'for dad'), with the net total. | Answers |
+| `finance.log_expense` | Record an expense or investment. | Does it right away |
 | `finance.update_expense` | Fix an expense or answer one that needs a look (answer=, or fields + status 'posted'; no id: the open one). | Does it right away |
 | `finance.set_task_cost` | Set or clear a task's Planned cost and read Actual from linked expenses at My share. | Does it right away |
 | `finance.set_bill` | Create, change or stop a Bill. | Does it right away |
