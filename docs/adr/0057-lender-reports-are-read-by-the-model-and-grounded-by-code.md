@@ -57,3 +57,33 @@ card statements (#528).
 ## Status
 
 Accepted (2026-11-20).
+
+## Addendum #1 (2026-11-23): card statements are read the same way (#543)
+
+Card statements (#528) were read by a deterministic parser per issuer (`card_parsers.py`, HDFC and
+ICICI only), so a card from any other bank got no statement facts. They now follow this ADR:
+
+- **Any trusted bank.** A card statement PDF in mail DKIM-signed by any bank on `BANK_DKIM_DOMAINS` is
+  queued (`card_statements.issuer_of`, and `triage.looks_like_loan_report` keeps it out of the loan
+  reader). The statement's `issuer` is the signer's display name. Password formats come from the
+  statement unlock resolver (ADR-0058); a bank with no seed format is researched.
+- **One model call reads it** (`capture/card_reader.py`, mirroring `loan_reader.py`): a nonce-tagged
+  prompt returns the period, statement and due dates, total and minimum due, reward points and the fee,
+  GST and cashback rows. Before the call, card numbers, PAN, email addresses, labelled phone numbers
+  and every private fact of the owner (name, date of birth, mobile, customer ids, typed passwords) are
+  masked; no derived password or identity field ever reaches the model.
+- **Code grounds every fact.** An amount survives only when the text prints that exact rupee figure; a
+  minimum above the total is dropped; a date only when the text prints it, bounded by when the mail
+  arrived; reward points only when printed. A fee or cashback row survives only when one printed row of
+  the PDF holds both its description and its amount and code agrees with its kind from that row's own
+  words: a credit is cashback only when `cashback.says_cashback` proves it (an offer or a debit never
+  counts), and a fee is never a credit or a reversal. The card's last four digits are read by code, not
+  by the model. A statement with no grounded total due and cycle is `not_statement`.
+- **Cost is bounded** as for loans: the first PDF that opens is read once per pass; a Gmail or model
+  error costs one attempt, and after 3 attempts the statement is `failed`.
+- `ParsedCardStatement` and the stored `finance_card_statements` facts keep their shape, so
+  `card_statements.card_facts`, the Bill value ledger and the fee suggestions read them unchanged; the
+  old parser fixtures are kept as regression cases for the reader.
+
+ADR-0055 still holds: a card statement books nothing and changes no ledger row; its fee and cashback
+rows are facts matched at read time to rows alerts already captured.

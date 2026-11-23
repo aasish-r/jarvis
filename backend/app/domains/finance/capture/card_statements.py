@@ -1,20 +1,24 @@
-"""Card statement emails -> facts on the card account (#528).
+"""Card statement emails -> facts on the card account (#528, #543).
 
 Follows the CAS pass (``cas_import``, ADR-0055 Addendum #6) step for step:
 
-1. **Queue.** Gmail evidence signed by HDFC or ICICI (DKIM, ``trust``), carrying a PDF
-   and reading as a card statement, gets one ``finance_card_statements`` row
-   (``pending``) from the email pass's statement hook or from :func:`discover`. One
-   row per evidence record: idempotent.
+1. **Queue.** Gmail evidence signed by any bank on ``trust.BANK_DKIM_DOMAINS`` (DKIM),
+   carrying a PDF and reading as a card statement, gets one ``finance_card_statements``
+   row (``pending``) from the email pass's statement hook or from :func:`discover`. Its
+   ``issuer`` is the signer's display name ("SBI", "Axis Bank"). One row per evidence
+   record: idempotent.
 2. **Read, then commit.** Pending rows, each card's remembered format and the owner's
    private facts are read, and the candidate passwords built in memory
    (``unlock.prepare``), before any network call; the transaction commits first.
-3. **Fetch** each PDF (``gmail_client.fetch_attachment``, in a thread), **open and parse**
-   it in a thread under a timeout (``cas_pdf`` + ``card_parsers``). When nothing opens
-   it, the resolver may look the issuer's format up on the web once and retry the same
-   bytes (``unlock.Unlock.research``). The bytes and the text are discarded; only the
-   facts are written.
-4. **Write** one statement's outcome and commit.
+3. **Fetch** each PDF (``gmail_client.fetch_attachment``, in a thread) and **open** it
+   in a thread under a timeout (``cas_pdf``). When nothing opens it, the resolver may
+   look the issuer's format up on the web once and retry the same bytes
+   (``unlock.Unlock.research``). The first PDF that opens is **read by the model**
+   (``card_reader``, ADR-0057 Addendum): one call, the owner's private facts and card
+   numbers masked first, and code grounds every fact in the text. There is no parser
+   per bank. The bytes and the text are discarded; only the facts are written.
+4. **Write** one statement's outcome and commit. A Gmail or model error costs one
+   attempt; after :data:`MAX_ATTEMPTS` the statement is ``failed``.
 
 **Passwords** come from the statement unlock resolver (``unlock``, #543): the format
 remembered on the card, the issuer's verified formats, researched candidates, then
@@ -41,16 +45,20 @@ import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import telemetry
+from app.ai.llm import LLMClient, get_llm_client
+from app.config import settings
 from app.core.effects import EffectResource, write_effect
+from app.core.models import LLMCall
 from app.domains.finance.capture import (
     accounts,
-    card_parsers,
+    card_reader,
     cas_import,
     cas_pdf,
     gmail_client,
@@ -71,6 +79,8 @@ from app.domains.memory.private import private_values
 
 logger = logging.getLogger(__name__)
 
+TELEMETRY_PURPOSE = "finance_card_statement"
+BODY_CHARS = 4_000
 PASS_LIMIT = 4
 PASS_BUDGET_SECONDS = 90.0
 PDF_TIMEOUT_SECONDS = 60.0
@@ -91,9 +101,15 @@ def _utcnow() -> datetime:
 
 
 def issuer_of(record: FinanceSourceRecord) -> str | None:
-    return statement_patterns.issuer_for_institution(
-        trust.institution_for_domain(record.dkim_domain)
-    )
+    """The bank that signed the mail (its display name), else ``None``: only a bank on
+    ``BANK_DKIM_DOMAINS`` may state a card's facts."""
+    return bank_signer(record.dkim_domain)
+
+
+def bank_signer(dkim_domain: str | None) -> str | None:
+    if trust.sender_class(dkim_domain) != "bank":
+        return None
+    return trust.institution_for_domain(dkim_domain)
 
 
 def looks_like_card_statement(
@@ -176,7 +192,7 @@ def _hint(record: FinanceSourceRecord) -> str | None:
             body = decrypt_body(record.raw_body_encrypted)[:4000]
         except Exception:  # noqa: BLE001 - unreadable evidence is just "no hint"
             body = ""
-    return card_parsers.card_last4(record.subject, *names, body)
+    return card_reader.card_last4(record.subject, *names, body)
 
 
 async def _live_cards(db: AsyncSession, user_id: str, institution: str) -> list[FinanceAccount]:
@@ -221,7 +237,11 @@ class Job:
     received_at: datetime | None
     attachments: tuple[dict, ...]
     account_id: str | None
-    # Built in memory for this one pass; never logged (repr hidden) or stored.
+    sender: str | None = None
+    subject: str | None = None
+    # In memory for this one pass; never logged (repr hidden) or stored.
+    body: str = field(default="", repr=False)
+    redactions: card_reader.Redactions | None = field(default=None, repr=False, compare=False)
     unlock: unlock.Unlock | None = field(default=None, repr=False, compare=False)
 
 
@@ -237,24 +257,22 @@ def _locked_status(job: Job) -> str:
 
 @dataclass(frozen=True)
 class ReadOutcome:
-    parsed: card_parsers.ParsedCardStatement | None
+    parsed: card_reader.ParsedCardStatement | None
     status: str | None
     opened_with: str | None = None
+    calls: tuple = ()
 
 
-def _open_and_parse(issuer: str, data: bytes, candidates: list[tuple[str, str]]):
-    pdf = cas_pdf.open_statement(data, candidates)
-    return pdf, card_parsers.parse_card_statement(issuer, pdf.text)
+def _open(data: bytes, candidates: list[tuple[str, str]]) -> cas_pdf.PdfText:
+    return cas_pdf.open_statement(data, candidates)
 
 
-async def _open_or_research(job: Job, data: bytes, seconds: float):
+async def _open_or_research(job: Job, data: bytes, seconds: float) -> cas_pdf.PdfText:
     """Open with every known password; when none works, research the issuer's format
     once and retry the same bytes with what it found."""
 
-    async def attempt(candidates: list[tuple[str, str]]):
-        return await asyncio.wait_for(
-            asyncio.to_thread(_open_and_parse, job.issuer, data, candidates), seconds
-        )
+    async def attempt(candidates: list[tuple[str, str]]) -> cas_pdf.PdfText:
+        return await asyncio.wait_for(asyncio.to_thread(_open, data, candidates), seconds)
 
     try:
         return await attempt(_candidates(job))
@@ -266,14 +284,20 @@ async def _open_or_research(job: Job, data: bytes, seconds: float):
 
 
 async def read_statement(
-    fetcher, token: str, job: Job, *, timeout: float | None = None
+    fetcher,
+    token: str,
+    job: Job,
+    llm: LLMClient,
+    user_id: str | None = None,
+    *,
+    timeout: float | None = None,
 ) -> ReadOutcome:
-    """Fetch, open and parse ``job``'s PDFs; the first that reads as a card statement wins.
+    """Fetch and open ``job``'s PDFs; the first that opens is read by the model, once.
 
-    Gmail errors propagate for the caller's attempt counter.
+    Gmail and model errors propagate for the caller's attempt counter.
     """
     fallback: ReadOutcome | None = None
-    rank = {"wrong_password": 3, "needs_password": 2, "not_statement": 1, "unreadable": 0}
+    rank = {"wrong_password": 3, "needs_password": 2, "unreadable": 0}
     seconds = timeout if timeout is not None else PDF_TIMEOUT_SECONDS
     for attachment in job.attachments:
         data = await asyncio.to_thread(
@@ -284,19 +308,32 @@ async def read_statement(
             part_id=str(attachment.get("part_id") or ""),
         )
         try:
-            pdf, parsed = await _open_or_research(job, data, seconds)
+            pdf = await _open_or_research(job, data, seconds)
         except (cas_pdf.PdfPasswordRequired, cas_pdf.PdfWrongPassword):
             outcome = ReadOutcome(parsed=None, status=_locked_status(job))
         except (cas_pdf.PdfUnreadable, TimeoutError):
             outcome = ReadOutcome(parsed=None, status="unreadable")
         else:
-            outcome = ReadOutcome(
+            calls: list = []
+            with telemetry.llm_call_scope(TELEMETRY_PURPOSE, user_id=user_id, sink=calls.append):
+                parsed = await card_reader.read_statement(
+                    llm,
+                    issuer=job.issuer,
+                    sender=job.sender,
+                    subject=job.subject,
+                    received_at=job.received_at,
+                    body=job.body,
+                    pdf_text=pdf.text,
+                    redactions=job.redactions,
+                )
+            opened_with = pdf.opened_with
+            del pdf  # the text lives only for this call
+            return ReadOutcome(
                 parsed=parsed,
                 status=None if parsed.is_statement else "not_statement",
-                opened_with=pdf.opened_with,
+                opened_with=opened_with,
+                calls=tuple(calls),
             )
-            if parsed.is_statement:
-                return outcome
         finally:
             del data  # the bytes live only for this call
         if (
@@ -342,6 +379,7 @@ async def pending_jobs(
     if not rows:
         return []
     private = await private_values(db, user_id)
+    redactions = card_reader.Redactions.from_private(private)
     jobs: list[Job] = []
     for statement, record in rows:
         institution = trust.institution_for_domain(record.dkim_domain) or ""
@@ -360,7 +398,10 @@ async def pending_jobs(
             kind="card",
             issuer=format_issuer(statement, institution),
             private=private,
-            issuer_seed=recipes.seed_for_issuer(statement.issuer),
+            # Seeds stay keyed "hdfc"/"icici"; a bank with no seed has none.
+            issuer_seed=recipes.seed_for_issuer(
+                statement_patterns.issuer_for_institution(institution) or statement.issuer
+            ),
             remembered=account.statement_pattern_id if account is not None else None,
             account_id=account_id,
             institution=institution or None,
@@ -376,11 +417,24 @@ async def pending_jobs(
                 received_at=record.received_at,
                 attachments=cas_import.pdf_attachments(record),
                 account_id=account_id,
+                sender=record.sender,
+                subject=record.subject,
+                body=_decrypted_body(record),
+                redactions=redactions,
                 unlock=resolver,
             )
         )
     await db.flush()
     return jobs
+
+
+def _decrypted_body(record: FinanceSourceRecord) -> str:
+    if not record.raw_body_encrypted:
+        return ""
+    try:
+        return decrypt_body(record.raw_body_encrypted)[:BODY_CHARS]
+    except Exception:  # noqa: BLE001 - an unreadable body is just no body
+        return ""
 
 
 _NOTES = {
@@ -413,7 +467,7 @@ async def _note_failure(db: AsyncSession, user_id: str, statement_id: str, error
     statement.attempts = (statement.attempts or 0) + 1
     if statement.attempts >= MAX_ATTEMPTS:
         statement.status = "failed"
-        statement.note = f"Gmail would not return the statement ({error})."[:255]
+        statement.note = f"The statement could not be fetched or read ({error})."[:255]
         statement.processed_at = _utcnow()
     await db.flush()
 
@@ -428,6 +482,8 @@ async def _apply(db: AsyncSession, user_id: str, job: Job, outcome: ReadOutcome)
     if statement is None or statement.user_id != user_id or statement.status != "pending":
         return "skipped"
     parsed = outcome.parsed
+    for call in outcome.calls:
+        db.add(LLMCall(**asdict(call)))
     if job.unlock is not None:
         # Research results are kept even when the statement stays locked (once a week).
         await job.unlock.record(db, None)
@@ -504,12 +560,13 @@ async def process_statements(
     db: AsyncSession,
     user_id: str,
     *,
+    llm: LLMClient | None = None,
     fetcher=gmail_client.fetch_attachment,
     limit: int = PASS_LIMIT,
     budget_seconds: float = PASS_BUDGET_SECONDS,
     researcher: FormatResearcher | None | object = unlock.DEFAULT,
 ) -> CardReport:
-    """One bounded card-statement pass for one owner.
+    """One bounded card-statement pass for one owner (at most ``limit`` model reads).
 
     ``researcher`` looks up an unknown issuer's password format (``None``: no research;
     the default is the production researcher when one is configured).
@@ -520,7 +577,13 @@ async def process_statements(
     try:
         session = unlock.ResearchSession(unlock.resolve_researcher(researcher))
         return await _process(
-            db, user_id, fetcher=fetcher, limit=limit, budget=budget_seconds, session=session
+            db,
+            user_id,
+            llm=llm,
+            fetcher=fetcher,
+            limit=limit,
+            budget=budget_seconds,
+            session=session,
         )
     finally:
         _in_flight.discard(user_id)
@@ -530,6 +593,7 @@ async def _process(
     db: AsyncSession,
     user_id: str,
     *,
+    llm: LLMClient | None = None,
     fetcher,
     limit: int,
     budget: float,
@@ -539,7 +603,7 @@ async def _process(
     report.discovered = await discover(db, user_id)
     jobs = await pending_jobs(db, user_id, limit=limit, session=session)
     token = await cas_import.gmail_token(db, user_id) if jobs else None
-    # End the read transaction: the network call must not hold the SQLite writer.
+    # End the read transaction: the network and model calls must not hold the writer.
     await db.commit()
     if jobs and token is None:
         report.status = "no_connection"
@@ -551,13 +615,14 @@ async def _process(
             report.status = "budget"
             break
         try:
-            outcome = await read_statement(fetcher, token, job)
+            llm = llm or get_llm_client(settings.extraction_model)
+            outcome = await read_statement(fetcher, token, job, llm, user_id)
         except gmail_client.GmailReauthRequired:
             report.status = "reauth_required"
             break
         except Exception as exc:  # noqa: BLE001 - one statement costs one attempt
             logger.warning(
-                "finance card statement fetch failed user=%s statement=%s error=%s",
+                "finance card statement read failed user=%s statement=%s error=%s",
                 user_id,
                 job.statement_id,
                 type(exc).__name__,
