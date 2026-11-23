@@ -11,7 +11,7 @@ model/permission variation is Capability metadata, not separate agents
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import telemetry, tool_discovery, trust, turn_context
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import CapabilityResult, PermissionScope, ViewReference
+from app.ai.capabilities.memory import private_masks_for_call
 from app.ai.capabilities.views import render
 from app.ai.llm import LLMClient, ToolCall, get_llm_client
 from app.config import settings
@@ -30,8 +31,10 @@ from app.domains.conversation.service import (
     append_message,
     get_or_create_active,
     list_messages,
+    mask_messages,
 )
 from app.domains.limitations.service import record_limitation
+from app.domains.memory import service as memory_service
 
 logger = logging.getLogger(__name__)
 
@@ -113,8 +116,12 @@ ASSISTANT_SYSTEM_PROMPT = (
 ASSISTANT_SYSTEM_PROMPT += (
     " When the user states a durable fact about their life — a person, a recurring "
     "schedule, or a standing preference that will matter again — save it with "
-    "memory__remember and confirm it in one short line. Never save one-off events, "
-    "tasks, measurements, or sensitive identifiers such as government ID numbers, "
+    "memory__remember and confirm it in one short line. When the user tells you their "
+    "own first or last name, date of birth, PAN or mobile number, save it with "
+    "memory__remember, private set to that detail and text to just its value: it is "
+    "stored encrypted and used only to open their statements. Reply only that it is "
+    "saved privately, and never repeat, spell out or guess a private value. Never save "
+    "one-off events, tasks, measurements, or other sensitive identifiers such as "
     "account numbers or immigration status. Never claim a fact was saved unless the "
     "tool succeeded. When the user corrects or retracts a fact, find it with "
     "memory__list, then search for 'update memory' or 'forget memory' and use the "
@@ -314,6 +321,46 @@ def _assistant_tool_call_message(text: str, tool_calls: list[ToolCall]) -> dict:
     }
 
 
+@dataclass
+class PrivateMasking:
+    """Masks a private value the owner stated this turn (#543).
+
+    When ``memory.remember`` saves a private fact, the value is masked from then
+    on: in the stored user message (and any stored reply that echoed it), in the
+    model's in-turn history (the user message and the tool-call arguments), and in
+    the reply about to be persisted. The params dumped into action and audit rows
+    are masked by the capability's own serializer.
+    """
+
+    patterns: list = field(default_factory=list)
+
+    @property
+    def active(self) -> bool:
+        return bool(self.patterns)
+
+    def add(self, patterns: list) -> None:
+        self.patterns.extend(patterns)
+
+    @property
+    def mask(self) -> Callable[[str], str]:
+        return memory_service.private_masker(self.patterns)
+
+    def mask_chat_messages(self, chat_messages: list[dict]) -> None:
+        mask = self.mask
+        for message in chat_messages:
+            content = message.get("content")
+            if isinstance(content, str):
+                message["content"] = mask(content)
+            elif isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict) and isinstance(part.get("text"), str):
+                        part["text"] = mask(part["text"])
+            for call in message.get("tool_calls") or []:
+                function = call.get("function") if isinstance(call, dict) else None
+                if isinstance(function, dict) and isinstance(function.get("arguments"), str):
+                    function["arguments"] = mask(function["arguments"])
+
+
 async def _execute_capability(
     registry: CapabilityRegistry,
     db: AsyncSession,
@@ -469,9 +516,13 @@ async def stream_turn(
     # and its current (possibly Pane-edited) fields. Empty unless a review Pane
     # is the latest rendered view.
     review_context = await turn_context.build_active_review(db, user_id, history)
+    # Private facts (#543) appear only as "Date of birth: known": never a value.
+    private_context = await memory_service.private_context_block(db, user_id)
     system_prompt = _system_prompt_for(
         now_local,
-        "\n\n".join(block for block in (standing_context, review_context) if block),
+        "\n\n".join(
+            block for block in (standing_context, private_context, review_context) if block
+        ),
     )
     # A turn starts with the always-on core plus the discovery meta-tool
     # (ADR-0043). Every visible Capability stays reachable through
@@ -486,6 +537,7 @@ async def stream_turn(
     views = ViewDedup()
     text_parts: list[str] = []
     applied_actions: list[AssistantAction] = []
+    private_masking = PrivateMasking()
     steps_used = 0
     exhausted = False
     try:
@@ -512,7 +564,9 @@ async def stream_turn(
             async for chunk in stream:
                 if chunk.text:
                     chunks.append(chunk.text)
-                    yield AssistantEvent("token", text=chunk.text)
+                    # After a private save this turn, a token that repeats the
+                    # value whole is masked before it reaches the client.
+                    yield AssistantEvent("token", text=private_masking.mask(chunk.text))
                 if chunk.tool_call:
                     tool_calls.append(chunk.tool_call)
 
@@ -527,7 +581,7 @@ async def stream_turn(
                     logger.warning(
                         "Assistant claimed an unbacked change user=%s text=%.120s",
                         user_id,
-                        text,
+                        private_masking.mask(text),
                     )
                     yield AssistantEvent("reset")
                     text_parts.clear()
@@ -578,7 +632,9 @@ async def stream_turn(
                         # The model reached for a Capability that does not exist:
                         # a strong signal of an unmet intent. Capture it once per
                         # turn so the user's request is visible for review.
-                        await limitations.record(db, user_id, message, call.name)
+                        await limitations.record(
+                            db, user_id, private_masking.mask(message), call.name
+                        )
                     chat_messages.append(
                         {
                             "role": "tool",
@@ -629,6 +685,13 @@ async def stream_turn(
                         if views.offer(view, user_id=user_id):
                             yield AssistantEvent("view", view=view)
                     tool_content = result.output
+                    stated = private_masks_for_call(call.name, call.arguments)
+                    if stated and isinstance(result.output, dict) and result.output.get("private"):
+                        # A private fact was saved: from here on no stored or
+                        # replayed copy of the turn carries its value (AC10).
+                        private_masking.add(stated)
+                        private_masking.mask_chat_messages(chat_messages)
+                        await mask_messages(db, conversation.id, private_masking.mask)
 
                 chat_messages.append(
                     {
@@ -669,6 +732,8 @@ async def stream_turn(
         len(discovery.loaded_names),
         exhausted,
     )
+    if private_masking.active:
+        text_parts = [private_masking.mask(part) for part in text_parts]
     assistant_message = await persist_turn(
         db, conversation.id, text_parts, views.references, applied_actions
     )
