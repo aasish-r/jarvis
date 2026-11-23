@@ -11,7 +11,7 @@ const val FINANCE_REVIEW = "finance_review"
  * the phone has no such screen and a password must never travel through chat, so
  * Android never lists it (see [isHiddenOnAndroid]).
  */
-const val FINANCE_STATEMENT_PASSWORD = "finance_statement_password"
+const val FINANCE_STATEMENT_PASSWORD = "finance_statement_password" // pragma: allowlist secret
 
 /**
  * Money items are opened, never approved: the phone asks the server to open the
@@ -20,7 +20,14 @@ const val FINANCE_STATEMENT_PASSWORD = "finance_statement_password"
 fun isFinanceOpenType(type: String?): Boolean = type == FINANCE_RENEWAL || type == FINANCE_REVIEW
 
 /** Bell types the Android client does not show. */
-fun isHiddenOnAndroid(type: String?): Boolean = type == FINANCE_STATEMENT_PASSWORD
+/**
+ * A statement unlock question (#543): answered in the web bell with a masked field.
+ * The phone has no such field and a private fact must never travel through chat.
+ */
+const val STATEMENT_UNLOCK = "statement_unlock"
+
+fun isHiddenOnAndroid(type: String?): Boolean =
+    type == FINANCE_STATEMENT_PASSWORD || type == STATEMENT_UNLOCK
 
 /** The card's eyebrow for a Money type, or null for any other type. */
 fun financeTypeLabel(type: String): String? = when (type) {
