@@ -428,16 +428,11 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `title`, `tags`, the type (`direction`, default `expense`; `investment` books Invested with
   the merchant as the platform; `family` with `flow` `out` (default) or `in` for money received),
   date, One-off, account and optional task link; re-renders Available; undo soft-deletes the row.
-- `finance.update_expense` (write) — correct any of those fields (a changed title/Head/tags/type/
-  amount marks the row `user_edited`); setting `family` keeps the row's side. Its `flow` is
-  schema-hidden (only its undo sends one, tool surface budget);
-  undo restores the prior values, including My share when the type changed and a family row's side.
-
-  the merchant as the platform), date, One-off, account and optional task link; re-renders Available;
-  undo soft-deletes the row.
 - `finance.update_expense` (write) — correct any of those fields, plus `counterparty` (a changed
-  title/Head/tags/type/amount marks the row `user_edited`);
-  undo restores the prior values, including My share when the type changed. It is also how the
+  title/Head/tags/type/amount marks the row `user_edited`); setting `family` keeps the row's side
+  (`flow` is schema-hidden: only the undo sends one, tool surface budget);
+  undo restores the prior values, including My share when the type changed and a family row's
+  side. It is also how the
   Assistant **answers a Money question**: `answer` picks one of the row's `review_options` by label
   (loosely; "mine"/"not mine" map to an account question's two answers) and applies exactly the
   Money screen's one-tap PATCH (`patch` + `status: "posted"`, validated as `TransactionUpdate`); the
@@ -861,6 +856,27 @@ ordinary ledger writes, and nothing books from text code has not verified.
   (`attachments_json`: attachment id, filename, size, mime; bytes are fetched on demand later for
   CAS). `parse_state` starts `pending` and moves to `extracted` / `ignored` / `failed` (#354).
   Bodies are never logged.
+
+### Paid for someone else (#542)
+
+No new field or ledger: the rules ride the finance tool descriptions (`log_expense`,
+`update_expense`, `list_transactions` and the `note` / `query` parameters), never the system
+prompt. A row's `note` is the owner's **Comment**; it is where the Assistant finds out later who a
+payment was for.
+
+- Paid a merchant for someone who will pay it back → stays an Expense, `my_share` 0, the Comment
+  says who ("for dad"). Spent no longer counts it.
+- A gift → full My share, under the Gift Head, never Family.
+- Money sent to a relative → `family`, sent.
+- A relative paying the owner back → `family` received (`flow` `in`), with a Comment naming who;
+  Came in does not count it.
+- "Who was this for?" / "what did I pay for dad?" → `finance.list_transactions` `query`, which
+  matches title, merchant, counterparty and `note`.
+
+The Money list reads My share on an Expense row (T2; AC6–AC8): My share 0 shows the total paid in
+the muted tone, unsigned, with "Not yours" and the start of the Comment under the title (never
+`−₹0`); 0 < My share < total shows `−₹<My share>` with "of ₹<total>" and the Comment; a full share
+is unchanged and shows no Comment. The Pane's review card uses the same amount reading.
 
 ### Email pipeline: AI reads, code verifies (#354, ADR-0055 Addendum #5)
 
