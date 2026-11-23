@@ -259,6 +259,20 @@ inactive (or delete it) once it is truly gone. The anchor rule for a monthly Bil
 stored day-of-month (a 31st Bill is the 28th in February and the 31st again in March — never a drift
 chain), and the payday window reapplies the configured payday day the same way after a clamp.
 
+## Wallets (#544)
+
+A `wallet` account is any prepaid balance the owner spends from: a FASTag, the Amazon Pay
+balance. `wallets.py` is the read side (`GET /api/finance/wallets`): every live wallet with
+this month's net spend from it and its balance. **The balance is derived on read**: `None`
+until the owner states one (an account PATCH stamps `balance_as_of`), then the stated balance
+moved by every live, non-waiting row on the wallet that came after it (dated after the
+statement's owner-local day, or that day and created after it). Spending, transfers out and
+investments lower it; refunds, income and transfers into it (`counter_account_id`) raise it;
+a row dated before the statement is already in it, so re-reading old mail never moves it.
+Edits, deletes and restores follow with no bookkeeping, and capture never writes a wallet's
+`balance_minor`. The accounts list returns a wallet's current balance, so a re-typed balance
+starts from the number shown. A wallet never counts in Available or money on hand.
+
 ## Bills (#519)
 
 A **Bill** is a declared charge: `none` (one-off), `monthly` or `yearly` recurrence. A yearly Bill
@@ -1025,7 +1039,11 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    by code): `new_account` "Is <Institution> ••<last4> yours?"; `type_unclear` / `type_conflict` /
    `low_confidence` "₹X to <Payee> — spending or money moved?" (Spending / Moved to my account /
    Investment; a credit: "₹X from <Payee> — income or money moved?", Income / Moved from my account
-   / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" (Yes,
+   / Refund); `possible_duplicate` "₹X to <Payee> again on 12 Nov — a separate payment?" followed by a
+   "This one:" line and an "Earlier:" line, each listing every known field (amount, payee, date,
+   account, source, reference, Head, title, note; unknown ones left out; capped at 500 characters,
+   notes shortened first), built by code on every path that asks it (capture, requeue, hygiene)
+   (Yes,
    separate / No, same one: `duplicate_answer: same` removes the row, restorable; a 400 on a row
    not asking it, and when the payment it would repeat is gone — the last copy is never removed);
    `amount_unanchored` / `amount_ambiguous` "Check the amount: ₹X to <Payee>?"; `no_account`

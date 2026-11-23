@@ -855,6 +855,37 @@ class LoansResponse(BaseModel):
     total_outstanding_minor: int = 0
 
 
+# --- Wallets (#544) --------------------------------------------------------------
+
+
+class WalletResponse(BaseModel):
+    """One live ``wallet`` account (a FASTag, the Amazon Pay balance ...).
+
+    ``balance_minor`` is ``None`` until a balance has been stated (the owner sets it
+    once); after that it is the stated balance moved by every later row on the
+    wallet (``wallets.py``). ``spent_this_month_minor`` is the net My share spent
+    from it in the owner-local month containing today.
+    """
+
+    account_id: str
+    name: str
+    institution: str | None = None
+    last4: str | None = None
+    balance_minor: int | None = None
+    balance_as_of: datetime | None = None
+    spent_this_month_minor: int = 0
+    discovered: bool = False
+
+
+class WalletsResponse(BaseModel):
+    """Every live wallet; never part of Available or money on hand."""
+
+    wallets: list[WalletResponse] = Field(default_factory=list)
+    total_balance_minor: int | None = None
+    """Sum of the known balances; ``None`` when no wallet has a balance yet."""
+    spent_this_month_minor: int = 0
+
+
 # --- Available -----------------------------------------------------------------
 
 

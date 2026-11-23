@@ -34,6 +34,8 @@ Tap **Add** to open "Add a transaction". Pick Expense, Refund, Income, Transfer,
 - **Total paid** is what left your account.
 - **My share** is your part when others will pay some back. It defaults to the total. Only My share counts in spending, Heads and trends.
 
+When My share is less than the total, the row in the list shows "of ₹<total>" and the first line of its comment. When My share is 0, because you paid for someone else, the row shows the total paid in grey with no minus sign and "Not yours" before the comment, for example "Not yours · for dad". The card that opens from **Answer ›** shows the same amount, with "Not yours" or "of ₹<total>" but no comment.
+
 Set the date, account and Head, and link the expense to a task if it belongs to one.
 
 ### Heads and One-off

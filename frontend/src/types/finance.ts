@@ -493,6 +493,31 @@ export interface FinanceLoans {
   total_outstanding_minor: number;
 }
 
+/**
+ * One live wallet (#544): a FASTag, the Amazon Pay balance… `balance_minor` is
+ * null until the owner states a balance; after that it is the stated balance
+ * moved by every later row on the wallet.
+ */
+export interface FinanceWallet {
+  account_id: string;
+  name: string;
+  institution: string | null;
+  last4: string | null;
+  balance_minor: number | null;
+  balance_as_of: string | null;
+  /** Net My share spent from it in the current month (refunds lower it). */
+  spent_this_month_minor: number;
+  discovered: boolean;
+}
+
+/** Every live wallet; never part of Available. */
+export interface FinanceWallets {
+  wallets: FinanceWallet[];
+  /** Sum of the known balances; null when no wallet has one yet. */
+  total_balance_minor: number | null;
+  spent_this_month_minor: number;
+}
+
 export interface FinanceSettingsUpdate {
   payday_day?: number;
   buffer_minor?: number;

@@ -1,0 +1,219 @@
+"""Wallets: prepaid balances the owner spends from (#544).
+
+A ``wallet`` account is any stored-value balance: a FASTag (#354), the Amazon Pay
+balance, a Paytm wallet. Spending from it is an Expense on that account, a top-up
+from a bank or card is a Transfer into it (``counter_account_id``), and a refund or
+cashback into it is a refund on it. A wallet never counts in Available or money on
+hand (those sum bank and credit-card accounts only).
+
+**The balance rule (one rule, derived on read).** Nobody emails a wallet's balance,
+so it is known only once it has been *stated*: the owner types it (an account
+PATCH stamps ``balance_as_of``). Until then ``balance_minor`` is ``None`` and the
+Money page offers "Set balance" instead of inventing a number. Once stated,
+
+    balance = the stated ``balance_minor`` + Σ movement of each counted row
+
+where a row is *counted* when it is live (not deleted, not ``needs_review``) and
+came after the statement: dated after the statement's owner-local day, or dated
+that same day and created after the statement (a payment the owner already
+booked when they typed the balance is in it; one Jarvis books later that day is
+not). This mirrors the loan rule (``own_money.outstanding_after``): a row dated
+before the day the balance was stated is already in it, so a re-read of old mail
+never moves the balance. Because the rows are summed on every read, editing,
+deleting or restoring a row moves the balance with no bookkeeping, and nothing
+is ever applied twice. Capture never writes a wallet's ``balance_minor``.
+
+Movement of a row, by its total paid (``amount_minor``, not My share: the whole
+payment left the wallet):
+
+* on the wallet (``account_id``): ``expense`` / ``transfer`` / ``investment`` /
+  family ``out`` lower it; ``refund`` / ``income`` / family ``in`` raise it;
+* into the wallet (``counter_account_id``, from another account): raises it.
+
+Every surface that shows a wallet's balance reads it from here (the wallets read,
+the accounts list, ``finance.summary``), so a re-typed balance always starts from
+the number the owner was shown.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import UTC, date, datetime
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.time import today as local_today
+from app.core.time import user_tz
+from app.domains.finance import windows
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
+from app.domains.finance.money import format_inr
+from app.domains.finance.schemas import WalletResponse, WalletsResponse
+
+WALLET_KIND = "wallet"
+
+_LOWERS = frozenset({"expense", "transfer", "investment"})
+_RAISES = frozenset({"refund", "income"})
+
+
+def movement(row: FinanceTransaction, wallet_id: str) -> int:
+    """What one row does to the wallet's balance, in paise (pure)."""
+    amount = int(row.amount_minor or 0)
+    if row.account_id == wallet_id:
+        if row.direction in _LOWERS:
+            return -amount
+        if row.direction in _RAISES:
+            return amount
+        if row.direction == "family":
+            return amount if row.flow == "in" else -amount
+        return 0
+    if row.counter_account_id == wallet_id and row.direction == "transfer":
+        return amount
+    return 0
+
+
+def _as_utc_naive(value: datetime) -> datetime:
+    return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
+
+
+def counts_after(row: FinanceTransaction, stated_at: datetime, stated_day: date) -> bool:
+    """True when the row came after the balance was stated (pure; see the module rule).
+
+    ``stated_at`` is the statement's UTC moment and ``stated_day`` its owner-local day.
+    """
+    if row.occurred_on > stated_day:
+        return True
+    if row.occurred_on < stated_day:
+        return False
+    created = row.created_at
+    # ``created_at`` is stored to the second (the database clock): compare at that grain.
+    stated = _as_utc_naive(stated_at).replace(microsecond=0)
+    return created is not None and _as_utc_naive(created) > stated
+
+
+def _local_day(moment: datetime, tz) -> date:
+    aware = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    return aware.astimezone(tz).date()
+
+
+async def _live_rows(
+    db: AsyncSession, user_id: str, wallet_ids: list[str]
+) -> list[FinanceTransaction]:
+    if not wallet_ids:
+        return []
+    result = await db.execute(
+        select(FinanceTransaction).where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.status != "needs_review",
+            or_(
+                FinanceTransaction.account_id.in_(wallet_ids),
+                FinanceTransaction.counter_account_id.in_(wallet_ids),
+            ),
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def current_balances(
+    db: AsyncSession, user_id: str, accounts: Iterable[FinanceAccount]
+) -> dict[str, int | None]:
+    """Each wallet's balance now (``None`` until one is stated); other kinds are skipped."""
+    wallets = [account for account in accounts if account.kind == WALLET_KIND]
+    if not wallets:
+        return {}
+    tz = await user_tz(db, user_id)
+    rows = await _live_rows(db, user_id, [wallet.id for wallet in wallets])
+    balances: dict[str, int | None] = {}
+    for wallet in wallets:
+        if wallet.balance_as_of is None:
+            balances[wallet.id] = None
+            continue
+        stated_day = _local_day(wallet.balance_as_of, tz)
+        balances[wallet.id] = int(wallet.balance_minor or 0) + sum(
+            movement(row, wallet.id)
+            for row in rows
+            if counts_after(row, wallet.balance_as_of, stated_day)
+        )
+    return balances
+
+
+def _net_spend(row: FinanceTransaction) -> int:
+    share = int(row.my_share_minor or 0)
+    if row.direction == "expense":
+        return share
+    if row.direction == "refund":
+        return -share
+    return 0
+
+
+async def wallets_response(db: AsyncSession, user_id: str) -> WalletsResponse:
+    """Every live wallet, oldest first, with its balance and this month's spend.
+
+    "Spent this month" is the same net My share Spent counts (expenses minus
+    refunds, waiting rows excluded) for rows on the wallet in the owner-local
+    month containing today.
+    """
+    accounts = list(
+        (
+            await db.execute(
+                select(FinanceAccount)
+                .where(
+                    FinanceAccount.user_id == user_id,
+                    FinanceAccount.kind == WALLET_KIND,
+                    FinanceAccount.is_archived.is_(False),
+                )
+                .order_by(FinanceAccount.created_at, FinanceAccount.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not accounts:
+        return WalletsResponse()
+    balances = await current_balances(db, user_id, accounts)
+    today = await local_today(db, user_id)
+    start, end = windows.month_start(today), windows.month_end_exclusive(today)
+    rows = await _live_rows(db, user_id, [account.id for account in accounts])
+    wallets: list[WalletResponse] = []
+    for account in accounts:
+        spent = sum(
+            _net_spend(row)
+            for row in rows
+            if row.account_id == account.id and start <= row.occurred_on < end
+        )
+        wallets.append(
+            WalletResponse(
+                account_id=account.id,
+                name=account.name,
+                institution=account.institution,
+                last4=account.last4,
+                balance_minor=balances.get(account.id),
+                balance_as_of=account.balance_as_of,
+                spent_this_month_minor=spent,
+                discovered=bool(account.discovered),
+            )
+        )
+    known = [w.balance_minor for w in wallets if w.balance_minor is not None]
+    return WalletsResponse(
+        wallets=wallets,
+        total_balance_minor=sum(known) if known else None,
+        spent_this_month_minor=sum(w.spent_this_month_minor for w in wallets),
+    )
+
+
+def wallet_label(wallet: WalletResponse) -> str:
+    """One line for the Assistant, e.g. "Amazon Pay: ₹1,240 · ₹488.31 spent this month"
+    or "FASTag ••5569: balance not set · ₹125 spent this month"."""
+    name = wallet.name
+    if wallet.last4 and wallet.last4 not in name:
+        name = f"{name} ••{wallet.last4}"
+    balance = (
+        format_inr(wallet.balance_minor) if wallet.balance_minor is not None else "balance not set"
+    )
+    return f"{name}: {balance} · {format_inr(wallet.spent_this_month_minor)} spent this month"
+
+
+def wallets_summary(wallets: WalletsResponse) -> list[str]:
+    """The Assistant's lines for ``finance.summary``: one per wallet, none when no wallet."""
+    return [wallet_label(wallet) for wallet in wallets.wallets]
