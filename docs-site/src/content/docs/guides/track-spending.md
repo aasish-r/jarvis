@@ -56,6 +56,8 @@ The Money page shows tiles for **Spent**, **Invested**, **Came in**, **Moved bet
 
 Paying back a loan is not spending. A payment from your bank to your lender is counted as **Moved between yours**, and it lowers what you owe. What you owe sits on the **Loan** card on Money and never changes **Available**. See [Loans](/modules/money/#loans).
 
+If you spend from a prepaid balance, such as a FASTag or your Amazon Pay balance, it shows in a **Wallets** block under the Loan card. Each wallet lists what you spent from it this month and its balance. If Jarvis has not seen the balance yet, tap **Set balance** and type it; after that, payments and top-ups move it for you. A wallet is **not part of Available**. When Amazon Pay emails you a payment, Jarvis books it on your Amazon Pay wallet; if your bank or card also reports the same payment, you still see one row. Topping up your Amazon Pay balance from your bank is **Moved between yours**, not spending.
+
 ## 4. Answer "Needs a look"
 
 Sometimes Jarvis cannot settle a row, such as which Head a payment belongs to. Those rows wait for you. You see them in the bell, and on Money as a "+ waiting on you" button on the Spent tile, which opens **Needs a look**.
