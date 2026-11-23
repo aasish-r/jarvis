@@ -1,9 +1,9 @@
 """Fernet+HKDF encryption for capture secrets and raw evidence.
 
-Capture stores the raw transaction-alert body as immutable evidence. It
-goes through this seam, derived from ``settings.jwt_secret`` with a
-capture-specific salt so a Calendar token and a capture body can never decrypt
-each other even though they share the root key.
+Capture stores the raw transaction-alert body as immutable evidence. It goes
+through the shared secret seam (``app.core.secrets``), derived from
+``settings.jwt_secret``. ``encrypt_secret`` / ``decrypt_secret`` live there now
+(#543) and are re-exported here so existing capture callers keep working.
 
 Rotating ``JWT_SECRET`` makes stored bodies undecryptable (the evidence is then
 unreadable, not corrupt); raw bodies are never logged, and the Google token
@@ -13,41 +13,15 @@ output elsewhere.
 
 from __future__ import annotations
 
-import base64
-from functools import lru_cache
+from app.core.secrets import decrypt_secret, encrypt_secret, secret_fernet
 
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
-from app.config import settings
-
-
-@lru_cache(maxsize=1)
-def _capture_fernet() -> Fernet:
-    """Build the per-process Fernet from HKDF(JWT_SECRET), capture-scoped."""
-    raw = HKDF(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=b"finance-capture-v1",
-        info=b"jarvis:finance:capture",
-    ).derive(settings.jwt_secret.encode("utf-8"))
-    return Fernet(base64.urlsafe_b64encode(raw))
+__all__ = ["decrypt_body", "decrypt_secret", "encrypt_body", "encrypt_secret"]
 
 
 def encrypt_body(text: str) -> bytes:
     """Encrypt one raw transaction-alert body for immutable evidence storage."""
-    return _capture_fernet().encrypt(text.encode("utf-8"))
+    return secret_fernet().encrypt(text.encode("utf-8"))
 
 
 def decrypt_body(ciphertext: bytes) -> str:
-    return _capture_fernet().decrypt(ciphertext).decode("utf-8")
-
-
-def encrypt_secret(plaintext: str) -> bytes:
-    """Encrypt the Gmail refresh token for at-rest storage."""
-    return _capture_fernet().encrypt(plaintext.encode("utf-8"))
-
-
-def decrypt_secret(ciphertext: bytes) -> str:
-    return _capture_fernet().decrypt(ciphertext).decode("utf-8")
+    return secret_fernet().decrypt(ciphertext).decode("utf-8")

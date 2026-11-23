@@ -6,7 +6,21 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-MemoryCategory = Literal["person", "schedule", "preference", "home", "money", "other"]
+MemoryCategory = Literal["person", "schedule", "preference", "home", "money", "other", "private"]
+# What a create or edit may set: ``private`` is written only through
+# ``memory/private.py`` (``PUT /api/memories/private``), never by a plain edit.
+EditableMemoryCategory = Literal["person", "schedule", "preference", "home", "money", "other"]
+# The private-fact vocabulary (#543); mirrors ``models.PRIVATE_FIELDS``.
+PrivateField = Literal[
+    "first_name",
+    "last_name",
+    "date_of_birth",
+    "pan",
+    "mobile",
+    "card_last4",
+    "customer_id",
+    "statement_password",
+]
 MemoryStatus = Literal["active", "forgotten"]
 MemorySource = Literal["user_stated", "journal_extracted", "finance_note"]
 
@@ -43,7 +57,7 @@ class MemorySchedule(BaseModel):
 
 class MemoryCreate(BaseModel):
     text: str = Field(min_length=1, max_length=500)
-    category: MemoryCategory = "other"
+    category: EditableMemoryCategory = "other"
     schedule: MemorySchedule | None = None
     model_config = ConfigDict(extra="forbid")
 
@@ -60,7 +74,7 @@ class MemoryUpdate(BaseModel):
     """Partial edit. ``schedule: null`` explicitly clears a recurrence."""
 
     text: str | None = Field(default=None, min_length=1, max_length=500)
-    category: MemoryCategory | None = None
+    category: EditableMemoryCategory | None = None
     schedule: MemorySchedule | None = None
     model_config = ConfigDict(extra="forbid")
 
@@ -73,6 +87,28 @@ class MemoryUpdate(BaseModel):
         if not value:
             raise ValueError("text must not be blank")
         return value
+
+
+class PrivateFactInfo(BaseModel):
+    """What a read says about a private fact: which one, and that it is set. Never a value."""
+
+    field: PrivateField
+    scope: str | None = None
+    # Non-secret display label ("Date of birth", "HDFC Regalia card").
+    scope_label: str
+    set: bool = True
+
+
+class PrivateFactPut(BaseModel):
+    """``PUT /api/memories/private``: replace (or set) one private fact.
+
+    ``repr`` hides the value so a validation log or traceback can never carry it.
+    """
+
+    field: PrivateField
+    scope: str | None = Field(default=None, max_length=80)
+    value: str = Field(min_length=1, max_length=128, repr=False)
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
 class MemoryResponse(BaseModel):
@@ -89,6 +125,9 @@ class MemoryResponse(BaseModel):
     forgotten_at: datetime | None = None
     # Derived on read from ``schedule`` + the user's local clock; never stored.
     next_occurrence: datetime | None = None
+    # Set only for ``category == "private"`` (#543): the field and its label, never
+    # the value. ``value_encrypted`` is not a response field.
+    private: PrivateFactInfo | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

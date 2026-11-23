@@ -1,5 +1,7 @@
 /** Money (#327, #350): wire types mirroring the `/api/finance` schemas. */
 
+import type { PrivateField } from "./memories";
+
 export type FinanceAccountKind =
   | "bank"
   | "credit_card"
@@ -797,4 +799,107 @@ export interface FinanceGmailConnection {
   };
   /** Mail waiting to be read vs read; absent on an older backend. */
   extraction?: { pending: number; processed: number };
+}
+
+// ---- Statement unlock (#543) ----
+// Mirrors backend/app/domains/finance/capture/unlock_contract.py. No shape here
+// ever holds a private-fact value or a password, except the two request bodies.
+
+export const STATEMENT_UNLOCK_TYPE = "statement_unlock";
+
+export type StatementKind = "card" | "loan" | "cas";
+export type CasUnlockScope = "cas:depository" | "cas:rta";
+/** A fact the bell may ask for: every private field but the statement password. */
+export type UnlockFactField = Exclude<PrivateField, "statement_password">;
+
+/** One format Jarvis built and tried, for the bell's explanation. */
+export interface TriedFormat {
+  format_id: string;
+  /** Plain English, e.g. "first 4 letters of your name + day and month of birth". */
+  label: string;
+  source_url: string | null;
+  /** The private fields the recipe used, named only. */
+  fields_used: PrivateField[];
+}
+
+export interface WaitingOnFact {
+  need: "fact";
+  field: UnlockFactField;
+  scope: string | null;
+}
+
+export interface WaitingOnPassword {
+  need: "password";
+  account_id: string | null;
+  cas_scope: CasUnlockScope | null;
+  tried: TriedFormat[];
+}
+
+export type WaitingOn = WaitingOnFact | WaitingOnPassword;
+
+/** One statement a bell item stands for, named for the owner. */
+export interface WaitingStatement {
+  kind: StatementKind;
+  statement_id: string;
+  account_id: string | null;
+  name: string;
+}
+
+/** `parsed_data` of a `need: fact` item: one per missing `field:scope`. */
+export interface StatementUnlockFactData {
+  need: "fact";
+  key: string;
+  field: UnlockFactField;
+  scope: string | null;
+  label: string;
+  statements: WaitingStatement[];
+  still_locked: boolean;
+  resolved_by: string | null;
+}
+
+/** `parsed_data` of a `need: password` item: one per locked account or CAS scope. */
+export interface StatementUnlockPasswordData {
+  need: "password";
+  key: string;
+  account_id: string | null;
+  cas_scope: CasUnlockScope | null;
+  kind: StatementKind;
+  account_name: string;
+  issuer: string;
+  status: "needs_password" | "wrong_password";
+  tried: TriedFormat[];
+  statements: WaitingStatement[];
+  resolved_by: string | null;
+}
+
+export type StatementUnlockData =
+  | StatementUnlockFactData
+  | StatementUnlockPasswordData;
+
+/** `POST /api/finance/unlock/fact` */
+export interface UnlockFactRequest {
+  field: UnlockFactField;
+  scope?: string | null;
+  value: string;
+}
+
+export interface UnlockFactResponse {
+  opened: number;
+  still_waiting: number;
+}
+
+/** `POST /api/finance/unlock/password`: exactly one of `account_id` and `cas_scope`. */
+export type UnlockPasswordRequest =
+  | { account_id: string; cas_scope?: never; password: string }
+  | { cas_scope: CasUnlockScope; account_id?: never; password: string };
+
+export interface UnlockPasswordResponse {
+  opened: number;
+  learned_format: { label: string } | null;
+  /** `memory_id` is the replaced row; restoring it is the Undo. */
+  corrected_fact: {
+    memory_id: string;
+    field: UnlockFactField;
+    label: string;
+  } | null;
 }
