@@ -1473,8 +1473,8 @@ finance_update_expense_capability = Capability(
     name="finance.update_expense",
     description=(
         "Fix an expense or answer one that needs a look (answer=, or fields + "
-        "status 'posted'; no id: the open one). Paid for someone who repays: my_share "
-        "0 + note. Sent to a relative, or one repaying: direction family + note. "
+        "status 'posted'; no id: the open one). Bought for someone who repays: my_share "
+        "0 + note, not family. Money straight to/from a relative: family + note. "
         "Applies now; undoable."
     ),
     input_schema=UpdateExpenseInput,
