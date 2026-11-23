@@ -502,3 +502,232 @@ async def test_memory_enabled_defaults_to_true_and_does_not_create_a_settings_ro
     assert enabled is True
     rows = (await db.execute(select(UserSettings))).scalars().all()
     assert rows == []
+
+
+# --- Private facts in What Jarvis knows (#543 T3) ----------------------------
+
+_PAN = "ABCDE1234F"  # a fixture PAN  # pragma: allowlist secret
+
+
+async def _put_private(client, headers, **payload):
+    return await client.put("/api/memories/private", headers=headers, json=payload)
+
+
+async def test_put_private_sets_a_fact_and_the_list_shows_it_hidden(client, auth_and_user):
+    headers, user_id = auth_and_user
+
+    res = await _put_private(client, headers, field="pan", value=_PAN.lower())
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["category"] == "private"
+    assert body["text"] == "PAN"
+    assert body["private"] == {"field": "pan", "scope": None, "scope_label": "PAN", "set": True}
+    assert _PAN not in res.text and _PAN.lower() not in res.text
+
+    listed = await client.get("/api/memories", headers=headers)
+    assert listed.status_code == 200
+    rows = [row for row in listed.json()["memories"] if row["category"] == "private"]
+    assert [row["private"]["field"] for row in rows] == ["pan"]
+    assert rows[0]["private"]["set"] is True
+    assert _PAN not in listed.text and _PAN.lower() not in listed.text
+    assert "value" not in rows[0] and "value_encrypted" not in rows[0]
+
+
+async def test_put_private_replaces_the_active_fact_and_restore_undoes_it(
+    client, db, auth_and_user
+):
+    from app.domains.memory import private
+
+    headers, user_id = auth_and_user
+    first = (await _put_private(client, headers, field="date_of_birth", value="1990-04-07")).json()
+
+    res = await _put_private(client, headers, field="date_of_birth", value="1990-04-08")
+
+    assert res.status_code == 200
+    second = res.json()
+    assert second["id"] != first["id"]
+    active = await client.get("/api/memories", headers=headers)
+    ids = [row["id"] for row in active.json()["memories"] if row["category"] == "private"]
+    assert ids == [second["id"]]
+    assert (await private.private_values(db, user_id)).date_of_birth.day == 8
+
+    # Undo of the replace: restoring the old row forgets the new one.
+    restored = await client.post(f"/api/memories/{first['id']}/restore", headers=headers)
+    assert restored.status_code == 200
+    assert (await private.private_values(db, user_id)).date_of_birth.day == 7
+    gone = await client.get(f"/api/memories/{second['id']}", headers=headers)
+    assert gone.json()["status"] == "forgotten"
+
+
+async def test_put_private_scoped_fact_keeps_its_scope(client, auth_and_user):
+    headers, _ = auth_and_user
+
+    res = await _put_private(client, headers, field="customer_id", scope="HDFC Bank", value="C42X")
+
+    assert res.status_code == 200
+    assert res.json()["private"]["scope"] == "HDFC Bank"
+    assert res.json()["private"]["scope_label"] == "HDFC Bank customer ID"
+    assert "C42X" not in res.text
+
+
+async def test_put_private_refusals_name_the_field_never_the_value(client, auth_and_user):
+    headers, _ = auth_and_user
+    bad = "NOT-A-PAN-SENTINEL"
+
+    invalid = await _put_private(client, headers, field="pan", value=bad)
+    assert invalid.status_code == 400
+    assert invalid.json()["detail"] == "pan is not valid."
+    assert bad not in invalid.text
+
+    too_long = await _put_private(client, headers, field="pan", value=bad * 20)
+    assert too_long.status_code == 422
+    assert bad not in too_long.text
+    assert too_long.json()["detail"][0]["loc"] == ["body", "value"]
+
+    unknown = await _put_private(client, headers, field="password", value=bad)
+    assert unknown.status_code == 422
+    assert bad not in unknown.text
+
+    unscoped = await _put_private(client, headers, field="card_last4", value="1234")
+    assert unscoped.status_code == 400
+    assert unscoped.json()["detail"] == "scope is not valid."
+
+    not_json = await client.put(
+        "/api/memories/private",
+        headers={**headers, "Content-Type": "application/json"},
+        content=b"{not json " + bad.encode(),
+    )
+    assert not_json.status_code == 422
+    assert bad not in not_json.text
+
+
+async def test_put_private_needs_auth(client):
+    res = await client.put("/api/memories/private", json={"field": "pan", "value": _PAN})
+    assert res.status_code in (401, 403)
+
+
+async def test_forgetting_a_private_fact_unsets_it_for_the_statement_resolver(
+    client, db, auth_and_user
+):
+    """AC12: the resolver reads ``private_values``; a forgotten fact is not set,
+    so the next locked statement that needs it asks for it again."""
+    from app.domains.memory import private
+
+    headers, user_id = auth_and_user
+    row = (await _put_private(client, headers, field="date_of_birth", value="1990-04-07")).json()
+    assert (await private.private_values(db, user_id)).has("date_of_birth")
+
+    forgotten = await client.delete(f"/api/memories/{row['id']}", headers=headers)
+
+    assert forgotten.status_code == 200
+    assert forgotten.json()["status"] == "forgotten"
+    assert forgotten.json()["private"]["field"] == "date_of_birth"
+    assert not (await private.private_values(db, user_id)).has("date_of_birth")
+    assert await private.private_state(db, user_id) == []
+
+    # Restore brings it back, like any memory.
+    await client.post(f"/api/memories/{row['id']}/restore", headers=headers)
+    assert (await private.private_values(db, user_id)).has("date_of_birth")
+
+
+async def test_a_private_fact_cannot_be_edited_through_patch(client, auth_and_user):
+    headers, _ = auth_and_user
+    row = (await _put_private(client, headers, field="pan", value=_PAN)).json()
+
+    res = await client.patch(f"/api/memories/{row['id']}", headers=headers, json={"text": "x"})
+
+    assert res.status_code == 400
+
+
+async def test_private_context_block_says_known_and_decrypts_nothing(db, sample_user, monkeypatch):
+    from app.domains.memory import private
+
+    await private.set_private(db, sample_user.id, "date_of_birth", None, "1990-04-07")
+    await private.set_private(
+        db, sample_user.id, "card_last4", "card-1", "1234", label="HDFC Regalia card"
+    )
+    await private.set_private(db, sample_user.id, "statement_password", "cas:rta", "pw-xyz")
+
+    def _no_decrypt(*args, **kwargs):  # pragma: no cover - must not be called
+        raise AssertionError("the context block must not decrypt")
+
+    monkeypatch.setattr(private, "decrypt_secret", _no_decrypt)
+    block = await service.private_context_block(db, sample_user.id)
+
+    assert block.startswith(service.PRIVATE_CONTEXT_HEADER)
+    assert "- Date of birth: known" in block
+    assert "- Card's last 4 digits for HDFC Regalia card: known" in block
+    assert "- CAS password (CAMS / KFintech): known" in block
+    for value in ("1990", "04-07", "1234", "pw-xyz"):
+        assert value not in block
+
+
+async def test_private_context_block_is_empty_without_private_facts(db, sample_user):
+    await service.remember(db, sample_user.id, {"text": "Arjun is my brother"})
+    assert await service.private_context_block(db, sample_user.id) == ""
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "text"),
+    [
+        ("pan", "ABCDE1234F", "my pan is abcde 1234 f, ok"),  # pragma: allowlist secret
+        ("mobile", "9876543210", "call me on +91 98765-43210 please"),
+        ("mobile", "+91 98765 43210", "it's 09876543210"),
+        ("date_of_birth", "1990-04-07", "born on 7th April 1990."),
+        ("date_of_birth", "1990-04-07", "dob 07/04/1990"),
+        ("date_of_birth", "1990-04-07", "April 7, 1990 is my birthday"),
+        ("date_of_birth", "1990-04-07", "it's 1990-04-07"),
+        ("first_name", "Asha", "My name is ASHA"),
+    ],
+)
+def test_private_value_patterns_mask_the_ways_a_person_types_a_value(field, value, text):
+    masked = service.mask_private_text(text, service.private_value_patterns(field, value))
+
+    assert service.PRIVATE_MASK in masked
+    for fragment in ("1234", "98765", "1990", "asha", "abcde"):
+        assert fragment not in masked.casefold()
+
+
+def test_private_value_patterns_leave_other_words_alone():
+    patterns = service.private_value_patterns("first_name", "Asha")
+
+    assert service.mask_private_text("Ashan is Asha's cousin", patterns) == (
+        f"Ashan is {service.PRIVATE_MASK}'s cousin"
+    )
+    assert service.private_value_patterns("pan", "   ") == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "text"),
+    [
+        ("last_name", "Will", "willow and goodwill"),
+        ("first_name", "Asha", "A s h a"),  # no separators inside a name
+        ("date_of_birth", "1990-04-07", "the bill was ₹7490"),
+        ("date_of_birth", "1990-04-07", "order 7490 shipped"),
+        ("date_of_birth", "1990-04-07", "in 1990 and 0704"),
+        ("date_of_birth", "1990-04-07", "07/04-1990 mixes separators"),
+        ("pan", "ABCDE1234F", "a b c d e 1 2 3 4 f"),  # pragma: allowlist secret
+        ("mobile", "9876543210", "98 76 54 32 10 and 98765432101"),
+        ("card_last4", "1234", "12345 and 01234"),
+    ],
+)
+def test_private_value_patterns_match_exactly(field, value, text):
+    """W1fix item 2: no loose matches (separators inside a value, bare date digits)."""
+    assert service.mask_private_text(text, service.private_value_patterns(field, value)) == text
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "text"),
+    [
+        ("date_of_birth", "1990-04-07", "dob 07041990"),
+        ("date_of_birth", "1990-04-07", "dob 19900407"),
+        ("date_of_birth", "1990-04-07", "dob 7.4.90"),
+        ("last_name", "Will", "I'm WILL."),
+        ("pan", "ABCDE1234F", "pan abcde1234f"),  # pragma: allowlist secret
+        ("mobile", "9876543210", "+919876543210"),
+    ],
+)
+def test_private_value_patterns_mask_exact_forms(field, value, text):
+    masked = service.mask_private_text(text, service.private_value_patterns(field, value))
+    assert service.PRIVATE_MASK in masked

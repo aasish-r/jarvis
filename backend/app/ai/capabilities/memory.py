@@ -10,14 +10,24 @@ in conversation are **visible**: ``remember``, ``list``, ``update`` and
 ``remember`` is idempotent in the domain and refuses (without writing) when the
 user has paused memory in Settings. ``list`` renders the ``memory.list`` View
 Component with the same payload it returns to the model.
+
+A **private fact** (#543) the owner states in the Conversation ("my PAN is …")
+rides on ``remember``: ``private`` names the field and ``text`` is the value,
+written through ``memory.private.set_private``. Its value never leaves this module
+unmasked: the input's serializer writes ``••••`` for ``text`` (so the stored action
+params, the audit row and any log of the params carry the mask), its ``repr``
+hides it, validation errors hide the input, and the output names the fact (its
+label) without the value. The Assistant
+loop masks the stated value in the stored messages (``private_masks_for_call``).
 """
 
+import re
 from collections import defaultdict
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -30,6 +40,7 @@ from app.ai.capabilities.contract import (
 from app.ai.capabilities.views import render
 from app.core.time import now as local_now
 from app.core.time import to_local
+from app.domains.memory import private as private_facts
 from app.domains.memory import service as memory_service
 from app.domains.memory.schemas import MemoryCategory, MemorySchedule
 from app.domains.settings import service as settings_service
@@ -39,6 +50,11 @@ MemoryListStatus = Literal["active", "forgotten", "all"]
 # The categories the model may choose. ``money`` is written only by the purchase-
 # comment extractor (ADR-0048 addendum), so it stays off the tool schemas.
 StatedMemoryCategory = Literal["person", "schedule", "preference", "home", "other"]
+# The private facts the owner may state in chat (#543): the unscoped identity
+# fields. A card's last 4, a customer ID and a statement password are scoped (an
+# account id or bank the model is not asked for), so the bell or What Jarvis knows
+# takes those.
+StatedPrivateField = Literal["first_name", "last_name", "date_of_birth", "pan", "mobile"]
 
 # Display groups, in render order. A category belongs to exactly one group.
 _MEMORY_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
@@ -183,6 +199,25 @@ class RememberMemoryInput(BaseModel):
         default=None,
         description="Weekly recurrence of the fact, when it happens on set days.",
     )
+    # #543: the owner's own detail. ``text`` is then the value; it is stored
+    # encrypted through ``memory.private`` and every dump or repr of these params
+    # carries the mask instead.
+    private: StatedPrivateField | None = Field(
+        default=None,
+        description="The user's own detail; text is then its value (DOB: YYYY-MM-DD).",
+    )
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    @field_serializer("text")
+    def _mask_private_text(self, text: str) -> str:
+        return memory_service.PRIVATE_MASK if self.private is not None else text
+
+    def __repr_args__(self):
+        for name, value in super().__repr_args__():
+            if name == "text" and self.private is not None:
+                yield name, memory_service.PRIVATE_MASK
+            else:
+                yield name, value
 
 
 class RememberMemoryOutput(BaseModel):
@@ -191,6 +226,67 @@ class RememberMemoryOutput(BaseModel):
     text: str | None = None
     next: str | None = None
     reason: str | None = None
+    # True when a private fact was saved: ``text`` is its label, never the value.
+    private: bool = False
+
+
+def private_masks_for_call(name: str, arguments: Any) -> list[re.Pattern[str]]:
+    """Patterns for the private value a ``memory.remember`` call stated, for masking.
+
+    ``name`` is the tool name the model called (``memory__remember``) or the
+    Capability name. Anything else, or a call without a private value, gives ``[]``.
+    """
+    if name not in {"memory.remember", "memory__remember"} or not isinstance(arguments, dict):
+        return []
+    field_name, value = arguments.get("private"), arguments.get("text")
+    if not isinstance(field_name, str) or not isinstance(value, str):
+        return []
+    return memory_service.private_value_patterns(field_name, value)
+
+
+PRIVATE_SAVED_REASON = (
+    "Saved privately. Confirm in one short line that it is saved privately; never "
+    "repeat, spell out or hint at the value."
+)
+
+
+async def _remember_private(
+    context: CapabilityContext, field_name: str, value: str
+) -> CapabilityResult:
+    field_label = private_facts.FIELD_LABELS[field_name]
+    try:
+        written = await private_facts.set_private(
+            context.db,
+            context.user_id,
+            field_name,
+            None,
+            value,
+            source_message_id=context.message_id,
+        )
+    except private_facts.InvalidPrivateFact:
+        # Names the field, never the value.
+        reason = (
+            f"Nothing was saved: that does not look like a valid {field_label}. "
+            "Ask the user to check it, without repeating what they typed."
+        )
+        return CapabilityResult(
+            output=RememberMemoryOutput(saved=False, reason=reason).model_dump(mode="json")
+        )
+    output = RememberMemoryOutput(
+        saved=True,
+        memory_id=written.memory_id,
+        text=written.label,
+        private=True,
+        reason=PRIVATE_SAVED_REASON,
+    )
+    # Undo of a replacement restores the previous value (which forgets this one);
+    # undo of a new fact forgets it.
+    undo = (
+        UndoSpec(capability="memory.restore", params={"memory_id": written.replaced_id})
+        if written.replaced_id
+        else UndoSpec(capability="memory.forget", params={"memory_id": written.memory_id})
+    )
+    return CapabilityResult(output=output.model_dump(mode="json"), undo=undo)
 
 
 @typed_runner(RememberMemoryInput)
@@ -208,10 +304,14 @@ async def _run_remember(
         )
         return CapabilityResult(output=paused.model_dump(mode="json"))
 
+    if params.private is not None:
+        return await _remember_private(context, params.private, params.text)
+
+    data = params.model_dump(mode="json", exclude_unset=True, exclude={"private"})
     memory = await memory_service.remember(
         context.db,
         context.user_id,
-        params.model_dump(mode="json", exclude_unset=True),
+        data,
         source_message_id=context.message_id,
     )
     now, tz = await _clock(context)
@@ -232,7 +332,7 @@ remember_memory_capability = Capability(
     description=(
         "Remember a durable fact the user states about their life — a person, a "
         "recurring schedule, a preference — so it is recalled in later conversations. "
-        "Do not save one-off events, tasks, measurements, or sensitive identifiers. "
+        "Do not save one-off events, tasks, measurements, or other sensitive identifiers. "
         "Applies immediately; undoable."
     ),
     input_schema=RememberMemoryInput,
