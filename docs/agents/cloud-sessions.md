@@ -5,8 +5,8 @@ How a Claude Code cloud session gets a working checkout, and what it can and can
 ## Needs the owner
 
 1. **Direct pushes to `main` from cloud: allowed.** This doc's own commit was pushed straight to `main` from a cloud session (`git push origin HEAD:main`). If a later session's push is refused, the git proxy is restricting it to the session's `claude/` branch: push that branch and open a PR instead.
-2. **Network: no change needed.** The Default environment ("Limited" network with package managers allowed) is enough. If you make a dedicated environment for parallel agents, keep **package managers allowed** on, and leave MCP servers allowed if agents use the GitHub tools. No extra hosts are needed.
-3. **Secrets: none.** The tests, lint and typecheck need no API keys, so don't add an `LLM_API_KEY` to the cloud environment. LLM hosts such as `api.deepseek.com` are blocked, which is what we want. The suite makes no LLM calls either way: `backend/tests/conftest.py` fails any test that reaches litellm (see [Known test exclusions](#known-test-exclusions)).
+2. **Network: tests, lint and typecheck need no change; Playwright e2e needs three extra hosts.** The Default environment ("Limited" network with package managers allowed) covers the tests. For e2e, add these to the environment's allowed domains (claude.ai, environment settings): `staging.jarvis-assist.help`, `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`. Keep **package managers allowed** on, and leave MCP servers allowed if agents use the GitHub tools. Not yet verified in a cloud session: after adding the hosts, run `make e2e-staging` once in a cloud session and fix this doc with what happens.
+3. **Secrets: only the staging test account, and only for e2e.** Tests, lint and typecheck need no API keys, so don't add an `LLM_API_KEY` to the cloud environment. To run journeys or `tester` exploration in the cloud, add `E2E_EMAIL` and `E2E_PASSWORD` as environment variables (the values in your gitignored `frontend/e2e/.env.e2e.local`). They are the staging test account only, never production credentials. LLM hosts such as `api.deepseek.com` are blocked, which is what we want. The suite makes no LLM calls either way: `backend/tests/conftest.py` fails any test that reaches litellm (see [Known test exclusions](#known-test-exclusions)).
 4. **The hook only runs once it's on `main`.** A session runs the hook from the branch it checks out. Until this change merges, new sessions start without dependencies installed. They can run `CLAUDE_CODE_REMOTE=true bash scripts/cloud-setup.sh` by hand.
 5. **Optional, for faster cold starts:** paste this into the environment's *Setup script* field (claude.ai, environment settings). It pre-installs dependencies when the container is built. The hook still runs at session start, but it then has almost nothing to do.
    ```bash
@@ -34,6 +34,10 @@ Each install is skipped while its inputs are unchanged. A sha256 of the script, 
 
 Once the hook has run, use the normal targets: `make test-backend`, `make test-frontend`, `make lint`, `make typecheck`.
 
+## Playwright e2e in the cloud
+
+`scripts/cloud-setup.sh` installs Playwright's Chromium (stamped by Playwright version, so a re-run is instant). If the download host is blocked it warns and carries on, since tests and lint don't need it. With the hosts and credentials from [Needs the owner](#needs-the-owner) in place, a cloud session runs the same targets as local: `make e2e-staging` (committed journeys) and `make e2e-explore SPEC=… MISSION=…` (tester exploration). The Playwright config still refuses any host except staging and localhost. No-session alternative: `gh workflow run e2e-staging.yml` (GitHub-hosted runner; uses the repository secrets), which also runs after every green staging deploy.
+
 ## Network access
 
 The **Limited** level with package managers allowed covers everything:
@@ -44,6 +48,8 @@ The **Limited** level with package managers allowed covers everything:
 | `registry.npmjs.org` | `npm ci` |
 | `github.com` (via the session git proxy) | clone/push, and the pre-commit hook repos (detect-secrets, ruff-pre-commit, pre-commit-terraform) |
 | `raw.githubusercontent.com` | litellm fetches its model-cost map at import time in the app. The tests set `LITELLM_LOCAL_MODEL_COST_MAP=True` and use the bundled copy, so they never contact it |
+| `cdn.playwright.dev`, `playwright.download.prss.microsoft.com` | Chromium download for e2e (setup script) |
+| `staging.jarvis-assist.help` | the host the e2e journeys and tester exploration drive |
 | `nodejs.org` | only for the `nvm install 24` fallback, which the current image doesn't need |
 
 Blocked, which is expected: `api.deepseek.com` and every other LLM provider.
