@@ -18,4 +18,4 @@ Node 24 (`.nvmrc`). Run from this directory:
 
 ## Deploy
 
-Deploys to Firebase Hosting target `docs` via `.github/workflows/docs-site.yml`.
+Deploys to Firebase Hosting target `docs` via `.github/workflows/docs-site.yml` using the `jarvis-gha` service account (workload identity, no key).
