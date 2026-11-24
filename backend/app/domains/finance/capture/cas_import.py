@@ -241,17 +241,15 @@ def pdf_attachments(record: FinanceSourceRecord) -> tuple[dict, ...]:
     )
 
 
-def is_cas_record(record: FinanceSourceRecord, *, kind: str | None = None) -> bool:
+def is_cas_record(record: FinanceSourceRecord) -> bool:
     attachments = pdf_attachments(record)
     if not attachments or cas_kind_for_domain(record.dkim_domain) is None:
         return False
     names = tuple(str(item.get("filename") or "") for item in attachments)
-    return looks_like_cas(kind or record.kind, record.subject, names)
+    return looks_like_cas(record.subject, names)
 
 
-async def register(
-    db: AsyncSession, user_id: str, record: FinanceSourceRecord, *, kind: str | None = None
-) -> bool:
+async def register(db: AsyncSession, user_id: str, record: FinanceSourceRecord) -> bool:
     """Queue one evidence record as a ``pending`` statement if it is a trusted CAS.
 
     Called by the email pass's statement hook (``processor.handle_statement``,
@@ -260,7 +258,7 @@ async def register(
     """
     if record.user_id != user_id or record.source != GMAIL_SOURCE:
         return False
-    if not is_cas_record(record, kind=kind):
+    if not is_cas_record(record):
         return False
     existing = await db.execute(
         select(FinanceCasStatement.id).where(FinanceCasStatement.source_record_id == record.id)
@@ -278,6 +276,43 @@ async def register(
     )
     await db.flush()
     return True
+
+
+# Statements not read yet, or read as nothing: a non-CAS among them is retired.
+_UNSETTLED = ("pending", "needs_password", "wrong_password", "unreadable")
+
+
+async def retire_non_cas(db: AsyncSession, user_id: str) -> int:
+    """Mark ``not_cas`` every unsettled row whose email is not a CAS by the current rule.
+
+    Rows queued while the model's ``statement`` reading alone qualified (an AGM or
+    e-voting notice, an NPS statement) would otherwise wait on a password forever
+    and keep a bell item open. Clearing ``waiting_on`` lets the bell resolve it.
+    """
+    rows = (
+        await db.execute(
+            select(FinanceCasStatement, FinanceSourceRecord)
+            .join(
+                FinanceSourceRecord, FinanceSourceRecord.id == FinanceCasStatement.source_record_id
+            )
+            .where(
+                FinanceCasStatement.user_id == user_id,
+                FinanceCasStatement.status.in_(_UNSETTLED),
+            )
+        )
+    ).tuples()
+    retired = 0
+    for statement, record in rows:
+        if is_cas_record(record):
+            continue
+        statement.status = "not_cas"
+        statement.note = _NOTES["not_cas"]
+        statement.waiting_on = None
+        retired += 1
+    if retired:
+        await db.flush()
+        write_effect(EffectResource.finance)
+    return retired
 
 
 async def discover(db: AsyncSession, user_id: str) -> int:
@@ -536,6 +571,8 @@ async def _process(
     session: unlock.ResearchSession | None = None,
 ) -> CasReport:
     report = CasReport()
+    if await retire_non_cas(db, user_id):
+        await unlock.sync_bell(db, user_id)  # their bell items resolve now, not next read
     report.discovered = await discover(db, user_id)
     jobs = await pending_jobs(db, user_id, limit=limit)
     token = await gmail_token(db, user_id) if jobs else None

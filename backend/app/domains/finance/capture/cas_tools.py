@@ -47,9 +47,7 @@ def _from_domain(sender: str | None) -> str:
 
 def _cas_looking(record: FinanceSourceRecord) -> bool:
     domains = f"{record.dkim_domain or ''} {_from_domain(record.sender)}"
-    return any(hint in domains for hint in _CAS_HINTS) or looks_like_cas(
-        record.kind, record.subject
-    )
+    return any(hint in domains for hint in _CAS_HINTS) or looks_like_cas(record.subject)
 
 
 async def _sender_report(db: AsyncSession, user_id: str) -> list[dict]:

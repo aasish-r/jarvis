@@ -643,7 +643,112 @@ async def test_the_email_pass_statement_hook_queues_a_cas(db, client, owner):
     assert (statement.status, statement.cas_kind) == ("pending", "nsdl")
     # A second routing of the same record never queues it twice.
     record = await db.get(FinanceSourceRecord, statement.source_record_id)
-    assert not await cas_import.register(db, owner.id, record, kind="statement")
+    assert not await cas_import.register(db, owner.id, record)
+
+
+def _notice(message_id: str, *, sender: str, subject: str, filename: str, dkim="nsdl.com"):
+    """A PDF a CAS signer sends that is not a CAS (prod, Nov 2026: an NSDL e-voting
+    notice and a Protean NPS statement waited on the depository CAS password)."""
+    return gmail_client.FetchedEmail(
+        message_id=message_id,
+        sender=sender,
+        subject=subject,
+        received_at=datetime(2026, 8, 17, 11, 0),
+        body_text="Please find the notice attached.",
+        dkim_domain=dkim,
+        attachments=(
+            gmail_client.AttachmentMeta(
+                attachment_id=f"att-{message_id}",
+                filename=filename,
+                size=10_000,
+                mime="application/pdf",
+                part_id="1",
+            ),
+        ),
+    )
+
+
+EVOTING = {
+    "sender": "evoting@nsdl.com",
+    "subject": "NCLT-Convened Meeting of Secured Creditors of UGRO Capital Limited",
+    "filename": "40421_1220451_141007_INE583D00001_eVoting.pdf",
+}
+NPS = {
+    "sender": "Protean NPS Statement <nps-statements@mailer.proteantech.in>",
+    "subject": "Monthly Transaction Statement of your NPS account for May 2026",
+    "filename": "1114285675_May2026.pdf",
+    "dkim": "mailer.nsdl.co.in",
+}
+
+
+@pytest.mark.parametrize("notice", [EVOTING, NPS], ids=["evoting", "nps"])
+async def test_a_pdf_from_a_cas_signer_that_is_not_a_cas_is_never_queued(db, client, owner, notice):
+    # The model reads it as a statement; only a subject or file name that says CAS counts.
+    await _arrive(db, owner.id, _notice("notice", **notice))
+    report = await cas_import.process_statements(db, owner.id, fetcher=Fetcher())
+    assert report.discovered == 0
+    count = await db.scalar(
+        select(func.count())
+        .select_from(FinanceCasStatement)
+        .where(FinanceCasStatement.user_id == owner.id)
+    )
+    assert count == 0
+
+
+async def test_a_queued_non_cas_stops_waiting_and_its_bell_item_clears(db, client, owner):
+    from app.domains.finance import statement_bell  # noqa: PLC0415
+    from app.domains.finance.capture.unlock_contract import (  # noqa: PLC0415
+        WaitingOnPassword,
+        dump_waiting_on,
+    )
+    from app.domains.suggestions.models import Suggestion  # noqa: PLC0415
+
+    uid = owner.id
+
+    await evidence.store_email(db, uid, _notice("evoting", **EVOTING))
+    await db.flush()
+    record = (
+        await db.execute(
+            select(FinanceSourceRecord).where(FinanceSourceRecord.external_message_id == "evoting")
+        )
+    ).scalar_one()
+    # Queued under the old rule, locked, and asking in the bell.
+    row = FinanceCasStatement(
+        user_id=uid,
+        source_record_id=record.id,
+        cas_kind="nsdl",
+        status="wrong_password",
+        waiting_on=dump_waiting_on(WaitingOnPassword(cas_scope="cas:depository")),
+    )
+    db.add(row)
+    await db.flush()
+    row_id = row.id
+    await statement_bell.sync_statement_password_bell(db, uid)
+    await db.commit()
+
+    async def pending_items():
+        return (
+            (
+                await db.execute(
+                    select(Suggestion).where(
+                        Suggestion.user_id == uid,
+                        Suggestion.type == "statement_unlock",
+                        Suggestion.status == "pending",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    assert len(await pending_items()) == 1
+
+    await cas_import.process_statements(db, uid, fetcher=Fetcher())
+    db.expire_all()
+
+    row = await db.get(FinanceCasStatement, row_id)
+    assert (row.status, row.waiting_on) == ("not_cas", None)
+    assert await pending_items() == []
 
 
 async def test_discovery_does_not_wait_for_the_extraction_pass(db, client, owner):

@@ -251,7 +251,7 @@ async def handle_statement(
     """A statement never books. A CAS from a trusted sender is queued for the
     holdings import (#359), which fetches and reads its PDF after this write
     transaction commits (``run_after_sync``) — never a network call here."""
-    await cas_import.register(db, user_id, record, kind="statement")
+    await cas_import.register(db, user_id, record)
     # A card statement from HDFC or ICICI (#528) is read for its facts the same way.
     await card_statements.register(db, user_id, record, kind="statement")
     # A loan report from a bank or a trusted lender (#541) is read the same way.

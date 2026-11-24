@@ -59,12 +59,15 @@ def scope_of(cas_kind: str) -> str:
     return CAS_SCOPES.get(cas_kind, cas_kind)
 
 
-def looks_like_cas(kind: str | None, subject: str | None, filenames: tuple[str, ...] = ()) -> bool:
-    """The model read it as a statement, or the subject or a filename says CAS.
+def looks_like_cas(subject: str | None, filenames: tuple[str, ...] = ()) -> bool:
+    """The subject or an attachment name says CAS.
 
-    Independent of whether the extraction pass has read the email yet: a
-    pending record qualifies on its subject or attachment name alone.
+    The model reading the email as a ``statement`` is not enough: the same signers
+    send AGM and e-voting notices, NPS statements and fund notices with a PDF, and
+    none of them is a CAS. Every real NSDL, CDSL, CAMS and KFintech CAS names itself
+    in its subject or file name. Independent of whether the extraction pass has
+    read the email yet.
     """
-    if kind == "statement" or _CAS_SUBJECT_RE.search(subject or ""):
+    if _CAS_SUBJECT_RE.search(subject or ""):
         return True
     return any(_CAS_FILENAME_RE.search(name or "") for name in filenames)
