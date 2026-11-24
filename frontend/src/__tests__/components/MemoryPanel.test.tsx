@@ -363,7 +363,7 @@ describe("MemoryPanel", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(
-        await screen.findByText("Could not save that. Please try again."),
+        await screen.findByText("That didn't save. Try again."),
       ).toBeVisible();
       expect(replacePrivateMock).toHaveBeenCalledWith({
         field: "card_last4",

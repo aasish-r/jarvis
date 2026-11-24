@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useUndoToast } from "../hooks/useMoneyActions";
 import { useMemories } from "../hooks/useMemories";
 import type { Memory, MemoryCategory, MemorySource } from "../types/memories";
+import { factHint, factSaveError } from "../lib/privateFacts";
 import {
   Button,
   Card,
@@ -155,7 +156,7 @@ function PrivateFactRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputId = `private-fact-${memory.id}`;
-  const isDate = info?.field === "date_of_birth";
+  const hint = factHint(info?.field);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -167,8 +168,8 @@ function PrivateFactRow({
     try {
       await onReplace(next);
       setReplacing(false);
-    } catch {
-      setError("Could not save that. Please try again.");
+    } catch (failure) {
+      setError(factSaveError(failure, info?.field));
     } finally {
       setBusy(false);
     }
@@ -204,7 +205,7 @@ function PrivateFactRow({
           <Field
             label={`New ${label}`}
             htmlFor={inputId}
-            hint={isDate ? "As YYYY-MM-DD." : undefined}
+            hint={hint ? `As ${hint}.` : undefined}
             error={error}
           >
             <Input
@@ -213,7 +214,7 @@ function PrivateFactRow({
               autoComplete="off"
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              placeholder={isDate ? "YYYY-MM-DD" : undefined}
+              placeholder={hint}
             />
           </Field>
           <div className="flex gap-2">

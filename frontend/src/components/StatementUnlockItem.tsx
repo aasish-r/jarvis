@@ -8,6 +8,7 @@ import type {
   UnlockFactField,
 } from "../types/finance";
 import type { PrivateField } from "../types/memories";
+import { factHint, factSaveError } from "../lib/privateFacts";
 import type { Suggestion } from "../types/api";
 import {
   Button,
@@ -40,6 +41,12 @@ function capitalise(text: string): string {
 /** Never a value: only the status of a failed save is reported. */
 function failureMessage(): string {
   return "That didn't save. Try again.";
+}
+
+/** How to type it, for the expected shape and nothing else. */
+function hintText(field: PrivateField): string | undefined {
+  const hint = factHint(field);
+  return hint ? `As ${hint}` : undefined;
 }
 
 const SECRET_INPUT = {
@@ -106,8 +113,8 @@ function FactNeed({ data }: { data: StatementUnlockFactData }) {
       } else {
         setReading(true);
       }
-    } catch {
-      setNote(failureMessage());
+    } catch (error) {
+      setNote(factSaveError(error, data.field));
     } finally {
       setBusy(false);
     }
@@ -130,6 +137,7 @@ function FactNeed({ data }: { data: StatementUnlockFactData }) {
         <Input
           {...SECRET_INPUT}
           aria-label={label}
+          placeholder={hintText(data.field)}
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
@@ -254,8 +262,8 @@ function PasswordNeed({ data }: { data: StatementUnlockPasswordData }) {
       } else {
         setReading(true);
       }
-    } catch {
-      setNote(failureMessage());
+    } catch (error) {
+      setNote(factSaveError(error, factField));
     } finally {
       setBusy(false);
     }
@@ -300,6 +308,7 @@ function PasswordNeed({ data }: { data: StatementUnlockPasswordData }) {
               <Input
                 {...SECRET_INPUT}
                 aria-label={`New ${fieldLabel(factField)}`}
+                placeholder={hintText(factField)}
                 value={factValue}
                 onChange={(e) => setFactValue(e.target.value)}
               />
