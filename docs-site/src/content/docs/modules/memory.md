@@ -23,7 +23,7 @@ In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows")
 ## What you can do
 
 - **Review.** Facts are grouped as "People & home", "Rhythms & schedules", "Preferences", "Money" and "Other". Each shows where it came from, such as "You told me" or "Learned from your journal", and a schedule shows its next occurrence. The "Money" group holds spending values distilled from purchase comments.
-- **Private.** Details Jarvis uses only to open your locked statements (see below) are listed apart as "<label> · hidden", for example "Date of birth · hidden". You can **Replace** one (a masked box, nothing is shown back) or **Forget** it.
+- **Private.** Details Jarvis uses only to open your locked statements (see below) are listed apart as "<label> · hidden", for example "Date of birth · hidden". You can **Replace** one (a masked box, nothing is shown back) or **Forget** it. The box shows how to type the detail, such as DD/MM/YYYY for a date of birth; a date also works as "7 Apr 1990". If Jarvis can't read what you typed, it says how to type it.
 - **Edit.** Change a fact's text, category or schedule in place.
 - **Forget one.** Remove a single fact. This can't be undone.
 - **Pause learning.** Switch off "Let Jarvis remember things from our conversations" and no new facts are saved. What it already knows stays until you forget it.

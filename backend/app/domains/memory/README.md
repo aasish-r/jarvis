@@ -169,7 +169,9 @@ statements: a Memory row with `category = "private"`.
 - **Storage**: `text` is a non-secret label ("Date of birth", "HDFC Regalia card");
   the value lives only in `value_encrypted` (Fernet, `app.core.secrets`).
   `private.py` validates and normalizes on write (`set_private`; PAN upper-cased, mobile
-  to ten digits, date of birth ISO), and is the only module that decrypts
+  to ten digits, date of birth stored ISO; it is read day first as people type it in India —
+  `07/04/1990`, `07-04-1990`, `07041990`, `7 Apr 1990`, `April 7, 1990` or ISO — and a
+  two-digit year is refused), and is the only module that decrypts
   (`private_values` -> `PrivateFacts`, whose `repr`/`str`/`format` hide everything).
   `private_state` lists labels and set-flags and decrypts nothing.
 - **Replacing** a fact forgets the previous row and inserts a new one, so restoring

@@ -142,7 +142,9 @@ async def test_a_value_that_no_longer_decrypts_reads_as_not_set(db, sample_user)
     ("field", "scope", "value", "named"),
     [
         ("pan", None, PAN[:-1], "pan"),
-        ("date_of_birth", None, "07/04/1990", "date_of_birth"),
+        ("date_of_birth", None, "07/04/90", "date_of_birth"),  # a two-digit year
+        ("date_of_birth", None, "31/02/1990", "date_of_birth"),
+        ("date_of_birth", None, "7 Smarch 1990", "date_of_birth"),
         ("date_of_birth", None, "2999-01-01", "date_of_birth"),
         ("mobile", None, "12345", "mobile"),
         ("card_last4", "card-1", "12a4", "card_last4"),
@@ -163,6 +165,27 @@ async def test_a_refusal_names_the_field_never_the_value(
     assert refused.value.field == named
     assert value.strip() not in str(refused.value) if value.strip() else True
     assert (await db.execute(select(Memory))).scalars().all() == []
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "1990-04-07",
+        "07/04/1990",
+        "7/4/1990",
+        "07-04-1990",
+        "07.04.1990",
+        "07041990",
+        " 7 Apr 1990 ",
+        "7th April, 1990",
+        "07-APR-1990",
+        "April 7, 1990",
+        "Apr 7 1990",
+    ],
+)
+async def test_a_date_of_birth_is_read_as_people_type_it_day_first(db, sample_user, typed):
+    await private.set_private(db, sample_user.id, "date_of_birth", None, typed)
+    assert (await private.private_values(db, sample_user.id)).date_of_birth == date(1990, 4, 7)
 
 
 def test_api_shapes_never_show_a_value():

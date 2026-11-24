@@ -108,6 +108,24 @@ describe("need: fact", () => {
     });
   });
 
+  it("shows how to type a date, and says so when it can't read one", async () => {
+    api.saveUnlockFact.mockRejectedValue({
+      response: {
+        status: 400,
+        data: { detail: "date_of_birth is not valid." },
+      },
+    });
+    renderItem(FACT);
+    const input = screen.getByLabelText("Your date of birth");
+    expect(input).toHaveAttribute("placeholder", "As DD/MM/YYYY");
+    fireEvent.change(input, { target: { value: "07/04/90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(
+      "Jarvis couldn't read that. Type it as DD/MM/YYYY.",
+    );
+    expect(screen.queryByText(/07\/04\/90/)).toBeNull();
+  });
+
   it("says it still did not open, and clears the input (AC7)", async () => {
     api.saveUnlockFact.mockResolvedValue({ opened: 0, still_waiting: 2 });
     renderItem(FACT);

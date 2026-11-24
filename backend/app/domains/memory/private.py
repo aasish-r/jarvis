@@ -163,9 +163,62 @@ def _clean_name(field_name: str, value: str) -> str:
     return cleaned
 
 
+_MONTHS = {
+    name: number
+    for number, names in enumerate(
+        (
+            ("jan", "january"),
+            ("feb", "february"),
+            ("mar", "march"),
+            ("apr", "april"),
+            ("may",),
+            ("jun", "june"),
+            ("jul", "july"),
+            ("aug", "august"),
+            ("sep", "sept", "september"),
+            ("oct", "october"),
+            ("nov", "november"),
+            ("dec", "december"),
+        ),
+        start=1,
+    )
+    for name in names
+}
+_ISO_DOB_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_NUMERIC_DOB_RE = re.compile(r"^(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{4})$")
+_COMPACT_DOB_RE = re.compile(r"^(\d{2})(\d{2})(\d{4})$")
+_DAY_MONTH_DOB_RE = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?[ \-/.]+([a-z]+)\.?,?[ \-/.]+(\d{4})$")
+_MONTH_DAY_DOB_RE = re.compile(r"^([a-z]+)\.?[ \-/.]+(\d{1,2})(?:st|nd|rd|th)?,?[ \-/.]+(\d{4})$")
+
+
+def _parse_dob(value: str) -> date:
+    """A date of birth as people type it in India: day first.
+
+    ``1990-04-07``, ``07/04/1990`` (also ``-``, ``.`` or a space), ``07041990``,
+    ``7 Apr 1990``, ``7th April, 1990``, ``April 7, 1990``. A two-digit year is
+    refused: ``07/04/90`` could be 1990 or 2090 only by guessing.
+    """
+    text = " ".join(value.strip().lower().split())
+    if match := _ISO_DOB_RE.match(text):
+        year, month, day = match.groups()
+    elif match := _NUMERIC_DOB_RE.match(text) or _COMPACT_DOB_RE.match(text):
+        day, month, year = match.groups()
+    elif match := _DAY_MONTH_DOB_RE.match(text):
+        day, name, year = match.groups()
+        month = _MONTHS.get(name)
+    elif match := _MONTH_DAY_DOB_RE.match(text):
+        name, day, year = match.groups()
+        month = _MONTHS.get(name)
+    else:
+        raise ValueError("not a date")
+    if month is None:
+        raise ValueError("not a month")
+    return date(int(year), int(month), int(day))
+
+
 def _clean_dob(value: str) -> str:
     try:
-        dob = date.fromisoformat(value.strip())
+        dob = _parse_dob(value)
     except ValueError:
         raise InvalidPrivateFact("date_of_birth") from None
     if dob >= date.today() or dob.year < 1900:
