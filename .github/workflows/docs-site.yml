@@ -1,7 +1,7 @@
 name: Docs site
 
 # Builds docs.jarvis-assist.help (docs-site/), checks the generated capabilities
-# page, warns about docs drift, and deploys to Firebase Hosting target `docs`.
+# page, warns about docs drift, and deploys to Firebase Hosting target `docs` (keyless, via the jarvis-gha service account).
 on:
   push:
     branches: [main]
@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: docs-site
@@ -25,8 +26,6 @@ concurrency:
 jobs:
   docs:
     runs-on: ubuntu-latest
-    env:
-      CAN_DEPLOY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DOCS != '' }}
     defaults:
       run:
         shell: bash
@@ -69,15 +68,13 @@ jobs:
           test -f dist/llms.txt
           test -f dist/llms-full.txt
 
-      - name: Deploy skipped (no FIREBASE_SERVICE_ACCOUNT_DOCS secret)
-        if: env.CAN_DEPLOY != 'true'
-        run: echo "::notice::Docs built but not deployed. Add the FIREBASE_SERVICE_ACCOUNT_DOCS repository secret to deploy."
+      - name: Authenticate to GCP via WIF
+        if: github.ref == 'refs/heads/main'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_GHA_SA }}
 
       - name: Deploy to Firebase Hosting
-        if: env.CAN_DEPLOY == 'true' && github.ref == 'refs/heads/main'
-        uses: FirebaseExtended/action-hosting-deploy@v0
-        with:
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DOCS }}
-          projectId: jarvis-495510
-          target: docs
-          channelId: live
+        if: github.ref == 'refs/heads/main'
+        run: npx --yes firebase-tools@14 deploy --only hosting:docs --project jarvis-495510 --non-interactive
