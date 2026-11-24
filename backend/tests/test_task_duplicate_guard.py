@@ -24,7 +24,11 @@ from app.core.time import to_naive_utc
 from app.domains.tasks.models import Task
 
 #: A fixed user-local afternoon, so "completed N days ago" copy is exact.
-_FROZEN_LOCAL_NOW = datetime(2026, 10, 28, 12, 0, tzinfo=ZoneInfo("Asia/Kolkata"))
+# Noon today: the similarity lookback cuts off on the real clock, so a fixed date
+# would age the "completed 3 days ago" rows out of the window.
+_FROZEN_LOCAL_NOW = datetime.now(ZoneInfo("Asia/Kolkata")).replace(
+    hour=12, minute=0, second=0, microsecond=0
+)
 
 
 @pytest.fixture
