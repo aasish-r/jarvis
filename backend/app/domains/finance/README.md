@@ -1596,11 +1596,16 @@ shaped like real pypdf output; #359's "parser tests over an anonymised real CAS"
 - **Which mail.** Gmail evidence with a PDF attachment, whose DKIM domain is on
   `cas.CAS_DKIM_DOMAINS` (nsdl.co.in, nsdl.com → `nsdl`; cdslstatement.com, cdslindia.com →
   `cdsl`; camsonline.com, mfcentral.com → `cams`; kfintech.com → `kfintech`; `npscra.nsdl.co.in`
-  excluded), and that triage or the model read as `statement` — the email pass's statement hook
-  (`processor.handle_statement`) queues it — or whose subject or attachment name says CAS (the
-  import pass discovers those itself, so it never waits for extraction). The bank allowlist in `trust.py` is
-  untouched. Each such record gets one `finance_cas_statements` row (unique per record, so the
-  import is idempotent).
+  excluded), and whose subject or attachment name says CAS ("Consolidated Account Statement",
+  "CAS", "e-CAS"). The email pass's statement hook (`processor.handle_statement`) queues it and the
+  import pass discovers any it missed, so it never waits for extraction. The model reading an email
+  as `statement` is not enough on its own: the same signers send AGM and e-voting notices, NPS
+  statements (Protean, via `mailer.nsdl.co.in`) and fund notices with a PDF, and those once waited
+  on the depository password in the bell. Every pass first retires an unsettled row (`pending`,
+  `needs_password`, `wrong_password`, `unreadable`) whose email fails this rule as `not_cas`,
+  clears its `waiting_on` and reconciles the bell, so its item resolves. The bank allowlist in
+  `trust.py` is untouched. Each such record gets one `finance_cas_statements` row (unique per
+  record, so the import is idempotent).
 - **Passwords, one scope each.** Depository statements (NSDL/CDSL) usually open with the PAN;
   registrar statements (CAMS/KFintech) with a password the owner chose. The resolver tries the empty
   password (owner-password-only PDFs), then the issuer's seed and stored formats built from the owner's
