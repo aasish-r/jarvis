@@ -414,6 +414,15 @@ couple of weeks.
 | Refresh VM-side files/units | `make azure-bootstrap` (idempotent, no restarts) |
 | Rotate/update a secret | see below |
 
+**How these targets find the VM** (`deploy/scripts/azure-lib.sh`): `AZURE_VM_HOST`
+if set, else the Terraform output (state on this machine), else `az network
+public-ip show` (needs `az login`), else a DNS lookup of `jarvis-assist.help`,
+whose A record is the VM's static IP. The DNS fallback prints one line on stderr
+and lets the targets work when the tenant blocks `az login` (AADSTS530035). User
+and key default from `deploy/azure/variables.tf`. Do not use the fallback during
+a cutover or rollback, when DNS may not point at the VM you mean; set
+`AZURE_VM_HOST` then.
+
 ### Secrets
 
 Secret Manager is the single source of truth (same names as

@@ -30,8 +30,11 @@ targets reach the GCP VM. See [ADR-0048](../../../docs/adr/0048-production-on-az
 
 How the prod targets find the VM (`deploy/scripts/azure-lib.sh`): the Azure
 Terraform outputs if `deploy/azure` state is on this machine, otherwise the Azure
-CLI (`az login` required) plus the `deploy/azure/variables.tf` defaults (admin
-user, SSH key `~/.ssh/jarvis_azure_ed25519`). SSH is key-only and the NSG only
+CLI (needs `az login`), otherwise a DNS lookup of `jarvis-assist.help` (its A
+record is the VM's static IP; one line on stderr says the fallback was used, so
+the targets work when the tenant blocks `az login`). The admin user and SSH key
+(`~/.ssh/jarvis_azure_ed25519`) come from the `deploy/azure/variables.tf`
+defaults. SSH is key-only and the NSG only
 admits the operator's IP (`ssh_cidr`), so a timeout usually means the laptop's
 public IP changed. Override with `AZURE_VM_HOST` / `AZURE_VM_USER` / `AZURE_SSH_KEY`.
 

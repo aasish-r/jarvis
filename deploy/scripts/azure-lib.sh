@@ -54,13 +54,34 @@ azure_cli_public_ip() {
     --query ipAddress -o tsv 2>/dev/null | tr -d '\r' | grep .
 }
 
+# Last resort when there is no Terraform state and `az` is missing or not logged
+# in (the tenant can block `az login`): the production domain's A record points
+# at the VM's static IP. Uses whichever resolver the machine has.
+AZURE_PROD_DOMAIN="${AZURE_PROD_DOMAIN:-jarvis-assist.help}"
+azure_dns_public_ip() {
+  local ip=""
+  local ipv4='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
+  if command -v getent >/dev/null 2>&1; then
+    ip="$(getent ahostsv4 "$AZURE_PROD_DOMAIN" 2>/dev/null | awk '{print $1; exit}')" || ip=""
+  fi
+  if [[ ! "$ip" =~ $ipv4 ]] && command -v dig >/dev/null 2>&1; then
+    ip="$(dig +short +time=3 +tries=1 "$AZURE_PROD_DOMAIN" A 2>/dev/null | grep -E "$ipv4" | head -n1)" || ip=""
+  fi
+  if [[ ! "$ip" =~ $ipv4 ]] && command -v python3 >/dev/null 2>&1; then
+    ip="$(python3 -I -c 'import socket,sys; print(socket.gethostbyname(sys.argv[1]))' "$AZURE_PROD_DOMAIN" 2>/dev/null)" || ip=""
+  fi
+  [[ "$ip" =~ $ipv4 ]] || return 1
+  echo "azure-lib: no Terraform output and no working 'az'; using DNS fallback ($AZURE_PROD_DOMAIN -> $ip)." >&2
+  printf '%s' "$ip"
+}
+
 # Resolve connection details eagerly so a missing/unapplied stack produces one
 # clear message instead of a confusing blank-host failure later. Order: explicit
-# env var, Terraform output, then (no local state) the Azure CLI and the
-# variables.tf defaults.
+# env var, Terraform output, the Azure CLI, then a DNS lookup of the production
+# domain. User and key default from variables.tf.
 if [[ -z "${AZURE_VM_HOST:-}" ]]; then
-  if ! AZURE_VM_HOST="$(azure_tf_output_quiet public_ip || azure_cli_public_ip)"; then
-    echo "Cannot find the Azure production VM: no Terraform output in deploy/azure and 'az network public-ip show' failed." >&2
+  if ! AZURE_VM_HOST="$(azure_tf_output_quiet public_ip || azure_cli_public_ip || azure_dns_public_ip)"; then
+    echo "Cannot find the Azure production VM: no Terraform output in deploy/azure, 'az network public-ip show' failed, and $AZURE_PROD_DOMAIN did not resolve." >&2
     echo "Run 'az login' (or 'make azure-init && make azure-apply' on the machine with the state), or set AZURE_VM_HOST/AZURE_VM_USER/AZURE_SSH_KEY." >&2
     exit 1
   fi
