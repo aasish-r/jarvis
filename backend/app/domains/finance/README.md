@@ -296,7 +296,11 @@ balance) and the owner's own "Amazon Pay" wallet is reused, never duplicated.
   folds into one row in either arrival order: the bank or card account wins and the Amazon mail
   stays as evidence. This is the one related repeat that merges automatically (every other
   asks); fold only happens when the wallet row is posted and the bank account confirmed. A
-  same-amount match with no name match raises `possible_duplicate` on the newer row. An Amazon
+  same-amount match with no name match raises `possible_duplicate` on the newer row only when
+  nothing tells the two apart: one side names no payee of its own (blank, a code, or only a
+  gateway such as Amazon or PayU). Two sides that each name a different payee (IRCTC on the
+  balance, MAX HEALTHCARE INST on the card) are two payments and never ask
+  (`amazon_pay.tells_apart`; `requeue-v6` posts rows that asked before this). An Amazon
   mail never merges into a charge that already has one, so two same-amount payments stay two rows.
 - An unmatched wallet payment's evidence reads "From your Amazon Pay balance — no bank or card
   charge matched this payment." Receipts (e.g. IRCTC) enrich a wallet expense like a bank debit.
@@ -1157,11 +1161,12 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v5`; an owner already on `requeue-v1` runs v2 once,
+   `capture-requeue`, watermark `requeue-v6`; an owner already on `requeue-v1` runs v2 once,
    `requeue-v3` runs the same pass again for tolls the footer advice had ruled out, and
    `requeue-v4` runs it again after the review-queue audit — card tag, owner surname, payee
    history, shop-QR debits, differing references, a card bill already answered for its payee, and `requeue-v5` once every plain debit is
-   spending, so rows waiting on "spending, family or money moved?" for a debit post as expense):
+   spending, so rows waiting on "spending, family or money moved?" for a debit post as expense,
+   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking):
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
