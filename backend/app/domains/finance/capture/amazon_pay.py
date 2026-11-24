@@ -20,8 +20,11 @@ Amazon Pay wallet and the other on a bank or card account.
   merges into the bank row; a bank alert arriving second folds the wallet row onto
   its account (:func:`fold`; the wallet row must be posted and the account
   confirmed, else the owner is asked).
-* **Medium**: the same amount with no name in common: the newer row asks the
-  existing "same payment?" question (``possible_duplicate``).
+* **Medium**: the same amount with nothing that tells the two apart: the newer row
+  asks the existing "same payment?" question (``possible_duplicate``). Only when one
+  side names no payee of its own (blank, a code, or only a gateway such as Amazon or
+  PayU): two sides that each name a different payee ("irctc" and "MAX HEALTHCARE
+  INST") are two payments and never ask (:func:`tells_apart`).
 
 The wallet row booked because no charge matched says so in its evidence summary
 (:data:`UNMATCHED_SUMMARY`); once a charge folds in, it reads as a plain Amazon Pay
@@ -52,6 +55,10 @@ MEDIUM_REASON = "same amount as an Amazon Pay payment, within a day; possible du
 _CHARGE_KINDS = ("bank", "credit_card")
 _NAMES_WALLET_RE = re.compile(r"amazon\s*pay|\bamzn\s*pay\b|\bapay\b", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-z][a-z0-9]{3,}")
+# Names a charge may carry for any payment it routes: never proof of another payee.
+_GATEWAY_WORDS = frozenset(
+    {"amazon", "amzn", "payu", "razorpay", "billdesk", "ccavenue", "cashfree", "juspay"}
+)
 # Words that say nothing about who was paid.
 _PLAIN_WORDS = frozenset(
     {
@@ -95,6 +102,19 @@ def _words(*texts: str | None) -> set[str]:
 def same_merchant(mine: list[str | None], theirs: list[str | None]) -> bool:
     """Both sides name the same payee: a distinctive word in common."""
     return bool(_words(*mine) & _words(*theirs))
+
+
+def _payee_names(*texts: str | None) -> set[str]:
+    """The words that name who was paid; none when the text names only a gateway."""
+    names = {word for word in _words(*texts) if word.isalpha()}
+    return set() if names & _GATEWAY_WORDS else names
+
+
+def tells_apart(mine: list[str | None], theirs: list[str | None]) -> bool:
+    """Both sides name their payee, and by different names: two payments, not one
+    reported twice. A side with no payee name of its own could be either."""
+    a, b = _payee_names(*mine), _payee_names(*theirs)
+    return bool(a) and bool(b) and not (a & b)
 
 
 def summary(*, direction: str | None, amount_minor: int | None, merchant: str | None) -> str:
@@ -165,8 +185,9 @@ async def find_pair(
     """``(kind, transaction_id, reason)`` when this spend pairs with the other side.
 
     ``kind`` is ``strong`` (an Amazon mail joins the bank or card row), ``fold`` (a
-    bank or card charge takes over the wallet row) or ``medium`` (asked). ``None``
-    when this candidate is on neither side or nothing pairs.
+    bank or card charge takes over the wallet row) or ``medium`` (asked, only when
+    nothing tells the two apart: :func:`tells_apart`). ``None`` when this candidate
+    is on neither side or nothing pairs.
     """
     if account_id is None:
         return None
@@ -212,6 +233,8 @@ async def find_pair(
             named = names_wallet(*names) or same_merchant(names, _payees(row))
             if named and row.status == "posted" and account is not None and not account.discovered:
                 return "fold", row.id, FOLD_REASON
+        if not named and tells_apart(names, _payees(row)):
+            continue  # each names a different payee: another payment of the same amount
         medium = medium or row
     if medium is not None:
         return "medium", medium.id, MEDIUM_REASON

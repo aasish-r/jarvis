@@ -158,13 +158,28 @@ def card_at_irctc() -> Mail:
     )
 
 
-def card_elsewhere() -> Mail:
-    """The same amount on the card that day, at a shop with nothing in common."""
+def card_via_gateway() -> Mail:
+    """The same amount on the card that day, named only by a payment gateway: it may
+    be the IRCTC payment or another one, so nothing tells the two apart."""
     return card_charge(
-        merchant="SRI SITA RAMA FUELS",
+        merchant="PAYU PAYMENTS PRIVATE LIMITED",
         subject="Card transaction alert from HDFC Bank",
-        mail_id="hdfc-cc-fuel",
+        mail_id="hdfc-cc-payu",
     )
+
+
+def card_at_another_payee() -> Mail:
+    """The same amount on the card a day later, at a payee of its own (prod, Dec 2026:
+    ₹2,000 to IRCTC from the balance asked if it repeated ₹2,000 at a hospital)."""
+    mail = card_charge(
+        merchant="MAX HEALTHCARE INST",
+        subject="Card transaction alert from HDFC Bank",
+        mail_id="hdfc-cc-hospital",
+        day="24-11-2026",
+        received=datetime(2026, 11, 24, 6, 0),
+    )
+    mail.llm["occurred_on"] = "2026-11-24"
+    return mail
 
 
 REFUND_SUBJECT = "Refund of ₹ 488.31 credited to your Amazon Pay balance"

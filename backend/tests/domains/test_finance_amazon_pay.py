@@ -14,8 +14,19 @@ from sqlalchemy import select
 
 from app.domains.finance import service as finance_service
 from app.domains.finance import wallets
-from app.domains.finance.capture import accounts, amazon_pay, evidence, gmail_client, processor
-from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
+from app.domains.finance.capture import (
+    accounts,
+    amazon_pay,
+    evidence,
+    gmail_client,
+    processor,
+    requeue,
+)
+from app.domains.finance.capture.models import (
+    FinanceCaptureCandidate,
+    FinanceImportCursor,
+    FinanceSourceRecord,
+)
 from app.domains.finance.capture.trust import sender_class, wallet_signer
 from app.domains.finance.models import FinanceAccount, FinanceTransaction
 from tests.domains import finance_amazon_pay_fixtures as fx
@@ -227,14 +238,14 @@ async def test_amazon_mail_first_then_card_folds_onto_the_card(db, sample_user, 
     assert balance is None
 
 
-# --- AC3: the same amount with nothing in common asks, never merges --------------
+# --- AC3: the same amount with nothing that tells them apart asks, never merges ---
 
 
 async def test_card_first_without_a_name_match_asks_on_the_amazon_row(db, sample_user):
     uid = sample_user.id
     card = await _card(db, uid)
 
-    await _run(db, uid, fx.card_elsewhere())
+    await _run(db, uid, fx.card_via_gateway())
     report = await _run(db, uid, fx.irctc_payment())
 
     assert report.by_status == {"staged": 1}
@@ -254,7 +265,7 @@ async def test_amazon_first_without_a_name_match_asks_on_the_card_row(db, sample
     card = await _card(db, uid)
 
     await _run(db, uid, fx.irctc_payment())
-    report = await _run(db, uid, fx.card_elsewhere())
+    report = await _run(db, uid, fx.card_via_gateway())
 
     assert report.by_status == {"staged": 1}
     rows = await _live_rows(db, uid)
@@ -262,9 +273,64 @@ async def test_amazon_first_without_a_name_match_asks_on_the_card_row(db, sample
     [wallet_row] = [row for row in rows if row.account_id != card.id]
     assert wallet_row.status == "posted"
     assert card_row.status == "needs_review"
-    candidate = await _candidate(db, uid, (await _record(db, uid, "hdfc-cc-fuel")).id)
+    candidate = await _candidate(db, uid, (await _record(db, uid, "hdfc-cc-payu")).id)
     assert candidate.review_reasons[0] == "possible_duplicate"
     assert await _spent(db, uid) == AMOUNT
+
+
+@pytest.mark.parametrize("amazon_first", [True, False], ids=["amazon-first", "card-first"])
+async def test_a_charge_at_another_named_payee_is_another_payment(db, sample_user, amazon_first):
+    uid = sample_user.id
+    await _card(db, uid)
+    mails = [fx.irctc_payment(), fx.card_at_another_payee()]
+    if not amazon_first:
+        mails.reverse()
+
+    await _run(db, uid, mails[0])
+    report = await _run(db, uid, mails[1])
+
+    assert report.by_status == {"posted": 1}
+    rows = await _live_rows(db, uid)
+    assert len(rows) == 2 and {row.status for row in rows} == {"posted"}
+    assert await _spent(db, uid) == 2 * AMOUNT
+
+
+async def test_requeue_posts_a_charge_left_asking_about_another_payee(db, sample_user, monkeypatch):
+    """Rows booked before the fix waited on "a separate payment?"; requeue-v6 posts them."""
+    uid = sample_user.id
+    await _card(db, uid)
+    await _run(db, uid, fx.irctc_payment())
+    with monkeypatch.context() as patched:
+        patched.setattr(amazon_pay, "tells_apart", lambda *_: False)  # the old matcher
+        await _run(db, uid, fx.card_at_another_payee())
+    waiting = [row for row in await _live_rows(db, uid) if row.status == "needs_review"]
+    assert len(waiting) == 1
+    marker = (
+        await db.execute(
+            select(FinanceImportCursor).where(
+                FinanceImportCursor.user_id == uid,
+                FinanceImportCursor.source == requeue.REQUEUE_SOURCE,
+            )
+        )
+    ).scalar_one()
+    marker.watermark = "requeue-v5"
+    await db.commit()
+
+    await requeue.requeue_once(db, uid)
+    db.expire_all()
+
+    rows = await _live_rows(db, uid)
+    assert len(rows) == 2 and {row.status for row in rows} == {"posted"}
+    assert await _spent(db, uid) == 2 * AMOUNT
+
+
+def test_only_a_payee_name_of_its_own_tells_two_payments_apart():
+    assert amazon_pay.tells_apart(["irctc"], ["MAX HEALTHCARE INST"])
+    assert not amazon_pay.tells_apart(["IRCTC APP."], ["IRCTC WEB"])  # same payee
+    assert not amazon_pay.tells_apart(["irctc"], ["PAYU PAYMENTS PRIVATE LIMITED"])
+    assert not amazon_pay.tells_apart(["irctc"], ["WWW AMAZON IN"])  # Amazon's descriptor
+    assert not amazon_pay.tells_apart(["irctc"], ["Q8823150@ybl"])  # a code, not a name
+    assert not amazon_pay.tells_apart(["irctc"], [None, ""])
 
 
 async def test_a_charge_two_days_away_is_another_payment(db, sample_user):

@@ -41,6 +41,8 @@ no longer fires is left alone; a "loan"/"transfer"-tagged row keeps hygiene's
 owner says otherwise (people and personal VPAs included): a debit waiting only on
 "spending, family or money moved?" re-resolves through ``processor.resolve`` and posts
 as an expense, unless a payee rule, history or an own-money rule decides otherwise.
+``requeue-v6`` runs it once more so an Amazon Pay payment waiting on "a separate
+payment?" against a same-amount charge at another named payee posts.
 
 Never a ``user_edited`` or manual row, never a new row, never an amount change.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
@@ -78,8 +80,10 @@ REQUEUE_SOURCE = "capture-requeue"
 # the owner's surname, payee history, shop-QR debits are spending, differing
 # references are not repeats, and a card bill the owner already answered for the
 # same payee (``card_unknown`` is now re-assessed). v5: a proven debit whose only
-# doubt is its type is spending, people included (``processor.resolve``).
-REQUEUE_VERSION = "requeue-v5"
+# doubt is its type is spending, people included (``processor.resolve``). v6: an
+# Amazon Pay payment and a same-amount charge that each name a different payee are
+# two payments, not a possible repeat (``amazon_pay.tells_apart``).
+REQUEUE_VERSION = "requeue-v6"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
