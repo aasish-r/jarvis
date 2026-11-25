@@ -1,12 +1,14 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Memory } from "../../types/memories";
+import { hideRevealedSecret } from "../../hooks/useRevealedSecret";
 import { ConfirmProvider, ToastProvider } from "../../ui";
 
 const {
@@ -18,6 +20,7 @@ const {
   refetchMock,
   replacePrivateMock,
   restoreMock,
+  revealMock,
 } = vi.hoisted(() => ({
   useMemoriesMock: vi.fn(),
   setEnabledMock: vi.fn(),
@@ -27,6 +30,12 @@ const {
   refetchMock: vi.fn(),
   replacePrivateMock: vi.fn(),
   restoreMock: vi.fn(),
+  revealMock: vi.fn(),
+}));
+
+vi.mock("../../api/memories", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/memories")>()),
+  revealPrivateFact: (id: string) => revealMock(id),
 }));
 
 vi.mock("../../hooks/useMemories", () => ({
@@ -381,6 +390,96 @@ describe("MemoryPanel", () => {
       await waitFor(() => expect(forgetMock).toHaveBeenCalledWith("p1"));
       fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
       await waitFor(() => expect(restoreMock).toHaveBeenCalledWith("p1"));
+    });
+
+    describe("show on tap (#547)", () => {
+      const VALUES: Record<string, string> = {
+        p1: "1990-04-02", // pragma: allowlist secret
+        p2: "1234", // pragma: allowlist secret
+      };
+
+      beforeEach(() => {
+        revealMock.mockReset();
+        revealMock.mockImplementation(async (id: string) => VALUES[id]);
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+        hideRevealedSecret();
+      });
+
+      it("shows a value in place of hidden, then Hide hides it", async () => {
+        renderPanel();
+        expect(document.body).not.toHaveTextContent("1990-04-02");
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show Date of birth" }),
+        );
+        expect(
+          await screen.findByText("Date of birth · 1990-04-02"),
+        ).toBeVisible();
+        expect(screen.getByText("Hides in 30 s")).toBeVisible();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Hide Date of birth" }),
+        );
+        expect(screen.getByText("Date of birth · hidden")).toBeVisible();
+        expect(document.body).not.toHaveTextContent("1990-04-02");
+      });
+
+      it("hides the shown value when another is shown", async () => {
+        renderPanel();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show Date of birth" }),
+        );
+        await screen.findByText("Date of birth · 1990-04-02");
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show HDFC card ending 1234" }),
+        );
+        await screen.findByText("HDFC card ending 1234 · 1234");
+        expect(screen.getByText("Date of birth · hidden")).toBeVisible();
+      });
+
+      it("hides after 30 seconds and loads again on the next Show", async () => {
+        vi.useFakeTimers();
+        renderPanel();
+        const show = () =>
+          act(async () => {
+            fireEvent.click(
+              screen.getByRole("button", { name: "Show Date of birth" }),
+            );
+          });
+        await show();
+        expect(screen.getByText("Date of birth · 1990-04-02")).toBeVisible();
+        act(() => {
+          vi.advanceTimersByTime(30_000);
+        });
+        expect(screen.getByText("Date of birth · hidden")).toBeVisible();
+        await show();
+        expect(screen.getByText("Date of birth · 1990-04-02")).toBeVisible();
+        expect(revealMock).toHaveBeenCalledTimes(2);
+      });
+
+      it("says so when the value can't be shown", async () => {
+        revealMock.mockRejectedValue(new Error("boom"));
+        renderPanel();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show Date of birth" }),
+        );
+        expect(
+          await screen.findByText("Couldn't show that. Try again."),
+        ).toBeVisible();
+      });
+
+      it("hides a shown value while replacing it", async () => {
+        renderPanel();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Show Date of birth" }),
+        );
+        await screen.findByText("Date of birth · 1990-04-02");
+        fireEvent.click(
+          screen.getByRole("button", { name: "Replace Date of birth" }),
+        );
+        expect(screen.getByText("Date of birth · hidden")).toBeVisible();
+      });
     });
 
     it("never offers an edit on a private fact", () => {
