@@ -64,7 +64,7 @@ A **loan account** is money you owe, such as a loan against shares, a home loan 
 
 **How a loan appears.** When a bank or a lender Jarvis trusts emails you a loan report as a PDF, Jarvis reads it with AI. It then checks every figure against the report text. A figure the report doesn't state word for word is dropped, never guessed. The lender is taken from who really sent the mail, not from what the report says. The newest report wins and sets what you owe; an older one changes nothing.
 
-**Locked PDFs.** Jarvis builds the password from what it knows about you and the loan number, using the formats lenders commonly use and, for a lender it doesn't know, a format it looks up once a week. If something it needs is missing, such as your date of birth, the notification bell asks for that one detail; only as a last resort does it ask for the password itself. Your answer opens the locked reports right away, and nothing you give is shown back.
+**Locked PDFs.** Jarvis builds the password from what it knows about you and the loan number, using the formats lenders commonly use and, for a lender it doesn't know, a format it looks up once a week. If something it needs is missing, such as your date of birth, the notification bell asks for that one detail; only as a last resort does it ask for the password itself. Your answer opens the locked reports right away. Only you can see a detail you gave, by tapping **Show** on it in Settings › Memory, or on a "Jarvis tried" line in the bell.
 
 **Payments count as moved, not spent.** A payment from your bank to the lender is money **moved** to the loan, not spending. It also lowers what you owe if it was made after the report's date. A small payment to the same lender that Jarvis can't tie to one loan stays as it was.
 

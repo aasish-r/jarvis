@@ -54,7 +54,7 @@ Then say "Approve it" or "Dismiss it." Jarvis acts on the item you are looking a
 
 ## Other things you might find in the bell
 
-The bell also holds Money questions, check-backs for overdue tasks, renewal prompts and statement unlocks. A check-back opens a conversation when you tap it. Money questions open in a review. A statement unlock is answered right in the bell: when a locked statement needs a detail such as your date of birth, type it in the masked box. It is never shown back, and it never goes through the conversation. See [Today](/modules/today/). See [Track spending](/guides/track-spending/).
+The bell also holds Money questions, check-backs for overdue tasks, renewal prompts and statement unlocks. A check-back opens a conversation when you tap it. Money questions open in a review. A statement unlock is answered right in the bell: when a locked statement needs a detail such as your date of birth, type it in the masked box. It never goes through the conversation, and only you can see it again, by tapping Show in Settings › Memory. See [Today](/modules/today/). See [Track spending](/guides/track-spending/).
 
 ## Tips
 
