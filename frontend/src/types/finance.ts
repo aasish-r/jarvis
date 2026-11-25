@@ -859,6 +859,20 @@ export type UnlockPasswordRequest =
   | { account_id: string; cas_scope?: never; password: string }
   | { cas_scope: CasUnlockScope; account_id?: never; password: string };
 
+/**
+ * `POST /api/finance/unlock/reveal` (#547): the password one tried format builds
+ * from the owner's current facts. Exactly one of `account_id` and `cas_scope`.
+ */
+export type TriedRevealRequest =
+  | { account_id: string; cas_scope?: never; format_id: string }
+  | { cas_scope: CasUnlockScope; account_id?: never; format_id: string };
+
+/** `value` is null exactly when `missing` names the facts it can't be built without. */
+export interface TriedRevealResponse {
+  value: string | null;
+  missing: PrivateField[];
+}
+
 export interface UnlockPasswordResponse {
   opened: number;
   learned_format: { label: string } | null;
