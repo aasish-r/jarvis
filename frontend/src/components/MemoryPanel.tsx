@@ -138,9 +138,11 @@ function buildMemoryGroups(memories: Memory[]): MemoryListViewGroup[] {
 }
 
 /**
- * One saved private fact (#543): its label with the value hidden, Replace
- * (a masked, write-only input) and Forget. The value is never read back, so
- * there is no edit; the input is cleared as soon as it is submitted.
+ * One saved private fact (#543): its label with the value hidden, Show (#547),
+ * Replace (a masked, write-only input) and Forget. Show reads the value on tap
+ * through `useRevealedSecret`: one value app-wide, hidden again after 30 s, on
+ * Hide, a tab switch or leaving the page. Replace's input is cleared as soon as
+ * it is submitted.
  */
 function PrivateFactRow({
   memory,
@@ -224,6 +226,11 @@ function PrivateFactRow({
       {reveal.failed && !replacing ? (
         <Text role="alert" variant="muted" as="p">
           Couldn&apos;t show that. Try again.
+        </Text>
+      ) : null}
+      {reveal.gone && !replacing ? (
+        <Text role="status" variant="muted" as="p">
+          Jarvis can&apos;t read this one any more. Replace it to save it again.
         </Text>
       ) : null}
       {replacing ? (

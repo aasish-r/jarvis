@@ -104,6 +104,42 @@ describe("useRevealedSecret (#547)", () => {
     });
   });
 
+  it("starts the 30 seconds when the value arrives, not on tap (AC3)", async () => {
+    vi.useFakeTimers();
+    let resolve: (value: string) => void = () => {};
+    const load = vi.fn(() => new Promise<string>((done) => (resolve = done)));
+    const { result } = renderHook(() => useRevealedSecret("pan", load));
+    act(() => {
+      void result.current.show();
+    });
+    act(() => vi.advanceTimersByTime(20_000)); // a slow network
+    await act(async () => resolve(PAN));
+    act(() => vi.advanceTimersByTime(REVEAL_MS - 1));
+    expect(result.current.value).toBe(PAN);
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current.value).toBeNull();
+  });
+
+  it("marks a 404 as gone, not as a failure to retry", async () => {
+    const load = vi.fn().mockRejectedValue({
+      response: { status: 404, data: { detail: "Memory not found" } },
+    });
+    const { result } = renderHook(() => useRevealedSecret("pan", load));
+    await act(() => result.current.show());
+    expect(result.current).toMatchObject({ gone: true, failed: false });
+  });
+
+  it("clears an old failure once another secret is shown", async () => {
+    const broken = renderHook(() =>
+      useRevealedSecret("dob", vi.fn().mockRejectedValue(new Error("blip"))),
+    );
+    const pan = reveal("pan", PAN);
+    await act(() => broken.result.current.show());
+    expect(broken.result.current.failed).toBe(true);
+    await act(() => pan.result.current.show());
+    expect(broken.result.current.failed).toBe(false);
+  });
+
   it("never writes the value to browser storage (AC8)", async () => {
     const { result } = reveal("pan", PAN);
     await act(() => result.current.show());

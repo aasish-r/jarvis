@@ -546,6 +546,10 @@ async def reveal_tried(
     recipe = next((r for r in target.tried if r.id == req.format_id), None)
     if recipe is None:
         raise FormatNotFound(req.format_id)
+    if not all(name in recipes.TOKENS for name in recipe.tokens):
+        # A researched format can name a token Jarvis cannot build (match_password
+        # skips these too): nothing to show, and no fact is missing.
+        return TriedRevealResponse(value=None, missing=[])
     facts = await _facts(db, user_id, target)
     built = recipes.build_all(recipe, facts, target.context)
     del facts

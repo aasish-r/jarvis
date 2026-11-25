@@ -271,6 +271,37 @@ async def test_a_format_whose_fact_was_forgotten_names_it_and_shows_nothing(db, 
 # --- AC9: not the owner's, or not a format tried ------------------------------------------
 
 
+async def test_a_researched_format_naming_an_unknown_token_shows_nothing(db, client, owner):
+    """A web-researched format can name a token Jarvis cannot build: no 500, no value."""
+    from app.domains.finance.capture.models import StatementFormat  # noqa: PLC0415
+
+    await _facts(db, owner.id)
+    row = StatementFormat(
+        issuer="HDFC Bank",
+        kind="card",
+        recipe=["NAME4_UPPER", "DOB_SOMETHING_NEW"],
+        label="first 4 letters of your name + something new",
+        origin="research",
+    )
+    db.add(row)
+    await db.flush()
+    odd = TriedFormat(format_id=row.id, label=row.label, source_url=SOURCE, fields_used=[])
+    card = await _account(db, owner.id, "HDFC Regalia", "credit_card", "HDFC Bank", "1234")
+    await _card_statement(db, owner.id, card, "m-odd", tried=())
+    statement = (
+        await db.execute(
+            select(FinanceCardStatement).where(FinanceCardStatement.account_id == card.id)
+        )
+    ).scalar_one()
+    statement.waiting_on = dump_waiting_on(WaitingOnPassword(account_id=card.id, tried=[odd]))
+    await db.commit()
+
+    response = await client.post(REVEAL, json={"account_id": card.id, "format_id": row.id})
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"value": None, "missing": []}
+
+
 async def test_another_owners_account_is_not_found(db, client, owner):
     other = User(email="other@example.com", name="Other", password_hash="x")
     db.add(other)
