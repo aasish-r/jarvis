@@ -202,7 +202,9 @@ function TriedLine({
     revealTriedFormat({ ...scope, format_id: format.format_id }),
   );
   const value = reveal.value?.value ?? null;
-  const missing = reveal.value && value === null ? reveal.value.missing : [];
+  // Null with no missing fact: what is absent is context (a card's last 4, a loan number).
+  const unbuildable = reveal.value !== null && value === null;
+  const missing = unbuildable ? reveal.value!.missing : [];
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2">
@@ -228,14 +230,15 @@ function TriedLine({
         </Button>
       </div>
       {value !== null && (
-        <Text as="p" variant="micro">
+        <Text as="p" variant="muted">
           Hides in 30 s
         </Text>
       )}
-      {missing.length > 0 && (
+      {unbuildable && (
         <Text as="p" variant="muted" role="status">
-          Can't build this now: Jarvis no longer has{" "}
-          {missing.map((f) => fieldLabel(f)).join(", ")}
+          {missing.length > 0
+            ? `Can't build this now: Jarvis no longer has ${missing.map((f) => fieldLabel(f)).join(", ")}`
+            : "Can't build this now: Jarvis is missing a detail from the statement itself."}
         </Text>
       )}
       {reveal.failed && (

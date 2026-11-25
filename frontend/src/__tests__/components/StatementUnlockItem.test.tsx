@@ -303,6 +303,19 @@ describe("Show on a Jarvis tried line (#547)", () => {
     });
   });
 
+  it("says so when a detail of the statement itself is missing", async () => {
+    api.revealTriedFormat.mockResolvedValue({ value: null, missing: [] });
+    renderItem(TWO);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show what Jarvis tried for PAN in capitals",
+      }),
+    );
+    await screen.findByText(
+      "Can't build this now: Jarvis is missing a detail from the statement itself.",
+    );
+  });
+
   it("names the missing fact instead of a value (AC5)", async () => {
     api.revealTriedFormat.mockResolvedValue({
       value: null,
