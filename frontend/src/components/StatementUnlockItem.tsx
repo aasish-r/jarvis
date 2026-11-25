@@ -246,6 +246,11 @@ function TriedLine({
           Couldn't show that. Try again.
         </Text>
       )}
+      {reveal.gone && (
+        <Text as="p" variant="muted" role="status">
+          Jarvis can't rebuild this format any more.
+        </Text>
+      )}
       {format.fields_used.length > 0 && (
         <Text as="p" variant="muted">
           Facts used: {format.fields_used.map((f) => fieldLabel(f)).join(", ")}

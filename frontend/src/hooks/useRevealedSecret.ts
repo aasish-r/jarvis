@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { apiErrorOf } from "../api/errors";
 
 /** How long a shown value stays on screen (#547 AC3). */
 export const REVEAL_MS = 30_000;
@@ -58,8 +59,10 @@ export interface RevealedSecret<T> {
   /** This key is shown (its value may still be loading). */
   shown: boolean;
   loading: boolean;
-  /** The last load failed; cleared by the next `show`. */
+  /** The last load failed and a retry may work; cleared by the next `show` or a hide. */
   failed: boolean;
+  /** The server has nothing to show for this key (404): a retry will not help. */
+  gone: boolean;
   show: () => Promise<void>;
   hide: () => void;
   toggle: () => void;
@@ -80,6 +83,7 @@ export function useRevealedSecret<T>(
   const [value, setValue] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [gone, setGone] = useState(false);
   const loadRef = useRef(load);
   const request = useRef(0);
 
@@ -93,7 +97,14 @@ export function useRevealedSecret<T>(
   useEffect(
     () =>
       subscribe(() => {
-        if (shownKey !== key) {
+        if (shownKey !== key && shownKey !== null) {
+          // Another secret is shown: this row's old answer, value or error, goes.
+          request.current += 1;
+          setValue(null);
+          setLoading(false);
+          setFailed(false);
+          setGone(false);
+        } else if (shownKey !== key) {
           request.current += 1;
           setValue(null);
           setLoading(false);
@@ -102,13 +113,15 @@ export function useRevealedSecret<T>(
     [key],
   );
 
+  // The 30 s start when the value is on screen, not when Show was tapped.
+  const onScreen = isShown && value !== null;
   useEffect(() => {
-    if (!isShown) return;
+    if (!onScreen) return;
     const timer = setTimeout(() => {
       if (shownKey === key) setShown(null);
     }, REVEAL_MS);
     return () => clearTimeout(timer);
-  }, [isShown, key]);
+  }, [onScreen, key]);
 
   useEffect(
     () => () => {
@@ -121,13 +134,15 @@ export function useRevealedSecret<T>(
     setShown(key);
     const id = ++request.current;
     setFailed(false);
+    setGone(false);
     setLoading(true);
     try {
       const result = await loadRef.current();
       if (id === request.current && shownKey === key) setValue(result);
-    } catch {
+    } catch (error) {
       if (id === request.current) {
-        setFailed(true);
+        if (apiErrorOf(error).status === 404) setGone(true);
+        else setFailed(true);
         if (shownKey === key) setShown(null);
       }
     } finally {
@@ -149,6 +164,7 @@ export function useRevealedSecret<T>(
     shown: isShown,
     loading: isShown && loading,
     failed,
+    gone,
     show,
     hide,
     toggle,
