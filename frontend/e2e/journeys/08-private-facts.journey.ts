@@ -80,12 +80,25 @@ test("a private fact is saved privately, hidden in Settings, replaceable and for
         res.request().method() === "PUT" &&
         new URL(res.url()).pathname.endsWith("/memories/private"),
     );
+    // Replacing makes a new row: wait for the list to refetch it before Forget,
+    // or Forget would hit the replaced (already forgotten) row's id.
+    const relisted = page.waitForResponse(
+      (res) =>
+        res.request().method() === "GET" &&
+        new URL(res.url()).pathname.endsWith("/memories"),
+    );
     await editor.getByRole("button", { name: /^(Save|Replace)/ }).click();
     expect((await saved).ok()).toBeTruthy();
+    await relisted;
     await expect(page.getByText(REPLACEMENT_PAN)).toHaveCount(0);
     await expect(page.getByText(PAN)).toHaveCount(0);
 
     // Forget works: the row disappears.
+    const forgotten = page.waitForResponse(
+      (res) =>
+        res.request().method() === "DELETE" &&
+        /\/memories\/[^/]+$/.test(new URL(res.url()).pathname),
+    );
     await page
       .getByRole("listitem")
       .filter({ hasText: /\bPAN\b/ })
@@ -95,6 +108,7 @@ test("a private fact is saved privately, hidden in Settings, replaceable and for
       name: /^Forget/,
     });
     if (await confirm.isVisible().catch(() => false)) await confirm.click();
+    expect((await forgotten).ok()).toBeTruthy();
     await expect(
       page.getByRole("listitem").filter({ hasText: /\bPAN\b/ }),
     ).toHaveCount(0);
