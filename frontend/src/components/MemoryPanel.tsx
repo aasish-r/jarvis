@@ -3,6 +3,8 @@ import { useUndoToast } from "../hooks/useMoneyActions";
 import { useMemories } from "../hooks/useMemories";
 import type { Memory, MemoryCategory, MemorySource } from "../types/memories";
 import { factHint, factSaveError } from "../lib/privateFacts";
+import { revealPrivateFact } from "../api/memories";
+import { useRevealedSecret } from "../hooks/useRevealedSecret";
 import {
   Button,
   Card,
@@ -156,6 +158,9 @@ function PrivateFactRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputId = `private-fact-${memory.id}`;
+  const reveal = useRevealedSecret(`memory:${memory.id}`, () =>
+    revealPrivateFact(memory.id),
+  );
   const hint = factHint(info?.field);
 
   async function submit(event: FormEvent) {
@@ -179,14 +184,25 @@ function PrivateFactRow({
     <li className="py-2" data-testid="private-fact">
       <div className="flex items-center justify-between gap-4">
         <Text variant="body-strong" as="p">
-          {label} · hidden
+          {label} · {reveal.value ?? "hidden"}
         </Text>
         {replacing ? null : (
           <div className="flex gap-2">
             <Button
               variant="text"
+              aria-label={`${reveal.shown ? "Hide" : "Show"} ${label}`}
+              loading={reveal.loading}
+              onClick={reveal.toggle}
+            >
+              {reveal.shown ? "Hide" : "Show"}
+            </Button>
+            <Button
+              variant="text"
               aria-label={`Replace ${label}`}
-              onClick={() => setReplacing(true)}
+              onClick={() => {
+                reveal.hide();
+                setReplacing(true);
+              }}
             >
               Replace
             </Button>
@@ -200,6 +216,16 @@ function PrivateFactRow({
           </div>
         )}
       </div>
+      {reveal.value !== null && !replacing ? (
+        <Text variant="muted" as="p">
+          Hides in 30 s
+        </Text>
+      ) : null}
+      {reveal.failed && !replacing ? (
+        <Text role="alert" variant="muted" as="p">
+          Couldn&apos;t show that. Try again.
+        </Text>
+      ) : null}
       {replacing ? (
         <form className="mt-2 space-y-2" onSubmit={(e) => void submit(e)}>
           <Field
