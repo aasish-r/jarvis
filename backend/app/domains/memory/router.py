@@ -7,13 +7,15 @@ commits.
 A private fact (#543) is listed with ``private: {field, scope, scope_label, set}``
 and never its value; ``PUT /private`` replaces (or sets) one. That route reads its
 own body so a validation error never echoes the submitted value.
+``POST /{id}/reveal`` (#547) returns one fact's value for the owner's tap on Show,
+with ``Cache-Control: no-store``; any other row answers the missing-memory 404.
 """
 
 import json
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +32,7 @@ from app.domains.memory.schemas import (
     MemoryUpdate,
     PrivateFactInfo,
     PrivateFactPut,
+    PrivateFactReveal,
 )
 
 logger = logging.getLogger(__name__)
@@ -147,6 +150,29 @@ async def put_private_fact_route(
     memory = await service.get_memory(db, current_user.id, written.memory_id)
     local_now, tz = await _local_clock(db, current_user.id)
     return _memory_response(memory, local_now, tz)
+
+
+@router.post("/{memory_id}/reveal", response_model=PrivateFactReveal)
+async def reveal_private_fact_route(
+    memory_id: str,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """One private fact's value, for the owner's own tap on Show (#547, ADR-0058).
+
+    Only the owner's own active private row answers; every other id (another owner's,
+    forgotten, not private, unknown, or a value that no longer decrypts) gets the same
+    404 as a missing memory. The response is never cached and the value never logged.
+    """
+    revealed = await private.reveal_private(db, current_user.id, memory_id)
+    if revealed is None:
+        logger.info("Memory not found id=%s user=%s", memory_id, current_user.id)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
+    field, value = revealed
+    logger.info("Private fact revealed user=%s id=%s field=%s", current_user.id, memory_id, field)
+    response.headers["Cache-Control"] = "no-store"
+    return PrivateFactReveal(value=value)
 
 
 @router.get("/{memory_id}", response_model=MemoryResponse)

@@ -437,7 +437,9 @@ PRIVATE_MASK = "••••"
 PRIVATE_CONTEXT_HEADER = (
     "PRIVATE DETAILS THE USER HAS SAVED. Their values are hidden from you and only "
     "code uses them, to open the user's locked statements. Never ask the user to "
-    "repeat one, and never guess or repeat a value:"
+    "repeat one, and never guess or repeat a value. If the user asks to see a saved "
+    "value, say you cannot read it, and that they can tap Show on that row in "
+    "Settings › Memory (What Jarvis knows). The saved details:"
 )
 
 _BEFORE = r"(?<![A-Za-z0-9])"

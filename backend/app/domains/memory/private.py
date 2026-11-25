@@ -16,6 +16,8 @@ This module is the only reader and writer of the value:
   decrypts anything, so it is safe for APIs, views and turn contexts.
 - :func:`private_values` decrypts every active fact into a :class:`PrivateFacts`
   for in-memory password building only. Its ``repr`` and ``str`` hide everything.
+- :func:`reveal_private` decrypts one active fact of its owner, for the owner's
+  own tap on Show (#547). No capability or Assistant tool calls it.
 
 Nothing here logs a value, and no exception raised here carries one: a refusal
 (:class:`InvalidPrivateFact`) names the field only.
@@ -433,6 +435,26 @@ async def private_state(db: AsyncSession, user_id: str) -> list[PrivateFactState
     ]
 
 
+def _decrypted(row: Memory) -> str | None:
+    """One row's stored value, or ``None`` when it no longer decrypts or validates.
+
+    A rotated key or a stored date that is no longer ISO reads as "not set"; nothing
+    about it is logged.
+    """
+    if not row.value_encrypted or row.private_field not in _CLEANERS:
+        return None
+    try:
+        value = decrypt_secret(row.value_encrypted)
+    except Exception:  # noqa: BLE001 - a rotated secret reads as "not set"
+        return None
+    if row.private_field == "date_of_birth":
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return None
+    return value
+
+
 async def private_values(db: AsyncSession, user_id: str) -> PrivateFacts:
     """Decrypt every active private fact for in-memory password building (code only).
 
@@ -444,18 +466,12 @@ async def private_values(db: AsyncSession, user_id: str) -> PrivateFacts:
     customer_id: dict[str, str] = {}
     statement_password: dict[str, str] = {}
     for row in await _active_rows(db, user_id):
-        if not row.value_encrypted or row.private_field not in _CLEANERS:
-            continue
-        try:
-            value = decrypt_secret(row.value_encrypted)
-        except Exception:  # noqa: BLE001 - a rotated secret reads as "not set"
+        value = _decrypted(row)
+        if value is None:
             continue
         field_name = row.private_field
         if field_name == "date_of_birth":
-            try:
-                unscoped[field_name] = date.fromisoformat(value)
-            except ValueError:
-                continue
+            unscoped[field_name] = date.fromisoformat(value)
         elif field_name in UNSCOPED_FIELDS:
             unscoped[field_name] = value
         elif field_name == "card_last4" and row.private_scope:
@@ -470,3 +486,28 @@ async def private_values(db: AsyncSession, user_id: str) -> PrivateFacts:
         customer_id=customer_id,
         statement_password=statement_password,
     )
+
+
+async def reveal_private(db: AsyncSession, user_id: str, memory_id: str) -> tuple[str, str] | None:
+    """``(field, value)`` of one owner's active private fact, for their tap on Show (#547).
+
+    ``None`` for anything else alike: an unknown id, another owner's row, a forgotten
+    row, a non-private row, or a value that no longer decrypts. The value is returned
+    as stored (normalized on write) and never logged.
+    """
+    row = (
+        await db.execute(
+            select(Memory).where(
+                Memory.id == memory_id,
+                Memory.user_id == user_id,
+                Memory.category == PRIVATE_CATEGORY,
+                Memory.status == "active",
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    value = _decrypted(row)
+    if value is None:
+        return None
+    return row.private_field or "", value
