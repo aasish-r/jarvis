@@ -17,6 +17,10 @@
 
   In every case the account's statements are requeued and the pass runs.
 
+- :func:`reveal_tried` (``POST /api/finance/unlock/reveal``, #547) shows the owner
+  the password one tried format builds now, through the same target, facts and
+  recipe the password answer matches against. Nothing is stored or requeued.
+
 Hard rule: no fact value or password is logged, returned, put in an exception or
 handed to a model. A refusal names the field only.
 """
@@ -44,6 +48,8 @@ from app.domains.finance.capture.models import (
 from app.domains.finance.capture.unlock_contract import (
     CorrectedFact,
     LearnedFormat,
+    TriedRevealRequest,
+    TriedRevealResponse,
     UnlockFactRequest,
     UnlockFactResponse,
     UnlockPasswordRequest,
@@ -69,6 +75,10 @@ _MODELS = {
 
 class AccountNotFound(LookupError):  # noqa: N818 - a refusal, not a failure
     """The answer names an account that is not the owner's card or loan."""
+
+
+class FormatNotFound(LookupError):  # noqa: N818 - a refusal, not a failure
+    """The reveal names a format that is not among the target's tried formats."""
 
 
 def _utcnow() -> datetime:
@@ -332,10 +342,13 @@ async def _tried(
     return tuple(found)
 
 
-async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) -> _Target:
+async def _target(
+    db: AsyncSession, user_id: str, *, account_id: str | None, cas_scope: str | None
+) -> _Target:
+    """The account (or CAS scope) an answer or a reveal is for; exactly one is given."""
     every = await statement_bell.waiting_statements(db, user_id)
-    if req.cas_scope is not None:
-        waiting = [w for w in every if w.cas_scope == req.cas_scope]
+    if cas_scope is not None:
+        waiting = [w for w in every if w.cas_scope == cas_scope]
         locked = (
             await db.execute(
                 select(FinanceCasStatement.id, FinanceCasStatement.cas_kind).where(
@@ -345,9 +358,7 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
             )
         ).tuples()
         in_scope = {
-            sid
-            for sid, cas_kind in locked
-            if statement_bell.cas_scope_of(cas_kind) == req.cas_scope
+            sid for sid, cas_kind in locked if statement_bell.cas_scope_of(cas_kind) == cas_scope
         }
         ids = {w.statement_id for w in waiting} | in_scope
         # Formats are keyed per registrar/depository, exactly as capture keys them.
@@ -368,16 +379,16 @@ async def _target(db: AsyncSession, user_id: str, req: UnlockPasswordRequest) ->
             learn_issuers=issuers,
             institution=None,
             account=None,
-            cas_scope=req.cas_scope,
+            cas_scope=cas_scope,
             context=recipes.Context(),
             tried=await _tried(
                 db, waiting, issuers[0] if issuers else "", "cas", recipes.seed_for_issuer("cas")
             ),
             statement_ids=tuple(sorted(ids)),
-            label=private.default_label("statement_password", req.cas_scope),
+            label=private.default_label("statement_password", cas_scope),
         )
 
-    account = await _account(db, user_id, req.account_id or "")
+    account = await _account(db, user_id, account_id or "")
     kind = "loan" if account.kind == "loan" else "card"
     waiting = [w for w in every if w.account_id == account.id and w.kind == kind]
     model = _MODELS[kind]
@@ -460,6 +471,15 @@ async def _learn(db: AsyncSession, target: _Target, recipe: recipes.Recipe) -> s
     return label
 
 
+async def _facts(db: AsyncSession, user_id: str, target: _Target) -> recipes.Facts:
+    """The same facts capture builds for this target's statements (unlock.facts_for)."""
+    return unlock.facts_for(
+        await private.private_values(db, user_id),
+        account_id=target.account.id if target.account is not None else None,
+        institution=target.institution,
+    )
+
+
 def _fact_value(field_name: str, value: object) -> str:
     return value.isoformat() if isinstance(value, date) else str(value)
 
@@ -472,13 +492,8 @@ async def answer_password(
     Raises :class:`AccountNotFound` for an account that is not the owner's card or
     loan, and :class:`private.InvalidPrivateFact` (naming the field) on a bad value.
     """
-    target = await _target(db, user_id, req)
-    # The same facts capture builds for this statement (unlock.facts_for).
-    facts = unlock.facts_for(
-        await private.private_values(db, user_id),
-        account_id=target.account.id if target.account is not None else None,
-        institution=target.institution,
-    )
+    target = await _target(db, user_id, account_id=req.account_id, cas_scope=req.cas_scope)
+    facts = await _facts(db, user_id, target)
     match = recipes.match_password(req.password, facts, target.context, target.tried)
     learned: LearnedFormat | None = None
     corrected: CorrectedFact | None = None
@@ -510,10 +525,49 @@ async def answer_password(
     )
 
 
+# --- The tried-format reveal (#547) ----------------------------------------------------
+
+
+async def reveal_tried(
+    db: AsyncSession, user_id: str, req: TriedRevealRequest
+) -> TriedRevealResponse:
+    """The one password a tried format builds now from the owner's current facts (#547).
+
+    Built through exactly the target, facts and recipe :func:`answer_password`
+    matches against, so the value is what capture tries. Read-only: nothing is
+    stored, requeued or logged but the user, the target and the format id.
+
+    Raises :class:`AccountNotFound` for an account that is not the owner's card or
+    loan, and :class:`FormatNotFound` for a format that is not among the target's
+    tried formats. A format whose facts are missing answers ``value=None`` and the
+    absent fields.
+    """
+    target = await _target(db, user_id, account_id=req.account_id, cas_scope=req.cas_scope)
+    recipe = next((r for r in target.tried if r.id == req.format_id), None)
+    if recipe is None:
+        raise FormatNotFound(req.format_id)
+    facts = await _facts(db, user_id, target)
+    built = recipes.build_all(recipe, facts, target.context)
+    del facts
+    logger.info(
+        "finance unlock reveal user=%s target=%s format=%s",
+        user_id,
+        target.cas_scope or (target.account.id if target.account is not None else ""),
+        recipe.id,
+    )
+    if isinstance(built, recipes.Missing):
+        return TriedRevealResponse(value=None, missing=list(built.fields))  # type: ignore[arg-type]
+    response = TriedRevealResponse(value=built[0])
+    del built
+    return response
+
+
 __all__ = [
     "OPENED_STATUSES",
     "AccountNotFound",
+    "FormatNotFound",
     "answer_fact",
     "answer_password",
+    "reveal_tried",
     "run_pass",
 ]

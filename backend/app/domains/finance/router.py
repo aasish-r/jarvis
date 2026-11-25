@@ -30,6 +30,8 @@ from app.core.models import User
 from app.core.time import today as clock_today
 from app.domains.finance import holdings, loans, service, unlock_answers, wallets
 from app.domains.finance.capture.unlock_contract import (
+    TriedRevealRequest,
+    TriedRevealResponse,
     UnlockFactRequest,
     UnlockFactResponse,
     UnlockPasswordRequest,
@@ -662,6 +664,39 @@ async def unlock_password_route(
     except private_facts.InvalidPrivateFact as exc:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+
+
+@router.post("/unlock/reveal", response_model=TriedRevealResponse)
+async def unlock_reveal_route(
+    req: TriedRevealRequest,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> TriedRevealResponse:
+    """Show the owner the password one tried format builds now (#547, ADR-0058).
+
+    Built on request from the owner's current private facts through the recipe and
+    target the password answer uses; nothing is stored. ``value`` is ``null`` and
+    ``missing`` names the absent facts when a fact the format uses is gone. 404 for
+    an account that is not the owner's card or loan, or a format not among the
+    target's tried ones. Always ``Cache-Control: no-store``.
+    Body: ``TriedRevealRequest`` (``{account_id | cas_scope, format_id}``).
+    """
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await unlock_answers.reveal_tried(db, current_user.id, req)
+    except unlock_answers.AccountNotFound:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found.",
+            headers={"Cache-Control": "no-store"},
+        ) from None
+    except unlock_answers.FormatNotFound:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Format not found.",
+            headers={"Cache-Control": "no-store"},
+        ) from None
 
 
 # --- Holdings -----------------------------------------------------------------
