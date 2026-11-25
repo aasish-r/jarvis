@@ -8,6 +8,8 @@ import type {
   UnlockFactField,
 } from "../types/finance";
 import type { PrivateField } from "../types/memories";
+import { revealTriedFormat } from "../api/statementUnlock";
+import { useRevealedSecret } from "../hooks/useRevealedSecret";
 import { factHint, factSaveError } from "../lib/privateFacts";
 import type { Suggestion } from "../types/api";
 import {
@@ -168,29 +170,85 @@ function scopeFor(
   return null;
 }
 
-function FormatExplanation({ tried }: { tried: TriedFormat[] }) {
+function FormatExplanation({
+  tried,
+  target,
+}: {
+  tried: TriedFormat[];
+  target: StatementUnlockPasswordData;
+}) {
   return (
     <>
       {tried.map((format) => (
-        <div key={format.format_id} className="space-y-1">
-          <Text as="p" variant="muted">
-            Jarvis tried: {format.label}.
-            {format.source_url && (
-              <>
-                {" "}
-                <ExternalLink href={format.source_url}>Source</ExternalLink>
-              </>
-            )}
-          </Text>
-          {format.fields_used.length > 0 && (
-            <Text as="p" variant="muted">
-              Facts used:{" "}
-              {format.fields_used.map((f) => fieldLabel(f)).join(", ")}
-            </Text>
-          )}
-        </div>
+        <TriedLine key={format.format_id} format={format} target={target} />
       ))}
     </>
+  );
+}
+
+/** One tried format, its password shown on tap (#547); the value stays here. */
+function TriedLine({
+  format,
+  target,
+}: {
+  format: TriedFormat;
+  target: StatementUnlockPasswordData;
+}) {
+  const scope = target.account_id
+    ? { account_id: target.account_id }
+    : { cas_scope: target.cas_scope! };
+  const key = `tried:${target.account_id ?? target.cas_scope}:${format.format_id}`;
+  const reveal = useRevealedSecret(key, () =>
+    revealTriedFormat({ ...scope, format_id: format.format_id }),
+  );
+  const value = reveal.value?.value ?? null;
+  const missing = reveal.value && value === null ? reveal.value.missing : [];
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <Text as="p" variant="muted">
+          Jarvis tried: {format.label}
+          {value !== null ? ` → ${value}` : "."}
+          {format.source_url && (
+            <>
+              {" "}
+              <ExternalLink href={format.source_url}>Source</ExternalLink>
+            </>
+          )}
+        </Text>
+        <Button
+          type="button"
+          variant="text"
+          size="sm"
+          loading={reveal.loading}
+          aria-label={`${reveal.shown ? "Hide" : "Show"} what Jarvis tried for ${format.label}`}
+          onClick={reveal.toggle}
+        >
+          {reveal.shown ? "Hide" : "Show"}
+        </Button>
+      </div>
+      {value !== null && (
+        <Text as="p" variant="micro">
+          Hides in 30 s
+        </Text>
+      )}
+      {missing.length > 0 && (
+        <Text as="p" variant="muted" role="status">
+          Can't build this now: Jarvis no longer has{" "}
+          {missing.map((f) => fieldLabel(f)).join(", ")}
+        </Text>
+      )}
+      {reveal.failed && (
+        <Text as="p" variant="muted" role="status">
+          Couldn't show that. Try again.
+        </Text>
+      )}
+      {format.fields_used.length > 0 && (
+        <Text as="p" variant="muted">
+          Facts used: {format.fields_used.map((f) => fieldLabel(f)).join(", ")}
+        </Text>
+      )}
+    </div>
   );
 }
 
@@ -276,7 +334,7 @@ function PasswordNeed({ data }: { data: StatementUnlockPasswordData }) {
       <Text as="p" variant="body">
         {data.account_name} still didn't open.
       </Text>
-      <FormatExplanation tried={tried} />
+      <FormatExplanation tried={tried} target={data} />
       {note && (
         <Text as="p" variant="muted" role="status">
           {note}

@@ -3,17 +3,20 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StatementUnlockItem } from "../../components/StatementUnlockItem";
 import type { Suggestion } from "../../types/api";
+import { hideRevealedSecret } from "../../hooks/useRevealedSecret";
 import { ToastProvider } from "../../ui";
 
 const api = vi.hoisted(() => ({
   saveUnlockFact: vi.fn(),
   submitUnlockPassword: vi.fn(),
   restoreMemory: vi.fn().mockResolvedValue({}),
+  revealTriedFormat: vi.fn(),
 }));
 
 vi.mock("../../api/statementUnlock", () => ({
   saveUnlockFact: api.saveUnlockFact,
   submitUnlockPassword: api.submitUnlockPassword,
+  revealTriedFormat: api.revealTriedFormat,
 }));
 vi.mock("../../api/memories", () => ({ restoreMemory: api.restoreMemory }));
 
@@ -21,6 +24,8 @@ afterEach(() => {
   api.saveUnlockFact.mockReset();
   api.submitUnlockPassword.mockReset();
   api.restoreMemory.mockClear();
+  api.revealTriedFormat.mockReset();
+  hideRevealedSecret();
 });
 
 function item(parsed: Record<string, unknown>): Suggestion {
@@ -187,7 +192,7 @@ describe("need: password", () => {
         },
       ],
     });
-    fireEvent.click(screen.getByRole("button", { name: /customer ID/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Your customer ID" }));
     const input = screen.getByLabelText(/^New /);
     fireEvent.change(input, { target: { value: "C-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save fact" }));
@@ -231,5 +236,117 @@ describe("need: password", () => {
     await screen.findByText(/didn't save/);
     expect(input).toHaveValue("");
     expect(document.body.textContent).not.toContain("ABCD0302");
+  });
+});
+
+describe("Show on a Jarvis tried line (#547)", () => {
+  const PAN = "ABCDE1234F"; // pragma: allowlist secret
+  const OTHER = "ABCD0302"; // pragma: allowlist secret
+  const SBI = "first 4 letters of your name + day and month of birth";
+  const TWO = {
+    ...PASSWORD,
+    tried: [
+      ...PASSWORD.tried,
+      {
+        format_id: "pan",
+        label: "PAN in capitals",
+        source_url: null,
+        fields_used: ["pan"],
+      },
+    ],
+  };
+
+  it("shows nothing before Show, then the exact password, for an account (AC4)", async () => {
+    api.revealTriedFormat.mockResolvedValue({
+      value: PAN,
+      missing: [],
+    });
+    renderItem(TWO);
+    expect(document.body.textContent).not.toContain("ABCDE1234F"); // pragma: allowlist secret
+    expect(api.revealTriedFormat).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show what Jarvis tried for PAN in capitals",
+      }),
+    );
+    await screen.findByText(
+      new RegExp(`Jarvis tried: PAN in capitals → ${PAN}`),
+    );
+    expect(api.revealTriedFormat).toHaveBeenCalledWith({
+      account_id: "a1",
+      format_id: "pan",
+    });
+    expect(screen.getByText("Hides in 30 s")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Hide what Jarvis tried for PAN in capitals",
+      }),
+    );
+    await waitFor(() => expect(document.body.textContent).not.toContain(PAN));
+  });
+
+  it("asks by cas_scope for a CAS item (AC4)", async () => {
+    api.revealTriedFormat.mockResolvedValue({
+      value: PAN,
+      missing: [],
+    });
+    renderItem({ ...TWO, account_id: null, cas_scope: "cams", kind: "cas" });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show what Jarvis tried for PAN in capitals",
+      }),
+    );
+    await screen.findByText(new RegExp(`→ ${PAN}`));
+    expect(api.revealTriedFormat).toHaveBeenCalledWith({
+      cas_scope: "cams",
+      format_id: "pan",
+    });
+  });
+
+  it("names the missing fact instead of a value (AC5)", async () => {
+    api.revealTriedFormat.mockResolvedValue({
+      value: null,
+      missing: ["pan", "date_of_birth"],
+    });
+    renderItem(TWO);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show what Jarvis tried for PAN in capitals",
+      }),
+    );
+    await screen.findByText(
+      /Can't build this now: Jarvis no longer has your PAN, your date of birth/,
+    );
+    expect(screen.queryByText(/→/)).toBeNull();
+  });
+
+  it("says so when it can't show it", async () => {
+    api.revealTriedFormat.mockRejectedValue(new Error("500"));
+    renderItem(TWO);
+    fireEvent.click(
+      screen.getByRole("button", { name: `Show what Jarvis tried for ${SBI}` }),
+    );
+    await screen.findByText("Couldn't show that. Try again.");
+  });
+
+  it("hides the first line when a second is shown (AC2)", async () => {
+    api.revealTriedFormat.mockImplementation(
+      async ({ format_id }: { format_id: string }) => ({
+        value: format_id === "pan" ? PAN : OTHER,
+        missing: [],
+      }),
+    );
+    renderItem(TWO);
+    fireEvent.click(
+      screen.getByRole("button", { name: `Show what Jarvis tried for ${SBI}` }),
+    );
+    await screen.findByText(new RegExp(`→ ${OTHER}`));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show what Jarvis tried for PAN in capitals",
+      }),
+    );
+    await screen.findByText(new RegExp(`→ ${PAN}`));
+    expect(document.body.textContent).not.toContain(OTHER);
   });
 });
