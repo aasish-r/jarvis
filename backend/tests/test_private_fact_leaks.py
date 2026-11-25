@@ -278,3 +278,199 @@ async def test_masking_reaches_only_the_current_turn_and_matches_exactly(db, sam
     assert "1990" not in json.dumps(step_two[2:]) and "Will" not in json.dumps(step_two[2:])
     tokens = "".join(e.text or "" for e in events if e.type == "token")
     assert "₹7490" in tokens
+
+
+# --- #547: the reveal is the one place a value may appear (AC7) ---------------------------
+
+
+class _ProseLLM:
+    """Answers in prose and records everything the model was sent."""
+
+    def __init__(self):
+        self.sent: list[str] = []
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.sent.append(
+            json.dumps({"system": system_prompt, "messages": messages}, ensure_ascii=False)
+        )
+        yield ChatChunk(text="You can tap Show in Settings, Memory.")
+
+
+async def _locked_cas_and_loan(db, user_id: str):
+    """A locked CAS and a locked loan report, each listing one tried format (as in T3's tests)."""
+    from datetime import datetime
+
+    from app.domains.finance.capture import evidence, gmail_client, recipes
+    from app.domains.finance.capture.models import (
+        FinanceCasStatement,
+        FinanceLoanReport,
+        FinanceSourceRecord,
+    )
+    from app.domains.finance.capture.unlock_contract import (
+        TriedFormat,
+        WaitingOnPassword,
+        dump_waiting_on,
+    )
+    from app.domains.finance.models import FinanceAccount
+
+    async def record(message_id: str, dkim: str) -> str:
+        await evidence.store_email(
+            db,
+            user_id,
+            gmail_client.FetchedEmail(
+                message_id=message_id,
+                sender=f"Statements <statements@{dkim}>",
+                subject="Your statement",
+                received_at=datetime(2026, 11, 16, 6, 0),
+                body_text="Your statement is attached.",
+                dkim_domain=dkim,
+            ),
+        )
+        await db.flush()
+        return (
+            (
+                await db.execute(
+                    select(FinanceSourceRecord).where(
+                        FinanceSourceRecord.user_id == user_id,
+                        FinanceSourceRecord.external_message_id == message_id,
+                    )
+                )
+            )
+            .scalar_one()
+            .id
+        )
+
+    def tried(recipe: recipes.Recipe) -> TriedFormat:
+        fields: list[str] = []
+        for name in recipe.tokens:
+            field = recipes.TOKENS[name].field
+            if field and field not in fields:
+                fields.append(field)
+        return TriedFormat(
+            format_id=recipe.id,
+            label=recipes.label(recipe),
+            source_url="https://example.com/password",
+            fields_used=fields,  # type: ignore[arg-type]
+        )
+
+    cas_pan = recipes.Recipe("cas_pan_upper", ("PAN_UPPER",))
+    loan_dob_mobile = recipes.Recipe("loan_dob_mobile4", ("DDMMYYYY", "MOBILE_LAST4"))
+    db.add(
+        FinanceCasStatement(
+            user_id=user_id,
+            source_record_id=await record("c1", "nsdl.co.in"),
+            cas_kind="nsdl",
+            status="needs_password",
+            waiting_on=dump_waiting_on(
+                WaitingOnPassword(cas_scope="cas:depository", tried=[tried(cas_pan)])
+            ),
+        )
+    )
+    loan = FinanceAccount(
+        user_id=user_id, name="Bajaj Loan", kind="loan", institution="Bajaj Finserv", last4="4321"
+    )
+    db.add(loan)
+    await db.flush()
+    db.add(
+        FinanceLoanReport(
+            user_id=user_id,
+            source_record_id=await record("l1", "bajajfinserv.in"),
+            lender="Bajaj Finserv",
+            account_id=loan.id,
+            status="needs_password",
+            received_at=datetime(2026, 11, 15, 6, 0),
+            waiting_on=dump_waiting_on(
+                WaitingOnPassword(account_id=loan.id, tried=[tried(loan_dob_mobile)])
+            ),
+        )
+    )
+    await db.flush()
+    return cas_pan, loan, loan_dob_mobile
+
+
+@pytest.mark.asyncio
+async def test_a_revealed_value_reaches_only_the_reveal_response(client, db, sample_user, caplog):
+    from app.main import app
+
+    caplog.set_level(logging.DEBUG)
+    headers = _headers(sample_user.id)
+    await private.set_private(db, sample_user.id, "pan", None, PAN)
+    await private.set_private(db, sample_user.id, "date_of_birth", None, "1987-11-03")
+    await private.set_private(db, sample_user.id, "first_name", None, NAME)
+    await _seed_other_facts(db, sample_user.id)
+    cas_format, loan, loan_format = await _locked_cas_and_loan(db, sample_user.id)
+    await db.commit()
+
+    # Every seeded fact is revealed on its own row; the body is the one allowed place.
+    listed = (await client.get("/api/memories?status=all", headers=headers)).json()["memories"]
+    private_rows = [row for row in listed if row.get("private")]
+    assert {row["private"]["field"] for row in private_rows} == {
+        "pan",
+        "date_of_birth",
+        "first_name",
+        "mobile",
+        "card_last4",
+        "customer_id",
+        "statement_password",
+    }
+    reveals = []
+    for row in private_rows:
+        response = await client.post(f"/api/memories/{row['id']}/reveal", headers=headers)
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+        reveals.append(response)
+        assert response.json()["value"], row["private"]["field"]
+    revealed = {r.json()["value"] for r in reveals}
+    assert PAN in revealed and NAME in revealed and CARD in revealed
+    assert CUSTOMER in revealed and PASSWORD in revealed
+    # Each sentinel pattern is carried by at least one reveal body.
+    for pattern in LEAK_PATTERNS:
+        assert any(pattern.search(UUID.sub("<id>", r.text)) for r in reveals), pattern.pattern
+
+    # Tried formats: a CAS (PAN) and a loan (date of birth + mobile) reveal the built password.
+    cas = await client.post(
+        "/api/finance/unlock/reveal",
+        headers=headers,
+        json={"cas_scope": "cas:depository", "format_id": cas_format.id},
+    )
+    built = await client.post(
+        "/api/finance/unlock/reveal",
+        headers=headers,
+        json={"account_id": loan.id, "format_id": loan_format.id},
+    )
+    for response in (cas, built):
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store"
+    assert cas.json() == {"value": PAN, "missing": []}
+    assert built.json()["value"] == "031119876780"  # pragma: allowlist secret
+    assert _leaks(built.text) != [] and _leaks(cas.text) != []
+
+    # Nothing logged a value, during the reveals or since.
+    assert _leaks(caplog.text) == []
+
+    # The memory read does not carry one after the reveals.
+    after = await client.get("/api/memories?status=all", headers=headers)
+    assert after.status_code == 200 and _leaks(after.text) == []
+
+    # The next Assistant turn: the model is sent no value, and nothing stored carries one.
+    llm = _ProseLLM()
+    app.dependency_overrides[get_assistant_llm] = lambda: llm
+    turn = await client.post(
+        "/api/conversation/turn", headers=headers, json={"message": "what is my PAN?"}
+    )
+    assert turn.status_code == 200 and _leaks(turn.text) == []
+    assert llm.sent and all(_leaks(sent) == [] for sent in llm.sent)
+    assert "PAN: known" in llm.sent[-1]
+
+    messages = (await db.execute(select(Message))).scalars().all()
+    assert messages
+    for message in messages:
+        assert _leaks(message.content) == [], message.content
+    for action in (await db.execute(select(AssistantAction))).scalars().all():
+        assert _leaks(json.dumps(action.params)) == []
+    for audit in (await db.execute(select(AiAuditLog))).scalars().all():
+        assert _leaks(audit.input_summary) == []
+        assert _leaks(json.dumps(audit.output_data)) == []
+    conversation = await client.get("/api/conversation", headers=headers)
+    assert _leaks(conversation.text) == []
+    assert _leaks(caplog.text) == []
