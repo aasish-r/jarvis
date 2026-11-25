@@ -147,7 +147,9 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
   migration shapes), `backend/tests/domains/test_memory.py` (`PUT /private`, list,
   forget/restore, masking patterns, context block),
   `backend/tests/test_capabilities_memory.py` (chat saves),
-  `backend/tests/test_private_fact_leaks.py` (no value on any surface).
+  `backend/tests/test_private_fact_leaks.py` (no value on any surface),
+  `backend/tests/domains/test_memory_reveal.py` (`POST /{id}/reveal`: value, no-store,
+  the alike 404s, no value in the list, logs or context block).
 - Backend: `backend/tests/domains/test_finance_money_values.py` (purchase-comment values,
   the extractor with the LLM faked, receipts, forget/undo, `memory_enabled`, owner scoping),
   `backend/tests/domains/test_memory.py`,
@@ -185,10 +187,25 @@ statements: a Memory row with `category = "private"`.
   valid."`. Forget (`DELETE /{id}`) and restore work as for any memory; a forgotten
   fact is simply not in `private_values`, so the next locked statement that needs it
   asks for it again in the bell (AC12).
+- **Show on tap** (#547, ADR-0058 addendum): `POST /{id}/reveal` returns
+  `{value}` (`PrivateFactReveal`), the one fact's value as stored (PAN upper case, date
+  of birth `YYYY-MM-DD`, mobile ten digits), for the owner's own tap on Show in
+  Settings › Memory. It answers only the signed-in owner's own **active** row with
+  `category = "private"`; another owner's id, a forgotten row, a non-private row, an
+  unknown id and a value that no longer decrypts all answer the same
+  `404 {"detail": "Memory not found"}` as a missing memory, so a caller cannot tell
+  them apart. It decrypts through `private.reveal_private` (the shared `_decrypted`
+  seam `private_values` also uses). A 200 carries `Cache-Control: no-store` (no
+  `Pragma`: every client Jarvis serves honours `no-store`). It logs only
+  `user`, `id` and `field`, never the value. No capability, view or coverage entry
+  reaches it: the model never sees a value.
 - **Digest rule**: `memory_digest_rows` and `memory.list` exclude private rows. The
   Assistant's per-turn system prompt instead carries `private_context_block`: a
   "PRIVATE DETAILS THE USER HAS SAVED" header and one `- <label>: known` line per fact
   (`- Date of birth: known`, `- Card's last 4 digits for HDFC Regalia card: known`).
+  The header also tells the model that, when the user asks to see a saved value, it
+  says it cannot read it and points to Show on that row in Settings › Memory (What
+  Jarvis knows), never guessing or repeating one.
 - **Stated in chat**: when the owner tells Jarvis their own first or last name, date
   of birth, PAN or mobile, the model calls `memory.remember` with `private=<field>` and
   `text=<value>` (DOB as `YYYY-MM-DD`). The capability writes it through
