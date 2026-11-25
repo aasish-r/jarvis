@@ -37,7 +37,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   every ledger write (see "Money questions in the bell and the Conversation").
 - `statement_bell.py` — mirrors what locked card statements, loan reports and CAS statements wait on
   (`waiting_on`) into `statement_unlock` bell items (see "Statement unlock").
-- `unlock_answers.py` — the two bell answers, `POST /unlock/fact` and `POST /unlock/password`.
+- `unlock_answers.py` — the two bell answers, `POST /unlock/fact` and `POST /unlock/password`, and the
+  tried-format reveal `POST /unlock/reveal` (#547).
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
   capability layer accepts rupees and converts once).
 - `service.py` — every read and write: accounts, Heads (lazy seed), Expenses (My share, One-off,
@@ -747,6 +748,8 @@ answers keep their empty patch.
   `{account_id | cas_scope, password}` → `{opened, learned_format?, corrected_fact?}` — the bell's two
   answers (see "Statement unlock"). Neither echoes a value; a bad value is a 400 naming the field, and
   their 422s carry only `loc`, `msg` and `type`.
+- `POST /unlock/reveal` `{account_id | cas_scope, format_id}` → `{value, missing}` — the password one
+  tried format builds now, shown on tap (#547, see "Statement unlock"). `Cache-Control: no-store`.
 - `GET /holdings` — `{as_of, total_value_minor, sources: [{kind, as_of}], holdings: [{id, name,
   isin, kind, units, value_minor, as_of, source_kind}]}`, grouped by kind then value.
 - `GET|POST /bills`, `PATCH|DELETE /bills/{id}` — `next_due_on` is derived from the recurrence;
@@ -1522,6 +1525,18 @@ three passes. The owner is never asked to type a statement password up front.
   (`INLINE_CARD_READS`), the rest are left to the background pass. `POST /unlock/password` resolves each
   `tried.format_id` (a seed id or a `statement_formats` id), learns or keeps as above and requeues that
   account's (or scope's) locked or unreadable statements. Someone else's account is a 404.
+- **Show a tried format (#547, ADR-0058 addendum).** `POST /unlock/reveal`
+  `{account_id | cas_scope, format_id}` (`unlock_answers.reveal_tried`) shows the owner, on tap, the
+  password one of the item's `tried` formats builds **now**: the same target (`_target`: the account's
+  newest statement's keys and context, or the CAS scope, which works with nothing waiting), the same
+  facts (`unlock.facts_for` over the current private facts) and the same recipe list the password answer
+  matches against, so the value is what capture tries. `recipes.build_all`'s **first** password is
+  returned (`{value, missing: []}`, exactly one value); when a fact the recipe uses is gone it answers
+  `{value: null, missing: [fields]}` (empty `missing` when what is absent is mail context, such as a loan
+  account number). Someone else's account, or one that is not a card or loan, is a 404
+  "Account not found."; a `format_id` not among the target's tried formats is a 404 "Format not found.".
+  Nothing is stored or requeued; the response (and its 404s) carry `Cache-Control: no-store`; the one log
+  line names the user, the target and the `format_id`, never the value.
 - **Hard rule.** No private-fact value, identity field or password is logged, returned, put in an
   exception, a view or a prompt, or sent to the LLM; a statement's text reaches the model only after the
   facts are masked.
