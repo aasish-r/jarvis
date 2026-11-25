@@ -4,6 +4,7 @@ import type {
   MemoryListResponse,
   MemoryPatch,
   PrivateFactPut,
+  PrivateFactReveal,
 } from "../types/memories";
 import api from "./client";
 
@@ -52,4 +53,13 @@ export async function clearMemories(): Promise<void> {
 export async function putPrivateFact(body: PrivateFactPut): Promise<Memory> {
   const res = await api.put<Memory>("/memories/private", body);
   return res.data;
+}
+
+/**
+ * One private fact's value, for the owner's own row (#547). Kept in component
+ * memory while shown, never in the query cache or browser storage.
+ */
+export async function revealPrivateFact(id: string): Promise<string> {
+  const res = await api.post<PrivateFactReveal>(`/memories/${id}/reveal`);
+  return res.data.value;
 }

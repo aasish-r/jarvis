@@ -43,6 +43,15 @@ export interface PrivateFactPut {
   value: string;
 }
 
+/**
+ * `POST /api/memories/{id}/reveal` (#547): one private fact's value, for the
+ * owner's own row only. Held in component memory while shown, never in the
+ * query cache or browser storage.
+ */
+export interface PrivateFactReveal {
+  value: string;
+}
+
 /** Where the fact came from: told, or distilled from a purchase comment. */
 export type MemorySource = "user_stated" | "journal_extracted" | "finance_note";
 

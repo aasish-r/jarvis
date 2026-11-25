@@ -111,6 +111,17 @@ class PrivateFactPut(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
+class PrivateFactReveal(BaseModel):
+    """``POST /api/memories/{memory_id}/reveal`` (#547): one private fact's value.
+
+    Only for the owner's own screen: the route answers ``Cache-Control: no-store``,
+    no capability can call it, and ``repr`` hides the value so no log or traceback
+    carries it.
+    """
+
+    value: str = Field(repr=False)
+
+
 class MemoryResponse(BaseModel):
     id: str
     text: str

@@ -235,6 +235,40 @@ class UnlockPasswordResponse(BaseModel):
     corrected_fact: CorrectedFact | None = None
 
 
+# --- Showing a tried format (#547) -------------------------------------------
+
+
+class TriedRevealRequest(BaseModel):
+    """``POST /api/finance/unlock/reveal``: the password one tried format builds now.
+
+    Exactly one of ``account_id`` and ``cas_scope`` names the bell item's target, as
+    in :class:`UnlockPasswordRequest`; ``format_id`` is one of its ``tried`` entries.
+    """
+
+    account_id: str | None = None
+    cas_scope: CasScope | None = None
+    format_id: str = Field(min_length=1, max_length=120)
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def _one_target(self) -> TriedRevealRequest:
+        if (self.account_id is None) == (self.cas_scope is None):
+            raise ValueError("exactly one of account_id and cas_scope is required")
+        return self
+
+
+class TriedRevealResponse(BaseModel):
+    """The built password, or the private facts it can no longer be built without.
+
+    Built on request from the owner's current facts and the format's recipe; nothing
+    is stored. ``value`` is ``None`` exactly when ``missing`` names a field. The route
+    answers ``Cache-Control: no-store``, and ``repr`` hides the value.
+    """
+
+    value: str | None = Field(default=None, repr=False)
+    missing: list[PrivateField] = Field(default_factory=list)
+
+
 # --- Web research -------------------------------------------------------------
 
 

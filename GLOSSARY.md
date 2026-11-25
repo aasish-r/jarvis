@@ -130,10 +130,11 @@ A detail Jarvis keeps encrypted in Memory and uses only in code, to open locked 
 owner's first name, last name, date of birth, PAN and mobile number, a card's last four digits (per
 card), a bank's customer ID (per institution) and, as a last resort, a statement's own password (per
 card or loan account, or per CAS scope). Its label ("Date of birth", "HDFC Regalia card") is shown in
-"What Jarvis knows" with the value hidden; the value is never logged, returned by an API, shown in a
-view, Pane or turn context, or sent to the LLM: reads say only that it is known. Jarvis asks for one
+"What Jarvis knows" with the value hidden until the owner taps Show on that row (or on a bell item's
+"Jarvis tried" line), one at a time and only briefly. Otherwise the value is never logged, listed by an
+API, shown in a view, Pane or turn context, or sent to the LLM: those reads say only that it is known. Jarvis asks for one
 in the bell only when a statement needs it, or saves it when the owner states it in the Conversation.
-Replaces the write-only Statement identity typed into Money settings. ADR-0058.
+Replaces the write-only Statement identity typed into Money settings. ADR-0058 (and its #547 addendum).
 _Avoid_: Statement identity (retired), profile, KYC, credentials (it is not an account login),
 secret (too broad).
 

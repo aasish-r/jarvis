@@ -77,6 +77,28 @@ could not be learned, and the question asked was the password, not the missing f
 - The Statement identity form, the CAS password card, `PUT /statement-identity`, `PUT /cas-password`
   and the `finance_statement_password` bell type are retired by the rest of #543.
 
+## Addendum (2026-11-25, #547): the owner sees a value on tap
+
+"Never returned by an API" bundled two rules: keep a value from the model, and keep it from the owner
+who typed it. The second bought little in a single-user app and cost the one check the owner needed
+when a statement wouldn't open. It is replaced by: **a value is never shown to the model or anywhere
+but its own row, on tap.**
+
+- Two reads return a value, one at a time: `POST /api/memories/{id}/reveal` (one active private row of
+  the owner) and `POST /api/finance/unlock/reveal` (the password one tried format builds now from the
+  owner's current facts and that format's recipe; nothing is stored). Both answer `Cache-Control:
+  no-store`, no capability calls them, nothing logs a value, and their models hide it in `repr`. No
+  endpoint lists values.
+- The value appears only in the row that asked for it (Settings › Memory, or a bell item's "Jarvis
+  tried" line) behind Show. One value is shown app-wide at a time, and it hides after 30 s, on Hide,
+  on a tab switch or on leaving the page. The client keeps it in component memory only, never in the
+  query cache or browser storage.
+- Still never: a View Component, the Pane, a turn context or system prompt, a stored message, action
+  or audit row, a log line, or the LLM. Asked for a value, the Assistant points to Show in Settings ›
+  Memory. `test_private_fact_leaks.py` covers both reads.
+- No password prompt or other confirmation before showing (the "Powerful but simple" rule); the
+  signed-in session is the gate, as for every other owner read.
+
 ## Status
 
 Accepted (2026-11-23).
