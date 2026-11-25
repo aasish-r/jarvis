@@ -62,6 +62,14 @@ test("a private fact is saved privately, hidden in Settings, replaceable and for
     await expect(row.getByRole("button", { name: /^Replace/ })).toBeVisible();
     await expect(row.getByRole("button", { name: /^Forget/ })).toBeVisible();
 
+    // AC1, AC3: Show reveals the PAN in its own row, with the caption; Hide puts it away.
+    await row.getByRole("button", { name: /^Show\b/ }).click();
+    await expect(row).toContainText(PAN);
+    await expect(row.getByText("Hides in 30 s")).toBeVisible();
+    await row.getByRole("button", { name: /^Hide\b/ }).click();
+    await expect(page.getByText(PAN)).toHaveCount(0);
+    await expect(row.getByText(/hidden|••••/i).first()).toBeVisible();
+
     // Replace works: the new value is taken and still never shown.
     await row.getByRole("button", { name: /^Replace/ }).click();
     // The replace field is a masked input (type=password has no textbox role).
