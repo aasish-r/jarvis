@@ -23,7 +23,7 @@ In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows")
 ## What you can do
 
 - **Review.** Facts are grouped as "People & home", "Rhythms & schedules", "Preferences", "Money" and "Other". Each shows where it came from, such as "You told me" or "Learned from your journal", and a schedule shows its next occurrence. The "Money" group holds spending values distilled from purchase comments.
-- **Private.** Details Jarvis uses only to open your locked statements (see below) are listed apart as "<label> · hidden", for example "Date of birth · hidden". You can **Replace** one (a masked box, nothing is shown back) or **Forget** it. The box shows how to type the detail, such as DD/MM/YYYY for a date of birth; a date also works as "7 Apr 1990". If Jarvis can't read what you typed, it says how to type it.
+- **Private.** Details Jarvis uses only to open your locked statements (see below) are listed apart as "<label> · hidden", for example "Date of birth · hidden". Tap **Show** to see a value, and **Hide** to put it away again. It shows until you tap Hide, show another, switch tabs or leave, or 30 seconds pass. You can also **Replace** one (a masked box) or **Forget** it. The box shows how to type the detail, such as DD/MM/YYYY for a date of birth; a date also works as "7 Apr 1990". If Jarvis can't read what you typed, it says how to type it.
 - **Edit.** Change a fact's text, category or schedule in place.
 - **Forget one.** Remove a single fact. This can't be undone.
 - **Pause learning.** Switch off "Let Jarvis remember things from our conversations" and no new facts are saved. What it already knows stays until you forget it.
@@ -33,7 +33,7 @@ In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows")
 
 Some things are too sensitive to leave lying around, yet Jarvis needs them to open locked bank, card, loan and fund statements for you. These are **private facts**: your first and last name, date of birth, PAN and mobile number, each card's last four digits, a bank's customer ID and, only as a last resort, a statement's own password.
 
-- They are kept encrypted. Jarvis uses them only to build statement passwords. It never shows them, never reads them aloud and never sends them to the AI model. Asked, the assistant can say only that a detail is known.
+- They are kept encrypted. Jarvis uses them only to build statement passwords. It never sends them to the AI model, and the assistant never sees or says a value. Asked, it can say only that a detail is known, and points you to **Show** in Settings › Memory. Only you can see a value, one at a time, by tapping Show on its own row.
 - You rarely add them yourself. When a locked statement needs one, the notification bell asks for just that detail, with a masked box you answer in place. See [Today](/modules/today/).
 - You can also say one in the conversation, such as "my PAN is ...". Jarvis saves it privately, says it saved it, and hides the value in that message. The assistant doesn't take a card's last four digits or a customer ID this way; the bell asks for those.
 - Forget one and Jarvis asks again the next time a statement needs it. If Jarvis learns a better format for your statements, it keeps the format, not your details.
@@ -54,5 +54,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 ## Words you'll see
 
 - **Fact**: one remembered thing, in your words.
-- **Private fact**: a detail kept encrypted and used only to open locked statements. Its value is always hidden.
+- **Private fact**: a detail kept encrypted and used only to open locked statements. Its value stays hidden until you tap Show.
 - **Provenance**: the line saying where Jarvis learned it.
