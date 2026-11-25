@@ -453,7 +453,7 @@ export function MemoryPanel() {
           <SectionLabel>Private</SectionLabel>
           <Text variant="muted" as="p" className="mt-1">
             Details Jarvis uses to open your statements. Their values stay
-            hidden.
+            hidden until you tap Show.
           </Text>
           <ul className="mt-1 divide-y divide-border-subtle">
             {privateFacts.map((memory) => (
