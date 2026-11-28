@@ -37,6 +37,7 @@ export function useJournal(selectedDate?: string) {
   const [loading, setLoading] = useState(true);
   const [extractionStatus, setExtractionStatus] = useState<string>("pending");
   const [wordCount, setWordCount] = useState(0);
+  const queryClient = useQueryClient();
   const timerRef = useRef<ReturnType<typeof setTimeout>>(null);
 
   useEffect(() => {
@@ -103,10 +104,14 @@ export function useJournal(selectedDate?: string) {
       // The rebuild returns only a count; re-read the entry so the status, the
       // button and the receipt line reflect what the run actually did.
       await refresh();
+      // The read adds margin notes and prompts; show them without a reload.
+      await queryClient.invalidateQueries({
+        queryKey: ["journal-margin", date],
+      });
     } finally {
       setExtracting(false);
     }
-  }, [text, save, date, refresh]);
+  }, [text, save, date, refresh, queryClient]);
 
   return {
     text,

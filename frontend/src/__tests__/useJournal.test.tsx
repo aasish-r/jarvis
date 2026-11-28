@@ -54,7 +54,7 @@ describe("useJournal.extract", () => {
     vi.clearAllMocks();
   });
 
-  it("leaves suggestion refresh to the server-declared effects after extract", async () => {
+  it("refreshes only the day's margin notes and prompts after a read", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -72,7 +72,10 @@ describe("useJournal.extract", () => {
     });
 
     expect(extractEntry).toHaveBeenCalledWith("2026-05-11");
-    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["journal-margin", "2026-05-11"],
+    });
   });
 
   it("allows editing text for a past selected date", async () => {

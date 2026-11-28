@@ -175,6 +175,17 @@ export function Journal() {
     }
   }
 
+  async function readEntry() {
+    try {
+      await extract();
+    } catch {
+      toast({
+        message: "Couldn't read this entry. Try again.",
+        tone: "danger",
+      });
+    }
+  }
+
   const entryEmpty = text.trim().length === 0;
   const promptList = (
     <JournalPrompts
@@ -214,11 +225,10 @@ export function Journal() {
     return "not extracted";
   }
 
-  const manualExtractionLabel =
-    extractionStatus === "failed" ? "Retry extraction" : "Extract now";
-  // A manual extraction is a full rebuild, so it is safe at any hour of any
-  // day; the button only needs text and something left to rebuild.
+  // Today's entry is read automatically (the server refuses a manual read for
+  // today), so the button exists only on past days.
   const canManuallyExtract =
+    !isToday &&
     text.trim().length > 0 &&
     ["pending", "stale", "failed"].includes(extractionStatus);
 
@@ -295,15 +305,11 @@ export function Journal() {
         <p className="text-label text-text-dim">{statusText()}</p>
         {canManuallyExtract && (
           <button
-            onClick={extract}
+            onClick={() => void readEntry()}
             disabled={extracting}
             className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {extracting
-              ? "Thinking…"
-              : isToday
-                ? "Extract insights"
-                : manualExtractionLabel}
+            {extracting ? "Thinking…" : "Read this entry"}
           </button>
         )}
       </div>

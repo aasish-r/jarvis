@@ -60,6 +60,7 @@ import { ToastProvider } from "../../ui";
 import { BoardCoachProvider } from "../../components/BoardCoachContext";
 import { ConversationRevealContext } from "../../components/conversationReveal";
 import { Journal } from "../../pages/Journal";
+import { extractEntry } from "../../api/journal";
 
 const send = vi.fn(async () => {});
 const reveal = vi.fn();
@@ -292,19 +293,19 @@ describe("Journal", () => {
     });
   });
 
-  it("offers a small extraction recovery action only for a pending past entry", async () => {
+  it("offers a small read action only for a pending past entry", async () => {
     mockReflections({ daily: null, weekly: null });
     renderAt("/journal?date=2026-08-01");
 
     expect(
-      await screen.findByRole("button", { name: "Extract now" }),
+      await screen.findByRole("button", { name: "Read this entry" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Extract insights/i }),
+      screen.queryByRole("button", { name: /Extract/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("reveals the rebuild button as soon as an extracted entry is edited", async () => {
+  it("never offers a manual read on today's entry, even after typing", async () => {
     const { getEntry } = await import("../../api/journal");
     vi.mocked(getEntry).mockResolvedValueOnce({
       date: "2026-08-02",
@@ -313,41 +314,51 @@ describe("Journal", () => {
       input_source_id: "entry-1",
       saved_at: "2026-08-02T10:00:00Z",
     });
-    mockReflections({ daily: null, weekly: null });
-    renderAt("/journal");
-
-    const editor = await screen.findByRole("textbox");
-    expect(
-      screen.queryByRole("button", { name: /Extract/i }),
-    ).not.toBeInTheDocument();
-
-    fireEvent.change(editor, { target: { value: "My entry, edited" } });
-
-    expect(
-      await screen.findByRole("button", { name: "Extract insights" }),
-    ).toBeEnabled();
-  });
-
-  it("offers the manual rebuild for today's stale entry at any hour", async () => {
-    const { getEntry } = await import("../../api/journal");
-    vi.mocked(getEntry).mockResolvedValueOnce({
-      date: "2026-08-02",
-      text: "My entry",
-      extraction_status: "stale",
-      input_source_id: "entry-1",
-      saved_at: "2026-08-02T10:00:00Z",
-    });
-    // Noon, well before the nightly run: the button is a rebuild, so it is
-    // available at any hour.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-08-02T12:00:00Z"));
     mockReflections({ daily: null, weekly: null });
     renderAt("/journal");
 
-    const button = await screen.findByRole("button", {
-      name: "Extract insights",
+    const editor = await screen.findByRole("textbox");
+    fireEvent.change(editor, { target: { value: "My entry, edited" } });
+
+    expect(
+      screen.queryByRole("button", { name: /Extract|Read this entry/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows notes the read produced on a past day without a reload", async () => {
+    mockReflections({ daily: null, weekly: null });
+    let read = false;
+    listJournalNotes.mockImplementation(async (date: string) => ({
+      date,
+      notes: read ? [{ ...NOTE, date }] : [],
+    }));
+    vi.mocked(extractEntry).mockImplementation(async () => {
+      read = true;
+      return { count: 1 } as never;
     });
-    expect(button).toBeEnabled();
+    renderAt("/journal?date=2026-08-03");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read this entry" }),
+    );
+
+    expect(await screen.findByText(NOTE.label)).toBeInTheDocument();
+  });
+
+  it("toasts when reading a past entry fails", async () => {
+    mockReflections({ daily: null, weekly: null });
+    vi.mocked(extractEntry).mockRejectedValue(new Error("boom"));
+    renderAt("/journal?date=2026-08-03");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read this entry" }),
+    );
+
+    expect(
+      await screen.findByText("Couldn't read this entry. Try again."),
+    ).toBeInTheDocument();
   });
 
   describe("prompts and margin (#549)", () => {
