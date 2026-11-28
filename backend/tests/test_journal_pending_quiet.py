@@ -179,3 +179,124 @@ async def test_a_conversation_staged_action_still_gets_its_reply(client, auth_he
     message = await db.get(Message, res.json()["message_id"])
     assert message.conversation_id == conversation.id
     assert message.content.startswith("Done — ")
+
+
+# --- every margin write runs in, and is recorded under, the day's thread -------
+
+
+async def _journal_thread(db) -> Conversation | None:
+    return await db.scalar(
+        select(Conversation).where(
+            Conversation.status == "journal", Conversation.journal_day == DAY
+        )
+    )
+
+
+async def _chosen_create(client, auth_headers, db) -> str:
+    """A note's ``tasks.create`` choice tapped before any read made the thread."""
+    await client.put(f"/api/journal/{DAY}", headers=auth_headers, json={"text": "Call Mum."})
+    user_id = await _user_id(db)
+    entry = await journal_service.get_entry(db, user_id, DAY)
+    note = JournalNote(
+        user_id=user_id,
+        entry_date=DAY,
+        input_source_id=entry.id,
+        source_line="Call Mum.",
+        state="needs_ok",
+        label="Call Mum: when?",
+        choices=[
+            {
+                "id": "sat",
+                "label": "Saturday",
+                "capability": "tasks.create",
+                "params": {"title": "Call Mum", "due_date": "2026-11-21"},
+            }
+        ],
+    )
+    db.add(note)
+    await db.commit()
+    assert await _journal_thread(db) is None
+    chosen = await client.post(
+        f"/api/journal/notes/{note.id}/choose", headers=auth_headers, json={"choice_id": "sat"}
+    )
+    assert chosen.status_code == 200
+    return chosen.json()["assistant_action_id"]
+
+
+async def test_a_margin_choice_records_its_action_in_the_days_journal_thread(
+    client, auth_headers, db
+):
+    action_id = await _chosen_create(client, auth_headers, db)
+
+    thread = await _journal_thread(db)
+    action = await db.get(AssistantAction, action_id)
+    assert thread is not None and action.conversation_id == thread.id
+
+
+async def test_undoing_a_margin_choice_never_creates_a_conversation(client, auth_headers, db):
+    action_id = await _chosen_create(client, auth_headers, db)
+    before = await _message_count(db)
+
+    undo = await client.post(f"/api/conversation/actions/{action_id}/undo", headers=auth_headers)
+
+    assert undo.status_code == 200 and undo.json()["message_id"] is None
+    assert await _active_conversations(db) == []
+    assert await _message_count(db) == before
+
+
+async def test_undoing_a_margin_action_recorded_without_a_thread_stays_quiet(
+    client, auth_headers, db
+):
+    """An older row recorded no thread: the note that holds it still marks it journal."""
+    action_id = await _chosen_create(client, auth_headers, db)
+    action = await db.get(AssistantAction, action_id)
+    action.conversation_id = None
+    await db.commit()
+
+    undo = await client.post(f"/api/conversation/actions/{action_id}/undo", headers=auth_headers)
+
+    assert undo.status_code == 200
+    assert await _active_conversations(db) == []
+
+
+async def test_a_staged_margin_choice_and_its_approval_carry_the_journal_thread(
+    client, auth_headers, db
+):
+    _, pending_id, _ = await _staged_delete(client, auth_headers, db)
+    thread = await _journal_thread(db)
+    pending = await actions_service.get_active_pending(db, pending_id)
+    assert thread is not None and pending.conversation_id == thread.id
+
+    await client.post(
+        f"/api/conversation/pending-actions/{pending_id}/approve", headers=auth_headers
+    )
+    action = await db.scalar(
+        select(AssistantAction).where(AssistantAction.capability_name == "tasks.delete")
+    )
+    undo = await client.post(f"/api/conversation/actions/{action.id}/undo", headers=auth_headers)
+
+    assert action.conversation_id == thread.id
+    assert undo.status_code == 200
+    assert await _active_conversations(db) == []
+
+
+async def test_approving_a_note_staged_without_a_thread_records_in_the_journal_thread(
+    client, auth_headers, db
+):
+    """An older staged row recorded no thread: approval still runs in the day's thread."""
+    _, pending_id, _ = await _staged_delete(client, auth_headers, db)
+    pending = await actions_service.get_active_pending(db, pending_id)
+    pending.conversation_id = None
+    await db.commit()
+
+    res = await client.post(
+        f"/api/conversation/pending-actions/{pending_id}/approve", headers=auth_headers
+    )
+
+    assert res.status_code == 200 and res.json()["message_id"] is None
+    action = await db.scalar(
+        select(AssistantAction).where(AssistantAction.capability_name == "tasks.delete")
+    )
+    thread = await _journal_thread(db)
+    assert thread is not None and action.conversation_id == thread.id
+    assert await _active_conversations(db) == []

@@ -22,6 +22,7 @@ from app.domains.coaching.digest import (
     CoachingDigestItem,
     accept_prompt,
     build_digest,
+    coach_digest,
     digest_item_payload,
     prompt_question,
 )
@@ -47,12 +48,15 @@ async def generate_daily_with_digest(
 ) -> DailyReflection:
     """Build the digest, then generate the daily summary that includes it.
 
-    The summary prompt receives the digest exactly as the API returns it
-    (``digest_item_payload``), so the narrative and the answerable list cannot
-    drift apart. Building is idempotent, which keeps the scheduler safe to
+    The summary prompt receives the digest exactly as ``GET /api/coaching/digest``
+    returns it: the coach items only (``coach_digest``), each as
+    ``digest_item_payload``. So the narrative and the answerable list cannot
+    drift apart. Journal prompts are not in it: a tapped prompt already sits in
+    the entry as a "Jarvis asked" line, which the reflection prompt reads as
+    Jarvis's question. Building is idempotent, which keeps the scheduler safe to
     re-run.
     """
-    items = await build_digest(db, user_id, today=local_date)
+    items = coach_digest(await build_digest(db, user_id, today=local_date))
     payload = [digest_item_payload(item) for item in items]
     return await generate_if_missing(
         db,

@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.assistant_actions import service as actions_service
-from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation
+from app.domains.conversation.service import get_or_create_journal_thread
 from app.domains.journal.models import (
     NOTE_STATE_DECLINED,
     NOTE_STATE_DONE,
@@ -147,16 +147,6 @@ async def list_notes(db: AsyncSession, user_id: str, entry_date: date) -> Journa
     return JournalNotesResponse(date=entry_date, notes=responses)
 
 
-async def _journal_thread_id(db: AsyncSession, user_id: str, entry_date: date) -> str | None:
-    return await db.scalar(
-        select(Conversation.id).where(
-            Conversation.user_id == user_id,
-            Conversation.status == CONVERSATION_STATUS_JOURNAL,
-            Conversation.journal_day == entry_date,
-        )
-    )
-
-
 def _ref_from_output(capability_name: str, output: object) -> tuple[str | None, str | None]:
     ref_type = _REF_TYPES.get(capability_name.split(".", 1)[0])
     if ref_type is None or not isinstance(output, dict):
@@ -220,7 +210,10 @@ async def choose(
         outcome = await trust.execute(
             db,
             user_id=user_id,
-            conversation_id=await _journal_thread_id(db, user_id, note.entry_date),
+            # Always the day's hidden thread, created if no read made it yet:
+            # the recorded action or staged write then carries the thread, so
+            # undo / approve / reject from the margin stay quiet (ADR-0059 §6).
+            conversation_id=(await get_or_create_journal_thread(db, user_id, note.entry_date)).id,
             capability=capability,
             params=params,
         )

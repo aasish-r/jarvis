@@ -15,10 +15,17 @@ test("the journal shows prompts, takes an asked line, and the margin notes and u
   expect(token).toBeTruthy();
   const headers = { Authorization: `Bearer ${token}` };
 
-  // Today's date as the app sees it (local calendar day).
-  const today = await page.evaluate(() =>
-    new Date().toLocaleDateString("en-CA"),
+  // The day the journal page itself opens on: read it off the entry request
+  // the page makes, so the spec and the app can never disagree about "today".
+  const entryRequest = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      /\/api\/journal\/\d{4}-\d{2}-\d{2}$/.test(
+        new URL(request.url()).pathname,
+      ),
   );
+  await page.goto("/journal");
+  const today = new URL((await entryRequest).url()).pathname.split("/").pop()!;
   const entryUrl = `/api/journal/${today}`;
 
   // Start from an empty entry, remembering any existing text to restore it.
@@ -31,7 +38,7 @@ test("the journal shows prompts, takes an asked line, and the margin notes and u
   }
 
   try {
-    await page.goto("/journal");
+    await page.reload();
     const editor = page.getByPlaceholder("Start writing…");
     await expect(editor).toBeVisible();
 
@@ -51,15 +58,53 @@ test("the journal shows prompts, takes an asked line, and the margin notes and u
     await page.keyboard.press("Control+End");
     await page.keyboard.type(`\n${line}`);
 
+    // Wait for the read to note this exact line (not whichever note is first).
+    // The margin shows no ids, so the API names the note and its label.
+    type Note = {
+      id: string;
+      source_line: string;
+      state: string;
+      label: string;
+    };
+    const notesUrl = `${entryUrl}/notes`;
+    const readNotes = async (): Promise<Note[]> => {
+      const res = await page.request.get(notesUrl, { headers });
+      return res.ok() ? ((await res.json()) as { notes: Note[] }).notes : [];
+    };
+    let mine: Note | undefined;
+    await expect
+      .poll(
+        async () => {
+          mine = (await readNotes()).find((n) => n.source_line.trim() === line);
+          return mine?.state ?? "";
+        },
+        { timeout: 3 * 60_000, intervals: [5_000] },
+      )
+      .toBe("done");
+
     const margin = page.getByRole("region", { name: "Journal margin" });
-    const note = margin.getByTestId("journal-note").first();
-    await expect(note).toBeVisible({ timeout: 3 * 60_000 });
+    const noteLabelled = (label: string) =>
+      margin
+        .getByTestId("journal-note")
+        .filter({ has: page.getByText(label, { exact: true }) });
+    const note = noteLabelled(mine!.label);
+    // The margin polls the same notes; allow it a few refresh cycles.
+    await expect(note).toBeVisible({ timeout: 60_000 });
     await expect(note).toHaveAttribute("data-state", "done");
 
-    // Undo shows the note as undone.
+    // Undo shows the same note as undone (its label may fall back once the
+    // record is gone, so re-read it by id).
     await note.getByRole("button", { name: /^Undo:/ }).click();
-    await expect(note).toHaveAttribute("data-state", "undone");
-    await expect(note.getByText("Undone")).toBeVisible();
+    await expect
+      .poll(
+        async () => (await readNotes()).find((n) => n.id === mine!.id)?.state,
+      )
+      .toBe("undone");
+    const undone = noteLabelled(
+      (await readNotes()).find((n) => n.id === mine!.id)!.label,
+    );
+    await expect(undone).toHaveAttribute("data-state", "undone");
+    await expect(undone.getByText("Undone")).toBeVisible();
   } finally {
     // Put the entry back as it was found.
     await page.request.put(entryUrl, {

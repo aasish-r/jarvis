@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
-from sqlalchemy import column, select, table
+from sqlalchemy import Date, column, or_, select, table
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,7 @@ from app.domains.conversation.service import (
     find_seeded_coaching_message,
     get_active,
     get_or_create_active,
+    get_or_create_journal_thread,
     list_messages,
     seed_coaching_message,
 )
@@ -792,37 +793,54 @@ async def _execute_suggestion(db: AsyncSession, user_id: str, suggestion_id: str
 #: The journal's notes table, named rather than imported: the conversation
 #: domain must not import the journal domain (it would close a domain cycle).
 _JOURNAL_NOTES = table(
-    "journal_notes", column("id"), column("user_id"), column("pending_action_id")
+    "journal_notes",
+    column("id"),
+    column("user_id"),
+    column("entry_date", Date),
+    column("pending_action_id"),
+    column("assistant_action_id"),
 )
 
 
-async def _in_journal_thread(db: AsyncSession, user_id: str, conversation_id: str | None) -> bool:
-    """Whether ``conversation_id`` is one of the user's hidden journal threads."""
-    if conversation_id is None:
-        return False
-    conversation = await db.get(Conversation, conversation_id)
-    return (
-        conversation is not None
-        and conversation.user_id == user_id
-        and conversation.status == CONVERSATION_STATUS_JOURNAL
-    )
+async def _journal_thread_of(
+    db: AsyncSession,
+    user_id: str,
+    conversation_id: str | None,
+    *,
+    pending_id: str | None = None,
+    action_id: str | None = None,
+) -> str | None:
+    """The hidden journal thread a staged or applied action belongs to.
 
-
-async def _staged_by_the_journal(db: AsyncSession, user_id: str, pending) -> bool:
-    """Whether a pending action was staged by a journal read or a margin tap.
-
-    Either its conversation is a hidden journal thread, or a Journal note holds
-    it (a note tapped before the day's thread existed stages with no thread).
+    ``None`` means the journal did not make it. Otherwise it is the action's
+    own thread, or, when a Journal note holds the action (``pending_id`` or
+    ``action_id``) but no thread was recorded (a row from before every margin
+    tap ran in the thread), the note's day thread, created if missing. Approve,
+    reject and undo all classify through this, so they agree.
     """
-    if await _in_journal_thread(db, user_id, pending.conversation_id):
-        return True
-    note_id = await db.scalar(
-        select(_JOURNAL_NOTES.c.id).where(
-            _JOURNAL_NOTES.c.user_id == user_id,
-            _JOURNAL_NOTES.c.pending_action_id == pending.id,
-        )
+    if conversation_id is not None:
+        conversation = await db.get(Conversation, conversation_id)
+        if (
+            conversation is not None
+            and conversation.user_id == user_id
+            and conversation.status == CONVERSATION_STATUS_JOURNAL
+        ):
+            return conversation.id
+    held_by = []
+    if pending_id is not None:
+        held_by.append(_JOURNAL_NOTES.c.pending_action_id == pending_id)
+    if action_id is not None:
+        held_by.append(_JOURNAL_NOTES.c.assistant_action_id == action_id)
+    if not held_by:
+        return None
+    entry_date = await db.scalar(
+        select(_JOURNAL_NOTES.c.entry_date)
+        .where(_JOURNAL_NOTES.c.user_id == user_id, or_(*held_by))
+        .limit(1)
     )
-    return note_id is not None
+    if entry_date is None:
+        return None
+    return (await get_or_create_journal_thread(db, user_id, entry_date)).id
 
 
 async def _execute_pending(
@@ -843,19 +861,20 @@ async def _execute_pending(
         # Lost the race (or it expired between the check and the consume).
         raise HTTPException(status_code=409, detail="This action has already been handled")
 
-    # A write the journal reader staged belongs to the day's hidden journal
-    # thread: approving or rejecting it from the Journal margin runs there and
-    # posts nothing into the user's Conversation (ADR-0059 §6).
-    from_journal = await _staged_by_the_journal(db, user_id, pending)
+    # A write the journal staged belongs to the day's hidden journal thread:
+    # approving or rejecting it from the Journal margin runs there, records
+    # there, and posts nothing into the user's Conversation (ADR-0059 §6).
+    journal_thread_id = await _journal_thread_of(
+        db, user_id, pending.conversation_id, pending_id=pending.id
+    )
+    from_journal = journal_thread_id is not None
     if reject:
         if not from_journal:
             conversation = await get_or_create_active(db, user_id)
             await append_message(db, conversation.id, "assistant", "Okay, I won't do that.")
         await db.commit()
         return {"status": "rejected"}
-    conversation_id = (
-        pending.conversation_id if from_journal else (await get_or_create_active(db, user_id)).id
-    )
+    conversation_id = journal_thread_id or (await get_or_create_active(db, user_id)).id
 
     capability = registry.get(pending.capability_name)
     if capability is None:
@@ -974,15 +993,14 @@ async def undo_action_route(
     if capability is None:
         raise HTTPException(status_code=409, detail="That capability is no longer available")
     params = capability.input_schema.model_validate(action.undo_params or {})
-    # Undo from the Journal margin reverses a write the journal reader made in
-    # the day's hidden thread; it runs there and posts nothing into the user's
+    # Undo from the Journal margin reverses a write the journal made in the
+    # day's hidden thread; it runs there and posts nothing into the user's
     # Conversation (ADR-0059 §6).
-    from_journal = await _in_journal_thread(db, current_user.id, action.conversation_id)
-    conversation_id = (
-        action.conversation_id
-        if from_journal
-        else (await get_or_create_active(db, current_user.id)).id
+    journal_thread_id = await _journal_thread_of(
+        db, current_user.id, action.conversation_id, action_id=action.id
     )
+    from_journal = journal_thread_id is not None
+    conversation_id = journal_thread_id or (await get_or_create_active(db, current_user.id)).id
     try:
         result = await trust.run_capability(
             db,

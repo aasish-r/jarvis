@@ -19,7 +19,8 @@ export async function clearConversation(): Promise<Conversation> {
 
 export interface PendingActionResolution {
   status: string;
-  message_id?: string;
+  /** Null when nothing was posted (an answer from the Journal margin). */
+  message_id?: string | null;
   views?: ViewReference[];
 }
 

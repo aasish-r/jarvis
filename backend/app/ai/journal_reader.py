@@ -85,8 +85,8 @@ from app.domains.coaching.digest_models import (
     JOURNAL_PROMPT_REF_TYPE,
     CoachingDigestItem,
 )
-from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation
-from app.domains.conversation.service import append_message
+from app.domains.conversation.models import Conversation
+from app.domains.conversation.service import append_message, get_or_create_journal_thread
 from app.domains.journal.asked_lines import ASKED_PREFIX, is_asked_line, owner_lines
 from app.domains.journal.models import (
     NOTE_STATE_DECLINED,
@@ -318,20 +318,7 @@ class JournalReadResult:
 
 async def journal_thread(db: AsyncSession, user_id: str, day: date) -> Conversation:
     """The day's hidden journal thread, created on first read. Never ``active``."""
-    existing = (
-        await db.execute(
-            select(Conversation).where(
-                Conversation.user_id == user_id,
-                Conversation.journal_day == day,
-            )
-        )
-    ).scalar_one_or_none()
-    if existing is not None:
-        return existing
-    thread = Conversation(user_id=user_id, status=CONVERSATION_STATUS_JOURNAL, journal_day=day)
-    db.add(thread)
-    await db.flush()
-    return thread
+    return await get_or_create_journal_thread(db, user_id, day)
 
 
 # --- target lines ---------------------------------------------------------------

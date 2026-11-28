@@ -25,7 +25,7 @@ Owns the once-a-day AI reflection: a short narrative and one reflection question
 ## Coach-owned content (#185/#186)
 
 - `daily_reflections` must not import coaching. The orchestration lives in `app/ai/coaching_digest.py`:
-  `generate_daily_with_digest(db, user_id, local_date, user_name, llm=...)` builds the day's digest through `coaching.digest.build_digest`, then calls `generate_if_missing(..., digest_items=[...])`; `generate_digest_for_user` assembles the digest alone.
+  `generate_daily_with_digest(db, user_id, local_date, user_name, llm=...)` builds the day's digest through `coaching.digest.build_digest`, keeps only the coach items the digest API returns (`coaching.digest.coach_digest`: no journal prompts, no `accepted` or `retired` rows), then calls `generate_if_missing(..., digest_items=[...])`; `generate_digest_for_user` assembles the digest alone.
 - `generate_if_missing` reads `push_level` from the settings domain, aggregates the day via `app.ai.narration.aggregate_day`, passes the digest to `daily_reflection_prompt`, calls the LLM through the injected `LLMClient` (defaulting to `get_llm_client()`), and logs the call to the audit domain.
 - `daily_reflection_prompt` may reference at most the supplied digest items. It must not invent an observation from `day_data`, and it never says "you promised".
 - Every generated reflection declares the `journal` Effect (`write_effect(EffectResource.journal)`); the `journal` resource owns the `journal-reflections` query key. The scheduler path collects it but never drains it.

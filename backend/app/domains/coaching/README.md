@@ -320,15 +320,19 @@ the daily summary (`daily_reflections`) persists and narrates it.
   `answer` endpoint is unchanged, and so are the Android reads:
   `GET /api/coaching/digest` and the device `GET /api/coaching/device/today`
   digest return only `source = coach` rows in the statuses the phone knows
-  (`pending | answered | expired`, `digest_router.android_digest`), never a
+  (`pending | answered | expired`, `digest.coach_digest`), never a
   journal-source, `accepted` or `retired` row. The weekly, monthly and daily reflection
   prompts (`ai/prompts.py`) split entries into the owner's lines and
   `jarvis_asked` {question, answer} pairs and forbid quoting a question as the
   owner's words.
 - **Orchestration.** `app/ai/coaching_digest.py` is the only module that imports
-  both domains: `generate_daily_with_digest` builds the digest, then calls the
-  existing daily-reflection generator with a frozen payload, so the narrative
-  and the answerable list cannot drift. No notification rows are written.
+  both domains: `generate_daily_with_digest` builds the digest, keeps the same
+  `coach_digest` list the digest API returns, then calls the existing
+  daily-reflection generator with that frozen payload, so the narrative and the
+  answerable list cannot drift. Journal prompts and `accepted` / `retired` rows
+  are not narrated as digest items: a tapped prompt already sits in the entry as
+  a "Jarvis asked" line, which the reflection prompt reads as Jarvis's question.
+  No notification rows are written.
 
 Writes declare the `coaching` Effect; the daily-reflection write declares
 `journal` as before. Schema: table `coaching_digest_items` plus

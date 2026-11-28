@@ -228,3 +228,48 @@ async def test_daily_summary_prompt_receives_the_digest_and_forbids_inventing(db
     assert "must never invent" in llm.system_prompt
     assert "never say the user promised" in llm.system_prompt.lower()
     assert [entry["statement"] for entry in reflection.digest_items] == [item.statement]
+
+
+async def test_daily_summary_narrates_exactly_the_digest_the_api_returns(client, auth_headers, db):
+    """Journal prompts and tapped or retired rows stay out of the reflection (#549)."""
+    from sqlalchemy import select
+
+    from app.core.models import User
+
+    user = await db.scalar(select(User).where(User.email == "daily@example.com"))
+    day = date(2026, 8, 3)
+
+    def item(kind: str, **fields) -> CoachingDigestItem:
+        values = dict(
+            user_id=user.id,
+            day=day,
+            kind=kind,
+            ref_type="",
+            ref_id="",
+            statement=f"{kind} statement",
+            question=f"{kind} question?",
+            status="pending",
+        )
+        values.update(fields)
+        return CoachingDigestItem(**values)
+
+    db.add_all(
+        [
+            item("coach_open"),
+            item("coach_answered", status="answered"),
+            item("coach_tapped", status="accepted"),
+            item("coach_retired", status="retired"),
+            item("journal_question", source="journal", ref_type="journal", statement=""),
+        ]
+    )
+    await db.flush()
+    llm = _StubLLM()
+
+    reflection = await generate_daily_with_digest(db, user.id, day, user.name, llm=llm)
+    digest = await client.get(f"/api/coaching/digest?date={day.isoformat()}", headers=auth_headers)
+
+    api_ids = [i["id"] for i in digest.json()["items"]]
+    assert sorted(api_ids) == sorted(i["id"] for i in reflection.digest_items)
+    assert {i["kind"] for i in reflection.digest_items} == {"coach_open", "coach_answered"}
+    assert "journal_question question?" not in llm.user_message
+    assert "coach_tapped statement" not in llm.user_message

@@ -1,11 +1,12 @@
 import logging
 from collections.abc import Callable, Sequence
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.conversation.models import Conversation, Message
+from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation, Message
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,34 @@ async def get_or_create_active(db: AsyncSession, user_id: str) -> Conversation:
 
     logger.info("Conversation created user=%s id=%s", user_id, conversation.id)
     return conversation
+
+
+async def get_or_create_journal_thread(db: AsyncSession, user_id: str, day: date) -> Conversation:
+    """The day's hidden journal thread, created on first use (ADR-0059 §1).
+
+    Every journal-originated write runs in, and is recorded under, this thread:
+    a read, a tapped margin choice, and an approve, reject or undo from the
+    margin. It is never ``active``, so it can never become the user's
+    Conversation. A concurrent create loses to ``uq_conversations_journal_day``
+    inside a savepoint, so the caller's transaction survives.
+    """
+    query = select(Conversation).where(
+        Conversation.user_id == user_id, Conversation.journal_day == day
+    )
+    existing = (await db.execute(query)).scalar_one_or_none()
+    if existing is not None:
+        return existing
+    thread = Conversation(user_id=user_id, status=CONVERSATION_STATUS_JOURNAL, journal_day=day)
+    try:
+        async with db.begin_nested():
+            db.add(thread)
+            await db.flush()
+    except IntegrityError:
+        existing = (await db.execute(query)).scalar_one_or_none()
+        if existing is None:
+            raise
+        return existing
+    return thread
 
 
 async def list_messages(db: AsyncSession, conversation_id: str) -> list[Message]:

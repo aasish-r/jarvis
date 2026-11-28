@@ -47,6 +47,8 @@ from app.domains.coaching.digest_models import (
     DIGEST_SOURCE_COACH,
     DIGEST_SOURCE_JOURNAL,
     DIGEST_STATUS_ACCEPTED,
+    DIGEST_STATUS_ANSWERED,
+    DIGEST_STATUS_EXPIRED,
     DIGEST_STATUS_PENDING,
     CoachingDigestItem,
 )
@@ -385,7 +387,31 @@ def digest_item_payload(item: CoachingDigestItem) -> dict:
     }
 
 
+#: The statuses the coach digest shows (#186). ``accepted`` and ``retired`` are
+#: journal-page states (#549) the phone and the daily reflection never see.
+COACH_DIGEST_STATUSES = frozenset(
+    {DIGEST_STATUS_PENDING, DIGEST_STATUS_ANSWERED, DIGEST_STATUS_EXPIRED}
+)
+
+
+def coach_digest(items: list[CoachingDigestItem]) -> list[CoachingDigestItem]:
+    """The digest as the reads return it: coach-source rows in the known statuses.
+
+    ``GET /api/coaching/digest``, the device ``/device/today`` digest and the
+    daily reflection's ``digest_items`` all use this one list. Journal-source
+    prompts and tapped (``accepted``) or answered-in-writing (``retired``) rows
+    belong to the journal page: a tapped prompt already sits in the entry as a
+    "Jarvis asked" line, which the reflection prompt reads as Jarvis's question.
+    """
+    return [
+        item
+        for item in items
+        if item.source == DIGEST_SOURCE_COACH and item.status in COACH_DIGEST_STATUSES
+    ]
+
+
 __all__ = [
+    "COACH_DIGEST_STATUSES",
     "DIGEST_ANSWER_STATUSES",
     "DIGEST_CAP",
     "DIGEST_STATUSES",
@@ -393,6 +419,7 @@ __all__ = [
     "accept_prompt",
     "answer_digest_item",
     "build_digest",
+    "coach_digest",
     "digest_item_payload",
     "get_digest_item",
     "journal_prompts",
