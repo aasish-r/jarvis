@@ -136,4 +136,32 @@ describe("JournalMargin", () => {
       unmount();
     }
   });
+
+  it("grows to cover notes placed beyond the editor, so nothing below is overlapped", () => {
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.querySelector("[data-testid='journal-note']") ? 60 : 0;
+      });
+    try {
+      render(
+        <JournalMargin
+          notes={[
+            note({ id: "n1", source_line: "Paid the electric bill" }),
+            note({ id: "n2", source_line: "Tired" }),
+          ]}
+          text={"Paid the electric bill\nTired"}
+          lineTops={[900, 920]}
+          layout="column"
+          onAct={vi.fn()}
+          onDiscuss={vi.fn()}
+        />,
+      );
+      // n1 at 900, n2 pushed to 968; its bottom is 1028.
+      const margin = screen.getByTestId("journal-margin");
+      expect(parseInt(margin.style.minHeight, 10)).toBeGreaterThanOrEqual(1028);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

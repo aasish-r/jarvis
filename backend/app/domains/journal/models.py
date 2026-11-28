@@ -120,6 +120,11 @@ class JournalNote(OwnedBase, TimestampMixin):
       A note has choices or a pending action, never both.
     - ``chosen_choice_id``: the choice the owner tapped (or the reader settled
       on from later writing), once one ran.
+    - ``settled_line``: the owner-written line whose writing settled a ``needs_ok``
+      note ("Calling Mum on Sunday after lunch."), when later writing did it.
+      Context for the reader, so an edit to either line corrects the note's
+      action; the margin stays anchored to ``source_line``. Cleared when a
+      correction moves ``source_line`` onto the edited line.
     """
 
     __tablename__ = "journal_notes"
@@ -138,3 +143,4 @@ class JournalNote(OwnedBase, TimestampMixin):
     pending_action_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     choices: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     chosen_choice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    settled_line: Mapped[str | None] = mapped_column(Text, nullable=True)

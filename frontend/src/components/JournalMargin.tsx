@@ -154,6 +154,7 @@ export function JournalMargin({
   const [open, setOpen] = useState(false);
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const [tops, setTops] = useState<number[]>([]);
+  const [height, setHeight] = useState(0);
 
   const placed = notes
     .map((note) => ({ note, line: noteLineIndex(text, note) }))
@@ -163,12 +164,18 @@ export function JournalMargin({
   useLayoutEffect(() => {
     if (layout !== "column") return;
     let floor = 0;
+    let bottom = 0;
     const next = placed.map((p, i) => {
       const desired = lineTops?.[p.line] ?? 0;
       const top = Math.max(desired, floor);
-      floor = top + (refs.current[i]?.offsetHeight ?? 0) + 8;
+      const noteBottom = top + (refs.current[i]?.offsetHeight ?? 0);
+      floor = noteBottom + 8;
+      bottom = Math.max(bottom, noteBottom);
       return top;
     });
+    // Notes are absolute, so the column must grow to the last note or the
+    // content below the entry sits underneath it.
+    setHeight(bottom);
     setTops((prev) =>
       prev.length === next.length && prev.every((v, i) => v === next[i])
         ? prev
@@ -212,6 +219,7 @@ export function JournalMargin({
       aria-label="Journal margin"
       data-testid="journal-margin"
       className="relative w-56 shrink-0"
+      style={{ minHeight: height }}
     >
       {placed.map(({ note }, i) => (
         <div

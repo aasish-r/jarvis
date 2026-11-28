@@ -152,8 +152,10 @@ JOURNAL_READ_PROMPT = (
     "'Jarvis asked:' are your own earlier questions, "
     "never the user's words; the lines beneath one are the user's answer. When "
     "new writing settles an OPEN NOTE, call journal__settle_note with the choice "
-    "it picks. When a target line is an edited version of a DONE NOTE's line "
-    "('Friday' became 'Saturday'), correct that record with the matching update "
+    "it picks and source_line, the target line that answers it. When a target "
+    "line is an edited version of a DONE NOTE's line "
+    "('Friday' became 'Saturday', or the line that settled it was edited), "
+    "correct that record with the matching update "
     "tool and pass journal_corrects_note_id. A line that disappeared undoes "
     "nothing. When the writing already answers an OPEN PROMPT, call "
     "journal__retire_prompt. When a target line opens a thread worth reflecting "
@@ -217,6 +219,10 @@ JOURNAL_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 {
                     "note_id": {"type": "string"},
                     "choice_id": {"type": "string"},
+                    "source_line": {
+                        "type": "string",
+                        "description": "The exact target line whose writing settles the note.",
+                    },
                     "arguments": {"type": "object"},
                 },
                 ["note_id", "choice_id"],
@@ -261,6 +267,7 @@ class _AskOwnerArgs(BaseModel):
 class _SettleArgs(BaseModel):
     note_id: str
     choice_id: str
+    source_line: str | None = None
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -598,6 +605,7 @@ class _Read:
         corrected = self.notes.get(corrects) if isinstance(corrects, str) else None
         if corrected is not None and corrected.state == NOTE_STATE_DONE:
             corrected.source_line = line
+            corrected.settled_line = None
             corrected.label = summary
             # Keep the note's original action: Undo must reverse what the note
             # did (remove the task it created), not only this correction.
@@ -684,6 +692,11 @@ class _Read:
         if choice is None:
             return {"error": f"Unknown choice; choices are {[c.get('id') for c in note.choices]}."}
         note.chosen_choice_id = choice["id"]
+        note.settled_line = (
+            _resolve_line(args.source_line, self.lines) if args.source_line else None
+        )
+        if note.settled_line is None and self.lines:
+            note.settled_line = self.lines[0]
         if choice.get("capability") is None:
             note.state = NOTE_STATE_DECLINED
             await self.db.flush()
@@ -699,9 +712,11 @@ class _Read:
         )
         if error is not None:
             note.chosen_choice_id = None
+            note.settled_line = None
             return {"error": error}
         if outcome.outcome is trust.TrustOutcome.noop:
             note.chosen_choice_id = None
+            note.settled_line = None
             return {"status": "nothing_matched", "message": outcome.message}
         if outcome.outcome is trust.TrustOutcome.staged:
             # A destructive choice still waits for the owner's approval.
@@ -712,6 +727,7 @@ class _Read:
             return {"status": "needs_ok", "note_id": note.id}
         if assistant.result_needs_clarification(outcome.result):
             note.chosen_choice_id = None
+            note.settled_line = None
             return outcome.result.output
         ref_type, ref_id = _ref_from_output(capability, outcome.result.output)
         if outcome.action is not None:
@@ -817,7 +833,10 @@ def _read_message(
         parts += ["", "DONE NOTES (already applied; correct one if its line was edited):"]
         for note in done_notes:
             ref = f" ({note.ref_type} {note.ref_id})" if note.ref_id else ""
-            parts.append(f"- note {note.id}: {note.label!r}{ref} from line {note.source_line!r}")
+            settled = f", settled by line {note.settled_line!r}" if note.settled_line else ""
+            parts.append(
+                f"- note {note.id}: {note.label!r}{ref} from line {note.source_line!r}{settled}"
+            )
     if prompts:
         parts += ["", "OPEN PROMPTS (retire one the writing already answers):"]
         parts += [f"- prompt {p.id}: {p.question!r}" for p in prompts]
