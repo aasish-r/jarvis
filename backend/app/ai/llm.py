@@ -100,6 +100,16 @@ def describe_parse_error(exc: Exception) -> str:
     return type(exc).__name__
 
 
+def _schema_instruction(response_model: type[BaseModel]) -> str:
+    """System-prompt text that pins the reply to ``response_model``'s JSON schema."""
+    schema = json.dumps(response_model.model_json_schema(), separators=(",", ":"))
+    return (
+        "Respond with a single JSON object that validates against this JSON schema, "
+        "using exactly these field names and no others, and nothing outside the JSON:\n"
+        f"{schema}"
+    )
+
+
 def _strip_json_fences(text: str) -> str:
     m = _FENCE_RE.search(text)
     return m.group(1).strip() if m else text.strip()
@@ -216,8 +226,15 @@ class LiteLLMClient:
         temperature: float | None = None,
     ) -> str | T:
         messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
+        system_content = system_prompt
+        if response_model is not None:
+            # The reply is parsed against this model, so the model is told the
+            # exact shape; a prompt that only says "matching the schema" leaves
+            # field names to a guess (Haiku guessed wrong, forcing a repair call).
+            schema_note = _schema_instruction(response_model)
+            system_content = f"{system_prompt}\n\n{schema_note}" if system_prompt else schema_note
+        if system_content:
+            messages.append({"role": "system", "content": system_content})
         messages.append({"role": "user", "content": prompt})
 
         logger.info("LLM call model=%s prompt_len=%d", self.model, len(prompt))
