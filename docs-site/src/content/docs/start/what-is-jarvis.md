@@ -47,7 +47,7 @@ The top navigation groups them like this.
   - [Mental](/modules/mental-health/): mental focus and wellbeing.
   - [Whole health](/modules/whole-health/): your health record and visit briefs.
 - **Reflect**
-  - [Journal](/modules/journal/): daily writing, with reflections beneath it.
+  - [Journal](/modules/journal/): daily writing that Jarvis reads and acts on, with notes in the margin and reflections beneath it.
   - [Learnings](/modules/learnings/): lessons worth keeping.
 - **Money**: accounts, spending, bills and what is [available](/modules/money/).
 - **Settings**: profile, coaching, connections and [what Jarvis remembers](/modules/settings/).
