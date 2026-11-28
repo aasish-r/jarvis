@@ -97,7 +97,7 @@ async def test_a_yearly_bill_that_already_passed_this_year_reserves_nothing_unti
 async def test_a_keyed_bill_stops_reserving_once_its_cycle_has_a_payment(db, sample_user):
     user_id = sample_user.id
     await _bank(db, user_id)
-    await _bill(db, user_id, payee_match_key="netflix")
+    created = await _bill(db, user_id, payee_match_key="netflix")
     assert await _bills_due(db, user_id) == 49_900
 
     await _pay(db, user_id, date(2026, 11, 17), merchant="NETFLIX *4821")
@@ -105,7 +105,8 @@ async def test_a_keyed_bill_stops_reserving_once_its_cycle_has_a_payment(db, sam
     overview = await service.get_overview(db, user_id, as_of=TODAY)
     assert overview.components.bills_due_minor == 0
     assert overview.bills == []
-    bill = (await service.list_bill_responses(db, user_id))[0]
+    # Pinned to TODAY: the real clock moves the cycle past 25 Nov.
+    bill = await service.bill_response(db, user_id, created, TODAY)
     assert bill.paid_on == date(2026, 11, 17)
 
 
