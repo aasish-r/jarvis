@@ -62,11 +62,13 @@ class ExtractionReceipt(OwnedBase, TimestampMixin):
 #   needs_ok  --a "leave it" choice tapped, or the staged
 #               PendingAction rejected or expired-----------> declined
 #
-# ``undone``, ``resolved`` and ``declined`` are terminal. A later read may
-# *correct* a ``done`` note in place (the source line was edited: "Friday" to
-# "Saturday") by rewriting ``source_line``/``label`` and pointing
-# ``assistant_action_id`` at the correcting action; deleting a line never moves a
-# note to ``undone`` by itself (AC11).
+# ``undone``, ``resolved`` and ``declined`` are terminal. ``resolved`` and
+# ``declined`` for a staged action are read from that PendingAction's own
+# ``resolution``. A later read may *correct* a ``done`` note in place (the
+# source line was edited: "Friday" to "Saturday") by rewriting
+# ``source_line``/``label``; ``assistant_action_id`` keeps the note's original
+# action, so Undo reverses what the note first did. Deleting a line never moves
+# a note to ``undone`` by itself (AC11).
 
 NOTE_STATE_DONE = "done"
 NOTE_STATE_NEEDS_OK = "needs_ok"
@@ -107,11 +109,12 @@ class JournalNote(OwnedBase, TimestampMixin):
       ``workout`` + id, ...), when one exists. Empty for a needs_ok note that has
       not created anything yet.
     - ``assistant_action_id``: the reversible write that applied this note; the
-      undo route reverses it. Set on ``done`` (and kept on ``undone``).
+      undo route reverses it. Set on ``done`` (and kept on ``undone``); a
+      correction keeps the original.
     - ``pending_action_id``: the destructive write the trust spine staged for this
-      note; approve/reject reuse ``/api/conversation/pending-actions/{id}/...``.
-      Not a foreign key: a PendingAction row is deleted once approved, rejected
-      or expired, and the note keeps the id as history.
+      note; approve/reject reuse ``/api/conversation/pending-actions/{id}/...``
+      and record the row's ``resolution``. Not a foreign key, so the note keeps
+      the id as history whatever happens to the row.
     - ``choices``: the one-tap choices of an unclear ``needs_ok`` note, a list of
       ``JournalNoteChoice`` dicts (see ``journal/schemas.py``); empty otherwise.
       A note has choices or a pending action, never both.

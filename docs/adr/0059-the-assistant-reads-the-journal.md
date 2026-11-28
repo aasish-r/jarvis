@@ -79,3 +79,22 @@ for what is one act of writing.
 ## Status
 
 Accepted (2026-11-28).
+
+## Addendum (2026-11-28): review fixes (#549 Wave 1 review)
+
+- **A failed read leaves nothing.** The read runs in a savepoint; on a failure it is rolled
+  back whole and only the entry's `failed` marker is committed, so the retry (same delta) cannot
+  apply a write twice.
+- **Approve/reject outcomes live on the PendingAction.** `pending_actions.resolution`
+  (`approved | rejected`) is set by the atomic consume instead of deleting the row, so a note's
+  `resolved` / `declined` is read from its own staged action. This changes ADR-0022's consume
+  contract (record, not delete); the downgrade deletes answered rows.
+- **The entry's day is explicit.** `Capability.day_param` names a log's own day field; the reader
+  fills it with the entry's date when the model left it out, for writes that run now and choices
+  stored on a note. A choice tapped days later records the entry's day.
+- **Past day follows the writing.** The debounced job and nightly sweep read an entry as its own
+  day when it is today or its last write happened on that day (a read just after midnight); the
+  backlog and "Read this entry" keep the strict calendar rule. "Read this entry" skips lines that
+  already carry a note.
+- **A corrected note keeps its first action**, so Undo removes what the note created rather than
+  reverting only the correction.

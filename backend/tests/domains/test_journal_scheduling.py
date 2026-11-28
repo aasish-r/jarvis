@@ -352,3 +352,144 @@ async def test_nightly_sweep_passes_only_the_users_local_date(monkeypatch):
     await scheduler_module._scheduled_reflections_job(now=datetime(2026, 8, 1, 17, 30, tzinfo=UTC))
 
     extract.assert_awaited_once_with("u1", date(2026, 8, 1))
+
+
+# ---- #549 review: failed reads leave nothing, late-night writing is today's -----
+
+
+class _FailsAfterOneWrite:
+    """The Assistant's model: step one creates a task, step two raises."""
+
+    def __init__(self):
+        self.calls = 0
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        from app.ai.llm import ChatChunk, ToolCall
+
+        self.calls += 1
+        if self.calls > 1:
+            raise RuntimeError("model outage mid-read")
+        yield ChatChunk(
+            tool_call=ToolCall(
+                id="c1",
+                name="tasks__create",
+                arguments={"title": "Dentist", "journal_source_line": "Book the dentist."},
+            )
+        )
+
+
+class _CreatesOneTask(_FailsAfterOneWrite):
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        from app.ai.llm import ChatChunk, ToolCall
+
+        self.calls += 1
+        if self.calls > 1:
+            yield ChatChunk(text="Added the dentist.")
+            return
+        yield ChatChunk(
+            tool_call=ToolCall(
+                id="c1",
+                name="tasks__create",
+                arguments={"title": "Dentist", "journal_source_line": "Book the dentist."},
+            )
+        )
+
+
+async def _counts(user_id: str) -> dict[str, int]:
+    from sqlalchemy import func, select
+
+    from app.domains.assistant_actions.models import AssistantAction
+    from app.domains.conversation.models import Conversation
+    from app.domains.journal.models import JournalNote
+    from app.domains.tasks.models import Task
+
+    async with make_session() as fresh:
+        counts = {}
+        for name, model in (
+            ("tasks", Task),
+            ("notes", JournalNote),
+            ("actions", AssistantAction),
+            ("threads", Conversation),
+        ):
+            counts[name] = await fresh.scalar(
+                select(func.count()).select_from(model).where(model.user_id == user_id)
+            )
+        return counts
+
+
+async def test_a_read_that_fails_part_way_keeps_no_partial_write_and_the_retry_applies_once(
+    db, sample_user, fake_scheduler, job_sessions, monkeypatch
+):
+    entry_date = await user_today(db, sample_user.id)
+    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Book the dentist.")
+    await db.commit()
+    monkeypatch.setattr("app.ai.assistant.get_assistant_llm", _FailsAfterOneWrite)
+
+    await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
+
+    async with make_session() as fresh:
+        entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
+        assert entry.extraction_status == "failed"
+        assert entry.extracted_content is None
+    assert await _counts(sample_user.id) == {"tasks": 0, "notes": 0, "actions": 0, "threads": 0}
+
+    # The nightly sweep retries the same delta; the task is created exactly once.
+    monkeypatch.setattr("app.ai.assistant.get_assistant_llm", _CreatesOneTask)
+    await scheduler_module.extract_journal_for_user(sample_user.id, entry_date)
+
+    counts = await _counts(sample_user.id)
+    assert (counts["tasks"], counts["notes"], counts["actions"]) == (1, 1, 1)
+
+
+async def _stamp_last_write(db, entry_id: str, local: datetime) -> None:
+    from app.core.models import InputSource
+    from app.core.time import to_naive_utc
+
+    await db.execute(
+        InputSource.__table__.update()
+        .where(InputSource.id == entry_id)
+        .values(updated_at=to_naive_utc(local))
+    )
+    await db.commit()
+
+
+async def test_a_read_just_after_midnight_treats_late_night_writing_as_that_day(
+    db, sample_user, fake_scheduler, job_sessions
+):
+    from datetime import time
+
+    from app.core.time import user_tz
+
+    today = await user_today(db, sample_user.id)
+    yesterday = today - timedelta(days=1)
+    tz = await user_tz(db, sample_user.id)
+    entry = await journal_service.upsert_entry(db, sample_user.id, yesterday, "Ran 5k tonight.")
+    await db.commit()
+    await _stamp_last_write(db, entry.id, datetime.combine(yesterday, time(23, 59), tzinfo=tz))
+
+    reader = _reader()
+    with patch(READ, reader):
+        await scheduler_module._run_journal_extraction_job(sample_user.id, yesterday)
+
+    assert reader.await_args.kwargs["past_day"] is False
+
+
+async def test_writing_on_yesterdays_page_after_midnight_is_a_past_day(
+    db, sample_user, fake_scheduler, job_sessions
+):
+    from datetime import time
+
+    from app.core.time import user_tz
+
+    today = await user_today(db, sample_user.id)
+    yesterday = today - timedelta(days=1)
+    tz = await user_tz(db, sample_user.id)
+    entry = await journal_service.upsert_entry(db, sample_user.id, yesterday, "Ran 5k yesterday.")
+    await db.commit()
+    await _stamp_last_write(db, entry.id, datetime.combine(today, time(0, 5), tzinfo=tz))
+
+    reader = _reader()
+    with patch(READ, reader):
+        await scheduler_module._run_journal_extraction_job(sample_user.id, yesterday)
+
+    assert reader.await_args.kwargs["past_day"] is True

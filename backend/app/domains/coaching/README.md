@@ -309,8 +309,12 @@ the daily summary (`daily_reflections`) persists and narrates it.
   statement + question). `POST /api/coaching/digest/{id}/accept` marks it `accepted`
   and returns the "Jarvis asked" line (`journal/asked_lines.py`); a used prompt is
   409. A pending prompt of either source is carried once to the next day (its
-  source kept), then expires. Journal-source rows added before the day is built
-  do not stop the coach prompts being assembled. The Android Done/Dropped
+  source kept), then expires; when today already holds the same
+  `(kind, ref_type, ref_id)` key (the reader asked the same question again
+  before the day was built) yesterday's just expires, so the unique key never
+  fails the build. Journal-source rows added before the day is built do not stop
+  the coach prompts being assembled, and a day with no coach signal and nothing
+  carried still lists them. The Android Done/Dropped
   `answer` endpoint is unchanged. The weekly, monthly and daily reflection
   prompts (`ai/prompts.py`) split entries into the owner's lines and
   `jarvis_asked` {question, answer} pairs and forbid quoting a question as the

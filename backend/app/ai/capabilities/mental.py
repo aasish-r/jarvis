@@ -67,6 +67,7 @@ async def _run_log_mental_session(
 
 log_mental_session_capability = Capability(
     name="mental.log_session",
+    day_param="date",
     description=(
         "Log mental fitness: mood, meditation, journaling, therapy, energy, or "
         "mindfulness. Use when the user shares how they feel or a wellbeing "

@@ -236,6 +236,7 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
 
 log_meal_capability = Capability(
     name="nutrition.log_meal",
+    day_param="date",
     description=(
         "Log food or drink the user ate. Use whenever the user describes what they "
         "ate; shows the nutrition log. Applies immediately; undoable."

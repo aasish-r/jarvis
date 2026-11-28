@@ -114,6 +114,7 @@ async def _run_log_sleep(context: CapabilityContext, params: LogSleepInput) -> C
 
 log_sleep_capability = Capability(
     name="sleep.log",
+    day_param="date",
     description=(
         "Log sleep for a night: bedtime, wake time, quality, or naps. Applies "
         "immediately; undoable; shows the sleep view."

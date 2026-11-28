@@ -422,3 +422,207 @@ class _SameSession:
 
     async def __aexit__(self, *exc):
         return False
+
+
+# --- review fixes (#549 Wave 1 review) -------------------------------------------
+
+
+class _ScriptedLLM:
+    """The Assistant's model, scripted: one step per call, then a short line."""
+
+    def __init__(self, *steps):
+        self.steps = list(steps)
+        self.calls: list[dict] = []
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        from app.ai.llm import ChatChunk
+
+        self.calls.append({"messages": list(messages), "tools": tools})
+        index = len(self.calls) - 1
+        chunks = self.steps[index] if index < len(self.steps) else [ChatChunk(text="Read.")]
+        for chunk in chunks:
+            yield chunk
+
+
+def _tool_call(name: str, **arguments):
+    from app.ai.llm import ChatChunk, ToolCall
+
+    return [ChatChunk(tool_call=ToolCall(id=f"call-{name}", name=name, arguments=arguments))]
+
+
+def _log_run(line: str):
+    return _tool_call(
+        "fitness__log_workout",
+        log_type="run",
+        journal_source_line=line,
+        journal_label="Log a 5k run",
+    )
+
+
+async def _staged_delete_note(client, auth_headers, db, entry) -> tuple[JournalNote, str]:
+    """A needs_ok note whose tapped choice staged a tasks.delete for approval."""
+    made = await client.post(
+        "/api/tasks", headers=auth_headers, json={"title": "Gym", "priority": 3}
+    )
+    note = await _note(
+        db,
+        entry,
+        source_line="Dropped the gym task.",
+        label="Delete the gym task?",
+        choices=[
+            {
+                "id": "delete",
+                "label": "Delete it",
+                "capability": "tasks.delete",
+                "params": {"task_id": made.json()["id"]},
+            }
+        ],
+    )
+    staged = await client.post(
+        f"/api/journal/notes/{note.id}/choose", headers=auth_headers, json={"choice_id": "delete"}
+    )
+    return note, staged.json()["pending_action_id"]
+
+
+async def test_a_rejected_note_stays_declined_after_an_unrelated_write(client, auth_headers, db):
+    """The outcome is read from the note's own pending action, not later activity."""
+    entry = await _entry(client, auth_headers, db, text="Dropped the gym task.")
+    note, pending_id = await _staged_delete_note(client, auth_headers, db, entry)
+    await client.post(
+        f"/api/conversation/pending-actions/{pending_id}/reject", headers=auth_headers
+    )
+    # An unrelated applied write afterwards (another note's tap records an action).
+    other = await _note(
+        db,
+        entry,
+        source_line="Ran 5k.",
+        label="Log the run?",
+        choices=[
+            {
+                "id": "log",
+                "label": "Log it",
+                "capability": "fitness.log_workout",
+                "params": {"log_type": "run"},
+            },
+        ],
+    )
+    tapped = await client.post(
+        f"/api/journal/notes/{other.id}/choose", headers=auth_headers, json={"choice_id": "log"}
+    )
+    assert tapped.json()["state"] == "done"
+
+    listed = await client.get(f"/api/journal/{DAY}/notes", headers=auth_headers)
+
+    states = {n["id"]: n["state"] for n in listed.json()["notes"]}
+    assert states[note.id] == "declined"
+
+
+async def test_approving_a_destructive_choice_with_no_undo_resolves_the_note(
+    client, auth_headers, db
+):
+    """``fitness.delete_log`` declares no undo, so approval records no action."""
+    from app.domains.fitness.models import PhysicalFitnessLog
+
+    entry = await _entry(client, auth_headers, db, text="That run never happened.")
+    log = PhysicalFitnessLog(user_id=entry.user_id, date=DAY, log_type="run", status="confirmed")
+    db.add(log)
+    await db.commit()
+    note = await _note(
+        db,
+        entry,
+        source_line="That run never happened.",
+        label="Delete the run?",
+        choices=[
+            {
+                "id": "delete",
+                "label": "Delete it",
+                "capability": "fitness.delete_log",
+                "params": {"log_id": log.id},
+            }
+        ],
+    )
+    staged = await client.post(
+        f"/api/journal/notes/{note.id}/choose", headers=auth_headers, json={"choice_id": "delete"}
+    )
+
+    approve = await client.post(
+        f"/api/conversation/pending-actions/{staged.json()['pending_action_id']}/approve",
+        headers=auth_headers,
+    )
+
+    assert approve.status_code == 200
+    listed = await client.get(f"/api/journal/{DAY}/notes", headers=auth_headers)
+    assert listed.json()["notes"][0]["state"] == "resolved"
+
+
+async def test_a_choice_the_capability_rejects_is_a_4xx_and_the_note_stays_open(
+    client, auth_headers, db
+):
+    entry = await _entry(client, auth_headers, db, text="Worked out again.")
+    note = await _note(
+        db,
+        entry,
+        source_line="Worked out again.",
+        label="Log it on the quota?",
+        choices=[
+            {
+                "id": "log",
+                "label": "Log it",
+                "capability": "tasks.log_quota",
+                "params": {"title": "a quota that does not exist"},
+            }
+        ],
+    )
+
+    res = await client.post(
+        f"/api/journal/notes/{note.id}/choose", headers=auth_headers, json={"choice_id": "log"}
+    )
+
+    assert res.status_code == 422
+    assert "quota" in res.json()["detail"]
+    listed = await client.get(f"/api/journal/{DAY}/notes", headers=auth_headers)
+    assert listed.json()["notes"][0]["state"] == "needs_ok"
+
+
+async def test_reading_a_past_entry_twice_does_not_duplicate_its_notes(
+    client, auth_headers, db, monkeypatch
+):
+    """The second "Read this entry" skips lines that already carry a note."""
+    await _entry(client, auth_headers, db, text="Ran 5k before lunch.\nCalled the plumber.")
+    first = _ScriptedLLM(_log_run("Ran 5k before lunch."))
+    second = _ScriptedLLM(_log_run("Ran 5k before lunch."))
+    models = iter([first, second])
+    monkeypatch.setattr("app.ai.assistant.get_assistant_llm", lambda: next(models))
+
+    once = await client.post(f"/api/journal/{DAY}/extract", headers=auth_headers)
+    twice = await client.post(f"/api/journal/{DAY}/extract", headers=auth_headers)
+
+    assert once.json() == {"suggestion_count": 1}
+    assert twice.json() == {"suggestion_count": 0}
+    targets = second.calls[0]["messages"][0]["content"].split("TARGET LINES")[1].split("\n\n")[0]
+    assert "Called the plumber." in targets
+    assert "Ran 5k before lunch." not in targets
+    listed = await client.get(f"/api/journal/{DAY}/notes", headers=auth_headers)
+    assert [n["source_line"] for n in listed.json()["notes"]] == ["Ran 5k before lunch."]
+
+
+async def test_a_past_day_do_it_logs_on_the_entrys_day_not_the_tap_day(
+    client, auth_headers, db, monkeypatch
+):
+    from app.domains.fitness.models import PhysicalFitnessLog
+
+    await _entry(client, auth_headers, db, text="Ran 5k before lunch.")
+    monkeypatch.setattr(
+        "app.ai.assistant.get_assistant_llm",
+        lambda: _ScriptedLLM(_log_run("Ran 5k before lunch.")),
+    )
+    await client.post(f"/api/journal/{DAY}/extract", headers=auth_headers)
+    [note] = (await client.get(f"/api/journal/{DAY}/notes", headers=auth_headers)).json()["notes"]
+
+    tapped = await client.post(
+        f"/api/journal/notes/{note['id']}/choose", headers=auth_headers, json={"choice_id": "do"}
+    )
+
+    assert tapped.json()["state"] == "done"
+    [log] = (await db.scalars(select(PhysicalFitnessLog))).all()
+    assert log.date == DAY

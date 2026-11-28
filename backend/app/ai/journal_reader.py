@@ -41,10 +41,17 @@ How one read runs:
   entry it reads and never stages a bell ``Suggestion`` (AC16).
 - **Later reads.** An edited line arrives as a target; the model corrects the
   ``done`` note's record with an update call that names the note (AC11) and the
-  note is rewritten in place. Deleting a line undoes nothing: the reader never
-  moves a note to ``undone``.
+  note is rewritten in place. The note keeps its original action, so Undo
+  reverses what the note first did (a corrected new task is removed, not moved
+  back). Deleting a line undoes nothing: the reader never moves a note to
+  ``undone``.
 - **Past days.** ``past_day=True`` applies nothing: a write becomes a
   ``needs_ok`` note with a "Do it" choice, and settling is refused (AC15).
+- **The entry's day rides on every write.** A Capability that declares a
+  ``day_param`` (a log whose runner fills a missing day from today) gets the
+  entry's date in that field when the model left it out, both for a write that
+  runs now and for a choice stored to run when tapped. A "Do it" tapped on
+  Tuesday for Monday's run logs Monday.
 - **No targets, no call.** An empty ``targets`` list (or only asked lines)
   returns ``JournalReadResult(made_call=False)`` without touching the model.
 
@@ -151,7 +158,8 @@ JOURNAL_READ_PROMPT = (
 PAST_DAY_PROMPT = (
     " This entry is for a past day: nothing you call applies now. Every write you "
     "call becomes a 'needs your OK' note the user taps later, so still call the "
-    "write you would make."
+    "write you would make. Read relative dates ('yesterday', 'Friday') from the "
+    "entry's own date, not today's."
 )
 
 
@@ -271,7 +279,7 @@ class JournalReadResult:
     - ``staged_pending_action_ids``: ``PendingAction`` ids the trust spine staged.
     - ``notes_created``: new ``JournalNote`` ids (``done`` or ``needs_ok``).
     - ``notes_settled``: ``needs_ok`` notes this read moved to ``done`` /
-      ``resolved`` from the owner's later writing (AC7).
+      ``resolved`` / ``declined`` from the owner's later writing (AC7).
     - ``notes_corrected``: ``done`` notes whose action was corrected after the
       source line was edited (AC11).
     - ``prompts_added``: new ``journal``-source ``coaching_digest_items`` ids.
@@ -490,9 +498,28 @@ class _Read:
         return capability.name.startswith(_REFUSED_PREFIXES)
 
     def _validate(self, capability: Capability, arguments: dict) -> dict:
-        """The params a choice stores: validated now, so the tap cannot fail on shape."""
-        params = capability.input_schema.model_validate(arguments)
-        return params.model_dump(mode="json", exclude_unset=True)
+        """The params a choice stores: validated now, so the tap cannot fail on shape.
+
+        Dumped by alias, so a field the schema reads by alias (``tasks.log_quota``
+        ``date``) round-trips when the tap validates it again.
+        """
+        params = capability.input_schema.model_validate(self._with_day(capability, arguments))
+        return params.model_dump(mode="json", exclude_unset=True, by_alias=True)
+
+    def _with_day(self, capability: Capability, arguments: dict) -> dict:
+        """``arguments`` with the entry's date in the Capability's ``day_param``.
+
+        Only when the model left the day out: a day it gave is kept.
+        """
+        if capability.day_param is None:
+            return arguments
+        field_info = capability.input_schema.model_fields.get(capability.day_param)
+        if field_info is None:
+            return arguments
+        key = field_info.alias or capability.day_param
+        if arguments.get(key) is not None or arguments.get(capability.day_param) is not None:
+            return arguments
+        return {**arguments, key: self.entry.date.isoformat()}
 
     # -- writes -------------------------------------------------------------------
 
@@ -511,6 +538,7 @@ class _Read:
                     f"Target lines: {json.dumps(self.lines)}"
                 )
             }
+        arguments = self._with_day(capability, arguments)
         call = ToolCall(id=call.id, name=call.name, arguments=arguments)
         label = _label(label) if isinstance(label, str) and label.strip() else None
 
@@ -578,7 +606,9 @@ class _Read:
         if corrected is not None and corrected.state == NOTE_STATE_DONE:
             corrected.source_line = line
             corrected.label = summary
-            if action is not None:
+            # Keep the note's original action: Undo must reverse what the note
+            # did (remove the task it created), not only this correction.
+            if corrected.assistant_action_id is None and action is not None:
                 corrected.assistant_action_id = action.id
             if ref_id is not None and corrected.ref_id is None:
                 corrected.ref_type, corrected.ref_id = ref_type, ref_id
@@ -664,6 +694,7 @@ class _Read:
         if choice.get("capability") is None:
             note.state = NOTE_STATE_DECLINED
             await self.db.flush()
+            self.settled.append(note.id)
             return {"status": "declined", "note_id": note.id}
         capability = self.registry.get(choice["capability"])
         if capability is None:

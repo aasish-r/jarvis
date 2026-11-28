@@ -13,6 +13,10 @@ class PendingAction(Base):
     Generalizes the Telegram pending-action pattern (``pending_telegram_actions``)
     for the Conversation: any destructive Capability can be staged by name with
     its typed params, then executed only on approval.
+
+    The row outlives its answer: approve/reject set ``resolution`` instead of
+    deleting it, so a caller that staged it (a journal note, #549) can read how
+    it ended. ``None`` is open (or expired, once ``expires_at`` passes).
     """
 
     __tablename__ = "pending_actions"
@@ -32,6 +36,8 @@ class PendingAction(Base):
     stages and renders as before.
     """
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    resolution: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """``approved`` | ``rejected`` once answered; ``None`` while open or expired."""
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(UTC), nullable=False
     )

@@ -1,16 +1,20 @@
 """One model-parameterized store for staged pending actions.
 
 A destructive confirmation stages a row and then needs the same atomic consume
-gate: delete the row and return it only if it is still unexpired, so exactly one
-caller wins. ``PendingStore`` owns that lifecycle for whichever model a domain
-passes in, so no caller restates create/get/get_active/delete/consume.
+gate: answer the row and return it only if it is still open and unexpired, so
+exactly one caller wins. ``PendingStore`` owns that lifecycle for whichever model
+a domain passes in, so no caller restates create/get/get_active/delete/consume.
+
+Consuming records the row's ``resolution`` (``approved`` / ``rejected``) instead
+of deleting it (#549): whoever staged the row can later read how it ended.
 """
 
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 DEFAULT_PENDING_TTL_SECONDS = 3600
 
@@ -18,9 +22,10 @@ DEFAULT_PENDING_TTL_SECONDS = 3600
 class PendingStore:
     """Create/get/get_active/delete/consume over one pending-action model.
 
-    The model must expose ``id`` and ``expires_at`` columns; ``user_id`` is set
-    on create. Any other model columns are passed to :meth:`create` as keyword
-    fields, so each domain keeps its own row shape while sharing one gate.
+    The model must expose ``id``, ``expires_at`` and a nullable ``resolution``
+    column; ``user_id`` is set on create. Any other model columns are passed to
+    :meth:`create` as keyword fields, so each domain keeps its own row shape
+    while sharing one gate.
     """
 
     def __init__(self, model, *, ttl_seconds: int = DEFAULT_PENDING_TTL_SECONDS):
@@ -50,7 +55,7 @@ class PendingStore:
 
     async def get_active(self, db: AsyncSession, pending_id: str):
         row = await self.get(db, pending_id)
-        if row is None:
+        if row is None or row.resolution is not None:
             return None
         expires = row.expires_at
         if expires.tzinfo is None:
@@ -63,15 +68,28 @@ class PendingStore:
         await db.execute(sa_delete(self.model).where(self.model.id == pending_id))
         await db.flush()
 
-    async def consume(self, db: AsyncSession, *, pending_id: str):
-        """Atomically delete and return a row only if it is still unexpired."""
+    async def consume(self, db: AsyncSession, *, pending_id: str, resolution: str):
+        """Atomically answer and return a row only if it is still open and unexpired.
+
+        ``resolution`` is recorded on the row (``approved`` / ``rejected``); a
+        second consume, or one after expiry, returns ``None``.
+        """
         now = datetime.now(UTC)
         result = await db.execute(
-            sa_delete(self.model)
-            .where(self.model.id == pending_id, self.model.expires_at > now)
+            update(self.model)
+            .where(
+                self.model.id == pending_id,
+                self.model.expires_at > now,
+                self.model.resolution.is_(None),
+            )
+            .values(resolution=resolution)
             .returning(self.model)
             .execution_options(synchronize_session=False)
         )
         row = result.scalar_one_or_none()
         await db.flush()
+        if row is not None:
+            # The RETURNING row may be an identity-map object loaded before the
+            # update; keep it in step without marking it dirty.
+            set_committed_value(row, "resolution", resolution)
         return row

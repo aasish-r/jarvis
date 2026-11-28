@@ -903,6 +903,7 @@ async def _run_log_occurrence(
 
 log_quota_occurrence_capability = Capability(
     name="tasks.log_quota",
+    day_param="day",
     description=(
         "Log a quota completion ('3 times a week, any day') — the user says "
         "'I worked out' (count 2 for twice). Resolve it by series_id or title; "

@@ -90,7 +90,9 @@ async def _extract_entry_and_commit(db, user_id: str, entry) -> None:
     ``trigger_extraction`` marks the entry ``failed`` before re-raising, and the
     scheduler session would roll that marker back on teardown — leaving the
     nightly sweep nothing to retry. Committing on the failure path keeps the
-    marker durable; the error is still re-raised so the caller logs it.
+    marker durable; the error is still re-raised so the caller logs it. The read
+    itself ran in a savepoint that was rolled back, so this commit holds only
+    the marker, never a write the failed read applied before it raised.
     """
     from app.domains.journal.service import trigger_extraction
 

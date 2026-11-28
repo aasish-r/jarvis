@@ -4,14 +4,17 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select, text
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
+from app.core.time import to_local, user_tz
 from app.core.time import today as user_today
 from app.domains.journal.asked_lines import owner_lines
 from app.domains.journal.diff import compute_extraction_targets
+from app.domains.journal.models import JournalNote
 
 if TYPE_CHECKING:
     # Imported lazily at the call: the reader imports the Assistant, whose
@@ -261,29 +264,37 @@ async def _read(
     entry: InputSource,
     targets: list[str],
     *,
-    on: date,
+    past_day: bool,
 ) -> "JournalReadResult":
     """Run the Assistant's read of ``targets`` and leave the entry's status behind.
 
     Marks the entry ``extracting`` first and ``failed`` on a reader error, so
-    whichever caller commits afterwards records the failure either way. An
-    entry dated before the user's today is a past day: the reader applies
-    nothing and every change becomes a needs-your-OK note (AC15).
+    whichever caller commits afterwards records the failure either way. The
+    read runs in a savepoint: a read that fails part-way (a write applied, then
+    the next model step raised) is rolled back whole, so committing the
+    ``failed`` marker never keeps a partial write that the retry, which targets
+    the same delta, would apply a second time. A past day applies nothing and
+    every change becomes a needs-your-OK note (AC15).
     """
+    entry_id = entry.id
     entry.extraction_status = "extracting"
     await db.flush()
-    logger.info("Journal read entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
+    logger.info("Journal read entry=%s user=%s targets=%d", entry_id, user_id, len(targets))
     from app.ai import journal_reader
 
+    savepoint = await db.begin_nested()
     try:
-        return await journal_reader.read_entry(
-            db, user_id, entry, targets, past_day=entry.date != on
-        )
+        result = await journal_reader.read_entry(db, user_id, entry, targets, past_day=past_day)
     except Exception:
-        logger.error("Journal read failed entry=%s user=%s", entry.id, user_id)
+        logger.error("Journal read failed entry=%s user=%s", entry_id, user_id)
+        # Unconditional: a failed flush leaves the savepoint inactive but still
+        # needing its rollback.
+        await savepoint.rollback()
         entry.extraction_status = "failed"
         await db.flush()
         raise
+    await savepoint.commit()
+    return result
 
 
 async def _finish_read(
@@ -293,7 +304,7 @@ async def _finish_read(
     content_at_start: str,
     result: "JournalReadResult",
     *,
-    on: date,
+    past_day: bool,
 ) -> int:
     """Record the snapshot and status, run the live-day side effects, and declare effects."""
     entry.extraction_status = "extracted"
@@ -301,7 +312,7 @@ async def _finish_read(
     await db.flush()
 
     # A past day's entry must not complete today's focus habits.
-    if entry.date == on:
+    if not past_day:
         try:
             from app.domains.mental.service import complete_focus_habits_from_journal
 
@@ -339,6 +350,35 @@ async def _finish_read(
     return len(result.notes_created) + len(result.notes_settled) + len(result.notes_corrected)
 
 
+async def _written_on(db: AsyncSession, user_id: str, entry: InputSource) -> date:
+    """The user-local day of the entry's last write (``updated_at``, stored UTC).
+
+    A later status write only moves it forward, so it never makes writing look
+    earlier than it was.
+    """
+    if "updated_at" in sa_inspect(entry).unloaded:
+        await db.refresh(entry, ["updated_at"])
+    return to_local(entry.updated_at, await user_tz(db, user_id)).date()
+
+
+async def _is_past_day(
+    db: AsyncSession, user_id: str, entry: InputSource, today: date | None
+) -> bool:
+    """Whether this read of ``entry`` is a past-day read (AC15).
+
+    With an explicit ``today`` (the backlog) any other day is a past day.
+    Without one (the debounced job, the nightly sweep) the read also counts as
+    the entry's own day when the writing happened on that day: a debounced read
+    that fires just after midnight still reads late-night writing as today's,
+    while writing added to yesterday's page after midnight is a past day.
+    """
+    if today is not None:
+        return entry.date != today
+    if entry.date == await user_today(db, user_id):
+        return False
+    return entry.date != await _written_on(db, user_id, entry)
+
+
 async def trigger_extraction(
     db: AsyncSession, user_id: str, entry: InputSource, *, today: date | None = None
 ) -> int:
@@ -362,10 +402,12 @@ async def trigger_extraction(
         logger.info("Journal read skipped (no new lines) entry=%s user=%s", entry.id, user_id)
         return 0
 
-    on = today if today is not None else await user_today(db, user_id)
+    # Decided before the read marks the entry ``extracting``, so that status
+    # write cannot move the "last write" forward.
+    past_day = await _is_past_day(db, user_id, entry, today)
     content_at_start = entry.content
-    result = await _read(db, user_id, entry, targets, on=on)
-    return await _finish_read(db, user_id, entry, content_at_start, result, on=on)
+    result = await _read(db, user_id, entry, targets, past_day=past_day)
+    return await _finish_read(db, user_id, entry, content_at_start, result, past_day=past_day)
 
 
 async def _recover_stuck_extractions(
@@ -467,8 +509,9 @@ async def extract_journal_backlog_for_user(
             await db.commit()
             read += 1
         except Exception:
-            # ``_read`` marks the entry ``failed`` before raising, so commit
-            # that marker (the next pass retries it), then isolate.
+            # ``_read`` rolls its savepoint back and marks the entry ``failed``
+            # before raising, so this commits only that marker (the next pass
+            # retries it), then isolates.
             try:
                 await db.commit()
             except Exception:
@@ -485,23 +528,38 @@ async def extract_journal_backlog_for_user(
     return {"entries": read, "staged": noted, "recovered": recovered}
 
 
+async def _noted_lines(db: AsyncSession, user_id: str, entry: InputSource) -> set[str]:
+    """Every source line that already carries a margin note on this entry."""
+    rows = await db.scalars(
+        select(JournalNote.source_line).where(
+            JournalNote.user_id == user_id, JournalNote.entry_date == entry.date
+        )
+    )
+    return {line.strip() for line in rows.all()}
+
+
 async def read_past_entry(db: AsyncSession, user_id: str, entry: InputSource) -> int:
     """The Assistant reads a past day's whole entry on request ("Read this entry").
 
     The owner's explicit ask for an older entry. It reads the whole text as one
-    past-day read, so it only proposes needs-your-OK notes (AC15). The caller
-    holds ``extraction_lock`` and owns the commit.
+    past-day read, so it only proposes needs-your-OK notes (AC15). A line that
+    already carries a note, in any state, is not sent again: asking twice never
+    duplicates a note or offers a second "Do it" for something already applied
+    or answered. With nothing left it makes no call. The caller holds
+    ``extraction_lock`` and owns the commit.
     """
-    on = await user_today(db, user_id)
     content_at_start = entry.content
-    targets = ["\n".join(owner_lines(content_at_start))] if owner_lines(content_at_start) else []
+    noted = await _noted_lines(db, user_id, entry)
+    lines = [line for line in owner_lines(content_at_start) if line.strip() not in noted]
+    targets = ["\n".join(lines)] if any(line.strip() for line in lines) else []
     if not targets:
         entry.extraction_status = "extracted"
         entry.extracted_content = content_at_start
         await db.flush()
         return 0
-    result = await _read(db, user_id, entry, targets, on=on)
-    return await _finish_read(db, user_id, entry, content_at_start, result, on=on)
+    past_day = entry.date != await user_today(db, user_id)
+    result = await _read(db, user_id, entry, targets, past_day=past_day)
+    return await _finish_read(db, user_id, entry, content_at_start, result, past_day=past_day)
 
 
 async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:

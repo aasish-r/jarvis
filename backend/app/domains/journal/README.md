@@ -20,8 +20,9 @@ Owns the daily journal entry, the debounced **read** that hands an entry's new l
 - `extracted_content` is the snapshot of `content` taken when a read last succeeded (nullable: never read, or legacy). An entry is stale exactly when `content` differs from it, so an identical rewrite stays `extracted` and editing back to the read text recovers `extracted`.
 - **Delta only.** `diff.compute_extraction_targets(snapshot, current)` decides what a read may act on: an append yields the new segment, an edit yields the changed lines, removals yield nothing. The service then drops "Jarvis asked" lines from the targets (`asked_lines.owner_lines`); the reader gets the full entry as context.
 - **No targets, no call (AC13).** An unchanged entry, an entry with only asked lines, or an empty entry makes no reader call and changes nothing; the snapshot just advances (a `stale` entry resets to `extracted`).
-- **Today vs a past day (AC15).** The service passes `past_day = entry.date != user's local today` to the reader. A past day applies nothing: every change the Assistant would make is a `needs_ok` note. A read of today's entry also auto-completes focus habits from the journal; a past day never does.
-- A reader failure marks the entry `failed` and re-raises, keeping the old snapshot so a retry targets the same delta. Callers commit the `failed` marker.
+- **Today vs a past day (AC15).** A past day applies nothing: every change the Assistant would make is a `needs_ok` note. The debounced job and the nightly sweep read an entry as its own day when it is the user's local today **or** its last write (`updated_at`, in the user's timezone) happened on that day, so a read that fires just after midnight still treats late-night writing as that day's; writing added to yesterday's page after midnight is a past day. The backlog and "Read this entry" pass an explicit today: any other day is a past day. A read that is not a past day also auto-completes focus habits from the journal; a past day never does.
+- **The entry's day rides on every write.** A Capability that declares `day_param` (the logs: workout, weigh-in, meal, sleep, mental session, quota, expense) gets the entry's date in that field when the model left it out, for a write that runs now and for a choice stored on a note. A past-day "Do it" tapped on Tuesday for Monday's run logs Monday.
+- A reader failure rolls the whole read back (it runs in a savepoint), marks the entry `failed` and re-raises, keeping the old snapshot so a retry targets the same delta. Callers commit the `failed` marker, which is then all the failed read leaves: a write it applied before the failing model step is gone, so the retry cannot apply it twice.
 - **Calm.** A read posts nothing into the Conversation and stages no bell `Suggestion` (AC16). The `journal` Effect is declared only when a read changed something the page shows.
 
 ## Scheduling the read
@@ -46,10 +47,12 @@ Owns the daily journal entry, the debounced **read** that hands an entry's new l
 `journal_notes` rows are written by the reader; this domain lists them and runs the owner's taps. Undo and approve/reject reuse the Conversation's routes (`/api/conversation/actions/{id}/undo`, `/pending-actions/{id}/approve|reject`); there is no second undo ledger. The notes read **derives** what those routes did:
 
 - a `done` note whose `AssistantAction` was undone reads as `undone`;
-- a `needs_ok` note whose staged `PendingAction` has left the pending table reads as `resolved` when an applied action followed the note, else `declined` (rejected or expired). The derived state is saved on the note;
+- a `needs_ok` note whose staged `PendingAction` was answered reads from that row's own `resolution`: `approved` → `resolved`, `rejected` → `declined`; expired unanswered (or a row that no longer exists) → `declined`. The derived state is saved on the note;
 - the label reads the live record (`ref_type`/`ref_id`; tasks read `Task: <title>`, a deleted record falls back to the stored label), so a change agreed in Discuss shows on the same note.
 
-`choose` runs the tapped choice's capability through `trust.execute` exactly as a Conversation turn would, in the day's hidden journal thread (never the active Conversation): a write applies at once and records an `AssistantAction` (note → `done`, with Undo); a destructive capability is staged as a `PendingAction` (note stays `needs_ok` with Approve/Reject, `choices` cleared); a choice with no capability ("leave it") runs nothing (note → `declined`). A choice can be tapped once (`409` otherwise); an unknown choice is `400`; another user's note is `404`.
+`choose` runs the tapped choice's capability through `trust.execute` exactly as a Conversation turn would, in the day's hidden journal thread (never the active Conversation): a write applies at once and records an `AssistantAction` (note → `done`, with Undo); a destructive capability is staged as a `PendingAction` (note stays `needs_ok` with Approve/Reject, `choices` cleared); a choice with no capability ("leave it") runs nothing (note → `declined`). A choice can be tapped once (`409` otherwise); an unknown choice is `400`; another user's note is `404`. A capability that rejects the choice is a `422` with its message (`409` when the record it names is gone); nothing it wrote is kept and the note stays `needs_ok`.
+
+A later read that corrects a `done` note (its line was edited) rewrites the note in place but keeps its **original** `assistant_action_id`, so Undo reverses what the note first did: a corrected new task is removed, not moved back to its first date. A read that settles an open note with its "leave it" choice moves it to `declined` and counts as a change (the `journal` Effect fires).
 
 ## Receipts (history)
 
@@ -61,7 +64,7 @@ Owns the daily journal entry, the debounced **read** that hands an entry's new l
 - `GET /{entry_date}` — one entry (`404` if none), with `auto_added` for a legacy active receipt.
 - `GET /{entry_date}/notes` — the day's margin notes, oldest first (`JournalNotesResponse`).
 - `POST /notes/{note_id}/choose` — tap a `needs_ok` note's choice (`JournalNoteChooseRequest`) → the updated note.
-- `POST /{entry_date}/extract` — **"Read this entry"**, for a *past* day only: the Assistant reads the whole entry as a past day and only proposes `needs_ok` notes; returns `suggestion_count` = notes created. `404` if there is no entry; `409` for today's entry (the read is automatic).
+- `POST /{entry_date}/extract` — **"Read this entry"**, for a *past* day only: the Assistant reads the entry as a past day and only proposes `needs_ok` notes; returns `suggestion_count` = notes created. Lines that already carry a note (any state) are not sent again, so asking twice never duplicates a note or offers a second "Do it"; with every line noted it makes no call. `404` if there is no entry; `409` for today's entry (the read is automatic).
 - `POST /receipts/{receipt_id}/undo` — undo a legacy receipt.
 - `GET /recent?days=1..90`, `GET /dates?from_date=&to_date=`.
 
@@ -76,8 +79,8 @@ Owns the daily journal entry, the debounced **read** that hands an entry's new l
 ## Tests
 
 - `backend/tests/domains/test_journal.py` — entry CRUD, staleness against the snapshot, write scheduling.
-- `backend/tests/domains/test_journal_scheduling.py` — the debounce seam, the job body (delta read, no call when unchanged, asked lines never targets, past-day routing, mid-run write, failure, lock) and the nightly sweep. The reader is mocked at `read_entry`.
+- `backend/tests/domains/test_journal_scheduling.py` — the debounce seam, the job body (delta read, no call when unchanged, asked lines never targets, past-day routing including the just-after-midnight rule, mid-run write, failure, lock) and the nightly sweep. The reader is mocked at `read_entry`, except the partial-failure test, which runs the real reader with a model that fails after one write.
 - `backend/tests/domains/test_journal_backlog.py` — newest-first caps, stuck recovery, failure isolation, past-day routing, the window.
-- `backend/tests/domains/test_journal_notes.py` — the notes API (list, live label, choose, destructive staging, approve/reject, undo), "Read this entry" and the no-bell/no-receipt guarantee.
+- `backend/tests/domains/test_journal_notes.py` — the notes API (list, live label, choose, destructive staging, approve/reject read from the pending row, capability errors as 4xx, undo), "Read this entry" (no duplicate notes on a second ask; a past-day "Do it" logs on the entry's day) and the no-bell/no-receipt guarantee.
 - `backend/tests/domains/test_journal_receipts.py` — legacy receipt read and undo.
 - `backend/tests/domains/test_journal_diff.py`, `test_journal_asked_lines.py`, `test_journal_snapshot_migration.py`, `test_journal_notes_migration.py`, `test_journal_receipts_migration.py`.

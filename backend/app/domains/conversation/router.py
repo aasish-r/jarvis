@@ -797,7 +797,11 @@ async def _execute_pending(
     reject: bool,
 ) -> dict:
     pending = await _load_pending_or_404(db, user_id, pending_id)
-    consumed = await actions_service.consume_pending(db, pending_id=pending_id)
+    consumed = await actions_service.consume_pending(
+        db,
+        pending_id=pending_id,
+        resolution=actions_service.PENDING_REJECTED if reject else actions_service.PENDING_APPROVED,
+    )
     if consumed is None:
         # Lost the race (or it expired between the check and the consume).
         raise HTTPException(status_code=409, detail="This action has already been handled")

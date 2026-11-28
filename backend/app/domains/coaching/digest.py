@@ -21,7 +21,8 @@ Design decisions enforced here:
   ``journal_prompts`` lists up to ``DIGEST_CAP`` coach prompts then the journal
   reader's, never an accepted, answered, retired or expired one; ``accept_prompt``
   marks one accepted and returns its "Jarvis asked" line. A prompt of either
-  source still pending at day's end is carried once, with its source.
+  source still pending at day's end is carried once, with its source, unless
+  today already holds the same key (then it just expires).
 - **Idempotence.** Building a day twice returns the same rows and creates no
   duplicates; the unique ``(user, day, kind, ref_type, ref_id)`` key is the last
   line of defence.
@@ -98,14 +99,16 @@ async def _items_for_day(db: AsyncSession, user_id: str, day: date) -> list[Coac
 
 
 async def _expire_previous_day(
-    db: AsyncSession, user_id: str, day: date
+    db: AsyncSession, user_id: str, day: date, today_keys: set[tuple[str, str, str]]
 ) -> list[CoachingDigestItem]:
     """Carry yesterday's pending items at most once, then close yesterday.
 
     The query happens before the expiry write on purpose: the same rows are
     both candidates to carry and items that must stop being pending. A carried
     row is ``expired`` on its original day — it was not answered — and a fresh
-    ``pending`` copy is created for today.
+    ``pending`` copy is created for today. An item whose key today already
+    holds (the journal reader asked the same question this morning) is expired
+    without a copy: the unique day key allows one row, and today's already asks.
     """
     yesterday = day - timedelta(days=1)
     result = await db.execute(
@@ -125,6 +128,8 @@ async def _expire_previous_day(
     for item in pending:
         item.status = "expired"
         if item.carried_from is not None or len(carried) >= DIGEST_CAP:
+            continue
+        if _item_key(item) in today_keys:
             continue
         carried.append(
             CoachingDigestItem(
@@ -200,7 +205,7 @@ async def build_digest(
 
     now_utc = await _resolve_now(db, user_id, now)
 
-    carried = await _expire_previous_day(db, user_id, day)
+    carried = await _expire_previous_day(db, user_id, day, {_item_key(item) for item in existing})
     items = list(carried)
     remaining = DIGEST_CAP - sum(1 for item in items if item.source == DIGEST_SOURCE_COACH)
     seen = {_item_key(item) for item in existing} | {_item_key(item) for item in items}
@@ -236,7 +241,8 @@ async def build_digest(
         # Re-read so a second call and the first agree on ordering.
         return await _items_for_day(db, user_id, day)
 
-    return []
+    # Nothing carried or fresh: the day is whatever the journal reader added.
+    return existing
 
 
 async def pending_digest(

@@ -1156,3 +1156,29 @@ def test_bulk_capabilities_declare_scope_and_are_registered_hidden_or_not():
     tool_names = {definition["function"]["name"] for definition in registry.tool_definitions()}
     assert "tasks__bulk_delete" in tool_names
     assert "tasks__restore_batch" not in tool_names
+
+
+def test_a_day_param_names_an_optional_date_field_on_a_write():
+    """``Capability.day_param`` is the log's own day; a journal choice fills it (#549)."""
+    import typing
+
+    from app.ai.capabilities.contract import PermissionScope
+
+    declared = {}
+    for capability in build_default_registry().all():
+        if capability.day_param is None:
+            continue
+        field_info = capability.input_schema.model_fields[capability.day_param]
+        assert capability.permission_scope is PermissionScope.write, capability.name
+        assert not field_info.is_required(), capability.name
+        assert date in typing.get_args(field_info.annotation), capability.name
+        declared[capability.name] = capability.day_param
+    assert declared == {
+        "finance.log_expense": "occurred_on",
+        "fitness.log_weight": "date",
+        "fitness.log_workout": "date",
+        "mental.log_session": "date",
+        "nutrition.log_meal": "date",
+        "sleep.log": "date",
+        "tasks.log_quota": "day",
+    }

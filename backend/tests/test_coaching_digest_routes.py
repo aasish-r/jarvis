@@ -249,3 +249,61 @@ async def test_accept_route_hides_another_users_prompt(client, auth_headers):
     response = await client.post("/api/coaching/digest/missing/accept", headers=auth_headers)
 
     assert response.status_code == 404
+
+
+async def test_carry_over_skips_a_question_today_already_asks(client, auth_headers, db):
+    """Yesterday's open journal prompt and today's same question share one key.
+
+    The reader asked it again this morning, before the day was assembled; the
+    carry-over must not copy yesterday's onto today (the unique key would fail
+    the flush and the prompts route would 500 all day).
+    """
+    user_id = await _user_id(auth_headers)
+    question = {
+        "kind": "journal_question",
+        "ref_type": "journal",
+        "ref_id": "same-question",
+        "statement": "",
+        "question": "What made the run feel easy?",
+        "source": "journal",
+    }
+    yesterday = _item(user_id, day=date(2026, 10, 19), **question)
+    db.add(yesterday)
+    db.add(_item(user_id, **question))
+    await db.commit()
+
+    response = await client.get(
+        "/api/coaching/digest/prompts?date=2026-10-20", headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    assert [p["question"] for p in response.json()["prompts"]] == ["What made the run feel easy?"]
+    await db.refresh(yesterday)
+    assert yesterday.status == "expired"
+    today_rows = (
+        await db.scalars(select(CoachingDigestItem).where(CoachingDigestItem.day == DAY))
+    ).all()
+    assert [(row.ref_id, row.carried_from) for row in today_rows] == [("same-question", None)]
+
+
+async def test_a_day_with_only_journal_prompts_lists_them(client, auth_headers, db):
+    """No coach signal and nothing carried: the reader's prompts are the day."""
+    user_id = await _user_id(auth_headers)
+    db.add(
+        _item(
+            user_id,
+            kind="journal_question",
+            ref_type="journal",
+            ref_id="only",
+            statement="",
+            question="What made the run feel easy?",
+            source="journal",
+        )
+    )
+    await db.commit()
+
+    response = await client.get(
+        "/api/coaching/digest/prompts?date=2026-10-20", headers=auth_headers
+    )
+
+    assert [p["question"] for p in response.json()["prompts"]] == ["What made the run feel easy?"]

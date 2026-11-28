@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 PENDING_ACTION_TTL_SECONDS = 3600
 
+PENDING_APPROVED = "approved"
+PENDING_REJECTED = "rejected"
+PENDING_RESOLUTIONS = (PENDING_APPROVED, PENDING_REJECTED)
+
 # The Conversation's staged destructive Capabilities all share this store.
 _pending_store = PendingStore(PendingAction, ttl_seconds=PENDING_ACTION_TTL_SECONDS)
 
@@ -58,12 +62,18 @@ async def delete_pending(db: AsyncSession, pending_id: str) -> None:
     await _pending_store.delete(db, pending_id)
 
 
-async def consume_pending(db: AsyncSession, *, pending_id: str) -> PendingAction | None:
-    """Atomically delete and return the pending action if it was active.
+async def consume_pending(
+    db: AsyncSession, *, pending_id: str, resolution: str
+) -> PendingAction | None:
+    """Atomically answer (``approved`` / ``rejected``) and return an active pending action.
 
-    Returns None if the row doesn't exist or has expired. Only one caller wins.
+    Returns None if the row doesn't exist, has expired or was already answered.
+    Only one caller wins. The row is kept with its ``resolution`` so whoever
+    staged it can read how it ended (a journal note, #549).
     """
-    return await _pending_store.consume(db, pending_id=pending_id)
+    if resolution not in PENDING_RESOLUTIONS:
+        raise ValueError(f"Unknown pending resolution: {resolution!r}")
+    return await _pending_store.consume(db, pending_id=pending_id, resolution=resolution)
 
 
 async def record_action(

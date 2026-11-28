@@ -193,3 +193,38 @@ async def test_backlog_marks_an_empty_entry_read_without_a_call(db, sample_user)
 
     reader.assert_not_awaited()
     assert (await _status(db, empty.id))[0] == "extracted"
+
+
+@pytest.mark.asyncio
+async def test_a_backlog_read_that_fails_part_way_commits_only_the_failed_marker(
+    db, sample_user, monkeypatch
+):
+    """The failure commit keeps ``failed`` but none of the read's partial writes."""
+    from app.ai.llm import ChatChunk, ToolCall
+    from app.domains.tasks.models import Task
+
+    class FailsAfterOneWrite:
+        calls = 0
+
+        async def stream_chat(self, messages, system_prompt=None, tools=None):
+            FailsAfterOneWrite.calls += 1
+            if FailsAfterOneWrite.calls > 1:
+                raise RuntimeError("model outage mid-read")
+            yield ChatChunk(
+                tool_call=ToolCall(
+                    id="c1",
+                    name="tasks__create",
+                    arguments={"title": "Dentist", "journal_source_line": "Book the dentist."},
+                )
+            )
+
+    entry = await _entry(db, sample_user.id, "Book the dentist.", entry_date=TODAY)
+    await db.commit()
+    entry_id = entry.id
+    monkeypatch.setattr("app.ai.assistant.get_assistant_llm", FailsAfterOneWrite)
+
+    summary = await extract_journal_backlog_for_user(db, sample_user.id, today=TODAY)
+
+    assert summary["entries"] == 0
+    assert (await _status(db, entry_id))[0] == "failed"
+    assert list((await db.scalars(select(Task).where(Task.user_id == sample_user.id))).all()) == []

@@ -82,6 +82,7 @@ async def _run_log_workout(context: CapabilityContext, params: LogWorkoutInput) 
 
 log_workout_capability = Capability(
     name="fitness.log_workout",
+    day_param="date",
     description=(
         "Log a workout or activity (run, walk, gym, cycling, steps). Use when the "
         "user says they exercised. Applies immediately; undoable."
@@ -251,6 +252,7 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
 
 log_weight_capability = Capability(
     name="fitness.log_weight",
+    day_param="date",
     description=(
         "Log the user's body weight (a weigh-in) for a day and refresh the weight "
         "trend. Applies immediately; undoable."

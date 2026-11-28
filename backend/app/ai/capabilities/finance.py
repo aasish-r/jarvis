@@ -506,6 +506,7 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
 
 finance_log_expense_capability = Capability(
     name="finance.log_expense",
+    day_param="occurred_on",
     description=(
         "Record a new expense or investment; never guess the amount. Paid for someone "
         "who repays: my_share 0 + note, still expense. Gift: full share, Gifts Head. "

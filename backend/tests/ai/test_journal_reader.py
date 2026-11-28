@@ -421,7 +421,8 @@ async def test_an_edited_line_corrects_its_action_and_deleting_it_undoes_nothing
     assert note.state == "done"
     assert note.source_line == "Booked the dentist for Saturday."
     assert note.label == "Dentist on Saturday"
-    assert note.assistant_action_id != first_action
+    # The note keeps its first action, so Undo removes what the note created.
+    assert note.assistant_action_id == first_action
     assert second.notes_corrected == [note.id]
     assert second.notes_created == []
     assert len(await _notes(db, sample_user.id)) == 1
@@ -531,7 +532,8 @@ async def test_a_past_day_turns_every_change_into_a_needs_ok_note(db, sample_use
         "id": "do",
         "label": "Do it",
         "capability": "fitness.log_workout",
-        "params": {"log_type": "run"},
+        # The entry's day rides on the stored choice, never "today" at tap time.
+        "params": {"log_type": "run", "date": yesterday.isoformat()},
     }
     assert result.applied_action_ids == []
     assert "past day" in llm.calls[0]["system_prompt"]
@@ -582,3 +584,104 @@ async def test_an_uncertain_read_adds_a_note_and_no_bell_suggestion(db, sample_u
     assert "Jarvis was here" not in journal.entry.content
     refusal = [m for m in llm.calls[2]["messages"] if m["role"] == "tool"][-1]
     assert "not available while reading the journal" in refusal["content"]
+
+
+# --- review fixes (#549 Wave 1 review) -------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_later_writing_that_declines_a_note_counts_as_a_change(db, sample_user, journal):
+    """A "leave it" settle is a change the page shows, so the journal Effect fires."""
+    await journal.write("Need to call Mum this weekend.")
+    await journal.read(
+        ScriptedLLM(
+            _call(
+                "journal__ask_owner",
+                source_line="Need to call Mum this weekend.",
+                label="Call Mum: when?",
+                choices=[{"id": "sat", "label": "Saturday", "tool": None}],
+            )
+        )
+    )
+    [note] = await _notes(db, sample_user.id)
+
+    await journal.write("Need to call Mum this weekend.\nActually, no need, she's visiting.")
+    result = await journal.read(
+        ScriptedLLM(_call("journal__settle_note", note_id=note.id, choice_id="sat"))
+    )
+
+    await db.refresh(note)
+    assert note.state == "declined"
+    assert result.notes_settled == [note.id]
+    assert result.changed
+
+
+@pytest.mark.asyncio
+async def test_undo_on_a_corrected_note_removes_what_the_note_created(
+    client, db, sample_user, journal
+):
+    friday = journal.day + timedelta(days=(4 - journal.day.weekday()) % 7 or 7)
+    await journal.write("Booked the dentist for Friday.")
+    await journal.read(
+        ScriptedLLM(
+            _call(
+                "tasks__create",
+                title="Dentist",
+                due_date=friday.isoformat(),
+                journal_source_line="Booked the dentist for Friday.",
+            )
+        )
+    )
+    [note] = await _notes(db, sample_user.id)
+    [task] = await _tasks(db, sample_user.id)
+    await journal.write("Booked the dentist for Saturday.")
+    await journal.read(
+        ScriptedLLM(
+            _call(
+                "tasks__update",
+                task_id=task.id,
+                due_date=(friday + timedelta(days=1)).isoformat(),
+                journal_source_line="Booked the dentist for Saturday.",
+                journal_corrects_note_id=note.id,
+            )
+        )
+    )
+    await db.commit()
+    await db.refresh(note)
+
+    response = await client.post(
+        f"/api/conversation/actions/{note.assistant_action_id}/undo",
+        headers={"Authorization": f"Bearer {create_token(sample_user.id)}"},
+    )
+
+    assert response.status_code == 200
+    # The task the note created is gone, not moved back to Friday.
+    assert await _tasks(db, sample_user.id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_write_on_an_earlier_day_carries_that_day(db, sample_user):
+    """A read of an earlier day's entry that applies now (written just before
+    midnight, read just after) logs on the entry's day, not the clock's."""
+    yesterday = await today(db, sample_user.id) - timedelta(days=1)
+    entry = Journal(db, sample_user.id, yesterday)
+    await entry.write("Ran 5k before lunch.")
+
+    await entry.read(
+        ScriptedLLM(
+            _call(
+                "fitness__log_workout", log_type="run", journal_source_line="Ran 5k before lunch."
+            )
+        )
+    )
+
+    [log] = (
+        (
+            await db.execute(
+                select(PhysicalFitnessLog).where(PhysicalFitnessLog.user_id == sample_user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert log.date == yesterday

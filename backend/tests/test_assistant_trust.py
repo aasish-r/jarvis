@@ -145,9 +145,14 @@ async def test_destructive_confirmation_approval_executes_and_discards(client, d
     assert deleted is not None
     assert deleted.deleted_at is not None
     assert await get_task(db, sample_user.id, task.id) is None
-    assert (
-        await db.execute(select(PendingAction).where(PendingAction.id == pending.id))
-    ).scalar_one_or_none() is None
+    # The answered row stays, marked approved, and can never be approved again.
+    await db.refresh(pending)
+    assert pending.resolution == "approved"
+    again = await client.post(
+        f"/api/conversation/pending-actions/{pending.id}/approve",
+        headers=_headers(sample_user.id),
+    )
+    assert again.status_code == 404
 
     # Approval records the undo exactly like an auto-applied write.
     actions = (
@@ -217,9 +222,8 @@ async def test_destructive_confirmation_rejection_discards(client, db, sample_us
 
     assert response.status_code == 200
     assert await db.get(Task, task.id) is not None
-    assert (
-        await db.execute(select(PendingAction).where(PendingAction.id == pending.id))
-    ).scalar_one_or_none() is None
+    await db.refresh(pending)
+    assert pending.resolution == "rejected"
 
 
 @pytest.mark.asyncio
@@ -431,8 +435,15 @@ async def _task_rows(db, sample_user):
 
 
 async def _pending_rows(db, sample_user):
+    """The user's open (unanswered) pending actions."""
     return (
-        (await db.execute(select(PendingAction).where(PendingAction.user_id == sample_user.id)))
+        (
+            await db.execute(
+                select(PendingAction).where(
+                    PendingAction.user_id == sample_user.id, PendingAction.resolution.is_(None)
+                )
+            )
+        )
         .scalars()
         .all()
     )

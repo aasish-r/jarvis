@@ -261,6 +261,14 @@ class Capability:
     live match count and the readable criteria; it falls back to ``summarize``
     when absent, so every existing Capability is unchanged.
     """
+    day_param: str | None = None
+    """The input field naming the local day a logged record happened on.
+
+    Set on a write whose runner fills a missing day from today (``fitness.log_workout``
+    ``date``, ``finance.log_expense`` ``occurred_on``). A caller that runs the write
+    later than, or for another day than, the words it came from (a journal note's
+    choice, #549) fills it with that day instead of leaving it to today.
+    """
 
     @property
     def tool_name(self) -> str:

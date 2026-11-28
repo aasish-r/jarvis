@@ -7,9 +7,9 @@ Approve/Reject are ``/api/conversation/pending-actions/{id}/...``. The list read
 *derives* what those routes did:
 
 - a ``done`` note whose ``AssistantAction`` was undone reads as ``undone``;
-- a ``needs_ok`` note whose staged ``PendingAction`` is gone reads as
-  ``resolved`` (approved: an applied action followed) or ``declined`` (rejected
-  or expired), and the derived state is saved on the note;
+- a ``needs_ok`` note whose staged ``PendingAction`` was answered reads as
+  ``resolved`` (its ``resolution`` is ``approved``) or ``declined`` (``rejected``,
+  expired, or the row is gone), and the derived state is saved on the note;
 - the label reads the live record (``ref_type``/``ref_id``), so a change agreed
   in Discuss shows on the same note.
 """
@@ -24,7 +24,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.assistant_actions import service as actions_service
-from app.domains.assistant_actions.models import AssistantAction
 from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation
 from app.domains.journal.models import (
     NOTE_STATE_DECLINED,
@@ -80,23 +79,20 @@ async def _live_label(db: AsyncSession, user_id: str, note: JournalNote) -> str:
 
 
 async def _pending_outcome(db: AsyncSession, note: JournalNote) -> str | None:
-    """``resolved`` / ``declined`` once the staged action has left the pending table."""
+    """``resolved`` / ``declined`` once the note's own staged action was answered.
+
+    Read from that ``PendingAction`` alone: approve/reject record its
+    ``resolution``. An open one leaves the note waiting; an expired one, or a row
+    that no longer exists, reads as declined.
+    """
     if note.pending_action_id is None:
         return None
     if await actions_service.get_active_pending(db, note.pending_action_id) is not None:
         return None
-    # Approving records an applied action (when the capability declares an undo)
-    # after the note was written; rejecting or expiring leaves none.
-    applied = await db.scalar(
-        select(AssistantAction.id)
-        .where(
-            AssistantAction.user_id == note.user_id,
-            AssistantAction.status == "applied",
-            AssistantAction.created_at >= note.created_at,
-        )
-        .limit(1)
-    )
-    return NOTE_STATE_RESOLVED if applied is not None else NOTE_STATE_DECLINED
+    pending = await actions_service.get_pending(db, note.pending_action_id)
+    if pending is not None and pending.resolution == actions_service.PENDING_APPROVED:
+        return NOTE_STATE_RESOLVED
+    return NOTE_STATE_DECLINED
 
 
 async def _derive_state(db: AsyncSession, note: JournalNote) -> None:
@@ -183,8 +179,10 @@ async def choose(
     Exactly as a Conversation turn would: a write applies at once and records an
     ``AssistantAction`` (the note becomes ``done`` with Undo); a destructive
     capability is staged as a ``PendingAction`` (the note stays ``needs_ok`` with
-    Approve/Reject); a "leave it" choice runs nothing (``declined``). The caller
-    commits.
+    Approve/Reject); a "leave it" choice runs nothing (``declined``). A
+    capability that rejects the choice is a ``NoteError`` (``409`` for a missing
+    record, ``422`` otherwise) and the note stays open. The caller commits, or
+    rolls back on a ``NoteError``.
     """
     from app.ai import trust
     from app.ai.capabilities.contract import PermissionScope
@@ -218,13 +216,21 @@ async def choose(
     except ValueError as exc:
         raise NoteError(400, "That choice has invalid parameters") from exc
 
-    outcome = await trust.execute(
-        db,
-        user_id=user_id,
-        conversation_id=await _journal_thread_id(db, user_id, note.entry_date),
-        capability=capability,
-        params=params,
-    )
+    try:
+        outcome = await trust.execute(
+            db,
+            user_id=user_id,
+            conversation_id=await _journal_thread_id(db, user_id, note.entry_date),
+            capability=capability,
+            params=params,
+        )
+    except LookupError as exc:
+        # The record the choice names is gone. The route rolls back anything
+        # the capability wrote before it failed.
+        raise NoteError(409, str(exc) or "That record no longer exists") from exc
+    except Exception as exc:
+        logger.warning("Journal note choice failed note=%s capability=%s", note.id, capability.name)
+        raise NoteError(422, str(exc) or "That choice could not be applied") from exc
     note.chosen_choice_id = choice.id
     if outcome.outcome is trust.TrustOutcome.staged and outcome.pending is not None:
         note.pending_action_id = outcome.pending.id
