@@ -437,3 +437,49 @@ async def test_other_provider_tool_call_and_stream_set_no_max_tokens(mock_acompl
     mock_acompletion.return_value = _stream([delta("ok")])
     _ = [c async for c in client.stream_chat([{"role": "user", "content": "hi"}])]
     assert "max_tokens" not in mock_acompletion.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_complete_tells_the_model_the_response_schema(mock_acompletion):
+    class Audit(BaseModel):
+        guideline_id: str
+        reasoning: str
+
+    mock_acompletion.return_value = response('{"guideline_id": "g1", "reasoning": "ok"}')
+    client = LiteLLMClient(model="test")
+
+    result = await client.complete("p", response_model=Audit, system_prompt="You audit days.")
+
+    assert result.reasoning == "ok"
+    system, user = mock_acompletion.await_args.kwargs["messages"]
+    assert system["role"] == "system"
+    assert system["content"].startswith("You audit days.")
+    assert '"reasoning"' in system["content"] and '"guideline_id"' in system["content"]
+    assert user == {"role": "user", "content": "p"}
+
+
+@pytest.mark.asyncio
+async def test_complete_without_response_model_sends_no_schema(mock_acompletion):
+    mock_acompletion.return_value = response("hello")
+    client = LiteLLMClient(model="test")
+
+    await client.complete("p")
+    assert mock_acompletion.await_args.kwargs["messages"] == [{"role": "user", "content": "p"}]
+
+    await client.complete("p", system_prompt="s")
+    assert mock_acompletion.await_args.kwargs["messages"][0] == {"role": "system", "content": "s"}
+
+
+@pytest.mark.asyncio
+async def test_repair_retry_keeps_the_schema(mock_acompletion):
+    class Out(BaseModel):
+        reasoning: str
+
+    mock_acompletion.side_effect = [response('{"reason": "x"}'), response('{"reasoning": "x"}')]
+    client = LiteLLMClient(model="test")
+
+    result = await client.complete("p", response_model=Out)
+
+    assert result.reasoning == "x"
+    repair_system = mock_acompletion.await_args_list[1].kwargs["messages"][0]
+    assert repair_system["role"] == "system" and '"reasoning"' in repair_system["content"]
