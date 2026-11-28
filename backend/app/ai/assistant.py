@@ -11,7 +11,7 @@ model/permission variation is Capability metadata, not separate agents
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -244,6 +244,11 @@ def _system_prompt_for(current_time: datetime, standing_context: str = "") -> st
     if standing_context:
         prompt = f"{prompt}\n\n{standing_context}"
     return prompt
+
+
+# Public names for the journal reader (#549), which runs the same loop.
+system_prompt_for = _system_prompt_for
+result_needs_clarification = _result_needs_clarification
 
 
 def confirmation_view(pending: PendingAction) -> ViewReference:
@@ -491,6 +496,286 @@ async def persist_turn(
     return assistant_message
 
 
+ToolHandler = Callable[[ToolCall], Awaitable[dict | None]]
+"""A caller's own tool router: return the tool result, or ``None`` to fall through."""
+
+
+@dataclass
+class LoopResult:
+    """What one run of the agent loop produced; ``run_loop`` fills it in place.
+
+    ``run_loop`` is an async generator (it streams events), so its outcome is
+    written here for the caller to persist once the events are drained.
+    """
+
+    text_parts: list[str] = field(default_factory=list)
+    views: ViewDedup = field(default_factory=ViewDedup)
+    applied_actions: list[AssistantAction] = field(default_factory=list)
+    steps_used: int = 0
+    exhausted: bool = False
+    discovered: int = 0
+
+
+async def execute_capability(
+    registry: CapabilityRegistry,
+    db: AsyncSession,
+    user_id: str,
+    conversation_id: str,
+    call: ToolCall,
+    message_id: str | None = None,
+):
+    """Route one tool call through the trust spine; ``(trust_result, error)``.
+
+    The public form of the loop's own executor, for a caller (the journal
+    reader) that routes some calls itself but must keep the same trust spine.
+    """
+    return await _execute_capability(
+        registry, db, user_id, conversation_id, call, message_id=message_id
+    )
+
+
+async def run_loop(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    conversation_id: str,
+    message_id: str | None,
+    chat_messages: list[dict],
+    system_prompt: str,
+    llm,
+    registry: CapabilityRegistry,
+    result: LoopResult,
+    extra_tools: Sequence[dict] = (),
+    shape_tools: Callable[[list[dict]], list[dict]] | None = None,
+    handle_call: ToolHandler | None = None,
+    correct_claims: bool = True,
+    user_message: Message | None = None,
+    limitation_text: str = "",
+    purpose: str = telemetry.PURPOSE_ASSISTANT_TURN,
+) -> AsyncIterator[AssistantEvent]:
+    """The Assistant's step loop in a given thread, with a given system prompt.
+
+    The Conversation (``stream_turn``) and the journal reader
+    (``journal_reader.read_entry``, #549) both run this loop: same Capabilities,
+    discovery and trust spine. The loop never reads or writes the transcript
+    itself; ``chat_messages`` is the model history the caller built and
+    ``result`` collects what the caller persists. ``extra_tools`` are appended to
+    every step's tool array and ``shape_tools`` may rewrite the discovered ones;
+    ``handle_call`` sees every non-search call first and may answer it (a dict
+    result) or fall through (``None``) to the trust spine. ``correct_claims``
+    and the private masking of ``user_message`` are Conversation behaviour.
+    """
+    # A turn starts with the always-on core plus the discovery meta-tool
+    # (ADR-0043). Every visible Capability stays reachable through
+    # assistant__search_tools, so this is additive discovery, never the
+    # silent keyword prefilter ADR-0041 deleted: a tool the model names without
+    # loading it still resolves below.
+    discovery = tool_discovery.ToolDiscovery(registry)
+
+    def current_tools() -> list[dict]:
+        definitions = discovery.tool_definitions()
+        if shape_tools is not None:
+            definitions = shape_tools(definitions)
+        return [*definitions, *extra_tools]
+
+    tools = current_tools()
+    claim_correction = ClaimCorrection(
+        max_corrections=MAX_CLAIM_CORRECTIONS if correct_claims else 0
+    )
+    limitations = LimitationCapture()
+    views = result.views
+    text_parts = result.text_parts
+    private_masking = PrivateMasking()
+    # This turn's own messages start at its last message (the user's, or the
+    # journal read); private masking never reaches back past it.
+    turn_start = max(len(chat_messages) - 1, 0)
+    for _ in range(MAX_CAPABILITY_STEPS):
+        result.steps_used += 1
+        chunks: list[str] = []
+        tool_calls: list[ToolCall] = []
+        # Each model step is one measured LLM call (#304): the scope carries
+        # the turn's ids so the row lands with the user/conversation and the
+        # step it came from, and the turn's session so it commits with the
+        # turn rather than opening a second SQLite writer. It wraps only the
+        # call that captures it: this generator yields between model chunks,
+        # and the SSE route resumes each step in a fresh task context, so a
+        # context manager held across those yields could not be reset.
+        with telemetry.llm_call_scope(
+            purpose,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            step_index=result.steps_used,
+            session=db,
+        ):
+            stream = llm.stream_chat(chat_messages, system_prompt=system_prompt, tools=tools)
+        async for chunk in stream:
+            if chunk.text:
+                chunks.append(chunk.text)
+                # After a private save this turn, a token that repeats the
+                # value whole is masked before it reaches the client.
+                yield AssistantEvent("token", text=private_masking.mask(chunk.text))
+            if chunk.tool_call:
+                tool_calls.append(chunk.tool_call)
+
+        text = "".join(chunks).strip()
+
+        if not tool_calls:
+            if claim_correction.should_retract(text):
+                # The model claimed a change nothing backs. Retract the
+                # streamed text and make it either call the tool or correct
+                # the record, rather than persisting a false success.
+                claim_correction.retract()
+                logger.warning(
+                    "Assistant claimed an unbacked change user=%s text=%.120s",
+                    user_id,
+                    private_masking.mask(text),
+                )
+                yield AssistantEvent("reset")
+                text_parts.clear()
+                chat_messages.append({"role": "assistant", "content": text or None})
+                chat_messages.append({"role": "user", "content": UNBACKED_CLAIM_CORRECTION})
+                continue
+            if text:
+                text_parts.append(text)
+            break
+
+        if text:
+            text_parts.append(text)
+
+        chat_messages.append(_assistant_tool_call_message(text, tool_calls))
+        for call in tool_calls:
+            if tool_discovery.is_search_tool_call(call.name):
+                # The meta-tool is loop-level, not a registry Capability: it
+                # expands the next step's tool array and returns a compact
+                # result. It never runs through the trust spine and never
+                # touches audit/limitation paths.
+                search_result = discovery.search(call.arguments)
+                logger.info(
+                    "Assistant search_tools user=%s status=%s loaded=%d",
+                    user_id,
+                    search_result.get("status"),
+                    len(discovery.loaded_names),
+                )
+                chat_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "name": tool_discovery.SEARCH_TOOL_NAME,
+                        "content": json.dumps(search_result),
+                    }
+                )
+                tools = current_tools()
+                continue
+            if handle_call is not None:
+                handled = await handle_call(call)
+                if handled is not None:
+                    chat_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "name": call.name,
+                            "content": json.dumps(handled),
+                        }
+                    )
+                    continue
+            outcome, error = await _execute_capability(
+                registry,
+                db,
+                user_id,
+                conversation_id,
+                call,
+                message_id=message_id,
+            )
+            if error is not None:
+                if registry.resolve_tool(call.name) is None:
+                    # The model reached for a Capability that does not exist:
+                    # a strong signal of an unmet intent. Capture it once per
+                    # turn so the user's request is visible for review.
+                    await limitations.record(
+                        db, user_id, private_masking.mask(limitation_text), call.name
+                    )
+                chat_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "name": call.name,
+                        "content": json.dumps({"error": error}),
+                    }
+                )
+                continue
+
+            if outcome.outcome is trust.TrustOutcome.noop:
+                # Nothing matched, so there is no confirmation to show; the
+                # model is told so it can report the count instead of
+                # claiming a change.
+                tool_content = {"status": "nothing_matched", "message": outcome.message}
+            elif outcome.outcome is trust.TrustOutcome.staged:
+                # A staged write is a real change awaiting the user's click,
+                # so a "save this?" reply is grounded.
+                claim_correction.record_mutation()
+                pending = outcome.pending
+                view = confirmation_view(pending)
+                views.append(view)
+                yield AssistantEvent(
+                    "confirmation",
+                    text=pending.id,
+                    view=view,
+                    pending_action_id=pending.id,
+                )
+                tool_content = {
+                    "status": "pending_confirmation",
+                    "pending_action_id": pending.id,
+                    "summary": pending.summary,
+                }
+            else:
+                capability_result = outcome.result
+                capability = registry.resolve_tool(call.name)
+                if (
+                    capability is not None
+                    and capability.permission_scope is not PermissionScope.read
+                    and not _result_needs_clarification(capability_result)
+                ):
+                    # A write/destructive capability ran and actually saved
+                    # something (or produced a record) this turn.
+                    claim_correction.record_mutation()
+                if outcome.action is not None:
+                    result.applied_actions.append(outcome.action)
+                for view in capability_result.views:
+                    if views.offer(view, user_id=user_id):
+                        yield AssistantEvent("view", view=view)
+                tool_content = capability_result.output
+                stated = private_masks_for_call(call.name, call.arguments)
+                if (
+                    stated
+                    and isinstance(capability_result.output, dict)
+                    and capability_result.output.get("private")
+                ):
+                    # A private fact was saved: from here on no stored or
+                    # replayed copy of the turn carries its value (AC10).
+                    private_masking.add(stated)
+                    private_masking.mask_chat_messages(chat_messages[turn_start:])
+                    if user_message is not None:
+                        masked = private_masking.mask(user_message.content or "")
+                        if masked != user_message.content:
+                            user_message.content = masked
+                            await db.flush()
+
+            chat_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "name": call.name,
+                    "content": json.dumps(tool_content),
+                }
+            )
+    else:
+        result.exhausted = True
+    result.discovered = len(discovery.loaded_names)
+    if private_masking.active:
+        result.text_parts[:] = [private_masking.mask(part) for part in result.text_parts]
+
+
 async def stream_turn(
     db: AsyncSession,
     user_id: str,
@@ -514,9 +799,6 @@ async def stream_turn(
 
     history = await list_messages(db, conversation.id)
     chat_messages = _to_chat_messages(history)
-    # This turn's own messages start at its user message (the last one persisted);
-    # private masking never reaches back past it.
-    turn_start = len(chat_messages) - 1
     now_local = await local_now(db, user_id)
     standing_context = await turn_context.build(db, user_id, now_local)
     # A bell suggestion can be open in the side panel; ``view_references`` never
@@ -532,206 +814,41 @@ async def stream_turn(
             block for block in (standing_context, private_context, review_context) if block
         ),
     )
-    # A turn starts with the always-on core plus the discovery meta-tool
-    # (ADR-0043). Every visible Capability stays reachable through
-    # assistant__search_tools, so this is additive discovery, never the
-    # silent keyword prefilter ADR-0041 deleted: a tool the model names without
-    # loading it still resolves below.
-    discovery = tool_discovery.ToolDiscovery(registry)
-    tools = discovery.tool_definitions()
 
-    claim_correction = ClaimCorrection()
-    limitations = LimitationCapture()
-    views = ViewDedup()
-    text_parts: list[str] = []
-    applied_actions: list[AssistantAction] = []
-    private_masking = PrivateMasking()
-    steps_used = 0
-    exhausted = False
+    result = LoopResult()
     try:
-        for _ in range(MAX_CAPABILITY_STEPS):
-            steps_used += 1
-            chunks: list[str] = []
-            tool_calls: list[ToolCall] = []
-            # Each model step is one measured LLM call (#304): the scope carries
-            # the turn's ids so the row lands with the user/conversation and the
-            # step it came from, and the turn's session so it commits with the
-            # turn rather than opening a second SQLite writer. It wraps only the
-            # call that captures it: this generator yields between model chunks,
-            # and the SSE route resumes each step in a fresh task context, so a
-            # context manager held across those yields could not be reset.
-            with telemetry.llm_call_scope(
-                telemetry.PURPOSE_ASSISTANT_TURN,
-                user_id=user_id,
-                conversation_id=conversation.id,
-                message_id=user_message.id,
-                step_index=steps_used,
-                session=db,
-            ):
-                stream = llm.stream_chat(chat_messages, system_prompt=system_prompt, tools=tools)
-            async for chunk in stream:
-                if chunk.text:
-                    chunks.append(chunk.text)
-                    # After a private save this turn, a token that repeats the
-                    # value whole is masked before it reaches the client.
-                    yield AssistantEvent("token", text=private_masking.mask(chunk.text))
-                if chunk.tool_call:
-                    tool_calls.append(chunk.tool_call)
-
-            text = "".join(chunks).strip()
-
-            if not tool_calls:
-                if claim_correction.should_retract(text):
-                    # The model claimed a change nothing backs. Retract the
-                    # streamed text and make it either call the tool or correct
-                    # the record, rather than persisting a false success.
-                    claim_correction.retract()
-                    logger.warning(
-                        "Assistant claimed an unbacked change user=%s text=%.120s",
-                        user_id,
-                        private_masking.mask(text),
-                    )
-                    yield AssistantEvent("reset")
-                    text_parts.clear()
-                    chat_messages.append({"role": "assistant", "content": text or None})
-                    chat_messages.append({"role": "user", "content": UNBACKED_CLAIM_CORRECTION})
-                    continue
-                if text:
-                    text_parts.append(text)
-                break
-
-            if text:
-                text_parts.append(text)
-
-            chat_messages.append(_assistant_tool_call_message(text, tool_calls))
-            for call in tool_calls:
-                if tool_discovery.is_search_tool_call(call.name):
-                    # The meta-tool is loop-level, not a registry Capability: it
-                    # expands the next step's tool array and returns a compact
-                    # result. It never runs through the trust spine and never
-                    # touches audit/limitation paths.
-                    search_result = discovery.search(call.arguments)
-                    logger.info(
-                        "Assistant search_tools user=%s status=%s loaded=%d",
-                        user_id,
-                        search_result.get("status"),
-                        len(discovery.loaded_names),
-                    )
-                    chat_messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": call.id,
-                            "name": tool_discovery.SEARCH_TOOL_NAME,
-                            "content": json.dumps(search_result),
-                        }
-                    )
-                    tools = discovery.tool_definitions()
-                    continue
-                outcome, error = await _execute_capability(
-                    registry,
-                    db,
-                    user_id,
-                    conversation.id,
-                    call,
-                    message_id=user_message.id,
-                )
-                if error is not None:
-                    if registry.resolve_tool(call.name) is None:
-                        # The model reached for a Capability that does not exist:
-                        # a strong signal of an unmet intent. Capture it once per
-                        # turn so the user's request is visible for review.
-                        await limitations.record(
-                            db, user_id, private_masking.mask(message), call.name
-                        )
-                    chat_messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": call.id,
-                            "name": call.name,
-                            "content": json.dumps({"error": error}),
-                        }
-                    )
-                    continue
-
-                if outcome.outcome is trust.TrustOutcome.noop:
-                    # Nothing matched, so there is no confirmation to show; the
-                    # model is told so it can report the count instead of
-                    # claiming a change.
-                    tool_content = {"status": "nothing_matched", "message": outcome.message}
-                elif outcome.outcome is trust.TrustOutcome.staged:
-                    # A staged write is a real change awaiting the user's click,
-                    # so a "save this?" reply is grounded.
-                    claim_correction.record_mutation()
-                    pending = outcome.pending
-                    view = confirmation_view(pending)
-                    views.append(view)
-                    yield AssistantEvent(
-                        "confirmation",
-                        text=pending.id,
-                        view=view,
-                        pending_action_id=pending.id,
-                    )
-                    tool_content = {
-                        "status": "pending_confirmation",
-                        "pending_action_id": pending.id,
-                        "summary": pending.summary,
-                    }
-                else:
-                    result = outcome.result
-                    capability = registry.resolve_tool(call.name)
-                    if (
-                        capability is not None
-                        and capability.permission_scope is not PermissionScope.read
-                        and not _result_needs_clarification(result)
-                    ):
-                        # A write/destructive capability ran and actually saved
-                        # something (or produced a record) this turn.
-                        claim_correction.record_mutation()
-                    if outcome.action is not None:
-                        applied_actions.append(outcome.action)
-                    for view in result.views:
-                        if views.offer(view, user_id=user_id):
-                            yield AssistantEvent("view", view=view)
-                    tool_content = result.output
-                    stated = private_masks_for_call(call.name, call.arguments)
-                    if stated and isinstance(result.output, dict) and result.output.get("private"):
-                        # A private fact was saved: from here on no stored or
-                        # replayed copy of the turn carries its value (AC10).
-                        private_masking.add(stated)
-                        private_masking.mask_chat_messages(chat_messages[turn_start:])
-                        masked = private_masking.mask(user_message.content or "")
-                        if masked != user_message.content:
-                            user_message.content = masked
-                            await db.flush()
-
-                chat_messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call.id,
-                        "name": call.name,
-                        "content": json.dumps(tool_content),
-                    }
-                )
-        else:
-            exhausted = True
+        async for event in run_loop(
+            db,
+            user_id=user_id,
+            conversation_id=conversation.id,
+            message_id=user_message.id,
+            chat_messages=chat_messages,
+            system_prompt=system_prompt,
+            llm=llm,
+            registry=registry,
+            result=result,
+            user_message=user_message,
+            limitation_text=message,
+        ):
+            yield event
     except Exception:
         logger.exception("Assistant turn failed user=%s", user_id)
         yield AssistantEvent("error", text="Sorry, something went wrong. Please try again.")
         return
 
-    if exhausted:
+    if result.exhausted:
         logger.warning(
             "Assistant exhausted the step budget user=%s steps=%d discovered=%d",
             user_id,
-            steps_used,
-            len(discovery.loaded_names),
+            result.steps_used,
+            result.discovered,
         )
         # The model never reached its answer step. Persist an honest handoff
         # (with whatever it already said) and tell the client explicitly, rather
         # than silently truncating the turn to a partial — possibly empty —
         # reply. The transcript keeps the same sentence so a page reload shows
         # the same thing the SSE error frame said.
-        text_parts.append(STEP_BUDGET_EXHAUSTED)
+        result.text_parts.append(STEP_BUDGET_EXHAUSTED)
         yield AssistantEvent("error", text=STEP_BUDGET_EXHAUSTED)
 
     # One debug line per turn: steps used, tools discovered, whether the budget
@@ -739,14 +856,12 @@ async def stream_turn(
     logger.info(
         "Assistant turn finished user=%s steps=%d discovered=%d cap_hit=%s",
         user_id,
-        steps_used,
-        len(discovery.loaded_names),
-        exhausted,
+        result.steps_used,
+        result.discovered,
+        result.exhausted,
     )
-    if private_masking.active:
-        text_parts = [private_masking.mask(part) for part in text_parts]
     assistant_message = await persist_turn(
-        db, conversation.id, text_parts, views.references, applied_actions
+        db, conversation.id, result.text_parts, result.views.references, result.applied_actions
     )
     yield AssistantEvent("done", message=assistant_message)
 
