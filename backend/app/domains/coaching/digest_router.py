@@ -10,11 +10,13 @@ is answerable and the summary is immutable.
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.coaching_digest import accept_prompt_line
 from app.core.auth.dependencies import get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
@@ -22,16 +24,10 @@ from app.core.time import today as user_today
 from app.domains.coaching.digest import (
     DIGEST_CAP,
     DigestItemNotFoundError,
-    accept_prompt,
     answer_digest_item,
     journal_prompts,
     pending_digest,
     prompt_question,
-)
-from app.domains.journal.schemas import (
-    JournalPromptAcceptResponse,
-    JournalPromptResponse,
-    JournalPromptsResponse,
 )
 
 router = APIRouter(prefix="/api/coaching/digest", tags=["coaching"])
@@ -53,6 +49,25 @@ class DigestResponse(BaseModel):
     date: date
     items: list[DigestItemResponse]
     cap: int = DIGEST_CAP
+
+
+class JournalPromptResponse(BaseModel):
+    """Mirrors ``journal.schemas.JournalPromptResponse`` (coaching may not import journal)."""
+
+    id: str
+    source: Literal["coach", "journal"]
+    kind: str
+    question: str
+
+
+class JournalPromptsResponse(BaseModel):
+    date: date
+    prompts: list[JournalPromptResponse]
+
+
+class JournalPromptAcceptResponse(BaseModel):
+    prompt_id: str
+    line: str
 
 
 class DigestAnswerRequest(BaseModel):
@@ -106,7 +121,7 @@ async def accept_item(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        _, line = await accept_prompt(db, current_user.id, item_id)
+        line = await accept_prompt_line(db, current_user.id, item_id)
     except DigestItemNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Prompt not found"

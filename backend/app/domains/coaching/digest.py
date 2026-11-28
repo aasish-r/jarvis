@@ -62,7 +62,6 @@ from app.domains.coaching.service import (
 )
 from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
 from app.domains.coaching.task_stale import TASK_STALE_SIGNAL_KIND
-from app.domains.journal.asked_lines import format_asked_line
 
 #: The user definitely sees at most this many observations in one evening.
 DIGEST_CAP = 3
@@ -350,10 +349,12 @@ async def journal_prompts(
     return coach + journal
 
 
-async def accept_prompt(
-    db: AsyncSession, user_id: str, item_id: str
-) -> tuple[CoachingDigestItem, str]:
-    """Mark one open prompt accepted and return its "Jarvis asked" line."""
+async def accept_prompt(db: AsyncSession, user_id: str, item_id: str) -> CoachingDigestItem:
+    """Mark one open prompt accepted; the AI layer words its "Jarvis asked" line.
+
+    Formatting lives in ``app/ai/coaching_digest.py`` because the journal domain's
+    ``asked_lines`` helper must not become a coaching import (domain cycle).
+    """
     item = await get_digest_item(db, user_id, item_id)
     if item is None:
         raise DigestItemNotFoundError(item_id)
@@ -362,7 +363,7 @@ async def accept_prompt(
     item.status = DIGEST_STATUS_ACCEPTED
     await db.flush()
     write_effect(EffectResource.coaching)
-    return item, format_asked_line(prompt_question(item))
+    return item
 
 
 def digest_item_payload(item: CoachingDigestItem) -> dict:
