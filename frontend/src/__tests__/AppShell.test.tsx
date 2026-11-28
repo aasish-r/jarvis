@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "../components/AppShell";
+import { useRevealConversation } from "../components/conversationReveal";
 import { ConfirmProvider, ToastProvider } from "../ui";
 import { ViewComponentHost } from "../viewComponents/ViewComponentHost";
 import "../viewComponents";
@@ -144,6 +145,11 @@ vi.mock("../components/TopNav", () => ({
   ),
 }));
 
+function RevealButton() {
+  const reveal = useRevealConversation();
+  return <button onClick={reveal}>reveal-conversation</button>;
+}
+
 function NavHarness() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -175,7 +181,15 @@ function renderShell(initialEntry: string) {
                 element={<AppShell userName="Test User" onLogout={vi.fn()} />}
               >
                 <Route index element={<div>Home</div>} />
-                <Route path="goals" element={<div>Goals workspace</div>} />
+                <Route
+                  path="goals"
+                  element={
+                    <div>
+                      Goals workspace
+                      <RevealButton />
+                    </div>
+                  }
+                />
               </Route>
             </Routes>
           </MemoryRouter>
@@ -491,5 +505,23 @@ describe("AppShell", () => {
       screen.getByTestId("mobile-conversation-drawer"),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+  });
+
+  it("expands the Conversation on a Workspace route when it is revealed", () => {
+    renderShell("/goals");
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "reveal-conversation" }),
+    );
+
+    expect(screen.getByTestId("loc-path").textContent).toBe("/goals");
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Expand Jarvis conversation" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -73,12 +73,19 @@ function AppShellBody({ userName, onLogout }: Props) {
   /**
    * A bell suggestion opens as a review in the Conversation: the seed lands the
    * review Pane in the Panel Set, and this makes sure the Conversation itself is
-   * visible to talk to. The review always navigates to `/`, so the home state is
-   * what expands (the mobile Drawer is the home's collapsed Conversation).
+   * visible to talk to. A bell review navigates to `/`, so the home state
+   * expands (the mobile Drawer is the home's collapsed Conversation). A reveal
+   * from a Workspace (Discuss on a journal margin note) also expands the
+   * current entry, since Workspace collapse is keyed by `location.key`.
    */
   function openConversationForReview() {
     setMobileConversationOpen(true);
     setHomeConversationCollapsed(false);
+    if (isWorkspace) {
+      setExpandedWorkspaceKeys((keys) =>
+        keys.has(location.key) ? keys : new Set(keys).add(location.key),
+      );
+    }
   }
 
   useSuggestionDeepLink(openConversationForReview);
