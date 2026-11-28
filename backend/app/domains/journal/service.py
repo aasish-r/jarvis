@@ -2,56 +2,18 @@ import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
 
-from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.audit import log_llm_call
-from app.ai.extraction_items import coerce_extracted_items
-from app.ai.extraction_pipeline import enrich_meal_items, extract_items
-from app.ai.llm import get_llm_client
+from app.ai import journal_reader
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
-from app.domains.goals.service import list_goals
-from app.domains.journal.dedupe import (
-    BACKFILL_MODE,
-    LIVE_MODE,
-    DedupeDecision,
-    dedupe_extracted_items,
-)
+from app.domains.journal.asked_lines import owner_lines
 from app.domains.journal.diff import compute_extraction_targets
-from app.domains.journal.receipts import (
-    create_receipt,
-    created_item,
-    source_ref,
-)
-from app.domains.suggestions import coaching as coaching_suggestions
-from app.domains.suggestions.service import (
-    create_suggestion,
-    materialize_or_stage_extracted_item,
-)
 
 logger = logging.getLogger(__name__)
-
-# Record kinds a changed one-per-entry measurement may replace outright
-# (deterministic dedupe: a re-extracted sleep/weight value updates the row).
-# Meals/workouts/moods are additive because one entry can legitimately name
-# several; the user removes a stale row from the day view.
-MEASUREMENT_KINDS = {"sleep", "weight"}
-
-# Types whose approval mutates an EXISTING row rather than creating a row derived
-# from this entry. A rebuild has nothing to restore for them, and replaying them
-# would re-apply an action the user already saw take effect.
-_REBUILD_NON_RECORD_TYPES = frozenset({"task_action", "task_update"})
-
-_BACKFILL_DATE_FIELDS = ("scheduled_date", "due_date")
-
-# A historical entry is review noise if it arrives at the same confidence the
-# live path would already treat as weak; the backlog keeps only items the
-# extractor itself is reasonably sure are actions.
-BACKFILL_MIN_CONFIDENCE = 0.6
 
 # One lock per (user_id, entry_date) serializes the SELECT-then-write section of
 # upsert/append inside this process; the DB unique index is the real backstop. Keyed
@@ -278,321 +240,125 @@ async def search_entries(
     return list(result.scalars().all())
 
 
-async def _clear_direct_records_for_journal_source(
-    db: AsyncSession, user_id: str, input_source_id: str
-) -> None:
-    """Replace records derived from this journal source on re-extraction."""
-    from app.domains.events.models import GenericEvent
-    from app.domains.fitness.models import PhysicalFitnessLog
-    from app.domains.fitness.weight_models import WeightLog
-    from app.domains.goals.models import GoalProgress
-    from app.domains.health.models import HealthOccurrence
-    from app.domains.learnings.models import LearningEvidence
-    from app.domains.mental.models import MentalFitnessLog
-    from app.domains.nutrition.models import NutritionLog
-    from app.domains.sleep.models import SleepLog
-    from app.domains.tasks.models import Task
-
-    source_links = (
-        (Task, Task.source_id),
-        (PhysicalFitnessLog, PhysicalFitnessLog.source_id),
-        (WeightLog, WeightLog.source_id),
-        (NutritionLog, NutritionLog.source_id),
-        (SleepLog, SleepLog.source_id),
-        (MentalFitnessLog, MentalFitnessLog.source_id),
-        (GenericEvent, GenericEvent.source_id),
-        (GoalProgress, GoalProgress.source_id),
-        (LearningEvidence, LearningEvidence.input_source_id),
-        (HealthOccurrence, HealthOccurrence.source_journal_id),
-    )
-    for model, source_column in source_links:
-        records = (
-            await db.scalars(
-                select(model).where(
-                    model.user_id == user_id,
-                    source_column == input_source_id,
-                )
-            )
-        ).all()
-        for record in records:
-            await db.delete(record)
-    await db.flush()
+def _reader_targets(entry: InputSource) -> list[str]:
+    """The changed lines the reader may act on: the delta minus "Jarvis asked" lines."""
+    targets: list[str] = []
+    for segment in compute_extraction_targets(entry.extracted_content, entry.content):
+        kept = "\n".join(owner_lines(segment))
+        if kept:
+            targets.append(kept)
+    return targets
 
 
-def _record_specs():
-    """(kind, model, source_column, summarize) for every materialized record kind.
+async def _read(
+    db: AsyncSession,
+    user_id: str,
+    entry: InputSource,
+    targets: list[str],
+    *,
+    on: date,
+) -> journal_reader.JournalReadResult:
+    """Run the Assistant's read of ``targets`` and leave the entry's status behind.
 
-    Late-bound imports keep this module's import graph unchanged. ``LearningEvidence``
-    is intentionally absent: it has no ``matched_record`` kind (a re-extracted
-    evidence item is deduped as ``learning``).
-    """
-    from app.domains.events.models import GenericEvent
-    from app.domains.fitness.models import PhysicalFitnessLog
-    from app.domains.fitness.weight_models import WeightLog
-    from app.domains.goals.models import GoalProgress
-    from app.domains.health.models import HealthOccurrence
-    from app.domains.learnings.models import Learning
-    from app.domains.mental.models import MentalFitnessLog
-    from app.domains.nutrition.models import NutritionLog
-    from app.domains.sleep.models import SleepLog
-    from app.domains.tasks.models import Task
-
-    return (
-        ("task", Task, Task.source_id, lambda r: f"{r.title} — {r.status}"),
-        (
-            "workout",
-            PhysicalFitnessLog,
-            PhysicalFitnessLog.source_id,
-            lambda r: f"{r.date} {r.exercise_name or r.log_type}",
-        ),
-        ("weight", WeightLog, WeightLog.source_id, lambda r: f"{r.date} {r.weight_kg}kg"),
-        (
-            "meal",
-            NutritionLog,
-            NutritionLog.source_id,
-            lambda r: f"{r.date} {r.meal_type} {r.description}",
-        ),
-        (
-            "sleep",
-            SleepLog,
-            SleepLog.source_id,
-            lambda r: f"{r.date} bed {r.bed_time or '—'} wake {r.wake_time or '—'}",
-        ),
-        (
-            "mood",
-            MentalFitnessLog,
-            MentalFitnessLog.source_id,
-            lambda r: f"{r.date} {r.session_type}",
-        ),
-        ("event", GenericEvent, GenericEvent.source_id, lambda r: f"{r.date} {r.title}"),
-        (
-            "goal_progress",
-            GoalProgress,
-            GoalProgress.source_id,
-            lambda r: f"goal {r.goal_id} {r.date} {(r.note or '')[:80]}",
-        ),
-        ("learning", Learning, Learning.input_source_id, lambda r: r.title),
-        (
-            "health",
-            HealthOccurrence,
-            HealthOccurrence.source_journal_id,
-            lambda r: (r.note or r.source_excerpt or "")[:80],
-        ),
-    )
-
-
-def _record_labels(kind: str, row: object) -> list[str]:
-    """The human identity strings a re-extracted item can match a record on.
-
-    Deterministic dedupe compares an item's body/title against these labels; it
-    is not a semantic match (that belongs to the one task-creation service). A
-    one-per-entry measurement (sleep, weight) has no label — it is matched by
-    kind/date in the dedupe policy instead.
-    """
-    if kind == "task":
-        return [getattr(row, "title", None) or ""]
-    if kind == "workout":
-        return [
-            value
-            for value in (getattr(row, "exercise_name", None), getattr(row, "log_type", None))
-            if value
-        ]
-    if kind == "meal":
-        return [
-            value
-            for value in (getattr(row, "description", None), getattr(row, "meal_name", None))
-            if value
-        ]
-    if kind == "mood":
-        return [
-            value
-            for value in (
-                getattr(row, "session_type", None),
-                getattr(row, "emotional_notes", None),
-            )
-            if value
-        ]
-    if kind == "event":
-        return [getattr(row, "title", None) or ""]
-    if kind == "goal_progress":
-        return [getattr(row, "note", None) or ""]
-    if kind == "learning":
-        return [getattr(row, "title", None) or ""]
-    if kind == "health":
-        return [
-            value
-            for value in (
-                getattr(row, "note", None),
-                getattr(row, "source_excerpt", None),
-            )
-            if value
-        ]
-    return []
-
-
-async def _dedup_records_context(
-    db: AsyncSession, user_id: str, input_source_id: str
-) -> list[dict]:
-    """Identity context for every record already materialized for this journal day.
-
-    Deterministic dedupe uses these to recognise a re-extracted item that is
-    already a real row (a task, a sleep log, …) rather than a pending suggestion.
-    """
-    context: list[dict] = []
-    for kind, model, source_column, summarize in _record_specs():
-        rows = (
-            await db.scalars(
-                select(model).where(
-                    model.user_id == user_id,
-                    source_column == input_source_id,
-                )
-            )
-        ).all()
-        for row in rows:
-            context.append(
-                {
-                    "kind": kind,
-                    "id": row.id,
-                    "summary": summarize(row),
-                    "labels": _record_labels(kind, row),
-                }
-            )
-    return context
-
-
-async def _fetch_owned_record(
-    db: AsyncSession, user_id: str, input_source_id: str, kind: str, record_id: str
-):
-    """Re-fetch a record by id, scoped to the user and this journal source.
-
-    Guards a targeted replace against a stale id the dedupe context handed back:
-    a row that moved to another source (a manual takeover) must never be deleted.
-    """
-    for spec_kind, model, source_column, _summarize in _record_specs():
-        if spec_kind != kind:
-            continue
-        return await db.scalar(
-            select(model).where(
-                model.id == record_id,
-                model.user_id == user_id,
-                source_column == input_source_id,
-            )
-        )
-    return None
-
-
-def _receipt_item_for(
-    record: object, label: str, entry_id: str, prior_record_ids: set[str]
-) -> dict | None:
-    """The receipt item for a row this run actually created, else ``None``.
-
-    A materializer can hand back a pre-existing row instead of creating one (a
-    manual weight log already confirmed for the day, an identical learning), so
-    the receipt must not claim it: only rows that did not exist before the run
-    and that hang off this entry qualify.
-    """
-    if record is None or getattr(record, "id", None) in prior_record_ids:
-        return None
-    if source_ref(record) != entry_id:
-        return None
-    return created_item(record, label)
-
-
-def _normalize_body(text: str | None) -> str:
-    return " ".join((text or "").lower().split())
-
-
-def _dedupe_items(items: list) -> list:
-    """Drop later items that repeat an earlier (type + normalized body_text)."""
-    seen: set[tuple[str, str]] = set()
-    deduped: list = []
-    for item in items:
-        key = (item.type, _normalize_body(item.body_text))
-        if key in seen:
-            continue
-        seen.add(key)
-        deduped.append(item)
-    return deduped
-
-
-async def _extract_items(
-    db: AsyncSession, user_id: str, entry: InputSource, targets: list[str]
-) -> list:
-    """Run the typed extraction pipeline for one entry and return its deduped items.
-
-    Marks the entry ``extracting`` first and ``failed`` on a pipeline error, so
-    whichever caller commits afterwards records the failure either way. The
-    pipeline already drops malformed/invented items at the model boundary; the
-    post-enrichment pass re-checks the enriched shape (macros, calories) before
-    anything is reconciled.
+    Marks the entry ``extracting`` first and ``failed`` on a reader error, so
+    whichever caller commits afterwards records the failure either way. An
+    entry dated before the user's today is a past day: the reader applies
+    nothing and every change becomes a needs-your-OK note (AC15).
     """
     entry.extraction_status = "extracting"
     await db.flush()
-
-    logger.info("Extraction run entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
-
-    llm = get_llm_client(settings.extraction_model)
-
-    goals = await list_goals(db, user_id)
-    goals_context = [
-        {"id": g.id, "name": g.name, "description": g.description, "why": g.why} for g in goals
-    ]
-
+    logger.info("Journal read entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
     try:
-        result = await extract_items(
-            db,
-            user_id,
-            entry.content,
-            goals=goals_context,
-            today=entry.date,
-            targets=targets,
-            llm=llm,
-        )
-        await log_llm_call(
-            db,
-            user_id,
-            "extract",
-            entry.content[:500],
-            {"item_count": len(result.items)},
-            settings.extraction_model,
-            source_id=entry.id,
+        return await journal_reader.read_entry(
+            db, user_id, entry, targets, past_day=entry.date != on
         )
     except Exception:
-        logger.error("Extraction failed entry=%s user=%s", entry.id, user_id)
+        logger.error("Journal read failed entry=%s user=%s", entry.id, user_id)
         entry.extraction_status = "failed"
         await db.flush()
         raise
 
-    result.items = await enrich_meal_items(db, user_id, result.items, llm=llm)
-    result.items = coerce_extracted_items(result.items, source_date=entry.date)
-    result.items = _dedupe_items(result.items)
 
-    return result.items
+async def _finish_read(
+    db: AsyncSession,
+    user_id: str,
+    entry: InputSource,
+    content_at_start: str,
+    result: journal_reader.JournalReadResult,
+    *,
+    on: date,
+) -> int:
+    """Record the snapshot and status, run the live-day side effects, and declare effects."""
+    entry.extraction_status = "extracted"
+    entry.extracted_content = content_at_start
+    await db.flush()
+
+    # A past day's entry must not complete today's focus habits.
+    if entry.date == on:
+        try:
+            from app.domains.mental.service import complete_focus_habits_from_journal
+
+            completed = await complete_focus_habits_from_journal(db, user_id, entry)
+            logger.info(
+                "Journal focus habit auto-completion entry=%s user=%s count=%d",
+                entry.id,
+                user_id,
+                completed,
+            )
+        except Exception:
+            logger.warning(
+                "Journal focus habit auto-completion failed entry=%s user=%s",
+                entry.id,
+                user_id,
+                exc_info=True,
+            )
+
+    logger.info(
+        "Journal read complete entry=%s user=%s call=%s notes=%d settled=%d corrected=%d "
+        "applied=%d staged=%d prompts=%d retired=%d",
+        entry.id,
+        user_id,
+        result.made_call,
+        len(result.notes_created),
+        len(result.notes_settled),
+        len(result.notes_corrected),
+        len(result.applied_action_ids),
+        len(result.staged_pending_action_ids),
+        len(result.prompts_added),
+        len(result.prompts_retired),
+    )
+    if result.changed:
+        write_effect(EffectResource.journal)
+    return len(result.notes_created) + len(result.notes_settled) + len(result.notes_corrected)
 
 
-async def trigger_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
-    """Extract whatever changed since the last successful run.
+async def trigger_extraction(
+    db: AsyncSession, user_id: str, entry: InputSource, *, today: date | None = None
+) -> int:
+    """Have the Assistant read whatever changed since the last successful read.
 
-    The scheduled job and the nightly sweep call this; the manual endpoint runs
-    :func:`rebuild_extraction` instead. The caller holds ``extraction_lock`` and
-    owns the commit.
+    The scheduled job and the nightly sweep call this. Returns how many notes the
+    read created, settled or corrected. An unchanged entry makes no reader call
+    (AC13). The caller holds ``extraction_lock`` and owns the commit.
     """
     if entry.extraction_status == "extracting":
-        logger.info("Extraction already in flight entry=%s user=%s", entry.id, user_id)
+        logger.info("Journal read already in flight entry=%s user=%s", entry.id, user_id)
         return 0
 
-    targets = compute_extraction_targets(entry.extracted_content, entry.content)
+    targets = _reader_targets(entry)
     if not targets:
-        if entry.extraction_status == "stale":
+        # Nothing new, or only "Jarvis asked" lines: advance the snapshot, no call.
+        if entry.extraction_status != "extracted" or entry.extracted_content != entry.content:
             entry.extraction_status = "extracted"
+            entry.extracted_content = entry.content
             await db.flush()
-        logger.info("Extraction skipped (no new content) entry=%s user=%s", entry.id, user_id)
+        logger.info("Journal read skipped (no new lines) entry=%s user=%s", entry.id, user_id)
         return 0
 
-    logger.info("Extraction triggered entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
+    on = today if today is not None else await user_today(db, user_id)
     content_at_start = entry.content
-    items = await _extract_items(db, user_id, entry, targets)
-    return await _reconcile_items(db, user_id, entry, items, content_at_start)
+    result = await _read(db, user_id, entry, targets, on=on)
+    return await _finish_read(db, user_id, entry, content_at_start, result, on=on)
 
 
 async def _recover_stuck_extractions(
@@ -602,7 +368,7 @@ async def _recover_stuck_extractions(
     now: datetime | None = None,
     oldest_date: date | None = None,
 ) -> int:
-    """Reset extraction runs whose process died mid-flight.
+    """Reset reads whose process died mid-flight.
 
     ``extracting`` is a single-flight guard, but only the run that set it clears
     it. A crash, deploy or process kill between that write and the commit would
@@ -627,7 +393,7 @@ async def _recover_stuck_extractions(
         entry.extraction_status = "pending"
     if entries:
         await db.flush()
-        logger.info("Recovered stuck journal extraction user=%s count=%d", user_id, len(entries))
+        logger.info("Recovered stuck journal read user=%s count=%d", user_id, len(entries))
     return len(entries)
 
 
@@ -637,22 +403,19 @@ _MINEABLE_STATUSES = ("pending", "stale", "failed")
 async def extract_journal_backlog_for_user(
     db: AsyncSession, user_id: str, *, today: date | None = None
 ) -> dict[str, int]:
-    """Extract one user's recent unextracted journal entries, newest first.
+    """Read one user's recent unread journal entries, newest first.
 
-    Extraction used to run only at write time and in a today-only nightly sweep,
-    so an entry whose run never completed — a deploy killed the run, the run
-    failed — stayed unread forever. This pass is the durable backstop for those
-    recent misses: ``pending``/``stale``/``failed`` entries within
-    ``journal_backlog_max_age_days`` (7) are extracted in bounded slices, so a
-    first deployment cannot flood the bell.
+    A read used to run only at write time and in a today-only nightly sweep, so
+    an entry whose run never completed — a deploy killed it, it failed — stayed
+    unread forever. This pass is the durable backstop for those recent misses:
+    ``pending``/``stale``/``failed`` entries within
+    ``journal_backlog_max_age_days`` (7) are read in bounded slices.
 
     Journal history is deliberately **not** replayed: an entry older than the
-    window stays unextracted (the per-entry "Extract insights" rebuild is the
-    explicit way to process it). An entry older than the user's today but inside
-    the window reconciles in ``backfill`` mode: its pending action items become
-    ordinary bell suggestions and its already-past dates are dropped. Today's
-    entry keeps the live path. Each entry commits on its own, so one failure
-    never aborts the pass.
+    window stays unread (the per-entry "Read this entry" is the explicit way).
+    An entry older than the user's today reads as a past day, so it only adds
+    needs-your-OK notes and applies nothing. Each entry commits on its own, so
+    one failure never aborts the pass.
     """
     on = today if today is not None else await user_today(db, user_id)
     oldest_date = on - timedelta(days=settings.journal_backlog_max_age_days)
@@ -676,16 +439,15 @@ async def extract_journal_backlog_for_user(
         ).all()
     )
 
-    extracted = 0
-    staged = 0
+    read = 0
+    noted = 0
     for entry_id in candidate_ids:
-        if staged >= settings.journal_backlog_items_per_pass:
+        if noted >= settings.journal_backlog_items_per_pass:
             break  # the rest stay pending for the next nightly pass
         entry = await db.scalar(select(InputSource).where(InputSource.id == entry_id))
         if entry is None:
             continue
         entry_date = entry.date
-        mode = LIVE_MODE if entry_date >= on else BACKFILL_MODE
         try:
             async with extraction_lock(user_id, entry_date):
                 # Re-read under the lock: the debounced job may have finished
@@ -694,387 +456,47 @@ async def extract_journal_backlog_for_user(
                 if entry is None or entry.extraction_status not in _MINEABLE_STATUSES:
                     await db.commit()
                     continue
-                targets = compute_extraction_targets(entry.extracted_content, entry.content)
-                if not targets:
-                    if not entry.content.strip() or entry.extraction_status == "stale":
-                        entry.extraction_status = "extracted"
-                        entry.extracted_content = entry.content
-                    await db.commit()
-                    continue
-                content_at_start = entry.content
-                items = await _extract_items(db, user_id, entry, targets)
-                staged += await _reconcile_items(
-                    db,
-                    user_id,
-                    entry,
-                    items,
-                    content_at_start,
-                    mode=mode,
-                    today=on,
-                )
+                noted += await trigger_extraction(db, user_id, entry, today=on)
             await db.commit()
-            extracted += 1
+            read += 1
         except Exception:
-            # ``_extract_items`` marks the entry ``failed`` before raising, so
-            # commit that marker (the next pass retries it), then isolate.
+            # ``_read`` marks the entry ``failed`` before raising, so commit
+            # that marker (the next pass retries it), then isolate.
             try:
                 await db.commit()
             except Exception:
                 await db.rollback()
-            logger.exception(
-                "Journal backlog extraction failed entry=%s user=%s", entry_id, user_id
-            )
+            logger.exception("Journal backlog read failed entry=%s user=%s", entry_id, user_id)
 
     logger.info(
-        "Journal extraction backlog user=%s extracted=%d staged=%d recovered=%d",
+        "Journal read backlog user=%s read=%d notes=%d recovered=%d",
         user_id,
-        extracted,
-        staged,
+        read,
+        noted,
         recovered,
     )
-    return {"entries": extracted, "staged": staged, "recovered": recovered}
+    return {"entries": read, "staged": noted, "recovered": recovered}
 
 
-def _backfill_parsed_data(item, on: date) -> dict:
-    """Task data for a historical entry: reviewable, never overdue on arrival.
+async def read_past_entry(db: AsyncSession, user_id: str, entry: InputSource) -> int:
+    """The Assistant reads a past day's whole entry on request ("Read this entry").
 
-    A date the entry named resolved against the entry's own day, so by the time a
-    months-old entry is backfilled it is in the past. Keep it as provenance and
-    let the approved task land undated in the backlog instead of being born
-    overdue (an overdue task would immediately raise a check-back, #183).
+    The owner's explicit ask for an older entry. It reads the whole text as one
+    past-day read, so it only proposes needs-your-OK notes (AC15). The caller
+    holds ``extraction_lock`` and owns the commit.
     """
-    data = dict(item.parsed_data or {})
-    data["backfill"] = True
-    for field in _BACKFILL_DATE_FIELDS:
-        raw = data.get(field)
-        resolved = coaching_suggestions.parse_date(raw)
-        if resolved is not None and resolved < on:
-            data[f"original_{field}"] = raw
-            data[field] = None
-    return data
-
-
-async def _stage_backfill_task(db: AsyncSession, user_id: str, entry: InputSource, item, on: date):
-    """Stage one historical action item as an ordinary pending suggestion.
-
-    The card shows the engine's clean task title; the sentence it came from is
-    kept in ``parsed_data.source_text`` as provenance. (Live extraction keeps
-    its own body copy — this clean-up is only for the backfill card.)
-    """
-    parsed = _backfill_parsed_data(item, on)
-    title = str(parsed.get("title") or "").strip()
-    if title:
-        parsed["source_text"] = item.body_text
-    return await create_suggestion(
-        db,
-        user_id,
-        {
-            "input_source_id": entry.id,
-            "type": "task",
-            "body_text": title or item.body_text,
-            "parsed_data": parsed,
-            "goal_id": item.goal_id,
-            "confidence": item.confidence,
-        },
-    )
-
-
-async def _reconcile_items(
-    db: AsyncSession,
-    user_id: str,
-    entry: InputSource,
-    items: list,
-    content_at_start: str,
-    *,
-    mode: str = LIVE_MODE,
-    today: date | None = None,
-) -> int:
-    """Dedupe the extracted items deterministically, then write.
-
-    Owns the dedup decisions, the materialization, the snapshot and the final
-    status. ``items`` are the typed items the pipeline found for this run.
-
-    The dedupe itself is deterministic (``journal.dedupe``): a verbatim repeat,
-    this entry's own suggestion, or a row this entry already materialized. The
-    *task duplicate policy* is not re-implemented here — a task item create goes
-    through the tasks domain's one creation service (ADR-0039/ADR-0051), which
-    asks the same question every create entry point asks and stages its
-    ``similar_task`` review envelope. A malformed item is dropped, never raised:
-    one bad item must not abort the entry's run.
-
-    In ``backfill`` mode only pending ``task`` items survive: they are staged as
-    ordinary bell suggestions (review, never silent history).
-    """
-    from app.domains.suggestions.service import (
-        list_by_input_source,
-        update_suggestion,
-    )
-
-    on: date | None = None
-    if mode == BACKFILL_MODE:
-        on = today if today is not None else await user_today(db, user_id)
-        items = [
-            item
-            for item in items
-            if item.type == "task"
-            and str((item.parsed_data or {}).get("status") or "") != "done"
-            and item.confidence >= BACKFILL_MIN_CONFIDENCE
-        ]
-
-    existing = await list_by_input_source(db, user_id, entry.id)
-    records = await _dedup_records_context(db, user_id, entry.id)
-    decisions = dedupe_extracted_items(items, existing=existing, derived=records, mode=mode)
-    decisions_by_index = {decision.new_index: decision for decision in decisions}
-
-    counters = {
-        "new_created": 0,
-        "updated_in_place": 0,
-        "skipped_pending": 0,
-        "skipped_approved": 0,
-        "skipped_dismissed": 0,
-        "skipped_record": 0,
-        "replaced_record": 0,
-        "skipped_duplicate": 0,
-        "skipped_invalid": 0,
-    }
-
-    valid_record_ids = {(record["kind"], record["id"]) for record in records}
-    prior_record_ids = {record["id"] for record in records}
-    # One receipt per live run that created rows; staged suggestions are
-    # counted beside them, never listed as created.
-    created_items: list[dict] = []
-    pending_suggestions = 0
-
-    def _matched_is_valid(matched: dict) -> bool:
-        kind = matched.get("kind")
-        record_id = matched.get("id")
-        if not kind or not record_id:
-            return False
-        return (kind, record_id) in valid_record_ids
-
-    for i, item in enumerate(items):
-        decision = decisions_by_index.get(i) or DedupeDecision(new_index=i)
-        if decision.duplicate_of_new_index is not None:
-            # An earlier item in this batch owns the row; never materialize the
-            # same intent twice in one run.
-            counters["skipped_duplicate"] += 1
-            continue
-        match = next((s for s in existing if s.id == decision.match_id), None)
-
-        if match is not None:
-            if match.status == "approved":
-                counters["skipped_approved"] += 1
-                continue
-            if match.status == "dismissed":
-                counters["skipped_dismissed"] += 1
-                continue
-
-            # match is pending
-            if decision.merge_preferred == "new":
-                await update_suggestion(
-                    db,
-                    match,
-                    {
-                        "body_text": item.body_text,
-                        "parsed_data": item.parsed_data,
-                        "goal_id": item.goal_id,
-                        "confidence": item.confidence,
-                    },
-                )
-                counters["updated_in_place"] += 1
-            else:
-                counters["skipped_pending"] += 1
-            continue
-
-        matched = decision.matched_record
-        if matched and _matched_is_valid(matched):
-            if mode == BACKFILL_MODE:
-                # Already a real record/task derived from this entry (any age).
-                counters["skipped_record"] += 1
-                continue
-            kind = matched["kind"]
-            if kind in MEASUREMENT_KINDS and decision.merge_preferred == "new":
-                row = await _fetch_owned_record(db, user_id, entry.id, kind, matched["id"])
-                if row is not None:
-                    await db.delete(row)
-                    await db.flush()
-                    try:
-                        replaced = await materialize_or_stage_extracted_item(
-                            db, user_id, item, entry.id
-                        )
-                    except (ValueError, LookupError, ValidationError) as exc:
-                        counters["skipped_invalid"] += 1
-                        logger.warning(
-                            "Dropping invalid extracted item type=%s entry=%s user=%s: %s",
-                            item.type,
-                            entry.id,
-                            user_id,
-                            exc,
-                        )
-                        continue
-                    counters["replaced_record"] += 1
-                    if replaced.suggestion is not None:
-                        pending_suggestions += 1
-                    else:
-                        replaced_item = _receipt_item_for(
-                            replaced.record, item.body_text, entry.id, prior_record_ids
-                        )
-                        if replaced_item is not None:
-                            created_items.append(replaced_item)
-                    continue
-            counters["skipped_record"] += 1
-            continue
-
-        if mode == BACKFILL_MODE:
-            assert on is not None
-            await _stage_backfill_task(db, user_id, entry, item, on)
-            counters["new_created"] += 1
-            continue
-
-        try:
-            outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
-        except (ValueError, LookupError, ValidationError) as exc:
-            # Typed validation dropped most malformed items at the pipeline
-            # boundary; this is the last guard (owned-reference misses, health
-            # domain mismatch) so one item never aborts the run.
-            counters["skipped_invalid"] += 1
-            logger.warning(
-                "Dropping invalid extracted item type=%s entry=%s user=%s: %s",
-                item.type,
-                entry.id,
-                user_id,
-                exc,
-            )
-            continue
-        if outcome.suggestion:
-            counters["new_created"] += 1
-            pending_suggestions += 1
-        else:
-            created = _receipt_item_for(outcome.record, item.body_text, entry.id, prior_record_ids)
-            if created is not None:
-                created_items.append(created)
-
-    logger.info(
-        "Extraction complete entry=%s user=%s mode=%s created=%d updated=%d "
-        "skipped_pending=%d skipped_approved=%d skipped_dismissed=%d "
-        "skipped_record=%d replaced_record=%d skipped_duplicate=%d skipped_invalid=%d",
-        entry.id,
-        user_id,
-        mode,
-        counters["new_created"],
-        counters["updated_in_place"],
-        counters["skipped_pending"],
-        counters["skipped_approved"],
-        counters["skipped_dismissed"],
-        counters["skipped_record"],
-        counters["replaced_record"],
-        counters["skipped_duplicate"],
-        counters["skipped_invalid"],
-    )
-
-    # The receipt is written in the same transaction as the rows it names, so a
-    # rolled-back run can never leave a receipt for records that do not exist.
-    if created_items:
-        await create_receipt(
-            db,
-            user_id,
-            entry.id,
-            items=created_items,
-            suggestion_count=pending_suggestions,
-        )
-
-    entry.extraction_status = "extracted"
-    entry.extracted_content = content_at_start
-    await db.flush()
-
-    # A backfilled historical entry must not complete today's focus habits.
-    if mode == LIVE_MODE:
-        try:
-            from app.domains.mental.service import complete_focus_habits_from_journal
-
-            completed_habits = await complete_focus_habits_from_journal(db, user_id, entry)
-            logger.info(
-                "Journal focus habit auto-completion entry=%s user=%s count=%d",
-                entry.id,
-                user_id,
-                completed_habits,
-            )
-        except Exception:
-            logger.warning(
-                "Journal focus habit auto-completion failed entry=%s user=%s",
-                entry.id,
-                user_id,
-                exc_info=True,
-            )
-
-    write_effect(EffectResource.journal)
-    write_effect(EffectResource.suggestions)
-    return counters["new_created"] + counters["updated_in_place"]
-
-
-async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
-    """Deterministically rebuild everything derived from this entry's text.
-
-    A manual rebuild runs the engine on the whole entry first, then clears this
-    entry's derived rows and replays only the approved proposals whose item is
-    still present, from their stored ``parsed_data`` (no LLM). That is what
-    keeps an approved task alive across a rebuild while letting a paragraph the
-    user deleted take its derived row with it. Items that were replayed are not
-    judged again.
-
-    The caller owns the commit and holds ``extraction_lock``: a failure midway
-    must roll back, so the clear + replay never leave a half-rebuilt entry.
-    """
-    from app.domains.suggestions.service import approve_suggestion, list_by_input_source
-
+    on = await user_today(db, user_id)
     content_at_start = entry.content
-    targets = [content_at_start.strip()] if content_at_start.strip() else []
+    targets = ["\n".join(owner_lines(content_at_start))] if owner_lines(content_at_start) else []
     if not targets:
         entry.extraction_status = "extracted"
         entry.extracted_content = content_at_start
         await db.flush()
-        logger.info("Rebuild skipped (empty entry) entry=%s user=%s", entry.id, user_id)
         return 0
+    result = await _read(db, user_id, entry, targets, on=on)
+    return await _finish_read(db, user_id, entry, content_at_start, result, on=on)
 
-    items = await _extract_items(db, user_id, entry, targets)
 
-    approved = sorted(
-        (s for s in await list_by_input_source(db, user_id, entry.id) if s.status == "approved"),
-        key=lambda s: s.created_at or datetime.min,
-    )
-    by_key = {(item.type, _normalize_body(item.body_text)): i for i, item in enumerate(items)}
-    to_replay: list[tuple[int, object]] = []
-    for suggestion in approved:
-        if suggestion.type in _REBUILD_NON_RECORD_TYPES:
-            continue
-        index = by_key.get((suggestion.type, _normalize_body(suggestion.body_text)))
-        if index is not None:
-            to_replay.append((index, suggestion))
-
-    await _clear_direct_records_for_journal_source(db, user_id, entry.id)
-    # The cleared rows lived in every derived table; tell every surface.
-    write_effect(EffectResource.journal)
-
-    replayed: set[int] = set()
-    for index, suggestion in to_replay:
-        try:
-            await approve_suggestion(db, suggestion)
-            replayed.add(index)
-        except ValueError:
-            logger.warning(
-                "Rebuild replay skipped invalid suggestion id=%s type=%s user=%s",
-                suggestion.id,
-                suggestion.type,
-                user_id,
-                exc_info=True,
-            )
-
-    remaining = [item for i, item in enumerate(items) if i not in replayed]
-    logger.info(
-        "Rebuild entry=%s user=%s items=%d replayed=%d",
-        entry.id,
-        user_id,
-        len(items),
-        len(replayed),
-    )
-    return await _reconcile_items(db, user_id, entry, remaining, content_at_start)
+async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
+    """Read a whole entry again (alias kept for callers of the old rebuild)."""
+    return await read_past_entry(db, user_id, entry)

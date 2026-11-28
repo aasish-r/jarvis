@@ -1,32 +1,32 @@
-"""Extraction receipts for journal auto-writes (#308, T8).
+"""Extraction receipts: history stays readable and undoable (#308, #549).
 
-Covers the whole loop: an extraction run that materializes records writes exactly
-one owned receipt (and counts, never lists, the suggestions it staged), the
-journal read exposes the active receipt as ``auto_added``, and undo reverses the
-created rows through the owning domain services — honestly, so work the user has
-since completed or edited is kept rather than force-deleted. Also pins the
-ownership boundary (another user cannot see or undo a receipt) and idempotency.
+Since #549 the Assistant reads the journal and nothing writes a new receipt.
+Receipts already on file still show as ``auto_added`` on the journal read and
+undo through the owning domain services — honestly, so work the user has since
+completed or edited is kept. These tests seed legacy receipts directly (the
+writer is gone) and pin the read, the undo, the ownership boundary, idempotency
+and that a journal read writes no receipt.
 """
 
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select
 
-from app.ai.schemas import ExtractedItem, FullExtractionResult
+from app.ai.journal_reader import JournalReadResult
+from app.ai.schemas import ExtractedItem
 from app.core.models import User
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals.models import Goal, GoalProgress
-from app.domains.journal.dedupe import DedupeDecision
 from app.domains.journal.models import ExtractionReceipt
 from app.domains.journal.service import get_entry, trigger_extraction
 from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
-from app.domains.suggestions.models import Suggestion
+from app.domains.suggestions.service import materialize_or_stage_extracted_item
 from app.domains.tasks.models import Task
 
 
@@ -47,169 +47,80 @@ async def _user_id(db, email="receipts@example.com") -> str:
     return await db.scalar(select(User.id).where(User.email == email))
 
 
-def _all_new_items(items):
-    return patch(
-        "app.domains.journal.service.dedupe_extracted_items",
-        Mock(return_value=[DedupeDecision(new_index=i) for i in range(len(items))]),
+async def _seed_legacy_receipt(db, user_id: str, entry, items: list[ExtractedItem]):
+    """Materialize ``items`` and file the receipt the retired extraction run wrote."""
+    receipt_items = []
+    for item in items:
+        outcome = await materialize_or_stage_extracted_item(db, user_id, item, entry.id)
+        assert outcome.record is not None
+        receipt_items.append(
+            {
+                "entity_type": item.type,
+                "entity_id": outcome.record.id,
+                "label": item.body_text,
+            }
+        )
+    receipt = ExtractionReceipt(
+        user_id=user_id,
+        source="journal",
+        input_source_id=entry.id,
+        items=receipt_items,
+        suggestion_count=0,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
     )
-
-
-def _engine_returns(items):
-    return patch(
-        "app.domains.journal.service.extract_items",
-        AsyncMock(return_value=FullExtractionResult(items=items)),
-    )
+    db.add(receipt)
+    await db.commit()
+    return receipt
 
 
 async def _receipts(db) -> list[ExtractionReceipt]:
     return list((await db.scalars(select(ExtractionReceipt))).all())
 
 
-async def test_live_extraction_writes_one_receipt_and_read_payload(client, auth_headers, db):
-    save = await client.put(
-        "/api/journal/2026-05-04", headers=auth_headers, json={"text": "Amma call and plumber."}
+async def test_a_journal_read_writes_no_receipt(client, auth_headers, db):
+    await client.put(
+        "/api/journal/2026-05-04", headers=auth_headers, json={"text": "Ran 5k before lunch."}
     )
-    entry_id = save.json()["input_source_id"]
     user_id = await _user_id(db)
     entry = await get_entry(db, user_id, date(2026, 5, 4))
-    items = [
-        ExtractedItem(
-            type="task",
-            body_text="Call amma",
-            parsed_data={"title": "Call amma", "priority": 3},
-            confidence=0.9,
-        ),
-        ExtractedItem(
-            type="task",
-            body_text="Book the plumber",
-            parsed_data={"title": "Book the plumber"},
-            confidence=0.9,
-        ),
-    ]
+    reader = AsyncMock(return_value=JournalReadResult(made_call=True, notes_created=["n1"]))
 
-    with _engine_returns(items), _all_new_items(items):
-        await trigger_extraction(db, user_id, entry)
+    with patch("app.ai.journal_reader.read_entry", reader):
+        await trigger_extraction(db, user_id, entry, today=date(2026, 5, 4))
     await db.commit()
 
-    receipts = await _receipts(db)
-    assert len(receipts) == 1
-    receipt = receipts[0]
-    assert receipt.source == "journal"
-    assert receipt.input_source_id == entry_id
-    assert receipt.user_id == user_id
-    assert receipt.undone_at is None
-    assert receipt.suggestion_count == 0
-    assert [item["entity_type"] for item in receipt.items] == ["task", "task"]
-    assert {item["label"] for item in receipt.items} == {"Call amma", "Book the plumber"}
-    assert all(item["entity_id"] for item in receipt.items)
-
-    res = await client.get("/api/journal/2026-05-04", headers=auth_headers)
-    auto_added = res.json()["auto_added"]
-    assert auto_added["receipt_id"] == receipt.id
-    assert auto_added["count"] == 2
-    assert auto_added["suggestion_count"] == 0
-    assert {item["label"] for item in auto_added["items"]} == {
-        "Call amma",
-        "Book the plumber",
-    }
-
-
-async def test_receipt_counts_staged_suggestions_without_listing_them(client, auth_headers, db):
-    await client.put(
-        "/api/journal/2026-05-05", headers=auth_headers, json={"text": "Call amma. Maybe yoga."}
-    )
-    user_id = await _user_id(db)
-    entry = await get_entry(db, user_id, date(2026, 5, 5))
-    items = [
-        ExtractedItem(
-            type="task",
-            body_text="Call amma",
-            parsed_data={"title": "Call amma"},
-            confidence=0.9,
-        ),
-        ExtractedItem(
-            type="task",
-            body_text="Maybe yoga",
-            parsed_data={"title": "Maybe yoga"},
-            confidence=0.69,
-        ),
-    ]
-
-    with _engine_returns(items), _all_new_items(items):
-        await trigger_extraction(db, user_id, entry)
-    await db.commit()
-
-    receipt = (await _receipts(db))[0]
-    assert len(receipt.items) == 1
-    assert receipt.items[0]["label"] == "Call amma"
-    assert receipt.suggestion_count == 1
-
-    pending = list((await db.scalars(select(Suggestion))).all())
-    assert [s.body_text for s in pending] == ["Maybe yoga"]
-
-    # Undoing the record never resolves the bell on the user's behalf.
-    res = await client.post(f"/api/journal/receipts/{receipt.id}/undo", headers=auth_headers)
-    assert res.status_code == 200
-    pending = list((await db.scalars(select(Suggestion))).all())
-    assert [s.body_text for s in pending] == ["Maybe yoga"]
-    assert pending[0].status == "pending"
-
-
-async def test_no_receipt_when_the_run_creates_nothing(client, auth_headers, db):
-    await client.put("/api/journal/2026-05-06", headers=auth_headers, json={"text": "Maybe yoga."})
-    user_id = await _user_id(db)
-    entry = await get_entry(db, user_id, date(2026, 5, 6))
-    items = [
-        ExtractedItem(
-            type="task",
-            body_text="Maybe yoga",
-            parsed_data={"title": "Maybe yoga"},
-            confidence=0.5,
-        )
-    ]
-
-    with _engine_returns(items):
-        await trigger_extraction(db, user_id, entry)
-    await db.commit()
-
+    reader.assert_awaited_once()
     assert await _receipts(db) == []
-    res = await client.get("/api/journal/2026-05-06", headers=auth_headers)
+    res = await client.get("/api/journal/2026-05-04", headers=auth_headers)
     assert res.json()["auto_added"] is None
 
 
-async def test_receipt_does_not_claim_a_preexisting_manual_weight(client, auth_headers, db):
-    """A materializer that hands back a manual same-day row created nothing."""
+async def test_a_legacy_receipt_still_reads_as_auto_added(client, auth_headers, db):
+    save = await client.put(
+        "/api/journal/2026-05-05", headers=auth_headers, json={"text": "Amma call and plumber."}
+    )
     user_id = await _user_id(db)
-    manual = WeightLog(
-        user_id=user_id,
-        date=date(2026, 5, 7),
-        weight_kg=80,
-        source_id=None,
-        status="confirmed",
+    entry = await get_entry(db, user_id, date(2026, 5, 5))
+    receipt = await _seed_legacy_receipt(
+        db,
+        user_id,
+        entry,
+        [
+            ExtractedItem(
+                type="task",
+                body_text="Call amma",
+                parsed_data={"title": "Call amma"},
+                confidence=0.9,
+            )
+        ],
     )
-    db.add(manual)
-    await db.flush()
-    await client.put(
-        "/api/journal/2026-05-07", headers=auth_headers, json={"text": "Weight was 75kg."}
-    )
-    entry = await get_entry(db, user_id, date(2026, 5, 7))
-    items = [
-        ExtractedItem(
-            type="weight",
-            body_text="Weight was 75kg",
-            parsed_data={"weight_kg": 75.0},
-            confidence=0.9,
-        )
-    ]
 
-    with _engine_returns(items):
-        await trigger_extraction(db, user_id, entry)
-    await db.commit()
-
-    assert await _receipts(db) == []
-    assert (await client.get("/api/journal/2026-05-07", headers=auth_headers)).json()[
-        "auto_added"
-    ] is None
+    res = await client.get("/api/journal/2026-05-05", headers=auth_headers)
+    assert res.json()["input_source_id"] == save.json()["input_source_id"]
+    auto_added = res.json()["auto_added"]
+    assert auto_added["receipt_id"] == receipt.id
+    assert auto_added["count"] == 1
+    assert auto_added["items"][0]["label"] == "Call amma"
 
 
 async def test_undo_removes_every_materializer_type(client, auth_headers, db):
@@ -299,15 +210,9 @@ async def test_undo_removes_every_materializer_type(client, auth_headers, db):
     unresolved_lookup = AsyncMock(
         return_value=SimpleNamespace(food_item=None, issue=None, confidence="high", source="user")
     )
-    with (
-        _engine_returns(items),
-        _all_new_items(items),
-        patch("app.ai.food_lookup.FoodLookup.resolve", unresolved_lookup),
-    ):
-        res = await client.post("/api/journal/2026-05-08/extract", headers=auth_headers)
-    assert res.status_code == 200
-
-    receipt = (await _receipts(db))[0]
+    entry = await get_entry(db, user_id, date(2026, 5, 8))
+    with patch("app.ai.food_lookup.FoodLookup.resolve", unresolved_lookup):
+        receipt = await _seed_legacy_receipt(db, user_id, entry, items)
     assert {item["entity_type"] for item in receipt.items} == {
         "task",
         "workout",
@@ -343,7 +248,7 @@ async def test_undo_removes_every_materializer_type(client, auth_headers, db):
     # The receipt is gone from the read; the entry itself is untouched.
     res = await client.get("/api/journal/2026-05-08", headers=auth_headers)
     assert res.json()["auto_added"] is None
-    assert res.json()["extraction_status"] == "extracted"
+    assert res.json()["extraction_status"] == "pending"
 
 
 async def test_undo_keeps_completed_and_edited_work(client, auth_headers, db):
@@ -375,11 +280,7 @@ async def test_undo_keeps_completed_and_edited_work(client, auth_headers, db):
             confidence=0.9,
         ),
     ]
-    with _engine_returns(items), _all_new_items(items):
-        await trigger_extraction(db, user_id, entry)
-    await db.commit()
-
-    receipt = (await _receipts(db))[0]
+    receipt = await _seed_legacy_receipt(db, user_id, entry, items)
     tasks = {task.title: task for task in (await db.scalars(select(Task))).all()}
     tasks["Call amma"].status = "done"
     tasks["Call amma"].completed_at = datetime.now(UTC)
@@ -422,10 +323,7 @@ async def test_undo_is_idempotent(client, auth_headers, db):
             confidence=0.9,
         )
     ]
-    with _engine_returns(items):
-        await trigger_extraction(db, user_id, entry)
-    await db.commit()
-    receipt = (await _receipts(db))[0]
+    receipt = await _seed_legacy_receipt(db, user_id, entry, items)
 
     first = await client.post(f"/api/journal/receipts/{receipt.id}/undo", headers=auth_headers)
     assert first.json()["status"] == "undone"
@@ -450,10 +348,7 @@ async def test_receipt_is_owner_scoped(client, auth_headers, db):
             confidence=0.9,
         )
     ]
-    with _engine_returns(items):
-        await trigger_extraction(db, user_id, entry)
-    await db.commit()
-    receipt = (await _receipts(db))[0]
+    receipt = await _seed_legacy_receipt(db, user_id, entry, items)
 
     other = await client.post(
         "/api/auth/register",

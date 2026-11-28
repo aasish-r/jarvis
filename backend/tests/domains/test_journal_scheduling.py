@@ -1,92 +1,33 @@
-"""Debounced journal extraction scheduling (#214) and the nightly retry (#216).
+"""Debounced journal reads (#214, #549) and the nightly retry (#216).
 
 The APScheduler instance is mocked here: the contract under test is *what* is
 scheduled (one one-shot job per entry, rescheduled in place, skipped when
 nothing changed). The job and the nightly sweep are then exercised directly, so
 the ordering that matters — commit, refresh, re-check — is proven without a
-live scheduler.
+live scheduler. The reader is mocked at its interface (``read_entry``): these
+tests never reach a model.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import select
 
+from app.ai.journal_reader import JournalReadResult
 from app.core import scheduler as scheduler_module
+from app.core.time import today as user_today
 from app.domains.journal import service as journal_service
-from app.domains.suggestions.models import Suggestion
 from tests.conftest import test_session as make_session
 
-
-def _mock_llm_response(content: str) -> AsyncMock:
-    mock = AsyncMock()
-    mock.choices = [AsyncMock()]
-    mock.choices[0].message.content = content
-    return mock
+READ = "app.ai.journal_reader.read_entry"
 
 
-_TRIAGE_TASKS = json.dumps(
-    {
-        "has_tasks": True,
-        "has_fitness": False,
-        "has_nutrition": False,
-        "has_sleep": False,
-        "has_mental": False,
-        "has_events": False,
-    }
-)
-
-# A judge that matches nothing: each item becomes its own suggestion.
-_JUDGE_NO_MATCH = json.dumps({"decisions": []})
-
-
-def _extract_json(body_text: str) -> str:
-    return json.dumps(
-        {
-            "items": [
-                {
-                    "type": "task",
-                    "body_text": body_text,
-                    "parsed_data": {"priority": 3},
-                    "goal_id": None,
-                    # Below the 0.70 materialization gate, so the item is staged
-                    # as a pending suggestion: these tests are about scheduling,
-                    # not about materializing a task.
-                    "confidence": 0.3,
-                }
-            ]
-        }
-    )
-
-
-class _FakeLLM:
-    """Queued ``acompletion`` stand-in, counting the calls it served.
-
-    ``on_call`` receives the 1-based call number so a test can act mid-run
-    (call 1 is triage, call 2 the extraction itself, later calls are the judge).
-    """
-
-    def __init__(self, *responses: str, delay: float = 0.0, on_call=None):
-        self.queue = list(responses)
-        self.calls: list[dict] = []
-        self.delay = delay
-        self.on_call = on_call
-
-    async def __call__(self, **kwargs):
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        self.calls.append(kwargs)
-        if self.on_call is not None:
-            await self.on_call(len(self.calls))
-        if not self.queue:
-            raise AssertionError(f"unexpected LLM call #{len(self.calls)}")
-        return _mock_llm_response(self.queue.pop(0))
+def _reader(**result) -> AsyncMock:
+    return AsyncMock(return_value=JournalReadResult(made_call=True, **result))
 
 
 @pytest.fixture
@@ -173,29 +114,102 @@ async def test_identical_rewrite_does_not_schedule(db, sample_user, fake_schedul
 # ---- #214: the job body -----------------------------------------------------
 
 
-async def test_job_extracts_the_delta_and_commits(db, sample_user, fake_scheduler, job_sessions):
-    entry_date = date(2026, 7, 2)
-    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Need to call amma.")
+async def test_job_reads_the_delta_and_commits(db, sample_user, fake_scheduler, job_sessions):
+    entry_date = await user_today(db, sample_user.id)
+    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Ran 5k before lunch.")
     await db.commit()
     fake_scheduler.reset_mock()
 
-    llm = _FakeLLM(_TRIAGE_TASKS, _extract_json("Call amma"))
-    with patch("app.ai.llm.acompletion", new=llm):
+    reader = _reader(notes_created=["n1"])
+    with patch(READ, reader):
         await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
 
-    # Committed, not just flushed: a fresh session sees the whole run.
+    reader.assert_awaited_once()
+    assert reader.await_args.args[3] == ["Ran 5k before lunch."]
+    assert reader.await_args.kwargs["past_day"] is False
     async with make_session() as fresh:
         entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
-        assert entry is not None
         assert entry.extraction_status == "extracted"
-        assert entry.extracted_content == "Need to call amma."
-        suggestions = (
-            await fresh.scalars(select(Suggestion).where(Suggestion.user_id == sample_user.id))
-        ).all()
-        assert [s.body_text for s in suggestions] == ["Call amma"]
-
-    # Nothing changed during the run, so no follow-up debounce.
+        assert entry.extracted_content == "Ran 5k before lunch."
     assert fake_scheduler.add_job.call_count == 0
+
+
+async def test_unchanged_entry_makes_no_reader_call(db, sample_user, fake_scheduler, job_sessions):
+    """AC13: text unchanged since the last read means no AI call and no change."""
+    entry_date = await user_today(db, sample_user.id)
+    entry = await journal_service.upsert_entry(db, sample_user.id, entry_date, "Already read.")
+    entry.extraction_status = "extracted"
+    entry.extracted_content = entry.content
+    await db.commit()
+
+    reader = _reader()
+    with patch(READ, reader):
+        await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
+        # A stale entry whose text is back to the snapshot is also a no-op.
+        entry.extraction_status = "stale"
+        await db.commit()
+        await scheduler_module.extract_journal_for_user(sample_user.id, entry_date)
+
+    reader.assert_not_awaited()
+    async with make_session() as fresh:
+        entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
+        assert entry.extraction_status == "extracted"
+        assert entry.extracted_content == "Already read."
+
+
+async def test_only_the_new_lines_are_targets_and_asked_lines_never(
+    db, sample_user, fake_scheduler, job_sessions
+):
+    entry_date = await user_today(db, sample_user.id)
+    entry = await journal_service.upsert_entry(db, sample_user.id, entry_date, "Ran 5k.")
+    entry.extraction_status = "extracted"
+    entry.extracted_content = "Ran 5k."
+    await db.commit()
+    await journal_service.upsert_entry(
+        db,
+        sample_user.id,
+        entry_date,
+        "Ran 5k.\n\nJarvis asked: Still want to renew the passport?\nLet it go, trip is off.",
+    )
+    await db.commit()
+
+    reader = _reader()
+    with patch(READ, reader):
+        await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
+
+    assert reader.await_args.args[3] == ["Let it go, trip is off."]
+
+
+async def test_an_entry_of_only_asked_lines_makes_no_call(
+    db, sample_user, fake_scheduler, job_sessions
+):
+    entry_date = await user_today(db, sample_user.id)
+    await journal_service.upsert_entry(
+        db, sample_user.id, entry_date, "Jarvis asked: How was the run?\n"
+    )
+    await db.commit()
+
+    reader = _reader()
+    with patch(READ, reader):
+        await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
+
+    reader.assert_not_awaited()
+    async with make_session() as fresh:
+        entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
+        assert entry.extraction_status == "extracted"
+
+
+async def test_past_day_entry_reads_as_a_past_day(db, sample_user, fake_scheduler, job_sessions):
+    """AC15 (routing): any date but the user's today goes to the reader as past_day."""
+    entry_date = (await user_today(db, sample_user.id)) - timedelta(days=3)
+    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Called Mum on Friday.")
+    await db.commit()
+
+    reader = _reader()
+    with patch(READ, reader):
+        await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
+
+    assert reader.await_args.kwargs["past_day"] is True
 
 
 async def test_job_skips_when_a_run_is_in_flight(db, sample_user, fake_scheduler, job_sessions):
@@ -205,11 +219,11 @@ async def test_job_skips_when_a_run_is_in_flight(db, sample_user, fake_scheduler
     await db.commit()
     fake_scheduler.reset_mock()
 
-    llm = _FakeLLM(_TRIAGE_TASKS, _extract_json("Call amma"))
-    with patch("app.ai.llm.acompletion", new=llm):
+    reader = _reader()
+    with patch(READ, reader):
         await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
 
-    assert llm.calls == []
+    reader.assert_not_awaited()
     assert fake_scheduler.add_job.call_count == 0
 
 
@@ -217,144 +231,67 @@ async def test_job_reschedules_when_a_write_landed_mid_run(
     db, sample_user, fake_scheduler, job_sessions
 ):
     entry_date = date(2026, 7, 4)
-    await journal_service.upsert_entry(db, sample_user.id, entry_date, "First pass.")
+    await journal_service.upsert_entry(db, sample_user.id, entry_date, "First thought.")
     await db.commit()
-
-    llm = _FakeLLM(_TRIAGE_TASKS, _extract_json("First pass"))
-    with patch("app.ai.llm.acompletion", new=llm):
-        await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
-
-    async with make_session() as fresh:
-        entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
-        assert entry.extracted_content == "First pass."
-
     fake_scheduler.reset_mock()
 
-    # A new write schedules the debounced run; the write hook is the only source.
-    await journal_service.append_entry(db, sample_user.id, entry_date, "Second pass.")
-    await db.commit()
-    assert fake_scheduler.add_job.call_count == 1
+    async def read_then_write(session, user_id, entry, targets, **kwargs):
+        async with make_session() as other:
+            await journal_service.upsert_entry(
+                other, user_id, entry_date, "First thought.\n\nSecond thought."
+            )
+            await other.commit()
+        return JournalReadResult(made_call=True)
 
-    mid_run_calls: list[int] = []
-
-    async def _write_mid_run(call_number: int) -> None:
-        if call_number != 2 or mid_run_calls:
-            return
-        await journal_service.append_entry(
-            job_sessions[-1], sample_user.id, entry_date, "Third pass."
-        )
-        mid_run_calls.append(fake_scheduler.add_job.call_count)
-
-    # Existing suggestion from the first run means the judge is consulted too.
-    llm = _FakeLLM(
-        _TRIAGE_TASKS, _extract_json("Second pass"), _JUDGE_NO_MATCH, on_call=_write_mid_run
-    )
-    with patch("app.ai.llm.acompletion", new=llm):
-        await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
-
-    # The mid-run append scheduled once on its own (from the write hook)...
-    assert mid_run_calls == [2]
-    # ...and the post-run re-check, read after the commit, added exactly one more.
-    assert fake_scheduler.add_job.call_count == mid_run_calls[0] + 1
-
-    async with make_session() as fresh:
-        entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
-        assert entry.extraction_status == "extracted"
-        assert entry.extracted_content == "First pass.\n\n---\nSecond pass."
-        assert entry.content.endswith("Third pass.")
-
-    # The rescheduled run picks up the delta that landed mid-run.
     fake_scheduler.reset_mock()
-    llm = _FakeLLM(_TRIAGE_TASKS, _extract_json("Third pass"), _JUDGE_NO_MATCH)
-    with patch("app.ai.llm.acompletion", new=llm):
+    with patch(READ, AsyncMock(side_effect=read_then_write)):
         await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
 
-    async with make_session() as fresh:
-        entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
-        assert entry.extraction_status == "extracted"
-        assert entry.extracted_content == entry.content
-    assert fake_scheduler.add_job.call_count == 0
+    ids = [call.kwargs["id"] for call in fake_scheduler.add_job.call_args_list]
+    assert ids and set(ids) == {f"journal_extract:{sample_user.id}:2026-07-04"}
 
 
-async def test_job_failure_is_swallowed_and_logged(
-    db, sample_user, fake_scheduler, job_sessions, monkeypatch
+async def test_job_failure_is_swallowed_and_the_entry_marked_failed(
+    db, sample_user, fake_scheduler, job_sessions
 ):
     entry_date = date(2026, 7, 5)
-    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Anything at all.")
+    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Will fail.")
     await db.commit()
 
-    # A logger spy rather than caplog: the contract is "logged, not raised", and
-    # it must hold regardless of how a worker process configured logging.
-    fake_logger = MagicMock()
-    monkeypatch.setattr(scheduler_module, "logger", fake_logger)
-
-    calls: list[dict] = []
-
-    async def _boom(**kwargs):
-        calls.append(kwargs)
-        raise RuntimeError("engine down")
-
-    with patch("app.ai.llm.acompletion", side_effect=_boom):
-        # Pitfall 10: the job never raises into the scheduler.
+    with patch(READ, AsyncMock(side_effect=RuntimeError("model outage"))):
         await scheduler_module._run_journal_extraction_job(sample_user.id, entry_date)
 
-    assert len(calls) == 1
-    fake_logger.exception.assert_called_once()
-    assert "Journal extraction job failed" in fake_logger.exception.call_args.args[0]
-    assert fake_logger.exception.call_args.args[1:] == (
-        sample_user.id,
-        entry_date,
-    )
-
-    # The failed marker survives the job session: the nightly sweep can retry it.
     async with make_session() as fresh:
         entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
         assert entry.extraction_status == "failed"
         assert entry.extracted_content is None
 
 
-async def test_extraction_lock_serializes_concurrent_jobs(
-    db, sample_user, fake_scheduler, job_sessions
-):
+async def test_read_lock_serializes_concurrent_jobs(db, sample_user, fake_scheduler, job_sessions):
     entry_date = date(2026, 7, 6)
-    await journal_service.upsert_entry(db, sample_user.id, entry_date, "Need to call amma.")
+    await journal_service.upsert_entry(db, sample_user.id, entry_date, "One entry, two jobs.")
     await db.commit()
-    fake_scheduler.reset_mock()
 
-    in_flight = 0
-    max_in_flight = 0
-    real_get_entry = journal_service.get_entry
+    active = 0
+    peak = 0
 
-    async def tracked_get_entry(db_, user_id, entry_date_):
-        nonlocal in_flight, max_in_flight
-        in_flight += 1
-        max_in_flight = max(max_in_flight, in_flight)
-        try:
-            # Give an unserialized second run the chance to overlap.
-            await asyncio.sleep(0.02)
-            return await real_get_entry(db_, user_id, entry_date_)
-        finally:
-            in_flight -= 1
+    async def slow_read(*args, **kwargs):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.05)
+        active -= 1
+        return JournalReadResult(made_call=True)
 
-    llm = _FakeLLM(_TRIAGE_TASKS, _extract_json("Call amma"), delay=0.05)
-    with (
-        patch("app.ai.llm.acompletion", new=llm),
-        patch.object(journal_service, "get_entry", tracked_get_entry),
-    ):
+    reader = AsyncMock(side_effect=slow_read)
+    with patch(READ, reader):
         await asyncio.gather(
             scheduler_module._run_journal_extraction_job(sample_user.id, entry_date),
             scheduler_module._run_journal_extraction_job(sample_user.id, entry_date),
         )
 
-    assert max_in_flight == 1
-    # The second run found nothing new and skipped instead of extracting twice.
-    assert len(llm.calls) == 2
-
-    async with make_session() as fresh:
-        suggestions = (
-            await fresh.scalars(select(Suggestion).where(Suggestion.user_id == sample_user.id))
-        ).all()
-    assert len(suggestions) == 1
+    assert peak == 1
+    assert reader.await_count == 1  # the second job finds nothing new
 
 
 # ---- #216: the nightly sweep ------------------------------------------------
@@ -362,20 +299,18 @@ async def test_extraction_lock_serializes_concurrent_jobs(
 
 async def test_nightly_retries_failed_entries(db, sample_user, fake_scheduler, job_sessions):
     entry_date = date(2026, 7, 7)
-    entry = await journal_service.upsert_entry(db, sample_user.id, entry_date, "Need to call amma.")
+    entry = await journal_service.upsert_entry(db, sample_user.id, entry_date, "Retry me.")
     entry.extraction_status = "failed"
     await db.commit()
-    fake_scheduler.reset_mock()
 
-    llm = _FakeLLM(_TRIAGE_TASKS, _extract_json("Call amma"))
-    with patch("app.ai.llm.acompletion", new=llm):
+    reader = _reader()
+    with patch(READ, reader):
         await scheduler_module.extract_journal_for_user(sample_user.id, entry_date)
 
-    assert len(llm.calls) == 2
+    assert reader.await_args.args[3] == ["Retry me."]
     async with make_session() as fresh:
         entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
         assert entry.extraction_status == "extracted"
-        assert entry.extracted_content == "Need to call amma."
 
 
 async def test_nightly_leaves_extracted_entries_alone(
@@ -388,11 +323,11 @@ async def test_nightly_leaves_extracted_entries_alone(
     await db.commit()
     fake_scheduler.reset_mock()
 
-    llm = _FakeLLM()
-    with patch("app.ai.llm.acompletion", new=llm):
+    reader = _reader()
+    with patch(READ, reader):
         await scheduler_module.extract_journal_for_user(sample_user.id, entry_date)
 
-    assert llm.calls == []
+    reader.assert_not_awaited()
     async with make_session() as fresh:
         entry = await journal_service.get_entry(fresh, sample_user.id, entry_date)
         assert entry.extraction_status == "extracted"

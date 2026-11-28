@@ -1,4 +1,10 @@
-"""Extraction receipts for journal auto-writes: record, read, and undo.
+"""Extraction receipts for journal auto-writes: read and undo (history only).
+
+Since #549 (ADR-0059) the Assistant reads the journal and records a Journal
+note plus an ``AssistantAction`` per write, so nothing writes a new receipt any
+more. Receipts already on file stay readable on the entry and undoable here.
+
+Original contract, kept for those rows:
 
 The Journal extraction materializer auto-commits confident items through the
 suggestions domain, which is a *separate* write path from the Assistant's trust
@@ -54,86 +60,6 @@ REMOVED = "removed"
 KEPT = "kept"
 MISSING = "missing"
 UNSUPPORTED = "unsupported"
-
-
-def entity_type_for_record(record: object) -> str | None:
-    """Classify one materialized row by the receipt's entity vocabulary."""
-    from app.domains.events.models import GenericEvent
-    from app.domains.fitness.models import PhysicalFitnessLog
-    from app.domains.fitness.weight_models import WeightLog
-    from app.domains.goals.models import GoalProgress
-    from app.domains.health.models import HealthOccurrence
-    from app.domains.learnings.models import Learning, LearningEvidence
-    from app.domains.mental.models import MentalFitnessLog
-    from app.domains.nutrition.models import NutritionLog
-    from app.domains.sleep.models import SleepLog
-    from app.domains.tasks.models import Task
-
-    for model, kind in (
-        (Task, TASK),
-        (PhysicalFitnessLog, WORKOUT),
-        (NutritionLog, MEAL),
-        (WeightLog, WEIGHT),
-        (SleepLog, SLEEP),
-        (MentalFitnessLog, MENTAL),
-        (GenericEvent, EVENT),
-        (GoalProgress, GOAL_PROGRESS),
-        (LearningEvidence, LEARNING_EVIDENCE),
-        (Learning, LEARNING),
-        (HealthOccurrence, HEALTH),
-    ):
-        if isinstance(record, model):
-            return kind
-    return None
-
-
-def source_ref(record: object) -> str | None:
-    """The input-source a materialized row hangs off, if it has one."""
-    for attr in ("source_journal_id", "input_source_id", "source_id"):
-        if hasattr(record, attr):
-            return getattr(record, attr)
-    return None
-
-
-def created_item(record: object, label: str) -> dict | None:
-    """The receipt item for one created row, or ``None`` when it has no kind."""
-    entity_type = entity_type_for_record(record)
-    entity_id = getattr(record, "id", None)
-    if entity_type is None or not entity_id:
-        return None
-    return {"entity_type": entity_type, "entity_id": entity_id, "label": label}
-
-
-async def create_receipt(
-    db: AsyncSession,
-    user_id: str,
-    input_source_id: str,
-    *,
-    items: list[dict],
-    suggestion_count: int,
-) -> ExtractionReceipt:
-    """Persist the one receipt for an extraction run that created records."""
-    receipt = ExtractionReceipt(
-        user_id=user_id,
-        source=RECEIPT_SOURCE_JOURNAL,
-        input_source_id=input_source_id,
-        items=list(items),
-        suggestion_count=suggestion_count,
-        # Explicit timestamp rather than the column default: two runs can land
-        # in the same wall-clock second, and the read picks the newest receipt.
-        created_at=datetime.now(UTC).replace(tzinfo=None),
-    )
-    db.add(receipt)
-    await db.flush()
-    logger.info(
-        "Journal extraction receipt id=%s entry=%s user=%s created=%d suggestions=%d",
-        receipt.id,
-        input_source_id,
-        user_id,
-        len(items),
-        suggestion_count,
-    )
-    return receipt
 
 
 async def get_active_receipt(

@@ -8,8 +8,9 @@ Jobs are registered in :func:`register_jobs`; each one is a thin wrapper that
 lazy-imports its domain service inside the function body (so module load order
 cannot create a cycle) and swallows/logs its own exceptions (Pitfall 10).
 ``gcal_busy_sync`` refreshes the cached calendar busy rollup (#169). Journal
-extraction is not in ``register_jobs``: every journal write debounces its own
-one-shot run through :func:`schedule_journal_extraction` (#214).
+reads are not in ``register_jobs``: every journal write debounces its own
+one-shot run through :func:`schedule_journal_extraction` (#214), and the run is
+the Assistant reading the entry's new lines (#549, ADR-0059).
 """
 
 from __future__ import annotations
@@ -84,7 +85,7 @@ async def generate_monthly_for_user(user_id: str, month_start: date, user_name: 
 
 
 async def _extract_entry_and_commit(db, user_id: str, entry) -> None:
-    """Run extraction for one entry and commit the status it leaves behind.
+    """Have the Assistant read one entry and commit the status it leaves behind.
 
     ``trigger_extraction`` marks the entry ``failed`` before re-raising, and the
     scheduler session would roll that marker back on teardown — leaving the
@@ -102,7 +103,7 @@ async def _extract_entry_and_commit(db, user_id: str, entry) -> None:
 
 
 async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
-    """Nightly sweep for one user's entry, restricted to the given local date.
+    """Nightly read sweep for one user's entry, restricted to the given local date.
 
     ``failed`` is retried here: a run that aborts keeps its pre-run snapshot, so
     the delta it targets is the same one that failed. ``extracting`` is skipped —
@@ -126,7 +127,7 @@ async def extract_journal_for_user(user_id: str, entry_date: date) -> None:
 def schedule_journal_extraction(
     user_id: str, entry_date: date, delay_seconds: int = JOURNAL_EXTRACT_DEBOUNCE_SECONDS
 ) -> None:
-    """Schedule (or reschedule) the one-shot delayed journal extraction for one entry.
+    """Schedule (or reschedule) the one-shot delayed journal read for one entry.
 
     Called from the journal service on every content-changing write; a later
     write replaces the pending job (same id), so the run fires once, after the
@@ -150,7 +151,7 @@ def schedule_journal_extraction(
 
 
 async def _run_journal_extraction_job(user_id: str, entry_date: date) -> None:
-    """The debounced run: extract whatever this entry has that the snapshot lacks.
+    """The debounced run: read whatever this entry has that the snapshot lacks.
 
     The entry is re-read under the per-entry extraction lock, so a run that
     started while another was in flight, or after the nightly sweep already
@@ -181,7 +182,7 @@ async def _run_journal_extraction_job(user_id: str, entry_date: date) -> None:
 
 
 async def extract_journal_backlog(user_id: str) -> None:
-    """Extract one user's unextracted journal entries after the local pass.
+    """Read one user's unread journal entries after the local pass.
 
     The durable backstop for entries whose write-time/nightly extraction never
     completed (feature shipped later, crash, deploy mid-run). Runs after today's
