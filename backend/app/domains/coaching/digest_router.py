@@ -29,8 +29,35 @@ from app.domains.coaching.digest import (
     pending_digest,
     prompt_question,
 )
+from app.domains.coaching.digest_models import (
+    DIGEST_SOURCE_COACH,
+    DIGEST_STATUS_ANSWERED,
+    DIGEST_STATUS_EXPIRED,
+    DIGEST_STATUS_PENDING,
+    CoachingDigestItem,
+)
 
 router = APIRouter(prefix="/api/coaching/digest", tags=["coaching"])
+
+#: The statuses the Android digest card knows (#186). ``accepted`` and
+#: ``retired`` are journal-page states (#549) the phone never shows.
+ANDROID_DIGEST_STATUSES = frozenset(
+    {DIGEST_STATUS_PENDING, DIGEST_STATUS_ANSWERED, DIGEST_STATUS_EXPIRED}
+)
+
+
+def android_digest(items: list[CoachingDigestItem]) -> list[CoachingDigestItem]:
+    """The digest rows the Android reads may return: coach-source, known statuses.
+
+    Journal-source prompts and tapped (``accepted``) or answered-in-writing
+    (``retired``) rows belong to the journal page; the phone's digest shape is
+    unchanged by #549.
+    """
+    return [
+        item
+        for item in items
+        if item.source == DIGEST_SOURCE_COACH and item.status in ANDROID_DIGEST_STATUSES
+    ]
 
 
 class DigestItemResponse(BaseModel):
@@ -83,7 +110,7 @@ async def get_digest(
     db: AsyncSession = Depends(get_db),
 ):
     day = date_ or await user_today(db, current_user.id)
-    items = await pending_digest(db, current_user.id, today=day)
+    items = android_digest(await pending_digest(db, current_user.id, today=day))
     return DigestResponse(
         date=day,
         items=[DigestItemResponse.model_validate(item) for item in items],
@@ -155,4 +182,10 @@ async def answer_item(
     return DigestItemResponse.model_validate(item)
 
 
-__all__ = ["DigestAnswerRequest", "DigestItemResponse", "DigestResponse", "router"]
+__all__ = [
+    "DigestAnswerRequest",
+    "android_digest",
+    "DigestItemResponse",
+    "DigestResponse",
+    "router",
+]

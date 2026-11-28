@@ -307,3 +307,44 @@ async def test_a_day_with_only_journal_prompts_lists_them(client, auth_headers, 
     )
 
     assert [p["question"] for p in response.json()["prompts"]] == ["What made the run feel easy?"]
+
+
+# --- Android reads stay coach-only (#549) -------------------------------------
+
+
+async def test_android_digest_reads_return_only_coach_rows_with_known_statuses(
+    client, auth_headers, db
+):
+    """Journal prompts and journal-page states never reach the phone's digest."""
+    from app.core.time import today as user_today
+
+    user_id = await _user_id(auth_headers)
+    day = await user_today(db, user_id)
+    coach_open = _item(user_id, day=day, kind="coach_open")
+    coach_answered = _item(user_id, day=day, kind="coach_answered", status="answered")
+    db.add_all(
+        [
+            coach_open,
+            coach_answered,
+            _item(user_id, day=day, kind="coach_tapped", status="accepted"),
+            _item(user_id, day=day, kind="coach_retired", status="retired"),
+            _item(
+                user_id,
+                day=day,
+                source="journal",
+                kind="journal_question",
+                ref_type="journal",
+                statement="",
+                question="What made the promotion news feel flat?",
+            ),
+        ]
+    )
+    await db.flush()
+
+    digest = await client.get(f"/api/coaching/digest?date={day.isoformat()}", headers=auth_headers)
+    device = await client.get("/api/coaching/device/today", headers=auth_headers)
+
+    assert digest.status_code == 200 and device.status_code == 200
+    expected = {(coach_open.id, "pending"), (coach_answered.id, "answered")}
+    assert {(i["id"], i["status"]) for i in digest.json()["items"]} == expected
+    assert {(i["id"], i["status"]) for i in device.json()["digest"]["items"]} == expected

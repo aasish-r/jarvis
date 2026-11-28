@@ -28,9 +28,10 @@ outcome vocabulary is `done | dropped`, and a move is an ordinary plan edit.
 The plan-vs-actual read, `GET /api/coaching/day-line` (#199) and the one
 `POST /api/coaching/resolve` resolver remain. #210 retired the batch day-close
 signal and card, so `SIGNAL_READS` has no day-close detector.
-Journal action items are the LLM extraction engine's job, not this domain's:
-#181's mining and the `coaching_candidate` bell type are deleted (ADR-0040), so
-see the Journal and Suggestions READMEs. #184 is the method contract. #186 adds
+Journal action items are the journal reader's job, not this domain's:
+#181's mining and the `coaching_candidate` bell type are deleted (ADR-0040), and
+since #549 the Assistant reads the journal (ADR-0059; see the Journal README).
+This domain only holds the journal page's prompts (the digest rows, below). #184 is the method contract. #186 adds
 the daily digest (digest-tier signals batched
 into the 22:00-local daily summary, answerable one tap at a time) and #188 the
 four-step weekly review with its behaviour contract. A promise is an ordinary
@@ -95,9 +96,10 @@ push and no prompt are wired here.
   rule, and the carry-once assembly.
 - `digest_models.py` — `CoachingDigestItem`, the persisted snapshot of one
   answerable observation in a day's digest.
-- `digest_router.py` — `GET /api/coaching/digest` and
-  `POST /api/coaching/digest/{item_id}/answer` (mounted by the Lead in
-  `app/main.py`).
+- `digest_router.py` — `GET /api/coaching/digest` (Android; coach rows only),
+  `GET /api/coaching/digest/prompts` and `POST /api/coaching/digest/{id}/accept`
+  (the journal page's prompts, #549) and
+  `POST /api/coaching/digest/{item_id}/answer` (Android Done/Dropped).
 - `first_run.py` — the first-observation detector (#180): planner plan fidelity
   over the seven completed user-local days, with the consent/push gates, the
   evidence-bearing deterministic wording and the one-shot signal kind.
@@ -315,7 +317,11 @@ the daily summary (`daily_reflections`) persists and narrates it.
   fails the build. Journal-source rows added before the day is built do not stop
   the coach prompts being assembled, and a day with no coach signal and nothing
   carried still lists them. The Android Done/Dropped
-  `answer` endpoint is unchanged. The weekly, monthly and daily reflection
+  `answer` endpoint is unchanged, and so are the Android reads:
+  `GET /api/coaching/digest` and the device `GET /api/coaching/device/today`
+  digest return only `source = coach` rows in the statuses the phone knows
+  (`pending | answered | expired`, `digest_router.android_digest`), never a
+  journal-source, `accepted` or `retired` row. The weekly, monthly and daily reflection
   prompts (`ai/prompts.py`) split entries into the owner's lines and
   `jarvis_asked` {question, answer} pairs and forbid quoting a question as the
   owner's words.
@@ -662,7 +668,8 @@ mutation.
   seed route, plus the #179 seed contract).
 - `backend/tests/domains/test_coaching_digest.py` (cap, digest tier only,
   idempotence, carry-once, eight reasons, owner scoping, no notifications).
-- `backend/tests/test_coaching_digest_routes.py` (GET/POST, 400/404).
+- `backend/tests/test_coaching_digest_routes.py` (GET/POST, 400/404, the
+  prompts and accept routes, Android reads coach-only with known statuses).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, mix thresholds
   over cancel/skip reasons, consent, framework integration).
 - `backend/tests/domains/test_coaching_free_block_signal.py` (#197: declared
