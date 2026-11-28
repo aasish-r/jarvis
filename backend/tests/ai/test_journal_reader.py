@@ -252,6 +252,21 @@ async def test_a_wish_or_a_vent_changes_nothing(db, sample_user, journal):
     assert "wish" in system_prompt and "SILENT JOURNAL READ" in system_prompt
 
 
+@pytest.mark.asyncio
+async def test_the_prompt_separates_an_intention_from_a_wish(db, sample_user, journal):
+    await journal.write("Should call Mum this weekend.")
+    llm = ScriptedLLM([ChatChunk(text="Asked.")])
+
+    await journal.read(llm)
+
+    system_prompt = llm.calls[0]["system_prompt"]
+    assert "INTENTION" in system_prompt
+    assert "journal__ask_owner" in system_prompt
+    assert "never apply it silently" in system_prompt
+    assert "I should quit the gym, ugh" in system_prompt
+    assert "Should call Mum this weekend" in system_prompt
+
+
 # --- AC6 + AC7: unclear asks, later writing settles ----------------------------
 
 

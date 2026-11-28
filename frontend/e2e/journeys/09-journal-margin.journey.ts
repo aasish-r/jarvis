@@ -8,7 +8,9 @@ test.setTimeout(6 * 60_000);
 test("the journal shows prompts, takes an asked line, and the margin notes and undoes what Jarvis did", async ({
   page,
 }) => {
-  const line = "Ran 5k before lunch.";
+  // Unique per run: the shared staging account keeps notes from earlier runs.
+  const runToken = Math.random().toString(36).slice(2, 8);
+  const line = `Ran 5k before lunch (e2e ${runToken}).`;
 
   await page.goto("/");
   const token = await page.evaluate(() => localStorage.getItem("jarvis_token"));
