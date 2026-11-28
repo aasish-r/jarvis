@@ -1,9 +1,13 @@
-import { useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DailyReflection } from "../components/DailyReflection";
-import { DailyDigest } from "../components/DailyDigest";
 import { DayLine } from "../components/DayLine";
 import { JournalCalendar } from "../components/JournalCalendar";
+import { JournalEditor } from "../components/JournalEditor";
+import { JournalMargin } from "../components/JournalMargin";
+import { JournalPrompts } from "../components/JournalPrompts";
+import { useOptionalBoardCoachChannel } from "../components/BoardCoachContext";
+import { useRevealConversation } from "../components/conversationReveal";
 import { MonthlyReflection } from "../components/MonthlyReflection";
 import { WeeklyReflection } from "../components/WeeklyReflection";
 import { WeeklyReviewCoach } from "../components/WeeklyReviewCoach";
@@ -15,10 +19,21 @@ import {
 } from "../api/journal";
 import { getHistory as getWeeklySummaryHistory } from "../api/weekly-summary";
 import { useDateParam } from "../hooks/useDateParam";
-import { useJournal } from "../hooks/useJournal";
+import {
+  useAcceptPrompt,
+  useJournal,
+  useJournalNotes,
+  useJournalPrompts,
+  useNoteAction,
+} from "../hooks/useJournal";
+import { appendAskedLine } from "../lib/journalAskedLines";
+import type { JournalNote, JournalPrompt } from "../types/journal";
 import { formatLocalDate } from "../lib/dates";
 import { queryKeys } from "../lib/queryKeys";
-import { Heading, SectionLabel, useToast } from "../ui";
+import { Heading, SectionLabel, useMediaQuery, useToast } from "../ui";
+
+/** Room for Conversation, entry and margin side by side. */
+const SIDE_BY_SIDE_QUERY = "(min-width: 1440px)";
 
 function weekStart(date: string): string {
   const selected = new Date(`${date}T12:00:00`);
@@ -86,11 +101,8 @@ export function Journal() {
     saveStatus,
     lastSaved,
     extracting,
-    undoing,
-    autoAdded,
     handleChange,
     extract,
-    undoAutoAdded,
     isToday,
     extractionStatus,
     wordCount,
@@ -99,6 +111,78 @@ export function Journal() {
   const toast = useToast();
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [lineTops, setLineTops] = useState<number[]>([]);
+  const [pendingCursor, setPendingCursor] = useState<number | null>(null);
+  const sideBySide = useMediaQuery(SIDE_BY_SIDE_QUERY, true);
+  const channel = useOptionalBoardCoachChannel();
+  const revealConversation = useRevealConversation();
+  const { data: notesData } = useJournalNotes(date, isToday);
+  const { data: promptsData } = useJournalPrompts(date, isToday);
+  const acceptPrompt = useAcceptPrompt(date);
+  const noteAction = useNoteAction(date);
+  const queryClient = useQueryClient();
+
+  // The Assistant reads after a writing pause; look once after each save lands.
+  // Typing itself never refetches, so nothing moves while the owner writes.
+  useEffect(() => {
+    if (!lastSaved) return;
+    void queryClient.invalidateQueries({ queryKey: ["journal-margin", date] });
+  }, [lastSaved, date, queryClient]);
+  const notes = notesData?.notes ?? [];
+  const prompts = (promptsData?.prompts ?? []).slice(0, 3);
+
+  // The cursor goes on the empty line beneath a freshly written asked line.
+  useEffect(() => {
+    if (pendingCursor === null) return;
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(pendingCursor, pendingCursor);
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot focus after the text lands
+    setPendingCursor(null);
+  }, [pendingCursor, text]);
+
+  async function pickPrompt(prompt: JournalPrompt) {
+    try {
+      const { line } = await acceptPrompt.mutateAsync(prompt.id);
+      const next = appendAskedLine(text, line);
+      handleChange(next.text);
+      setPendingCursor(next.cursor);
+    } catch {
+      toast({
+        message: "Couldn't add that question. Try again.",
+        tone: "danger",
+      });
+    }
+  }
+
+  function discuss(note: JournalNote) {
+    // An ordinary Conversation turn that names the action and its line.
+    revealConversation();
+    void channel?.send(
+      `Can we talk about "${note.label}"? It came from this line in my journal: "${note.source_line}".`,
+    );
+  }
+
+  async function actOnNote(
+    action: Parameters<typeof noteAction.mutateAsync>[0],
+  ) {
+    try {
+      await noteAction.mutateAsync(action);
+    } catch {
+      toast({ message: "That didn't go through. Try again.", tone: "danger" });
+    }
+  }
+
+  const entryEmpty = text.trim().length === 0;
+  const promptList = (
+    <JournalPrompts
+      prompts={prompts}
+      busy={acceptPrompt.isPending}
+      onPick={(p) => void pickPrompt(p)}
+    />
+  );
 
   const displayDate = new Date(date + "T12:00:00");
   const dateLabel = displayDate
@@ -130,37 +214,6 @@ export function Journal() {
     return "not extracted";
   }
 
-  async function handleUndo() {
-    try {
-      const result = await undoAutoAdded();
-      if (!result) return;
-      if (result.status === "already_undone") {
-        toast({ message: "That was already undone." });
-        return;
-      }
-      const total = result.items.length;
-      if (result.removed === total) {
-        toast({
-          message: `Undone — removed ${result.removed} ${
-            result.removed === 1 ? "item" : "items"
-          }.`,
-        });
-        return;
-      }
-      const changed = result.kept + result.failed;
-      toast({
-        message: `Undone — removed ${result.removed} of ${total}; ${changed} ${
-          changed === 1 ? "item had" : "items had"
-        } changed since.`,
-      });
-    } catch {
-      toast({
-        message: "Couldn't undo what Jarvis added. Try again.",
-        tone: "danger",
-      });
-    }
-  }
-
   const manualExtractionLabel =
     extractionStatus === "failed" ? "Retry extraction" : "Extract now";
   // A manual extraction is a full rebuild, so it is safe at any hour of any
@@ -187,8 +240,14 @@ export function Journal() {
   }
 
   return (
-    <div className="max-w-[640px] mx-auto">
-      <div className="mb-4">
+    <div
+      className={
+        sideBySide && notes.length > 0
+          ? "max-w-[920px] mx-auto"
+          : "max-w-[640px] mx-auto"
+      }
+    >
+      <div className="mb-4 max-w-[640px]">
         <DayLine date={selectedDate} />
       </div>
       <JournalCalendar
@@ -208,15 +267,31 @@ export function Journal() {
         </Heading>
       </div>
 
-      <textarea
-        ref={textareaRef}
-        value={text}
-        onChange={(e) => handleChange(e.target.value)}
-        placeholder="Start writing…"
-        className="w-full min-h-[280px] bg-transparent font-serif text-prose text-text-secondary placeholder:text-text-dim placeholder:italic resize-y focus:outline-none"
-      />
+      {entryEmpty ? <div className="mb-4">{promptList}</div> : null}
 
-      <div className="border-t border-border-default mt-4 pt-4 flex items-center justify-between">
+      <div className="flex gap-8">
+        <div className="min-w-0 max-w-[640px] flex-1">
+          <JournalEditor
+            text={text}
+            onChange={handleChange}
+            textareaRef={textareaRef}
+            onLineTops={setLineTops}
+          />
+        </div>
+        {sideBySide ? (
+          <JournalMargin
+            layout="column"
+            notes={notes}
+            text={text}
+            lineTops={lineTops}
+            busy={noteAction.isPending}
+            onAct={(a) => void actOnNote(a)}
+            onDiscuss={discuss}
+          />
+        ) : null}
+      </div>
+
+      <div className="max-w-[640px] border-t border-border-default mt-4 pt-4 flex items-center justify-between">
         <p className="text-label text-text-dim">{statusText()}</p>
         {canManuallyExtract && (
           <button
@@ -237,31 +312,20 @@ export function Journal() {
         <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
       )}
 
-      {autoAdded && (
-        <p className="mt-3 text-label text-text-dim">
-          Jarvis added {autoAdded.count}{" "}
-          {autoAdded.count === 1 ? "item" : "items"}
-          {autoAdded.suggestion_count > 0
-            ? ` · ${autoAdded.suggestion_count} ${
-                autoAdded.suggestion_count === 1 ? "suggestion" : "suggestions"
-              } waiting`
-            : ""}
-          {" · "}
-          <button
-            type="button"
-            onClick={() => void handleUndo()}
-            disabled={undoing}
-            className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Undo
-          </button>
-        </p>
+      {entryEmpty ? null : <div className="mt-4">{promptList}</div>}
+
+      {sideBySide ? null : (
+        <JournalMargin
+          layout="folded"
+          notes={notes}
+          text={text}
+          busy={noteAction.isPending}
+          onAct={(a) => void actOnNote(a)}
+          onDiscuss={discuss}
+        />
       )}
 
       {reflections?.daily && <DailyReflection reflection={reflections.daily} />}
-      <div className="mt-8">
-        <DailyDigest date={selectedDate} />
-      </div>
       {reflections?.weekly && (
         <WeeklyReflection reflection={reflections.weekly} />
       )}

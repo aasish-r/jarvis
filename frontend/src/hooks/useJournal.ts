@@ -1,7 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { extractEntry, getEntry, saveEntry, undoReceipt } from "../api/journal";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  acceptJournalPrompt,
+  chooseJournalNote,
+  extractEntry,
+  getEntry,
+  listJournalNotes,
+  listJournalPrompts,
+  saveEntry,
+} from "../api/journal";
+import {
+  approvePendingAction,
+  rejectPendingAction,
+  undoAction,
+} from "../api/conversation";
 import { todayLocalIso } from "../lib/dates";
-import type { AutoAddedReceipt, ReceiptUndoResponse } from "../types/journal";
+import type {
+  JournalNotesResponse,
+  JournalPromptsResponse,
+} from "../types/journal";
 
 function todayDate(): string {
   return todayLocalIso();
@@ -17,12 +34,8 @@ export function useJournal(selectedDate?: string) {
   );
   const [lastSaved, setLastSaved] = useState<Date | null>(null);
   const [extracting, setExtracting] = useState(false);
-  const [undoing, setUndoing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [extractionStatus, setExtractionStatus] = useState<string>("pending");
-  // The active extraction receipt's created-record summary. The journal read is
-  // the only source of truth for it, so every refresh replaces it wholesale.
-  const [autoAdded, setAutoAdded] = useState<AutoAddedReceipt | null>(null);
   const [wordCount, setWordCount] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(null);
 
@@ -33,7 +46,6 @@ export function useJournal(selectedDate?: string) {
         if (cancelled) return;
         setText(entry.text);
         setExtractionStatus(entry.extraction_status);
-        setAutoAdded(entry.auto_added ?? null);
         const words = entry.text.trim().split(/\s+/).filter(Boolean).length;
         setWordCount(words);
       })
@@ -48,7 +60,6 @@ export function useJournal(selectedDate?: string) {
       setSaveStatus("idle");
       setLastSaved(null);
       setExtractionStatus("pending");
-      setAutoAdded(null);
       setWordCount(0);
     };
   }, [date]);
@@ -56,7 +67,6 @@ export function useJournal(selectedDate?: string) {
   const refresh = useCallback(async () => {
     const entry = await getEntry(date);
     setExtractionStatus(entry.extraction_status);
-    setAutoAdded(entry.auto_added ?? null);
     return entry;
   }, [date]);
 
@@ -98,36 +108,93 @@ export function useJournal(selectedDate?: string) {
     }
   }, [text, save, date, refresh]);
 
-  const undoAutoAdded =
-    useCallback(async (): Promise<ReceiptUndoResponse | null> => {
-      const receipt = autoAdded;
-      if (!receipt) return null;
-      setUndoing(true);
-      try {
-        const result = await undoReceipt(receipt.receipt_id);
-        // The receipt line is server state: re-read it rather than assuming the
-        // undo removed everything (the response may report kept/missing items).
-        await refresh();
-        return result;
-      } finally {
-        setUndoing(false);
-      }
-    }, [autoAdded, refresh]);
-
   return {
     text,
     loading,
     saveStatus,
     lastSaved,
     extracting,
-    undoing,
-    autoAdded,
     handleChange,
     extract,
-    undoAutoAdded,
     isToday,
     extractionStatus,
     wordCount,
     date,
   };
+}
+
+const MARGIN_POLL_MS = 15_000;
+
+/**
+ * The day's margin notes. They change only after a server read: no refetch on
+ * typing or focus, only a slow poll on today and a look after each save.
+ */
+export function useJournalNotes(date: string, live: boolean) {
+  return useQuery<JournalNotesResponse>({
+    queryKey: ["journal-margin", date, "notes"],
+    queryFn: () => listJournalNotes(date),
+    refetchInterval: live ? MARGIN_POLL_MS : false,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+/** The day's open prompts; same refresh rule as the notes. */
+export function useJournalPrompts(date: string, live: boolean) {
+  return useQuery<JournalPromptsResponse>({
+    queryKey: ["journal-margin", date, "prompts"],
+    queryFn: () => listJournalPrompts(date),
+    refetchInterval: live ? MARGIN_POLL_MS : false,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+/** Accept a prompt: the asked line to append, and the prompt leaves the list. */
+export function useAcceptPrompt(date: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (promptId: string) => {
+      const res = await acceptJournalPrompt(promptId);
+      return { promptId, line: res.line };
+    },
+    onSuccess: ({ promptId }) => {
+      queryClient.setQueryData<JournalPromptsResponse>(
+        ["journal-margin", date, "prompts"],
+        (old) =>
+          old
+            ? { ...old, prompts: old.prompts.filter((p) => p.id !== promptId) }
+            : old,
+      );
+    },
+  });
+}
+
+export type NoteAction =
+  | { kind: "undo"; actionId: string }
+  | { kind: "approve"; pendingId: string }
+  | { kind: "reject"; pendingId: string }
+  | { kind: "choose"; noteId: string; choiceId: string };
+
+/** One margin tap. The server derives the note's new state; we re-read it. */
+export function useNoteAction(date: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (action: NoteAction) => {
+      switch (action.kind) {
+        case "undo":
+          return undoAction(action.actionId);
+        case "approve":
+          return approvePendingAction(action.pendingId);
+        case "reject":
+          return rejectPendingAction(action.pendingId);
+        case "choose":
+          return chooseJournalNote(action.noteId, action.choiceId);
+      }
+    },
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["journal-margin", date, "notes"],
+      }),
+  });
 }
