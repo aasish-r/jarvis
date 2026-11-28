@@ -475,7 +475,7 @@ async def test_a_settle_without_a_named_line_records_the_target_line(db, sample_
     [note] = await _notes(db, sample_user.id)
     await journal.write("Need to book the dentist.\nNot now.")
     await journal.read(
-        ScriptedLLM(_call("journal__settle_note", note_id=note.id, choice_id="leave"))
+        ScriptedLLM(_call("journal__settle_note", note_id=note.id, choice_id="skip"))
     )
     await db.refresh(note)
     assert note.state == "declined" and note.settled_line == "Not now."
