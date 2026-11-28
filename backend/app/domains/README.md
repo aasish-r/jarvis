@@ -12,7 +12,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [assistant_actions](./assistant_actions/README.md) | Persisted record of what the Assistant did: staged destructive Capabilities (`PendingAction`) and reversible writes with undo recipes (`AssistantAction`). |
 | [audit](./audit/README.md) | Per-user `ai_audit_logs` trail: one row per AI/assistant call with input summary, output, model, and user decision. |
 | [comments](./comments/README.md) | Per-task comments and their image attachments, including the direct-to-GCS signed-URL upload flow. |
-| [coaching](./coaching/README.md) | Coach foundations: the deterministic `Signal` framework and one-per-turn selection (#173), the day loop with reasons on the item (#182/ADR-0035), and check-backs on overdue tasks (#183). No separate commitment object: a promise is an ordinary task. |
+| [coaching](./coaching/README.md) | Coach foundations: the deterministic `Signal` framework and one-per-turn selection (#173), the day loop with reasons on the item (#182/ADR-0035), check-backs on overdue tasks (#183), and the daily digest whose rows are also the journal page's Journal prompts (source coach or journal, ADR-0059). No separate commitment object: a promise is an ordinary task. |
 | [conversation](./conversation/README.md) | The Conversation: the persistent thread of user and assistant turns, plus Capability execution, confirmation, approval, and undo. |
 | [daily_reflections](./daily_reflections/README.md) | The once-a-day AI reflection: a short narrative and one reflection question per local calendar date. |
 | [events](./events/README.md) | Generic, user-recorded dated `GenericEvent`s with a free-form JSON payload. |
@@ -24,7 +24,7 @@ sibling domain's service (for example, goal evidence reads live in
 | [guidelines](./guidelines/README.md) | The user's standing guidelines: short text rules (optionally "hard") with a day-of-week mask that shape planning and advice. |
 | [health](./health/README.md) | The user's health record: issues and dated occurrences, visit briefs, shared-profile access, issue merges, and cycle context. |
 | [health_connect](./health_connect/README.md) | Ingestion boundary for Android Health Connect: paired-device pushes of periods, workouts, daily activity, and additive sleep evidence. |
-| [journal](./journal/README.md) | The daily journal entry and the extraction run that turns it into suggestions. |
+| [journal](./journal/README.md) | The daily journal entry, the Assistant's silent read of its new lines in a hidden per-day thread (ADR-0059), and the Journal margin's notes (done or needs your OK) anchored to the lines that caused them. Journal prompts are `coaching` digest rows. |
 | [learnings](./learnings/README.md) | A user's distilled lessons and the dated evidence that they were followed, drifted from, or noticed. |
 | [limitations](./limitations/README.md) | Distinct user intents the Assistant could not fulfil, auto-merged by similarity and counted as demand. |
 | [memory](./memory/README.md) | The "what Jarvis knows" record: durable facts in the user's words with provenance and an optional weekly recurrence, recalled across conversations, edited/forgotten through Capabilities, and reviewed in Settings; also holds the encrypted private facts (name, date of birth, PAN, card last fours) that statement passwords are derived from. |

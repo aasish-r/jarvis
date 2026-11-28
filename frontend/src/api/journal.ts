@@ -2,6 +2,10 @@ import type {
   DailyReflection,
   ExtractResponse,
   JournalEntry,
+  JournalNote,
+  JournalNotesResponse,
+  JournalPromptAcceptResponse,
+  JournalPromptsResponse,
   JournalSaveResponse,
   MonthlyReflection,
   MonthlyReflectionPreview,
@@ -43,6 +47,49 @@ export async function undoReceipt(
 ): Promise<ReceiptUndoResponse> {
   const res = await api.post<ReceiptUndoResponse>(
     `/journal/receipts/${receiptId}/undo`,
+  );
+  return res.data;
+}
+
+/** The day's Journal margin notes, oldest first. */
+export async function listJournalNotes(
+  date: string,
+): Promise<JournalNotesResponse> {
+  const res = await api.get<JournalNotesResponse>(`/journal/${date}/notes`);
+  return res.data;
+}
+
+/**
+ * Tap one of a `needs_ok` note's choices. Undo and Approve/Reject are not here:
+ * they reuse `undoAction`, `approvePendingAction` and `rejectPendingAction`
+ * from `api/conversation`.
+ */
+export async function chooseJournalNote(
+  noteId: string,
+  choiceId: string,
+): Promise<JournalNote> {
+  const res = await api.post<JournalNote>(`/journal/notes/${noteId}/choose`, {
+    choice_id: choiceId,
+  });
+  return res.data;
+}
+
+/** The day's open Journal prompts (coach first, then journal-source). */
+export async function listJournalPrompts(
+  date: string,
+): Promise<JournalPromptsResponse> {
+  const res = await api.get<JournalPromptsResponse>(
+    `/coaching/digest/prompts?date=${date}`,
+  );
+  return res.data;
+}
+
+/** Accept a prompt; append the returned `line` with `appendAskedLine`. */
+export async function acceptJournalPrompt(
+  promptId: string,
+): Promise<JournalPromptAcceptResponse> {
+  const res = await api.post<JournalPromptAcceptResponse>(
+    `/coaching/digest/${promptId}/accept`,
   );
   return res.data;
 }

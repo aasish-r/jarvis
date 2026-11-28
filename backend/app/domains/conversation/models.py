@@ -1,13 +1,34 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import Base
 
+# Conversation statuses. ``active`` is the user's one Conversation (the
+# ``uq_conversations_active_user`` partial index allows one per user);
+# ``archived`` is a reset Conversation. ``journal`` is a hidden journal thread
+# (ADR-0059): never active, never listed, never shown.
+CONVERSATION_STATUS_ACTIVE = "active"
+CONVERSATION_STATUS_ARCHIVED = "archived"
+CONVERSATION_STATUS_JOURNAL = "journal"
+
 
 class Conversation(Base):
+    """A thread of turns: the user's Conversation, or a hidden journal thread.
+
+    A **journal thread** (#549, ADR-0059) holds the journal reader's silent
+    Assistant turns for one entry: ``status`` is ``journal`` and ``journal_day``
+    is the entry's user-local date. Because its status is never ``active``,
+    ``get_or_create_active`` can never return it and the active-Conversation
+    index is untouched; ``uq_conversations_journal_day`` keeps one per user per
+    day. The reader creates and reads it; nothing else should. Its messages and
+    the AssistantActions/PendingActions that carry its ``conversation_id`` are
+    the audit trail of what Jarvis did with the entry. ``journal_day`` is NULL
+    on every ordinary Conversation.
+    """
+
     __tablename__ = "conversations"
     __table_args__ = (
         Index(
@@ -16,11 +37,19 @@ class Conversation(Base):
             unique=True,
             sqlite_where=text("status = 'active'"),
         ),
+        Index(
+            "uq_conversations_journal_day",
+            "user_id",
+            "journal_day",
+            unique=True,
+            sqlite_where=text("journal_day IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    journal_day: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), nullable=False
     )

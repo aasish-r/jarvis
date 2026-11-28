@@ -135,6 +135,10 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         ),
         reads=("reflections.monthly",),
     ),
+    # The journal is also read *by* the Assistant (ADR-0059, #549): a silent turn
+    # in a hidden per-day thread acts through every other domain's Capabilities,
+    # and its results are Journal notes and prompts, not a journal Capability.
+    # The Assistant's own surface here is unchanged: read, search, append.
     "journal": Covered(primary_write="journal.append"),
     # --- The reads #302 ships, plus the rail-native review write. -----------
     "suggestions": Covered(primary_write="suggestions.update"),

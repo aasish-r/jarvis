@@ -45,8 +45,20 @@ An overdue task surfaced as a bell item the day after its due date, which opens 
 _Avoid_: Reminder, nudge, follow-up (in prose they are fine; the stored item is a check-back).
 
 **Daily digest**:
-The coach's at-most-three observations for one local day, batched at journal time and answerable one tap at a time; an unanswered item carries over exactly once and then expires. It excludes check-backs (bell only) and lives under the daily reflection. Domain: `backend/app/domains/coaching/digest.py` (#186).
-_Avoid_: Inbox, feed, summary (the daily reflection is the summary's prose, not the digest).
+The coach's at-most-three observations for one local day, each worded as a question that names its subject ("“Renew passport” has waited 55 days. Still want it?"). Since #549 it is no longer a card: on the journal page its rows are **Journal prompts**, and the Android client still answers them with Done/Dropped. An unanswered item of either source carries over to the next day exactly once and then expires; the carried date is never shown. It excludes check-backs (bell only). Rows: `coaching_digest_items` (`source` coach | journal; status pending | answered | accepted | retired | expired). Domain: `backend/app/domains/coaching/digest.py` (#186, ADR-0059).
+_Avoid_: Inbox, feed, summary (the daily reflection is the summary's prose, not the digest), digest card (retired).
+
+**Journal prompt**:
+A question shown on the journal page: a coach observation from the Daily digest, or a reflective question the Assistant raised while reading the entry. Up to three sit above the editor while the entry is empty and move below the text once it has any. Tapping one writes it into the entry as a plain-text "Jarvis asked: …" line and the owner answers beneath it; that line is Jarvis's question, never quoted as the owner's words. A later read retires a prompt the owner's writing already answered. Rows: `coaching_digest_items`; the line format: `backend/app/domains/journal/asked_lines.py` (#549, ADR-0059).
+_Avoid_: Suggestion (that is the bell), nudge, journaling prompt card, Done/Dropped (Android only).
+
+**Journal margin**:
+The right column of the journal page, holding the entry's **Journal notes**, each level with the line that caused it. It follows the task board's Coach margin pattern. When the window cannot fit the Conversation, the entry and the margin side by side, it folds into one line under the editor ("3 things from this entry") that opens the same notes. Nothing from the journal posts into the Conversation (#549, ADR-0059).
+_Avoid_: Receipt ("Jarvis added N items", retired), sidebar, activity log.
+
+**Journal note**:
+One thing Jarvis took from a journal entry when the Assistant read it, with its exact source line. It is **done** (applied through the same Capability the Conversation would use; Undo · Discuss), or **needs your OK** (`needs_ok`: the item is unclear, so it offers one-tap choices, or the trust spine staged a destructive write, so it offers Approve/Reject); afterwards **undone**, **resolved** or **declined**. Later writing can settle a needs_ok note, and editing its line corrects its action; deleting a line undoes nothing. On a past day every note is needs_ok. Rows: `journal_notes`; the reader is `backend/app/ai/journal_reader.py` (#549, ADR-0059).
+_Avoid_: Note (that is the Notes domain), receipt, suggestion, extraction item.
 
 **Day line**:
 One quiet line of coach state composed by the server from the day's outcomes, tasks and declared free time, e.g. "2 done · 1 dropped · free 15:00–17:00". It is a read, not a signal: hidden entirely at zero, never a card, never a drill-down, never duplicated by the digest. `GET /api/coaching/day-line` (#199/#200).

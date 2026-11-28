@@ -111,3 +111,79 @@ export interface MonthlyReflectionPreview {
   month_start: string;
   generated_at: string;
 }
+
+// --- Journal margin and prompts (#549, ADR-0059) ---------------------------
+// Mirrors `backend/app/domains/journal/schemas.py`; that file documents the
+// routes and who writes each field.
+
+/**
+ * A Journal note's state. `done` → `undone` (Undo); `needs_ok` → `done`
+ * (a choice, or later writing, applied an undoable write), `resolved`
+ * (applied, nothing to undo) or `declined` ("leave it" / rejected).
+ */
+export type JournalNoteState =
+  | "done"
+  | "needs_ok"
+  | "undone"
+  | "resolved"
+  | "declined";
+
+/**
+ * One one-tap choice on an unclear `needs_ok` note. Choosing it runs
+ * `capability` with `params` through the trust spine; `capability: null` is
+ * "leave it" and declines the note.
+ */
+export interface JournalNoteChoice {
+  id: string;
+  label: string;
+  capability: string | null;
+  params: Record<string, unknown>;
+}
+
+/**
+ * One margin note, placed level with `source_line`. Done + action id: Undo ·
+ * Discuss. Needs_ok + choices: the choices. Needs_ok + pending action id:
+ * Approve / Reject (the Conversation's pending-action routes).
+ */
+export interface JournalNote {
+  id: string;
+  date: string;
+  source_line: string;
+  state: JournalNoteState;
+  label: string;
+  ref_type: string | null;
+  ref_id: string | null;
+  assistant_action_id: string | null;
+  pending_action_id: string | null;
+  choices: JournalNoteChoice[];
+  chosen_choice_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JournalNotesResponse {
+  date: string;
+  notes: JournalNote[];
+}
+
+/** Who asked a Journal prompt: a coaching signal, or the journal reader. */
+export type JournalPromptSource = "coach" | "journal";
+
+/** One open Journal prompt: a question that names its subject. */
+export interface JournalPrompt {
+  id: string;
+  source: JournalPromptSource;
+  kind: string;
+  question: string;
+}
+
+export interface JournalPromptsResponse {
+  date: string;
+  prompts: JournalPrompt[];
+}
+
+/** The prompt is accepted; `line` is the "Jarvis asked" line to append. */
+export interface JournalPromptAcceptResponse {
+  prompt_id: string;
+  line: string;
+}

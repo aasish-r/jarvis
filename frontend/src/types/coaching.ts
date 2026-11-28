@@ -66,12 +66,27 @@ export interface PlanVsActual {
   }>;
 }
 
+/**
+ * A digest row's lifecycle (`coaching/digest_models.py`). `answered` is the
+ * Android Done/Dropped path; `accepted` (tapped into the journal entry) and
+ * `retired` (a later read found it answered) are the journal page's (#549).
+ */
+export type DigestItemStatus =
+  | "pending"
+  | "answered"
+  | "expired"
+  | "accepted"
+  | "retired";
+
+/** Who raised a digest row: a coaching signal, or the journal reader. */
+export type DigestItemSource = "coach" | "journal";
+
 export interface DigestItem {
   id: string;
   kind: string;
   statement: string;
   question: string;
-  status: "pending" | "answered" | "expired";
+  status: DigestItemStatus;
   carried_from: string | null;
   answer_reason: CoachingReason | null;
 }
