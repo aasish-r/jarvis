@@ -1,6 +1,7 @@
 import json
 from datetime import date
 
+from app.domains.journal.asked_lines import asked_exchanges, owner_lines
 from app.domains.settings.push import directness_guide
 
 WITNESS_FRAMING = (
@@ -505,6 +506,31 @@ def narration_prompt(
     return system, user
 
 
+ASKED_LINES_RULE = (
+    'Journal text may contain lines that start with "Jarvis asked:". Those are Jarvis\'s own '
+    "questions, not the user's words; the lines directly beneath one are the user's answer. "
+    "Each entry below keeps the user's own writing in `text` and those questions in "
+    "`jarvis_asked` as {question, answer} pairs. Never quote or paraphrase a question as "
+    "something the user said or felt; only an answer, or the user's own `text`, is theirs."
+)
+
+
+def _entries_for_prompt(journal_entries: list[dict]) -> list[dict]:
+    """Split each entry's text into the owner's lines and Jarvis's asked exchanges (AC18)."""
+    result: list[dict] = []
+    for entry in journal_entries:
+        text = str(entry.get("text") or "")
+        exchanges = asked_exchanges(text)
+        if not exchanges:
+            result.append(entry)
+            continue
+        split = {k: v for k, v in entry.items() if k != "text"}
+        split["text"] = "\n".join(owner_lines(text))
+        split["jarvis_asked"] = [{"question": e.question, "answer": e.answer} for e in exchanges]
+        result.append(split)
+    return result
+
+
 def daily_reflection_prompt(
     user_name: str,
     push_level: int,
@@ -531,18 +557,27 @@ def daily_reflection_prompt(
         "state, or introduce a new number. If the list is empty, do not manufacture an "
         "observation from the day's data. Never say the user promised anything; a task "
         "is only named when it is one of the supplied digest items.\n\n"
+        f"{ASKED_LINES_RULE}\n\n"
         "If a `wellbeing` block is present, `digital_entertainment_minutes` means time on "
         "social and entertainment sites or apps. `digital_distraction_minutes` means the "
         "portion overlapping planned focus blocks. Use those exact meanings; do not "
         "call either metric focused time or physical activity. Witness, do not warn."
     )
-    user = f"Day's data:\n{json.dumps(day_data, indent=2, default=str)}"
+    user = f"Day's data:\n{json.dumps(_day_data_for_prompt(day_data), indent=2, default=str)}"
     if digest_items:
         user += (
             "\n\nCoach digest (the only observations you may reference):\n"
             f"{json.dumps(digest_items, indent=2, default=str)}"
         )
     return system, user
+
+
+def _day_data_for_prompt(day_data: dict) -> dict:
+    """Apply the asked-line split to any journal entries the day's data carries."""
+    entries = day_data.get("journal_entries")
+    if not isinstance(entries, list):
+        return day_data
+    return {**day_data, "journal_entries": _entries_for_prompt(entries)}
 
 
 def monthly_reflection_prompt(
@@ -559,10 +594,12 @@ def monthly_reflection_prompt(
         "Return JSON with:\n"
         "- narrative: 3-5 warm, grounded sentences about the supplied month; no diagnosis\n"
         "- reflection_question: one gentle question for the coming month\n\n"
+        f"{ASKED_LINES_RULE}\n\n"
         "Use only the supplied records. Describe effort, patterns, and attention without judgment."
     )
+    entries = _entries_for_prompt(journal_entries)
     user = (
-        f"Journal entries this month:\n{json.dumps(journal_entries, indent=2, default=str)}\n\n"
+        f"Journal entries this month:\n{json.dumps(entries, indent=2, default=str)}\n\n"
         f"Domain summaries:\n{json.dumps(domain_summaries, indent=2, default=str)}\n\n"
         f"Active goals:\n{json.dumps(goals, indent=2, default=str)}"
     )
@@ -593,6 +630,7 @@ def weekly_summary_prompt(
         "held — name that over-planning plainly and warmly in the narrative or "
         "reflection_question (for example, 'you are planning for a version of you "
         "with more hours than the week actually had'). Observe it without scolding.\n\n"
+        f"{ASKED_LINES_RULE}\n\n"
         "Do not extract tasks or plans: the task list is the plan, and a second "
         "extraction would drift from it.\n\n"
         "Return JSON with:\n"
@@ -604,8 +642,9 @@ def weekly_summary_prompt(
         "If fewer than 3 journal entries, shorten to just narrative + reflection_question. "
         "Set patterns to [] and wins to null."
     )
+    entries = _entries_for_prompt(journal_entries)
     user = (
-        f"Journal entries this week:\n{json.dumps(journal_entries, indent=2, default=str)}\n\n"
+        f"Journal entries this week:\n{json.dumps(entries, indent=2, default=str)}\n\n"
         f"Domain summaries:\n{json.dumps(domain_summaries, indent=2, default=str)}\n\n"
         f"Active goals:\n{json.dumps(goals, indent=2, default=str)}"
     )
