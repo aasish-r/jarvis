@@ -30,10 +30,29 @@ import { appendAskedLine } from "../lib/journalAskedLines";
 import type { JournalNote, JournalPrompt } from "../types/journal";
 import { formatLocalDate } from "../lib/dates";
 import { queryKeys } from "../lib/queryKeys";
-import { Heading, SectionLabel, useMediaQuery, useToast } from "../ui";
+import { Heading, SectionLabel, useToast } from "../ui";
 
-/** Room for Conversation, entry and margin side by side. */
-const SIDE_BY_SIDE_QUERY = "(min-width: 1440px)";
+/** Entry (max 640) + gap (32) + margin (~250): the room a column needs. */
+const SIDE_BY_SIDE_MIN_WIDTH = 920;
+
+/**
+ * Width the page itself has, so opening or collapsing the Conversation flips
+ * the layout live. `null` until measured (or when there is no observer).
+ */
+function useElementWidth(): [number | null, (el: HTMLElement | null) => void] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) setWidth(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return [width, setEl];
+}
 
 function weekStart(date: string): string {
   const selected = new Date(`${date}T12:00:00`);
@@ -113,7 +132,8 @@ export function Journal() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [lineTops, setLineTops] = useState<number[]>([]);
   const [pendingCursor, setPendingCursor] = useState<number | null>(null);
-  const sideBySide = useMediaQuery(SIDE_BY_SIDE_QUERY, true);
+  const [pageWidth, pageRef] = useElementWidth();
+  const sideBySide = pageWidth === null || pageWidth >= SIDE_BY_SIDE_MIN_WIDTH;
   const channel = useOptionalBoardCoachChannel();
   const revealConversation = useRevealConversation();
   const { data: notesData } = useJournalNotes(date, isToday);
@@ -234,7 +254,7 @@ export function Journal() {
 
   if (loading) {
     return (
-      <div>
+      <div ref={pageRef}>
         <JournalCalendar
           selectedDate={selectedDate}
           weeklyDates={weeklyDates}
@@ -250,97 +270,101 @@ export function Journal() {
   }
 
   return (
-    <div
-      className={
-        sideBySide && notes.length > 0
-          ? "max-w-[920px] mx-auto"
-          : "max-w-[640px] mx-auto"
-      }
-    >
-      <div className="mb-4 max-w-[640px]">
-        <DayLine date={selectedDate} />
-      </div>
-      <JournalCalendar
-        selectedDate={selectedDate}
-        weeklyDates={weeklyDates}
-        monthlyDates={monthlyDates}
-        onSelect={setSelectedDate}
-      />
-
-      <SectionLabel as="p" className="mb-6">
-        {dateLabel}
-      </SectionLabel>
-
-      <div className="flex items-center gap-2 mb-8">
-        <Heading variant="hero" as="h1" className="font-normal">
-          {isToday ? "How was today?" : "How was that day?"}
-        </Heading>
-      </div>
-
-      {entryEmpty ? <div className="mb-4">{promptList}</div> : null}
-
-      <div className="flex gap-8">
-        <div className="min-w-0 max-w-[640px] flex-1">
-          <JournalEditor
-            text={text}
-            onChange={handleChange}
-            textareaRef={textareaRef}
-            onLineTops={setLineTops}
-          />
+    <div ref={pageRef}>
+      <div
+        className={
+          sideBySide && notes.length > 0
+            ? "max-w-[920px] mx-auto"
+            : "max-w-[640px] mx-auto"
+        }
+      >
+        <div className="mb-4 max-w-[640px]">
+          <DayLine date={selectedDate} />
         </div>
-        {sideBySide ? (
+        <JournalCalendar
+          selectedDate={selectedDate}
+          weeklyDates={weeklyDates}
+          monthlyDates={monthlyDates}
+          onSelect={setSelectedDate}
+        />
+
+        <SectionLabel as="p" className="mb-6">
+          {dateLabel}
+        </SectionLabel>
+
+        <div className="flex items-center gap-2 mb-8">
+          <Heading variant="hero" as="h1" className="font-normal">
+            {isToday ? "How was today?" : "How was that day?"}
+          </Heading>
+        </div>
+
+        {entryEmpty ? <div className="mb-4">{promptList}</div> : null}
+
+        <div className="flex gap-8">
+          <div className="min-w-0 max-w-[640px] flex-1">
+            <JournalEditor
+              text={text}
+              onChange={handleChange}
+              textareaRef={textareaRef}
+              onLineTops={setLineTops}
+            />
+          </div>
+          {sideBySide ? (
+            <JournalMargin
+              layout="column"
+              notes={notes}
+              text={text}
+              lineTops={lineTops}
+              busy={noteAction.isPending}
+              onAct={(a) => void actOnNote(a)}
+              onDiscuss={discuss}
+            />
+          ) : null}
+        </div>
+
+        <div className="max-w-[640px] border-t border-border-default mt-4 pt-4 flex items-center justify-between">
+          <p className="text-label text-text-dim">{statusText()}</p>
+          {canManuallyExtract && (
+            <button
+              onClick={() => void readEntry()}
+              disabled={extracting}
+              className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {extracting ? "Thinking…" : "Read this entry"}
+            </button>
+          )}
+        </div>
+
+        {!isToday && (
+          <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
+        )}
+
+        {entryEmpty ? null : <div className="mt-4">{promptList}</div>}
+
+        {sideBySide ? null : (
           <JournalMargin
-            layout="column"
+            layout="folded"
             notes={notes}
             text={text}
-            lineTops={lineTops}
             busy={noteAction.isPending}
             onAct={(a) => void actOnNote(a)}
             onDiscuss={discuss}
           />
-        ) : null}
-      </div>
+        )}
 
-      <div className="max-w-[640px] border-t border-border-default mt-4 pt-4 flex items-center justify-between">
-        <p className="text-label text-text-dim">{statusText()}</p>
-        {canManuallyExtract && (
-          <button
-            onClick={() => void readEntry()}
-            disabled={extracting}
-            className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {extracting ? "Thinking…" : "Read this entry"}
-          </button>
+        {reflections?.daily && (
+          <DailyReflection reflection={reflections.daily} />
+        )}
+        {reflections?.weekly && (
+          <WeeklyReflection reflection={reflections.weekly} />
+        )}
+        <div className="mt-8">
+          <WeeklyReviewCoach weeklyMoment={Boolean(reflections?.weekly)} />
+        </div>
+        {reflections?.monthly && (
+          <MonthlyReflection reflection={reflections.monthly} />
         )}
       </div>
-
-      {!isToday && (
-        <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
-      )}
-
-      {entryEmpty ? null : <div className="mt-4">{promptList}</div>}
-
-      {sideBySide ? null : (
-        <JournalMargin
-          layout="folded"
-          notes={notes}
-          text={text}
-          busy={noteAction.isPending}
-          onAct={(a) => void actOnNote(a)}
-          onDiscuss={discuss}
-        />
-      )}
-
-      {reflections?.daily && <DailyReflection reflection={reflections.daily} />}
-      {reflections?.weekly && (
-        <WeeklyReflection reflection={reflections.weekly} />
-      )}
-      <div className="mt-8">
-        <WeeklyReviewCoach weeklyMoment={Boolean(reflections?.weekly)} />
-      </div>
-      {reflections?.monthly && (
-        <MonthlyReflection reflection={reflections.monthly} />
-      )}
     </div>
   );
 }

@@ -99,7 +99,20 @@ test("the journal shows prompts, takes an asked line, and the margin notes and u
       )
       .toBe("done");
 
+    // Wide pages show the margin as a column; narrow ones fold it into one
+    // line ("N things from this entry") that opens the same notes.
     const margin = page.getByRole("region", { name: "Journal margin" });
+    const fold = page.getByRole("button", { name: /things? from this entry/ });
+    await expect(margin.or(fold).first()).toBeVisible({ timeout: 60_000 });
+    const openFold = async () => {
+      if (
+        (await fold.count()) > 0 &&
+        (await fold.getAttribute("aria-expanded")) !== "true"
+      ) {
+        await fold.click();
+      }
+    };
+    await openFold();
     const noteLabelled = (label: string) =>
       margin
         .getByTestId("journal-note")
