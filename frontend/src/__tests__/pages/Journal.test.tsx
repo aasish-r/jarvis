@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -108,13 +114,36 @@ function setEntry(text: string) {
   }));
 }
 
+/** Drives the width the page measures for itself. */
+let pageWidth = 1600;
+const observers = new Set<(w: number) => void>();
+class MockResizeObserver {
+  private cb: ResizeObserverCallback;
+  private push = (w: number) =>
+    this.cb(
+      [{ contentRect: { width: w } } as ResizeObserverEntry],
+      this as unknown as ResizeObserver,
+    );
+  constructor(cb: ResizeObserverCallback) {
+    this.cb = cb;
+  }
+  observe() {
+    observers.add(this.push);
+    this.push(pageWidth); // a real observer reports on observe()
+  }
+  disconnect() {
+    observers.delete(this.push);
+  }
+  unobserve() {}
+}
+
+function setWidth(width: number) {
+  pageWidth = width;
+  act(() => observers.forEach((push) => push(width)));
+}
+
 function setWide(wide: boolean) {
-  window.matchMedia = ((query: string) => ({
-    matches: wide,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
+  pageWidth = wide ? 1600 : 700;
 }
 
 const PROMPTS = [
@@ -162,10 +191,13 @@ describe("Journal", () => {
     }));
     mockReflections({ daily: null, weekly: null });
     setWide(true);
+    vi.stubGlobal("ResizeObserver", MockResizeObserver);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+    observers.clear();
   });
 
   it("keeps the editor before Sunday-first reflections", async () => {
@@ -470,6 +502,52 @@ describe("Journal", () => {
       expect(screen.queryByTestId("journal-margin")).toBeNull();
       fireEvent.click(fold);
       expect(screen.getAllByTestId("journal-note")).toHaveLength(2);
+    });
+
+    describe("column or folded by the page's own width", () => {
+      const twoNotes = () =>
+        listJournalNotes.mockResolvedValue({
+          date: "d",
+          notes: [NOTE, { ...NOTE, id: "n2", label: "Logged a walk" }],
+        });
+
+      it.each([
+        [1280 - 56, "column"], // 1280 viewport, Conversation collapsed to its rail
+        [1280 - 56 - 400, "folded"], // 1280 viewport, Conversation open
+        [1600 - 56 - 400, "column"], // 1600 viewport, Conversation open
+      ])("at a page width of %i it is %s", async (width, layout) => {
+        pageWidth = width;
+        setEntry("Paid the electric bill");
+        twoNotes();
+        renderAt("/journal?date=2026-08-03");
+        if (layout === "column") {
+          expect(await screen.findAllByTestId("journal-note")).toHaveLength(2);
+          expect(
+            screen.queryByRole("button", { name: /things from this entry/ }),
+          ).toBeNull();
+        } else {
+          await screen.findByRole("button", {
+            name: "2 things from this entry",
+          });
+        }
+      });
+
+      it("flips live when the width changes", async () => {
+        pageWidth = 1200;
+        setEntry("Paid the electric bill");
+        twoNotes();
+        renderAt("/journal?date=2026-08-03");
+        await screen.findAllByTestId("journal-note");
+        setWidth(700);
+        await screen.findByRole("button", { name: "2 things from this entry" });
+        setWidth(1200);
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("button", { name: /things from this entry/ }),
+          ).toBeNull(),
+        );
+        expect(screen.getAllByTestId("journal-note")).toHaveLength(2);
+      });
     });
   });
 });
