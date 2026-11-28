@@ -16,39 +16,6 @@ async def auth_and_user(client):
     return {"Authorization": f"Bearer {res.json()['token']}"}, res.json()["user"]["id"]
 
 
-async def test_journal_extraction_builds_context_with_why(db, auth_and_user, monkeypatch):
-    _, user_id = auth_and_user
-    g = Goal(user_id=user_id, name="G", description="d", why="the reason", category="x")
-    db.add(g)
-    await db.flush()
-
-    captured = {}
-
-    async def fake_extract_items(
-        db, user_id, text, *, goals=None, today=None, targets=None, llm=None
-    ):
-        captured["goals"] = goals
-        captured["today"] = today
-        from app.ai.schemas import FullExtractionResult
-
-        return FullExtractionResult(items=[])
-
-    monkeypatch.setattr("app.domains.journal.service.extract_items", fake_extract_items)
-
-    from datetime import date as DateT
-
-    from app.core.models import InputSource
-
-    entry = InputSource(user_id=user_id, type="journal", content="hi", date=DateT.today())
-    db.add(entry)
-    await db.flush()
-
-    from app.domains.journal.service import trigger_extraction
-
-    await trigger_extraction(db, user_id, entry)
-    assert captured["goals"][0]["why"] == "the reason"
-
-
 async def test_tasks_parse_builds_context_with_why(client, db, auth_and_user, monkeypatch):
     headers, user_id = auth_and_user
     g = Goal(

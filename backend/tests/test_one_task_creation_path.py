@@ -5,8 +5,10 @@ Two guarantees are pinned here, the phase-A half of #311's test deliverable:
 1. **One creation path.** A spy on
    :func:`app.domains.tasks.creation.create_task_request` records a call for every
    entry point that can manufacture a task: the REST create route, the Assistant's
-   ``tasks.create`` capability, the Android device quick-add route, Journal
-   extraction and fitness capture. None of them writes a task by another route.
+   ``tasks.create`` capability, the Android device quick-add route, and fitness
+   capture. None of them writes a task by another route. The Journal has no
+   path of its own: the Assistant reads entries and creates tasks through the
+   ``tasks.create`` capability (ADR-0059), which is covered here.
 2. **Duplicate-policy parity.** With the semantic judge stubbed to return the
    same match, every path sends the *same title and description* to the judge and
    makes the *same decision*: an **open** same-intent task writes nothing and
@@ -21,7 +23,7 @@ Two guarantees are pinned here, the phase-A half of #311's test deliverable:
 
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import bcrypt
@@ -37,7 +39,6 @@ from app.ai.task_similarity import SimilarTaskSummary
 from app.core.auth.service import create_token
 from app.core.time import to_naive_utc
 from app.core.time import today as user_today
-from app.domains.journal.dedupe import DedupeDecision
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 from app.domains.wellbeing.models import WellbeingDevice
@@ -99,20 +100,8 @@ def _task_item(title: str, *, confidence: float = 0.95) -> FullExtractionResult:
 
 @contextmanager
 def _extraction(result: FullExtractionResult):
-    """Patch the typed extraction pipeline and the deterministic dedupe.
-
-    The Journal and fitness-capture paths both call the one pipeline function;
-    the dedupe is deterministic (no second judge), so the decision is supplied
-    directly when a test needs no matches.
-    """
-    with (
-        patch("app.domains.journal.service.extract_items", AsyncMock(return_value=result)),
-        patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=result)),
-        patch(
-            "app.domains.journal.service.dedupe_extracted_items",
-            Mock(return_value=[DedupeDecision(new_index=i) for i in range(len(result.items))]),
-        ),
-    ):
+    """Patch the typed extraction pipeline that fitness capture still uses."""
+    with patch("app.domains.fitness.capture.extract_items", AsyncMock(return_value=result)):
         yield
 
 
@@ -154,7 +143,7 @@ async def _device_for(db, user_id: str) -> WellbeingDevice:
     return device
 
 
-# --- The five entry points --------------------------------------------------
+# --- The four entry points --------------------------------------------------
 
 
 async def test_every_entry_point_creates_through_the_one_service(
@@ -185,16 +174,7 @@ async def test_every_entry_point_creates_through_the_one_service(
     )
     assert res.status_code == 201, res.text
 
-    # 4. Journal extraction (live path).
-    saved = await client.put(
-        f"/api/journal/{today}", headers=headers, json={"text": "Need to journal task."}
-    )
-    assert saved.status_code == 200, saved.text
-    with _extraction(_task_item("Journal task")):
-        res = await client.post(f"/api/journal/{today}/extract", headers=headers)
-    assert res.status_code == 200, res.text
-
-    # 5. Fitness capture.
+    # 4. Fitness capture.
     with _extraction(_task_item("Fitness task")):
         res = await client.post(
             "/api/fitness/capture",
@@ -208,16 +188,14 @@ async def test_every_entry_point_creates_through_the_one_service(
         creation.TaskCreationSource.user,
         creation.TaskCreationSource.user,
         creation.TaskCreationSource.extraction,
-        creation.TaskCreationSource.extraction,
     ]
     assert [call["title"] for call in creation_spy] == [
         "REST task",
         "Capability task",
         "Device task",
-        "Journal task",
         "Fitness task",
     ]
-    assert await _task_count(db) == 5
+    assert await _task_count(db) == 4
 
 
 async def test_the_same_duplicate_decision_on_every_path(client, db, sample_user, monkeypatch):
@@ -257,17 +235,7 @@ async def test_the_same_duplicate_decision_on_every_path(client, db, sample_user
     assert res.status_code == 409, res.text
     assert res.json()["detail"]["code"] == "similar_tasks"
 
-    # 4. Journal extraction -> staged for review, never created.
-    saved = await client.put(
-        f"/api/journal/{today}", headers=headers, json={"text": "Maid still needs finalising."}
-    )
-    assert saved.status_code == 200, saved.text
-    with _extraction(_task_item("Finalise maid")):
-        res = await client.post(f"/api/journal/{today}/extract", headers=headers)
-    assert res.status_code == 200, res.text
-    assert res.json()["suggestion_count"] == 1
-
-    # 5. Fitness capture -> staged for review, never created.
+    # 4. Fitness capture -> staged for review, never created.
     with _extraction(_task_item("Finalise maid")):
         res = await client.post(
             "/api/fitness/capture",
@@ -278,12 +246,12 @@ async def test_the_same_duplicate_decision_on_every_path(client, db, sample_user
 
     # Same question: every asking path sent the identical title (and no
     # description, which none of the gestures carried).
-    assert seen == [("Finalise maid", None)] * 5
+    assert seen == [("Finalise maid", None)] * 4
     # Same decision: nothing was written; the bell holds the review rows.
     assert await _task_count(db) == 0
     suggestions = (await db.scalars(select(Suggestion))).all()
-    assert sorted(s.type for s in suggestions) == ["task", "task"]
-    assert [s.parsed_data["similar_task"]["reference_number"] for s in suggestions] == [1116, 1116]
+    assert [s.type for s in suggestions] == ["task"]
+    assert [s.parsed_data["similar_task"]["reference_number"] for s in suggestions] == [1116]
 
 
 async def test_the_same_completed_match_decision_on_every_path(
@@ -292,7 +260,7 @@ async def test_the_same_completed_match_decision_on_every_path(
     """A completed match is context: no path is gated, by the same service policy.
 
     This is the open-vs-completed half of the parity guarantee (#313): with the
-    judge returning a task the user *completed* three days ago, all five entry
+    judge returning a task the user *completed* three days ago, all four entry
     points create the new task (instead of a 409/clarification/staged row), and
     the surfaces that have room for it report the completed match as context.
     """
@@ -340,17 +308,7 @@ async def test_the_same_completed_match_decision_on_every_path(
     assert res.status_code == 201, res.text
     assert res.json()["completed_match"]["id"] == completed.id
 
-    # 4. Journal extraction -> materialized, not staged in the bell.
-    saved = await client.put(
-        f"/api/journal/{today}", headers=headers, json={"text": "Maid still needs finalising."}
-    )
-    assert saved.status_code == 200, saved.text
-    with _extraction(_task_item("Finalise maid")):
-        res = await client.post(f"/api/journal/{today}/extract", headers=headers)
-    assert res.status_code == 200, res.text
-    assert res.json()["suggestion_count"] == 0
-
-    # 5. Fitness capture -> materialized, not staged in the bell.
+    # 4. Fitness capture -> materialized, not staged in the bell.
     with _extraction(_task_item("Finalise maid")):
         res = await client.post(
             "/api/fitness/capture",
@@ -362,8 +320,8 @@ async def test_the_same_completed_match_decision_on_every_path(
     assert [entry["table"] for entry in res.json()["saved"]] == ["tasks"]
 
     # Same question on every path, same decision: create. Nothing staged.
-    assert seen == [("Finalise maid", None)] * 5
-    assert await _task_count(db) == 5
+    assert seen == [("Finalise maid", None)] * 4
+    assert await _task_count(db) == 4
     assert (await db.scalars(select(Suggestion))).all() == []
 
 

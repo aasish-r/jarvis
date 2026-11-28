@@ -1,6 +1,5 @@
-import json
 from datetime import date, datetime
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -507,52 +506,3 @@ async def test_focus_habit_crud(client, auth_headers):
         headers=auth_headers,
     )
     assert all(h["id"] != habit_id for h in dashboard.json()["habits"])
-
-
-async def test_journal_completed_statement_completes_matching_habit(client, auth_headers):
-    habits = (await client.get("/api/mental/focus-habits", headers=auth_headers)).json()
-    meditation = next(h for h in habits if h["title"] == "10m meditation")
-    await client.put(
-        f"/api/mental/focus-habits/{meditation['id']}",
-        headers=auth_headers,
-        json={"match_keywords": ["meditated"]},
-    )
-    await client.put(
-        "/api/journal/2026-06-27",
-        headers=auth_headers,
-        json={"text": "I meditated today and felt calmer."},
-    )
-
-    triage_json = json.dumps(
-        {
-            "has_tasks": False,
-            "has_fitness": False,
-            "has_nutrition": False,
-            "has_sleep": False,
-            "has_mental": True,
-            "has_events": False,
-        }
-    )
-    extract_json = json.dumps({"items": []})
-
-    call_count = 0
-
-    async def mock_acompletion(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return _mock_llm_response(triage_json)
-        return _mock_llm_response(extract_json)
-
-    with patch("app.ai.llm.acompletion", side_effect=mock_acompletion):
-        res = await client.post("/api/journal/2026-06-27/extract", headers=auth_headers)
-
-    assert res.status_code == 200
-    dashboard = await client.get(
-        "/api/mental/focus-dashboard?date=2026-06-27",
-        headers=auth_headers,
-    )
-    habit = next(h for h in dashboard.json()["habits"] if h["id"] == meditation["id"])
-    assert habit["done"] is True
-    assert habit["source"] == "journal"
-    assert habit["evidence"] == "I meditated today"

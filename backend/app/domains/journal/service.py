@@ -1,17 +1,22 @@
 import asyncio
 import logging
 from datetime import UTC, date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import journal_reader
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import today as user_today
 from app.domains.journal.asked_lines import owner_lines
 from app.domains.journal.diff import compute_extraction_targets
+
+if TYPE_CHECKING:
+    # Imported lazily at the call: the reader imports the Assistant, whose
+    # capability registry imports this module (journal.* capabilities).
+    from app.ai.journal_reader import JournalReadResult
 
 logger = logging.getLogger(__name__)
 
@@ -257,7 +262,7 @@ async def _read(
     targets: list[str],
     *,
     on: date,
-) -> journal_reader.JournalReadResult:
+) -> "JournalReadResult":
     """Run the Assistant's read of ``targets`` and leave the entry's status behind.
 
     Marks the entry ``extracting`` first and ``failed`` on a reader error, so
@@ -268,6 +273,8 @@ async def _read(
     entry.extraction_status = "extracting"
     await db.flush()
     logger.info("Journal read entry=%s user=%s targets=%d", entry.id, user_id, len(targets))
+    from app.ai import journal_reader
+
     try:
         return await journal_reader.read_entry(
             db, user_id, entry, targets, past_day=entry.date != on
@@ -284,7 +291,7 @@ async def _finish_read(
     user_id: str,
     entry: InputSource,
     content_at_start: str,
-    result: journal_reader.JournalReadResult,
+    result: "JournalReadResult",
     *,
     on: date,
 ) -> int:
