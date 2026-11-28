@@ -391,6 +391,96 @@ async def test_a_reflective_thread_becomes_a_prompt_and_is_retired_once_answered
     assert second.prompts_retired == [prompt.id]
 
 
+# --- AC11 (T10): editing the line that settled a note corrects the same task ----
+
+
+@pytest.mark.asyncio
+async def test_editing_the_line_that_settled_a_note_corrects_the_same_task(
+    db, sample_user, journal
+):
+    saturday = journal.day + timedelta(days=(5 - journal.day.weekday()) % 7 or 7)
+    sunday = saturday + timedelta(days=1)
+    await journal.write("Should call Mum this weekend.")
+    ask = ScriptedLLM(
+        _call(
+            "journal__ask_owner",
+            source_line="Should call Mum this weekend.",
+            label="Call Mum: when?",
+            choices=[
+                {
+                    "id": "sun",
+                    "label": "Sunday",
+                    "tool": "tasks__create",
+                    "arguments": {"title": "Call Mum", "due_date": sunday.isoformat()},
+                },
+            ],
+        )
+    )
+    await journal.read(ask)
+    [note] = await _notes(db, sample_user.id)
+    assert note.settled_line is None
+
+    sunday_line = "Calling Mum on Sunday after lunch."
+    await journal.write(f"Should call Mum this weekend.\n{sunday_line}")
+    settle = ScriptedLLM(
+        _call("journal__settle_note", note_id=note.id, choice_id="sun", source_line=sunday_line)
+    )
+    await journal.read(settle)
+
+    await db.refresh(note)
+    assert note.state == "done"
+    assert note.settled_line == sunday_line
+    assert note.source_line == "Should call Mum this weekend."
+    [task] = await _tasks(db, sample_user.id)
+    assert task.due_date == sunday
+
+    saturday_line = "Calling Mum on Saturday after lunch."
+    await journal.write(f"Should call Mum this weekend.\n{saturday_line}")
+    correct = ScriptedLLM(
+        _call(
+            "tasks__update",
+            task_id=task.id,
+            due_date=saturday.isoformat(),
+            journal_source_line=saturday_line,
+            journal_label="Call Mum on Saturday",
+            journal_corrects_note_id=note.id,
+        )
+    )
+
+    result = await journal.read(correct)
+
+    prompt = correct.calls[0]["messages"][0]["content"]
+    assert "DONE NOTES" in prompt
+    assert f"settled by line {sunday_line!r}" in prompt
+    assert result.notes_corrected == [note.id] and result.notes_created == []
+    assert len(await _notes(db, sample_user.id)) == 1
+    [only_task] = await _tasks(db, sample_user.id)
+    assert only_task.id == task.id and only_task.due_date == saturday
+    await db.refresh(note)
+    assert note.source_line == saturday_line and note.settled_line is None
+
+
+@pytest.mark.asyncio
+async def test_a_settle_without_a_named_line_records_the_target_line(db, sample_user, journal):
+    await journal.write("Need to book the dentist.")
+    ask = ScriptedLLM(
+        _call(
+            "journal__ask_owner",
+            source_line="Need to book the dentist.",
+            label="Dentist?",
+            choices=[{"id": "skip", "label": "Skip"}],
+        )
+    )
+    await journal.read(ask)
+    [note] = await _notes(db, sample_user.id)
+    await journal.write("Need to book the dentist.\nNot now.")
+    await journal.read(
+        ScriptedLLM(_call("journal__settle_note", note_id=note.id, choice_id="skip"))
+    )
+    await db.refresh(note)
+    assert note.state == "declined" and note.settled_line == "Not now."
+
+
 # --- AC11: an edited line corrects its action; deleting undoes nothing ---------
 
 
