@@ -41,6 +41,7 @@ function NoteBody({
   return (
     <div
       data-testid="journal-note"
+      data-note-id={note.id}
       data-state={note.state}
       className="flex flex-col gap-1 border-l-2 border-accent-gold-soft pl-3"
     >

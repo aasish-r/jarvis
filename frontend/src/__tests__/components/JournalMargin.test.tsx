@@ -102,4 +102,38 @@ describe("JournalMargin", () => {
     );
     expect(screen.getAllByTestId("journal-note")).toHaveLength(2);
   });
+
+  it("names each note by its id, even when two share a label", () => {
+    const twins = [
+      note({ id: "n1", label: "Logged a 5k run", state: "undone" }),
+      note({ id: "n2", label: "Logged a 5k run" }),
+    ];
+    for (const layout of ["column", "folded"] as const) {
+      const { unmount } = render(
+        <JournalMargin
+          notes={twins}
+          text={"Paid the electric bill\nTired"}
+          layout={layout}
+          onAct={vi.fn()}
+          onDiscuss={vi.fn()}
+        />,
+      );
+      if (layout === "folded") {
+        fireEvent.click(
+          screen.getByRole("button", { name: "2 things from this entry" }),
+        );
+      }
+      const notes = screen.getAllByTestId("journal-note");
+      expect(
+        notes.map((el) => [
+          el.getAttribute("data-note-id"),
+          el.getAttribute("data-state"),
+        ]),
+      ).toEqual([
+        ["n1", "undone"],
+        ["n2", "done"],
+      ]);
+      unmount();
+    }
+  });
 });
