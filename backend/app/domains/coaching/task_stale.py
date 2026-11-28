@@ -6,7 +6,8 @@ observation worth raising on the board. The detector is a coaching read over the
 tasks models (the edge runs coaching -> tasks only), so the tasks domain keeps
 never importing coaching.
 
-The statement carries the real trigger number and the question asks one thing;
+The statement carries the real trigger number and the question names the task by
+title and asks one thing (it stands alone as a journal prompt, #549);
 nothing here decides delivery, wording beyond this line, or whether the signal
 wins the board's slot. That is ``coaching/service.py`` and ``coaching/board.py``.
 """
@@ -52,6 +53,12 @@ def _parked_days(task: Task, today: date, tz: ZoneInfo) -> int | None:
     return max(0, (today - to_local(task.created_at, tz).date()).days)
 
 
+def _quoted(task: Task) -> str:
+    """The task's title in curly quotes, so a prompt names its subject (#549)."""
+    title = " ".join((task.title or "").split()) or "This task"
+    return f"\u201c{title}\u201d"
+
+
 def _stale_signal(task: Task, parked: int) -> Signal:
     moves = task.deferred_count
     if moves > 0:
@@ -65,7 +72,7 @@ def _stale_signal(task: Task, parked: int) -> Signal:
         sample_size=parked,
         minimum=PARKED_MINIMUM_DAYS,
         statement=statement,
-        question="Still the day you want for it, or is it time to let it go?",
+        question=f"{_quoted(task)} has waited {parked} days. Still want it?",
         cooldown=COOLDOWN_TASK_STALE,
         ref_type="task",
         ref_id=task.id,
@@ -86,7 +93,7 @@ def _moved_signal(task: Task, parked: int) -> Signal:
         sample_size=moves,
         minimum=MOVES_MINIMUM,
         statement=statement,
-        question="Is it still worth keeping on the board?",
+        question=f"{_quoted(task)} has moved {moves} times. Still worth keeping?",
         cooldown=COOLDOWN_TASK_STALE,
         ref_type="task",
         ref_id=task.id,

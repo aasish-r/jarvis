@@ -185,3 +185,67 @@ async def test_another_users_item_returns_404(client, auth_headers, db):
     )
 
     assert response.status_code == 404
+
+
+# --- Journal prompts (#549) ---------------------------------------------------
+
+
+async def test_prompts_route_lists_open_prompts_without_status_or_carry_date(
+    client, auth_headers, db
+):
+    user_id = await _user_id(auth_headers)
+    db.add(_item(user_id, carried_from=date(2026, 10, 19)))
+    db.add(_item(user_id, kind="other", status="accepted"))
+    db.add(
+        _item(
+            user_id,
+            kind="journal_question",
+            ref_type="journal",
+            ref_id="abc",
+            statement="",
+            question="What made the run feel easy?",
+            source="journal",
+        )
+    )
+    await db.flush()
+
+    response = await client.get(
+        "/api/coaching/digest/prompts?date=2026-10-20", headers=auth_headers
+    )
+
+    assert response.status_code == 200
+    prompts = response.json()["prompts"]
+    assert [(p["source"], p["question"]) for p in prompts] == [
+        (
+            "coach",
+            "4 of your last 8 misses say the week was too heavy. Want to shrink next week?",
+        ),
+        ("journal", "What made the run feel easy?"),
+    ]
+    assert all(set(p) == {"id", "source", "kind", "question"} for p in prompts)
+
+
+async def test_accept_route_returns_the_asked_line_and_removes_the_prompt(client, auth_headers, db):
+    user_id = await _user_id(auth_headers)
+    item = _item(user_id)
+    db.add(item)
+    await db.flush()
+
+    accepted = await client.post(f"/api/coaching/digest/{item.id}/accept", headers=auth_headers)
+
+    assert accepted.status_code == 200
+    assert accepted.json() == {
+        "prompt_id": item.id,
+        "line": "Jarvis asked: 4 of your last 8 misses say the week was too heavy. "
+        "Want to shrink next week?",
+    }
+    listed = await client.get("/api/coaching/digest/prompts?date=2026-10-20", headers=auth_headers)
+    assert listed.json()["prompts"] == []
+    again = await client.post(f"/api/coaching/digest/{item.id}/accept", headers=auth_headers)
+    assert again.status_code == 409
+
+
+async def test_accept_route_hides_another_users_prompt(client, auth_headers):
+    response = await client.post("/api/coaching/digest/missing/accept", headers=auth_headers)
+
+    assert response.status_code == 404

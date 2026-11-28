@@ -278,3 +278,96 @@ async def test_digest_writes_declare_coaching_and_create_no_notification(db, sam
 
     notifications = await db.scalar(select(func.count()).select_from(Notification))
     assert notifications == 0
+
+
+# --- Journal prompts and carry-over (#549) -----------------------------------
+
+
+def _journal_prompt(user_id: str, day: date, question: str, **overrides) -> CoachingDigestItem:
+    base = dict(
+        user_id=user_id,
+        day=day,
+        kind="journal_question",
+        ref_type="journal",
+        ref_id=str(abs(hash(question)))[:12],
+        statement="",
+        question=question,
+        status="pending",
+        source="journal",
+    )
+    base.update(overrides)
+    return CoachingDigestItem(**base)
+
+
+async def test_prompts_are_three_coach_then_journal_and_never_used_ones(db, sample_user):
+    from app.domains.coaching.digest import journal_prompts
+
+    db.add(_journal_prompt(sample_user.id, DAY, "What made the run feel easy?"))
+    db.add(_journal_prompt(sample_user.id, DAY, "Already used?", status="accepted"))
+    await db.flush()
+    read = _read(*[_signal(f"pattern_{index}") for index in range(5)])
+
+    prompts = await journal_prompts(db, sample_user.id, today=DAY, reads=(read,), now=NOW)
+
+    assert [p.source for p in prompts] == ["coach", "coach", "coach", "journal"]
+    assert all(p.status == "pending" for p in prompts)
+
+
+async def test_unanswered_prompt_of_either_source_is_offered_once_next_day(db, sample_user):
+    from app.domains.coaching.digest import journal_prompts
+
+    next_day = DAY + timedelta(days=1)
+    await build_digest(db, sample_user.id, today=DAY, reads=(_read(_signal("alpha")),), now=NOW)
+    db.add(_journal_prompt(sample_user.id, DAY, "What made the run feel easy?"))
+    await db.flush()
+
+    day_two = await journal_prompts(
+        db, sample_user.id, today=next_day, reads=(_read(),), now=NOW + timedelta(days=1)
+    )
+    assert {(p.kind, p.source, p.carried_from) for p in day_two} == {
+        ("alpha", "coach", DAY),
+        ("journal_question", "journal", DAY),
+    }
+
+    day_three = await journal_prompts(
+        db,
+        sample_user.id,
+        today=next_day + timedelta(days=1),
+        reads=(_read(),),
+        now=NOW + timedelta(days=2),
+    )
+    assert day_three == []
+
+
+async def test_journal_prompt_added_before_the_day_is_built_does_not_block_the_coach(
+    db, sample_user
+):
+    from app.domains.coaching.digest import journal_prompts
+
+    db.add(_journal_prompt(sample_user.id, DAY, "What made the run feel easy?"))
+    await db.flush()
+
+    prompts = await journal_prompts(
+        db, sample_user.id, today=DAY, reads=(_read(_signal("alpha")),), now=NOW
+    )
+
+    assert [p.source for p in prompts] == ["coach", "journal"]
+
+
+async def test_stale_task_prompt_names_the_task_by_title(db, sample_user):
+    from app.domains.coaching.context import coach_context
+    from app.domains.coaching.task_stale import task_stale_read
+    from app.domains.tasks.models import Task
+
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Renew passport",
+            scheduled_date=DAY - timedelta(days=55),
+        )
+    )
+    await db.flush()
+
+    signals = await task_stale_read(await coach_context(db, sample_user.id, today=DAY))
+
+    assert [s.question for s in signals] == ["“Renew passport” has waited 55 days. Still want it?"]

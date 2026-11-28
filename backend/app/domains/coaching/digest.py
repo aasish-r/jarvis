@@ -17,6 +17,11 @@ Design decisions enforced here:
 - **Carry over once.** An unanswered item is copied to the next day with
   ``carried_from`` set. An item that already carries is never copied again: it
   expires with the day it was shown.
+- **Prompts (#549).** The same rows are the journal page's prompts:
+  ``journal_prompts`` lists up to ``DIGEST_CAP`` coach prompts then the journal
+  reader's, never an accepted, answered, retired or expired one; ``accept_prompt``
+  marks one accepted and returns its "Jarvis asked" line. A prompt of either
+  source still pending at day's end is carried once, with its source.
 - **Idempotence.** Building a day twice returns the same rows and creates no
   duplicates; the unique ``(user, day, kind, ref_type, ref_id)`` key is the last
   line of defence.
@@ -37,7 +42,13 @@ from app.core.effects import EffectResource, write_effect
 from app.domains.coaching import digest_models  # noqa: F401 - registers the table
 from app.domains.coaching.context import CoachContext, coach_context
 from app.domains.coaching.delivery import DeliveryTier, compute_delivery
-from app.domains.coaching.digest_models import CoachingDigestItem
+from app.domains.coaching.digest_models import (
+    DIGEST_SOURCE_COACH,
+    DIGEST_SOURCE_JOURNAL,
+    DIGEST_STATUS_ACCEPTED,
+    DIGEST_STATUS_PENDING,
+    CoachingDigestItem,
+)
 from app.domains.coaching.reads import SIGNAL_READS, SignalRead
 from app.domains.coaching.reasons import REASONS
 from app.domains.coaching.service import (
@@ -50,13 +61,14 @@ from app.domains.coaching.service import (
     record_signal_raised,
 )
 from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
+from app.domains.coaching.task_stale import TASK_STALE_SIGNAL_KIND
 
 #: The user definitely sees at most this many observations in one evening.
 DIGEST_CAP = 3
 
 #: Statuses stored on an item. The answer's outcome is not a stored status: it
 #: resolves the item (``answered``) and is recorded on the signal framework.
-DIGEST_STATUSES: tuple[str, ...] = ("pending", "answered", "expired")
+DIGEST_STATUSES: tuple[str, ...] = ("pending", "answered", "expired", "accepted", "retired")
 
 #: One-tap outcomes accepted by the answer endpoint (ADR-0035: no ``moved``).
 DIGEST_ANSWER_STATUSES: tuple[str, ...] = ("done", "dropped")
@@ -126,6 +138,7 @@ async def _expire_previous_day(
                 status="pending",
                 carried_from=yesterday,
                 answer_reason=None,
+                source=item.source,
             )
         )
         db.add(carried[-1])
@@ -180,15 +193,17 @@ async def build_digest(
     day = ctx.today
 
     existing = await _items_for_day(db, user_id, day)
-    if existing:
+    # The journal reader may add rows before the day is assembled, so only a
+    # coach or carried row proves the day was built.
+    if any(i.source == DIGEST_SOURCE_COACH or i.carried_from is not None for i in existing):
         return existing
 
     now_utc = await _resolve_now(db, user_id, now)
 
     carried = await _expire_previous_day(db, user_id, day)
     items = list(carried)
-    remaining = DIGEST_CAP - len(items)
-    seen = {_item_key(item) for item in items}
+    remaining = DIGEST_CAP - sum(1 for item in items if item.source == DIGEST_SOURCE_COACH)
+    seen = {_item_key(item) for item in existing} | {_item_key(item) for item in items}
 
     if remaining > 0:
         for signal in await _digest_signals(ctx, reads=reads, now=now_utc):
@@ -235,7 +250,7 @@ async def pending_digest(
     """The day's digest, building it only when the day has no rows yet."""
     ctx = await coach_context(db, user_id, today=today)
     existing = await _items_for_day(db, user_id, ctx.today)
-    if existing:
+    if any(i.source == DIGEST_SOURCE_COACH or i.carried_from is not None for i in existing):
         return existing
     return await build_digest(db, user_id, today=ctx.today, reads=reads, now=now)
 
@@ -304,6 +319,53 @@ async def answer_digest_item(
     return item
 
 
+def prompt_question(item: CoachingDigestItem) -> str:
+    """The standalone question the journal page shows for one open prompt.
+
+    A journal prompt and a task-stale prompt already carry their subject in
+    ``question``; every other coach signal states its subject in ``statement``
+    (the sleep window, the miss count) and asks a short follow-up, so the two
+    read as one sentence.
+    """
+    if item.source == DIGEST_SOURCE_JOURNAL or item.kind == TASK_STALE_SIGNAL_KIND:
+        return item.question
+    statement = item.statement.strip()
+    return f"{statement} {item.question}".strip() if statement else item.question
+
+
+async def journal_prompts(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    today: date | None = None,
+    reads: Sequence[SignalRead] | None = None,
+    now: datetime | None = None,
+) -> list[CoachingDigestItem]:
+    """The day's open prompts: up to ``DIGEST_CAP`` coach ones, then journal ones."""
+    items = await pending_digest(db, user_id, today=today, reads=reads, now=now)
+    pending = [item for item in items if item.status == DIGEST_STATUS_PENDING]
+    coach = [item for item in pending if item.source == DIGEST_SOURCE_COACH][:DIGEST_CAP]
+    journal = [item for item in pending if item.source != DIGEST_SOURCE_COACH]
+    return coach + journal
+
+
+async def accept_prompt(db: AsyncSession, user_id: str, item_id: str) -> CoachingDigestItem:
+    """Mark one open prompt accepted; the AI layer words its "Jarvis asked" line.
+
+    Formatting lives in ``app/ai/coaching_digest.py`` because the journal domain's
+    ``asked_lines`` helper must not become a coaching import (domain cycle).
+    """
+    item = await get_digest_item(db, user_id, item_id)
+    if item is None:
+        raise DigestItemNotFoundError(item_id)
+    if item.status != DIGEST_STATUS_PENDING:
+        raise ValueError("That prompt is already used.")
+    item.status = DIGEST_STATUS_ACCEPTED
+    await db.flush()
+    write_effect(EffectResource.coaching)
+    return item
+
+
 def digest_item_payload(item: CoachingDigestItem) -> dict:
     """The JSON shape the daily-summary prompt and the API share."""
     return {
@@ -322,9 +384,12 @@ __all__ = [
     "DIGEST_CAP",
     "DIGEST_STATUSES",
     "DigestItemNotFoundError",
+    "accept_prompt",
     "answer_digest_item",
     "build_digest",
     "digest_item_payload",
     "get_digest_item",
+    "journal_prompts",
     "pending_digest",
+    "prompt_question",
 ]

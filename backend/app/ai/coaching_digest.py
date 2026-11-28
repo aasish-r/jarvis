@@ -20,11 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.llm import LLMClient
 from app.domains.coaching.digest import (
     CoachingDigestItem,
+    accept_prompt,
     build_digest,
     digest_item_payload,
+    prompt_question,
 )
 from app.domains.daily_reflections.models import DailyReflection
 from app.domains.daily_reflections.service import generate_if_missing
+from app.domains.journal.asked_lines import format_asked_line
 
 
 async def generate_digest_for_user(
@@ -61,4 +64,10 @@ async def generate_daily_with_digest(
     )
 
 
-__all__ = ["generate_daily_with_digest", "generate_digest_for_user"]
+async def accept_prompt_line(db: AsyncSession, user_id: str, item_id: str) -> str:
+    """Accept one journal prompt and return the "Jarvis asked" line to write (#549)."""
+    item = await accept_prompt(db, user_id, item_id)
+    return format_asked_line(prompt_question(item))
+
+
+__all__ = ["accept_prompt_line", "generate_daily_with_digest", "generate_digest_for_user"]

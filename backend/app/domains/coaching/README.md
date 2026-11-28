@@ -301,6 +301,20 @@ the daily summary (`daily_reflections`) persists and narrates it.
   `POST /api/coaching/digest/{item_id}/answer` takes `{status, reason}` and
   returns the item. Another user's item is indistinguishable from a missing one
   (404).
+- **Journal prompts (#549, ADR-0059).** The same rows are the journal page's
+  prompts. `GET /api/coaching/digest/prompts?date=` lists up to three coach prompts
+  then the journal reader's (`source = journal`), only `pending` ones, with no
+  status or carry date; each `question` stands alone (task_stale names the task:
+  “Renew passport” has waited 55 days. Still want it?; other signals read as
+  statement + question). `POST /api/coaching/digest/{id}/accept` marks it `accepted`
+  and returns the "Jarvis asked" line (`journal/asked_lines.py`); a used prompt is
+  409. A pending prompt of either source is carried once to the next day (its
+  source kept), then expires. Journal-source rows added before the day is built
+  do not stop the coach prompts being assembled. The Android Done/Dropped
+  `answer` endpoint is unchanged. The weekly, monthly and daily reflection
+  prompts (`ai/prompts.py`) split entries into the owner's lines and
+  `jarvis_asked` {question, answer} pairs and forbid quoting a question as the
+  owner's words.
 - **Orchestration.** `app/ai/coaching_digest.py` is the only module that imports
   both domains: `generate_daily_with_digest` builds the digest, then calls the
   existing daily-reflection generator with a frozen payload, so the narrative
