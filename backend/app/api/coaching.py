@@ -40,6 +40,7 @@ from app.domains.coaching.day_items import (
 )
 from app.domains.coaching.day_line import day_line
 from app.domains.coaching.digest import pending_digest
+from app.domains.coaching.digest_router import android_digest
 from app.domains.coaching.methods import COACH_METHODS, method_is_enabled
 from app.domains.coaching.reasons import REASON_QUESTIONS, Reason
 from app.domains.coaching.resolve import resolve_item
@@ -510,7 +511,7 @@ async def get_device_today_route(
     on = await user_today(db, current_user.id)
     line = await _day_line_out(db, current_user.id, on)
     items = await unresolved_day_items(db, current_user.id, on)
-    digest = await pending_digest(db, current_user.id, today=on)
+    digest = android_digest(await pending_digest(db, current_user.id, today=on))
     await db.commit()
     return DeviceTodayOut(
         date=on,

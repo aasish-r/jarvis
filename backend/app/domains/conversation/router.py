@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
+from sqlalchemy import column, select, table
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,7 +47,7 @@ from app.domains.assistant_actions.models import AssistantAction
 from app.domains.coaching.delivery_models import has_delivery_event, record_delivery_event
 from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation.auth import get_conversation_user
-from app.domains.conversation.models import Conversation
+from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation
 from app.domains.conversation.schemas import (
     ActionOut,
     ConversationOut,
@@ -788,6 +789,42 @@ async def _execute_suggestion(db: AsyncSession, user_id: str, suggestion_id: str
     return {"status": "approved", "created_record": created}
 
 
+#: The journal's notes table, named rather than imported: the conversation
+#: domain must not import the journal domain (it would close a domain cycle).
+_JOURNAL_NOTES = table(
+    "journal_notes", column("id"), column("user_id"), column("pending_action_id")
+)
+
+
+async def _in_journal_thread(db: AsyncSession, user_id: str, conversation_id: str | None) -> bool:
+    """Whether ``conversation_id`` is one of the user's hidden journal threads."""
+    if conversation_id is None:
+        return False
+    conversation = await db.get(Conversation, conversation_id)
+    return (
+        conversation is not None
+        and conversation.user_id == user_id
+        and conversation.status == CONVERSATION_STATUS_JOURNAL
+    )
+
+
+async def _staged_by_the_journal(db: AsyncSession, user_id: str, pending) -> bool:
+    """Whether a pending action was staged by a journal read or a margin tap.
+
+    Either its conversation is a hidden journal thread, or a Journal note holds
+    it (a note tapped before the day's thread existed stages with no thread).
+    """
+    if await _in_journal_thread(db, user_id, pending.conversation_id):
+        return True
+    note_id = await db.scalar(
+        select(_JOURNAL_NOTES.c.id).where(
+            _JOURNAL_NOTES.c.user_id == user_id,
+            _JOURNAL_NOTES.c.pending_action_id == pending.id,
+        )
+    )
+    return note_id is not None
+
+
 async def _execute_pending(
     db: AsyncSession,
     registry,
@@ -806,11 +843,19 @@ async def _execute_pending(
         # Lost the race (or it expired between the check and the consume).
         raise HTTPException(status_code=409, detail="This action has already been handled")
 
-    conversation = await get_or_create_active(db, user_id)
+    # A write the journal reader staged belongs to the day's hidden journal
+    # thread: approving or rejecting it from the Journal margin runs there and
+    # posts nothing into the user's Conversation (ADR-0059 §6).
+    from_journal = await _staged_by_the_journal(db, user_id, pending)
     if reject:
-        await append_message(db, conversation.id, "assistant", "Okay, I won't do that.")
+        if not from_journal:
+            conversation = await get_or_create_active(db, user_id)
+            await append_message(db, conversation.id, "assistant", "Okay, I won't do that.")
         await db.commit()
         return {"status": "rejected"}
+    conversation_id = (
+        pending.conversation_id if from_journal else (await get_or_create_active(db, user_id)).id
+    )
 
     capability = registry.get(pending.capability_name)
     if capability is None:
@@ -820,7 +865,7 @@ async def _execute_pending(
         result = await trust.run_capability(
             db,
             user_id=user_id,
-            conversation_id=conversation.id,
+            conversation_id=conversation_id,
             capability=capability,
             params=params,
         )
@@ -830,13 +875,15 @@ async def _execute_pending(
         )
         raise HTTPException(status_code=500, detail="Could not apply that action") from None
 
-    message = await append_message(
-        db,
-        conversation.id,
-        "assistant",
-        f"Done — {pending.summary.lower()}.",
-        view_references=[view.to_dict() for view in result.views],
-    )
+    message = None
+    if not from_journal:
+        message = await append_message(
+            db,
+            conversation_id,
+            "assistant",
+            f"Done — {pending.summary.lower()}.",
+            view_references=[view.to_dict() for view in result.views],
+        )
     # An approved destructive action runs through the same trust seam as an
     # auto-applied write, so record its UndoSpec and link it to the confirmation
     # message. That is what makes the Conversation offer undo for it.
@@ -844,20 +891,20 @@ async def _execute_pending(
         action = await actions_service.record_action(
             db,
             user_id=user_id,
-            conversation_id=conversation.id,
+            conversation_id=conversation_id,
             capability_name=pending.capability_name,
             params=pending.params,
             undo_capability_name=result.undo.capability,
             undo_params=result.undo.params,
         )
-        action.message_id = message.id
+        action.message_id = message.id if message is not None else None
         await db.flush()
     # Commit before responding so the declared effects are durable when the
     # client receives the X-Data-Effects header and refetches.
     await db.commit()
     return {
         "status": "approved",
-        "message_id": message.id,
+        "message_id": message.id if message is not None else None,
         "output": result.output,
         "views": [view.to_dict() for view in result.views],
     }
@@ -927,12 +974,20 @@ async def undo_action_route(
     if capability is None:
         raise HTTPException(status_code=409, detail="That capability is no longer available")
     params = capability.input_schema.model_validate(action.undo_params or {})
-    conversation = await get_or_create_active(db, current_user.id)
+    # Undo from the Journal margin reverses a write the journal reader made in
+    # the day's hidden thread; it runs there and posts nothing into the user's
+    # Conversation (ADR-0059 §6).
+    from_journal = await _in_journal_thread(db, current_user.id, action.conversation_id)
+    conversation_id = (
+        action.conversation_id
+        if from_journal
+        else (await get_or_create_active(db, current_user.id)).id
+    )
     try:
         result = await trust.run_capability(
             db,
             user_id=current_user.id,
-            conversation_id=conversation.id,
+            conversation_id=conversation_id,
             capability=capability,
             params=params,
         )
@@ -942,7 +997,7 @@ async def undo_action_route(
 
     await actions_service.mark_undone(db, action)
     message_id: str | None = None
-    if action.message_id is not None:
+    if action.message_id is not None and not from_journal:
         # An undo can legitimately write nothing: a lenient restore (suggestion
         # already reviewed elsewhere) reports ``restored: False``. Say that instead
         # of claiming an undo that did not happen.
@@ -957,7 +1012,7 @@ async def undo_action_route(
         # board's toast owns the affordance and the Conversation stays clean.
         message = await append_message(
             db,
-            conversation.id,
+            conversation_id,
             "assistant",
             content,
             view_references=[view.to_dict() for view in result.views],
