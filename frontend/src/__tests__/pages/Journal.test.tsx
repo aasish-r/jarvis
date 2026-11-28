@@ -13,7 +13,17 @@ const {
   getMonthlyReflection,
   getMonthlyReflectionHistory,
   getWeeklySummaryHistory,
+  getEntry,
+  listJournalNotes,
+  listJournalPrompts,
+  acceptJournalPrompt,
+  undoAction,
 } = vi.hoisted(() => ({
+  getEntry: vi.fn(),
+  listJournalNotes: vi.fn(),
+  listJournalPrompts: vi.fn(),
+  acceptJournalPrompt: vi.fn(),
+  undoAction: vi.fn(),
   getDailyReflection: vi.fn(),
   getWeeklySummary: vi.fn(),
   getMonthlyReflection: vi.fn(),
@@ -26,29 +36,33 @@ const {
 }));
 
 vi.mock("../../api/journal", () => ({
-  getEntry: vi.fn(async (date: string) => ({
-    date,
-    text: "My entry",
-    extraction_status: "pending",
-    input_source_id: "entry-1",
-    saved_at: "2026-08-02T10:00:00Z",
-  })),
+  getEntry,
   listEntryDates: vi.fn(async () => []),
   saveEntry: vi.fn(),
   extractEntry: vi.fn(),
-  undoReceipt: vi.fn(),
+  listJournalNotes,
+  listJournalPrompts,
+  acceptJournalPrompt,
+  chooseJournalNote: vi.fn(),
   getDailyReflection,
   getWeeklySummary,
   getMonthlyReflection,
   getMonthlyReflectionHistory,
 }));
 
+vi.mock("../../api/conversation", () => ({ undoAction }));
+
 vi.mock("../../api/weekly-summary", () => ({
   getHistory: getWeeklySummaryHistory,
 }));
 
 import { ToastProvider } from "../../ui";
+import { BoardCoachProvider } from "../../components/BoardCoachContext";
+import { ConversationRevealContext } from "../../components/conversationReveal";
 import { Journal } from "../../pages/Journal";
+
+const send = vi.fn(async () => {});
+const reveal = vi.fn();
 
 function renderAt(route: string) {
   const queryClient = new QueryClient({
@@ -57,9 +71,13 @@ function renderAt(route: string) {
   return render(
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <MemoryRouter initialEntries={[route]}>
-          <Journal />
-        </MemoryRouter>
+        <BoardCoachProvider onSend={send}>
+          <ConversationRevealContext.Provider value={reveal}>
+            <MemoryRouter initialEntries={[route]}>
+              <Journal />
+            </MemoryRouter>
+          </ConversationRevealContext.Provider>
+        </BoardCoachProvider>
       </ToastProvider>
     </QueryClientProvider>,
   );
@@ -79,9 +97,70 @@ function mockReflections({
   getMonthlyReflection.mockResolvedValue(monthly);
 }
 
+function setEntry(text: string) {
+  getEntry.mockImplementation(async (date: string) => ({
+    date,
+    text,
+    extraction_status: "pending",
+    input_source_id: "entry-1",
+    saved_at: "2026-08-02T10:00:00Z",
+  }));
+}
+
+function setWide(wide: boolean) {
+  window.matchMedia = ((query: string) => ({
+    matches: wide,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+}
+
+const PROMPTS = [
+  {
+    id: "p1",
+    source: "coach",
+    kind: "stale_task",
+    question: 'Did "Call the dentist" get done?',
+  },
+  {
+    id: "p2",
+    source: "coach",
+    kind: "sleep",
+    question: "How did the 11pm–6am sleep window go?",
+  },
+];
+
+const NOTE = {
+  id: "n1",
+  date: "2026-08-03",
+  source_line: "Paid the electric bill",
+  state: "done",
+  label: "Marked 'Pay electric bill' done",
+  ref_type: "task",
+  ref_id: "t1",
+  assistant_action_id: "a1",
+  pending_action_id: null,
+  choices: [],
+  chosen_choice_id: null,
+  created_at: "",
+  updated_at: "",
+};
+
 describe("Journal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setEntry("My entry");
+    listJournalNotes.mockImplementation(async (date: string) => ({
+      date,
+      notes: [],
+    }));
+    listJournalPrompts.mockImplementation(async (date: string) => ({
+      date,
+      prompts: [],
+    }));
+    mockReflections({ daily: null, weekly: null });
+    setWide(true);
   });
 
   afterEach(() => {
@@ -269,5 +348,117 @@ describe("Journal", () => {
       name: "Extract insights",
     });
     expect(button).toBeEnabled();
+  });
+
+  describe("prompts and margin (#549)", () => {
+    beforeEach(() => {
+      listJournalPrompts.mockImplementation(async (date: string) => ({
+        date,
+        prompts: PROMPTS,
+      }));
+    });
+
+    it("shows prompts above an empty editor, as questions naming their subject", async () => {
+      setEntry("");
+      renderAt("/journal?date=2026-08-03");
+      const prompt = await screen.findByText(/Call the dentist/);
+      const editor = await screen.findByRole("textbox");
+      expect(
+        prompt.compareDocumentPosition(editor) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(screen.getByText(/sleep window/)).toBeInTheDocument();
+      expect(screen.queryByText("Done")).not.toBeInTheDocument();
+      expect(screen.queryByText("Dropped")).not.toBeInTheDocument();
+    });
+
+    it("writes a tapped prompt in as an asked line, cursor beneath, and removes it", async () => {
+      setEntry("");
+      acceptJournalPrompt.mockResolvedValue({
+        prompt_id: "p2",
+        line: "Jarvis asked: How did the 11pm–6am sleep window go?",
+      });
+      renderAt("/journal?date=2026-08-03");
+      fireEvent.click(await screen.findByText(/sleep window/));
+      const editor = (await screen.findByRole(
+        "textbox",
+      )) as HTMLTextAreaElement;
+      await waitFor(() =>
+        expect(editor.value).toBe(
+          "Jarvis asked: How did the 11pm–6am sleep window go?\n",
+        ),
+      );
+      expect(editor.selectionStart).toBe(editor.value.length);
+      expect(screen.queryByText(/sleep window\?$/)).toBeNull();
+      expect(screen.getByText(/Call the dentist/)).toBeInTheDocument();
+      expect(
+        screen.getByTestId("journal-mirror").querySelector("[data-asked]"),
+      ).not.toBeNull();
+    });
+
+    it("moves the prompts below the text once the entry has text", async () => {
+      renderAt("/journal?date=2026-08-03");
+      const prompt = await screen.findByText(/Call the dentist/);
+      const editor = await screen.findByRole("textbox");
+      expect(
+        editor.compareDocumentPosition(prompt) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it("undoes a margin note and shows it undone after the read", async () => {
+      setEntry("Paid the electric bill");
+      listJournalPrompts.mockResolvedValue({ date: "", prompts: [] });
+      listJournalNotes.mockResolvedValueOnce({ date: "d", notes: [NOTE] });
+      undoAction.mockImplementation(async () => {
+        listJournalNotes.mockResolvedValue({
+          date: "d",
+          notes: [{ ...NOTE, state: "undone" }],
+        });
+        return { status: "undone" };
+      });
+      renderAt("/journal?date=2026-08-03");
+      fireEvent.click(await screen.findByRole("button", { name: /Undo:/ }));
+      await waitFor(() => expect(undoAction).toHaveBeenCalledWith("a1"));
+      expect(await screen.findByText("Undone")).toBeInTheDocument();
+    });
+
+    it("Discuss reveals the Conversation with a turn naming the action and its line", async () => {
+      setEntry("Paid the electric bill");
+      listJournalNotes.mockResolvedValue({ date: "d", notes: [NOTE] });
+      renderAt("/journal?date=2026-08-03");
+      fireEvent.click(await screen.findByRole("button", { name: /Discuss:/ }));
+      expect(reveal).toHaveBeenCalled();
+      expect(send).toHaveBeenCalledWith(
+        expect.stringContaining("Marked 'Pay electric bill' done"),
+      );
+      expect(send).toHaveBeenCalledWith(
+        expect.stringContaining("Paid the electric bill"),
+      );
+    });
+
+    it("posts nothing into the Conversation while typing", async () => {
+      renderAt("/journal?date=2026-08-03");
+      const editor = await screen.findByRole("textbox");
+      fireEvent.change(editor, { target: { value: "My entry, and more" } });
+      expect(send).not.toHaveBeenCalled();
+      expect(listJournalNotes).toHaveBeenCalledTimes(1);
+    });
+
+    it("folds the margin into one line when the window is narrow", async () => {
+      setWide(false);
+      setEntry("Paid the electric bill");
+      listJournalNotes.mockResolvedValue({
+        date: "d",
+        notes: [NOTE, { ...NOTE, id: "n2", label: "Logged a walk" }],
+      });
+      renderAt("/journal?date=2026-08-03");
+      const fold = await screen.findByRole("button", {
+        name: "2 things from this entry",
+      });
+      expect(screen.queryByTestId("journal-margin")).toBeNull();
+      fireEvent.click(fold);
+      expect(screen.getAllByTestId("journal-note")).toHaveLength(2);
+    });
   });
 });
