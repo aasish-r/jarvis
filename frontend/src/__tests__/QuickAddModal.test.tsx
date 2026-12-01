@@ -714,6 +714,36 @@ describe("QuickAddModal similar tasks", () => {
     expect(onCreated).not.toHaveBeenCalled();
   });
 
+  it("names a repeating match by its next day, with no number or Open task", async () => {
+    // A repeat whose first day is still ahead has no row: it is matched by its
+    // series, so there is no reference number and no task to open.
+    vi.mocked(createTask).mockRejectedValueOnce(
+      similarConflict([
+        {
+          id: "series-1",
+          series_id: "series-1",
+          reference_number: null,
+          title: "Pay for car cleaning",
+          status: "scheduled",
+          scheduled_date: "2026-12-01",
+          completed_at: null,
+        },
+      ]),
+    );
+    await openPreview({ onOpenTask: vi.fn() });
+
+    fireEvent.click(screen.getByRole("button", { name: /Add to Backlog/i }));
+
+    expect(
+      await screen.findByText(
+        "Pay for car cleaning · repeating, next Dec 1, 2026",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Open task" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("retries the create with confirm_similar from 'Create anyway'", async () => {
     vi.mocked(createTask)
       .mockRejectedValueOnce(similarConflict(makeSimilarTasks()))

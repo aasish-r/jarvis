@@ -21,7 +21,8 @@ from app.ai.capabilities.tasks import CreateTaskInput
 from app.ai.task_similarity import SimilarTaskSummary
 from app.core.auth.service import create_token
 from app.core.time import to_naive_utc
-from app.domains.tasks.models import Task
+from app.core.time import today as user_today
+from app.domains.tasks.models import Task, TaskSeries
 
 #: A fixed user-local afternoon, so "completed N days ago" copy is exact.
 # Noon today: the similarity lookback cuts off on the real clock, so a fixed date
@@ -420,3 +421,68 @@ async def test_the_similarity_judge_client_is_resolved_from_the_cheap_tier(
 
     assert seen["model"] == settings.task_similarity_model
     assert created.created is True
+
+
+# --- A repeating task whose first day is ahead is still "already have" ------
+# 2026-11-03 incident: "remind me to pay for car cleaning on the 1st" created a
+# series with no row until Dec 1; nothing found it, so the Assistant (×4) and
+# Quick Add (×1) each created another, and Dec 1 showed five identical cards.
+
+
+class _OutageJudge:
+    """The judge is down, so only the real candidates + exact-title fallback decide."""
+
+    async def complete(self, *args, **kwargs):
+        raise RuntimeError("model down")
+
+
+def _no_judge(monkeypatch) -> None:
+    monkeypatch.setattr(task_creation, "get_llm_client", lambda model=None: _OutageJudge())
+
+
+async def _series_count(db) -> int:
+    return await db.scalar(select(func.count()).select_from(TaskSeries))
+
+
+async def _future_weekday(db, user_id: str) -> int:
+    return (await user_today(db, user_id) + timedelta(days=3)).weekday()
+
+
+async def test_capability_will_not_repeat_a_future_start_series(db, sample_user, monkeypatch):
+    _no_judge(monkeypatch)
+    capability = build_default_registry().get("tasks.create")
+    params = CreateTaskInput(
+        title="Pay for car cleaning",
+        repeat={"freq": "weekly", "weekdays": [await _future_weekday(db, sample_user.id)]},
+    )
+
+    first = await capability.run(_context(db, sample_user.id), params)
+    second = await capability.run(_context(db, sample_user.id), params)
+
+    assert first.output["series_id"]
+    assert second.output["needs_clarification"] is True
+    [match] = second.output["similar_tasks"]
+    assert match["series_id"] == first.output["series_id"]
+    assert match["reference_number"] is None
+    assert "Pay for car cleaning (repeating, next on " in second.output["question"]
+    assert await _series_count(db) == 1
+    assert await _task_count(db) == 0
+
+
+async def test_create_route_409s_on_a_future_start_series(client, auth_headers, db, monkeypatch):
+    _no_judge(monkeypatch)
+    me = (await client.get("/api/auth/me", headers=auth_headers)).json()
+    body = {
+        "title": "Pay for car cleaning",
+        "repeat": {"freq": "weekly", "weekdays": [await _future_weekday(db, me["id"])]},
+    }
+
+    first = await client.post("/api/tasks", headers=auth_headers, json=body)
+    second = await client.post("/api/tasks", headers=auth_headers, json=body)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 409, second.text
+    [match] = second.json()["detail"]["tasks"]
+    assert match["series_id"] == first.json()["series_id"]
+    assert match["reference_number"] is None
+    assert await _series_count(db) == 1
