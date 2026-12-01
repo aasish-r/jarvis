@@ -80,7 +80,11 @@ async def remember_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    memory = await service.remember(db, current_user.id, req.model_dump(exclude_unset=True))
+    try:
+        memory = await service.remember(db, current_user.id, req.model_dump(exclude_unset=True))
+    except service.EverywhereFull as exc:
+        # Everywhere holds at most 8; the owner moves one out first (ADR-0060).
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await db.commit()
     local_now, tz = await _local_clock(db, current_user.id)
     return _memory_response(memory, local_now, tz)

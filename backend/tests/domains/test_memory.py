@@ -572,6 +572,21 @@ async def test_rest_patch_into_a_full_everywhere_is_refused(client, auth_and_use
     assert "Everywhere already holds 8" in res.json()["detail"]
 
 
+async def test_rest_create_into_a_full_everywhere_is_refused(client, auth_and_user):
+    headers, _ = auth_and_user
+    for i in range(service.EVERYWHERE_LIMIT):
+        await _create(client, headers, text=f"Fact {i}", domain="everywhere")
+
+    res = await client.post(
+        "/api/memories", headers=headers, json={"text": "A ninth", "domain": "everywhere"}
+    )
+
+    assert res.status_code == 400
+    assert "Everywhere already holds 8" in res.json()["detail"]
+    listed = (await client.get("/api/memories", headers=headers)).json()["memories"]
+    assert len(listed) == service.EVERYWHERE_LIMIT
+
+
 # --- Effects at the service seam -------------------------------------------
 
 
