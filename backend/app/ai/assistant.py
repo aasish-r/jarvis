@@ -450,10 +450,37 @@ class LimitationCapture:
 
 @dataclass
 class ViewDedup:
-    """Surfaces each View Component at most once per turn, and owns the list."""
+    """Decides a turn's Panel Set: each View Component at most once, in order.
+
+    A turn that changes something shows what it changed, not what it read on
+    the way: a read the model makes to resolve an id ("link it to the goal
+    Jarvis" lists the goals) is evidence, not something the user asked to see.
+    So a read Capability's views are ``hold``-ed until the turn ends and
+    ``release``-d only if the turn wrote nothing; a write's views surface
+    immediately.
+    """
 
     references: list[ViewReference] = field(default_factory=list)
     seen: set[str] = field(default_factory=set)
+    held: list[ViewReference] = field(default_factory=list)
+    changed: bool = False
+
+    def hold(self, view: ViewReference) -> None:
+        """Keep a read's view until the turn shows whether it wrote anything."""
+        if not self.changed:
+            self.held.append(view)
+
+    def mark_changed(self) -> None:
+        """The turn wrote (or staged a write): its reads' views never surface."""
+        self.changed = True
+        self.held.clear()
+
+    def release(self, *, user_id: str) -> list[ViewReference]:
+        """At turn end, surface a read-only turn's held views (deduped)."""
+        held, self.held = self.held, []
+        if self.changed:
+            return []
+        return [view for view in held if self.offer(view, user_id=user_id)]
 
     def offer(self, view: ViewReference, *, user_id: str) -> bool:
         if view.component_id in self.seen:
@@ -714,6 +741,7 @@ async def run_loop(
                 # A staged write is a real change awaiting the user's click,
                 # so a "save this?" reply is grounded.
                 claim_correction.record_mutation()
+                views.mark_changed()
                 pending = outcome.pending
                 view = confirmation_view(pending)
                 views.append(view)
@@ -739,10 +767,17 @@ async def run_loop(
                     # A write/destructive capability ran and actually saved
                     # something (or produced a record) this turn.
                     claim_correction.record_mutation()
+                    views.mark_changed()
                 if outcome.action is not None:
                     result.applied_actions.append(outcome.action)
+                # A read's view waits for the turn's end (see ViewDedup).
+                is_lookup = (
+                    capability is not None and capability.permission_scope is PermissionScope.read
+                )
                 for view in capability_result.views:
-                    if views.offer(view, user_id=user_id):
+                    if is_lookup:
+                        views.hold(view)
+                    elif views.offer(view, user_id=user_id):
                         yield AssistantEvent("view", view=view)
                 tool_content = capability_result.output
                 stated = private_masks_for_call(call.name, call.arguments)
@@ -771,6 +806,8 @@ async def run_loop(
             )
     else:
         result.exhausted = True
+    for view in views.release(user_id=user_id):
+        yield AssistantEvent("view", view=view)
     result.discovered = len(discovery.loaded_names)
     if private_masking.active:
         result.text_parts[:] = [private_masking.mask(part) for part in result.text_parts]
