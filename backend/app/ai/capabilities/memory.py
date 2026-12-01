@@ -28,6 +28,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from sqlalchemy import select
 
 from app.ai.capabilities.contract import (
     Capability,
@@ -221,12 +222,15 @@ class RememberMemoryInput(BaseModel):
     )
     kind: StatedMemoryKind | None = Field(
         default=None,
-        description="rule: a standing instruction. lesson: learned about them.",
+        description=(
+            "rule: a limit they set on their time or habits (no meetings before 10). "
+            "preference: a like. lesson: learned about how they work."
+        ),
     )
     quote: str | None = Field(
         default=None,
         max_length=1000,
-        description="The user's own words, from this message.",
+        description="The user's own words that state it, verbatim.",
     )
     # #543: the owner's own detail. ``text`` is then the value; it is stored
     # encrypted through ``memory.private`` and every dump or repr of these params
@@ -325,12 +329,14 @@ async def _remember_private(
 
 
 async def _owner_quote(context: CapabilityContext, quote: str | None) -> str | None:
-    """The owner's words a memory came from, checked against the message it was said in.
+    """The owner's words a memory came from, checked against what they said.
 
-    A quote that is not in the current user message is dropped for the message
-    itself (still the owner's own words), so a memory never keeps text the model
-    made up or read elsewhere. Without a message (REST, an approved action) the
-    quote stands as given.
+    The quote must appear in the current user message or one of the owner's recent
+    messages in the same conversation (a fact said a few turns back and saved now
+    keeps those words, not the current message). Otherwise it is dropped for the
+    current message itself (still the owner's own words), so a memory never keeps
+    text the model made up or read elsewhere. Without a message (REST, an approved
+    action) the quote stands as given.
     """
     if context.message_id is None:
         return quote
@@ -339,12 +345,26 @@ async def _owner_quote(context: CapabilityContext, quote: str | None) -> str | N
         return quote
     said = " ".join(message.content.split())
     wanted = " ".join((quote or "").split())
-    if wanted and wanted.casefold() in said.casefold():
-        return wanted
+    if wanted:
+        recent = await context.db.scalars(
+            select(Message.content)
+            .where(
+                Message.conversation_id == message.conversation_id,
+                Message.role == "user",
+            )
+            .order_by(Message.created_at.desc())
+            .limit(_QUOTE_LOOKBACK)
+        )
+        for content in [message.content, *recent]:
+            if wanted.casefold() in " ".join(content.split()).casefold():
+                return wanted
     # No verbatim quote: keep the owner's message, with identifier-like tokens (four or
     # more digits: PAN, account, mobile) blanked, since a quote is stored in plain text.
     return _IDENTIFIER_RE.sub("•••", said)[:1000] or None
 
+
+_QUOTE_LOOKBACK = 10
+"""How many of the owner's latest messages in the conversation a quote may come from."""
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z0-9-]*\d[A-Za-z0-9-]*(?:\d[A-Za-z0-9-]*){3}")
 """A token holding four or more digits; a quote fallback blanks these."""

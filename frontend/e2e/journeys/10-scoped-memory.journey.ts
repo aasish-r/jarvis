@@ -82,7 +82,7 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
 
     // AC9: edit the memory and pick another group; it moves there.
     await row.getByRole("button", { name: /^Edit/ }).click();
-    const picker = page.getByLabel(/used when|group/i).first();
+    const picker = planning.getByLabel("Used when");
     await expect(picker).toBeVisible();
     if ((await picker.evaluate((el) => el.tagName)) === "SELECT") {
       await picker.selectOption({ label: "Money" });
@@ -95,7 +95,8 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
         res.request().method() === "PATCH" &&
         new URL(res.url()).pathname.endsWith(`/memories/${createdId}`),
     );
-    await page.getByRole("button", { name: /^Save/ }).first().click();
+    // Scoped to the group: Settings has other Save buttons (Profile) above it.
+    await planning.getByRole("button", { name: "Save", exact: true }).click();
     expect((await patched).ok()).toBeTruthy();
 
     const money = page.getByRole("region", { name: "Money" });

@@ -261,3 +261,35 @@ async def test_a_rule_saved_without_a_domain_goes_under_planning(db, sample_user
     memory = (await db.execute(select(Memory).where(Memory.user_id == sample_user.id))).scalar_one()
     assert (memory.domain, memory.kind) == ("planning", "rule")
     assert llm.tool_output(1)["saved_under"] == "Planning"
+
+
+@pytest.mark.asyncio
+async def test_a_fact_said_earlier_and_saved_now_keeps_the_earlier_words(db, sample_user):
+    # Staging (#552 Verify): saved during "Plan my week.", the rule kept that message
+    # as its quote. The owner's earlier words in the conversation are the quote.
+    await _turn(
+        db, sample_user.id, "I don't take meetings before 10", _CapturingLLM(_say("Noted."))
+    )
+    llm = _CapturingLLM(
+        _call(
+            "memory__remember",
+            text="No meetings before 10",
+            domain="planning",
+            kind="rule",
+            quote="I don't take meetings before 10",
+        ),
+        _say(),
+    )
+
+    await _turn(db, sample_user.id, "Plan my week.", llm)
+
+    memory = (await db.execute(select(Memory).where(Memory.user_id == sample_user.id))).scalar_one()
+    assert memory.source_quote == "I don't take meetings before 10"
+
+
+def test_the_remember_schema_tells_a_rule_from_a_preference():
+    from app.ai.capabilities.memory import RememberMemoryInput
+
+    kind = RememberMemoryInput.model_json_schema()["properties"]["kind"]["description"]
+    assert "no meetings before 10" in kind
+    assert "preference: a like" in kind
