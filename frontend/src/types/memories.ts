@@ -14,6 +14,28 @@ export type MemoryCategory =
 export type EditableMemoryCategory = Exclude<MemoryCategory, "private">;
 
 /**
+ * When a memory reaches the model (#552, ADR-0060): `everywhere` every turn (at
+ * most `EVERYWHERE_LIMIT`), `planning` / `money` / `health` / `food` with that
+ * area's tool results, `looked_up` only when searched. Shown as "Used when".
+ */
+export type MemoryDomain =
+  | "everywhere"
+  | "planning"
+  | "money"
+  | "health"
+  | "food"
+  | "looked_up";
+
+/** The Everywhere cap; the server refuses a ninth. */
+export const EVERYWHERE_LIMIT = 8;
+
+/** The display label. `private` mirrors `category === "private"`. */
+export type MemoryKind = "fact" | "preference" | "rule" | "lesson" | "private";
+
+/** What a plain create or edit may set as the kind. */
+export type EditableMemoryKind = Exclude<MemoryKind, "private">;
+
+/**
  * The private-fact vocabulary (#543). Scope: `card_last4` -> card account id,
  * `customer_id` -> institution name, `statement_password` -> account id or
  * `cas:depository` / `cas:rta`; the rest are unscoped.
@@ -59,12 +81,13 @@ export type MemoryStatus = "active" | "forgotten";
 
 /**
  * A weekly recurrence attached to a fact (for example the maid's Tue/Fri
- * visits). Mon=0, the task/planner convention. `next_occurrence` is derived
- * server-side and never stored.
+ * visits). Mon=0, the task/planner convention. `time` is optional: weekdays
+ * alone are valid (a Mon–Fri rule). `next_occurrence` is derived server-side
+ * and never stored.
  */
 export interface MemorySchedule {
   weekdays: number[];
-  time: string;
+  time?: string | null;
   duration_minutes?: number | null;
 }
 
@@ -72,8 +95,16 @@ export interface Memory {
   id: string;
   text: string;
   category: MemoryCategory;
+  /**
+   * The server always sends `domain` and `kind`. They are optional here only so the
+   * existing Settings fixtures type-check until the grouped view (#552) lands.
+   */
+  domain?: MemoryDomain;
+  kind?: MemoryKind;
   schedule: MemorySchedule | null;
   source: MemorySource;
+  /** The owner's own words the memory came from, when known. */
+  source_quote?: string | null;
   status: MemoryStatus;
   created_at: string;
   updated_at: string;
@@ -93,10 +124,17 @@ export interface MemoryCreate {
   text: string;
   category?: EditableMemoryCategory;
   schedule?: MemorySchedule | null;
+  domain?: MemoryDomain;
+  kind?: EditableMemoryKind;
+  source_quote?: string | null;
 }
 
+/** A partial edit. Setting `domain` moves the memory; a full Everywhere answers 400. */
 export interface MemoryPatch {
   text?: string;
   category?: EditableMemoryCategory;
   schedule?: MemorySchedule | null;
+  domain?: MemoryDomain;
+  kind?: EditableMemoryKind;
+  source_quote?: string | null;
 }
