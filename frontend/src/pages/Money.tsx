@@ -447,7 +447,7 @@ export function Money() {
   return (
     <div
       data-testid="money-page"
-      className="mx-auto max-w-[1100px] px-4 py-6 md:px-8 md:py-8"
+      className="@container mx-auto max-w-[1100px] px-4 py-6 md:px-8 md:py-8"
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -542,11 +542,11 @@ export function Money() {
           its widest row and push the page past a phone's viewport. */}
       <div
         data-testid="money-columns"
-        className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-[280px_minmax(0,1fr)] lg:grid-cols-[320px_minmax(0,1fr)]"
+        className="mt-5 grid grid-cols-1 gap-5 @4xl:grid-cols-[280px_minmax(0,1fr)] @5xl:grid-cols-[320px_minmax(0,1fr)]"
       >
         <div
           data-testid="money-where-column"
-          className="min-w-0 md:sticky md:top-4 md:self-start"
+          className="min-w-0 @4xl:sticky @4xl:top-4 @4xl:self-start"
         >
           {monthData ? (
             <WhereItWent

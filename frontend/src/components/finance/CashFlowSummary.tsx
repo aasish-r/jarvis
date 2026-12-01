@@ -86,7 +86,7 @@ export function CashFlowSummary({
   return (
     <div
       data-testid="money-cashflow"
-      className="grid grid-cols-2 gap-3 md:grid-cols-4"
+      className="grid grid-cols-2 gap-3 @2xl:grid-cols-4"
     >
       {tiles.map((tile) => (
         <Card key={tile.testId} data-testid={tile.testId} padding="md">
@@ -137,7 +137,7 @@ export function CashFlowSummary({
       {familySent > 0 || familyReceived > 0 ? (
         <div
           data-testid="money-family"
-          className="col-span-2 flex flex-wrap items-baseline gap-x-2 px-1 md:col-span-4"
+          className="col-span-2 flex flex-wrap items-baseline gap-x-2 px-1 @2xl:col-span-4"
         >
           <SectionLabel as="span">Family</SectionLabel>
           <Text variant="body-strong" tone="secondary" className="tabular-nums">

@@ -966,12 +966,17 @@ describe("Feed", () => {
     expect(within(where).getByText("Fuel").className).toContain("min-w-0");
   });
 
-  it("keeps Where it went in view while the feed scrolls on desktop", async () => {
+  it("renders Where it went before the feed in the page's columns", async () => {
     renderMoney();
     await screen.findByTestId("money-where");
-    expect(screen.getByTestId("money-where-column").className).toContain(
-      "md:sticky",
-    );
+    const columns = screen.getByTestId("money-columns");
+    const where = screen.getByTestId("money-where-column");
+    expect(where.parentElement).toBe(columns);
+    expect(columns.children[0]).toBe(where);
+    expect(columns.children).toHaveLength(2);
+    expect(
+      within(columns.children[1] as HTMLElement).getByTestId("money-feed"),
+    ).toBeTruthy();
   });
 
   it("mutes a transfer's title", async () => {
