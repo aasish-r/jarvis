@@ -95,6 +95,30 @@ describe("focus sessions", () => {
     expect(onFinishFocus).toHaveBeenCalledWith("focus-1");
   });
 
+  it("shows elapsed minutes on the end focus button and updates each minute", () => {
+    render(
+      (
+        <PlannerHeader
+          selectedDate="2026-09-05"
+          onSelectDate={vi.fn()}
+          runningFocusId="focus-1"
+          runningFocusStartsAt="2026-09-05T08:19:00Z"
+          onFinishFocus={vi.fn()}
+        />
+      ) as unknown as React.ReactElement,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "End focus · 42m" }),
+    ).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(60000);
+    });
+    expect(
+      screen.getByRole("button", { name: "End focus · 43m" }),
+    ).toBeInTheDocument();
+  });
+
   it("renders a recovered running session through the current time", () => {
     render(
       (

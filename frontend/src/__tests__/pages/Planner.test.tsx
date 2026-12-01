@@ -444,7 +444,7 @@ describe("Planner", () => {
 
     renderPlanner();
 
-    fireEvent.click(screen.getByRole("button", { name: "End focus" }));
+    fireEvent.click(screen.getByRole("button", { name: /^End focus/ }));
     expect(mocks.finishFocus).toHaveBeenCalledWith(
       "focus-running",
       expect.any(Object),
@@ -525,7 +525,7 @@ describe("Planner", () => {
     );
 
     renderPlanner();
-    fireEvent.click(screen.getByRole("button", { name: "End focus" }));
+    fireEvent.click(screen.getByRole("button", { name: /^End focus/ }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Close slot editor" }),
     );
