@@ -120,12 +120,17 @@ export interface TaskListResult<T> {
  * returns these on a 409 instead of creating; the user confirms or opens one.
  */
 export interface SimilarTaskSummary {
+  /** The task id, or the series id for a repeating task with no row yet. */
   id: string;
-  reference_number: number;
+  /** Null for a repeating task whose next day is still ahead (no row yet). */
+  reference_number: number | null;
   title: string;
   status: string;
+  /** For a row-less repeating task: its next occurrence (null for a quota). */
   scheduled_date: string | null;
   completed_at: string | null;
+  /** Set when the match is a repeating series rather than a task row. */
+  series_id?: string | null;
 }
 
 export interface TaskCreate {

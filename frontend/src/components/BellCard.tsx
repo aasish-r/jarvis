@@ -276,10 +276,10 @@ function FitnessMilestoneDetails({
  */
 function similarTaskLabel(value: unknown): string | null {
   if (typeof value !== "object" || value === null) return null;
-  if (!("reference_number" in value) || !("title" in value)) return null;
-  if (typeof value.reference_number !== "number") return null;
-  if (typeof value.title !== "string") return null;
-  return `#${value.reference_number} ${value.title}`;
+  if (!("title" in value) || typeof value.title !== "string") return null;
+  // A repeating series whose next day is still ahead has no row to number yet.
+  const ref = "reference_number" in value ? value.reference_number : null;
+  return typeof ref === "number" ? `#${ref} ${value.title}` : value.title;
 }
 
 /**

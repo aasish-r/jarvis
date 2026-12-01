@@ -169,6 +169,20 @@ function defaultHabitRepeat(): RecurrenceInput {
   return changeToQuota(defaultRecurrence(todayLocalIso()));
 }
 
+/** "#12 · Title", or just the title for a repeating task with no row yet. */
+function similarTaskName(match: SimilarTaskSummary): string {
+  return match.reference_number === null
+    ? match.title
+    : `#${match.reference_number} · ${match.title}`;
+}
+
+/** A row-less repeating match reads by when it next lands, not by a status. */
+function similarSeriesWhen(match: SimilarTaskSummary): string {
+  return match.scheduled_date
+    ? `repeating, next ${formatFirstOccurrence(match.scheduled_date)}`
+    : "repeating";
+}
+
 /**
  * A create's completed-match context (ADR-0039 amendment).
  *
@@ -194,7 +208,7 @@ function CompletedMatchLine({
         className="text-xs text-text-secondary"
         data-testid="completed-match-task"
       >
-        #{match.reference_number} · {match.title}
+        {similarTaskName(match)}
       </p>
       <p className="text-xs text-text-muted" data-testid="completed-match-note">
         {note}
@@ -862,10 +876,12 @@ export function QuickAddModal({
                       className="flex items-center gap-2 text-xs text-text-secondary"
                     >
                       <span className="min-w-0 flex-1 truncate">
-                        #{task.reference_number} · {task.title} ·{" "}
-                        {task.status.replace(/_/g, " ")}
+                        {similarTaskName(task)} ·{" "}
+                        {task.reference_number === null
+                          ? similarSeriesWhen(task)
+                          : task.status.replace(/_/g, " ")}
                       </span>
-                      {onOpenTask && (
+                      {onOpenTask && task.reference_number !== null && (
                         <Button
                           variant="ghost"
                           size="sm"

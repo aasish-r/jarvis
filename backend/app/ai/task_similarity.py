@@ -11,7 +11,11 @@ deterministic pass here only bounds and ranks the candidate list so the prompt
 stays small; it never decides a match. Candidates include the user's active
 tasks and tasks completed inside the lookback window, because the *caller's*
 policy (ADR-0039) treats an open match as a gate and a recently completed one
-as context only.
+as context only. A live repeating series with no open occurrence row is a
+candidate too, as an open item dated at its next occurrence: a rule whose first
+day is still ahead (or whose last day is already done) has no open row, and
+without it every retry of "remind me on the 1st" silently created another series
+(the 2026-11-03 "Pay for car cleaning" ×5 incident).
 
 The judge client is injected, never constructed here: the caller owns the model
 tier (``Settings.task_similarity_model`` — the configured cheap tier), and the
@@ -25,6 +29,7 @@ open-vs-completed policy then decides whether that match gates or informs.
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel
@@ -36,7 +41,10 @@ from app.ai.active_tasks_context import ACTIVE_TASK_STATUSES, TASK_DUPLICATE_LOO
 from app.ai.llm import LLMClient
 from app.ai.prompts import task_similarity_prompt
 from app.ai.schemas import SimilarTaskJudgement
-from app.domains.tasks.models import Task
+from app.core.recurrence import RecurrenceRule, next_occurrence
+from app.core.time import today as user_today
+from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.quota import is_quota_series
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +86,46 @@ _STOPWORDS = frozenset(
 
 
 class SimilarTaskSummary(BaseModel):
-    """The minimal shape a caller shows the user: which task, and its state."""
+    """The minimal shape a caller shows the user: which task, and its state.
+
+    A repeating series with no open occurrence row is summarised by its anchor:
+    ``id`` and ``series_id`` are the series id, ``reference_number`` is None (no
+    row exists to number) and ``scheduled_date`` is its next occurrence (None for
+    a quota, which names no day).
+    """
 
     id: str
-    reference_number: int
+    reference_number: int | None = None
     title: str
     status: str
     scheduled_date: date | None = None
     completed_at: datetime | None = None
+    series_id: str | None = None
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    """One thing the user already has: an ordinary task row or a row-less series."""
+
+    id: str
+    title: str
+    status: str
+    reference_number: int | None = None
+    scheduled_date: date | None = None
+    completed_at: datetime | None = None
+    series_id: str | None = None
+
+    @classmethod
+    def from_task(cls, task: Task) -> "_Candidate":
+        return cls(
+            id=task.id,
+            title=task.title,
+            status=task.status,
+            reference_number=task.reference_number,
+            scheduled_date=task.scheduled_date,
+            completed_at=task.completed_at,
+            series_id=task.series_id,
+        )
 
 
 def _tokens(text: str) -> set[str]:
@@ -116,41 +156,100 @@ def _candidate_query(user_id: str):
     )
 
 
-def _rank_candidates(candidates: list[Task], new_text: str) -> list[Task]:
+def _series_rule(series: TaskSeries) -> RecurrenceRule:
+    """The anchor's stored rule.
+
+    Mirrors ``tasks.recurrence.series_rule``, which cannot be imported here: that
+    module imports the tasks schemas, and they import this module.
+    """
+    return RecurrenceRule(
+        freq=series.freq,
+        interval=series.interval,
+        dow_mask=series.dow_mask,
+        month_day=series.month_day,
+        until=series.until,
+        count=series.count,
+        start_date=series.start_date,
+    )
+
+
+async def _series_candidates(
+    db: AsyncSession, user_id: str, task_candidates: list[Task]
+) -> list[_Candidate]:
+    """Live series the user has but no open occurrence row represents.
+
+    A series with an open row is already a candidate through that row. One
+    without (a future first day, today's day already crossed off, or a quota
+    that names no day) would otherwise be invisible to the check.
+    """
+    represented = {
+        task.series_id
+        for task in task_candidates
+        if task.series_id is not None and task.status in ACTIVE_TASK_STATUSES
+    }
+    result = await db.execute(
+        select(TaskSeries).where(TaskSeries.user_id == user_id, TaskSeries.ended_at.is_(None))
+    )
+    today_d: date | None = None
+    candidates: list[_Candidate] = []
+    for series in result.scalars().all():
+        if series.id in represented:
+            continue
+        next_day: date | None = None
+        if not is_quota_series(series):
+            if today_d is None:
+                today_d = await user_today(db, user_id)
+            next_day = next_occurrence(_series_rule(series), today_d)
+            if next_day is None:
+                continue  # spent by until/count: nothing is still coming
+        candidates.append(
+            _Candidate(
+                id=series.id,
+                title=series.title,
+                status="scheduled",
+                scheduled_date=next_day,
+                series_id=series.id,
+            )
+        )
+    return candidates
+
+
+def _rank_candidates(candidates: list[_Candidate], new_text: str) -> list[_Candidate]:
     """Most-plausible first, still recency-weighted, capped at the prompt size."""
     if len(candidates) <= MAX_CANDIDATES:
         return candidates
     new_tokens = _tokens(new_text)
     scored = sorted(
         candidates,
-        key=lambda task: _overlap(new_tokens, _tokens(task.title)),
+        key=lambda candidate: _overlap(new_tokens, _tokens(candidate.title)),
         reverse=True,
     )
     return scored[:MAX_CANDIDATES]
 
 
-def _summary(task: Task) -> SimilarTaskSummary:
+def _summary(candidate: _Candidate) -> SimilarTaskSummary:
     return SimilarTaskSummary(
-        id=task.id,
-        reference_number=task.reference_number,
-        title=task.title,
-        status=task.status,
-        scheduled_date=task.scheduled_date,
-        completed_at=task.completed_at,
+        id=candidate.id,
+        reference_number=candidate.reference_number,
+        title=candidate.title,
+        status=candidate.status,
+        scheduled_date=candidate.scheduled_date,
+        completed_at=candidate.completed_at,
+        series_id=candidate.series_id,
     )
 
 
-def _fallback_matches(candidates: list[Task], title: str) -> list[SimilarTaskSummary]:
+def _fallback_matches(candidates: list[_Candidate], title: str) -> list[SimilarTaskSummary]:
     """Judge-outage safety net: exact normalised title or near-total overlap."""
     wanted = _normalized_title(title)
     wanted_tokens = _tokens(title)
     matches = [
-        task
-        for task in candidates
-        if (wanted and _normalized_title(task.title) == wanted)
-        or _overlap(wanted_tokens, _tokens(task.title)) >= FALLBACK_OVERLAP
+        candidate
+        for candidate in candidates
+        if (wanted and _normalized_title(candidate.title) == wanted)
+        or _overlap(wanted_tokens, _tokens(candidate.title)) >= FALLBACK_OVERLAP
     ]
-    return [_summary(task) for task in matches]
+    return [_summary(candidate) for candidate in matches]
 
 
 def _judge_scope(user_id: str, db: AsyncSession):
@@ -191,7 +290,9 @@ async def find_similar_tasks(
     if not title.strip():
         return []
 
-    candidates = list((await db.scalars(_candidate_query(user_id))).all())
+    tasks = list((await db.scalars(_candidate_query(user_id))).all())
+    candidates = [_Candidate.from_task(task) for task in tasks]
+    candidates += await _series_candidates(db, user_id, tasks)
     if not candidates:
         return []
 
@@ -228,8 +329,8 @@ async def find_similar_tasks(
         )
         return _fallback_matches(ranked, title)
 
-    by_id = {task.id: task for task in ranked}
-    matched: list[tuple[float, Task]] = []
+    by_id = {candidate.id: candidate for candidate in ranked}
+    matched: list[tuple[float, _Candidate]] = []
     seen: set[str] = set()
     for decision in result.matches:
         task = by_id.get(decision.task_id)

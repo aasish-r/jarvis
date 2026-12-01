@@ -243,8 +243,17 @@ class CreateTaskOutput(BaseModel):
     completed_match_note: str | None = None
 
 
+def _similar_task_name(task: SimilarTaskSummary) -> str:
+    """How the question names one match; a row-less series has no number yet."""
+    if task.reference_number is not None:
+        return f"#{task.reference_number} {task.title}"
+    if task.scheduled_date is not None:
+        return f"{task.title} (repeating, next on {task.scheduled_date.isoformat()})"
+    return f"{task.title} (repeating)"
+
+
 def _similar_task_question(similar: list[SimilarTaskSummary]) -> str:
-    names = ", ".join(f"#{task.reference_number} {task.title}" for task in similar)
+    names = ", ".join(_similar_task_name(task) for task in similar)
     noun = "task" if len(similar) == 1 else "tasks"
     return (
         f"You already have {noun} that looks like this: {names}. "

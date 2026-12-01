@@ -10,7 +10,9 @@ from datetime import UTC, datetime, timedelta
 
 from app.ai.schemas import SimilarTaskJudgement, SimilarTaskMatch
 from app.ai.task_similarity import find_similar_tasks
+from app.core.time import today as user_today
 from app.domains.tasks.models import Task
+from app.domains.tasks.service import create_task_with_repeat
 
 
 class _FakeJudge:
@@ -163,3 +165,96 @@ async def test_matches_prefer_active_tasks(db, sample_user):
     matches = await find_similar_tasks(db, sample_user.id, title="Maid finalise", llm=judge)
 
     assert [m.id for m in matches] == [active.id, done.id]
+
+
+# --- Repeating series with no open row (2026-11-03: "Pay for car cleaning" ×5) --
+
+
+async def _future_weekly(db, user_id: str, title: str, days_ahead: int = 3):
+    """A weekly rule whose first day is still ahead: the anchor exists, no row does."""
+    first = await user_today(db, user_id) + timedelta(days=days_ahead)
+    task, series = await create_task_with_repeat(
+        db, user_id, {"title": title}, {"freq": "weekly", "weekdays": [first.weekday()]}
+    )
+    assert task is None
+    return series, first
+
+
+async def test_future_start_series_is_an_open_candidate(db, sample_user):
+    series, first = await _future_weekly(db, sample_user.id, "Pay for car cleaning")
+    judge = _FakeJudge(
+        SimilarTaskJudgement(matches=[SimilarTaskMatch(task_id=series.id, confidence=0.95)])
+    )
+
+    matches = await find_similar_tasks(db, sample_user.id, title="Pay for car cleaning", llm=judge)
+
+    assert [(m.id, m.series_id, m.reference_number) for m in matches] == [
+        (series.id, series.id, None)
+    ]
+    assert matches[0].status == "scheduled"
+    assert matches[0].scheduled_date == first
+    assert "Pay for car cleaning" in judge.prompts[0]
+
+
+async def test_judge_outage_still_finds_a_future_start_series(db, sample_user):
+    series, _first = await _future_weekly(db, sample_user.id, "Pay for car cleaning")
+
+    matches = await find_similar_tasks(
+        db, sample_user.id, title="pay for car cleaning", llm=_FakeJudge(error=RuntimeError())
+    )
+
+    assert [m.series_id for m in matches] == [series.id]
+
+
+async def test_series_with_an_open_row_is_represented_by_that_row_only(db, sample_user):
+    task, series = await create_task_with_repeat(
+        db, sample_user.id, {"title": "Meditate"}, {"freq": "daily"}
+    )
+    assert task is not None
+    judge = _FakeJudge(error=RuntimeError("model down"))
+
+    matches = await find_similar_tasks(db, sample_user.id, title="Meditate", llm=judge)
+
+    assert [(m.id, m.reference_number) for m in matches] == [(task.id, task.reference_number)]
+
+
+async def test_series_whose_today_is_crossed_off_is_still_open(db, sample_user):
+    task, series = await create_task_with_repeat(
+        db, sample_user.id, {"title": "Meditate"}, {"freq": "daily"}
+    )
+    task.status = "done"
+    task.completed_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.flush()
+    judge = _FakeJudge(error=RuntimeError("model down"))
+
+    matches = await find_similar_tasks(db, sample_user.id, title="Meditate", llm=judge)
+
+    by_kind = {("series" if m.reference_number is None else "row"): m for m in matches}
+    assert by_kind["series"].id == series.id
+    assert by_kind["series"].status == "scheduled"
+    assert by_kind["row"].status == "done"
+
+
+async def test_stopped_series_is_not_a_candidate(db, sample_user):
+    series, _first = await _future_weekly(db, sample_user.id, "Pay for car cleaning")
+    series.ended_at = datetime.now(UTC).replace(tzinfo=None)
+    await db.flush()
+    judge = _FakeJudge(error=AssertionError("a stopped series must not reach the model"))
+
+    assert (
+        await find_similar_tasks(db, sample_user.id, title="Pay for car cleaning", llm=judge) == []
+    )
+
+
+async def test_quota_series_is_a_candidate_without_a_day(db, sample_user):
+    _task, series = await create_task_with_repeat(
+        db,
+        sample_user.id,
+        {"title": "Work out"},
+        {"cadence": "quota", "period": "week", "target_count": 3},
+    )
+    judge = _FakeJudge(error=RuntimeError("model down"))
+
+    matches = await find_similar_tasks(db, sample_user.id, title="Work out", llm=judge)
+
+    assert [(m.series_id, m.scheduled_date) for m in matches] == [(series.id, None)]
