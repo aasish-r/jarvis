@@ -331,6 +331,7 @@ async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) 
 
 create_slot_capability = Capability(
     name="planner.create_slot",
+    memory_domain="planning",
     description=(
         "Create a planner slot (focus or meeting) with "
         "start/end and optional tasks or goal. For a focus session with a length "
@@ -399,6 +400,7 @@ async def _run_update_slot(context: CapabilityContext, params: UpdateSlotInput) 
 
 update_slot_capability = Capability(
     name="planner.update_slot",
+    memory_domain="planning",
     description=(
         "Update a slot — attach, add, or remove tasks on a running focus session "
         "— plus its title, time, type, life area, effort, notes, goal. Scope: "
@@ -622,6 +624,7 @@ async def _run_show_day(context: CapabilityContext, params: ShowDayInput) -> Cap
 
 show_day_capability = Capability(
     name="planner.show_day",
+    memory_domain="planning",
     description=(
         "Show the user's day: the day grid plus each slot's block_id. Use to see "
         "the schedule and to resolve a slot named loosely ('that meeting', 'it') "
@@ -900,6 +903,7 @@ async def _run_create_focus_session(
 
 create_focus_session_capability = Capability(
     name="planner.create_focus_session",
+    memory_domain="planning",
     description=(
         "Create a focus session of a known length: duration_minutes and start/end; "
         "never invent one. An ended one is recorded done; a later one "

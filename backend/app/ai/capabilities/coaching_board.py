@@ -117,6 +117,7 @@ async def _run(context: CapabilityContext, params: BoardContextInput) -> Capabil
 
 board_context_capability = Capability(
     name="coaching.board_context",
+    memory_domain="planning",
     description=(
         "Read the user's whiteboard for a coach discussion: counts, TODAY's cards, "
         "SOMEDAY's cards with reasons, and the Coach order. Use when the user "

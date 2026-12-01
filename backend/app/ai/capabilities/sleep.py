@@ -139,6 +139,7 @@ async def _run_sleep_summary(
 
 sleep_summary_capability = Capability(
     name="sleep.summary",
+    memory_domain="health",
     description=("Show the user's recent sleep as a summary."),
     input_schema=SleepSummaryInput,
     output_schema=SleepSummaryView,
