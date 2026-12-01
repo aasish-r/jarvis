@@ -23,6 +23,10 @@ Design decisions enforced here:
   marks one accepted and returns its "Jarvis asked" line. A prompt of either
   source still pending at day's end is carried once, with its source, unless
   today already holds the same key (then it just expires).
+- **Rule prompt (#552).** The evening job's rule check adds at most one
+  ``rule_broken`` coach prompt a day (``add_rule_prompt``). It sits beside the
+  cap, not inside it: it never stops the day being built (``_marks_built``) and
+  ``journal_prompts`` lists it first, before the capped signals.
 - **Idempotence.** Building a day twice returns the same rows and creates no
   duplicates; the unique ``(user, day, kind, ref_type, ref_id)`` key is the last
   line of defence.
@@ -63,7 +67,12 @@ from app.domains.coaching.service import (
     record_signal_outcome,
     record_signal_raised,
 )
-from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
+from app.domains.coaching.signals import (
+    PRIORITY_PATTERN,
+    RULE_BROKEN_REF_TYPE,
+    RULE_BROKEN_SIGNAL_KIND,
+    Signal,
+)
 from app.domains.coaching.task_stale import TASK_STALE_SIGNAL_KIND
 
 #: The user definitely sees at most this many observations in one evening.
@@ -89,6 +98,21 @@ class DigestItemNotFoundError(LookupError):
 
 def _item_key(item: CoachingDigestItem) -> tuple[str, str, str]:
     return (item.kind, item.ref_type, item.ref_id)
+
+
+def _is_rule_prompt(item: CoachingDigestItem) -> bool:
+    return item.kind == RULE_BROKEN_SIGNAL_KIND
+
+
+def _marks_built(item: CoachingDigestItem) -> bool:
+    """Whether a row proves the day was assembled.
+
+    The journal reader and the evening rule check may add rows before (or without)
+    the day being built, so only a signal row or a carried row counts.
+    """
+    if item.carried_from is not None:
+        return True
+    return item.source == DIGEST_SOURCE_COACH and not _is_rule_prompt(item)
 
 
 async def _items_for_day(db: AsyncSession, user_id: str, day: date) -> list[CoachingDigestItem]:
@@ -200,16 +224,18 @@ async def build_digest(
     day = ctx.today
 
     existing = await _items_for_day(db, user_id, day)
-    # The journal reader may add rows before the day is assembled, so only a
-    # coach or carried row proves the day was built.
-    if any(i.source == DIGEST_SOURCE_COACH or i.carried_from is not None for i in existing):
+    # The journal reader and the rule check may add rows before the day is
+    # assembled, so only a signal or carried row proves the day was built.
+    if any(_marks_built(i) for i in existing):
         return existing
 
     now_utc = await _resolve_now(db, user_id, now)
 
     carried = await _expire_previous_day(db, user_id, day, {_item_key(item) for item in existing})
     items = list(carried)
-    remaining = DIGEST_CAP - sum(1 for item in items if item.source == DIGEST_SOURCE_COACH)
+    remaining = DIGEST_CAP - sum(
+        1 for item in items if item.source == DIGEST_SOURCE_COACH and not _is_rule_prompt(item)
+    )
     seen = {_item_key(item) for item in existing} | {_item_key(item) for item in items}
 
     if remaining > 0:
@@ -258,7 +284,7 @@ async def pending_digest(
     """The day's digest, building it only when the day has no rows yet."""
     ctx = await coach_context(db, user_id, today=today)
     existing = await _items_for_day(db, user_id, ctx.today)
-    if any(i.source == DIGEST_SOURCE_COACH or i.carried_from is not None for i in existing):
+    if any(_marks_built(i) for i in existing):
         return existing
     return await build_digest(db, user_id, today=ctx.today, reads=reads, now=now)
 
@@ -349,12 +375,80 @@ async def journal_prompts(
     reads: Sequence[SignalRead] | None = None,
     now: datetime | None = None,
 ) -> list[CoachingDigestItem]:
-    """The day's open prompts: up to ``DIGEST_CAP`` coach ones, then journal ones."""
+    """The day's open prompts: the rule prompt, up to ``DIGEST_CAP`` signal ones, then
+    the journal reader's.
+    """
     items = await pending_digest(db, user_id, today=today, reads=reads, now=now)
     pending = [item for item in items if item.status == DIGEST_STATUS_PENDING]
-    coach = [item for item in pending if item.source == DIGEST_SOURCE_COACH][:DIGEST_CAP]
+    coach = [item for item in pending if item.source == DIGEST_SOURCE_COACH]
+    rule = [item for item in coach if _is_rule_prompt(item)][:1]
+    signals = [item for item in coach if not _is_rule_prompt(item)][:DIGEST_CAP]
     journal = [item for item in pending if item.source != DIGEST_SOURCE_COACH]
-    return coach + journal
+    return rule + signals + journal
+
+
+async def rule_prompt_for_day(
+    db: AsyncSession, user_id: str, day: date
+) -> CoachingDigestItem | None:
+    """The rule prompt the evening job raised on ``day``, if any (not a carried copy)."""
+    return await db.scalar(
+        select(CoachingDigestItem)
+        .where(
+            CoachingDigestItem.user_id == user_id,
+            CoachingDigestItem.day == day,
+            CoachingDigestItem.kind == RULE_BROKEN_SIGNAL_KIND,
+            CoachingDigestItem.carried_from.is_(None),
+        )
+        .limit(1)
+    )
+
+
+async def add_rule_prompt(
+    db: AsyncSession,
+    user_id: str,
+    day: date,
+    *,
+    memory_id: str,
+    statement: str,
+    question: str,
+) -> CoachingDigestItem:
+    """Raise the day's one broken-rule prompt (#552); a second call returns the first.
+
+    A coach-source ``pending`` row: the journal page lists it, the daily summary
+    narrates it and the Android digest shows it like any other coach item. When
+    yesterday's prompt about the same rule was carried into today, that row is the
+    prompt and nothing new is written.
+    """
+    if existing := await rule_prompt_for_day(db, user_id, day):
+        return existing
+    same_rule = await db.scalar(
+        select(CoachingDigestItem).where(
+            CoachingDigestItem.user_id == user_id,
+            CoachingDigestItem.day == day,
+            CoachingDigestItem.kind == RULE_BROKEN_SIGNAL_KIND,
+            CoachingDigestItem.ref_type == RULE_BROKEN_REF_TYPE,
+            CoachingDigestItem.ref_id == memory_id,
+        )
+    )
+    if same_rule is not None:
+        return same_rule
+    item = CoachingDigestItem(
+        user_id=user_id,
+        day=day,
+        kind=RULE_BROKEN_SIGNAL_KIND,
+        ref_type=RULE_BROKEN_REF_TYPE,
+        ref_id=memory_id,
+        statement=statement,
+        question=question,
+        status=DIGEST_STATUS_PENDING,
+        carried_from=None,
+        answer_reason=None,
+        source=DIGEST_SOURCE_COACH,
+    )
+    db.add(item)
+    await db.flush()
+    write_effect(EffectResource.coaching)
+    return item
 
 
 async def accept_prompt(db: AsyncSession, user_id: str, item_id: str) -> CoachingDigestItem:
@@ -417,6 +511,7 @@ __all__ = [
     "DIGEST_STATUSES",
     "DigestItemNotFoundError",
     "accept_prompt",
+    "add_rule_prompt",
     "answer_digest_item",
     "build_digest",
     "coach_digest",
@@ -425,4 +520,5 @@ __all__ = [
     "journal_prompts",
     "pending_digest",
     "prompt_question",
+    "rule_prompt_for_day",
 ]
