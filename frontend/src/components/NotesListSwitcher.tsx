@@ -45,19 +45,23 @@ export function NotesListSwitcher({
 
   return (
     <>
-      <Button
-        ref={buttonRef}
-        variant="text"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        className="max-w-full gap-1.5 text-text-primary"
-        rightIcon={<span aria-hidden="true">▾</span>}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Heading variant="section" as="h1" className="truncate">
-          {selectedList?.name ?? "Notes"}
-        </Heading>
-      </Button>
+      <Heading variant="section" as="h1" className="max-w-full">
+        {/* A plain button inherits the heading's type (preflight sets
+            `font: inherit`), so the list name still reads as the page title. */}
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md text-left text-text-primary hover:text-accent-gold-dark"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="truncate">{selectedList?.name ?? "Notes"}</span>
+          <span aria-hidden="true" className="text-text-muted">
+            ▾
+          </span>
+        </button>
+      </Heading>
       <Popover
         open={open}
         onClose={close}

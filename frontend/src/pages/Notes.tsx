@@ -254,14 +254,6 @@ export function Notes() {
     removeSelectedList,
   } = useNotesPage();
 
-  // The new-list popover anchors to the heading (the switcher button), not to
-  // the "+ New list" row, which unmounts when the switcher closes.
-  function openNewListFromHeading(anchor: HTMLButtonElement | null) {
-    openNewList({
-      currentTarget: anchor,
-    } as unknown as React.MouseEvent<HTMLButtonElement>);
-  }
-
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg-page">
@@ -276,7 +268,7 @@ export function Notes() {
               lists={lists}
               selectedList={selectedList}
               onSelect={selectList}
-              onNewList={openNewListFromHeading}
+              onNewList={openNewList}
             />
             {selectedList ? (
               <div className="mt-1 flex flex-wrap items-center gap-2">

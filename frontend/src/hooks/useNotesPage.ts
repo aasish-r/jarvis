@@ -113,8 +113,9 @@ export function useNotesPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
   }
 
-  function openNewList(event: React.MouseEvent<HTMLButtonElement>) {
-    newListAnchorRef.current = event.currentTarget;
+  /** Opens the new-list form anchored to `anchor` (the list switcher). */
+  function openNewList(anchor: HTMLElement | null) {
+    newListAnchorRef.current = anchor;
     setNewListOpen(true);
   }
 
