@@ -405,30 +405,13 @@ export function Planner() {
               onFinishFocus={handleFinishFocus}
               isFinishingFocus={isFinishing}
               finishFocusError={finishError}
+              runningFocusStartsAt={runningFocus?.starts_at}
+              lifeAreaOptions={LIFE_AREA_FILTERS}
+              lifeAreaValue={lifeAreaFilter}
+              onLifeAreaChange={(value) =>
+                setLifeAreaFilter(value as LifeAreaFilter)
+              }
             />
-
-            <div className="border-b border-border-subtle px-4 py-2">
-              <div className="flex items-center gap-2">
-                <span className="text-micro uppercase tracking-wider text-text-dim">
-                  View
-                </span>
-                {LIFE_AREA_FILTERS.map((filter) => (
-                  <button
-                    key={filter.value}
-                    type="button"
-                    onClick={() => setLifeAreaFilter(filter.value)}
-                    className={`rounded-full border px-3 py-1 text-label transition-colors ${
-                      lifeAreaFilter === filter.value
-                        ? "border-accent-gold bg-bg-card text-text-primary shadow-sm"
-                        : "border-border-default bg-bg-page text-text-muted hover:text-text-primary"
-                    }`}
-                    aria-pressed={lifeAreaFilter === filter.value}
-                  >
-                    {filter.label}
-                  </button>
-                ))}
-              </div>
-            </div>
 
             {/* Loading state */}
             {loading && (

@@ -217,16 +217,12 @@ function DesktopShell({
     }
   }, [conversationCollapsed]);
 
-  const widthClass = boardVisible
-    ? "md:w-[min(36%,380px)]"
-    : "md:w-[min(42%,440px)]";
-
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside
           data-testid="conversation-column"
-          className={`${conversationCollapsed ? "hidden md:flex md:w-14" : `flex ${widthClass}`} min-h-0 shrink-0 border-b border-border-subtle bg-bg-card transition-[width] md:border-b-0 md:border-r`}
+          className={`${conversationCollapsed ? "hidden md:flex md:w-14" : `flex md:w-[min(36%,380px)]`} min-h-0 shrink-0 border-b border-border-subtle bg-bg-card transition-[width] md:border-b-0 md:border-r`}
         >
           {conversationCollapsed ? (
             <button
