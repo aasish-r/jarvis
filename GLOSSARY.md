@@ -102,7 +102,7 @@ The expanded form of the Side Panel, used for surfaces that need room (the Plann
 _Avoid_: Page, full-screen view.
 
 **Panel Set**:
-The set of View Components the Assistant currently shows in the Side Panel for the current line of thought. A turn that renders any View Component replaces it; a turn that renders none leaves it in place.
+The set of View Components the Assistant currently shows in the Side Panel for the current line of thought. A turn that renders any View Component replaces it; a turn that renders none leaves it in place. A turn that changes something renders only what it changed: what it read on the way (to find an id) is not shown.
 _Avoid_: Focus, view set, results (Focus collides with focus sessions).
 
 **Slot**:

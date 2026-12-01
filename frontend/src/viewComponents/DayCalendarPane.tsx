@@ -15,6 +15,7 @@ import {
   LifeAreaChip,
   LoadingText,
   Popover,
+  Text,
 } from "../ui";
 import { useDayPlan } from "../hooks/useDayPlan";
 import {
@@ -206,10 +207,12 @@ export function DayCalendarPane({
 
   return (
     <div className="space-y-3" data-testid="day-calendar-pane">
+      {/* The panel header already titles this view ("Your day"), so the day is
+          the navigator's label, not a second heading. */}
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-serif text-lg text-text-primary">
+        <Text as="p" variant="body-strong" data-testid="day-calendar-day">
           {dayLabel(date, isToday)}
-        </h2>
+        </Text>
         <div className="flex items-center gap-1">
           <IconButton
             label="Previous day"

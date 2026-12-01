@@ -171,6 +171,70 @@ async def test_turn_ignores_a_duplicate_view_reference_in_one_answer(db, sample_
     assert [v["title"] for v in messages[-1].view_references] == ["Task list"]
 
 
+class ScriptedLLM:
+    """Scripted model: one tool call per step, in order, then a prose answer."""
+
+    def __init__(self, calls: list[tuple[str, dict]], answer: str = "Done."):
+        self.script = calls
+        self.answer = answer
+        self.steps = 0
+
+    async def stream_chat(self, messages, system_prompt=None, tools=None):
+        self.steps += 1
+        if self.steps <= len(self.script):
+            name, arguments = self.script[self.steps - 1]
+            yield ChatChunk(
+                tool_call=ToolCall(id=f"call_{self.steps}", name=name, arguments=arguments)
+            )
+        else:
+            yield ChatChunk(text=self.answer)
+
+
+async def _turn_views(db, user_id: str, message: str, llm) -> tuple[list[str], list[str]]:
+    """(streamed view ids, persisted view ids) for one turn."""
+    events = [
+        event async for event in stream_turn(db, user_id, message, llm, build_default_registry())
+    ]
+    conversation = await get_or_create_active(db, user_id)
+    messages = await list_messages(db, conversation.id)
+    return (
+        [e.view.component_id for e in events if e.type == "view"],
+        [v["component_id"] for v in messages[-1].view_references],
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_lookup_made_on_the_way_to_a_write_stays_out_of_the_panel(db, sample_user):
+    # "Link it to the goal Jarvis": the model lists goals only to find the id,
+    # then writes. The Panel Set shows what changed, not the lookup.
+    llm = ScriptedLLM([("goals__list", {}), ("fitness__log_weight", {"weight_kg": 80.0})])
+
+    streamed, persisted = await _turn_views(db, sample_user.id, "log 80kg", llm)
+
+    assert streamed == ["fitness.weight_trend"]
+    assert persisted == ["fitness.weight_trend"]
+
+
+@pytest.mark.asyncio
+async def test_a_lookup_after_a_write_stays_out_of_the_panel(db, sample_user):
+    llm = ScriptedLLM([("fitness__log_weight", {"weight_kg": 80.0}), ("goals__list", {})])
+
+    streamed, persisted = await _turn_views(db, sample_user.id, "log 80kg", llm)
+
+    assert streamed == ["fitness.weight_trend"]
+    assert persisted == ["fitness.weight_trend"]
+
+
+@pytest.mark.asyncio
+async def test_a_read_only_turn_still_shows_what_it_read(db, sample_user):
+    llm = ScriptedLLM([("goals__list", {})])
+
+    streamed, persisted = await _turn_views(db, sample_user.id, "show my goals", llm)
+
+    assert streamed == ["goals.list"]
+    assert persisted == ["goals.list"]
+
+
 @pytest.mark.asyncio
 async def test_turn_handles_a_multi_step_task_request_and_names_the_task(db, sample_user):
     from datetime import timedelta
@@ -242,8 +306,9 @@ async def test_turn_handles_a_multi_step_task_request_and_names_the_task(db, sam
     assistant = messages[-1]
     assert assistant.role == "assistant"
     assert "Pick up dry cleaning" in assistant.content
-    # The turn recorded the reversible write so the user can undo it.
-    assert len(assistant.view_references) == 1
+    # The list was only a lookup on the way to the write, so its (pre-defer)
+    # snapshot stays out of the Panel Set; the defer renders no view itself.
+    assert assistant.view_references == []
     assert events[-1].type == "done"
 
 

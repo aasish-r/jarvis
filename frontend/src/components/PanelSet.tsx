@@ -8,10 +8,13 @@ import { ViewPanel } from "./ViewPanel";
  * Hosts the Side Panel's Panel Set: the ordered, deduped View References the
  * Assistant is showing for the current line of thought. Sections stack in
  * order and share one scroll region; there is no history, pinning, or chips.
+ * A stacked section is as tall as its content and never shrinks, so a set
+ * taller than the Pane scrolls rather than overlapping its sections.
  *
  * A `fill` view (the whiteboard) is the exception: it comes first, owns the
- * available height and scrolls itself, so it is not wrapped in the shared
- * scroll region. Anything else in the set still stacks below it.
+ * available height and scrolls itself. Anything else in the set stacks below
+ * it in its own scroll region, capped so the fill view always keeps most of
+ * the Pane.
  */
 export function PanelSet({ views }: { views: ViewReference[] }) {
   const fillIndex = views.findIndex(
@@ -24,12 +27,7 @@ export function PanelSet({ views }: { views: ViewReference[] }) {
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
         data-testid="panel-set"
       >
-        {views.map((view, index) => (
-          <Fragment key={view.component_id}>
-            {index > 0 && <Divider />}
-            <ViewPanel view={view} scroll={false} />
-          </Fragment>
-        ))}
+        <StackedViews views={views} />
       </div>
     );
   }
@@ -39,18 +37,25 @@ export function PanelSet({ views }: { views: ViewReference[] }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="panel-set">
-      <ViewPanel view={fillView} scroll={false} fill />
+      <ViewPanel view={fillView} fill />
       {others.length > 0 ? (
-        <div className="min-h-0 overflow-y-auto">
+        <div
+          className="flex max-h-[40%] shrink-0 flex-col overflow-y-auto"
+          data-testid="panel-set-below-fill"
+        >
           <Divider />
-          {others.map((view, index) => (
-            <Fragment key={view.component_id}>
-              {index > 0 && <Divider />}
-              <ViewPanel view={view} scroll={false} />
-            </Fragment>
-          ))}
+          <StackedViews views={others} />
         </div>
       ) : null}
     </div>
   );
+}
+
+function StackedViews({ views }: { views: ViewReference[] }) {
+  return views.map((view, index) => (
+    <Fragment key={view.component_id}>
+      {index > 0 && <Divider />}
+      <ViewPanel view={view} />
+    </Fragment>
+  ));
 }
