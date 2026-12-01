@@ -12,26 +12,26 @@ covers:
   - frontend/src/components/CancelBlockPopover.tsx
   - frontend/src/components/SessionFeedbackForm.tsx
   - frontend/src/components/SuggestedPlanLayer.tsx
-  - frontend/src/components/TaskRail.tsx
   - backend/app/domains/planner/**
   - backend/app/domains/timetable/**
   - backend/app/domains/gcal/**
   - backend/app/ai/capabilities/planner.py
 ---
 
-The Calendar is your day plan. It shows focus blocks and meetings on a time grid, with tasks that still need a time beside it. It can also show Google Calendar events and suggest times for today's tasks.
+The Calendar is your day plan. It shows focus blocks and meetings on a time grid, with a header for switching view and starting focus. It can also show Google Calendar events and suggest times for today's tasks.
 
 ## Where to find it
 
-Planner, then **Calendar**, at `/planner`. The conversation stays on the left on desktop, or behind the conversation bar on mobile.
+Planner, then **Calendar**, at `/planner`. On desktop the conversation opens on the left with the page beside it; the **Jarvis** button in the top bar collapses it to a slim rail. On mobile it sits behind the conversation bar.
 
 ## What you can do
 
 - **Read the day** in the daily time grid, in 30-minute rows.
 - **Create a slot** with **New slot**. Choose a type, a life area and whether it repeats ("Does not repeat" or a rule). Open a slot to edit it. Drag and resize blocks to change their time.
-- **Run a focus session.** **Start focus** begins an open-ended session, and **End focus** closes it. About ten minutes after a planned focus block ends, you get one prompt to check in. Tapping it highlights the block so you can tick it or cancel it.
+- **Run a focus session.** **Start focus** begins an open-ended session, and **End focus · Nm** (minutes elapsed) closes it. About ten minutes after a planned focus block ends, you get one prompt to check in. Tapping it highlights the block so you can tick it or cancel it.
 - **Resolve a block.** Mark it done, mark a missed past block as done, or **Cancel block**. Cancelling a repeating block lets you pick "This slot", "This and following" or "All slots", with an optional reason.
-- **Use the task rail.** It lists tasks as "Overdue", "Due Today" and "Upcoming".
+- **Switch the view.** The header's **All / Work / Personal** switch filters the day by life area.
+- **Bring tasks onto the calendar.** Ask Jarvis, or use **Put today on the calendar** (below). Suggested tasks that don't fit say they're "still on your board".
 - **Get suggested times.** Use **Put today on the calendar** from the Whiteboard on [home](/modules/today/). Suggested blocks appear as ghosts. Nothing is booked until you accept them, one by one or with **Approve All**.
 - **Connect Google Calendar.** If it isn't connected, a setup card offers **Connect Google Calendar**. Connected events appear as "Calendar event" blocks.
 
