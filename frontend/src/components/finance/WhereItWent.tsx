@@ -41,12 +41,12 @@ export function WhereItWent({
   );
 
   return (
-    <Card data-testid="money-where" padding="md">
+    <Card data-testid="money-where" padding="md" className="@container">
       <SectionLabel>Where it went</SectionLabel>
       {heads.length === 0 ? (
         <EmptyState className="mt-3">No spending this month yet.</EmptyState>
       ) : (
-        <ul className="mt-2 space-y-0.5">
+        <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-0.5 @xl:grid-cols-2">
           {heads.map((head) => {
             // "Not sorted yet" filters to rows with no Head (`head_id=none`).
             const filterId = head.head_id ?? NO_HEAD;
