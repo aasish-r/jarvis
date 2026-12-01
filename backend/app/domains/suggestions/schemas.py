@@ -13,10 +13,6 @@ class SuggestionResponse(BaseModel):
     goal_id: str | None = None
     confidence: float | None = None
     goal_name: str | None = None
-    # The referenced learning's current title for a `learning_evidence` row (the
-    # stored `parsed_data` carries only `learning_id`). Attached by the reads
-    # that feed the review surface, the way `goal_name` is.
-    learning_title: str | None = None
     input_source_id: str | None = None
     created_at: datetime
 

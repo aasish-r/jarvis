@@ -360,9 +360,9 @@ describe("suggestions.review View Component", () => {
   });
 
   it("edits a generic suggestion's summary through the reparse mutation", async () => {
-    const suggestion = suggestionOfType("learning", {
-      lesson: "Write the spec before coding.",
-      trigger_pattern: "Starting a feature.",
+    const suggestion = suggestionOfType("lesson", {
+      text: "Write the spec before coding.",
+      quote: "I code better after a spec",
     });
     showSuggestion(suggestion);
 
@@ -375,31 +375,24 @@ describe("suggestions.review View Component", () => {
 
     await waitFor(() =>
       expect(actions.edit).toHaveBeenCalledWith(
-        "learning-1",
+        "lesson-1",
         "Write a short spec before coding.",
       ),
     );
   });
 
-  it("shows the referenced learning's name instead of its id", () => {
-    const suggestion = suggestionOfType(
-      "learning_evidence",
-      {
-        learning_id: "44eb2439-44f9-4789-b874-15aed8c9a54f",
-        polarity: "followed",
-        summary: "Prioritised instead of staying scattered.",
-        quote: "Did good focus today on work.",
-      },
-      { learning_title: "Prioritise through overwhelm" },
-    );
+  it("shows a lesson with the owner's own words", () => {
+    const suggestion = suggestionOfType("lesson", {
+      text: "Focus is better before lunch.",
+      quote: "I focus so much better before lunch",
+    });
     showSuggestion(suggestion);
 
     renderView(suggestion);
 
     expect(
-      screen.getByText("Prioritise through overwhelm"),
+      screen.getByText("I focus so much better before lunch"),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/44eb2439/)).not.toBeInTheDocument();
   });
 
   it("says the suggestion is no longer pending when it left the bell", () => {

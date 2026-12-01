@@ -67,7 +67,7 @@ def suggestion_review_view(suggestion: Suggestion) -> ViewReference:
     The one builder shared by the seed route and every write capability, so the
     payload shape cannot drift between "open a suggestion" and "change it". The
     snapshot is the same ``SuggestionResponse`` the REST list returns; the
-    reference names (``goal_name``, ``learning_title``) ride it when the loading
+    reference names (``goal_name``) ride it when the loading
     helper attached them (the Pane is self-contained: there is no per-id
     suggestion GET route).
     """

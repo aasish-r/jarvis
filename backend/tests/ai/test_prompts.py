@@ -123,9 +123,9 @@ def test_extraction_prompt_does_not_offer_triage_flags_as_item_types():
 
     assert "journal_reflection" not in system
     assert "journal reflection" in system
-    # The real learning types are still offered when the entry reflects.
-    assert '"learning"' in system
-    assert '"learning_evidence"' in system
+    # The lesson type is still offered when the entry reflects.
+    assert '"lesson"' in system
+    assert "learning_evidence" not in system
 
 
 def test_extraction_item_types_all_have_materializers():

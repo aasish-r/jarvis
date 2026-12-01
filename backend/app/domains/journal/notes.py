@@ -48,7 +48,7 @@ _REF_TYPES = {
     "nutrition": "meal",
     "sleep": "sleep",
     "events": "event",
-    "learnings": "learning",
+    "memory": "memory",
 }
 
 

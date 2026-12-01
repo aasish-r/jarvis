@@ -8,7 +8,7 @@ model output enters. This module makes the item shapes explicit and reuses the
 **same Pydantic input models the Capabilities use** for the materializer types
 (``TaskCreate``, ``NutritionCreate``, ``FitnessCreate``, ``WeightLogCreate``,
 ``SleepLogCreate``, ``GenericEventCreate``,
-``GoalProgressCreate``, ``LearningCreate``, ``EvidenceCreate``,
+``GoalProgressCreate``,
 ``HealthOccurrenceCreate``). See ``docs/adr/0051-one-task-creation-path.md``
 (phase-B addendum) and ADR-0040.
 
@@ -43,7 +43,6 @@ from app.domains.events.schemas import GenericEventCreate
 from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
 from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.health.schemas import HealthOccurrenceCreate
-from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
 from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, NutritionSkipCreate
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.tasks.schemas import TaskCreate
@@ -78,8 +77,6 @@ TYPED_ITEM_MODELS: dict[str, type[BaseModel]] = {
     "event": GenericEventCreate,
     "fitness_milestone": GenericEventCreate,
     "goal_progress": GoalProgressCreate,
-    "learning": LearningCreate,
-    "learning_evidence": EvidenceCreate,
     "physical_health_issue": HealthOccurrenceCreate,
     "mental_health_issue": HealthOccurrenceCreate,
 }
@@ -211,27 +208,11 @@ def _validate_goal_progress(
     )
 
 
-def _validate_learning(
-    parsed: dict, body_text: str, goal_id: str | None, source_date: date
-) -> None:
-    payload = dict(parsed)
-    if isinstance(payload.get("tags"), str):
-        payload["tags"] = [payload["tags"]] if payload["tags"].strip() else []
-    LearningCreate.model_validate(payload)
-
-
-def _validate_learning_evidence(
-    parsed: dict, body_text: str, goal_id: str | None, source_date: date
-) -> None:
-    if not parsed.get("learning_id"):
-        raise ValueError("learning_id is required for learning evidence")
-    EvidenceCreate.model_validate(
-        _schema_data(
-            EvidenceCreate,
-            parsed,
-            occurred_on=_parse_date(parsed.get("occurred_on")) or source_date,
-        )
-    )
+def _validate_lesson(parsed: dict, body_text: str, goal_id: str | None, source_date: date) -> None:
+    if not str(parsed.get("text") or "").strip():
+        raise ValueError("a lesson needs its text")
+    if not str(parsed.get("quote") or "").strip():
+        raise ValueError("a lesson needs the owner's quote")
 
 
 def _validate_health(parsed: dict, body_text: str, goal_id: str | None, source_date: date) -> None:
@@ -272,8 +253,7 @@ _VALIDATORS = {
     "event": _validate_event,
     "fitness_milestone": _validate_fitness_milestone,
     "goal_progress": _validate_goal_progress,
-    "learning": _validate_learning,
-    "learning_evidence": _validate_learning_evidence,
+    "lesson": _validate_lesson,
     "physical_health_issue": _validate_health,
     "mental_health_issue": _validate_health,
 }

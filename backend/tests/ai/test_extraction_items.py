@@ -30,7 +30,6 @@ from app.domains.events.schemas import GenericEventCreate
 from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
 from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.health.schemas import HealthOccurrenceCreate
-from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
 from app.domains.nutrition.schemas import NutritionCreate, NutritionSkipCreate
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.tasks.schemas import TaskCreate
@@ -65,8 +64,6 @@ def test_typed_models_are_the_capability_input_models():
         "event": GenericEventCreate,
         "fitness_milestone": GenericEventCreate,
         "goal_progress": GoalProgressCreate,
-        "learning": LearningCreate,
-        "learning_evidence": EvidenceCreate,
         "physical_health_issue": HealthOccurrenceCreate,
         "mental_health_issue": HealthOccurrenceCreate,
     } == TYPED_ITEM_MODELS
@@ -78,9 +75,8 @@ def test_every_receipt_entity_kind_has_a_typed_writer():
         EVENT,
         GOAL_PROGRESS,
         HEALTH,
-        LEARNING,
-        LEARNING_EVIDENCE,
         MEAL,
+        MEMORY,
         SLEEP,
         TASK,
         WEIGHT,
@@ -95,15 +91,14 @@ def test_every_receipt_entity_kind_has_a_typed_writer():
         SLEEP: {"sleep"},
         EVENT: {"event", "fitness_milestone"},
         GOAL_PROGRESS: {"goal_progress"},
-        LEARNING: {"learning"},
-        LEARNING_EVIDENCE: {"learning_evidence"},
+        MEMORY: {"lesson"},
         HEALTH: {"physical_health_issue", "mental_health_issue"},
     }
-    assert len(item_kind) == 10
+    assert len(item_kind) == 9
     for types in item_kind.values():
         assert types <= ITEM_TYPES
         for item_type in types:
-            assert item_type in TYPED_ITEM_MODELS
+            assert item_type in TYPED_ITEM_MODELS or item_type == "lesson"
 
 
 def test_task_item_validated_against_task_create():
@@ -137,13 +132,16 @@ def test_meal_item_validates_ingredients():
         validate_item("meal", bad, "200g paneer", source_date=TODAY)
 
 
-def test_learning_tags_string_is_normalised_before_validation():
+def test_lesson_item_needs_text_and_the_owners_quote():
     validate_item(
-        "learning",
-        {"title": "Start small", "lesson": "A 30-min start is useful.", "tags": "momentum"},
+        "lesson",
+        {"text": "Focus is better before lunch.", "quote": "I focus better before lunch"},
         "lesson",
         source_date=TODAY,
     )
+    for parsed in ({"text": "x"}, {"quote": "x"}, {"text": " ", "quote": "x"}):
+        with pytest.raises(ValueError):
+            validate_item("lesson", parsed, "lesson", source_date=TODAY)
 
 
 def test_an_invented_type_is_dropped(caplog):

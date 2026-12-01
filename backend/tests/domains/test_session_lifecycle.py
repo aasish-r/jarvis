@@ -3,8 +3,8 @@ from datetime import datetime
 import pytest
 from sqlalchemy import select
 
-from app.ai.feedback_learning_extractor import LearningDraft
-from app.domains.learnings.models import Learning, LearningEvidence
+from app.ai.feedback_learning_extractor import LessonDraft
+from app.domains.memory.models import Memory
 from app.domains.planner.models import TimeBlock
 from app.domains.planner.service import (
     assert_block_accepts_feedback,
@@ -151,70 +151,37 @@ class _FakeLLM:
 
 
 @pytest.mark.asyncio
-async def test_extract_attaches_learning_and_evidence(db, sample_user):
+async def test_feedback_lesson_saves_a_planning_memory_with_the_owners_quote(db, sample_user):
     block = await _block(db, sample_user, status="done")
+    note = "I focus better before lunch"
     feedback = await create_session_feedback(
-        db,
-        sample_user.id,
-        block,
-        focus_rating=5,
-        work_rating=5,
-        note="Email first ruined the flow",
+        db, sample_user.id, block, focus_rating=5, work_rating=5, note=note
     )
-    draft = LearningDraft(
-        extracted=True,
-        title="Email last",
-        lesson="Deep work before email is markedly deeper.",
-        trigger_pattern="Opening email at 9",
-        reframe="Push email to 11",
-        jarvis_reminder=None,
-        tags=["focus"],
-    )
-    learning_id = await extract_and_attach_learning(
+    draft = LessonDraft(extracted=True, lesson="Focus is better before lunch.")
+    memory_id = await extract_and_attach_learning(
         db, sample_user.id, block, feedback, llm=_FakeLLM(draft)
     )
-    assert learning_id is not None
+    assert memory_id is not None
     await db.flush()
-    assert feedback.learning_id == learning_id
-    learned = (
-        await db.execute(
-            select(Learning).where(
-                Learning.id == learning_id,
-                Learning.user_id == sample_user.id,
-            )
-        )
-    ).scalar_one()
-    assert learned.title == "Email last"
-    evidence = (
-        await db.execute(
-            select(LearningEvidence).where(
-                LearningEvidence.learning_id == learned.id,
-                LearningEvidence.user_id == sample_user.id,
-            )
-        )
-    ).scalar_one()
-    assert evidence.polarity == "followed"
-    assert "Email first" in evidence.summary
+    memory = (await db.execute(select(Memory).where(Memory.id == memory_id))).scalar_one()
+    assert (memory.domain, memory.kind) == ("planning", "lesson")
+    assert memory.source_quote == note
+    assert (memory.source_ref_type, memory.source_ref_id) == ("session_feedback", feedback.id)
+    assert feedback.learning_id is None
 
 
 @pytest.mark.asyncio
-async def test_extract_no_learning_when_draft_is_none(db, sample_user):
+async def test_no_memory_when_the_note_states_no_lesson(db, sample_user):
     block = await _block(db, sample_user, status="done")
     feedback = await create_session_feedback(
-        db,
-        sample_user.id,
-        block,
-        focus_rating=4,
-        work_rating=4,
-        note="nothing generalisable here",
+        db, sample_user.id, block, focus_rating=4, work_rating=4, note="nothing generalisable"
     )
 
     class _NoLLM:
         async def complete(self, *args, **kwargs):
-            return LearningDraft(extracted=False, title="", lesson="")
+            return LessonDraft(extracted=False)
 
-    learning_id = await extract_and_attach_learning(
-        db, sample_user.id, block, feedback, llm=_NoLLM()
+    assert (
+        await extract_and_attach_learning(db, sample_user.id, block, feedback, llm=_NoLLM()) is None
     )
-    assert learning_id is None
-    assert feedback.learning_id is None
+    assert (await db.execute(select(Memory))).first() is None

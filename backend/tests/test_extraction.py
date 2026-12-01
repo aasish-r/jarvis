@@ -356,47 +356,27 @@ def test_milestone_rules_in_prompt():
     assert "first time" in system
 
 
-def test_extraction_prompt_includes_active_learnings_context():
+def test_journal_reflection_prompt_offers_lessons_not_learnings():
     system, _ = extraction_prompt(
-        "I skipped because I did not have a full hour.",
+        "I focus so much better before lunch.",
         {"has_journal_reflection": True},
         goals=[],
         today=None,
-        active_learnings=[
-            {
-                "id": "learn-1",
-                "title": "Don't put a high bar to start",
-                "lesson": "A 30 minute start is still useful momentum.",
-                "trigger_pattern": "Waiting for a perfect 1 hour session.",
-                "reframe": "Starting small beats skipping.",
-                "jarvis_reminder": "Suggest a shorter recovery block.",
-                "recent_evidence": [
-                    {
-                        "polarity": "followed",
-                        "summary": "Did 30 minutes and got moving.",
-                        "occurred_on": "2026-06-28",
-                    }
-                ],
-            }
-        ],
     )
-    assert "Active learnings" in system
-    assert "learning_evidence" in system
-    assert "Don't put a high bar to start" in system
-    assert "followed | drifted | noticed" in system
+    assert "lesson: {text" in system
+    assert "learning" not in system.lower()
+    assert "followed | drifted | noticed" not in system
 
 
-def test_non_journal_extraction_prompt_omits_learning_guidance():
+def test_non_journal_extraction_prompt_omits_lesson_guidance():
     system, _ = extraction_prompt(
         "Need to call amma tomorrow.",
         {"has_tasks": True},
         goals=[],
         today=None,
-        active_learnings=[{"id": "learn-1", "title": "Don't put a high bar to start"}],
     )
-    assert "Active learnings" not in system
-    assert '"learning"' not in system
-    assert '"learning_evidence"' not in system
+    assert '"lesson"' not in system
+    assert "lesson:" not in system
 
 
 def test_every_materializer_type_has_a_typed_input_model():
@@ -404,7 +384,6 @@ def test_every_materializer_type_has_a_typed_input_model():
     from app.domains.events.schemas import GenericEventCreate
     from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
     from app.domains.goals.schemas import GoalProgressCreate
-    from app.domains.learnings.schemas import LearningCreate
     from app.domains.nutrition.schemas import NutritionCreate
     from app.domains.sleep.schemas import SleepLogCreate
     from app.domains.tasks.schemas import TaskCreate
@@ -418,4 +397,4 @@ def test_every_materializer_type_has_a_typed_input_model():
     assert "mood" not in TYPED_ITEM_MODELS
     assert TYPED_ITEM_MODELS["event"] is GenericEventCreate
     assert TYPED_ITEM_MODELS["goal_progress"] is GoalProgressCreate
-    assert TYPED_ITEM_MODELS["learning"] is LearningCreate
+    assert "lesson" not in TYPED_ITEM_MODELS  # validated by its own gate, not a domain model

@@ -279,7 +279,7 @@ add_note_capability = Capability(
         "Save one note — a candidate item the user is considering, or reference "
         "material — to a list, creating it if needed: one call per item, never one "
         "note that lists several. Search first and reuse an existing list. For a "
-        "journal entry use journal__append; for a lesson use learnings__create. "
+        "journal entry use journal__append; for a lesson use memory__remember. "
         "Applies immediately; undoable."
     ),
     input_schema=AddNoteInput,

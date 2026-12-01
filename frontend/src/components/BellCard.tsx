@@ -6,7 +6,7 @@ import {
 } from "../lib/coachingBell";
 import { suggestionRepeatLabel } from "../lib/suggestions";
 import type { Suggestion } from "../types/api";
-import { Chip, SectionLabel } from "../ui";
+import { SectionLabel } from "../ui";
 import { CaloriesChip } from "./CaloriesChip";
 
 interface Props {
@@ -127,9 +127,7 @@ export function SuggestionDetails({ suggestion }: DetailsProps) {
   const { type, parsed_data } = suggestion;
   if (type === "task") return <TaskDetails parsedData={parsed_data} />;
   if (type === "meal") return <MealDetails suggestion={suggestion} />;
-  if (type === "learning") return <LearningDetails parsedData={parsed_data} />;
-  if (type === "learning_evidence")
-    return <LearningEvidenceDetails suggestion={suggestion} />;
+  if (type === "lesson") return <LessonDetails parsedData={parsed_data} />;
   if (type === "weight") return <WeightDetails parsedData={parsed_data} />;
   if (type === "workout") return <WorkoutDetails parsedData={parsed_data} />;
   if (type === "fitness_milestone")
@@ -214,39 +212,16 @@ function WorkoutDetails({
   );
 }
 
-function LearningDetails({
+/** A lesson saves as a memory under Planning; the quote is the owner's own words. */
+function LessonDetails({
   parsedData,
 }: {
   parsedData: Record<string, unknown>;
 }) {
   return (
     <div className="text-xs text-text-secondary space-y-2">
-      <DetailLine label="Lesson" value={parsedData.lesson} />
-      <DetailLine label="Trigger" value={parsedData.trigger_pattern} />
-      <DetailLine label="Reframe" value={parsedData.reframe} />
-      <DetailLine label="Reminder" value={parsedData.jarvis_reminder} />
-    </div>
-  );
-}
-
-/**
- * The evidence card names the lesson it references. The staged row stores only
- * `parsed_data.learning_id`, so the read attaches the learning's current title
- * (`suggestion.learning_title`); the id is a last-resort fallback only.
- */
-function LearningEvidenceDetails({ suggestion }: { suggestion: Suggestion }) {
-  const parsedData = suggestion.parsed_data;
-  const learningValue =
-    suggestion.learning_title ??
-    (parsedData.learning_title as string | null | undefined) ??
-    (parsedData.learning_name as string | null | undefined) ??
-    (parsedData.learning_id as string | null | undefined);
-  return (
-    <div className="text-xs text-text-secondary space-y-2">
-      <Chip size="sm">{formatValue(parsedData.polarity)}</Chip>
-      <DetailLine label="Learning" value={learningValue} />
-      <DetailLine label="Summary" value={parsedData.summary} />
-      <DetailLine label="Quote" value={parsedData.quote} />
+      <DetailLine label="Lesson" value={parsedData.text} />
+      <DetailLine label="You said" value={parsedData.quote} />
     </div>
   );
 }

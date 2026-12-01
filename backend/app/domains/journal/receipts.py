@@ -50,8 +50,7 @@ WEIGHT = "weight"
 SLEEP = "sleep"
 EVENT = "event"
 GOAL_PROGRESS = "goal_progress"
-LEARNING = "learning"
-LEARNING_EVIDENCE = "learning_evidence"
+MEMORY = "memory"
 HEALTH = "health"
 
 # Per-item undo outcomes.
@@ -174,43 +173,18 @@ async def _undo_task(
     return REMOVED, None
 
 
-async def _undo_learning(
-    db: AsyncSession, user_id: str, source_id: str, item: dict
-) -> tuple[str, str | None]:
-    from app.domains.learnings.models import Learning, LearningEvidence
-
-    learning = await _load_owned(db, Learning, user_id, item["entity_id"])
-    if learning is None:
-        return MISSING, "already gone"
-    if _edited(learning):
-        return KEPT, "edited since"
-    # Evidence the user attached themselves is not part of this receipt.
-    foreign_evidence = await db.scalar(
-        select(func.count())
-        .select_from(LearningEvidence)
-        .where(
-            LearningEvidence.learning_id == learning.id,
-            func.coalesce(LearningEvidence.input_source_id, "") != source_id,
-        )
-    )
-    if foreign_evidence:
-        return KEPT, "has your own evidence"
-    await db.delete(learning)
-    await db.flush()
-    write_effect(EffectResource.learnings)
-    return REMOVED, None
-
-
-async def _undo_learning_evidence(
+async def _undo_memory(
     db: AsyncSession, user_id: str, _source_id: str, item: dict
 ) -> tuple[str, str | None]:
-    from app.domains.learnings.models import LearningEvidence
-    from app.domains.learnings.service import delete_evidence
+    from app.domains.memory.models import Memory
+    from app.domains.memory.service import forget_memory
 
-    evidence = await _load_owned(db, LearningEvidence, user_id, item["entity_id"])
-    if evidence is None:
+    memory = await _load_owned(db, Memory, user_id, item["entity_id"])
+    if memory is None or memory.status != "active":
         return MISSING, "already gone"
-    await delete_evidence(db, evidence)
+    if _edited(memory):
+        return KEPT, "edited since"
+    await forget_memory(db, memory)
     return REMOVED, None
 
 
@@ -274,8 +248,7 @@ def _build_handlers() -> dict[str, UndoHandler]:
         SLEEP: _measurement_handler(SleepLog, delete_sleep_log),
         EVENT: _measurement_handler(GenericEvent, _delete_event),
         GOAL_PROGRESS: _measurement_handler(GoalProgress, _delete_goal_progress),
-        LEARNING: _undo_learning,
-        LEARNING_EVIDENCE: _undo_learning_evidence,
+        MEMORY: _undo_memory,
         HEALTH: _undo_health,
     }
 

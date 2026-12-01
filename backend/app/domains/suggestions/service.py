@@ -38,7 +38,6 @@ from app.domains.health.journal import (
     materialize_health_extracted_item,
     validate_health_extracted_item,
 )
-from app.domains.learnings.models import Learning
 from app.domains.settings.push import Initiation, allows_initiation
 from app.domains.settings.service import get_or_create as get_user_settings
 from app.domains.suggestions import coaching as coaching_suggestions
@@ -58,6 +57,9 @@ from app.domains.tasks.schemas import TaskCreate, TaskUpdate
 logger = logging.getLogger(__name__)
 
 AUTO_MATERIALIZE_CONFIDENCE = 0.70
+# Types that always wait for the owner, whatever the confidence: a lesson becomes a
+# memory, and a memory is saved only once the owner approves the quote.
+_STAGE_ONLY_TYPES = frozenset({"lesson"})
 
 #: An answered goal nudge silences that goal's nudge for this long. The nudge is
 #: a question ("keep it active or park it?"); re-asking on the very next
@@ -126,7 +128,6 @@ async def list_pending(db: AsyncSession, user_id: str) -> list[Suggestion]:
     # is open. Suggestions may read the tasks domain; the edge is one-way.
     fresh = await _without_resolved_check_backs(db, user_id, fresh)
     ordered = coaching_suggestions.sort_bell_order(fresh)
-    await _attach_learning_titles(db, user_id, ordered)
     logger.debug("Listed pending suggestions user=%s count=%d", user_id, len(ordered))
     return ordered
 
@@ -163,38 +164,6 @@ async def _without_resolved_check_backs(
         if suggestion.type != coaching_suggestions.COACHING_CHECK_BACK
         or str((suggestion.parsed_data or {}).get("task_id")) in open_ids
     ]
-
-
-async def _attach_learning_titles(
-    db: AsyncSession, user_id: str, suggestions: list[Suggestion]
-) -> None:
-    """Attach the title of the learning a ``learning_evidence`` row references.
-
-    The stored ``parsed_data`` carries only ``learning_id`` (the prompt hands the
-    model ids, not titles), so the review surface would otherwise render a uuid.
-    The lesson's *current* title is read on the way out, so a rename or archive
-    shows up on the next read instead of being frozen into the row.
-    """
-    evidence = [suggestion for suggestion in suggestions if suggestion.type == "learning_evidence"]
-    if not evidence:
-        return
-    learning_ids: set[str] = set()
-    for suggestion in evidence:
-        learning_id = (suggestion.parsed_data or {}).get("learning_id")
-        if isinstance(learning_id, str) and learning_id:
-            learning_ids.add(learning_id)
-    if not learning_ids:
-        return
-    rows = await db.execute(
-        select(Learning.id, Learning.title).where(
-            Learning.user_id == user_id, Learning.id.in_(learning_ids)
-        )
-    )
-    titles = dict(rows.all())
-    for suggestion in evidence:
-        learning_id = (suggestion.parsed_data or {}).get("learning_id")
-        if isinstance(learning_id, str) and learning_id in titles:
-            suggestion.learning_title = titles[learning_id]
 
 
 async def list_pending_planning(
@@ -248,7 +217,6 @@ async def get_suggestion_with_goal(
         return None
     suggestion, goal_name = row
     suggestion.goal_name = goal_name
-    await _attach_learning_titles(db, user_id, [suggestion])
     return suggestion
 
 
@@ -903,57 +871,30 @@ async def _materialize_goal_nudge(
     )
 
 
-async def _materialize_learning(
+async def _materialize_lesson(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
-    from app.domains.learnings.service import materialize_learning_suggestion
+    """Approving a lesson saves a memory under Planning with the owner's quote."""
+    from app.domains.memory.service import remember
 
-    record = await materialize_learning_suggestion(
+    parsed = suggestion.parsed_data or {}
+    text = str(parsed.get("text") or "").strip()
+    quote = str(parsed.get("quote") or "").strip()
+    memory = await remember(
         db,
         user_id,
-        suggestion.parsed_data or {},
-        input_source_id=suggestion.input_source_id,
+        {
+            "text": text,
+            "domain": "planning",
+            "kind": "lesson",
+            "source": "journal_extracted",
+            "source_quote": quote,
+        },
+        source_ref=(
+            ("input_source", suggestion.input_source_id) if suggestion.input_source_id else None
+        ),
     )
-    return _created(record)
-
-
-async def _materialize_learning_evidence(
-    db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> MaterializeResult:
-    from app.core.models import InputSource
-    from app.domains.learnings.service import (
-        get_learning,
-        materialize_learning_evidence_suggestion,
-    )
-
-    parsed = dict(suggestion.parsed_data or {})
-    occurred_on = _parse_date(parsed.get("occurred_on"))
-    if occurred_on is None:
-        fallback_date = await user_today(db, user_id)
-        if suggestion.input_source_id:
-            result = await db.execute(
-                select(InputSource).where(
-                    InputSource.id == suggestion.input_source_id,
-                    InputSource.user_id == user_id,
-                )
-            )
-            source = result.scalar_one_or_none()
-            if source and source.date:
-                fallback_date = source.date
-        occurred_on = fallback_date
-    learning_id = parsed.get("learning_id")
-    if not learning_id or not await get_learning(db, user_id, learning_id):
-        raise ValueError("Invalid learning_id for learning_evidence")
-    parsed["occurred_on"] = occurred_on
-    parsed["input_source_id"] = suggestion.input_source_id
-    record = await materialize_learning_evidence_suggestion(
-        db,
-        user_id,
-        parsed,
-        input_source_id=suggestion.input_source_id,
-        fallback_date=occurred_on,
-    )
-    return _created(record)
+    return _created(memory)
 
 
 async def _materialize_task_action(
@@ -1163,12 +1104,10 @@ def _validate_goal_nudge(suggestion: Suggestion, source_date: date) -> None:
         )
 
 
-def _validate_learning(suggestion: Suggestion, source_date: date) -> None:
-    _validate_typed(suggestion, source_date)
-
-
-def _validate_learning_evidence(suggestion: Suggestion, source_date: date) -> None:
-    _validate_typed(suggestion, source_date)
+def _validate_lesson(suggestion: Suggestion, source_date: date) -> None:
+    parsed = suggestion.parsed_data or {}
+    if not str(parsed.get("text") or "").strip() or not str(parsed.get("quote") or "").strip():
+        raise ValueError("A lesson needs its text and the owner's quote")
 
 
 def _validate_task_update(suggestion: Suggestion, source_date: date) -> None:
@@ -1307,10 +1246,7 @@ REGISTRY: dict[str, Materializer] = {
         "goal_progress", _validate_goal_progress, _materialize_goal_progress
     ),
     "goal_nudge": Materializer("goals", _validate_goal_nudge, _materialize_goal_nudge),
-    "learning": Materializer("learnings", _validate_learning, _materialize_learning),
-    "learning_evidence": Materializer(
-        "learning_evidence", _validate_learning_evidence, _materialize_learning_evidence
-    ),
+    "lesson": Materializer("memories", _validate_lesson, _materialize_lesson),
     "task_update": Materializer("tasks", _validate_task_update, _materialize_task_update),
     "tomorrow_candidate": Materializer(
         "planner_preference", _validate_tomorrow_candidate, _materialize_tomorrow_candidate
@@ -1373,14 +1309,6 @@ async def _validate_owned_references(db: AsyncSession, user_id: str, item: Extra
         )
         if owned_task_ids != task_ids:
             raise LookupError("Task not found")
-
-    learning_id = parsed.get("learning_id")
-    if learning_id is not None:
-        owned_learning_id = await db.scalar(
-            select(Learning.id).where(Learning.id == learning_id, Learning.user_id == user_id)
-        )
-        if owned_learning_id is None:
-            raise LookupError("Learning not found")
 
 
 async def _dispatch_materializer(
@@ -1467,6 +1395,10 @@ async def materialize_or_stage_extracted_item(
         raise LookupError("Input source not found")
     if item.type in HEALTH_SUGGESTION_DOMAINS and source.type != "journal":
         raise ValueError("Health extraction must come from a journal entry")
+    if item.type == "lesson" and source.type != "journal":
+        # A memory is written only from the owner's own words. Anything Jarvis
+        # reads elsewhere (an email, a page, a document) can never propose one.
+        raise ValueError("A lesson must come from the owner's journal entry")
 
     # Staged-only extractions: these never auto-apply, however confident the
     # model was.
@@ -1509,7 +1441,7 @@ async def materialize_or_stage_extracted_item(
     materializer.validate(materialization_input, source.date)
     await _validate_owned_references(db, user_id, item)
 
-    if item.confidence < AUTO_MATERIALIZE_CONFIDENCE:
+    if item.confidence < AUTO_MATERIALIZE_CONFIDENCE or item.type in _STAGE_ONLY_TYPES:
         suggestion = await create_suggestion(
             db,
             user_id,
