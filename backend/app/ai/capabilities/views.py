@@ -431,16 +431,6 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         },
     ),
     ViewComponentSpec(
-        id="guidelines.list",
-        title="Guideline list",
-        description="A list of the user's guidelines and when they apply.",
-        form="both",
-        actions={
-            "toggle": ViewComponentAction("guidelines.update", "Toggle strictness"),
-            "archive": ViewComponentAction("guidelines.archive", "Archive"),
-        },
-    ),
-    ViewComponentSpec(
         id="memory.list",
         title="What Jarvis knows",
         description=(

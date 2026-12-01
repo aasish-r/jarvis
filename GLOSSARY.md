@@ -114,19 +114,24 @@ A `focus` time block the user worked through rather than only planned. It can be
 _Avoid_: Pomodoro, timer, countdown (it is not a timer), focus block (that is the planned kind).
 
 **Memory**:
-A durable fact the user told Jarvis in their own words — a person, a recurring
-schedule, a standing preference — stored with provenance and, for schedules, a
-weekly recurrence used only to derive the next occurrence (`next_occurrence` is
-derived, never stored). The Assistant auto-saves durable facts with a one-line
-confirmation and undo, recalls them through the bounded "What Jarvis knows"
-digest injected into every turn, and the user can edit or forget any of them in
-the Settings list. Memory is knowledge, never an action: a "when X happens" ask
-schedules a **one-off** task at the fact's next occurrence, and repeating only
-on an explicit "every time". Domain: `backend/app/domains/memory/` (#290,
-ADR-0048).
-_Avoid_: Note (that is the Notes domain), learning (journal-derived lesson),
-guideline (a rule the planner respects), preference (unless the fact is one),
-context, vault.
+Something durable the owner told Jarvis in their own words — a person, a
+recurring schedule, a preference, a **rule** ("no meetings before 10") or a
+**lesson** ("I focus better before lunch") — stored with provenance and the
+owner's quote, and, for schedules, a weekly recurrence (weekdays, optional time)
+used only to derive the next occurrence or the days a rule applies. Its **kind**
+(fact, preference, rule, lesson) is a display label. Its **domain** ("Used when")
+decides when it reaches the model: **Everywhere** every turn (at most 8, before
+the clock); **Planning**, **Money**, **Health** and **Food** attached to that
+domain's tool results; **Looked up** only through `memory.search`. Memories are
+written only from the owner's own words (chat, journal or block feedback); the
+user can edit, move or forget any of them in Settings › What Jarvis knows. Memory
+is knowledge, never an action or a permission: a rule is mentioned once, then the
+owner's ask is done; a "when X happens" ask schedules a **one-off** task at the
+fact's next occurrence. Domain: `backend/app/domains/memory/` (#290, #552,
+ADR-0048, ADR-0060).
+_Avoid_: Note (that is the Notes domain), Learning and Guideline (both are
+memories now: a lesson and a rule under Planning), digest (memories load by
+domain, not as one per-turn list), context, vault.
 
 **Money value**:
 A Memory in the `money` category (source `finance_note`) distilled from the owner's
@@ -184,7 +189,7 @@ _Avoid_: Recurrence, RRULE, template, habit object.
 
 **Soft delete**:
 Removing a task by stamping `deleted_at` rather than deleting the row, so it leaves every read but stays restorable until purge. The Conversation's undo and the Trash are the recovery paths.
-_Avoid_: Archive (that is a status the user chooses, as with guidelines), hard delete.
+_Avoid_: Archive (that is a status the user chooses, as with goals), hard delete.
 
 **Trash**:
 The set of soft-deleted tasks. Not a page: it is reached by undoing the action that deleted them.
@@ -210,9 +215,9 @@ _Avoid_: Message, reply, update, note (that is the item).
 The single home a Note belongs to: a named container of Notes, with a description and links to tasks. A Note cannot be unfiled and cannot belong to more than one.
 _Avoid_: Folder, notebook, collection, category, plain "List".
 
-**Learning**:
-A durable lesson the user wants to keep and revisit: a title, the lesson itself, free-form Tags, and dated evidence of being followed, drifted from, or noticed. It is created on the Learnings page, by journal extraction, or by the Assistant (`learnings.create`, always loaded) — never as a Note or a Note List. Domain: `backend/app/domains/learnings/`.
-_Avoid_: Insight, takeaway, entry (as the stored noun). A Note is reference material, not a Learning.
+**Lesson**:
+A Memory of kind `lesson` under Planning: something the owner learned about how they work, in their own words ("I focus better before lunch"), saved from chat, a journal entry or block feedback with the quote it came from — never as a Note or a Note List. It replaced the Learning store and its followed/drifted evidence (#552).
+_Avoid_: Learning (the retired store), insight, takeaway, evidence. A Note is reference material, not a Lesson.
 
 **Tag**:
 A free-form label on a Note, used for grouping and — by convention only — for state such as `tried`, `explored`, `dropped` or `considering`. There is no reserved namespace and no typed status field; state is whatever wording the user uses, and the Assistant reuses an existing Tag spelling when intent matches rather than inventing one (ADR-0027, ADR-0053).
@@ -244,8 +249,8 @@ _Avoid_: Overdue (that is the due-date signal), rolled over, stale (that is the
 
 **Coach margin**:
 The whiteboard's read-only coach surface: at most one grounded observation, one
-ephemeral ambient line, up to two proposals and one learning card. It is not the
-Conversation and not a Widget; the observation and card render at every push
+ephemeral ambient line and up to two proposals. It is not the
+Conversation and not a Widget; the observation renders at every push
 level while the ambient line and suggestions need `Initiation.BOARD`. A
 proposal names a card that already exists: an actionable one (`carried`,
 `quick_win`) offers one board gesture on that card, while a decision one

@@ -93,7 +93,6 @@ async def test_feedback_stating_a_lesson_saves_a_planning_lesson_memory(
     """AC16: the owner's quote is kept and no followed/drifted evidence is recorded."""
     from sqlalchemy import select
 
-    from app.domains.learnings.models import LearningEvidence
     from app.domains.memory.models import Memory
 
     async def complete(prompt, response_model=None, system_prompt=None, **_):
@@ -108,12 +107,11 @@ async def test_feedback_stating_a_lesson_saves_a_planning_lesson_memory(
         json={"focus_rating": 5, "work_rating": 5, "note": note},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["learning_id"] is None
+    assert "learning_id" not in response.json()
 
     memory = (await db.execute(select(Memory))).scalar_one()
     assert (memory.domain, memory.kind, memory.source_quote) == ("planning", "lesson", note)
     assert memory.source_ref_type == "session_feedback"
-    assert (await db.execute(select(LearningEvidence))).first() is None
 
 
 @pytest.mark.asyncio

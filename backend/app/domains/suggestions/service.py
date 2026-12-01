@@ -74,12 +74,16 @@ GOAL_NUDGE_COOLDOWN_DAYS = 14
 # dead affordance, and the migration dismisses it. ``finance_statement_password``
 # (#537) was replaced by ``statement_unlock`` (#543): an old pending row is hidden.
 # ``mood`` / ``mental`` (#550) wrote the removed mental-fitness log: hidden, and
-# the migration that drops the table dismisses them.
+# the migration that drops the table dismisses them. ``learning`` /
+# ``learning_evidence`` (#552) wrote the removed Learnings store (lessons are
+# memories now): hidden, and the fold migration dismisses them.
 RETIRED_SUGGESTION_TYPES: tuple[str, ...] = (
     "coaching_candidate",
     "finance_statement_password",  # pragma: allowlist secret
     "mood",
     "mental",
+    "learning",
+    "learning_evidence",
 )
 
 #: Approving a goal nudge is the "keep it active" answer for both generated
@@ -204,7 +208,7 @@ async def get_suggestion_with_goal(
 
     The review Pane renders a self-contained snapshot (there is no per-id
     suggestion read), so the one suggestion a seed route or write Capability
-    loads carries its goal name and learning title the way ``list_pending``
+    loads carries its goal name the way ``list_pending``
     attaches them.
     """
     result = await db.execute(
@@ -1034,7 +1038,7 @@ def _validate_typed(suggestion: Suggestion, source_date: date) -> None:
     (which in turn reuses the capability/domain input models), so the shape an
     item is validated against when the model emits it is the same shape it is
     validated against when the user approves it. Type-specific refinements that
-    need DB context (owned task/goal/learning ids, health domains) stay below.
+    need DB context (owned task/goal ids, health domains) stay below.
     """
     validate_item(
         suggestion.type,

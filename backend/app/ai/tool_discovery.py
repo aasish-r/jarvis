@@ -45,9 +45,8 @@ def core_tool_names(registry: CapabilityRegistry) -> tuple[str, ...]:
 # the always-on list can no longer drift apart. This derives the tuple from the
 # default registry at import time; registry order is the model-facing order, so the
 # prompt prefix stays stable and cacheable (a registry reorder costs one prompt-cache
-# miss). Why each name is core — the production action frequencies, the 2026-10-27
-# learnings incident, the reads included by judgement — lives in ADR-0043, its
-# addendum, and ADR-0049.
+# miss). Why each name is core — the production action frequencies, the reads
+# included by judgement — lives in ADR-0043, its addendum, and ADR-0049.
 CORE_TOOL_NAMES: tuple[str, ...] = core_tool_names(build_default_registry())
 
 # The whole turn's tool array is capped so a model that keeps searching cannot

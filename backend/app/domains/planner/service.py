@@ -1636,7 +1636,7 @@ async def restore_session(
     return block, existing
 
 
-async def extract_and_attach_learning(
+async def save_feedback_lesson(
     db: AsyncSession,
     user_id: str,
     block: TimeBlock,
@@ -1647,8 +1647,8 @@ async def extract_and_attach_learning(
     """Save a lesson memory under Planning when the feedback note states one.
 
     The owner's note is the memory's quote and the feedback its ``source_ref``.
-    No evidence is recorded and ``feedback.learning_id`` is no longer set. The
-    name is kept for the router; it returns the memory id.
+    No evidence is recorded (#552). Returns the memory id, or None when the note
+    states no lesson.
 
     One feedback holds at most one lesson: an edited note rewrites the lesson it
     already produced, and a note that stops stating one forgets it.

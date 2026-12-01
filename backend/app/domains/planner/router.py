@@ -44,7 +44,6 @@ from app.domains.planner.service import (
     create_slot,
     delete_session_feedback,
     delete_slot,
-    extract_and_attach_learning,
     finish_focus_session,
     get_session_feedback,
     get_slot,
@@ -52,6 +51,7 @@ from app.domains.planner.service import (
     list_slots_for_day,
     mark_session_done,
     momentum,
+    save_feedback_lesson,
     snooze_slot,
     start_focus_session,
     uncomplete_slot,
@@ -603,10 +603,10 @@ async def create_feedback_route(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
     await db.commit()
     try:
-        await extract_and_attach_learning(db, current_user.id, block, feedback)
+        await save_feedback_lesson(db, current_user.id, block, feedback)
         await db.commit()
     except Exception:
-        logger.exception("Feedback to learning extraction failed block=%s", block.id)
+        logger.exception("Feedback lesson extraction failed block=%s", block.id)
     return SessionFeedbackOut.model_validate(feedback)
 
 
@@ -633,10 +633,10 @@ async def update_feedback_route(
     await db.commit()
     if note_changed and block is not None:
         try:
-            await extract_and_attach_learning(db, current_user.id, block, updated)
+            await save_feedback_lesson(db, current_user.id, block, updated)
             await db.commit()
         except Exception:
-            logger.exception("Feedback to learning re-extraction failed block=%s", block_id)
+            logger.exception("Feedback lesson re-extraction failed block=%s", block_id)
     return SessionFeedbackOut.model_validate(updated)
 
 

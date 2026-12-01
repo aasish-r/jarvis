@@ -1,17 +1,16 @@
 """The deterministic board observe read (#222).
 
 The board is a surface the user opened, so it may carry one grounded
-observation, one ambient line, a small set of destination-scoped suggestions
-and one learning card. No model call happens here: every line is a template over
+observation, one ambient line and a small set of destination-scoped suggestions.
+No model call happens here: every line is a template over
 facts from the tasks domain (the whiteboard read and the stale rule), and the
 only write is the coaching signal state for the observation the framework
 selected.
 
 Gating (the server owns it, the client invents nothing):
 
-- the observation and the learning card are available at every push level;
-- the ambient line and the suggestions need ``Initiation.BOARD`` (levels 3–5);
-- the learning card additionally needs ``journal`` consent.
+- the observation is available at every push level;
+- the ambient line and the suggestions need ``Initiation.BOARD`` (levels 3–5).
 
 Suggestions are grouped by where an accept puts the card — TODAY or THIS WEEK —
 plus a Discuss-only group for parked cards. A suggestion always names a real
@@ -26,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.coaching.context import CoachContext, coach_context
@@ -45,10 +44,8 @@ from app.domains.coaching.service import (
 )
 from app.domains.coaching.signals import PRIORITY_PATTERN, Signal
 from app.domains.coaching.task_stale import StaleTask, stale_tasks
-from app.domains.learnings.models import Learning, LearningEvidence
-from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.push import Initiation
-from app.domains.settings.service import may_initiate, may_read
+from app.domains.settings.service import may_initiate
 from app.domains.tasks import service as tasks_service
 from app.domains.tasks.schemas import BoardCard, WhiteboardRead
 from app.domains.tasks.whiteboard import THIS_WEEK_DAYS, read_whiteboard
@@ -60,7 +57,7 @@ BOARD_OBSERVE_TRIGGERS: tuple[str, ...] = (
     "stale_pulled",
     "overcommitted",
     # A write the margin reflects landed (a task edit/status move from the card
-    # detail, or a learning edit/archive); the client re-reads the new board.
+    # detail); the client re-reads the new board.
     "board_changed",
 )
 
@@ -127,20 +124,10 @@ class BoardSuggestion:
 
 
 @dataclass(frozen=True)
-class BoardLearningCard:
-    learning_id: str
-    title: str
-    lesson: str
-    evidence_count: int
-    source_date: date
-
-
-@dataclass(frozen=True)
 class BoardCoachRead:
     observation: BoardObservation | None = None
     ambient_line: str | None = None
     suggestions: list[BoardSuggestion] = field(default_factory=list)
-    learning_card: BoardLearningCard | None = None
     more: bool = False
 
 
@@ -183,38 +170,6 @@ async def _provenance(db: AsyncSession, user_id: str, signal: Signal) -> str:
         if task is not None:
             return f"Board · {task.title}"
     return "Your board"
-
-
-async def _learning_card(db: AsyncSession, user_id: str) -> BoardLearningCard | None:
-    """The active learning with the most recent evidence, or None.
-
-    Journal consent gates the card; zero evidence means no card, never a
-    fabricated one. Nothing is written.
-    """
-    if not await may_read(db, user_id, ConsentFamily.JOURNAL):
-        return None
-    recent = (
-        await db.execute(
-            select(LearningEvidence, Learning)
-            .join(Learning, Learning.id == LearningEvidence.learning_id)
-            .where(Learning.user_id == user_id, Learning.status == "active")
-            .order_by(LearningEvidence.occurred_on.desc(), LearningEvidence.created_at.desc())
-            .limit(1)
-        )
-    ).first()
-    if recent is None:
-        return None
-    evidence, learning = recent
-    count = await db.scalar(
-        select(func.count(LearningEvidence.id)).where(LearningEvidence.learning_id == learning.id)
-    )
-    return BoardLearningCard(
-        learning_id=learning.id,
-        title=learning.title,
-        lesson=learning.lesson,
-        evidence_count=int(count or 0),
-        source_date=evidence.occurred_on,
-    )
 
 
 def _days_label(days: int) -> str:
@@ -468,7 +423,6 @@ async def observe_board(
         observation=observation,
         ambient_line=ambient_line,
         suggestions=suggestions,
-        learning_card=await _learning_card(db, user_id),
         more=more,
     )
 
@@ -511,7 +465,6 @@ async def dismiss_board_signal(db: AsyncSession, user_id: str, signal_id: str) -
 __all__ = [
     "BOARD_OBSERVE_TRIGGERS",
     "BoardCoachRead",
-    "BoardLearningCard",
     "BoardObservation",
     "BoardSuggestion",
     "SuggestionKind",

@@ -77,13 +77,11 @@ DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "nutrition": 2_800,  # 4 tools, 2,566 measured
     "coaching": 2_600,  # 4 tools, 2,350 measured
     "settings": 2_500,  # 2 tools, 2,236 measured
-    "guidelines": 2_300,  # 4 tools, 2,015 measured
     "sleep": 1_800,  # 3 tools, 1,545 measured
     # Raised 2026-12-01 (#552 T2): memory__update takes domain and kind; measured 1,849.
     "memory": 2_100,
     "reflections": 1_700,  # 3 tools, 1,471 measured
     "journal": 1_500,  # 2 tools, 1,215 measured
-    "learnings": 1_100,  # 2 tools, 837 measured
     "progress": 900,  # 1 tool, 625 measured
     "health": 600,  # 1 tool, 306 measured
 }

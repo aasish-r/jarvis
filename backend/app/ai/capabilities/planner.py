@@ -62,7 +62,7 @@ _RESOLVABLE_STATUSES = ("planned", "done")
 _RESOLVABLE_BLOCK_TYPES = ("focus",)
 
 # Feedback columns a session restore does not put back; the rest are derived.
-_SESSION_FEEDBACK_NON_RESTORABLE = frozenset({"time_block_id", "learning_id"})
+_SESSION_FEEDBACK_NON_RESTORABLE = frozenset({"time_block_id"})
 
 BlockType = Literal["focus", "meeting"]
 LifeArea = Literal["work", "personal"]

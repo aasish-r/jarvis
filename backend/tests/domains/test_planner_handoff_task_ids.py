@@ -24,7 +24,6 @@ def _empty_day_plan() -> DayPlan:
         scheduled_blocks=[],
         gcal_events=[],
         unscheduled_tasks=[],
-        guidelines=[],
         digital_wellbeing=None,
     )
 
