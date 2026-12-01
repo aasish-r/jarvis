@@ -40,7 +40,8 @@ export interface MemoryListViewItem {
 }
 
 export interface MemoryListViewGroup {
-  key: MemoryGroupKey;
+  // A domain; a Pane saved before #552 may carry an old key.
+  key: string;
   label: string;
   used_when?: string;
   items: MemoryListViewItem[];
@@ -98,13 +99,17 @@ export function MemoryListView({
   const [forgottenIds, setForgottenIds] = useState<Record<string, boolean>>({});
 
   // Re-bucket by the (possibly just edited) domain so a saved move shows at once.
+  // A Pane saved before #552 carries the old group keys (people_home, rhythms, …):
+  // its items fall back to Looked up instead of vanishing.
+  const known = new Set<string>(MEMORY_GROUP_SPECS.map((spec) => spec.key));
   const byKey = new Map<MemoryGroupKey, MemoryListViewItem[]>();
-  const headings = new Map<string, string | undefined>();
   for (const group of groups) {
-    headings.set(group.key, group.used_when);
+    const groupKey: MemoryGroupKey = known.has(group.key)
+      ? (group.key as MemoryGroupKey)
+      : "looked_up";
     for (const item of group.items) {
       if (forgottenIds[item.id]) continue;
-      const key = domainById[item.id] ?? group.key;
+      const key = domainById[item.id] ?? groupKey;
       byKey.set(key, [...(byKey.get(key) ?? []), item]);
     }
   }
@@ -113,7 +118,7 @@ export function MemoryListView({
   ).map((spec) => ({
     key: spec.key,
     label: spec.label,
-    usedWhen: headings.get(spec.key) ?? spec.usedWhen,
+    usedWhen: spec.usedWhen,
     items: byKey.get(spec.key) ?? [],
   }));
   const visibleTotal = visibleGroups.reduce(

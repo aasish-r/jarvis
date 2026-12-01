@@ -55,7 +55,7 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
     await expect(
       page.getByRole("heading", { name: "What Jarvis knows" }),
     ).toBeVisible();
-    const planning = page.getByRole("list", { name: "Planning" });
+    const planning = page.getByRole("region", { name: "Planning" });
     await expect(planning).toBeVisible();
     const row = planning.getByRole("listitem").filter({ hasText: marker });
     await expect(row).toHaveCount(1);
@@ -68,14 +68,15 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
     const shown: string[] = [];
     for (const label of GROUP_LABELS) {
       if (
-        (await page.getByRole("list", { name: label, exact: true }).count()) > 0
+        (await page.getByRole("region", { name: label, exact: true }).count()) >
+        0
       ) {
         shown.push(label);
       }
     }
     expect(shown).toContain("Planning");
     for (const legacy of ["People & home", "Rhythms & schedules", "Other"]) {
-      await expect(page.getByRole("list", { name: legacy })).toHaveCount(0);
+      await expect(page.getByRole("region", { name: legacy })).toHaveCount(0);
     }
     await expect(page.getByText(/used when/i).first()).toBeVisible();
 
@@ -97,13 +98,13 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
     await page.getByRole("button", { name: /^Save/ }).first().click();
     expect((await patched).ok()).toBeTruthy();
 
-    const money = page.getByRole("list", { name: "Money" });
+    const money = page.getByRole("region", { name: "Money" });
     await expect(
       money.getByRole("listitem").filter({ hasText: marker }),
     ).toHaveCount(1);
     await expect(
       page
-        .getByRole("list", { name: "Planning" })
+        .getByRole("region", { name: "Planning" })
         .getByRole("listitem")
         .filter({ hasText: marker }),
     ).toHaveCount(0);

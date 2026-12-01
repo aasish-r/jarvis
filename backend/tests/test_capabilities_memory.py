@@ -141,7 +141,7 @@ async def test_list_memories_renders_the_view_and_returns_the_same_payload(db, s
         {
             "key": "planning",
             "label": "Planning",
-            "used_when": "Planning your day, tasks and goals",
+            "used_when": "Used when Jarvis plans or schedules",
             "items": [
                 {
                     "id": payload["groups"][0]["items"][0]["id"],

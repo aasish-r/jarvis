@@ -99,6 +99,37 @@ describe("memory.list View Component", () => {
       screen.getByText("Learned from your journal · 3 Oct"),
     ).toBeInTheDocument();
     expect(screen.getByText("Next: Tue 28 Oct, 10:00")).toBeInTheDocument();
+    // Each group is a named region (the journey script finds groups this way).
+    expect(
+      screen.getByRole("region", { name: "Planning" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a Pane saved before #552 under Looked up instead of empty", () => {
+    const old: MemoryListViewPayload = {
+      total: 1,
+      enabled: true,
+      groups: [
+        {
+          key: "people_home",
+          label: "People & home",
+          items: [
+            {
+              id: "m9",
+              text: "Amma's birthday is 14 Nov",
+              category: "person",
+              kind: "fact",
+              provenance: "You told me · 1 Sep",
+              next: null,
+            },
+          ],
+        },
+      ],
+    };
+    render(<ViewComponentHost componentId="memory.list" payload={old} />);
+
+    expect(screen.getByText("Amma's birthday is 14 Nov")).toBeInTheDocument();
+    expect(screen.getByText("Looked up")).toBeInTheDocument();
   });
 
   it("ends on the quiet footer line", () => {

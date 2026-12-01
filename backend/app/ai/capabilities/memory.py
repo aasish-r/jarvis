@@ -68,13 +68,14 @@ _DOMAIN_ORDER: tuple[MemoryDomain, ...] = (
     "food",
     "looked_up",
 )
+# Same words as MEMORY_GROUP_SPECS in frontend/src/types/memories.ts.
 USED_WHEN: dict[str, str] = {
-    "everywhere": "Every conversation",
-    "planning": "Planning your day, tasks and goals",
-    "money": "Looking at your spending",
-    "health": "Looking at health, fitness and sleep",
-    "food": "Looking at what you eat",
-    "looked_up": "Only when you ask (never loaded on its own)",
+    "everywhere": "Used in every conversation",
+    "planning": "Used when Jarvis plans or schedules",
+    "money": "Used when Jarvis looks at your money",
+    "health": "Used when Jarvis looks at your health",
+    "food": "Used when Jarvis looks at your food",
+    "looked_up": "Only used when Jarvis looks it up",
 }
 # The domains and kinds the model may name when it saves or moves a memory.
 StatedMemoryKind = Literal["fact", "preference", "rule", "lesson"]

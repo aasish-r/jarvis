@@ -46,25 +46,64 @@ def _seed(connection) -> None:
             "VALUES ('user-1', 'fold@example.com', 'hash', 'Fold', '{}', 'Asia/Kolkata')"
         )
     )
+    # The owner already told Jarvis one of these as a memory.
+    connection.execute(
+        text(
+            "INSERT INTO memories (id, user_id, text, category, domain, kind, source, status) "
+            "VALUES ('m-existing', 'user-1', 'Walk after lunch', 'other', 'everywhere', "
+            "'fact', 'user_stated', 'active')"
+        )
+    )
     guidelines = [
-        ("g-weekdays", "MTWTF--", "active", True, "No meetings before 10"),
-        ("g-every-day", "MTWTFSS", "active", False, "Walk after lunch"),
-        ("g-archived", "MTWTFSS", "archived", False, "Old rule"),
+        ("g-weekdays", "generic", "MTWTF--", "active", True, {"text": "No meetings before 10"}),
+        ("g-every-day", "generic", "MTWTFSS", "active", False, {"text": "Stretch hourly"}),
+        ("g-duplicate", "generic", "MTWTFSS", "active", False, {"text": "walk after  lunch"}),
+        ("g-off", "generic", "-------", "active", False, {"text": "No meetings after 6pm"}),
+        ("g-archived", "generic", "MTWTFSS", "archived", False, {"text": "Old rule"}),
+        # Written before guidelines were text-first (7dc4185b).
+        (
+            "g-budget",
+            "time_budget",
+            "MTWTF--",
+            "active",
+            False,
+            {
+                "kind": "time_budget",
+                "category": "deep_work",
+                "target_minutes": 240,
+                "period": "daily",
+            },
+        ),
+        (
+            "g-legacy-rule",
+            "rule",
+            "MTWTFSS",
+            "active",
+            True,
+            {"kind": "rule", "type": "no_meetings_after", "start_time": "18:00"},
+        ),
     ]
-    for gid, mask, status, is_hard, rule in guidelines:
+    for gid, kind, mask, status, is_hard, params in guidelines:
         connection.execute(
             text(
                 "INSERT INTO guidelines (id, user_id, kind, is_hard, dow_mask, status, params) "
-                "VALUES (:id, 'user-1', 'generic', :hard, :mask, :status, :params)"
+                "VALUES (:id, 'user-1', :kind, :hard, :mask, :status, :params)"
             ),
             {
                 "id": gid,
+                "kind": kind,
                 "hard": is_hard,
                 "mask": mask,
                 "status": status,
-                "params": json.dumps({"text": rule}),
+                "params": json.dumps(params),
             },
         )
+    connection.execute(
+        text(
+            "INSERT INTO input_sources (id, user_id, type, content, date, extraction_status) "
+            "VALUES ('js-1', 'user-1', 'journal', 'Entry', '2026-11-29', 'done')"
+        )
+    )
     learnings = [
         ("l-short", "Protect mornings", "Deep work lands before the inbox.", "active"),
         ("l-long", "Long one", LONG_LESSON, "active"),
@@ -78,6 +117,12 @@ def _seed(connection) -> None:
             ),
             {"id": lid, "title": title, "lesson": lesson, "status": status},
         )
+    connection.execute(
+        text(
+            "INSERT INTO learnings (id, user_id, title, lesson, status, input_source_id) "
+            "VALUES ('l-journal', 'user-1', 'Sleep', 'Screens off by 10', 'active', 'js-1')"
+        )
+    )
     connection.execute(
         text(
             "INSERT INTO learning_evidence (id, learning_id, user_id, occurred_on, polarity, "
@@ -118,7 +163,8 @@ def _memories(engine) -> dict[str, dict]:
         rows = connection.execute(
             text(
                 "SELECT text, domain, kind, category, schedule, source, status, "
-                "source_ref_type, source_ref_id FROM memories"
+                "source_ref_type, source_ref_id, source_quote FROM memories "
+                "WHERE source_ref_id IS NOT NULL"
             )
         ).mappings()
         return {row["source_ref_id"]: dict(row) for row in rows}
@@ -141,7 +187,23 @@ def test_fold_copies_active_guidelines_and_learnings_then_drops_them(tmp_path):
     command.upgrade(config, FOLD_REVISION)
 
     copied = _memories(engine)
-    assert set(copied) == {"g-weekdays", "g-every-day", "l-short", "l-long"}
+    # g-duplicate matches the owner's existing memory, so it is not copied again;
+    # l-short is keyed by its block feedback, l-journal by its journal entry.
+    assert set(copied) == {
+        "g-weekdays",
+        "g-every-day",
+        "g-off",
+        "g-budget",
+        "g-legacy-rule",
+        "fb-1",
+        "l-long",
+        "js-1",
+    }
+    with engine.connect() as connection:
+        walks = connection.execute(
+            text("SELECT COUNT(*) FROM memories WHERE lower(text) LIKE 'walk after%'")
+        ).scalar_one()
+    assert walks == 1
 
     weekdays = copied["g-weekdays"]
     assert weekdays["text"] == "No meetings before 10"
@@ -153,11 +215,25 @@ def test_fold_copies_active_guidelines_and_learnings_then_drops_them(tmp_path):
     # A rule on every day carries no schedule: no weekdays means every day.
     assert copied["g-every-day"]["schedule"] is None
     assert copied["g-every-day"]["kind"] == "rule"
+    # Off on every day: kept, but it never loads (not a rule for every day).
+    assert copied["g-off"]["domain"] == "looked_up"
+    # Older structured guidelines are worded from their params.
+    assert copied["g-budget"]["text"] == "4 hours of deep work a day"
+    assert json.loads(copied["g-budget"]["schedule"]) == {"weekdays": [0, 1, 2, 3, 4]}
+    assert copied["g-legacy-rule"]["text"] == "No meetings after 18:00"
 
-    short = copied["l-short"]
+    # A learning from block feedback points at the feedback and quotes its note.
+    short = copied["fb-1"]
     assert short["text"] == "Protect mornings: Deep work lands before the inbox."
     assert (short["domain"], short["kind"]) == ("planning", "lesson")
-    assert short["source_ref_type"] == "learning"
+    assert (short["source_ref_type"], short["source_quote"]) == (
+        "session_feedback",
+        "Mornings work",
+    )
+    # A learning approved from the journal keeps that provenance.
+    journal = copied["js-1"]
+    assert (journal["source"], journal["source_ref_type"]) == ("journal_extracted", "input_source")
+    assert journal["text"] == "Sleep: Screens off by 10"
     # "title: lesson" would pass 500 characters, so the lesson stands alone.
     long = copied["l-long"]
     assert not long["text"].startswith("Long one")
@@ -203,7 +279,16 @@ def test_fold_downgrade_recreates_empty_tables_and_keeps_memories(tmp_path):
     with engine.connect() as connection:
         for table in DROPPED_TABLES:
             assert connection.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar_one() == 0
-    assert set(_memories(engine)) == {"g-weekdays", "g-every-day", "l-short", "l-long"}
+    assert set(_memories(engine)) == {
+        "g-weekdays",
+        "g-every-day",
+        "g-off",
+        "g-budget",
+        "g-legacy-rule",
+        "fb-1",
+        "l-long",
+        "js-1",
+    }
 
     # The recreated tables take writes again, and the round trip is repeatable.
     with engine.begin() as connection:

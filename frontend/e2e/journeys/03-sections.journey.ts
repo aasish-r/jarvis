@@ -6,10 +6,8 @@ import { watchErrors } from "../support";
 const ROUTES = [
   "/",
   "/journal",
-  "/learnings",
   "/goals",
   "/notes",
-  "/guidelines",
   "/progress",
   "/tasks",
   "/money",
