@@ -7,11 +7,16 @@ tests pin that it edits and stops a date-set habit on any day, that the Goals
 payload carries the rule the row's editor opens, and that history is untouched.
 """
 
+from datetime import date
+
 from app.core.auth.service import create_token
 from app.domains.tasks.models import Task, TaskSeries
 from app.domains.tasks.recurrence import repeat_payload
 
 MONTHLY_RULE = {"freq": "monthly", "month_day": 1}
+# A month day about ten days from today, so no occurrence falls on today (or
+# on the day either side, whatever the user's timezone) when the test runs.
+OFF_TODAY_RULE = {"freq": "monthly", "month_day": (date.today().day + 9) % 28 + 1}
 
 
 def _headers(user_id: str) -> dict[str, str]:
@@ -65,7 +70,7 @@ async def test_a_date_set_series_is_edited_through_the_series_route(client, db, 
 async def test_a_date_set_habit_is_stopped_from_a_non_habit_day(client, db, sample_user):
     """A monthly rule created mid-month has no row today, yet the stop is reachable."""
     goal = await _goal(client, sample_user)
-    created = await _series(client, sample_user, goal_id=goal["id"])
+    created = await _series(client, sample_user, goal_id=goal["id"], repeat=OFF_TODAY_RULE)
     series_id = created["series_id"]
     assert await _rows(db, series_id) == []
 
