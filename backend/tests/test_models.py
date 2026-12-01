@@ -53,7 +53,6 @@ async def test_all_tables_created(db):
         "physical_fitness_logs",
         "nutrition_logs",
         "sleep_logs",
-        "mental_fitness_logs",
         "generic_events",
         "ai_audit_logs",
     }

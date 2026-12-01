@@ -32,7 +32,6 @@ _TRIAGE_TASKS_AND_FITNESS = {
     "has_fitness": True,
     "has_nutrition": False,
     "has_sleep": False,
-    "has_mental": False,
     "has_events": False,
 }
 
@@ -41,7 +40,6 @@ _REFLEXIVE_TRIAGE = {
     "has_fitness": False,
     "has_nutrition": False,
     "has_sleep": True,
-    "has_mental": False,
     "has_events": False,
     "has_goal_progress": True,
 }
@@ -127,6 +125,63 @@ async def test_triage_selects_domains_and_items_are_typed():
     assert llm.calls[0]["response_model"].__name__ == "TriageResult"
     assert llm.calls[1]["response_model"].__name__ == "FullExtractionResult"
     assert "Run 5k" in llm.calls[1]["system"]
+
+
+async def test_mood_mentions_extract_nothing_while_meals_and_workouts_still_do():
+    """#550: mood logging is gone. The prompt no longer offers mood/mental, and an
+    item the model still invents is dropped at the typed boundary, so it can never
+    become a suggestion or a mental log."""
+    llm = _QueueLLM(
+        {"has_fitness": True, "has_nutrition": True, "has_mental": True},
+        {
+            "items": [
+                _item(
+                    type="mood",
+                    body_text="Felt calm and happy",
+                    parsed_data={"session_type": "mood", "mood_score": 4},
+                ),
+                _item(
+                    type="mental",
+                    body_text="Meditated 10 minutes",
+                    parsed_data={"session_type": "meditation", "duration_minutes": 10},
+                ),
+                _item(
+                    type="meal",
+                    body_text="200g paneer",
+                    parsed_data={
+                        "meal_type": "lunch",
+                        "date": "2026-05-15",
+                        "description": "200g paneer",
+                        "ingredients": [
+                            {"raw_text": "200g paneer", "name": "paneer", "qty": 200, "unit": "g"}
+                        ],
+                    },
+                ),
+                _item(
+                    type="workout",
+                    body_text="Went for a 5k run",
+                    parsed_data={
+                        "log_type": "workout",
+                        "exercise_name": "running",
+                        "duration_minutes": 30,
+                    },
+                ),
+            ]
+        },
+    )
+
+    result = await extract_items(
+        None,
+        "u1",
+        "Felt calm and happy. Meditated. Ate 200g paneer. Went for a run.",
+        today=TODAY,
+        llm=llm,
+    )
+
+    assert [item.type for item in result.items] == ["meal", "workout"]
+    assert "has_mental," not in llm.calls[0]["system"]
+    assert '"mood"' not in llm.calls[1]["system"]
+    assert '"mental"' not in llm.calls[1]["system"]
 
 
 async def test_no_domains_short_circuits_before_extraction():
@@ -350,7 +405,6 @@ def test_every_materializer_type_has_a_typed_input_model():
     from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
     from app.domains.goals.schemas import GoalProgressCreate
     from app.domains.learnings.schemas import LearningCreate
-    from app.domains.mental.schemas import MentalFitnessLogCreate
     from app.domains.nutrition.schemas import NutritionCreate
     from app.domains.sleep.schemas import SleepLogCreate
     from app.domains.tasks.schemas import TaskCreate
@@ -360,7 +414,8 @@ def test_every_materializer_type_has_a_typed_input_model():
     assert TYPED_ITEM_MODELS["workout"] is FitnessCreate
     assert TYPED_ITEM_MODELS["weight"] is WeightLogCreate
     assert TYPED_ITEM_MODELS["sleep"] is SleepLogCreate
-    assert TYPED_ITEM_MODELS["mental"] is MentalFitnessLogCreate
+    assert "mental" not in TYPED_ITEM_MODELS
+    assert "mood" not in TYPED_ITEM_MODELS
     assert TYPED_ITEM_MODELS["event"] is GenericEventCreate
     assert TYPED_ITEM_MODELS["goal_progress"] is GoalProgressCreate
     assert TYPED_ITEM_MODELS["learning"] is LearningCreate

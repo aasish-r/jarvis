@@ -76,7 +76,6 @@ DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "guidelines": 2_300,  # 4 tools, 2,015 measured
     "sleep": 1_800,  # 3 tools, 1,545 measured
     "memory": 1_800,  # 2 tools, 1,534 measured
-    "mental": 1_700,  # 2 tools, 1,499 measured
     "reflections": 1_700,  # 3 tools, 1,471 measured
     "journal": 1_500,  # 2 tools, 1,215 measured
     "learnings": 1_100,  # 2 tools, 837 measured

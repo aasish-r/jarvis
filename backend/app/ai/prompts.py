@@ -23,8 +23,6 @@ BASE_EXTRACTION_ITEM_TYPES = (
     "meal",
     "meal_skip",
     "sleep",
-    "mood",
-    "mental",
     "event",
     "goal_progress",
     "fitness_milestone",
@@ -52,7 +50,7 @@ def triage_prompt(journal_text: str) -> tuple[str, str]:
         f"{WITNESS_FRAMING}\n\n"
         "Determine which life domains are mentioned in this journal entry. "
         "Return JSON with boolean fields: has_tasks, has_fitness, has_nutrition, "
-        "has_sleep, has_mental, has_events, has_goal_progress, has_task_action, "
+        "has_sleep, has_events, has_goal_progress, has_task_action, "
         "has_journal_reflection, has_physical_health_issues, has_mental_health_issues. "
         "Only set true if the entry explicitly mentions or clearly implies "
         "activity in that domain.\n\n"
@@ -166,7 +164,7 @@ def extraction_prompt(
         wellbeing_block = (
             "\n\nUser's wellbeing today (from browser-attention tracker — optional grounding):\n"
             f"{json.dumps(wellbeing_context, indent=2, default=str)}\n"
-            "Use this only to ground reflection items (goal_progress, mood). "
+            "Use this only to ground reflection items (goal_progress). "
             "Do NOT fabricate tasks or events from it."
         )
 
@@ -357,8 +355,6 @@ def extraction_prompt(
         "'saw my abs').\n"
         "  - sleep: {bed_time (HH:MM), wake_time (HH:MM), quality_score (1-5), "
         "nap_minutes, notes}\n"
-        "  - mood/mental: {session_type, duration_minutes, mood_score (1-5), "
-        "energy_level (1-5), emotional_notes}\n"
         "  - event: {event_type, category, data}\n"
         "  - goal_progress: {sentiment (1-5, where 1=frustrated 3=neutral 5=elated), "
         "note (what the user said about their progress)}\n"
@@ -410,8 +406,8 @@ def reparse_prompt(body_text: str, goals: list[dict], today: date | None = None)
         "Parse this single item into structured data. "
         f"Today's date: {today_str}\n\n"
         "Return JSON with:\n"
-        '- type: one of "task", "workout", "weight", "meal", "sleep", "mood", '
-        '"mental", "event", "goal_progress", "fitness_milestone"\n'
+        '- type: one of "task", "workout", "weight", "meal", "sleep", "event", '
+        '"goal_progress", "fitness_milestone"\n'
         "- body_text: the text as-is\n"
         "- parsed_data: structured fields relevant to the type. Task schema:\n"
         "- confidence: number from 0.0 to 1.0 indicating how confidently the item was extracted\n"

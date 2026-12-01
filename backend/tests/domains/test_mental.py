@@ -26,98 +26,10 @@ async def auth_headers(client):
     return {"Authorization": f"Bearer {res.json()['token']}"}
 
 
-async def test_create_focus_session(client, auth_headers):
-    res = await client.post(
-        "/api/mental/logs",
-        headers=auth_headers,
-        json={
-            "date": "2026-04-29",
-            "session_type": "focus",
-            "duration_minutes": 45,
-            "flow_state": True,
-        },
-    )
-    assert res.status_code == 200
-    assert res.json()["flow_state"] is True
-
-
-async def test_create_mental_log_declares_mental_effect(client, auth_headers):
-    res = await client.post(
-        "/api/mental/logs",
-        headers=auth_headers,
-        json={"date": "2026-04-29", "session_type": "focus"},
-    )
-    assert res.status_code == 200, res.text
-    assert res.headers.get("x-data-effects") == "mental"
-
-
-async def test_create_meditation(client, auth_headers):
-    res = await client.post(
-        "/api/mental/logs",
-        headers=auth_headers,
-        json={
-            "date": "2026-04-29",
-            "session_type": "meditation",
-            "duration_minutes": 15,
-        },
-    )
-    assert res.json()["session_type"] == "meditation"
-
-
-async def test_create_mood_entry(client, auth_headers):
-    res = await client.post(
-        "/api/mental/logs",
-        headers=auth_headers,
-        json={
-            "date": "2026-04-29",
-            "session_type": "mood",
-            "mood_score": 7,
-            "energy_level": 8,
-        },
-    )
-    assert res.json()["mood_score"] == 7
-
-
-async def test_list_mental(client, auth_headers):
-    await client.post(
-        "/api/mental/logs",
-        headers=auth_headers,
-        json={"date": "2026-04-29", "session_type": "focus"},
-    )
+async def test_mental_log_crud_is_gone(client, auth_headers):
+    """#550 removed mood logging: the log endpoints no longer exist."""
     res = await client.get("/api/mental/logs", headers=auth_headers)
-    assert len(res.json()) == 1
-
-
-async def test_update_mental(client, auth_headers):
-    c = await client.post(
-        "/api/mental/logs",
-        headers=auth_headers,
-        json={"date": "2026-04-29", "session_type": "focus"},
-    )
-    lid = c.json()["id"]
-    res = await client.patch(
-        f"/api/mental/logs/{lid}", headers=auth_headers, json={"status": "confirmed"}
-    )
-    assert res.json()["status"] == "confirmed"
-
-
-async def test_mental_user_scoped(client):
-    r1 = await client.post(
-        "/api/auth/register", json={"email": "u1@e.com", "password": "p", "name": "U1"}
-    )
-    r2 = await client.post(
-        "/api/auth/register", json={"email": "u2@e.com", "password": "p", "name": "U2"}
-    )
-    h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
-    h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
-    await client.post(
-        "/api/mental/logs", headers=h1, json={"date": "2026-04-29", "session_type": "focus"}
-    )
-    await client.post(
-        "/api/mental/logs", headers=h2, json={"date": "2026-04-29", "session_type": "focus"}
-    )
-    assert len((await client.get("/api/mental/logs", headers=h1)).json()) == 1
-    assert len((await client.get("/api/mental/logs", headers=h2)).json()) == 1
+    assert res.status_code in {404, 405}
 
 
 async def test_focus_habits_seed_defaults_on_first_read(client, auth_headers):
@@ -302,6 +214,12 @@ async def test_focus_dashboard_correlates_planner_blocks_with_wellbeing(client, 
     assert body["blocks"][0]["focused_minutes"] == 71
     assert body["blocks"][0]["top_distraction"] == "x.com"
     assert body["top_distractions"][0]["label"] == "x.com"
+    # Focus minutes come from focus blocks alone (planned minus distracted), and
+    # the mood-derived quality score is gone (#550).
+    assert body["stats"]["actual_focus_minutes"] == 71
+    assert "quality_score" not in body["stats"]
+    summary = await mental_service.get_focus_summary(db, user.id, date(2026, 6, 27))
+    assert summary["today_focus_minutes"] == 71
 
 
 async def test_focus_overview_separates_in_block_and_day_wide_distraction(client, auth_headers, db):

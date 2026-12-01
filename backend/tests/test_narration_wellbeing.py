@@ -132,6 +132,29 @@ async def test_aggregate_day_uses_task_completion_time_not_open_task_edits(db, s
     assert data["tasks_completed"] == [{"title": "Finished task", "goal_id": None}]
 
 
+@pytest.mark.asyncio
+async def test_aggregate_day_has_no_mental_key_and_still_builds(db, sample_user):
+    """#550 removed mood logging: the reflection aggregate never carries `mental`."""
+    day = date(2026, 8, 3)
+    sample_user.timezone = "UTC"
+    db.add(
+        Task(
+            user_id=sample_user.id,
+            title="Wrote the report",
+            status="done",
+            completed_at=datetime(2026, 8, 3, 12, tzinfo=UTC),
+        )
+    )
+    await db.flush()
+
+    data = await aggregate_day(db, sample_user.id, day)
+
+    assert "mental" not in data
+    assert data["tasks_completed"] == [{"title": "Wrote the report", "goal_id": None}]
+    system, user = daily_reflection_prompt("Sam", 3, data)
+    assert system and user
+
+
 def test_daily_reflection_prompt_prohibits_calling_attention_physical_activity():
     today_data = {
         "wellbeing": {

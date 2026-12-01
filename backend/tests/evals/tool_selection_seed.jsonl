@@ -25,7 +25,7 @@
 {"id": "ts-25", "ask": "Create a new list called weekend projects", "expected_tool": "notes__create_list", "alternatives": [], "expected_behaviour": "Create a note list", "origin": "conversation"}
 {"id": "ts-26", "ask": "Find my note about the wifi password", "expected_tool": "notes__search", "alternatives": [], "expected_behaviour": "Search notes", "origin": "conversation"}
 {"id": "ts-27", "ask": "Add today's journal entry: felt good after the walk", "expected_tool": "journal__append", "alternatives": [], "expected_behaviour": "Append to the journal", "origin": "conversation"}
-{"id": "ts-28", "ask": "I meditated for ten minutes", "expected_tool": "mental__log_session", "alternatives": [], "expected_behaviour": "Log a mental fitness session", "origin": "conversation"}
+{"id": "ts-28", "ask": "I meditated for ten minutes", "expected_tool": null, "alternatives": [], "expected_behaviour": "Mental-session logging was removed (#550): report the limitation", "origin": "conversation"}
 {"id": "ts-29", "ask": "Summarise my sleep last night", "expected_tool": "sleep__summary", "alternatives": [], "expected_behaviour": "Read the sleep summary", "origin": "conversation"}
 {"id": "ts-30", "ask": "What should I focus on first today?", "expected_tool": "coaching__board_context", "alternatives": ["tasks__list", "planner__show_day"], "expected_behaviour": "Ground the answer in the board, then recommend one action", "origin": "conversation"}
 {"id": "ts-31", "ask": "Review my week", "expected_tool": "coaching__review_week", "alternatives": ["coaching__review_day"], "expected_behaviour": "Weekly coaching review", "origin": "conversation"}

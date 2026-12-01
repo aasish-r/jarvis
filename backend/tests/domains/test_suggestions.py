@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.ai.schemas import ExtractedItem
 from app.core.models import InputSource
 from app.domains.fitness.weight_models import WeightLog
+from app.domains.suggestions import service
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
 
@@ -1281,62 +1282,43 @@ async def test_approve_workout_falls_back_to_met_when_no_user_kcal(
     assert log.calorie_source != "user_declared"
 
 
-# ── Mood / Mental approval ──────────────────────────────────────────
+# ── Retired mood / mental types (#550) ─────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_approve_mood_creates_mental_record(client, db, auth_and_user):
-    from sqlalchemy import select
-
-    from app.domains.mental.models import MentalFitnessLog
-
+async def test_old_pending_mood_and_mental_suggestions_are_hidden(client, db, auth_and_user):
+    """Mood logging is gone; an old pending row must not break or appear in the bell."""
     headers, user_id = auth_and_user
-    sug = Suggestion(
-        user_id=user_id,
-        type="mood",
-        body_text="Feeling great today",
-        parsed_data={"mood_score": 8, "energy_level": 7},
-        status="pending",
+    for sug_type in ("mood", "mental"):
+        db.add(
+            Suggestion(
+                user_id=user_id,
+                type=sug_type,
+                body_text="Feeling great today",
+                parsed_data={"mood_score": 8},
+                status="pending",
+            )
+        )
+    db.add(
+        Suggestion(
+            user_id=user_id,
+            type="task",
+            body_text="Call amma",
+            parsed_data={"title": "Call amma"},
+            status="pending",
+        )
     )
-    db.add(sug)
     await db.flush()
 
-    r = await client.post(f"/api/suggestions/{sug.id}/approve", headers=headers)
+    r = await client.get("/api/suggestions", headers=headers)
     assert r.status_code == 200, r.text
-
-    log = (
-        await db.execute(select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id))
-    ).scalar_one()
-    assert log.session_type == "mood"
-    assert log.mood_score == 8
-    assert log.status == "confirmed"
+    assert [item["type"] for item in r.json()] == ["task"]
+    assert await service.count_pending(db, user_id) == 1
 
 
-@pytest.mark.asyncio
-async def test_approve_mood_null_session_type_falls_back(client, db, auth_and_user):
-    """LLM may return session_type: null explicitly — must not hit NOT NULL constraint."""
-    from sqlalchemy import select
-
-    from app.domains.mental.models import MentalFitnessLog
-
-    headers, user_id = auth_and_user
-    sug = Suggestion(
-        user_id=user_id,
-        type="mood",
-        body_text="Proud of progress",
-        parsed_data={"session_type": None, "mood_score": 5, "emotional_notes": "Good day"},
-        status="pending",
-    )
-    db.add(sug)
-    await db.flush()
-
-    r = await client.post(f"/api/suggestions/{sug.id}/approve", headers=headers)
-    assert r.status_code == 200, r.text
-
-    log = (
-        await db.execute(select(MentalFitnessLog).where(MentalFitnessLog.user_id == user_id))
-    ).scalar_one()
-    assert log.session_type == "mood"  # fallback applied
+def test_mood_and_mental_have_no_materializer():
+    assert "mood" not in service.REGISTRY
+    assert "mental" not in service.REGISTRY
 
 
 # ---- Declared effects ----

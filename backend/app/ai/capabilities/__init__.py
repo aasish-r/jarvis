@@ -72,10 +72,6 @@ from app.ai.capabilities.memory import (
     restore_memory_capability,
     update_memory_capability,
 )
-from app.ai.capabilities.mental import (
-    delete_mental_log_capability,
-    log_mental_session_capability,
-)
 from app.ai.capabilities.notes import (
     add_note_capability,
     create_note_list_capability,
@@ -292,8 +288,6 @@ def build_default_registry() -> CapabilityRegistry:
         log_sleep_capability,
         sleep_summary_capability,
         delete_sleep_log_capability,
-        log_mental_session_capability,
-        delete_mental_log_capability,
         journal_append_capability,
         journal_read_capability,
         journal_search_capability,

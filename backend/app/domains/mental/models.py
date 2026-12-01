@@ -16,22 +16,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.models import Base, OwnedBase, TimestampMixin
-
-
-class MentalFitnessLog(OwnedBase, TimestampMixin):
-    __tablename__ = "mental_fitness_logs"
-
-    source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
-    date: Mapped[date] = mapped_column(Date, nullable=False)
-    session_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    mood_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    energy_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    distraction_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    flow_state: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    emotional_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending_review")
+from app.core.models import Base
 
 
 class MentalFocusHabit(Base):

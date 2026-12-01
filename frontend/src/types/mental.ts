@@ -33,7 +33,6 @@ export interface MentalFocusHabitState {
 export interface MentalFocusStats {
   planned_focus_minutes: number;
   actual_focus_minutes: number;
-  quality_score: number | null;
   distraction_opens: number;
   slipped_minutes: number;
 }

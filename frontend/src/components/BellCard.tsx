@@ -107,9 +107,6 @@ const FIELD_LABELS: Record<string, string> = {
   wake_time: "Wake time",
   quality_score: "Quality score",
   nap_minutes: "Nap (min)",
-  // mental
-  session_type: "Session type",
-  mood_score: "Mood score",
 };
 
 function humanizeKey(key: string): string {

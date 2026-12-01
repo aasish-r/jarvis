@@ -27,7 +27,6 @@ from app.ai.capabilities.fitness import (
     RestoreWeightInput,
     WeightTrendInput,
 )
-from app.ai.capabilities.mental import LogMentalSessionInput
 from app.ai.capabilities.nutrition import (
     LogMealInput,
     NutritionLogInput,
@@ -40,7 +39,6 @@ from app.ai.schemas import ExtractedItem, FullExtractionResult
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
 from app.domains.foods.models import FoodItem, MealIngredient
-from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
 
@@ -49,7 +47,6 @@ LOGGING_CAPABILITIES = (
     "fitness.log_weight",
     "nutrition.log_meal",
     "sleep.log",
-    "mental.log_session",
 )
 
 
@@ -655,23 +652,3 @@ async def test_sleep_summary_reads_real_sleep_rows(db, sample_user):
 
     assert result.views[0].component_id == "sleep.summary"
     assert [log["nap_minutes"] for log in result.views[0].params["logs"]] == [20]
-
-
-@pytest.mark.asyncio
-async def test_mental_log_capability_persists_a_session_without_a_pane(db, sample_user):
-    capability = _registry().get("mental.log_session")
-
-    result = await capability.run(
-        _context(db, sample_user.id),
-        LogMentalSessionInput(session_type="meditation", mood_score=7, duration_minutes=15),
-    )
-
-    logs = await _rows(db, MentalFitnessLog, sample_user.id)
-    assert len(logs) == 1
-    assert logs[0].mood_score == 7
-    assert logs[0].status == "confirmed"
-    assert result.undo is not None
-    assert result.undo.capability == "mental.delete_log"
-    assert result.undo.params == {"log_id": logs[0].id}
-    assert result.views == []
-    assert "mood 7/10" in result.output["summary"]

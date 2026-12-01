@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import day_bounds
 from app.domains.fitness.models import PhysicalFitnessLog
-from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
 from app.domains.tasks.models import Task
@@ -75,19 +74,6 @@ async def aggregate_day(db: AsyncSession, user_id: str, day: date) -> dict:
         data["nutrition"] = [
             {"meal_type": item.meal_type, "description": item.description}
             for item in nutrition_list
-        ]
-
-    mental = await db.execute(
-        select(MentalFitnessLog).where(
-            MentalFitnessLog.user_id == user_id,
-            MentalFitnessLog.date == day,
-            MentalFitnessLog.status == "confirmed",
-        )
-    )
-    if mental_list := list(mental.scalars().all()):
-        data["mental"] = [
-            {"type": item.session_type, "mood": item.mood_score, "energy": item.energy_level}
-            for item in mental_list
         ]
 
     try:
