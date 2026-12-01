@@ -60,11 +60,12 @@ VISIBLE_MEMORY_CAPABILITIES = {
     "memory.list",
     "memory.update",
     "memory.forget",
+    "memory.search",
 }
 HIDDEN_MEMORY_CAPABILITIES = {"memory.restore", "memory.clear_all"}
 
 
-def test_memory_exposure_is_four_visible_and_two_hidden():
+def test_memory_exposure_is_five_visible_and_two_hidden():
     registry = build_default_registry()
 
     visible = {
@@ -138,13 +139,15 @@ async def test_list_memories_renders_the_view_and_returns_the_same_payload(db, s
     assert payload["enabled"] is True
     assert payload["groups"] == [
         {
-            "key": "rhythms",
-            "label": "Rhythms & schedules",
+            "key": "planning",
+            "label": "Planning",
+            "used_when": "Planning your day, tasks and goals",
             "items": [
                 {
                     "id": payload["groups"][0]["items"][0]["id"],
                     "text": "The maid comes Tuesdays",
                     "category": "schedule",
+                    "kind": "fact",
                     "provenance": payload["groups"][0]["items"][0]["provenance"],
                     "next": None,
                 }
@@ -166,21 +169,18 @@ async def test_list_groups_by_category_and_omits_empty_groups(db, sample_user):
     result = await _run(registry, db, sample_user, "memory.list", {})
     groups = result.output["groups"]
 
-    assert [group["key"] for group in groups] == [
-        "people_home",
-        "rhythms",
-        "preferences",
-        "other",
-    ]
-    assert [group["label"] for group in groups] == [
-        "People & home",
-        "Rhythms & schedules",
-        "Preferences",
-        "Other",
-    ]
-    people = [item["text"] for item in groups[0]["items"]]
-    assert set(people) == {"Arjun is my brother", "Home is in Indiranagar"}
-    assert [item["text"] for item in groups[1]["items"]] == ["the maid comes Tuesdays"]
+    # Grouped by domain: schedules are Planning, the rest (person, home, preference,
+    # other) default to Looked up. Empty groups are omitted.
+    assert [group["key"] for group in groups] == ["planning", "looked_up"]
+    assert [group["label"] for group in groups] == ["Planning", "Looked up"]
+    assert all(group["used_when"] for group in groups)
+    assert [item["text"] for item in groups[0]["items"]] == ["the maid comes Tuesdays"]
+    assert {item["text"] for item in groups[1]["items"]} == {
+        "Arjun is my brother",
+        "Home is in Indiranagar",
+        "no caffeine after 2pm",
+        "want to visit Ladakh",
+    }
     assert result.output["total"] == 5
 
 
@@ -675,3 +675,69 @@ def test_private_masks_for_call_reads_only_a_private_remember():
     patterns = private_masks_for_call("memory__remember", {"text": _PAN, "private": "pan"})
     assert patterns and all(not p.search("nothing here") for p in patterns)
     assert any(p.search(f"my pan is {_PAN.lower()}") for p in patterns)
+
+
+# --- Scoped memory (#552 T2) --------------------------------------------------
+
+
+async def test_search_finds_a_looked_up_memory_by_plain_words(db, sample_user):
+    await _memory(db, sample_user, "Passport expires 14 March 2031", domain="looked_up")
+    await _memory(db, sample_user, "No meetings before 10", domain="planning", kind="rule")
+    registry = build_default_registry()
+
+    result = await _run(registry, db, sample_user, "memory.search", {"query": "passport expiry"})
+
+    assert [m["text"] for m in result.output["matches"]] == ["Passport expires 14 March 2031"]
+    none = await _run(registry, db, sample_user, "memory.search", {"query": "visa"})
+    assert none.output["matches"] == []
+
+
+async def test_remember_names_the_group_and_keeps_the_domain_kind_and_quote(db, sample_user):
+    registry = build_default_registry()
+
+    result = await _run(
+        registry,
+        db,
+        sample_user,
+        "memory.remember",
+        {"text": "No meetings before 10", "domain": "planning", "kind": "rule"},
+    )
+
+    assert result.output["saved"] is True
+    assert result.output["saved_under"] == "Planning"
+    assert (result.output["domain"], result.output["kind"]) == ("planning", "rule")
+
+
+async def test_a_ninth_everywhere_remember_writes_nothing_and_lists_the_eight(db, sample_user):
+    for index in range(8):
+        await _memory(db, sample_user, f"Always {index}", domain="everywhere")
+    registry = build_default_registry()
+
+    result = await _run(
+        registry,
+        db,
+        sample_user,
+        "memory.remember",
+        {"text": "A ninth", "domain": "everywhere"},
+    )
+
+    assert result.output["saved"] is False
+    assert len(result.output["everywhere"]) == 8
+    assert result.undo is None
+
+
+async def test_update_can_move_a_memory_and_a_corrected_preference_is_not_a_fact(db, sample_user):
+    fact = await _memory(db, sample_user, "Coffee at 8", category="other", domain="looked_up")
+    registry = build_default_registry()
+
+    moved = await _run(
+        registry, db, sample_user, "memory.update", {"memory_id": fact.id, "domain": "food"}
+    )
+    assert moved.output["saved_under"] == "Food"
+    assert moved.undo.params["domain"] == "looked_up"
+
+    corrected = await _run(
+        registry, db, sample_user, "memory.update", {"memory_id": fact.id, "category": "preference"}
+    )
+    assert corrected.output["kind"] == "preference"
+    assert corrected.output["domain"] == "food"

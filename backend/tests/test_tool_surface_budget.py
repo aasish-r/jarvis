@@ -32,7 +32,11 @@ from app.ai.tool_discovery import SEARCH_TOOL_DEFINITION
 # Measured 2026-11-19: 19,017 chars (18 core Capabilities + the meta-tool),
 # ~230 chars of headroom (the same ~250 convention the old whole-catalog budget
 # used).
-CORE_BUDGET_CHARS = 19_250
+# Raised 2026-12-01 (#552 T2) to 20,400: memory__search is core (a Looked up memory
+# is found only by searching it, so the model must always be offered it) and
+# memory__remember gained domain, kind and quote. Measured 20,133 (19 core
+# Capabilities + the meta-tool), ~250 headroom (ADR-0060).
+CORE_BUDGET_CHARS = 20_400
 
 # Chars of non-core visible tool definitions one domain (the namespace before
 # the first ".") may add when a turn loads it. Default rule: the measured value
@@ -75,7 +79,8 @@ DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "settings": 2_500,  # 2 tools, 2,236 measured
     "guidelines": 2_300,  # 4 tools, 2,015 measured
     "sleep": 1_800,  # 3 tools, 1,545 measured
-    "memory": 1_800,  # 2 tools, 1,534 measured
+    # Raised 2026-12-01 (#552 T2): memory__update takes domain and kind; measured 1,849.
+    "memory": 2_100,
     "reflections": 1_700,  # 3 tools, 1,471 measured
     "journal": 1_500,  # 2 tools, 1,215 measured
     "learnings": 1_100,  # 2 tools, 837 measured

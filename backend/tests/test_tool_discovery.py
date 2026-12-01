@@ -108,14 +108,14 @@ class ScriptedLLM:
 # --- The core set -----------------------------------------------------------
 
 
-def test_the_core_is_the_documented_eighteen_tools():
+def test_the_core_is_the_documented_nineteen_tools():
     registry = build_default_registry()
 
     # Core membership is declared on each Capability (ADR-0049): the tuple is
     # derived from the registry in registration order, so it cannot drift from
-    # what the registry offers. The pinned tuple below is the 18 that must stay.
+    # what the registry offers. The pinned tuple below is the 19 that must stay (memory__search joined in #552).
     assert core_tool_names(registry) == CORE_TOOL_NAMES
-    assert len(CORE_TOOL_NAMES) == 18
+    assert len(CORE_TOOL_NAMES) == 19
     assert len(set(CORE_TOOL_NAMES)) == len(CORE_TOOL_NAMES)
     for name in CORE_TOOL_NAMES:
         capability = registry.get(name)
@@ -145,6 +145,7 @@ def test_the_core_is_the_documented_eighteen_tools():
         "learnings.create",
         "memory.remember",
         "memory.list",
+        "memory.search",
         "notes.search",
         "notes.add",
         "assistant.report_limitation",
@@ -160,7 +161,7 @@ def test_initial_tools_are_the_core_plus_the_discovery_tool():
     definitions = tool_discovery.initial_tool_definitions(registry)
 
     assert _tool_names(definitions) == _initial_names(registry)
-    assert len(definitions) == 19
+    assert len(definitions) == 20
     # The full visible catalog is not sent up front; it is what search replaces.
     assert len(definitions) < len(registry.tool_definitions())
 
@@ -209,7 +210,7 @@ def test_the_manifest_lists_all_product_domains_and_every_visible_tool():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     }
     assert non_core <= listed
-    assert len(listed) == 91  # #550 removed mental.log_session and mental.delete_log
+    assert len(listed) == 92  # #550 removed mental.*; #552 added memory.search
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -420,17 +421,17 @@ def test_loading_the_same_tool_twice_dedupes():
 
 def test_the_total_loaded_tool_cap_is_enforced_with_an_explicit_message():
     registry = build_default_registry()
-    # 18 core + 1 meta leaves room for exactly 2 loaded tools. The goals domain
+    # 19 core + 1 meta leaves room for exactly 2 loaded tools. The goals domain
     # is entirely non-core, so the first four matches must consume that room and
     # trip the cap regardless of how the other descriptions are worded.
-    discovery = ToolDiscovery(registry, max_tool_definitions=21)
+    discovery = ToolDiscovery(registry, max_tool_definitions=22)
 
     payload = discovery.search({"query": "goals", "domain": "goals"})
 
     assert payload["capped"] is True
     assert payload["status"] == "loaded"
-    assert "tool limit (21) is reached" in payload["message"]
-    assert len(discovery.tool_definitions()) == 21
+    assert "tool limit (22) is reached" in payload["message"]
+    assert len(discovery.tool_definitions()) == 22
     assert len(discovery.loaded_names) == 2
 
 
