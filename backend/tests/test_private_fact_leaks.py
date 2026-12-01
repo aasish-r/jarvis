@@ -179,7 +179,7 @@ async def test_the_within_turn_history_is_masked_after_the_save(db, sample_user)
 async def test_memory_reads_and_put_never_echo_a_value(client, db, sample_user, caplog):
     from app.ai.capabilities import build_default_registry
     from app.ai.capabilities.contract import CapabilityContext
-    from app.domains.memory.service import memory_digest_rows, private_context_block
+    from app.domains.memory.service import everywhere_memories, private_context_block
 
     caplog.set_level(logging.DEBUG)
     headers = _headers(sample_user.id)
@@ -201,12 +201,12 @@ async def test_memory_reads_and_put_never_echo_a_value(client, db, sample_user, 
     for response in (put, replaced, bad):
         assert _leaks(response.text) == []
 
-    from datetime import UTC, date, datetime
+    from datetime import date
 
     capability = build_default_registry().get("memory.list")
     context = CapabilityContext(db=db, user_id=sample_user.id, today=date.today())
     listed = await capability.run(context, capability.input_schema.model_validate({}))
-    rows = await memory_digest_rows(db, sample_user.id, datetime.now(UTC))
+    rows = [memory.text for memory in await everywhere_memories(db, sample_user.id)]
     block = await private_context_block(db, sample_user.id)
     facts = await private.private_values(db, sample_user.id)
 

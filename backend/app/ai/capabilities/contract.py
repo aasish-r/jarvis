@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
     from app.ai.llm import LLMClient
+    from app.domains.memory.schemas import MemoryDomain
 
 
 class PermissionScope(enum.StrEnum):
@@ -143,6 +144,8 @@ class CapabilityPreview:
 CapabilityRunner = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityResult]]
 CapabilitySummarizer = Callable[[BaseModel], str]
 CapabilityPreviewer = Callable[[CapabilityContext, BaseModel], Awaitable[CapabilityPreview]]
+MemoryDomainResolver = Callable[[BaseModel], "MemoryDomain | None"]
+"""Picks a call's memory domain from its validated params, or ``None`` for none."""
 
 
 def typed_previewer(
@@ -269,6 +272,21 @@ class Capability:
     later than, or for another day than, the words it came from (a journal note's
     choice, #549) fills it with that day instead of leaving it to today.
     """
+    memory_domain: MemoryDomain | MemoryDomainResolver | None = None
+    """Which memories ride on this Capability's result (#552, ADR-0060).
+
+    A domain (``"planning"``, ``"money"``, ``"health"``, ``"food"``), or a function of
+    the call's validated params that returns one or ``None`` (a task write that
+    schedules a time is Planning; one that only adds to a list is not). The loop
+    attaches that domain's active memories to the first successful result of a
+    tagged call in a turn, once per domain. ``None`` (the default) attaches nothing.
+    """
+
+    def memory_domain_for(self, params: BaseModel) -> str | None:
+        """The memory domain this call loads, resolved from its params."""
+        if self.memory_domain is None or isinstance(self.memory_domain, str):
+            return self.memory_domain
+        return self.memory_domain(params)
 
     @property
     def tool_name(self) -> str:

@@ -1,8 +1,8 @@
 """Tests for the memory domain (#290 T1): CRUD, effects, scoping and the clock.
 
 The HTTP surface is exercised end-to-end through the app; the derived
-``next_occurrence`` and the assistant digest are unit-tested directly against the
-service, with fixed Mondays/Tuesdays and real DST transitions so the date math is
+``next_occurrence`` and scoped loading (Everywhere, domain rows, search; #552) are
+unit-tested directly against the service, with fixed Mondays/Tuesdays and real DST transitions so the date math is
 pinned rather than dependent on when the suite runs.
 """
 
@@ -342,10 +342,24 @@ def test_next_occurrence_keeps_the_local_hour_across_a_transition():
     assert result.astimezone(UTC) == datetime(2026, 3, 8, 14, 0, tzinfo=UTC)
 
 
-# --- The Assistant digest ---------------------------------------------------
+# --- Scoped loading (#552, ADR-0060) -----------------------------------------
 
 
-def _memory(user_id: str, text: str, *, schedule=None, updated_at=None, category=None) -> Memory:
+def _memory(
+    user_id: str,
+    text: str,
+    *,
+    schedule=None,
+    updated_at=None,
+    category=None,
+    domain=None,
+    kind=None,
+) -> Memory:
+    extra = {}
+    if domain is not None:
+        extra["domain"] = domain
+    if kind is not None:
+        extra["kind"] = kind
     return Memory(
         user_id=user_id,
         text=text,
@@ -354,113 +368,208 @@ def _memory(user_id: str, text: str, *, schedule=None, updated_at=None, category
         source="user_stated",
         created_at=updated_at,
         updated_at=updated_at,
+        **extra,
     )
 
 
-async def test_memory_digest_rows_order_cap_and_shape(db, sample_user):
-    day = datetime(2026, 10, 20, 12, 0)
-    db.add_all(
-        [
-            _memory(sample_user.id, "scheduled old", schedule=_maid_schedule(), updated_at=day),
-            _memory(
-                sample_user.id,
-                "scheduled new",
-                schedule=_maid_schedule(),
-                updated_at=day + timedelta(days=5),
-            ),
-            _memory(
-                sample_user.id,
-                "plain new",
-                updated_at=day + timedelta(days=6),
-            ),
-            _memory(sample_user.id, "plain old", updated_at=day + timedelta(days=1)),
-        ]
-    )
-    await db.flush()
-
-    now = datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
-    rows = await service.memory_digest_rows(db, sample_user.id, now)
-
-    assert [row["text"] for row in rows] == [
-        "scheduled new",
-        "scheduled old",
-        "plain new",
-        "plain old",
+async def test_rows_without_a_domain_take_it_from_their_category(db, sample_user):
+    rows = [
+        _memory(sample_user.id, "money", category="money"),
+        _memory(sample_user.id, "schedule", schedule=_maid_schedule()),
+        _memory(sample_user.id, "person", category="person"),
+        _memory(sample_user.id, "pref", category="preference"),
     ]
-    # Schedule-bearing rows carry the precomputed next local occurrence; the rest
-    # are honest nulls. Ids are deliberately absent from the digest.
-    assert rows[0]["next"] == "Tue 27 Oct, 10:00"
-    assert rows[1]["next"] == "Tue 27 Oct, 10:00"
-    assert rows[2]["next"] is None
-    assert set(rows[0]) == {"text", "category", "next"}
-    assert rows[0]["category"] == "schedule"
-
-
-async def test_memory_digest_rows_respects_the_limit(db, sample_user):
-    db.add_all(
-        [
-            _memory(sample_user.id, f"fact {index}", updated_at=datetime(2026, 10, 1, 12, 0))
-            for index in range(25)
-        ]
-    )
+    db.add_all(rows)
     await db.flush()
 
-    rows = await service.memory_digest_rows(
-        db, sample_user.id, datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
-    )
+    assert [(row.domain, row.kind) for row in rows] == [
+        ("money", "fact"),
+        ("planning", "fact"),
+        ("looked_up", "fact"),
+        ("looked_up", "preference"),
+    ]
 
-    assert len(rows) == 20
 
-
-async def test_memory_digest_rows_leaves_money_facts_out_of_the_cap(db, sample_user):
+async def test_everywhere_rows_are_active_non_private_oldest_first_and_capped(db, sample_user):
     base = datetime(2026, 10, 1, 12, 0)
     db.add_all(
         [
-            _memory(sample_user.id, f"fact {index}", updated_at=base + timedelta(hours=index))
-            for index in range(25)
+            _memory(
+                sample_user.id,
+                f"everywhere {index}",
+                domain="everywhere",
+                updated_at=base + timedelta(hours=index),
+            )
+            for index in range(service.EVERYWHERE_LIMIT + 2)
         ]
     )
-    newest = base + timedelta(days=30)
-    db.add_all(
-        [
-            _memory(sample_user.id, f"money {index}", category="money", updated_at=newest)
-            for index in range(3)
-        ]
-    )
-    db.add(
-        _memory(
-            sample_user.id,
-            "money scheduled",
-            category="money",
-            schedule=_maid_schedule(),
-            updated_at=newest,
-        )
-    )
+    db.add(_memory(sample_user.id, "planning", domain="planning"))
     await db.flush()
 
-    rows = await service.memory_digest_rows(
-        db, sample_user.id, datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    rows = await service.everywhere_memories(db, sample_user.id)
+
+    assert [row.text for row in rows] == [
+        f"everywhere {index}" for index in range(service.EVERYWHERE_LIMIT)
+    ]
+
+
+async def test_domain_rows_leave_out_forgotten_rows_and_other_domains(db, sample_user):
+    rule = await service.remember(
+        db,
+        sample_user.id,
+        {"text": "No meetings before 10", "domain": "planning", "kind": "rule"},
+    )
+    gone = await service.remember(db, sample_user.id, {"text": "Old rule", "domain": "planning"})
+    await service.forget_memory(db, gone)
+    await service.remember(db, sample_user.id, {"text": "Gifts double", "domain": "money"})
+
+    rows = await service.domain_memories(db, sample_user.id, "planning")
+
+    assert [row.id for row in rows] == [rule.id]
+    with pytest.raises(ValueError, match="unknown memory domain"):
+        await service.domain_memories(db, sample_user.id, "bogus")
+
+
+async def test_search_is_a_plain_word_search_over_active_non_private_rows(db, sample_user):
+    from app.domains.memory import private
+
+    passport = await service.remember(
+        db, sample_user.id, {"text": "My passport expires in March 2031"}
+    )
+    quoted = await service.remember(
+        db,
+        sample_user.id,
+        {"text": "Locker code is with mum", "source_quote": "the passport locker code"},
+    )
+    gone = await service.remember(db, sample_user.id, {"text": "Old passport number lost"})
+    await service.forget_memory(db, gone)
+    await service.remember(db, sample_user.id, {"text": "Arjun is my brother"})
+    pan = "ABCDE1234F"  # a fixture PAN  # pragma: allowlist secret
+    await private.set_private(db, sample_user.id, "pan", None, pan)
+
+    hits = await service.search_memories(db, sample_user.id, "When does my passport expire?")
+
+    # Two words match the first row ("passport", "expire" in "expires"), one the second.
+    assert [hit.id for hit in hits] == [passport.id, quoted.id]
+    assert await service.search_memories(db, sample_user.id, "the and my") == []
+    assert await service.search_memories(db, sample_user.id, "PAN") == []
+
+
+async def test_remember_takes_domain_kind_and_quote(db, sample_user):
+    memory = await service.remember(
+        db,
+        sample_user.id,
+        {
+            "text": "No meetings before 10",
+            "domain": "planning",
+            "kind": "rule",
+            "source_quote": "  I don't take   meetings before 10 ",
+            "schedule": {"weekdays": [0, 1, 2, 3, 4]},
+        },
     )
 
-    assert len(rows) == 20
-    assert all(row["category"] != "money" for row in rows)
-    assert [row["text"] for row in rows] == [f"fact {index}" for index in range(24, 4, -1)]
+    assert (memory.domain, memory.kind) == ("planning", "rule")
+    assert memory.source_quote == "I don't take meetings before 10"
+    assert memory.schedule == {"weekdays": [0, 1, 2, 3, 4]}
+    with pytest.raises(ValueError, match="unknown memory kind"):
+        await service.remember(db, sample_user.id, {"text": "x", "kind": "private"})
 
-    listed = await service.list_memories(db, sample_user.id, status="active")
-    assert sum(1 for memory in listed if memory.category == "money") == 4
 
+async def test_a_preference_goes_everywhere_while_there_is_room(db, sample_user):
+    for index in range(service.EVERYWHERE_LIMIT):
+        memory = await service.remember(
+            db, sample_user.id, {"text": f"Preference {index}", "category": "preference"}
+        )
+        assert memory.domain == "everywhere"
 
-async def test_memory_digest_rows_excludes_forgotten_facts(db, sample_user):
-    keep = await service.remember(db, sample_user.id, {"text": "Keep me"})
-    drop = await service.remember(db, sample_user.id, {"text": "Forget me"})
-    await service.forget_memory(db, drop)
-
-    rows = await service.memory_digest_rows(
-        db, sample_user.id, datetime(2026, 10, 27, 9, 0, tzinfo=KOLKATA)
+    overflow = await service.remember(
+        db, sample_user.id, {"text": "One more preference", "category": "preference"}
     )
 
-    assert [row["text"] for row in rows] == ["Keep me"]
-    assert keep.id is not None
+    assert overflow.domain == "looked_up"
+
+
+async def test_a_ninth_everywhere_memory_is_refused_with_the_current_eight(db, sample_user):
+    eight = [
+        await service.remember(db, sample_user.id, {"text": f"Fact {i}", "domain": "everywhere"})
+        for i in range(service.EVERYWHERE_LIMIT)
+    ]
+
+    with pytest.raises(service.EverywhereFull) as refused:
+        await service.remember(db, sample_user.id, {"text": "Ninth", "domain": "everywhere"})
+
+    assert {memory.id for memory in refused.value.current} == {memory.id for memory in eight}
+    listed = await service.list_memories(db, sample_user.id)
+    assert "Ninth" not in {memory.text for memory in listed}
+    # Re-telling one of the eight is not a ninth.
+    again = await service.remember(db, sample_user.id, {"text": "fact 0", "domain": "everywhere"})
+    assert again.id == eight[0].id
+
+
+async def test_update_moves_a_memory_and_respects_the_cap(db, sample_user):
+    for i in range(service.EVERYWHERE_LIMIT):
+        await service.remember(db, sample_user.id, {"text": f"Fact {i}", "domain": "everywhere"})
+    rule = await service.remember(db, sample_user.id, {"text": "Rule", "domain": "planning"})
+
+    with pytest.raises(service.EverywhereFull):
+        await service.update_memory(db, rule, {"domain": "everywhere"})
+
+    moved = await service.update_memory(db, rule, {"domain": "health", "kind": "lesson"})
+    assert (moved.domain, moved.kind) == ("health", "lesson")
+
+
+def test_describe_schedule_is_clock_free():
+    assert service.describe_schedule({"weekdays": [0, 1, 2, 3, 4]}) == "Mon–Fri"
+    assert service.describe_schedule({"weekdays": [1, 4], "time": "10:00"}) == "Tue, Fri at 10:00"
+    assert service.describe_schedule({"weekdays": list(range(7))}) == "every day"
+    assert service.describe_schedule(None) is None
+    assert service.describe_schedule({"weekdays": [9]}) is None
+
+
+async def test_rest_create_list_and_patch_carry_domain_kind_and_quote(client, auth_and_user):
+    headers, _ = auth_and_user
+
+    created = await _create(
+        client,
+        headers,
+        text="No meetings before 10",
+        domain="planning",
+        kind="rule",
+        source_quote="I don't take meetings before 10",
+        schedule={"weekdays": [0, 1, 2, 3, 4]},
+    )
+    assert (created["domain"], created["kind"]) == ("planning", "rule")
+    assert created["source_quote"] == "I don't take meetings before 10"
+    assert created["schedule"] == {"weekdays": [0, 1, 2, 3, 4]}
+    assert created["next_occurrence"] is None
+
+    patched = await client.patch(
+        f"/api/memories/{created['id']}", headers=headers, json={"domain": "everywhere"}
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["domain"] == "everywhere"
+
+    listed = (await client.get("/api/memories", headers=headers)).json()["memories"]
+    assert [(row["domain"], row["kind"]) for row in listed] == [("everywhere", "rule")]
+
+    bad = await client.patch(
+        f"/api/memories/{created['id']}", headers=headers, json={"kind": "private"}
+    )
+    assert bad.status_code == 422
+
+
+async def test_rest_patch_into_a_full_everywhere_is_refused(client, auth_and_user):
+    headers, _ = auth_and_user
+    for i in range(service.EVERYWHERE_LIMIT):
+        await _create(client, headers, text=f"Fact {i}", domain="everywhere")
+    rule = await _create(client, headers, text="A rule", domain="planning")
+
+    res = await client.patch(
+        f"/api/memories/{rule['id']}", headers=headers, json={"domain": "everywhere"}
+    )
+
+    assert res.status_code == 400
+    assert "Everywhere already holds 8" in res.json()["detail"]
 
 
 # --- Effects at the service seam -------------------------------------------

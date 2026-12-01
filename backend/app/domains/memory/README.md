@@ -3,8 +3,9 @@
 Owns the user's **durable facts** — the "what Jarvis knows" record. One row is one
 atomic fact in the user's own words ("The maid comes Tuesdays and Fridays around
 10"), optionally with a weekly recurrence that describes when the fact happens.
-Facts are recalled across conversations by the Assistant (turn-context digest),
-corrected/forgotten through Capabilities, and reviewed on the Settings surface.
+Each memory has a **domain** that decides when it reaches the model (scoped memory,
+#552, ADR-0060), is corrected/forgotten through Capabilities, and reviewed on the
+Settings surface.
 This README is the living record of what the domain does; update it when behavior
 changes.
 
@@ -15,8 +16,9 @@ changes.
 - `schemas.py` — create/update/list/clear schemas and the `MemorySchedule`
   validator (weekdays Mon=0, 24-hour `HH:MM`).
 - `service.py` — CRUD, idempotent `remember`, soft forget/restore, clear-all,
-  `next_occurrence`, the bounded `memory_digest_rows` the Assistant prompt
-  consumes, and the private-fact context block and value masking (below).
+  `next_occurrence`, scoped loading (`everywhere_memories`, `domain_memories`,
+  `search_memories`, `describe_schedule`), the `EverywhereFull` refusal, and the
+  private-fact context block and value masking (below).
 - `private.py` — private facts (#543): the only reader and writer of a value.
 - `router.py` — HTTP surface, mounted at `/api/memories`.
 
@@ -29,9 +31,19 @@ changes.
 - `category` is one of `person | schedule | preference | home | money | other | private`; it
   drives display grouping only (`private` is the private-fact kind, below). `money` is written only by the purchase-comment extractor
   (below) and is not offered on the `memory.remember`/`memory.update` schemas.
+- `domain` is `everywhere | planning | money | health | food | looked_up` (scoped
+  memory, below). `kind` is `fact | preference | rule | lesson | private`, the display
+  label; `private` mirrors `category = private`. `category` stays beside them as the
+  private-fact discriminator and legacy grouping (ADR-0060). A row whose writer names
+  no domain or kind gets them from its category (`models.default_domain` /
+  `default_kind`: money -> money, schedule -> planning, the rest looked_up;
+  preference -> preference, private -> private, the rest fact).
+- `source_quote` (≤1000, nullable, whitespace-normalized) is the owner's own words
+  the memory came from.
 - `schedule` is **nullable weekly recurrence only**:
   `{"weekdays": [1, 4], "time": "10:00", "duration_minutes": 60}` with Monday=0
-  (task/planner convention). It describes the *fact*, never an action — a
+  (task/planner convention). `time` is optional: `{"weekdays": [0, 1, 2, 3, 4]}` is a
+  valid Monday-to-Friday rule, with no `next_occurrence`. It describes the *fact*, never an action — a
   capability may resolve "when she comes" to the fact's next occurrence, but only
   the user's explicit "every time" makes an action repeat.
 - `source` is `user_stated | journal_extracted | finance_note`; the Assistant and REST write
@@ -43,7 +55,7 @@ changes.
   owner-scoped reverse lookup and `remember(..., source_ref=(type, id))` sets it
   (re-remembering identical text points the fact at the latest record).
 - `status` is `active | forgotten`. Forget is a soft delete: the row stays,
-  disappears from lists and the digest, `forgotten_at` is stamped, and restore
+  disappears from lists and every load, `forgotten_at` is stamped, and restore
   clears it. Hard delete/purge is not exposed.
 - `next_occurrence` is **derived, never stored** (same stance as the clock,
   ADR-0008): the first occurrence **at or after** the user-local now. Asking
@@ -60,9 +72,12 @@ changes.
   `?status=forgotten` or `?status=all` widen it. Rows carry the derived,
   tz-aware `next_occurrence` (ISO) or `null`. `enabled` mirrors
   `UserSettings.memory_enabled`; facts stay visible and injected when it is off.
-- `POST ""` — create `{text, category?, schedule?}`; returns the row.
+- `POST ""` — create `{text, category?, schedule?, domain?, kind?, source_quote?}`;
+  returns the row. Rows carry `domain`, `kind` and `source_quote`.
 - `GET/PATCH/DELETE /{memory_id}` — read; partial edit of `text`/`category`/
-  `schedule` (`schedule: null` clears it); soft forget.
+  `schedule`/`domain`/`kind`/`source_quote` (`schedule: null` clears it; a new
+  `domain` moves the memory, and moving into a full Everywhere answers 400 with
+  "Everywhere already holds 8 memories; …"); soft forget. `kind: private` is a 422.
 - `POST /{memory_id}/restore` — undo a forget.
 - `DELETE ""` — forget every active fact; returns `{ok, forgotten}`.
 - `PUT /private` — `{field, scope?, value}` replaces (or sets) one private fact; returns
@@ -70,12 +85,6 @@ changes.
 
 ## Behavior and gotchas
 
-- `memory_digest_rows(db, user_id, now, *, limit=20)` is the Assistant's digest
-  input: `{"text", "category", "next"}` rows, schedule-bearing first, then most
-  recently updated, capped at 20, **no ids** (the model calls `memory.list` when
-  it needs one). `next` is pre-formatted `"Tue 28 Oct, 10:00"` so the model never
-  does date math. `money` facts are excluded before the cap (finance reads serve
-  them; Settings and `memory.list` still list them).
 - `next_occurrence(schedule, now, tz)` is pure; invalid/empty schedules return
   `None`. Timezone comes through `core/time.user_tz` (ADR-0008).
 - `GET ""` reads the settings toggle through the read-only
@@ -85,6 +94,38 @@ changes.
 - v1 deliberately has no confidence, embeddings, tags, validity windows, hard
   delete, manual add form or assistant write path here — capabilities live in
   `app/ai/capabilities/memory.py`.
+
+## Scoped memory (#552, ADR-0060)
+
+A memory's `domain` decides when the model sees it. Nothing loads by recency any more:
+the old 20-fact per-turn digest is gone.
+
+- **Everywhere** — `everywhere_memories(db, user_id)`: active, non-private, oldest
+  first (created_at, id), never more than `EVERYWHERE_LIMIT = 8`.
+  `ai/turn_context.build` renders them (`- [kind] text (Mon–Fri)`; a plain fact has
+  no tag) under the "WHAT YOU KNOW ABOUT THIS USER" header, and the Assistant puts
+  that block (and the private-fact block) **before** the clock, so two turns with no
+  memory change share the system prompt up to the clock (AC7). Nothing in the block
+  depends on the clock: schedules render through `describe_schedule` ("Tue, Fri at
+  10:00"), never as a next date.
+- **Planning / Money / Health / Food** — `domain_memories(db, user_id, domain)`:
+  active, non-private, oldest first. A Capability tagged with `memory_domain` (a
+  domain, or a function of its params returning one or `None`) carries them on its
+  first successful result in a turn under `memory_context: {note, domain, items}`;
+  each domain loads once per turn (`assistant.MemoryAttach`). The note says they are
+  context, not permission.
+- **Looked up** — never loaded. `search_memories(db, user_id, query, limit=10)` is a
+  plain word search (words of 3+ letters or digits, common words dropped,
+  case-insensitive substring of text or quote) over active, non-private memories of
+  every domain, ranked by words matched then recency.
+- **Writing** — `remember(db, user_id, {text, category?, schedule?, source?, domain?,
+  kind?, source_quote?}, ...)`. No domain: from the category, except a `preference`,
+  which goes Everywhere while there is room and Looked up after. Naming `everywhere`
+  when 8 are there raises `EverywhereFull` (a `ValueError`; `.current` lists the
+  eight) and writes nothing; re-telling one of the eight is not a ninth.
+  `update_memory` applies the same cap when `domain` moves into Everywhere.
+- **Private facts** are never in any of these reads (`category = private`, domain
+  looked_up, kind private) and behave exactly as before.
 
 ## Purchase comments become `money` facts (ADR-0048 addendum)
 
@@ -111,8 +152,8 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
 - Settings -> What Jarvis knows lists these under a **Money** group with the provenance
   "From a purchase comment · 12 Oct".
 - The finance read capabilities return the relevant values (all of them when there are at
-  most 8, else matched by Head/tag/payee words) and the owner's usual price; they are not in
-  the per-turn digest.
+  most 8, else matched by Head/tag/payee words) and the owner's usual price. These facts
+  have domain `money`, so they are never in the system prompt.
 
 ## Capabilities and surfaces (T2)
 
@@ -152,8 +193,12 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
   the alike 404s, no value in the list, logs or context block).
 - Backend: `backend/tests/domains/test_finance_money_values.py` (purchase-comment values,
   the extractor with the LLM faked, receipts, forget/undo, `memory_enabled`, owner scoping),
-  `backend/tests/domains/test_memory.py`,
-  `backend/tests/domains/test_memory_migration.py` (both migrations up/down),
+  `backend/tests/domains/test_memory.py` (also domains, the Everywhere cap, search,
+  REST domain/kind/quote),
+  `backend/tests/domains/test_memory_migration.py` (every memory migration up/down,
+  including the scoped-memory backfill),
+  `backend/tests/test_assistant_memory_context.py` (Everywhere before the clock, AC7,
+  the attach seam with stub capabilities),
   `backend/tests/test_capabilities_memory.py` (capabilities, undo chain,
   exposure, view payload, pause toggle).
 - Frontend: T4 — Settings "What Jarvis knows" section and the `memory.list`
@@ -199,7 +244,8 @@ statements: a Memory row with `category = "private"`.
   `Pragma`: every client Jarvis serves honours `no-store`). It logs only
   `user`, `id` and `field`, never the value. No capability, view or coverage entry
   reaches it: the model never sees a value.
-- **Digest rule**: `memory_digest_rows` and `memory.list` exclude private rows. The
+- **Loading rule**: `everywhere_memories`, `domain_memories`, `search_memories` and
+  `memory.list` exclude private rows. The
   Assistant's per-turn system prompt instead carries `private_context_block`: a
   "PRIVATE DETAILS THE USER HAS SAVED" header and one `- <label>: known` line per fact
   (`- Date of birth: known`, `- Card's last 4 digits for HDFC Regalia card: known`).

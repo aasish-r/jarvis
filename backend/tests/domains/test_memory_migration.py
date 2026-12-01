@@ -1,4 +1,4 @@
-"""Migration up/down for the assistant-memory foundation (#290, T1+T2).
+"""Migration up/down for the assistant-memory foundation (#290, T1+T2) and scoped memory (#552).
 
 Runs a scratch SQLite DB to the parent revision, then through both memory
 migrations: the ``memories`` table (check constraints, server defaults, index)
@@ -207,3 +207,122 @@ def test_money_value_migration_up_and_down(tmp_path):
     with engine.begin() as connection:
         ids = {row.id for row in connection.execute(text("SELECT id FROM memories"))}
     assert ids == {"memory-1"}  # the finance-note fact is dropped, the rest survives
+
+
+SCOPED_PARENT = "2026_12_01_drop_mental_fitness_logs"
+SCOPED_REVISION = "2026_12_01_scoped_memory"
+
+
+def _seed_scoped(connection) -> None:
+    rows = [
+        ("m-money", "money", "active", "2026-11-01 10:00:00", None),
+        (
+            "m-schedule",
+            "schedule",
+            "active",
+            "2026-11-01 10:00:00",
+            '{"weekdays": [1], "time": "10:00"}',
+        ),
+        ("m-person", "person", "active", "2026-11-01 10:00:00", None),
+        ("m-home", "home", "active", "2026-11-01 10:00:00", None),
+        ("m-other", "other", "active", "2026-11-01 10:00:00", None),
+        ("m-pref-gone", "preference", "forgotten", "2026-11-30 10:00:00", None),
+    ]
+    # Ten active preferences: the newest eight go Everywhere, the oldest two Looked up.
+    rows += [
+        (f"m-pref-{i}", "preference", "active", f"2026-11-{10 + i:02d} 10:00:00", None)
+        for i in range(10)
+    ]
+    for memory_id, category, status, updated, schedule in rows:
+        connection.execute(
+            text(
+                "INSERT INTO memories (id, user_id, text, category, status, schedule, "
+                "created_at, updated_at) VALUES (:id, 'user-1', :text, :category, :status, "
+                ":schedule, :updated, :updated)"
+            ),
+            {
+                "id": memory_id,
+                "text": memory_id,
+                "category": category,
+                "status": status,
+                "schedule": schedule,
+                "updated": updated,
+            },
+        )
+
+
+def test_scoped_memory_backfills_domain_and_kind_and_downgrades(tmp_path):
+    config, url = _config(tmp_path)
+    engine = create_engine(url)
+
+    command.upgrade(config, SCOPED_PARENT)
+    with engine.begin() as connection:
+        _insert_user(connection)
+        _seed_scoped(connection)
+
+    command.upgrade(config, SCOPED_REVISION)
+    assert {"domain", "kind", "source_quote"} <= _columns(engine, "memories")
+    # The batch rebuild must not drop the private-fact unique index (#543).
+    assert _has_private_index(engine)
+    with engine.begin() as connection:
+        rows = {
+            row.id: (row.domain, row.kind, row.source_quote)
+            for row in connection.execute(
+                text("SELECT id, domain, kind, source_quote FROM memories")
+            )
+        }
+    assert rows["m-money"] == ("money", "fact", None)
+    assert rows["m-schedule"] == ("planning", "fact", None)
+    assert rows["m-person"][0] == rows["m-home"][0] == rows["m-other"][0] == "looked_up"
+    assert rows["m-pref-gone"] == ("looked_up", "preference", None)
+    assert {f"m-pref-{i}" for i in range(10) if rows[f"m-pref-{i}"][0] == "everywhere"} == {
+        f"m-pref-{i}" for i in range(2, 10)
+    }
+    assert rows["m-pref-0"] == ("looked_up", "preference", None)
+
+    # The new CHECKs are live, and raw inserts get sensible defaults.
+    with pytest.raises(IntegrityError), engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO memories (id, user_id, text, domain) "
+                "VALUES ('m-bad', 'user-1', 'Bad', 'bogus')"
+            )
+        )
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO memories (id, user_id, text, schedule) "
+                "VALUES ('m-rule', 'user-1', 'Focus 4h', :schedule)"
+            ),
+            {"schedule": json.dumps({"weekdays": [0, 1, 2, 3, 4]})},
+        )
+        raw = connection.execute(
+            text("SELECT domain, kind FROM memories WHERE id = 'm-rule'")
+        ).one()
+    assert (raw.domain, raw.kind) == ("looked_up", "fact")
+
+    command.downgrade(config, SCOPED_PARENT)
+    assert not {"domain", "kind", "source_quote"} & _columns(engine, "memories")
+    with engine.begin() as connection:
+        schedules = {
+            row.id: row.schedule
+            for row in connection.execute(text("SELECT id, schedule FROM memories"))
+        }
+    # A schedule without a time does not fit the old shape, so it is cleared.
+    assert schedules["m-rule"] is None
+    assert json.loads(schedules["m-schedule"]) == {"weekdays": [1], "time": "10:00"}
+    assert len(schedules) == 17
+    assert _has_private_index(engine)
+
+
+def _has_private_index(engine) -> bool:
+    with engine.begin() as connection:
+        names = {
+            row.name
+            for row in connection.execute(
+                text(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'memories'"
+                )
+            )
+        }
+    return "uq_memories_private_active" in names

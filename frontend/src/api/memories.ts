@@ -23,6 +23,10 @@ export async function createMemory(data: MemoryCreate): Promise<Memory> {
   return res.data;
 }
 
+/**
+ * Partial edit; `domain` moves the memory to another group. Moving into a full
+ * Everywhere is refused with a 400 whose detail says so.
+ */
 export async function updateMemory(
   id: string,
   patch: MemoryPatch,

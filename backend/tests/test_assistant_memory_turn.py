@@ -44,6 +44,9 @@ async def test_remind_me_when_she_comes_is_one_one_off_task_at_the_next_visit(db
             user_id=sample_user.id,
             text="The maid comes Tuesdays and Fridays, around 10:00.",
             category="schedule",
+            # Everywhere, so the fact is in the system prompt (ADR-0060); a Planning
+            # fact would ride on a Planning tool's result instead.
+            domain="everywhere",
             schedule=schedule,
         )
     )

@@ -1,10 +1,14 @@
-"""Memory service: durable facts, their weekly recurrence, and the digest.
+"""Memory service: durable facts, their weekly recurrence, and scoped loading.
 
 The one derived value in this domain is ``next_occurrence``: the first moment the
 fact happens **at or after** the user-local ``now``. It is computed on read from
 ``schedule`` + the user's timezone and never stored (ADR-0008: the clock is a
-read, not data). The Assistant digest and the Settings surface both pre-format it
-so the model never does date math.
+read, not data). The Settings surface pre-formats it so the model never does date
+math.
+
+Scoped loading (#552, ADR-0060): ``everywhere_memories`` feed every turn (at most
+``EVERYWHERE_LIMIT``), ``domain_memories`` feed the tool results tagged with that
+domain, and ``search_memories`` is a plain word search over the rest.
 
 Every write emits ``EffectResource.memory``; services flush, routers commit.
 """
@@ -25,8 +29,12 @@ from app.core.time import to_naive_utc
 from app.domains.memory import private as private_facts
 from app.domains.memory.models import (
     MEMORY_CATEGORIES,
+    MEMORY_DOMAINS,
+    MEMORY_KINDS,
     MEMORY_SOURCES,
     Memory,
+    default_domain,
+    default_kind,
 )
 from app.domains.settings.service import get_memory_enabled
 
@@ -48,13 +56,39 @@ MONTH_LABELS = (
     "Dec",
 )
 
-_UPDATABLE_FIELDS = frozenset({"text", "category", "schedule"})
+_UPDATABLE_FIELDS = frozenset({"text", "category", "schedule", "domain", "kind", "source_quote"})
 
-_DEFAULT_DIGEST_LIMIT = 20
-# Finance reads serve money values on demand; keeping them out stops them crowding the digest slots.
-# Private facts (#543) are code-only: the model never sees even their labels here.
-DIGEST_EXCLUDED_CATEGORIES = frozenset({"money", "private"})
 PRIVATE_CATEGORY = "private"
+EVERYWHERE = "everywhere"
+# The hard cap on memories loaded into every turn (ADR-0060, AC6).
+EVERYWHERE_LIMIT = 8
+_QUOTE_LIMIT = 1000
+_SEARCH_LIMIT = 10
+# Words too common to tell memories apart in a plain word search.
+_SEARCH_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "are", "was", "you", "your", "my", "me", "is", "do", "does",
+        "did", "what", "when", "where", "which", "who", "how", "with", "about", "that",
+        "this", "have", "has", "had", "of", "to", "in", "on", "at", "a", "an", "it", "i",
+    }
+)  # fmt: skip
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+class EverywhereFull(ValueError):  # noqa: N818 - a refusal result, not an internal fault
+    """The refusal of a ninth Everywhere memory (AC6): nothing was written.
+
+    ``current`` lists the Everywhere memories already loaded every turn, oldest
+    first, so the caller can ask the owner which one moves to a domain. It is a
+    ``ValueError`` so a route that maps refusals to 400 keeps doing so.
+    """
+
+    def __init__(self, current: list[Memory]):
+        self.current = current
+        super().__init__(
+            f"Everywhere already holds {EVERYWHERE_LIMIT} memories; "
+            "move one to another group first."
+        )
 
 
 def normalize_text(text: str) -> str:
@@ -222,6 +256,34 @@ async def _find_active_by_normalized_text(
     return None
 
 
+def _clean_quote(value: object) -> str | None:
+    if value is None:
+        return None
+    quote = " ".join(str(value).split())
+    return quote[:_QUOTE_LIMIT] or None
+
+
+def _check_domain(value: object) -> str:
+    if value not in MEMORY_DOMAINS:
+        raise ValueError(f"unknown memory domain: {value}")
+    return str(value)
+
+
+def _check_kind(value: object) -> str:
+    if value not in MEMORY_KINDS or value == PRIVATE_CATEGORY:
+        raise ValueError(f"unknown memory kind: {value}")
+    return str(value)
+
+
+async def _ensure_everywhere_room(db: AsyncSession, user_id: str, memory_id: str | None) -> None:
+    """Raise ``EverywhereFull`` when one more Everywhere memory would pass the cap."""
+    current = await everywhere_memories(db, user_id)
+    if memory_id is not None and any(memory.id == memory_id for memory in current):
+        return
+    if len(current) >= EVERYWHERE_LIMIT:
+        raise EverywhereFull(current)
+
+
 async def remember(
     db: AsyncSession,
     user_id: str,
@@ -231,6 +293,13 @@ async def remember(
     source_ref: tuple[str, str] | None = None,
 ) -> Memory:
     """Create a fact, or update the active fact with the same normalized text.
+
+    ``data`` takes ``text`` plus optional ``category``, ``schedule``, ``source``,
+    ``domain``, ``kind`` and ``source_quote`` (the owner's words). A missing
+    ``domain`` / ``kind`` comes from ``category`` (``models.default_domain`` /
+    ``default_kind``); a ``preference`` with no domain goes Everywhere while there
+    is room and Looked up after. Naming ``everywhere`` when it already holds
+    ``EVERYWHERE_LIMIT`` memories raises ``EverywhereFull`` and writes nothing.
 
     ``source_ref`` is ``(type, id)`` of the record a self-authored fact was
     distilled from; re-remembering the same text points the fact at the latest one.
@@ -245,14 +314,25 @@ async def remember(
     if source not in MEMORY_SOURCES:
         raise ValueError(f"unknown memory source: {source}")
     schedule = data.get("schedule")
+    domain = _check_domain(data["domain"]) if data.get("domain") is not None else None
+    kind = _check_kind(data["kind"]) if data.get("kind") is not None else None
+    quote = _clean_quote(data.get("source_quote"))
 
     existing = await _find_active_by_normalized_text(db, user_id, normalize_text(text))
+    if domain == EVERYWHERE:
+        await _ensure_everywhere_room(db, user_id, existing.id if existing else None)
     if existing is not None:
         existing.text = text
         if "category" in data and data["category"] is not None:
             existing.category = category
         if "schedule" in data:
             existing.schedule = schedule
+        if domain is not None:
+            existing.domain = domain
+        if kind is not None:
+            existing.kind = kind
+        if quote is not None:
+            existing.source_quote = quote
         if source_message_id is not None:
             existing.source_message_id = source_message_id
         if source_ref is not None:
@@ -263,10 +343,18 @@ async def remember(
         write_effect(EffectResource.memory)
         return existing
 
+    if domain is None:
+        domain = default_domain(category)
+        if category == "preference":
+            room = len(await everywhere_memories(db, user_id)) < EVERYWHERE_LIMIT
+            domain = EVERYWHERE if room else "looked_up"
     memory = Memory(
         user_id=user_id,
         text=text,
         category=category,
+        domain=domain,
+        kind=kind or default_kind(category),
+        source_quote=quote,
         schedule=schedule,
         source=source,
         source_message_id=source_message_id,
@@ -276,14 +364,16 @@ async def remember(
     db.add(memory)
     await db.flush()
     await db.refresh(memory)
-    logger.info("Memory created id=%s user=%s", memory.id, user_id)
+    logger.info("Memory created id=%s user=%s domain=%s", memory.id, user_id, domain)
     write_effect(EffectResource.memory)
     return memory
 
 
 async def update_memory(db: AsyncSession, memory: Memory, data: dict) -> Memory:
-    """Partial edit of text/category/schedule; an explicit ``schedule=None`` clears it.
+    """Partial edit of text/category/schedule/domain/kind/source_quote.
 
+    An explicit ``schedule=None`` clears the recurrence. Changing ``domain`` moves the
+    memory; moving into ``everywhere`` past the cap raises ``EverywhereFull``.
     A private fact (#543) is replaced through ``memory.private.set_private``, never
     edited here, and no fact moves into or out of the ``private`` category.
     """
@@ -306,6 +396,19 @@ async def update_memory(db: AsyncSession, memory: Memory, data: dict) -> Memory:
             if value not in MEMORY_CATEGORIES or value == PRIVATE_CATEGORY:
                 raise ValueError(f"unknown memory category: {value}")
             memory.category = value
+        elif key == "domain":
+            if value is None:
+                continue
+            domain = _check_domain(value)
+            if domain == EVERYWHERE and memory.domain != EVERYWHERE:
+                await _ensure_everywhere_room(db, memory.user_id, memory.id)
+            memory.domain = domain
+        elif key == "kind":
+            if value is None:
+                continue
+            memory.kind = _check_kind(value)
+        elif key == "source_quote":
+            memory.source_quote = _clean_quote(value)
         else:
             memory.schedule = value
     await db.flush()
@@ -369,62 +472,116 @@ async def clear_memories(db: AsyncSession, user_id: str) -> int:
     return forgotten
 
 
-async def memory_digest_rows(
-    db: AsyncSession,
-    user_id: str,
-    now: datetime,
-    *,
-    limit: int = _DEFAULT_DIGEST_LIMIT,
-) -> list[dict]:
-    """The bounded, deterministic digest the Assistant prompt carries.
+def _loaded_order(memory: Memory) -> tuple[datetime, str]:
+    # Oldest first and stable: editing a memory is a memory change, but the clock
+    # moving on is not, so the order never depends on "now" (AC7).
+    return (memory.created_at, memory.id)
 
-    Each row is ``{"text", "category", "next"}``: schedule-bearing facts first
-    (with their pre-computed next occurrence as a display string), then the rest,
-    each group most-recently-updated first, capped at ``limit``. Categories in
-    ``DIGEST_EXCLUDED_CATEGORIES`` (``money``) are dropped before ordering and the
-    cap. No ids — the model calls ``memory.list`` when it needs one to correct or forget a fact.
-    """
-    tz = await _user_zone(db, user_id)
-    local_now = now.astimezone(tz) if now.tzinfo is not None else now.replace(tzinfo=tz)
-    memories = [
-        memory
-        for memory in await list_memories(db, user_id, status="active")
-        if memory.category not in DIGEST_EXCLUDED_CATEGORIES
-    ]
 
-    def recency(memory: Memory) -> tuple[datetime, str]:
-        return (memory.updated_at or memory.created_at, memory.id)
-
-    scheduled = sorted(
-        (memory for memory in memories if memory.schedule), key=recency, reverse=True
-    )
-    unscheduled = sorted(
-        (memory for memory in memories if not memory.schedule), key=recency, reverse=True
-    )
-
-    rows: list[dict] = []
-    for memory in (scheduled + unscheduled)[:limit]:
-        next_value = next_occurrence(memory.schedule, local_now, tz) if memory.schedule else None
-        rows.append(
-            {
-                "text": memory.text,
-                "category": memory.category,
-                "next": format_next_occurrence(next_value),
-            }
+async def _active_in_domain(db: AsyncSession, user_id: str, domain: str) -> list[Memory]:
+    result = await db.execute(
+        select(Memory).where(
+            Memory.user_id == user_id,
+            Memory.status == "active",
+            Memory.domain == domain,
+            Memory.category != PRIVATE_CATEGORY,
         )
-    return rows
+    )
+    return sorted(result.scalars().all(), key=_loaded_order)
+
+
+async def everywhere_memories(db: AsyncSession, user_id: str) -> list[Memory]:
+    """The active Everywhere memories loaded into every turn, oldest first.
+
+    At most ``EVERYWHERE_LIMIT``: writes refuse a ninth, and this read never returns
+    more even if a direct write got past the cap. Private facts are never here.
+    """
+    return (await _active_in_domain(db, user_id, EVERYWHERE))[:EVERYWHERE_LIMIT]
+
+
+async def domain_memories(db: AsyncSession, user_id: str, domain: str) -> list[Memory]:
+    """The active memories of one domain, oldest first (private facts excluded).
+
+    The Assistant attaches these to the first result of a capability tagged with
+    ``domain`` in a turn (``Capability.memory_domain``).
+    """
+    _check_domain(domain)
+    return await _active_in_domain(db, user_id, domain)
+
+
+def _search_words(query: str) -> list[str]:
+    words = [word.casefold() for word in _WORD_RE.findall(query or "")]
+    return list(
+        dict.fromkeys(
+            word
+            for word in words
+            if word not in _SEARCH_STOPWORDS and (len(word) >= 3 or word.isdigit())
+        )
+    )
+
+
+async def search_memories(
+    db: AsyncSession, user_id: str, query: str, *, limit: int = _SEARCH_LIMIT
+) -> list[Memory]:
+    """A plain word search over the owner's active, non-private memories (no embeddings).
+
+    Every domain is searched, Looked up included. A memory matches when its text or
+    quote contains a query word (a substring, case-insensitive, so "expire" finds
+    "expires"); short and common words are ignored. Ranked by how many words
+    matched, then most recently updated.
+    """
+    words = _search_words(query)
+    if not words:
+        return []
+    result = await db.execute(
+        select(Memory).where(
+            Memory.user_id == user_id,
+            Memory.status == "active",
+            Memory.category != PRIVATE_CATEGORY,
+        )
+    )
+    scored: list[tuple[int, Memory]] = []
+    for memory in result.scalars():
+        haystack = f"{memory.text} {memory.source_quote or ''}".casefold()
+        score = sum(1 for word in words if word in haystack)
+        if score:
+            scored.append((score, memory))
+    scored.sort(
+        key=lambda pair: (pair[0], pair[1].updated_at or pair[1].created_at, pair[1].id),
+        reverse=True,
+    )
+    return [memory for _, memory in scored[:limit]]
+
+
+def describe_schedule(schedule: dict | None) -> str | None:
+    """A clock-free label for a weekly schedule: ``"Mon, Tue at 10:00"``, ``"every day"``.
+
+    Used where the text must not change as time passes (the Everywhere block and the
+    attached memories); ``next_occurrence`` is for surfaces that show a date.
+    """
+    if not isinstance(schedule, dict):
+        return None
+    try:
+        days = sorted({int(day) for day in schedule.get("weekdays") or []})
+    except (TypeError, ValueError):
+        return None
+    if not days or any(day < 0 or day > 6 for day in days):
+        return None
+    if days == list(range(7)):
+        label = "every day"
+    elif days == list(range(5)):
+        label = "Mon–Fri"
+    else:
+        label = ", ".join(WEEKDAY_LABELS[day] for day in days)
+    raw_time = schedule.get("time")
+    if isinstance(raw_time, str) and raw_time:
+        label = f"{label} at {raw_time}"
+    return label
 
 
 async def get_memory_enabled_for_user(db: AsyncSession, user_id: str) -> bool:
     """Whether the Assistant may save new facts (kept visible + injected when off)."""
     return await get_memory_enabled(db, user_id)
-
-
-async def _user_zone(db: AsyncSession, user_id: str) -> ZoneInfo:
-    """The user's timezone, read through the core clock seam (ADR-0008)."""
-    from app.core.time import user_tz
-
-    return await user_tz(db, user_id)
 
 
 # --- Private facts in the Conversation (#543) ----------------------------------
