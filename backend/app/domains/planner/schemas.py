@@ -360,29 +360,6 @@ class DeviceTasksOut(BaseModel):
     quotas: list[QuotaCard] = Field(default_factory=list)
 
 
-# --- Guideline progress schemas (consumed by compute_day in Plan 02) ---
-
-
-class GenericProgress(BaseModel):
-    text: str
-
-
-class RuleViolation(BaseModel):
-    gcal_event_id: str | None = None
-    time_block_id: str | None = None
-    summary: str
-    reason: str
-
-
-class GuidelineProgressOut(BaseModel):
-    guideline_id: str
-    kind: Literal["generic"]
-    is_hard: bool
-    dow_applies_today: bool
-    generic: GenericProgress
-    rule_violations: list[RuleViolation] = Field(default_factory=list)
-
-
 # --- DayPlan boundary output (D-01, D-02) ---
 
 
@@ -420,7 +397,6 @@ class DayPlan(BaseModel):
     scheduled_blocks: list[TimeBlockOut]
     gcal_events: list[dict]
     unscheduled_tasks: list[TaskSummaryOut]
-    guidelines: list[GuidelineProgressOut]
     digital_wellbeing: DigitalWellbeingOut
 
 

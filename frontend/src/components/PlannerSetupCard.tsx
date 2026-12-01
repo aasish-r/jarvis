@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGCalConnection } from "../hooks/useGCalConnection";
-import { useGuidelines } from "../hooks/useGuidelines";
 
 interface PlannerSetupCardProps {
   hasScheduledBlocks: boolean;
@@ -21,18 +20,15 @@ export function PlannerSetupCard({
 }: PlannerSetupCardProps) {
   const navigate = useNavigate();
   const gcalConnection = useGCalConnection();
-  const { guidelines } = useGuidelines();
   const [fading, setFading] = useState(false);
   const autoDismissRef = useRef(false);
 
   const isGCalConnected = gcalConnection.data?.status === "active";
-  const hasGuidelines = guidelines.length > 0;
 
   const stepComplete = [
     true, // Step 1: Account (always complete)
     isGCalConnected,
     hasScheduledBlocks,
-    hasGuidelines,
   ];
 
   const allComplete = stepComplete.every(Boolean);
@@ -72,12 +68,6 @@ export function PlannerSetupCard({
         'Ask Jarvis to put a task on your day, like "Block 2 to 4 for the report."',
       ctaLabel: "Schedule your first task",
       ctaAction: handleDismiss,
-    },
-    {
-      label: "Set up Guidelines",
-      description: "Tell Jarvis how you want to spend your time.",
-      ctaLabel: "Set up Guidelines",
-      ctaAction: () => navigate("/guidelines"),
     },
   ];
 

@@ -23,7 +23,7 @@ vi.mock("../../api/mental", () => ({
       segments: [],
       by_hour: [],
     },
-    guidelines: [
+    rules: [
       {
         id: "g1",
         text: "Focus for 4 hours daily",

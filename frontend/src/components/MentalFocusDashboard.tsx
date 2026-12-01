@@ -117,17 +117,14 @@ export function MentalFocusDashboard({ date }: { date: string }) {
           )}
         </div>
         <div className="mt-4 space-y-2">
-          {data.guidelines.map((guideline) => (
-            <div
-              className="flex justify-between gap-3 text-sm"
-              key={guideline.id}
-            >
-              <span>{guideline.text}</span>
-              <span className="text-text-muted">{guideline.detail}</span>
+          {data.rules.map((rule) => (
+            <div className="flex justify-between gap-3 text-sm" key={rule.id}>
+              <span>{rule.text}</span>
+              <span className="text-text-muted">{rule.detail}</span>
             </div>
           ))}
-          <a className="text-xs text-accent-gold" href="/guidelines">
-            Manage guidelines
+          <a className="text-xs text-accent-gold" href="/settings">
+            Manage rules
           </a>
         </div>
         <div className="mt-4 border-t border-border-subtle pt-3">

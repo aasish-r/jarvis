@@ -87,7 +87,7 @@ class FocusSummary(BaseModel):
     blocks: list[FocusOverviewBlock]
 
 
-class FocusGuidelineEvidence(BaseModel):
+class FocusRuleEvidence(BaseModel):
     id: str
     text: str
     status: Literal["on_track", "behind", "awaiting_evidence"]
@@ -136,6 +136,6 @@ class FocusOverviewResponse(BaseModel):
     date: Date
     focus_summary: FocusSummary
     day_distractions: dict[str, Any]
-    guidelines: list[FocusGuidelineEvidence]
+    rules: list[FocusRuleEvidence]
     habits: list[FocusHabitCompletionResponse]
     progress: dict[str, Any]

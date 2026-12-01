@@ -76,7 +76,7 @@ export interface MentalFocusSummary {
   blocks: MentalFocusOverviewBlock[];
 }
 
-export interface MentalFocusGuidelineEvidence {
+export interface MentalFocusRuleEvidence {
   id: string;
   text: string;
   status: "on_track" | "behind" | "awaiting_evidence";
@@ -95,7 +95,7 @@ export interface MentalFocusOverview {
   date: string;
   focus_summary: MentalFocusSummary;
   day_distractions: MentalFocusDayDistractions;
-  guidelines: MentalFocusGuidelineEvidence[];
+  rules: MentalFocusRuleEvidence[];
   habits: MentalFocusHabitState[];
   progress: FocusTrend & { has_history: boolean };
 }
