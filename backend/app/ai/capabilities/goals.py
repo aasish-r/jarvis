@@ -114,6 +114,7 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
 
 list_goals_capability = Capability(
     name="goals.list",
+    memory_domain="planning",
     description=(
         "List goals with status, progress, and this week's habits "
         "(goal-linked repeating tasks: cadence, done/planned, per-day states)."

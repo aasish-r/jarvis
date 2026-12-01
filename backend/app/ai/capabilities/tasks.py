@@ -164,6 +164,7 @@ async def _run_list(context: CapabilityContext, params: ListTasksInput) -> Capab
 
 list_tasks_capability = Capability(
     name="tasks.list",
+    memory_domain="planning",
     description=(
         "List tasks as a list, board, backlog, or today view. Filter by status, "
         "priority, life area, goal, date windows, unscheduled, repeating, or free "
@@ -352,6 +353,7 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
 
 create_task_capability = Capability(
     name="tasks.create",
+    memory_domain=lambda params: "planning" if params.scheduled_time is not None else None,
     description=(
         "Create a task — a commitment the user has decided to do ('add', "
         "'capture', 'remember'). When the user lists several commitments, create "
@@ -544,6 +546,7 @@ async def _run_reschedule(
 
 reschedule_task_capability = Capability(
     name="tasks.reschedule",
+    memory_domain="planning",
     description=(
         "Reschedule a task to a specific date and optional time. For a later date "
         "or the backlog search for 'defer task'. Applies immediately; undoable."
@@ -1330,6 +1333,7 @@ async def _run_bulk_reschedule(
 
 bulk_reschedule_capability = Capability(
     name="tasks.bulk_reschedule",
+    memory_domain="planning",
     description=(
         "Reschedule all tasks matching a filter to one date and time. For later "
         "dates or the backlog search for 'bulk defer'. Applies immediately; "

@@ -162,8 +162,6 @@ class SummaryOutput(OverviewResponse):
     wallets_label: str | None = None
     """E.g. "₹488.31 spent this month across 1 wallet"; null when there is no wallet.
     A wallet is never part of Available or money on hand."""
-    money_values: list[str] = Field(default_factory=list)
-    """What the owner has said they value or will pay (from purchase comments)."""
     usual_prices: list[UsualPrice] = Field(default_factory=list)
     """The usual price (median My share) of the biggest Heads, to judge a purchase by."""
 
@@ -283,7 +281,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
                 if wallet_data.wallets
                 else None
             ),
-            **advice.model_dump(mode="json"),
+            **advice.model_dump(mode="json", exclude={"money_values"}),
         }
     )
     return CapabilityResult(
@@ -297,6 +295,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
 
 finance_summary_capability = Capability(
     name="finance.summary",
+    memory_domain="money",
     description=(
         "Money available before payday (salary not added), this month's "
         "spent, invested, income, moved and family, CAS holdings, loans owed (pledge "
@@ -333,8 +332,6 @@ class ListTransactionsOutput(TransactionListResponse):
 
     total_label: str
     """Indian-grouped net total across the filter, e.g. "₹12,34,567"."""
-    money_values: list[str] = Field(default_factory=list)
-    """What the owner has said they value or will pay (from purchase comments)."""
     usual_prices: list[UsualPrice] = Field(default_factory=list)
     """The usual price (median My share) for the filtered Head, tag or payee."""
 
@@ -376,12 +373,14 @@ async def _run_list_transactions(
         tags=[params.tag] if params.tag else [],
         payee=params.query,
     )
-    payload.update(advice.model_dump(mode="json"))
+    # Money values reach the model once, on the memory attached to this result.
+    payload.update(advice.model_dump(mode="json", exclude={"money_values"}))
     return CapabilityResult(output=payload)
 
 
 finance_list_transactions_capability = Capability(
     name="finance.list_transactions",
+    memory_domain="money",
     description=(
         "List/search expenses by date, Head, tag, type, account, one-off or "
         "text (also Comments: 'for dad'), with the net total."

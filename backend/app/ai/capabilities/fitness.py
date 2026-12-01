@@ -133,6 +133,7 @@ async def _run_weight_trend(
 
 weight_trend_capability = Capability(
     name="fitness.weight_trend",
+    memory_domain="health",
     description=(
         "Show the user's weight trend as a chart. The tool renders the chart "
         "itself, so do not call another view tool for it."
@@ -183,6 +184,7 @@ async def _run_deficit(context: CapabilityContext, params: DeficitInput) -> Capa
 
 deficit_capability = Capability(
     name="fitness.deficit",
+    memory_domain="health",
     description=(
         "Show the user's calorie deficit or surplus over time, split into diet and "
         "activity contributions."

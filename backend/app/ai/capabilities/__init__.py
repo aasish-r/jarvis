@@ -70,6 +70,7 @@ from app.ai.capabilities.memory import (
     list_memories_capability,
     remember_memory_capability,
     restore_memory_capability,
+    search_memories_capability,
     update_memory_capability,
 )
 from app.ai.capabilities.notes import (
@@ -249,6 +250,7 @@ def build_default_registry() -> CapabilityRegistry:
         archive_learning_capability,
         remember_memory_capability,
         list_memories_capability,
+        search_memories_capability,
         update_memory_capability,
         forget_memory_capability,
         restore_memory_capability,

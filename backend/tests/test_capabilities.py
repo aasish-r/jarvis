@@ -75,7 +75,7 @@ def test_core_membership_is_declared_on_the_capability():
     assert registry.get("tasks.update").core is False
     assert registry.get("view.show").core is False
     core = [capability.name for capability in registry.all() if capability.core]
-    assert len(core) == 18
+    assert len(core) == 19
 
 
 def test_registry_resolves_by_tool_name_back_to_capability():

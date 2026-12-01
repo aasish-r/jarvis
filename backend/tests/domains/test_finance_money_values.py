@@ -312,7 +312,8 @@ async def test_finance_reads_carry_the_values_and_the_usual_price(client, db, du
     listed = await registry.get("finance.list_transactions").run(
         context, ListTransactionsInput(head="Shopping")
     )
-    assert listed.output["money_values"] == [VALUE]
+    # Money values ride on the attached domain memory, not on the read output.
+    assert "money_values" not in listed.output
     head_price = next(p for p in listed.output["usual_prices"] if p["scope"] == "head")
     # Median of 1k, 2k, 3k and the 4k purchase: 2,500.
     assert (head_price["label"], head_price["median_minor"], head_price["count"]) == (
@@ -332,7 +333,7 @@ async def test_finance_reads_carry_the_values_and_the_usual_price(client, db, du
     assert logged.output["money_values"] == [VALUE]
 
     summary = await registry.get("finance.summary").run(context, SummaryInput())
-    assert summary.output["money_values"] == [VALUE]
+    assert "money_values" not in summary.output
 
 
 async def test_a_single_purchase_is_not_a_usual_price(db, sample_user):

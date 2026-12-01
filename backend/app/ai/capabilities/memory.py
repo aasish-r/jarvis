@@ -38,11 +38,13 @@ from app.ai.capabilities.contract import (
     typed_runner,
 )
 from app.ai.capabilities.views import render
+from app.ai.turn_context import DOMAIN_LABELS
 from app.core.time import now as local_now
 from app.core.time import to_local
+from app.domains.conversation.models import Message
 from app.domains.memory import private as private_facts
 from app.domains.memory import service as memory_service
-from app.domains.memory.schemas import MemoryCategory, MemorySchedule
+from app.domains.memory.schemas import MemoryCategory, MemoryDomain, MemorySchedule
 from app.domains.settings import service as settings_service
 
 MemoryListStatus = Literal["active", "forgotten", "all"]
@@ -56,17 +58,25 @@ StatedMemoryCategory = Literal["person", "schedule", "preference", "home", "othe
 # takes those.
 StatedPrivateField = Literal["first_name", "last_name", "date_of_birth", "pan", "mobile"]
 
-# Display groups, in render order. A category belongs to exactly one group.
-_MEMORY_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("people_home", "People & home", ("person", "home")),
-    ("rhythms", "Rhythms & schedules", ("schedule",)),
-    ("preferences", "Preferences", ("preference",)),
-    ("money", "Money", ("money",)),
-    ("other", "Other", ("other",)),
+# Display groups, in render order: one per domain, each with a one-line "used when".
+_DOMAIN_ORDER: tuple[MemoryDomain, ...] = (
+    "everywhere",
+    "planning",
+    "money",
+    "health",
+    "food",
+    "looked_up",
 )
-_GROUP_BY_CATEGORY = {
-    category: key for key, _, categories in _MEMORY_GROUPS for category in categories
+USED_WHEN: dict[str, str] = {
+    "everywhere": "Every conversation",
+    "planning": "Planning your day, tasks and goals",
+    "money": "Looking at your spending",
+    "health": "Looking at health, fitness and sleep",
+    "food": "Looking at what you eat",
+    "looked_up": "Only when you ask (never loaded on its own)",
 }
+# The domains and kinds the model may name when it saves or moves a memory.
+StatedMemoryKind = Literal["fact", "preference", "rule", "lesson"]
 
 
 def _stamp(created_at: datetime, tz: ZoneInfo) -> str:
@@ -102,13 +112,15 @@ class MemoryItem(BaseModel):
     id: str
     text: str
     category: MemoryCategory
+    kind: str
     provenance: str
     next: str | None
 
 
 class MemoryGroup(BaseModel):
-    key: Literal["people_home", "rhythms", "preferences", "money", "other"]
+    key: MemoryDomain
     label: str
+    used_when: str
     items: list[MemoryItem]
 
 
@@ -122,19 +134,21 @@ def _list_payload(memories, now: datetime, tz: ZoneInfo, *, enabled: bool) -> di
     """The shared payload for the model output and the View Component params."""
     items_by_group: dict[str, list[MemoryItem]] = defaultdict(list)
     for memory in memories:
-        group_key = _GROUP_BY_CATEGORY.get(memory.category, "other")
-        items_by_group[group_key].append(
+        items_by_group[memory.domain].append(
             MemoryItem(
                 id=memory.id,
                 text=memory.text,
                 category=memory.category,
+                kind=memory.kind,
                 provenance=_provenance(memory, tz),
                 next=_next_label(memory, now, tz),
             )
         )
     groups = [
-        MemoryGroup(key=key, label=label, items=items_by_group[key])
-        for key, label, _ in _MEMORY_GROUPS
+        MemoryGroup(
+            key=key, label=DOMAIN_LABELS[key], used_when=USED_WHEN[key], items=items_by_group[key]
+        )
+        for key in _DOMAIN_ORDER
         if items_by_group[key]
     ]
     return MemoryListOutput(
@@ -170,10 +184,7 @@ async def _run_list(context: CapabilityContext, params: ListMemoriesInput) -> Ca
 
 list_memories_capability = Capability(
     name="memory.list",
-    description=(
-        "List what Jarvis knows about the user: durable facts with their next "
-        "occurrence. Call before correcting or forgetting a fact."
-    ),
+    description=("List what Jarvis knows, by group. Call before correcting or forgetting a fact."),
     input_schema=ListMemoriesInput,
     output_schema=MemoryListOutput,
     permission_scope=PermissionScope.read,
@@ -198,6 +209,22 @@ class RememberMemoryInput(BaseModel):
     schedule: MemorySchedule | None = Field(
         default=None,
         description="Weekly recurrence of the fact, when it happens on set days.",
+    )
+    domain: MemoryDomain | None = Field(
+        default=None,
+        description=(
+            "Where it applies; unsure: closest, never looked_up. everywhere: max 8. "
+            "looked_up: reference data, found by memory__search."
+        ),
+    )
+    kind: StatedMemoryKind | None = Field(
+        default=None,
+        description="rule: a standing instruction. lesson: learned about them.",
+    )
+    quote: str | None = Field(
+        default=None,
+        max_length=1000,
+        description="The user's own words, from this message.",
     )
     # #543: the owner's own detail. ``text`` is then the value; it is stored
     # encrypted through ``memory.private`` and every dump or repr of these params
@@ -226,6 +253,12 @@ class RememberMemoryOutput(BaseModel):
     text: str | None = None
     next: str | None = None
     reason: str | None = None
+    domain: MemoryDomain | None = None
+    kind: str | None = None
+    saved_under: str | None = None
+    """The group's name, e.g. "Planning": confirm "Saved under Planning"."""
+    everywhere: list[dict[str, str]] | None = None
+    """When Everywhere is full: its eight memories ({id, text}); ask which one moves."""
     # True when a private fact was saved: ``text`` is its label, never the value.
     private: bool = False
 
@@ -289,6 +322,26 @@ async def _remember_private(
     return CapabilityResult(output=output.model_dump(mode="json"), undo=undo)
 
 
+async def _owner_quote(context: CapabilityContext, quote: str | None) -> str | None:
+    """The owner's words a memory came from, checked against the message it was said in.
+
+    A quote that is not in the current user message is dropped for the message
+    itself (still the owner's own words), so a memory never keeps text the model
+    made up or read elsewhere. Without a message (REST, an approved action) the
+    quote stands as given.
+    """
+    if context.message_id is None:
+        return quote
+    message = await context.db.get(Message, context.message_id)
+    if message is None or message.role != "user":
+        return quote
+    said = " ".join(message.content.split())
+    wanted = " ".join((quote or "").split())
+    if wanted and wanted.casefold() in said.casefold():
+        return wanted
+    return said[:1000] or None
+
+
 @typed_runner(RememberMemoryInput)
 async def _run_remember(
     context: CapabilityContext, params: RememberMemoryInput
@@ -307,19 +360,38 @@ async def _run_remember(
     if params.private is not None:
         return await _remember_private(context, params.private, params.text)
 
-    data = params.model_dump(mode="json", exclude_unset=True, exclude={"private"})
-    memory = await memory_service.remember(
-        context.db,
-        context.user_id,
-        data,
-        source_message_id=context.message_id,
-    )
+    data = params.model_dump(mode="json", exclude_unset=True, exclude={"private", "quote"})
+    quote = await _owner_quote(context, params.quote)
+    if quote:
+        data["source_quote"] = quote
+    try:
+        memory = await memory_service.remember(
+            context.db,
+            context.user_id,
+            data,
+            source_message_id=context.message_id,
+        )
+    except memory_service.EverywhereFull as full:
+        refused = RememberMemoryOutput(
+            saved=False,
+            reason=(
+                "Nothing was saved: Everywhere already holds "
+                f"{memory_service.EVERYWHERE_LIMIT} memories. Ask the user which one "
+                "moves to another group (list them), then call memory__update to move "
+                "it and memory__remember again."
+            ),
+            everywhere=[{"id": m.id, "text": m.text} for m in full.current],
+        )
+        return CapabilityResult(output=refused.model_dump(mode="json"))
     now, tz = await _clock(context)
     output = RememberMemoryOutput(
         saved=True,
         memory_id=memory.id,
         text=memory.text,
         next=_next_label(memory, now, tz),
+        domain=memory.domain,
+        kind=memory.kind,
+        saved_under=DOMAIN_LABELS[memory.domain],
     )
     return CapabilityResult(
         output=output.model_dump(mode="json"),
@@ -330,16 +402,68 @@ async def _run_remember(
 remember_memory_capability = Capability(
     name="memory.remember",
     description=(
-        "Remember a durable fact the user states about their life — a person, a "
-        "recurring schedule, a preference — so it is recalled in later conversations. "
-        "Do not save one-off events, tasks, measurements, or other sensitive identifiers. "
-        "Applies immediately; undoable."
+        "Remember a durable fact, rule or lesson the user states, never one read "
+        "elsewhere. Confirm the group it was saved under. Not one-off events, tasks, "
+        "measurements or sensitive identifiers. Undoable."
     ),
     input_schema=RememberMemoryInput,
     output_schema=RememberMemoryOutput,
     permission_scope=PermissionScope.write,
     core=True,
     run=_run_remember,
+)
+
+
+def _kind_for_category(category: str, current: str) -> str:
+    """The kind a corrected category implies: a preference reads as one, never a fact."""
+    return "preference" if category == "preference" else current
+
+
+# --- memory.search ----------------------------------------------------------
+
+
+class SearchMemoriesInput(BaseModel):
+    query: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Words to find, e.g. 'passport expiry'.",
+    )
+
+
+class SearchMemoriesOutput(BaseModel):
+    matches: list[MemoryItem]
+    group: str = "Looked up"
+
+
+@typed_runner(SearchMemoriesInput)
+async def _run_search(context: CapabilityContext, params: SearchMemoriesInput) -> CapabilityResult:
+    found = await memory_service.search_memories(context.db, context.user_id, params.query)
+    now, tz = await _clock(context)
+    items = [
+        MemoryItem(
+            id=m.id,
+            text=m.text,
+            category=m.category,
+            kind=m.kind,
+            provenance=_provenance(m, tz),
+            next=_next_label(m, now, tz),
+        )
+        for m in found
+    ]
+    return CapabilityResult(output=SearchMemoriesOutput(matches=items).model_dump(mode="json"))
+
+
+search_memories_capability = Capability(
+    name="memory.search",
+    description=(
+        "Search what Jarvis remembers, incl. reference facts never loaded otherwise "
+        "(passport expiry, a doctor). Use before saying you don't know."
+    ),
+    input_schema=SearchMemoriesInput,
+    output_schema=SearchMemoriesOutput,
+    permission_scope=PermissionScope.read,
+    core=True,
+    run=_run_search,
 )
 
 
@@ -356,13 +480,22 @@ class UpdateMemoryInput(BaseModel):
         default=None,
         description="Replacement weekly recurrence; null clears it.",
     )
+    domain: MemoryDomain | None = Field(default=None, description="Move to another group.")
+    kind: StatedMemoryKind | None = Field(
+        default=None, description="rule, lesson, preference or fact."
+    )
 
 
 class UpdateMemoryOutput(BaseModel):
     memory_id: str
     text: str
     category: MemoryCategory
+    domain: MemoryDomain | None = None
+    kind: str | None = None
+    saved_under: str | None = None
     next: str | None = None
+    reason: str | None = None
+    everywhere: list[dict[str, str]] | None = None
 
 
 @typed_runner(UpdateMemoryInput)
@@ -375,14 +508,35 @@ async def _run_update(context: CapabilityContext, params: UpdateMemoryInput) -> 
     if not data:
         raise ValueError("no fields to update")
     undo_params: dict = {"memory_id": memory.id}
+    if "category" in data:
+        # A changed category does not re-derive these (service.update_memory), so a
+        # corrected preference must carry its domain and kind explicitly.
+        data.setdefault("kind", _kind_for_category(data["category"], memory.kind))
+        data.setdefault("domain", memory.domain)
     for key in data:
         undo_params[key] = getattr(memory, key)
-    updated = await memory_service.update_memory(context.db, memory, data)
+    try:
+        updated = await memory_service.update_memory(context.db, memory, data)
+    except memory_service.EverywhereFull as full:
+        refused = UpdateMemoryOutput(
+            memory_id=memory.id,
+            text=memory.text,
+            category=memory.category,
+            reason=(
+                f"Not moved: Everywhere already holds {memory_service.EVERYWHERE_LIMIT} "
+                "memories. Ask the user which one moves to another group first."
+            ),
+            everywhere=[{"id": m.id, "text": m.text} for m in full.current],
+        )
+        return CapabilityResult(output=refused.model_dump(mode="json"))
     now, tz = await _clock(context)
     output = UpdateMemoryOutput(
         memory_id=updated.id,
         text=updated.text,
         category=updated.category,
+        domain=updated.domain,
+        kind=updated.kind,
+        saved_under=DOMAIN_LABELS[updated.domain],
         next=_next_label(updated, now, tz),
     )
     return CapabilityResult(
@@ -394,8 +548,8 @@ async def _run_update(context: CapabilityContext, params: UpdateMemoryInput) -> 
 update_memory_capability = Capability(
     name="memory.update",
     description=(
-        "Correct a remembered fact's text, category, or weekly schedule. Get its id "
-        "from memory__list first. Applies immediately; undoable."
+        "Correct a remembered fact's text, category, schedule, group or kind. "
+        "Get its id from memory__list first. Undoable."
     ),
     input_schema=UpdateMemoryInput,
     output_schema=UpdateMemoryOutput,

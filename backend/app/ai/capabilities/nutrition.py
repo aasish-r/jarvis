@@ -354,6 +354,7 @@ async def _run_nutrition_log(
 
 nutrition_log_capability = Capability(
     name="nutrition.log",
+    memory_domain="food",
     description=("Show the user's nutrition log for a day as a list of meals."),
     input_schema=NutritionLogInput,
     output_schema=NutritionLogView,
