@@ -68,7 +68,8 @@ export function PlannerSetupCard({
     },
     {
       label: "Schedule your first task",
-      description: "Drag a task from the rail onto the time grid.",
+      description:
+        'Ask Jarvis to put a task on your day, like "Block 2 to 4 for the report."',
       ctaLabel: "Schedule your first task",
       ctaAction: handleDismiss,
     },

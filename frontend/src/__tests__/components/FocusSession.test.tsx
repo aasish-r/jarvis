@@ -243,3 +243,22 @@ describe("focus sessions", () => {
     expect(screen.getByLabelText("End time")).toHaveValue("09:01");
   });
 });
+
+describe("planner header on another day", () => {
+  it("offers one way back to today", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-05T12:00:00Z"));
+    const onSelectDate = vi.fn();
+    render(
+      (
+        <PlannerHeader selectedDate="2026-09-02" onSelectDate={onSelectDate} />
+      ) as unknown as React.ReactElement,
+    );
+
+    const back = screen.getAllByRole("button", { name: /Back to today/ });
+    expect(back).toHaveLength(1);
+    fireEvent.click(back[0]);
+    expect(onSelectDate).toHaveBeenCalledWith("2026-09-05");
+    vi.useRealTimers();
+  });
+});

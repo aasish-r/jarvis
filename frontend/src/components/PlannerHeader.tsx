@@ -70,7 +70,6 @@ export function PlannerHeader({
     selectedDate === today && Boolean(runningFocusId) && Boolean(onFinishFocus);
   const showError =
     (showStart && startFocusError) || (showEnd && finishFocusError);
-  const showBack = selectedDate !== today;
 
   return (
     <div className="sticky top-0 z-10 bg-bg-page px-4 py-3 border-b border-border-subtle">
@@ -143,25 +142,14 @@ export function PlannerHeader({
         )}
       </div>
 
-      {(showError || showBack) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 text-label">
-          {showError && (
-            <span className="text-accent-red">
-              {showStart && startFocusError
-                ? "Couldn't start focus. Try again."
-                : "Couldn't end focus. Try again."}
-            </span>
-          )}
-          {showBack && (
-            <button
-              type="button"
-              onClick={() => onSelectDate(today)}
-              className="text-accent-gold font-medium hover:underline"
-            >
-              &larr; Back to today
-            </button>
-          )}
-        </div>
+      {/* "Back to today" lives in the DateStrip itself, so only the focus
+          error needs a line under the row. */}
+      {showError && (
+        <p className="mt-2 text-label text-accent-red">
+          {showStart && startFocusError
+            ? "Couldn't start focus. Try again."
+            : "Couldn't end focus. Try again."}
+        </p>
       )}
     </div>
   );
