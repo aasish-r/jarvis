@@ -117,6 +117,35 @@ async def test_feedback_stating_a_lesson_saves_a_planning_lesson_memory(
 
 
 @pytest.mark.asyncio
+async def test_editing_the_note_rewrites_its_lesson_instead_of_adding_one(
+    client, db, learning_llm, monkeypatch
+):
+    from sqlalchemy import select
+
+    from app.domains.memory.models import Memory
+
+    lessons = iter(["Focus is better before lunch.", "Focus is best before lunch, after coffee."])
+
+    async def complete(prompt, response_model=None, system_prompt=None, **_):
+        return LessonDraft(extracted=True, lesson=next(lessons))
+
+    monkeypatch.setattr(learning_llm, "complete", complete)
+    headers, block_id = await _auth_and_block(client, db, status="done")
+    url = f"/api/planner/sessions/{block_id}/feedback"
+    await client.post(
+        url, headers=headers, json={"focus_rating": 5, "work_rating": 5, "note": "before lunch"}
+    )
+    edited = "I focus best before lunch, after coffee"
+    response = await client.patch(url, headers=headers, json={"note": edited})
+    assert response.status_code == 200, response.text
+
+    active = (await db.execute(select(Memory).where(Memory.status == "active"))).scalars().all()
+    assert [(m.text, m.source_quote) for m in active] == [
+        ("Focus is best before lunch, after coffee.", edited)
+    ]
+
+
+@pytest.mark.asyncio
 async def test_post_feedback_rejects_planned_block(client, db):
     headers, block_id = await _auth_and_block(client, db, status="planned")
     response = await client.post(

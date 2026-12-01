@@ -233,3 +233,31 @@ async def test_list_groups_by_domain_with_a_used_when_line(db, sample_user):
     groups = llm.tool_output(1)["groups"]
     assert [g["key"] for g in groups] == ["planning", "looked_up"]
     assert all(g["used_when"] for g in groups)
+
+
+@pytest.mark.asyncio
+async def test_a_fallback_quote_never_keeps_an_identifier_in_plain_text(db, sample_user):
+    llm = _CapturingLLM(
+        _call("memory__remember", text="Prefers morning meetings", domain="planning"),
+        _say(),
+    )
+
+    pan = "ABCDE1234F"  # a made-up PAN  # pragma: allowlist secret
+    await _turn(db, sample_user.id, f"My PAN is {pan}, and I prefer morning meetings", llm)
+
+    memory = (await db.execute(select(Memory).where(Memory.user_id == sample_user.id))).scalar_one()
+    assert pan not in memory.source_quote
+    assert memory.source_quote == "My PAN is •••, and I prefer morning meetings"
+
+
+@pytest.mark.asyncio
+async def test_a_rule_saved_without_a_domain_goes_under_planning(db, sample_user):
+    llm = _CapturingLLM(
+        _call("memory__remember", text="No meetings before 10", kind="rule"), _say()
+    )
+
+    await _turn(db, sample_user.id, "No meetings before 10, please", llm)
+
+    memory = (await db.execute(select(Memory).where(Memory.user_id == sample_user.id))).scalar_one()
+    assert (memory.domain, memory.kind) == ("planning", "rule")
+    assert llm.tool_output(1)["saved_under"] == "Planning"

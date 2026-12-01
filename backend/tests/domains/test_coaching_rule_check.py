@@ -219,3 +219,32 @@ async def test_the_rule_prompt_sits_beside_the_digest_cap(db, user):
     prompts = await journal_prompts(db, user.id, today=DAY)
     assert prompts[0].kind == RULE_BROKEN_SIGNAL_KIND
     assert sorted(p.kind for p in prompts[1:]) == ["signal_0", "signal_1", "signal_2"]
+
+
+async def test_todays_broken_rule_replaces_a_carried_one(db, user):
+    old = await _rule(db, user, "No calls on Mondays")
+    new = await _rule(db, user, "No meetings before 10")
+    db.add(
+        CoachingDigestItem(
+            user_id=user.id,
+            day=DAY,
+            kind=RULE_BROKEN_SIGNAL_KIND,
+            ref_type="memory",
+            ref_id=old.id,
+            statement="You had a Monday call.",
+            question="Worth keeping the rule?",
+            status="pending",
+            carried_from=DAY - timedelta(days=1),
+            source="coach",
+        )
+    )
+    db.add(_meeting(user, 9))
+    await db.flush()
+    llm = _FakeLLM(RuleCheckResult(broken_rule_id=new.id, fact="You had a 9:00 call."))
+
+    await raise_rule_prompt(db, user.id, DAY, llm=llm)
+
+    pending = [row for row in await _rule_rows(db, user) if row.status == "pending"]
+    assert [row.ref_id for row in pending] == [new.id]
+    prompts = await journal_prompts(db, user.id, today=DAY)
+    assert [p.ref_id for p in prompts if p.kind == RULE_BROKEN_SIGNAL_KIND] == [new.id]

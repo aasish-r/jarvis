@@ -741,3 +741,46 @@ async def test_update_can_move_a_memory_and_a_corrected_preference_is_not_a_fact
     )
     assert corrected.output["kind"] == "preference"
     assert corrected.output["domain"] == "food"
+
+
+async def test_a_refused_move_into_everywhere_changes_nothing_and_raises(db, sample_user):
+    for index in range(8):
+        await _memory(db, sample_user, f"Always {index}", domain="everywhere")
+    rule = await _memory(db, sample_user, "No calls before 10", domain="planning", kind="rule")
+    registry = build_default_registry()
+
+    with pytest.raises(ValueError, match="Everywhere already holds 8"):
+        await _run(
+            registry,
+            db,
+            sample_user,
+            "memory.update",
+            {"memory_id": rule.id, "text": "No calls before 11", "domain": "everywhere"},
+        )
+
+    await db.refresh(rule)
+    assert (rule.text, rule.domain) == ("No calls before 10", "planning")
+
+
+async def test_a_former_preference_takes_its_new_categorys_kind(db, sample_user):
+    pref = await _memory(
+        db, sample_user, "Likes Ravi", category="preference", kind="preference", domain="looked_up"
+    )
+    registry = build_default_registry()
+
+    result = await _run(
+        registry, db, sample_user, "memory.update", {"memory_id": pref.id, "category": "person"}
+    )
+
+    assert result.output["kind"] == "fact"
+
+
+def test_a_task_scheduled_for_a_date_alone_loads_planning():
+    capability = build_default_registry().get("tasks.create")
+
+    def domain_for(params: dict):
+        return capability.memory_domain_for(capability.input_schema.model_validate(params))
+
+    assert domain_for({"title": "Deep work", "scheduled_date": "2026-12-05"}) == "planning"
+    assert domain_for({"title": "Deep work", "scheduled_time": "09:00"}) == "planning"
+    assert domain_for({"title": "Buy milk"}) is None

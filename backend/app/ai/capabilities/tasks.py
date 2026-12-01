@@ -353,7 +353,12 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
 
 create_task_capability = Capability(
     name="tasks.create",
-    memory_domain=lambda params: "planning" if params.scheduled_time is not None else None,
+    # Scheduling (a date or a time) is planning; a plain list add carries no rules.
+    memory_domain=lambda params: (
+        "planning"
+        if params.scheduled_date is not None or params.scheduled_time is not None
+        else None
+    ),
     description=(
         "Create a task — a commitment the user has decided to do ('add', "
         "'capture', 'remember'). When the user lists several commitments, create "

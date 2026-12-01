@@ -336,11 +336,17 @@ def _rule_applies_on(schedule: dict | None, weekday: int) -> bool:
 async def list_focus_rule_evidence(
     db: AsyncSession, user_id: str, day: date, actual_minutes: int
 ) -> tuple[int | None, list[dict]]:
-    """The day's focus target and rule evidence, read from active rule memories."""
+    """The day's focus target and rule evidence, read from active rule memories.
+
+    Only rules about how the owner plans count (Planning, or Everywhere when they put
+    one there); a Money or Health rule never sets a focus target.
+    """
     rules = [
         memory
         for memory in await list_memories(db, user_id, status="active")
-        if memory.kind == "rule" and _rule_applies_on(memory.schedule, day.weekday())
+        if memory.kind == "rule"
+        and memory.domain in ("planning", "everywhere")
+        and _rule_applies_on(memory.schedule, day.weekday())
     ]
     targets = [
         target for rule in rules if (target := parse_daily_focus_target(rule.text)) is not None

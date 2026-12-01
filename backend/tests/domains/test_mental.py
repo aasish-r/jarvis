@@ -107,12 +107,12 @@ def test_parse_daily_focus_target(text, expected):
     assert mental_service.parse_daily_focus_target(text) == expected
 
 
-def _rule(user_id, text, *, weekdays=None, status="active", kind="rule"):
+def _rule(user_id, text, *, weekdays=None, status="active", kind="rule", domain="planning"):
     return Memory(
         user_id=user_id,
         text=text,
         category="schedule",
-        domain="planning",
+        domain=domain,
         kind=kind,
         status=status,
         schedule={"weekdays": weekdays} if weekdays is not None else None,
@@ -128,6 +128,9 @@ async def test_focus_overview_uses_highest_applicable_target_and_evidence(client
             _rule(user.id, "Focus for 8 hours a day", weekdays=[0], status="forgotten"),
             _rule(user.id, "Take breaks", weekdays=[0]),
             _rule(user.id, "Focus for 9 hours a day", weekdays=[0], kind="fact"),
+            # A Money or Health rule never sets a focus target or shows as evidence.
+            _rule(user.id, "Focus 10 hours a day on spending", weekdays=[0], domain="money"),
+            _rule(user.id, "No coffee after 4", weekdays=[0], domain="health"),
         ]
     )
     await db.flush()
@@ -140,6 +143,9 @@ async def test_focus_overview_uses_highest_applicable_target_and_evidence(client
     assert summary["required_focus_minutes"] == 240
     assert target == 240
     assert {item["status"] for item in evidence} == {"behind", "awaiting_evidence"}
+    assert not {"Focus 10 hours a day on spending", "No coffee after 4"} & {
+        item["text"] for item in evidence
+    }
     assert (
         next(item for item in evidence if item["text"] == "4h of deep work daily")["detail"]
         == "240m remaining"

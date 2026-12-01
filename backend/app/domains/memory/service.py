@@ -379,6 +379,10 @@ async def update_memory(db: AsyncSession, memory: Memory, data: dict) -> Memory:
     """
     if memory.category == PRIVATE_CATEGORY:
         raise ValueError("a private fact is replaced, not edited")
+    # Check room before touching any field: a refused move changes nothing (AC6).
+    moving_in = data.get("domain") is not None and _check_domain(data["domain"]) == EVERYWHERE
+    if moving_in and memory.domain != EVERYWHERE:
+        await _ensure_everywhere_room(db, memory.user_id, memory.id)
     for key in data:
         if key not in _UPDATABLE_FIELDS:
             continue
@@ -399,10 +403,7 @@ async def update_memory(db: AsyncSession, memory: Memory, data: dict) -> Memory:
         elif key == "domain":
             if value is None:
                 continue
-            domain = _check_domain(value)
-            if domain == EVERYWHERE and memory.domain != EVERYWHERE:
-                await _ensure_everywhere_room(db, memory.user_id, memory.id)
-            memory.domain = domain
+            memory.domain = _check_domain(value)
         elif key == "kind":
             if value is None:
                 continue

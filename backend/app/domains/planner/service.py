@@ -18,7 +18,12 @@ from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.time import day_bounds, to_local, today, user_tz
 from app.domains.goals.models import Goal
-from app.domains.memory.service import remember
+from app.domains.memory.service import (
+    active_by_source_refs,
+    forget_memory,
+    remember,
+    update_memory,
+)
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.planner.models import SessionFeedback, SlotSeries, TimeBlock, time_block_tasks
 from app.domains.planner.recurrence import (
@@ -1644,6 +1649,9 @@ async def extract_and_attach_learning(
     The owner's note is the memory's quote and the feedback its ``source_ref``.
     No evidence is recorded and ``feedback.learning_id`` is no longer set. The
     name is kept for the router; it returns the memory id.
+
+    One feedback holds at most one lesson: an edited note rewrites the lesson it
+    already produced, and a note that stops stating one forgets it.
     """
     if llm is None:
         llm = get_llm_client(model=settings.simple_model)
@@ -1661,8 +1669,22 @@ async def extract_and_attach_learning(
         "note": feedback.note,
     }
     draft = await extractor.extract(block_ctx, feedback_ctx)
+    existing = (await active_by_source_refs(db, user_id, "session_feedback", [feedback.id])).get(
+        feedback.id
+    )
     if draft is None:
+        if existing is not None:
+            await forget_memory(db, existing)
+            logger.info("Feedback lesson forgotten block=%s memory=%s", block.id, existing.id)
         return None
+
+    quote = (feedback.note or "").strip()
+    if existing is not None:
+        updated = await update_memory(
+            db, existing, {"text": draft.lesson.strip(), "source_quote": quote}
+        )
+        logger.info("Feedback lesson rewritten block=%s memory=%s", block.id, updated.id)
+        return updated.id
 
     memory = await remember(
         db,
@@ -1672,7 +1694,7 @@ async def extract_and_attach_learning(
             "domain": "planning",
             "kind": "lesson",
             "source": "user_stated",
-            "source_quote": (feedback.note or "").strip(),
+            "source_quote": quote,
         },
         source_ref=("session_feedback", feedback.id),
     )

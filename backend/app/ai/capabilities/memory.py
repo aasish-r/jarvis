@@ -44,6 +44,7 @@ from app.core.time import to_local
 from app.domains.conversation.models import Message
 from app.domains.memory import private as private_facts
 from app.domains.memory import service as memory_service
+from app.domains.memory.models import default_kind
 from app.domains.memory.schemas import MemoryCategory, MemoryDomain, MemorySchedule
 from app.domains.settings import service as settings_service
 
@@ -339,7 +340,13 @@ async def _owner_quote(context: CapabilityContext, quote: str | None) -> str | N
     wanted = " ".join((quote or "").split())
     if wanted and wanted.casefold() in said.casefold():
         return wanted
-    return said[:1000] or None
+    # No verbatim quote: keep the owner's message, with identifier-like tokens (four or
+    # more digits: PAN, account, mobile) blanked, since a quote is stored in plain text.
+    return _IDENTIFIER_RE.sub("•••", said)[:1000] or None
+
+
+_IDENTIFIER_RE = re.compile(r"[A-Za-z0-9-]*\d[A-Za-z0-9-]*(?:\d[A-Za-z0-9-]*){3}")
+"""A token holding four or more digits; a quote fallback blanks these."""
 
 
 @typed_runner(RememberMemoryInput)
@@ -361,6 +368,9 @@ async def _run_remember(
         return await _remember_private(context, params.private, params.text)
 
     data = params.model_dump(mode="json", exclude_unset=True, exclude={"private", "quote"})
+    if "domain" not in data and params.kind in ("rule", "lesson"):
+        # A rule or lesson is about how the owner plans; never leave it Looked up.
+        data["domain"] = "planning"
     quote = await _owner_quote(context, params.quote)
     if quote:
         data["source_quote"] = quote
@@ -415,8 +425,13 @@ remember_memory_capability = Capability(
 
 
 def _kind_for_category(category: str, current: str) -> str:
-    """The kind a corrected category implies: a preference reads as one, never a fact."""
-    return "preference" if category == "preference" else current
+    """The kind a corrected category implies: a preference reads as one, and a former
+    preference that is no longer one falls back to its category's kind."""
+    if category == "preference":
+        return "preference"
+    if current == "preference":
+        return default_kind(category)
+    return current
 
 
 # --- memory.search ----------------------------------------------------------
@@ -518,17 +533,14 @@ async def _run_update(context: CapabilityContext, params: UpdateMemoryInput) -> 
     try:
         updated = await memory_service.update_memory(context.db, memory, data)
     except memory_service.EverywhereFull as full:
-        refused = UpdateMemoryOutput(
-            memory_id=memory.id,
-            text=memory.text,
-            category=memory.category,
-            reason=(
-                f"Not moved: Everywhere already holds {memory_service.EVERYWHERE_LIMIT} "
-                "memories. Ask the user which one moves to another group first."
-            ),
-            everywhere=[{"id": m.id, "text": m.text} for m in full.current],
-        )
-        return CapabilityResult(output=refused.model_dump(mode="json"))
+        # Raised, not returned: nothing changed, so an Undo or a journal note must not
+        # count this call as done.
+        listed = "; ".join(f"{m.id}: {m.text}" for m in full.current)
+        raise ValueError(
+            f"Not moved, nothing changed: Everywhere already holds "
+            f"{memory_service.EVERYWHERE_LIMIT} memories ({listed}). Ask the user which "
+            "one moves to another group first."
+        ) from full
     now, tz = await _clock(context)
     output = UpdateMemoryOutput(
         memory_id=updated.id,

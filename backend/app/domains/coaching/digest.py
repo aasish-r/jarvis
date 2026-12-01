@@ -381,7 +381,11 @@ async def journal_prompts(
     items = await pending_digest(db, user_id, today=today, reads=reads, now=now)
     pending = [item for item in items if item.status == DIGEST_STATUS_PENDING]
     coach = [item for item in pending if item.source == DIGEST_SOURCE_COACH]
-    rule = [item for item in coach if _is_rule_prompt(item)][:1]
+    # Today's own rule prompt before a carried one.
+    rule = sorted(
+        (item for item in coach if _is_rule_prompt(item)),
+        key=lambda item: item.carried_from is not None,
+    )[:1]
     signals = [item for item in coach if not _is_rule_prompt(item)][:DIGEST_CAP]
     journal = [item for item in pending if item.source != DIGEST_SOURCE_COACH]
     return rule + signals + journal
@@ -417,7 +421,8 @@ async def add_rule_prompt(
     A coach-source ``pending`` row: the journal page lists it, the daily summary
     narrates it and the Android digest shows it like any other coach item. When
     yesterday's prompt about the same rule was carried into today, that row is the
-    prompt and nothing new is written.
+    prompt and nothing new is written. A carried prompt about a different rule is
+    expired, so the day holds one pending rule prompt.
     """
     if existing := await rule_prompt_for_day(db, user_id, day):
         return existing
@@ -432,6 +437,18 @@ async def add_rule_prompt(
     )
     if same_rule is not None:
         return same_rule
+    # Today's broken rule supersedes one carried from yesterday: one rule prompt a day.
+    carried = await db.scalars(
+        select(CoachingDigestItem).where(
+            CoachingDigestItem.user_id == user_id,
+            CoachingDigestItem.day == day,
+            CoachingDigestItem.kind == RULE_BROKEN_SIGNAL_KIND,
+            CoachingDigestItem.status == DIGEST_STATUS_PENDING,
+            CoachingDigestItem.carried_from.is_not(None),
+        )
+    )
+    for stale in carried:
+        stale.status = "expired"
     item = CoachingDigestItem(
         user_id=user_id,
         day=day,
