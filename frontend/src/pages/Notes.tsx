@@ -3,7 +3,6 @@ import {
   Banner,
   Button,
   Chip,
-  cn,
   Divider,
   EmptyState,
   Field,
@@ -17,6 +16,10 @@ import {
 } from "../ui";
 import { NoteDetailModal } from "../components/NoteDetailModal";
 import { NoteEditor } from "../components/NoteEditor";
+import {
+  LinkedTaskChip,
+  NotesListSwitcher,
+} from "../components/NotesListSwitcher";
 import { NotesView } from "../components/NotesView";
 import { useNotesPage } from "../hooks/useNotesPage";
 import type { NoteList } from "../types/notes";
@@ -209,7 +212,6 @@ function ListSettingsPopover({
 export function Notes() {
   const {
     lists,
-    listsLoading,
     tagVocabulary,
     selectedList,
     activeListId,
@@ -252,68 +254,16 @@ export function Notes() {
     removeSelectedList,
   } = useNotesPage();
 
-  return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <aside className="shrink-0 border-b border-border-subtle bg-bg-rail p-3 md:w-52 md:border-b-0 md:border-r md:p-4">
-        <SectionLabel className="px-2 pb-2">Your lists</SectionLabel>
-        {listsLoading ? (
-          <LoadingText />
-        ) : lists.length === 0 ? (
-          <EmptyState>No lists yet.</EmptyState>
-        ) : (
-          <div className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
-            {lists.map((list) => {
-              const active = list.id === selectedList?.id;
-              return (
-                <button
-                  key={list.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => selectList(list.id)}
-                  className={cn(
-                    "flex w-full min-w-0 shrink-0 items-center gap-2 rounded-md border px-2.5 py-2 text-left transition-colors md:shrink",
-                    active
-                      ? "border-border-default bg-bg-card"
-                      : "border-transparent hover:bg-bg-chip",
-                  )}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className={cn(
-                        "block truncate text-body-sm",
-                        active ? "text-text-primary" : "text-text-secondary",
-                      )}
-                    >
-                      {list.name}
-                    </span>
-                    {(list.linked_tasks ?? []).length > 0 ? (
-                      <Chip variant="gold" micro className="mt-1 max-w-full">
-                        <span className="min-w-0 truncate">
-                          ↳ {list.linked_tasks[0].title}
-                          {list.linked_tasks.length > 1
-                            ? ` +${list.linked_tasks.length - 1}`
-                            : ""}
-                        </span>
-                      </Chip>
-                    ) : null}
-                  </span>
-                  <span className="shrink-0 text-label text-text-dim">
-                    {list.note_count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={openNewList}
-          className="mt-2 w-full rounded-md border border-dashed border-border-default px-2 py-2 text-label text-text-dim transition-colors hover:text-text-primary"
-        >
-          + New list
-        </button>
-      </aside>
+  // The new-list popover anchors to the heading (the switcher button), not to
+  // the "+ New list" row, which unmounts when the switcher closes.
+  function openNewListFromHeading(anchor: HTMLButtonElement | null) {
+    openNewList({
+      currentTarget: anchor,
+    } as unknown as React.MouseEvent<HTMLButtonElement>);
+  }
 
+  return (
+    <div className="@container flex h-full min-h-0 flex-col">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg-page">
         {error ? (
           <div className="px-6 pt-4">
@@ -322,13 +272,19 @@ export function Notes() {
         ) : null}
         <div className="flex items-start justify-between gap-3 border-b border-border-subtle px-6 py-5">
           <div className="min-w-0">
-            <Heading variant="section" as="h1">
-              {selectedList?.name ?? "Notes"}
-            </Heading>
+            <NotesListSwitcher
+              lists={lists}
+              selectedList={selectedList}
+              onSelect={selectList}
+              onNewList={openNewListFromHeading}
+            />
             {selectedList ? (
-              <Text variant="muted" className="mt-1 block">
-                {subtitleFor(selectedList, starred)}
-              </Text>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <Text variant="muted">
+                  {subtitleFor(selectedList, starred)}
+                </Text>
+                <LinkedTaskChip list={selectedList} />
+              </div>
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
