@@ -72,7 +72,7 @@ Skills live in `.claude/skills/`; agent roles in `.claude/agents/`.
 | `/plan` | Split the brief into owned tasks in waves, route models and runners, write the test plan; `scripts/loop/check_plan.mjs` checks it. |
 | `/build` | Land Wave 0, dispatch each wave, merge in dependency order, `/code-review`, push `main` once per wave. |
 | `/verify` | Wait for staging, run journey specs and `tester` exploration, fix docs drift, report on the mission page. |
-| `/ship` | Owner-only: tag the release, watch `Deploy Production`, close the issue. |
+| `/release` | Owner-only: tag the release, watch `Deploy Production`, close the issue. |
 
 Other skills: `/diagnosing-bugs`, `/production-debug`, `/tdd`, `/domain-modeling`.
 

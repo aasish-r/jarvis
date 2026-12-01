@@ -14,4 +14,4 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 ## `loop`
 
-`loop` is not a triage role. It marks a feature in the build loop (`docs/agents/loop.md`): `/shape` adds it when it creates the issue, and the issue stays `loop` until `/ship` closes it. A triaged request that becomes a feature goes to `/shape`, which opens its own `loop` issue or relabels this one. See `docs/agents/issue-tracker.md`.
+`loop` is not a triage role. It marks a feature in the build loop (`docs/agents/loop.md`): `/shape` adds it when it creates the issue, and the issue stays `loop` until `/release` closes it. A triaged request that becomes a feature goes to `/shape`, which opens its own `loop` issue or relabels this one. See `docs/agents/issue-tracker.md`.

@@ -1,6 +1,6 @@
 # The build loop
 
-How a feature goes from an idea to production in this repo. Every enhancement runs through it. The skills in `.claude/skills/` (`shape`, `plan`, `build`, `verify`, `ship`) carry out one stage each. This file is the contract they share: what each stage takes in, what it hands on, and where its output lives.
+How a feature goes from an idea to production in this repo. Every enhancement runs through it. The skills in `.claude/skills/` (`shape`, `plan`, `build`, `verify`, `release`) carry out one stage each. This file is the contract they share: what each stage takes in, what it hands on, and where its output lives.
 
 ```
 Shape ──▶ Plan ──▶ Build ──▶ Verify ──▶ Ship
@@ -160,7 +160,7 @@ Fill `tests` and `docs` in `mission.json`, set `stage: "verify"` and republish. 
 
 ## 5. Ship
 
-Run through `/ship`, which only the owner can invoke (`disable-model-invocation`), and only after the owner explicitly says ship for this feature.
+Run through `/release`, which only the owner can invoke (`disable-model-invocation`), and only after the owner explicitly says ship for this feature.
 
 1. Tag the next patch version after the latest `v*` tag (`git tag --sort=-creatordate | head -1`), and push the tag, prefixing each command with `LOOP_SHIP_APPROVED=1` (the guard hook in `scripts/hooks/` blocks `v*` tags without it). The `Deploy Production` workflow promotes the image staging built.
 2. Watch the workflow, then check `https://jarvis-assist.help/api/health`.
