@@ -8,7 +8,7 @@ from app.core.cross_domain_reads import YOUTUBE_ANDROID, YOUTUBE_WEB, source_lab
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
 from app.core.time import day_bounds, to_local, user_tz
-from app.domains.guidelines.service import list_guidelines
+from app.domains.memory.service import list_memories
 from app.domains.mental.models import MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.mental.schemas import (
     FocusFollowThrough,
@@ -316,42 +316,45 @@ def _focus_summary_from_data(slots: list, wb: dict) -> dict:
 async def get_focus_summary(db: AsyncSession, user_id: str, day: date) -> dict:
     slots, wb = await _focus_day_data(db, user_id, day)
     summary = _focus_summary_from_data(slots, wb)
-    summary["required_focus_minutes"], _ = await list_focus_guideline_evidence(
+    summary["required_focus_minutes"], _ = await list_focus_rule_evidence(
         db, user_id, day, summary["today_focus_minutes"]
     )
     return summary
 
 
-async def list_focus_guideline_evidence(
+def _rule_applies_on(schedule: dict | None, weekday: int) -> bool:
+    """A rule applies on ``weekday`` (Mon=0) when its schedule lists it; none means every day."""
+    weekdays = schedule.get("weekdays") if isinstance(schedule, dict) else None
+    if not weekdays:
+        return True
+    try:
+        return weekday in {int(day) for day in weekdays}
+    except (TypeError, ValueError):
+        return True
+
+
+async def list_focus_rule_evidence(
     db: AsyncSession, user_id: str, day: date, actual_minutes: int
 ) -> tuple[int | None, list[dict]]:
-    guidelines = [
-        guideline
-        for guideline in await list_guidelines(db, user_id, status="active")
-        if day.weekday() < len(guideline.dow_mask) and guideline.dow_mask[day.weekday()] != "-"
+    """The day's focus target and rule evidence, read from active rule memories."""
+    rules = [
+        memory
+        for memory in await list_memories(db, user_id, status="active")
+        if memory.kind == "rule" and _rule_applies_on(memory.schedule, day.weekday())
     ]
     targets = [
-        target
-        for guideline in guidelines
-        if (target := parse_daily_focus_target(guideline.text)) is not None
+        target for rule in rules if (target := parse_daily_focus_target(rule.text)) is not None
     ]
     evidence: list[dict] = []
-    for guideline in guidelines:
-        target = parse_daily_focus_target(guideline.text)
+    for rule in rules:
+        target = parse_daily_focus_target(rule.text)
         status = "awaiting_evidence"
         detail = "Awaiting evidence"
         if target is not None:
             remaining = max(0, target - actual_minutes)
             status = "on_track" if remaining == 0 else "behind"
             detail = "Target met" if remaining == 0 else f"{remaining}m remaining"
-        evidence.append(
-            {
-                "id": guideline.id,
-                "text": guideline.text,
-                "status": status,
-                "detail": detail,
-            }
-        )
+        evidence.append({"id": rule.id, "text": rule.text, "status": status, "detail": detail})
     return max(targets, default=None), evidence
 
 
@@ -569,7 +572,7 @@ async def compute_trend(db: AsyncSession, user_id: str, start: date, end: date) 
 
 async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks: int = 2) -> dict:
     focus_summary = await get_focus_summary(db, user_id, day)
-    _, guidelines = await list_focus_guideline_evidence(
+    _, rules = await list_focus_rule_evidence(
         db, user_id, day, focus_summary["today_focus_minutes"]
     )
     slots, _ = await _focus_day_data(db, user_id, day)
@@ -598,7 +601,7 @@ async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks
             "segments": anonymous.get("segments", []),
             "by_hour": day_wellbeing.get("by_hour", []),
         },
-        "guidelines": guidelines,
+        "rules": rules,
         "habits": await list_focus_habit_completion_state(db, user_id, day),
         "progress": trend.model_dump(),
     }

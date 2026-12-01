@@ -12,22 +12,18 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import day_bounds, today, user_tz
 from app.domains.gcal.service import list_events_for_day as gcal_list_events
-from app.domains.guidelines.service import list_guidelines
 from app.domains.mental.reality_overlay import get_reality_overlay
 from app.domains.mental.service import get_focus_summary
 from app.domains.planner.models import TimeBlock, time_block_tasks
 from app.domains.planner.recurrence import ensure_series_materialized
 from app.domains.planner.schemas import (
     DayPlan,
-    GenericProgress,
-    GuidelineProgressOut,
     RealityBlock,
     TaskSummaryOut,
     TimeBlockOut,
@@ -66,7 +62,6 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
 
     gcal_events = await gcal_list_events(db, user_id, d)
     unscheduled_out = await _load_unscheduled_tasks(db, user_id, for_today=d)
-    guidelines_out = await _evaluate_guidelines(db, user_id, d, day_blocks, gcal_events, tz)
 
     focus_windows = [
         (block.starts_at, block.ends_at)
@@ -94,7 +89,6 @@ async def compute_day(db: AsyncSession, user_id: str, d: date) -> DayPlan:
         scheduled_blocks=blocks_out,
         gcal_events=gcal_events,
         unscheduled_tasks=unscheduled_out,
-        guidelines=guidelines_out,
         digital_wellbeing={
             "segments": [
                 {
@@ -151,90 +145,3 @@ async def _load_unscheduled_tasks(
     already_on_grid = await _tasks_already_on_grid(db, user_id, for_today)
     tasks = await plannable_tasks(db, user_id, for_today, exclude_ids=already_on_grid)
     return [TaskSummaryOut.model_validate(t) for t in tasks]
-
-
-async def _evaluate_guidelines(
-    db: AsyncSession,
-    user_id: str,
-    d: date,
-    day_blocks: list[TimeBlock],
-    gcal_events: list[dict],
-    tz: ZoneInfo,
-) -> list[GuidelineProgressOut]:
-    """Evaluate active generic guidelines for today."""
-    del gcal_events, tz
-
-    guidelines = await list_guidelines(db, user_id, status="active")
-    weekday_index = d.weekday()
-
-    results: list[GuidelineProgressOut] = []
-    active_generic_today = []
-    for guideline in guidelines:
-        if guideline.kind != "generic":
-            continue
-        if _check_dow_mask(guideline.dow_mask, weekday_index):
-            active_generic_today.append(guideline)
-            continue
-        results.append(
-            GuidelineProgressOut(
-                guideline_id=guideline.id,
-                kind="generic",
-                is_hard=guideline.is_hard,
-                dow_applies_today=False,
-                generic=GenericProgress(text=guideline.params.get("text", "")),
-                rule_violations=[],
-            )
-        )
-
-    if not active_generic_today:
-        return results
-
-    from app.ai.guideline_evaluator import audit_generic_reality
-    from app.ai.llm import get_llm_client
-    from app.config import settings
-    from app.domains.planner.schemas import RuleViolation
-    from app.domains.sleep.models import SleepLog
-
-    llm = get_llm_client(model=settings.simple_model)
-    sleep_log_result = await db.execute(
-        select(SleepLog).where(SleepLog.user_id == user_id, SleepLog.date == d)
-    )
-    sleep_log = sleep_log_result.scalars().first()
-
-    audit_results = await audit_generic_reality(
-        llm=llm,
-        day_blocks=day_blocks,
-        sleep_logs=sleep_log,
-        generic_guidelines=active_generic_today,
-        tz=await user_tz(db, user_id),
-    )
-
-    for guideline in active_generic_today:
-        audit = audit_results.get(guideline.id, {"status": "compliant", "reasoning": ""})
-        violations = []
-        if audit.get("status") == "violated":
-            violations.append(
-                RuleViolation(
-                    summary=guideline.params.get("text", ""),
-                    reason=audit.get("reasoning", ""),
-                )
-            )
-        results.append(
-            GuidelineProgressOut(
-                guideline_id=guideline.id,
-                kind="generic",
-                is_hard=guideline.is_hard,
-                dow_applies_today=True,
-                generic=GenericProgress(text=guideline.params.get("text", "")),
-                rule_violations=violations,
-            )
-        )
-
-    return results
-
-
-def _check_dow_mask(dow_mask: str, weekday_index: int) -> bool:
-    """Check if dow_mask is active for the given weekday index (0=Monday)."""
-    if weekday_index < 0 or weekday_index >= len(dow_mask):
-        return False
-    return dow_mask[weekday_index] != "-"

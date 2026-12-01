@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.models import User
-from app.domains.guidelines.models import Guideline
+from app.domains.memory.models import Memory
 from app.domains.mental import service as mental_service
 from app.domains.planner.models import TimeBlock
 from app.domains.wellbeing.models import WellbeingDailyRollup, WellbeingDevice, WellbeingEvent
@@ -107,41 +107,33 @@ def test_parse_daily_focus_target(text, expected):
     assert mental_service.parse_daily_focus_target(text) == expected
 
 
+def _rule(user_id, text, *, weekdays=None, status="active", kind="rule"):
+    return Memory(
+        user_id=user_id,
+        text=text,
+        category="schedule",
+        domain="planning",
+        kind=kind,
+        status=status,
+        schedule={"weekdays": weekdays} if weekdays is not None else None,
+    )
+
+
 async def test_focus_overview_uses_highest_applicable_target_and_evidence(client, auth_headers, db):
     user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
     db.add_all(
         [
-            Guideline(
-                user_id=user.id,
-                kind="generic",
-                params={"text": "Focus for 2 hours a day"},
-                dow_mask="M------",
-            ),
-            Guideline(
-                user_id=user.id,
-                kind="generic",
-                params={"text": "4h of deep work daily"},
-                dow_mask="M------",
-            ),
-            Guideline(
-                user_id=user.id,
-                kind="generic",
-                params={"text": "Focus for 8 hours a day"},
-                dow_mask="M------",
-                status="archived",
-            ),
-            Guideline(
-                user_id=user.id,
-                kind="generic",
-                params={"text": "Take breaks"},
-                dow_mask="M------",
-            ),
+            _rule(user.id, "Focus for 2 hours a day", weekdays=[0]),
+            _rule(user.id, "4h of deep work daily", weekdays=[0]),
+            _rule(user.id, "Focus for 8 hours a day", weekdays=[0], status="forgotten"),
+            _rule(user.id, "Take breaks", weekdays=[0]),
+            _rule(user.id, "Focus for 9 hours a day", weekdays=[0], kind="fact"),
         ]
     )
     await db.flush()
 
     summary = await mental_service.get_focus_summary(db, user.id, date(2026, 7, 27))
-    target, evidence = await mental_service.list_focus_guideline_evidence(
+    target, evidence = await mental_service.list_focus_rule_evidence(
         db, user.id, date(2026, 7, 27), summary["today_focus_minutes"]
     )
 
@@ -424,3 +416,22 @@ async def test_focus_habit_crud(client, auth_headers):
         headers=auth_headers,
     )
     assert all(h["id"] != habit_id for h in dashboard.json()["habits"])
+
+
+async def test_focus_target_follows_the_rule_weekdays(client, auth_headers, db):
+    """AC11: "focus 4 hours a day" on Mon-Fri is 240 minutes on a weekday, absent on Saturday."""
+    user = (await db.execute(select(User).where(User.email == "u@e.com"))).scalar_one()
+    db.add_all(
+        [
+            _rule(user.id, "Focus 4 hours a day", weekdays=[0, 1, 2, 3, 4]),
+            _rule(user.id, "Focus for 2 hours a day on any day", weekdays=None, kind="rule"),
+        ]
+    )
+    await db.flush()
+
+    monday = await mental_service.get_focus_summary(db, user.id, date(2026, 7, 27))
+    saturday = await mental_service.get_focus_summary(db, user.id, date(2026, 8, 1))
+
+    assert monday["required_focus_minutes"] == 240
+    # Only the rule with no weekdays (every day) applies on Saturday.
+    assert saturday["required_focus_minutes"] == 120

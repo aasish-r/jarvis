@@ -139,26 +139,6 @@ export interface SessionFeedbackUpdate {
   note?: string | null;
 }
 
-export interface RuleViolation {
-  gcal_event_id: string | null;
-  time_block_id: string | null;
-  summary: string;
-  reason: string;
-}
-
-export interface GenericProgress {
-  text: string;
-}
-
-export interface GuidelineProgress {
-  guideline_id: string;
-  kind: "generic";
-  is_hard: boolean;
-  dow_applies_today: boolean;
-  generic: GenericProgress;
-  rule_violations: RuleViolation[];
-}
-
 export type GCalEvent = Record<string, unknown>;
 
 export interface PlannerDigitalWellbeingSegment {
@@ -202,7 +182,6 @@ export interface DayPlan {
   scheduled_blocks: TimeBlockOut[];
   gcal_events: GCalEvent[];
   unscheduled_tasks: TaskSummaryOut[];
-  guidelines: GuidelineProgress[];
   digital_wellbeing: PlannerDigitalWellbeing;
 }
 

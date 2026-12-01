@@ -370,7 +370,6 @@ beforeEach(() => {
           life_area: "personal",
         },
       ],
-      guidelines: [],
       digital_wellbeing: {
         segments: [],
         focus_block_compliance: [],

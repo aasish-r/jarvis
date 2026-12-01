@@ -46,7 +46,7 @@ async def test_compute_day_empty(client, auth_and_user, mock_gcal_empty):
     assert body["scheduled_blocks"] == []
     assert body["gcal_events"] == []
     assert body["unscheduled_tasks"] == []
-    assert body["guidelines"] == []
+    assert "guidelines" not in body
 
 
 async def test_day_plan_exposes_only_compact_focus_wellbeing(
@@ -305,32 +305,35 @@ async def test_compute_day_gcal_passthrough(client, auth_and_user, monkeypatch):
     assert body["gcal_events"][1]["id"] == "gcal-2"
 
 
-# ---- Test 7: dow_mask inactive ----
+# ---- Test 7: no rule audit ----
 
 
-async def test_compute_day_dow_mask_inactive(client, auth_and_user, mock_gcal_empty):
-    """Generic guideline with inactive dow_mask stays visible but inactive."""
-    headers, _ = auth_and_user
+async def test_compute_day_has_no_compliance_and_makes_no_model_call(
+    client, auth_and_user, mock_gcal_empty, db
+):
+    """AC12: opening the Planner returns no rule compliance and calls no model."""
+    from unittest.mock import patch
 
-    await client.post(
-        "/api/guidelines",
-        headers=headers,
-        json={
-            "text": "No work after dinner",
-            "dow_mask": "-TWTFSS",
-        },
+    from app.domains.memory.models import Memory
+
+    headers, user_id = auth_and_user
+    db.add(
+        Memory(
+            user_id=user_id,
+            text="No meetings before 10",
+            category="schedule",
+            domain="planning",
+            kind="rule",
+        )
     )
+    await db.flush()
 
-    res = await client.get("/api/planner/day?date=2026-05-25", headers=headers)
+    with patch("app.ai.llm.get_llm_client") as get_client:
+        res = await client.get("/api/planner/day?date=2026-05-25", headers=headers)
+
     assert res.status_code == 200, res.text
-    body = res.json()
-    guidelines = body["guidelines"]
-    assert len(guidelines) == 1
-    g = guidelines[0]
-    assert g["kind"] == "generic"
-    assert g["dow_applies_today"] is False
-    assert g["generic"]["text"] == "No work after dinner"
-    assert g["rule_violations"] == []
+    assert "guidelines" not in res.json()
+    get_client.assert_not_called()
 
 
 # ---- Test 8: Cancelled blocks excluded ----
@@ -414,4 +417,4 @@ async def test_compute_day_no_date_uses_today(client, auth_and_user, mock_gcal_e
     assert body["scheduled_blocks"] == []
     assert body["gcal_events"] == []
     assert body["unscheduled_tasks"] is not None
-    assert body["guidelines"] == []
+    assert "guidelines" not in body
