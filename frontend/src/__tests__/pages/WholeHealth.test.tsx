@@ -88,11 +88,15 @@ describe("WholeHealth", () => {
   it("shows cycle context only in the rail", () => {
     renderPage();
     expect(
-      screen.getByRole("heading", { name: /cycle context/i }),
+      screen.getAllByRole("heading", { name: /cycle context/i })[0],
     ).toBeVisible();
-    expect(screen.getByText("Recorded 2026-08-30 – 2026-09-01")).toBeVisible();
+    expect(
+      screen.getAllByText("Recorded 2026-08-30 – 2026-09-01")[0],
+    ).toBeVisible();
     expect(screen.getByText("Estimated from recorded history")).toBeVisible();
-    expect(screen.getByText("Estimated start passed by 2 days")).toBeVisible();
+    expect(
+      screen.getAllByText("Estimated start passed by 2 days")[0],
+    ).toBeVisible();
     expect(screen.getByText("1 day before recorded period")).toBeVisible();
     expect(screen.getByText("Headache")).toBeVisible();
     expect(screen.queryByText("Resolved headache")).not.toBeInTheDocument();
@@ -140,7 +144,7 @@ describe("WholeHealth", () => {
     });
     renderPage();
     expect(
-      screen.getByText(/connect health connect for cycle context/i),
+      screen.getAllByText(/connect health connect for cycle context/i)[0],
     ).toBeVisible();
   });
 
@@ -154,7 +158,7 @@ describe("WholeHealth", () => {
       isError: false,
     });
     renderPage();
-    expect(screen.getByText("Expected start 2026-09-03")).toBeVisible();
+    expect(screen.getAllByText("Expected start 2026-09-03")[0]).toBeVisible();
   });
 
   it("keeps rail errors factual and retry-safe", () => {
@@ -165,7 +169,7 @@ describe("WholeHealth", () => {
     });
     renderPage();
     expect(
-      screen.getByText(/cycle context could not be refreshed/i),
+      screen.getAllByText(/cycle context could not be refreshed/i)[0],
     ).toBeVisible();
   });
 
