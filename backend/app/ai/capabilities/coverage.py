@@ -273,8 +273,6 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         reads=("finance.summary", "finance.list_transactions"),
     ),
     "goals": Covered(primary_write="goals.create"),
-    "guidelines": Covered(primary_write="guidelines.create"),
-    "learnings": Covered(primary_write="learnings.create"),
     "memory": Covered(primary_write="memory.remember"),
     "notes": Covered(primary_write="notes.add"),
     "nutrition": Covered(primary_write="nutrition.log_meal"),

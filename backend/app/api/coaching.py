@@ -87,14 +87,6 @@ class BoardSuggestionOut(BaseModel):
     on_date: DateType | None = None
 
 
-class BoardLearningCardOut(BaseModel):
-    learning_id: str
-    title: str
-    lesson: str
-    evidence_count: int
-    source_date: date
-
-
 class BoardObserveIn(BaseModel):
     # ``DateType`` avoids the field name shadowing the imported ``date`` class
     # while the annotation is resolved.
@@ -113,7 +105,6 @@ class BoardObserveOut(BaseModel):
     observation: BoardObservationOut | None = None
     ambient_line: str | None = None
     suggestions: list[BoardSuggestionOut] = Field(default_factory=list)
-    learning_card: BoardLearningCardOut | None = None
     more: bool = False
 
 
@@ -624,11 +615,11 @@ async def observe_board_route(
     """One deterministic coach read for the whiteboard.
 
     The only write is the coaching signal state for the raised observation; the
-    response carries at most one observation, one ambient line, up to two
-    suggestions per section and one learning card. Gating (``BOARD`` push level,
-    ``journal`` consent) is decided here on the server; the client invents no
-    copy. The suggestions are grouped by destination: add to today, add to this
-    week, and the Discuss-only worth-a-look cards.
+    response carries at most one observation, one ambient line and up to two
+    suggestions per section. Gating (the ``BOARD`` push level) is decided here on
+    the server; the client invents no copy. The suggestions are grouped by
+    destination: add to today, add to this week, and the Discuss-only worth-a-look
+    cards.
     """
     if payload.trigger not in BOARD_OBSERVE_TRIGGERS:
         raise HTTPException(status_code=422, detail="Unknown board trigger")
@@ -647,17 +638,6 @@ async def observe_board_route(
         if read.observation is not None
         else None
     )
-    learning_card = (
-        BoardLearningCardOut(
-            learning_id=read.learning_card.learning_id,
-            title=read.learning_card.title,
-            lesson=read.learning_card.lesson,
-            evidence_count=read.learning_card.evidence_count,
-            source_date=read.learning_card.source_date,
-        )
-        if read.learning_card is not None
-        else None
-    )
     return BoardObserveOut(
         observation=observation,
         ambient_line=read.ambient_line,
@@ -674,7 +654,6 @@ async def observe_board_route(
             )
             for suggestion in read.suggestions
         ],
-        learning_card=learning_card,
         more=read.more,
     )
 

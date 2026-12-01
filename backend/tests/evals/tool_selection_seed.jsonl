@@ -31,7 +31,7 @@
 {"id": "ts-31", "ask": "Review my week", "expected_tool": "coaching__review_week", "alternatives": ["coaching__review_day"], "expected_behaviour": "Weekly coaching review", "origin": "conversation"}
 {"id": "ts-32", "ask": "How did my day actually go?", "expected_tool": "coaching__review_day", "alternatives": ["coaching__plan_vs_actual"], "expected_behaviour": "Day review grounded in the plan and the actuals", "origin": "conversation"}
 {"id": "ts-33", "ask": "Log a 30 minute workout", "expected_tool": "fitness__log_workout", "alternatives": [], "expected_behaviour": "Log a workout", "origin": "conversation"}
-{"id": "ts-34", "ask": "Show me my guidelines", "expected_tool": "guidelines__list", "alternatives": [], "expected_behaviour": "List guidelines", "origin": "conversation"}
+{"id": "ts-34", "ask": "Show me my rules", "expected_tool": "memory__list", "alternatives": ["memory__search"], "expected_behaviour": "List what Jarvis knows; rules are memories under Planning (#552)", "origin": "conversation"}
 {"id": "ts-35", "ask": "Add a task to call the dentist tomorrow", "expected_tool": "tasks__create", "alternatives": [], "expected_behaviour": "Create the task", "origin": "conversation"}
 {"id": "ts-36", "ask": "Mark all my morning tasks complete", "expected_tool": "tasks__bulk_complete", "alternatives": ["tasks__list"], "expected_behaviour": "Bulk complete the matching tasks", "origin": "conversation"}
 {"id": "ts-37", "ask": "Start a 25 minute focus session on the report", "expected_tool": "planner__start_focus", "alternatives": ["planner__create_focus_session", "planner__create_slot"], "expected_behaviour": "Start a focus session on the task", "origin": "conversation"}

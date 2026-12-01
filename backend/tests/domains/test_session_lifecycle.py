@@ -10,9 +10,9 @@ from app.domains.planner.service import (
     assert_block_accepts_feedback,
     create_session_feedback,
     delete_session_feedback,
-    extract_and_attach_learning,
     get_session_feedback,
     mark_session_done,
+    save_feedback_lesson,
     update_session_feedback,
 )
 
@@ -158,16 +158,14 @@ async def test_feedback_lesson_saves_a_planning_memory_with_the_owners_quote(db,
         db, sample_user.id, block, focus_rating=5, work_rating=5, note=note
     )
     draft = LessonDraft(extracted=True, lesson="Focus is better before lunch.")
-    memory_id = await extract_and_attach_learning(
-        db, sample_user.id, block, feedback, llm=_FakeLLM(draft)
-    )
+    memory_id = await save_feedback_lesson(db, sample_user.id, block, feedback, llm=_FakeLLM(draft))
     assert memory_id is not None
     await db.flush()
     memory = (await db.execute(select(Memory).where(Memory.id == memory_id))).scalar_one()
     assert (memory.domain, memory.kind) == ("planning", "lesson")
     assert memory.source_quote == note
     assert (memory.source_ref_type, memory.source_ref_id) == ("session_feedback", feedback.id)
-    assert feedback.learning_id is None
+    assert not hasattr(feedback, "learning_id")
 
 
 @pytest.mark.asyncio
@@ -181,7 +179,5 @@ async def test_no_memory_when_the_note_states_no_lesson(db, sample_user):
         async def complete(self, *args, **kwargs):
             return LessonDraft(extracted=False)
 
-    assert (
-        await extract_and_attach_learning(db, sample_user.id, block, feedback, llm=_NoLLM()) is None
-    )
+    assert await save_feedback_lesson(db, sample_user.id, block, feedback, llm=_NoLLM()) is None
     assert (await db.execute(select(Memory))).first() is None

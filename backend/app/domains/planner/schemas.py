@@ -169,7 +169,6 @@ class SessionFeedbackOut(BaseModel):
     focus_rating: int | None
     work_rating: int | None
     note: str | None
-    learning_id: str | None
 
     model_config = ConfigDict(from_attributes=True)
 

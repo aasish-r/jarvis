@@ -184,7 +184,6 @@ class SessionFeedback(Base):
     focus_rating: Mapped[int | None] = mapped_column(nullable=True)
     work_rating: Mapped[int | None] = mapped_column(nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    learning_id: Mapped[str | None] = mapped_column(ForeignKey("learnings.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

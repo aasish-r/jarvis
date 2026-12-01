@@ -27,11 +27,9 @@ from app.domains.foods.router import router as foods_router
 from app.domains.gcal.router import oauth_callback_router as gcal_oauth_router
 from app.domains.gcal.router import router as gcal_router
 from app.domains.goals.router import router as goals_router
-from app.domains.guidelines.router import router as guidelines_router
 from app.domains.health.router import router as health_router
 from app.domains.health_connect.router import router as health_connect_router
 from app.domains.journal.router import router as journal_router
-from app.domains.learnings.router import router as learnings_router
 from app.domains.memory.router import router as memory_router
 from app.domains.mental.router import router as mental_router
 from app.domains.monthly_reflections.router import router as monthly_reflections_router
@@ -71,7 +69,6 @@ app.add_middleware(RequestIDMiddleware)
 
 app.include_router(auth_router)
 app.include_router(goals_router)
-app.include_router(guidelines_router)
 app.include_router(notes_router)
 app.include_router(health_router)
 app.include_router(health_connect_router)
@@ -96,7 +93,6 @@ app.include_router(audit_router)
 app.include_router(suggestions_router)
 app.include_router(settings_router)
 app.include_router(journal_router)
-app.include_router(learnings_router)
 app.include_router(memory_router)
 app.include_router(weekly_summary_router)
 app.include_router(widgets_router)

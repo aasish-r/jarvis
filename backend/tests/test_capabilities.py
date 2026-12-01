@@ -75,7 +75,7 @@ def test_core_membership_is_declared_on_the_capability():
     assert registry.get("tasks.update").core is False
     assert registry.get("view.show").core is False
     core = [capability.name for capability in registry.all() if capability.core]
-    assert len(core) == 19
+    assert len(core) == 18
 
 
 def test_registry_resolves_by_tool_name_back_to_capability():
@@ -296,7 +296,7 @@ def test_view_component_specs_declare_a_form():
     assert "assistant.confirmation" in pane_ids
 
 
-def test_goals_and_guidelines_view_components_declare_action_allowlists():
+def test_goals_view_component_declares_its_action_allowlist():
     from app.ai.capabilities.views import get_view_component_spec
 
     registry = build_default_registry()
@@ -305,18 +305,10 @@ def test_goals_and_guidelines_view_components_declare_action_allowlists():
     assert goals is not None
     assert goals.actions["status"].capability == "goals.update"
     assert goals.actions["delete"].capability == "goals.delete"
+    # Guidelines are rule memories now (#552): no guideline list is declared.
+    assert get_view_component_spec("guidelines.list") is None
 
-    guidelines = get_view_component_spec("guidelines.list")
-    assert guidelines is not None
-    assert guidelines.actions["toggle"].capability == "guidelines.update"
-    assert guidelines.actions["archive"].capability == "guidelines.archive"
-
-    for capability_name in (
-        "goals.update",
-        "goals.delete",
-        "guidelines.update",
-        "guidelines.archive",
-    ):
+    for capability_name in ("goals.update", "goals.delete"):
         assert registry.get(capability_name) is not None, capability_name
 
 

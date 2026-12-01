@@ -21,13 +21,11 @@ sibling domain's service (for example, goal evidence reads live in
 | [foods](./foods/README.md) | The food catalogue, meal ingredients, and per-user unit conversions used to resolve and price meals. |
 | [gcal](./gcal/README.md) | Google Calendar integration: OAuth connection lifecycle, calendar selection, and read-through event fetches that feed the day plan. |
 | [goals](./goals/README.md) | The user's goals (optionally nested) and the progress notes recorded against them. |
-| [guidelines](./guidelines/README.md) | The user's standing guidelines: short text rules (optionally "hard") with a day-of-week mask that shape planning and advice. |
 | [health](./health/README.md) | The user's health record: issues and dated occurrences, visit briefs, shared-profile access, issue merges, and cycle context. |
 | [health_connect](./health_connect/README.md) | Ingestion boundary for Android Health Connect: paired-device pushes of periods, workouts, daily activity, and additive sleep evidence. |
 | [journal](./journal/README.md) | The daily journal entry, the Assistant's silent read of its new lines in a hidden per-day thread (ADR-0059), and the Journal margin's notes (done or needs your OK) anchored to the lines that caused them. Journal prompts are `coaching` digest rows. |
-| [learnings](./learnings/README.md) | A user's distilled lessons and the dated evidence that they were followed, drifted from, or noticed. |
 | [limitations](./limitations/README.md) | Distinct user intents the Assistant could not fulfil, auto-merged by similarity and counted as demand. |
-| [memory](./memory/README.md) | The "what Jarvis knows" record: durable facts in the user's words with provenance and an optional weekly recurrence, recalled across conversations, edited/forgotten through Capabilities, and reviewed in Settings; also holds the encrypted private facts (name, date of birth, PAN, card last fours) that statement passwords are derived from. |
+| [memory](./memory/README.md) | The "what Jarvis knows" record: durable facts, preferences, rules and lessons in the user's words with provenance and an optional weekly recurrence, loaded by domain (Everywhere, Planning, Money, Health, Food, Looked up) and recalled across conversations, edited/forgotten through Capabilities, and reviewed in Settings; also holds the encrypted private facts (name, date of birth, PAN, card last fours) that statement passwords are derived from. |
 | [mental](./mental/README.md) | Mental-fitness logs and the focus system: habits, focus dashboard/overview, the rule-based coach, and the plan-vs-reality overlay. |
 | [monthly_reflections](./monthly_reflections/README.md) | The month-scoped AI reflection: a narrative and one reflection question per calendar month. |
 | [notes](./notes/README.md) | The user's note lists: named collections of notes (body, URL, favourite, tags) that can be linked to tasks. |

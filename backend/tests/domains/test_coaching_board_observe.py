@@ -1,10 +1,9 @@
 """The board's deterministic coach read (#222).
 
 ``POST /api/coaching/board/observe`` returns at most one grounded observation,
-one ambient line, two suggestions and one learning card; its only write is the
-coaching signal state for the raised observation. Push level gates the ambient
-line and suggestions, journal consent gates the learning card, and dismissal
-feeds the framework's two-ignore suppression.
+one ambient line and two suggestions per section; its only write is the coaching
+signal state for the raised observation. Push level gates the ambient line and
+suggestions, there is no learning card (#552), and dismissal feeds the framework's two-ignore suppression.
 """
 
 from datetime import UTC, date, datetime, timedelta
@@ -16,7 +15,7 @@ from app.core.auth.service import create_token
 from app.core.models import User
 from app.domains.coaching.models import CoachingSignalState
 from app.domains.conversation.models import Conversation, Message
-from app.domains.learnings.models import Learning, LearningEvidence
+from app.domains.memory.service import remember
 from app.domains.notifications.models import Notification
 from app.domains.settings import service as settings_service
 from app.domains.tasks.models import Task
@@ -31,12 +30,6 @@ def _headers(user_id: str) -> dict[str, str]:
 async def _set_push_level(db, user_id: str, level: int) -> None:
     settings = await settings_service.get_or_create(db, user_id)
     settings.push_level = level
-    await db.flush()
-
-
-async def _set_consent(db, user_id: str, **families: bool) -> None:
-    settings = await settings_service.get_or_create(db, user_id)
-    settings.coach_sources = {**settings.coach_sources, **families}
     await db.flush()
 
 
@@ -84,29 +77,6 @@ async def _dismiss(client, user_id: str, signal_id: str):
         headers=_headers(user_id),
         json={"signal_id": signal_id},
     )
-
-
-async def _learning(db, user_id: str, *, with_evidence: bool = True) -> Learning:
-    learning = Learning(
-        user_id=user_id,
-        title="Protect the first hour",
-        lesson="Deep work lands before the inbox.",
-        status="active",
-    )
-    db.add(learning)
-    await db.flush()
-    if with_evidence:
-        db.add(
-            LearningEvidence(
-                user_id=user_id,
-                learning_id=learning.id,
-                occurred_on=DAY,
-                polarity="noticed",
-                summary="Two calm mornings.",
-            )
-        )
-        await db.flush()
-    return learning
 
 
 async def test_observe_returns_one_observation_the_more_flag_and_writes_only_coach_state(
@@ -509,28 +479,18 @@ async def test_a_week_card_is_not_offered_on_today(client, db, sample_user):
     assert body["suggestions"][0]["on_date"] is None
 
 
-async def test_learning_card_is_grounded_and_gated_by_journal_consent(client, db, sample_user):
-    await _learning(db, sample_user.id)
+async def test_board_carries_no_learning_card_even_with_a_lesson_memory(client, db, sample_user):
+    """AC17 (#552): lessons are memories now; the coach margin has no learning card."""
+    await remember(
+        db,
+        sample_user.id,
+        {"text": "Deep work lands before the inbox.", "domain": "planning", "kind": "lesson"},
+    )
+    await db.flush()
 
-    card = (await _observe(client, sample_user.id)).json()["learning_card"]
+    body = (await _observe(client, sample_user.id)).json()
 
-    assert card is not None
-    assert card["title"] == "Protect the first hour"
-    assert card["lesson"] == "Deep work lands before the inbox."
-    assert card["evidence_count"] == 1
-    assert card["source_date"] == DAY.isoformat()
-
-    await _set_consent(db, sample_user.id, journal=False)
-    assert (await _observe(client, sample_user.id)).json()["learning_card"] is None
-
-    await _set_consent(db, sample_user.id, journal=True)
-    assert (await _observe(client, sample_user.id)).json()["learning_card"] is not None
-
-
-async def test_learning_card_hides_at_zero_evidence(client, db, sample_user):
-    await _learning(db, sample_user.id, with_evidence=False)
-
-    assert (await _observe(client, sample_user.id)).json()["learning_card"] is None
+    assert "learning_card" not in body
 
 
 async def test_dismissal_records_ignored_and_two_ignores_suppress_the_signal(

@@ -1,5 +1,13 @@
 # Assistant memory is a thin fact record injected per turn
 
+Status: accepted; the per-turn digest is **superseded by
+[ADR-0060](0060-memory-loads-by-domain.md)** (#552): memories now load by domain
+(Everywhere before the clock, at most 8; Planning, Money, Health and Food on that
+domain's tool results; Looked up only through `memory.search`), and Guidelines and
+Learnings were folded into Memory as `rule` and `lesson` memories. The rest of this
+record (one thin record, capabilities on the trust spine, facts are knowledge)
+stands.
+
 ## Context
 
 The Conversation is the product's primary interface, but it had no memory across
