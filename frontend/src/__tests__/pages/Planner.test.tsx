@@ -82,18 +82,6 @@ vi.mock("../../components/WorkspaceDnd", () => ({
   },
 }));
 
-vi.mock("../../components/TaskRail", () => ({
-  TaskRail: ({
-    unscheduledTasks,
-  }: {
-    unscheduledTasks: Array<{ title: string }>;
-  }) => (
-    <div data-testid="task-rail">
-      {unscheduledTasks.map((task) => `rail:${task.title}`).join(" | ")}
-    </div>
-  ),
-}));
-
 vi.mock("../../components/TimeGrid", () => ({
   TimeGrid: ({
     scheduledBlocks,
@@ -598,7 +586,7 @@ describe("Planner", () => {
     expect(mocks.dayPlanDate).toBe("2026-05-28");
   });
 
-  it("filters scheduled blocks, suggested blocks, and the task rail by life area", () => {
+  it("filters scheduled blocks and suggested blocks by life area", () => {
     showSuggestedPlan();
     renderPlanner();
 
@@ -610,11 +598,6 @@ describe("Planner", () => {
       "data-visible-suggested",
       "2",
     );
-    expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
-    expect(screen.getByTestId("task-rail")).toHaveTextContent(
-      "rail:Personal task",
-    );
-
     fireEvent.click(screen.getByRole("button", { name: "Work" }));
 
     expect(screen.getByTestId("time-grid")).toHaveAttribute(
@@ -625,14 +608,19 @@ describe("Planner", () => {
       "data-visible-suggested",
       "1",
     );
-    expect(screen.getByTestId("task-rail")).toHaveTextContent("rail:Work task");
-    expect(screen.getByTestId("task-rail")).not.toHaveTextContent(
-      "rail:Personal task",
-    );
     expect(screen.getByTestId("time-grid")).toHaveTextContent("Work focus");
     expect(screen.getByTestId("time-grid")).not.toHaveTextContent(
       "Personal errand",
     );
+  });
+
+  it("shows no task rail, planner rail or distraction overlay beside the grid", () => {
+    renderPlanner("/planner?date=2026-05-28");
+
+    expect(screen.getByTestId("time-grid")).toBeInTheDocument();
+    expect(screen.queryByText("Upcoming")).not.toBeInTheDocument();
+    expect(screen.queryByText("Focus today")).not.toBeInTheDocument();
+    expect(screen.queryByText("Guidelines")).not.toBeInTheDocument();
   });
 
   it("has no batch day-close card anywhere on the Planner", () => {
@@ -879,7 +867,7 @@ describe("Planner", () => {
     await waitFor(() => expect(mocks.suggest).toHaveBeenCalledTimes(1));
 
     expect(await screen.findByTestId("suggest-skipped-note")).toHaveTextContent(
-      "1 task didn't fit today — still in the rail.",
+      "1 task didn't fit today — still on your board.",
     );
   });
 

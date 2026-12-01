@@ -1,6 +1,6 @@
 # Wellbeing domain
 
-Owns digital-attention telemetry from the Chrome extension and Android app: device pairing, allowlisted event ingest, per-day rollups, and the read-side summary consumed by Planner and the rail. This README is the living record of what the domain does; update it when behavior changes.
+Owns digital-attention telemetry from the Chrome extension and Android app: device pairing, allowlisted event ingest, per-day rollups, and the read-side summary consumed by Planner. This README is the living record of what the domain does; update it when behavior changes.
 
 ## Files
 
@@ -42,7 +42,7 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 
 ## Frontend
 
-- `frontend/src/components/WellbeingPanel.tsx` (Settings), `widgets/WellbeingToday.tsx`, `components/DigitalWellbeingRailCard.tsx`, `api/wellbeing.ts`; Planner renders `digital_wellbeing` day segments.
+- `frontend/src/components/WellbeingPanel.tsx` (Settings), `widgets/WellbeingToday.tsx`, `api/wellbeing.ts`. The day plan still carries `digital_wellbeing` (segments + focus summary), but the web Planner no longer renders it: the distraction overlay and Focus today rail card were removed pending a better distraction view.
 - Client apps: `mobile/android-wellbeing-app/`, `extension/`.
 
 ## Tests
