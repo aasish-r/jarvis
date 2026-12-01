@@ -62,8 +62,6 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   gcal: [["gcal"]],
   settings: [["settings"]],
   profiles: [["profiles"]],
-  learnings: [["learnings"], ["learning"]],
-  guidelines: [["guidelines", "active"]],
   memory: [["memories"]],
   mental: [["mental"]],
   coaching: [

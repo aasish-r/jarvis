@@ -46,7 +46,6 @@ describe("usePlannerSlots", () => {
       scheduled_blocks: [],
       gcal_events: [],
       unscheduled_tasks: [],
-      guidelines: [],
       digital_wellbeing: {
         segments: [],
         focus_block_compliance: [],

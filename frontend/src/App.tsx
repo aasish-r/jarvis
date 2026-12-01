@@ -27,19 +27,11 @@ const Today = lazy(() =>
 const Journal = lazy(() =>
   import("./pages/Journal").then((module) => ({ default: module.Journal })),
 );
-const Learnings = lazy(() =>
-  import("./pages/Learnings").then((module) => ({ default: module.Learnings })),
-);
 const Goals = lazy(() =>
   import("./pages/Goals").then((module) => ({ default: module.Goals })),
 );
 const Notes = lazy(() =>
   import("./pages/Notes").then((module) => ({ default: module.Notes })),
-);
-const Guidelines = lazy(() =>
-  import("./pages/Guidelines").then((module) => ({
-    default: module.Guidelines,
-  })),
 );
 const Progress = lazy(() =>
   import("./pages/Progress").then((module) => ({ default: module.Progress })),
@@ -187,10 +179,8 @@ function App() {
                 >
                   <Route path="/" element={<Today />} />
                   <Route path="/journal" element={<Journal />} />
-                  <Route path="/learnings" element={<Learnings />} />
                   <Route path="/goals" element={<Goals />} />
                   <Route path="/notes" element={<Notes />} />
-                  <Route path="/guidelines" element={<Guidelines />} />
                   <Route path="/progress" element={<Progress />} />
                   <Route path="/tasks" element={<Tasks />} />
                   <Route path="/money" element={<Money />} />

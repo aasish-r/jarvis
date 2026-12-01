@@ -124,7 +124,6 @@ export interface SessionFeedbackOut {
   focus_rating: number;
   work_rating: number;
   note: string | null;
-  learning_id: string | null;
 }
 
 export interface SessionFeedbackCreate {

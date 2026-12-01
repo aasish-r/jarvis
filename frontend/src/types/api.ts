@@ -7,8 +7,6 @@ export interface Suggestion {
   parsed_data: Record<string, unknown>;
   goal_id: string | null;
   goal_name: string | null;
-  /** The referenced learning's current title (`learning_evidence` rows only). */
-  learning_title?: string | null;
   input_source_id: string | null;
   created_at: string;
   /** Extraction confidence, when the row carries one. */
@@ -40,7 +38,6 @@ export type LifeArea = "work" | "personal";
 export type PageId =
   | "today"
   | "journal"
-  | "learnings"
   | "goals"
   | "notes"
   | "progress"

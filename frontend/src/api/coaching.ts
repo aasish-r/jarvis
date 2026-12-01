@@ -167,22 +167,12 @@ export interface BoardSuggestion {
   on_date?: string | null;
 }
 
-/** One learning card, and only when the journal-backed evidence exists. */
-export interface BoardLearningCard {
-  learning_id: string;
-  title: string;
-  lesson: string;
-  evidence_count: number;
-  source_date: string;
-}
-
 export interface BoardObserveResponse {
   observation: BoardObservation | null;
   /** The one ephemeral coach line; null when the push level suppresses it. */
   ambient_line: string | null;
   /** At most two per section; empty when the push level suppresses them. */
   suggestions: BoardSuggestion[];
-  learning_card: BoardLearningCard | null;
   /** True when a second eligible observation exists behind the first. */
   more: boolean;
 }

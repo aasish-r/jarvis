@@ -2,11 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../ui";
 import { CoachMargin, type CoachMarginProps } from "../components/CoachMargin";
-import type {
-  BoardLearningCard,
-  BoardObservation,
-  BoardSuggestion,
-} from "../api/coaching";
+import type { BoardObservation, BoardSuggestion } from "../api/coaching";
 
 const OBSERVATION: BoardObservation = {
   signal_id: "sig-1",
@@ -48,20 +44,11 @@ const WEEK_SUGGESTION: BoardSuggestion = {
   on_date: "2026-10-27",
 };
 
-const LEARNING: BoardLearningCard = {
-  learning_id: "learn-1",
-  title: "Mornings are for writing",
-  lesson: "Deep work before the first meeting is the pattern that holds.",
-  evidence_count: 3,
-  source_date: "2026-10-18",
-};
-
 function props(overrides: Partial<CoachMarginProps> = {}): CoachMarginProps {
   return {
     observation: null,
     ambientLine: null,
     suggestions: [],
-    learningCard: null,
     more: false,
     onDismiss: vi.fn(),
     onAcceptSuggestion: vi.fn(),
@@ -232,22 +219,6 @@ describe("CoachMargin", () => {
 
     expect(value.onDiscussSuggestion).toHaveBeenCalledWith(SUGGESTIONS[0]);
   });
-
-  it("renders one taped learning card with its evidence count", () => {
-    renderMargin({ learningCard: LEARNING });
-
-    const card = screen.getByTestId("coach-learning");
-    expect(card).toHaveTextContent("Mornings are for writing");
-    expect(card).toHaveTextContent("Deep work before the first meeting");
-    expect(card).toHaveTextContent("3");
-    expect(card).toHaveTextContent("2026-10-18");
-  });
-
-  it("shows the learning card only when it has evidence", () => {
-    renderMargin({ learningCard: null });
-
-    expect(screen.queryByTestId("coach-learning")).not.toBeInTheDocument();
-  });
 });
 
 describe("CoachMargin click targets", () => {
@@ -308,55 +279,13 @@ describe("CoachMargin click targets", () => {
     expect(value.onOpenSuggestionTask).not.toHaveBeenCalled();
   });
 
-  it("opens the learning by clicking the card itself", () => {
-    const value = renderMargin({
-      learningCard: LEARNING,
-      onOpenLearning: vi.fn(),
-    });
-
-    const card = screen.getByRole("button", {
-      name: "Open learning: Mornings are for writing",
-    });
-    expect(card).toHaveAttribute("tabindex", "0");
-    // The evidence meta stays on the card; only the extra button is gone.
-    expect(card).toHaveTextContent("3 reflections · 2026-10-18");
-    expect(screen.queryByText("Open evidence")).not.toBeInTheDocument();
-
-    fireEvent.click(card);
-
-    expect(value.onOpenLearning).toHaveBeenCalledWith(LEARNING);
-  });
-
-  it("opens the learning from the card with Enter and Space", () => {
-    const value = renderMargin({
-      learningCard: LEARNING,
-      onOpenLearning: vi.fn(),
-    });
-
-    const card = screen.getByRole("button", {
-      name: "Open learning: Mornings are for writing",
-    });
-    fireEvent.keyDown(card, { key: "Enter" });
-    expect(value.onOpenLearning).toHaveBeenCalledWith(LEARNING);
-
-    fireEvent.keyDown(card, { key: " " });
-    expect(value.onOpenLearning).toHaveBeenCalledTimes(2);
-  });
-
   it("stays read-only when the open callbacks are omitted", () => {
-    renderMargin({ suggestions: SUGGESTIONS, learningCard: LEARNING });
+    renderMargin({ suggestions: SUGGESTIONS });
 
     // No card advertises itself as a button without a way to open it.
     expect(
       screen.queryByRole("button", { name: /^Open task:/ }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /^Open learning:/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("coach-learning")).not.toHaveAttribute("role");
-    expect(screen.getByTestId("coach-learning")).not.toHaveAttribute(
-      "tabindex",
-    );
     expect(screen.getAllByTestId("coach-suggestion")[0]).not.toHaveAttribute(
       "role",
     );
@@ -376,7 +305,6 @@ describe("CoachMargin mobile strip", () => {
       observation: OBSERVATION,
       ambientLine: "That makes three work items.",
       suggestions: SUGGESTIONS,
-      learningCard: LEARNING,
       more: true,
     });
 
@@ -393,7 +321,6 @@ describe("CoachMargin mobile strip", () => {
       screen.getByRole("button", { name: "Dismiss observation" }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("coach-suggestion")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("coach-learning")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Why this?" }),
     ).not.toBeInTheDocument();
@@ -406,7 +333,6 @@ describe("CoachMargin mobile strip", () => {
 
     expect(screen.getAllByTestId("coach-observation")).toHaveLength(1);
     expect(screen.getAllByTestId("coach-suggestion")).toHaveLength(2);
-    expect(screen.getByTestId("coach-learning")).toBeInTheDocument();
     expect(moreButton).toHaveAttribute("aria-expanded", "true");
   });
 

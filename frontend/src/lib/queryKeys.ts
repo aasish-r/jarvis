@@ -238,27 +238,12 @@ export const queryKeys = {
 
   profiles: (): QueryKey => ["profiles"] as const,
 
-  learnings: {
-    list: (): QueryKey => ["learnings"] as const,
-    active: (): QueryKey => ["learnings", "active"] as const,
-    detail: (id?: string): QueryKey =>
-      id ? (["learning", id] as const) : (["learning"] as const),
-    // Learning evidence logged on one day. A null date is the disabled initial
-    // state; an omitted date is the family (a prefix of `list()`).
-    evidenceByDate: (date?: IsoDate | null): QueryKey =>
-      date === undefined
-        ? (["learnings"] as const)
-        : (["learnings", date] as const),
-  },
-
   // Food-catalog search. Client-side search cache only; the server's food
   // writes declare `fitness`, so this family has no effect resource.
   foods: {
     search: (query: string, limit: number): QueryKey =>
       ["foods", "search", query, limit] as const,
   },
-
-  guidelines: (): QueryKey => ["guidelines", "active"] as const,
 
   // The Assistant's remembered facts. The read carries `total` and the
   // `enabled` pause switch alongside the rows.
