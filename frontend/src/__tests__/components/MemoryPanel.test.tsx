@@ -47,6 +47,8 @@ import { MemoryPanel } from "../../components/MemoryPanel";
 const MEMORIES: Memory[] = [
   {
     id: "m1",
+    domain: "looked_up",
+    kind: "fact",
     text: "Arjun is my brother. He lives in Pune and visits for Diwali.",
     category: "person",
     schedule: null,
@@ -58,6 +60,8 @@ const MEMORIES: Memory[] = [
   },
   {
     id: "m2",
+    domain: "planning",
+    kind: "fact",
     text: "The maid comes Tuesdays and Fridays, around 10:00.",
     category: "schedule",
     schedule: { weekdays: [1, 4], time: "10:00" },
@@ -137,8 +141,12 @@ describe("MemoryPanel", () => {
   it("renders the grouped list with formatted provenance and next occurrence", () => {
     renderPanel();
 
-    expect(screen.getByText("People & home")).toBeInTheDocument();
-    expect(screen.getByText("Rhythms & schedules")).toBeInTheDocument();
+    expect(screen.getByText("Looked up")).toBeInTheDocument();
+    expect(screen.getByText("Planning")).toBeInTheDocument();
+    expect(
+      screen.getByText("Used when Jarvis plans or schedules"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Everywhere")).not.toBeInTheDocument();
     expect(
       screen.getByText(
         "Arjun is my brother. He lives in Pune and visits for Diwali.",
@@ -154,6 +162,8 @@ describe("MemoryPanel", () => {
   it("shows a value from a purchase comment under Money with its provenance", () => {
     const money: Memory = {
       id: "m3",
+      domain: "money",
+      kind: "fact",
       text: "Willing to pay ~2× usual for special-occasion clothing",
       category: "money",
       schedule: null,
@@ -270,6 +280,39 @@ describe("MemoryPanel", () => {
     );
   });
 
+  it("moves a memory by picking another group in Edit", async () => {
+    renderPanel();
+
+    fireEvent.click(screen.getByTestId("memory-action-edit-m1"));
+    fireEvent.change(screen.getByTestId("memory-edit-domain-m1"), {
+      target: { value: "everywhere" },
+    });
+    fireEvent.click(screen.getByTestId("memory-action-save-m1"));
+
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith("m1", {
+        text: "Arjun is my brother. He lives in Pune and visits for Diwali.",
+        domain: "everywhere",
+      }),
+    );
+  });
+
+  it("shows the server's refusal when Everywhere is full", async () => {
+    const message =
+      "Everywhere already holds 8 memories; move one to another group first.";
+    updateMock.mockRejectedValueOnce(new Error(message));
+    renderPanel();
+
+    fireEvent.click(screen.getByTestId("memory-action-edit-m1"));
+    fireEvent.change(screen.getByTestId("memory-edit-domain-m1"), {
+      target: { value: "everywhere" },
+    });
+    fireEvent.click(screen.getByTestId("memory-action-save-m1"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByTestId("memory-edit-input-m1")).toBeInTheDocument();
+  });
+
   it("runs the inline forget write outside the conversation", async () => {
     renderPanel();
 
@@ -282,6 +325,8 @@ describe("MemoryPanel", () => {
     const PRIVATE: Memory[] = [
       {
         id: "p1",
+        domain: "looked_up",
+        kind: "private",
         text: "Date of birth",
         category: "private",
         schedule: null,
@@ -299,6 +344,8 @@ describe("MemoryPanel", () => {
       },
       {
         id: "p2",
+        domain: "looked_up",
+        kind: "private",
         text: "HDFC card ending 1234",
         category: "private",
         schedule: null,

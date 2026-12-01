@@ -1,22 +1,40 @@
 import { useState } from "react";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
-import { Button, Chip, EmptyState, Input, SectionLabel, Text } from "../ui";
+import { apiErrorOf } from "../api/errors";
+import { EVERYWHERE_LIMIT, MEMORY_GROUP_SPECS } from "../types/memories";
+import type { MemoryDomain, MemoryKind } from "../types/memories";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  Input,
+  SectionLabel,
+  Select,
+  Text,
+} from "../ui";
 import type { ViewComponentProps } from "./registry";
 import { useViewActions } from "./ViewActionsContext";
 
-export type MemoryGroupKey =
-  | "people_home"
-  | "rhythms"
-  | "preferences"
-  | "money"
-  | "other";
+export type MemoryGroupKey = MemoryDomain;
+export type MemoryListViewKind = Exclude<MemoryKind, "private">;
+
+const KIND_LABELS: Record<string, string> = {
+  rule: "rule",
+  lesson: "lesson",
+  preference: "preference",
+  fact: "fact",
+};
 
 export interface MemoryListViewItem {
   id: string;
   text: string;
   category: string;
+  /** rule, lesson, preference or fact; a display label only. */
+  kind?: string;
   /** Preformatted server-side ("You told me · 12 Oct"); rendered verbatim. */
   provenance: string;
+  /** The owner's own words the memory came from, when known. */
+  quote?: string | null;
   /** Preformatted server-side ("Tue 28 Oct, 10:00"); null when there is no schedule. */
   next: string | null;
 }
@@ -24,6 +42,7 @@ export interface MemoryListViewItem {
 export interface MemoryListViewGroup {
   key: MemoryGroupKey;
   label: string;
+  used_when?: string;
   items: MemoryListViewItem[];
 }
 
@@ -55,7 +74,7 @@ export function MemoryListView({
   onActionComplete,
 }: ViewComponentProps<MemoryListViewPayload>) {
   const viewActions = useViewActions();
-  const { run, busyKey } = useViewActionInvoker(componentId, actions);
+  const { run, invoke, busyKey } = useViewActionInvoker(componentId, actions);
   const groups = payload.groups ?? [];
   const total =
     payload.total ??
@@ -66,50 +85,86 @@ export function MemoryListView({
   const forgetAction = canInvoke ? actions?.forget : undefined;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [draftDomain, setDraftDomain] = useState<MemoryGroupKey>("everywhere");
+  const [editError, setEditError] = useState<string | null>(null);
   // Local overlays so a Pane (which receives its payload from an earlier
   // assistant turn) reflects an edit/forget immediately, the way the
   // GuidelineListView keeps its own strictness state. A Workspace refetch
   // returns the same values, so the overlay never fights the server.
   const [textById, setTextById] = useState<Record<string, string>>({});
+  const [domainById, setDomainById] = useState<Record<string, MemoryGroupKey>>(
+    {},
+  );
   const [forgottenIds, setForgottenIds] = useState<Record<string, boolean>>({});
 
-  const visibleGroups = groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => !forgottenIds[item.id]),
-    }))
-    .filter((group) => group.items.length > 0);
+  // Re-bucket by the (possibly just edited) domain so a saved move shows at once.
+  const byKey = new Map<MemoryGroupKey, MemoryListViewItem[]>();
+  const headings = new Map<string, string | undefined>();
+  for (const group of groups) {
+    headings.set(group.key, group.used_when);
+    for (const item of group.items) {
+      if (forgottenIds[item.id]) continue;
+      const key = domainById[item.id] ?? group.key;
+      byKey.set(key, [...(byKey.get(key) ?? []), item]);
+    }
+  }
+  const visibleGroups = MEMORY_GROUP_SPECS.filter(
+    (spec) => (byKey.get(spec.key)?.length ?? 0) > 0,
+  ).map((spec) => ({
+    key: spec.key,
+    label: spec.label,
+    usedWhen: headings.get(spec.key) ?? spec.usedWhen,
+    items: byKey.get(spec.key) ?? [],
+  }));
   const visibleTotal = visibleGroups.reduce(
     (count, group) => count + group.items.length,
     0,
   );
 
-  function startEdit(item: MemoryListViewItem) {
+  function startEdit(item: MemoryListViewItem, domain: MemoryGroupKey) {
     setEditingId(item.id);
+    setDraftDomain(domain);
+    setEditError(null);
     setDraft(textById[item.id] ?? item.text);
   }
 
   function cancelEdit() {
     setEditingId(null);
     setDraft("");
+    setEditError(null);
   }
 
-  async function saveEdit(item: MemoryListViewItem) {
+  async function saveEdit(item: MemoryListViewItem, domain: MemoryGroupKey) {
     const text = draft.trim();
     if (!text) return;
-    // One write through the shared lifecycle: the invoker owns the allowlist
-    // guard and the failure toast, so a rejected edit is no longer silent.
-    const result = await run({
-      actionId: "edit",
-      itemId: item.id,
-      params: { memory_id: item.id, text },
-      failureMessage: "Couldn't save that change. Try again.",
-    });
-    // Keep the row open when the write could not run (or awaits confirmation).
+    setEditError(null);
+    const moved = draftDomain !== domain;
+    const refusal = "Couldn't save that change. Try again.";
+    // The row stays open on a refusal, with the server's own words (a full
+    // Everywhere says which way out there is).
+    let result;
+    try {
+      result = await invoke("edit", item.id, {
+        memory_id: item.id,
+        text,
+        ...(moved ? { domain: draftDomain } : {}),
+      });
+    } catch (failure) {
+      setEditError(apiErrorOf(failure).message || refusal);
+      return;
+    }
     if (!result || result.status === "pending") return;
+    if (result.output?.saved === false) {
+      setEditError(
+        typeof result.message === "string" && result.message
+          ? result.message
+          : refusal,
+      );
+      return;
+    }
     setTextById((prev) => ({ ...prev, [item.id]: text }));
-    setEditingId(null);
-    setDraft("");
+    if (moved) setDomainById((prev) => ({ ...prev, [item.id]: draftDomain }));
+    cancelEdit();
     onActionComplete?.();
   }
 
@@ -165,8 +220,15 @@ export function MemoryListView({
           <div className="flex items-center gap-2 pt-2">
             <SectionLabel as="h3">{group.label}</SectionLabel>
             <span aria-hidden="true" className="h-px flex-1 bg-border-subtle" />
-            <Text variant="label">{group.items.length}</Text>
+            <Text variant="label">
+              {group.key === "everywhere"
+                ? `${group.items.length} of ${EVERYWHERE_LIMIT}`
+                : group.items.length}
+            </Text>
           </div>
+          <Text variant="label" as="p" className="mt-0.5">
+            {group.usedWhen}
+          </Text>
           <ul>
             {group.items.map((item) => {
               const isEditing = editingId === item.id;
@@ -183,7 +245,7 @@ export function MemoryListView({
                           className="flex flex-wrap items-start gap-2"
                           onSubmit={(event) => {
                             event.preventDefault();
-                            void saveEdit(item);
+                            void saveEdit(item, group.key);
                           }}
                         >
                           <Input
@@ -200,6 +262,22 @@ export function MemoryListView({
                               }
                             }}
                           />
+                          <Select
+                            aria-label="Used when"
+                            value={draftDomain}
+                            data-testid={`memory-edit-domain-${item.id}`}
+                            onChange={(event) =>
+                              setDraftDomain(
+                                event.target.value as MemoryGroupKey,
+                              )
+                            }
+                          >
+                            {MEMORY_GROUP_SPECS.map((spec) => (
+                              <option key={spec.key} value={spec.key}>
+                                {spec.label}
+                              </option>
+                            ))}
+                          </Select>
                           <Button
                             type="submit"
                             size="sm"
@@ -217,6 +295,16 @@ export function MemoryListView({
                           >
                             Cancel
                           </Button>
+                          {editError && (
+                            <Text
+                              role="alert"
+                              variant="muted"
+                              as="p"
+                              className="w-full"
+                            >
+                              {editError}
+                            </Text>
+                          )}
                         </form>
                       ) : (
                         <>
@@ -224,6 +312,11 @@ export function MemoryListView({
                             {textById[item.id] ?? item.text}
                           </Text>
                           <div className="mt-1 flex flex-wrap items-center gap-2">
+                            {item.kind && KIND_LABELS[item.kind] && (
+                              <Chip variant="neutral" size="sm">
+                                {KIND_LABELS[item.kind]}
+                              </Chip>
+                            )}
                             <Text variant="label">{item.provenance}</Text>
                             {item.next && (
                               <Chip variant="gold" size="sm">
@@ -231,6 +324,11 @@ export function MemoryListView({
                               </Chip>
                             )}
                           </div>
+                          {item.quote && (
+                            <Text variant="muted" as="p" className="mt-1">
+                              “{item.quote}”
+                            </Text>
+                          )}
                         </>
                       )}
                     </div>
@@ -241,7 +339,7 @@ export function MemoryListView({
                             variant="ghost"
                             size="sm"
                             data-testid={`memory-action-edit-${item.id}`}
-                            onClick={() => startEdit(item)}
+                            onClick={() => startEdit(item, group.key)}
                           >
                             {editAction.label}
                           </Button>
