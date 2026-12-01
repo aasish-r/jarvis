@@ -13,7 +13,7 @@ Task agents report on it with one comment per state change:
 - `T<n> done · branch <name> · checks: <what passed>`
 - `T<n> blocked · <question>`
 
-Cloud sessions can't message the orchestrator, so these comments are the channel. `/ship` closes the issue with a link to the mission page.
+Cloud sessions can't message the orchestrator, so these comments are the channel. `/release` closes the issue with a link to the mission page.
 
 List open loop work: `gh issue list --label loop --state open`.
 

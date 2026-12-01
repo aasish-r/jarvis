@@ -1,5 +1,5 @@
 ---
-name: ship
+name: release
 description: 'Owner-only. Runs after the owner says ship for a specific `loop` issue: tags the next release, watches the production deploy, checks health and closes the issue.'
 disable-model-invocation: true
 ---

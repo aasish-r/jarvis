@@ -80,4 +80,4 @@ The frontend run prints `ECONNREFUSED 127.0.0.1:3000` stack traces to stderr. Th
 2. Use a conventional commit, ending with the co-author trailer the session gives you.
 3. **A loop task session** (one started by `/build` for a task on a `loop` issue) never pushes `main`. Push its own branch (`git push -u origin <branch>`), then comment on the issue: `T<n> done · branch <name> · checks: <what passed>`, or `T<n> blocked · <question>`. The orchestrator merges task branches in dependency order and pushes `main` once per wave (`docs/agents/loop.md`, Merging).
 4. **A one-off cloud session outside the loop** (a doc fix, a small chore the owner asked for directly) may push straight to main: rebase on the latest main (`git fetch origin main && git rebase origin/main`), then `git push origin HEAD:main`. A push to `main` runs CI and deploys to staging. If the push is rejected because main moved on, fetch, rebase and push again. Never force-push `main`.
-5. Never create `v*` tags: they deploy production. Only `/ship`, run by the owner, tags a release.
+5. Never create `v*` tags: they deploy production. Only `/release`, run by the owner, tags a release.

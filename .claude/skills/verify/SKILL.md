@@ -39,4 +39,4 @@ Mission folder: `.scratch/missions/<issue>-<slug>/`. Change it only with `node s
    - `log`.
 
    Republish. If a command or the renderer exits 1, fix the listed problems and rerun.
-8. **Stop at the ship gate.** Tell the owner the page is ready and give its URL. Do not run `/ship` yourself. Only the owner's explicit "ship" starts it.
+8. **Stop at the ship gate.** Tell the owner the page is ready and give its URL. Do not run `/release` yourself. Only the owner's explicit "ship" starts it.
