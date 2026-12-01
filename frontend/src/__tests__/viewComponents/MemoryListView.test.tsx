@@ -17,33 +17,39 @@ const PAYLOAD: MemoryListViewPayload = {
   enabled: true,
   groups: [
     {
-      key: "people_home",
-      label: "People & home",
+      key: "everywhere",
+      label: "Everywhere",
+      used_when: "Used in every conversation",
       items: [
         {
           id: "m1",
-          text: "Arjun is my brother. He lives in Pune and visits for Diwali.",
-          category: "person",
+          text: "I hate morning meetings.",
+          category: "preference",
+          kind: "preference",
           provenance: "Learned from your journal · 3 Oct",
-          next: null,
-        },
-        {
-          id: "m2",
-          text: "Meenakshi is my landlord; rent is due on the 5th.",
-          category: "home",
-          provenance: "You told me · 2 Oct",
+          quote: "I hate morning meetings",
           next: null,
         },
       ],
     },
     {
-      key: "rhythms",
-      label: "Rhythms & schedules",
+      key: "planning",
+      label: "Planning",
+      used_when: "Used when Jarvis plans or schedules",
       items: [
+        {
+          id: "m2",
+          text: "No meetings before 10.",
+          category: "schedule",
+          kind: "rule",
+          provenance: "You told me · 2 Oct",
+          next: null,
+        },
         {
           id: "m3",
           text: "The maid comes Tuesdays and Fridays, around 10:00.",
           category: "schedule",
+          kind: "fact",
           provenance: "You told me · 12 Oct",
           next: "Tue 28 Oct, 10:00",
         },
@@ -73,21 +79,25 @@ function renderList(
 }
 
 describe("memory.list View Component", () => {
-  it("renders the server's grouped facts, provenance, and next-occurrence chip verbatim", () => {
+  it("groups by domain under used-when headings, with kind labels and quotes", () => {
     render(<ViewComponentHost componentId="memory.list" payload={PAYLOAD} />);
 
-    expect(screen.getByTestId("memory-list-view")).toBeInTheDocument();
-    expect(screen.getByText("People & home")).toBeInTheDocument();
-    expect(screen.getByText("Rhythms & schedules")).toBeInTheDocument();
+    expect(screen.getByText("Everywhere")).toBeInTheDocument();
+    expect(screen.getByText("1 of 8")).toBeInTheDocument();
+    expect(screen.getByText("Used in every conversation")).toBeInTheDocument();
+    expect(screen.getByText("Planning")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Arjun is my brother. He lives in Pune and visits for Diwali.",
-      ),
+      screen.getByText("Used when Jarvis plans or schedules"),
     ).toBeInTheDocument();
+    // Empty groups stay hidden.
+    expect(screen.queryByText("Money")).not.toBeInTheDocument();
+    expect(screen.queryByText("Looked up")).not.toBeInTheDocument();
+    expect(screen.getByText("rule")).toBeInTheDocument();
+    expect(screen.getByText("preference")).toBeInTheDocument();
+    expect(screen.getByText("“I hate morning meetings”")).toBeInTheDocument();
     expect(
       screen.getByText("Learned from your journal · 3 Oct"),
     ).toBeInTheDocument();
-    expect(screen.getByText("You told me · 12 Oct")).toBeInTheDocument();
     expect(screen.getByText("Next: Tue 28 Oct, 10:00")).toBeInTheDocument();
   });
 
@@ -143,18 +153,16 @@ describe("memory.list View Component", () => {
 
     fireEvent.click(screen.getByTestId("memory-action-edit-m1"));
     const input = screen.getByTestId("memory-edit-input-m1");
-    expect(input).toHaveValue(
-      "Arjun is my brother. He lives in Pune and visits for Diwali.",
-    );
+    expect(input).toHaveValue("I hate morning meetings.");
     fireEvent.change(input, {
-      target: { value: "Arjun is my brother, in Pune." },
+      target: { value: "I dislike morning meetings." },
     });
     fireEvent.click(screen.getByTestId("memory-action-save-m1"));
 
     await waitFor(() =>
       expect(invokeAction).toHaveBeenCalledWith("memory.list", "edit", {
         memory_id: "m1",
-        text: "Arjun is my brother, in Pune.",
+        text: "I dislike morning meetings.",
       }),
     );
     await waitFor(() =>
@@ -163,9 +171,47 @@ describe("memory.list View Component", () => {
       ).not.toBeInTheDocument(),
     );
     // The Pane has no refetch: the row takes the new text locally.
-    expect(
-      screen.getByText("Arjun is my brother, in Pune."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("I dislike morning meetings.")).toBeInTheDocument();
+  });
+
+  it("moves a row to the picked group on save, without a separate Move control", async () => {
+    const invokeAction = renderList();
+
+    fireEvent.click(screen.getByTestId("memory-action-edit-m2"));
+    fireEvent.change(screen.getByTestId("memory-edit-domain-m2"), {
+      target: { value: "everywhere" },
+    });
+    fireEvent.click(screen.getByTestId("memory-action-save-m2"));
+
+    await waitFor(() =>
+      expect(invokeAction).toHaveBeenCalledWith("memory.list", "edit", {
+        memory_id: "m2",
+        text: "No meetings before 10.",
+        domain: "everywhere",
+      }),
+    );
+    await waitFor(() => expect(screen.getByText("2 of 8")).toBeInTheDocument());
+    expect(screen.queryByText(/^Move/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the edit open and shows the refusal when Everywhere is full", async () => {
+    const message =
+      "Everywhere already holds 8 memories; move one to another group first.";
+    renderList(
+      PAYLOAD,
+      vi.fn(async () => {
+        throw new Error(message);
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("memory-action-edit-m2"));
+    fireEvent.change(screen.getByTestId("memory-edit-domain-m2"), {
+      target: { value: "everywhere" },
+    });
+    fireEvent.click(screen.getByTestId("memory-action-save-m2"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByTestId("memory-edit-input-m2")).toBeInTheDocument();
   });
 
   it("cancels an inline edit without invoking anything", () => {
@@ -201,8 +247,8 @@ describe("memory.list View Component", () => {
       enabled: true,
       groups: [
         {
-          key: "preferences",
-          label: "Preferences",
+          key: "everywhere",
+          label: "Everywhere",
           items: [
             {
               id: "p1",

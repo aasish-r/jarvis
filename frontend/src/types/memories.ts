@@ -29,6 +29,44 @@ export type MemoryDomain =
 /** The Everywhere cap; the server refuses a ninth. */
 export const EVERYWHERE_LIMIT = 8;
 
+/** The groups in display order, with their one-line "used when" headings. */
+export const MEMORY_GROUP_SPECS: {
+  key: MemoryDomain;
+  label: string;
+  usedWhen: string;
+}[] = [
+  {
+    key: "everywhere",
+    label: "Everywhere",
+    usedWhen: "Used in every conversation",
+  },
+  {
+    key: "planning",
+    label: "Planning",
+    usedWhen: "Used when Jarvis plans or schedules",
+  },
+  {
+    key: "money",
+    label: "Money",
+    usedWhen: "Used when Jarvis looks at your money",
+  },
+  {
+    key: "health",
+    label: "Health",
+    usedWhen: "Used when Jarvis looks at your health",
+  },
+  {
+    key: "food",
+    label: "Food",
+    usedWhen: "Used when Jarvis looks at your food",
+  },
+  {
+    key: "looked_up",
+    label: "Looked up",
+    usedWhen: "Only used when Jarvis looks it up",
+  },
+];
+
 /** The display label. `private` mirrors `category === "private"`. */
 export type MemoryKind = "fact" | "preference" | "rule" | "lesson" | "private";
 
@@ -95,12 +133,8 @@ export interface Memory {
   id: string;
   text: string;
   category: MemoryCategory;
-  /**
-   * The server always sends `domain` and `kind`. They are optional here only so the
-   * existing Settings fixtures type-check until the grouped view (#552) lands.
-   */
-  domain?: MemoryDomain;
-  kind?: MemoryKind;
+  domain: MemoryDomain;
+  kind: MemoryKind;
   schedule: MemorySchedule | null;
   source: MemorySource;
   /** The owner's own words the memory came from, when known. */

@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { useUndoToast } from "../hooks/useMoneyActions";
 import { useMemories } from "../hooks/useMemories";
-import type { Memory, MemoryCategory, MemorySource } from "../types/memories";
+import { MEMORY_GROUP_SPECS } from "../types/memories";
+import type { Memory, MemorySource } from "../types/memories";
 import { factHint, factSaveError } from "../lib/privateFacts";
 import { revealPrivateFact } from "../api/memories";
 import { useRevealedSecret } from "../hooks/useRevealedSecret";
@@ -21,32 +22,11 @@ import {
 import {
   ViewActionsProvider,
   ViewComponentHost,
-  type MemoryGroupKey,
   type MemoryListViewGroup,
   type ViewActions,
 } from "../viewComponents";
 
 const PANEL_HEADING_ID = "settings-memory-heading";
-
-const GROUPS: {
-  key: MemoryGroupKey;
-  label: string;
-  categories: MemoryCategory[];
-}[] = [
-  {
-    key: "people_home",
-    label: "People & home",
-    categories: ["person", "home"],
-  },
-  {
-    key: "rhythms",
-    label: "Rhythms & schedules",
-    categories: ["schedule"],
-  },
-  { key: "preferences", label: "Preferences", categories: ["preference"] },
-  { key: "money", label: "Money", categories: ["money"] },
-  { key: "other", label: "Other", categories: ["other"] },
-];
 
 const MONTHS = [
   "Jan",
@@ -117,22 +97,31 @@ function formatMemoryNext(nextOccurrence: string | null): string | null {
   return `${WEEKDAYS[date.getDay()]} ${parts.day} ${MONTHS[parts.month - 1]}, ${parts.time}`;
 }
 
-/** Group active facts into the four display sections, dropping empty groups. */
+/** Group active facts by domain (Everywhere first), dropping empty groups and private facts. */
 function buildMemoryGroups(memories: Memory[]): MemoryListViewGroup[] {
-  const active = memories.filter((memory) => memory.status !== "forgotten");
+  const active = memories.filter(
+    (memory) => memory.status !== "forgotten" && memory.category !== "private",
+  );
   const groups: MemoryListViewGroup[] = [];
-  for (const spec of GROUPS) {
+  for (const spec of MEMORY_GROUP_SPECS) {
     const items = active
-      .filter((memory) => spec.categories.includes(memory.category))
+      .filter((memory) => memory.domain === spec.key)
       .map((memory) => ({
         id: memory.id,
         text: memory.text,
         category: memory.category,
+        kind: memory.kind,
         provenance: formatMemoryProvenance(memory.source, memory.created_at),
+        quote: memory.source_quote ?? null,
         next: formatMemoryNext(memory.next_occurrence),
       }));
     if (items.length === 0) continue;
-    groups.push({ key: spec.key, label: spec.label, items });
+    groups.push({
+      key: spec.key,
+      label: spec.label,
+      used_when: spec.usedWhen,
+      items,
+    });
   }
   return groups;
 }
@@ -341,7 +330,10 @@ export function MemoryPanel() {
           const text =
             typeof params.text === "string" ? params.text.trim() : "";
           if (!text) return { status: "executed" };
-          await update(memoryId, { text });
+          const domain = MEMORY_GROUP_SPECS.find(
+            (spec) => spec.key === params.domain,
+          )?.key;
+          await update(memoryId, domain ? { text, domain } : { text });
         } else if (actionId === "forget") {
           await forget(memoryId);
         }
