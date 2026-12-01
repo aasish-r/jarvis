@@ -255,7 +255,6 @@ describe("queryKeys", () => {
     expect(queryKeys.profiles()).toEqual(["profiles"]);
     expect(queryKeys.guidelines()).toEqual(["guidelines", "active"]);
     expect(queryKeys.memories()).toEqual(["memories"]);
-    expect(queryKeys.limitations()).toEqual(["limitations", "open"]);
     expect(queryKeys.learnings.list()).toEqual(["learnings"]);
     expect(queryKeys.learnings.active()).toEqual(["learnings", "active"]);
     expect(queryKeys.mental.all()).toEqual(["mental"]);

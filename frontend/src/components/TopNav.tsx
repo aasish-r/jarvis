@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { MenuItem, Popover } from "../ui";
 import { VerbDropdown } from "./VerbDropdown";
 
@@ -59,7 +59,6 @@ export function TopNav({
   onToggleRail,
 }: Props) {
   const location = useLocation();
-  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLButtonElement>(null);
@@ -175,14 +174,6 @@ export function TopNav({
             <MenuItem
               onClick={() => {
                 setUserMenuOpen(false);
-                navigate("/limitations");
-              }}
-            >
-              Limitations
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                setUserMenuOpen(false);
                 onLogout();
               }}
             >
@@ -224,13 +215,6 @@ export function TopNav({
             className="block text-sm text-text-secondary py-1"
           >
             Settings
-          </Link>
-          <Link
-            to="/limitations"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm text-text-secondary py-1"
-          >
-            Limitations
           </Link>
           <button
             onClick={() => {

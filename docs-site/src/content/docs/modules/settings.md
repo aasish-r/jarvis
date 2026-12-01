@@ -5,7 +5,6 @@ sidebar:
   order: 15
 covers:
   - frontend/src/pages/Settings.tsx
-  - frontend/src/pages/Limitations.tsx
   - frontend/src/components/ProfileForm.tsx
   - frontend/src/components/ConsentPanel.tsx
   - frontend/src/components/CoachMethodsPanel.tsx
@@ -52,7 +51,7 @@ See [everything the assistant can do](/assistant/capabilities/).
 
 When you ask for something Jarvis can't do, it records the request and tells you plainly that it can't help yet. Similar requests are merged and counted.
 
-Open the list from the menu under your name, then **Limitations**, at `/limitations`. Each row shows how often it came up, the request, and when it was first and last seen. Choose **Close** to remove one from the list; nothing else is affected. The assistant can record these but not list or close them.
+The list is for improving Jarvis, so there is no page for it.
 
 ## Words you'll see
 

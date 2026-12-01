@@ -41,7 +41,6 @@ class EffectResource(enum.StrEnum):
     notes = "notes"
     journal = "journal"
     learnings = "learnings"
-    limitations = "limitations"
     memory = "memory"
     mental = "mental"
     momentum = "momentum"
