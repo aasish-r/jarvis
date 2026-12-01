@@ -40,23 +40,27 @@ function AppShellBody({ userName, onLogout }: Props) {
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [homeConversationCollapsed, setHomeConversationCollapsed] =
     useState(false);
-  // Workspace expand/collapse is keyed by the history entry, so every newly
-  // opened Workspace starts collapsed and Back/forward restore the zone the
-  // entry was last in. The Conversation lives at `/` and is never its own entry.
-  const [expandedWorkspaceKeys, setExpandedWorkspaceKeys] = useState<
+  // Workspace expand/collapse is keyed by the history entry, so Back/forward
+  // restore the zone the entry was last in. On desktop every newly opened
+  // Workspace starts with the Conversation open on the left; below `md` the
+  // open Conversation would cover the Workspace, so it starts collapsed there.
+  // The set holds the entries the user flipped away from that default. The
+  // Conversation lives at `/` and is never its own entry.
+  const [toggledWorkspaceKeys, setToggledWorkspaceKeys] = useState<
     ReadonlySet<string>
   >(() => new Set());
 
   const isWorkspace = !isHome;
+  const workspaceStartsCollapsed = isMobileLayout;
   const conversationCollapsed = isWorkspace
-    ? !expandedWorkspaceKeys.has(location.key)
+    ? toggledWorkspaceKeys.has(location.key) !== workspaceStartsCollapsed
     : homeConversationCollapsed;
 
   function toggleConversation() {
     if (compactHome) {
       setMobileConversationOpen((open) => !open);
     } else if (isWorkspace) {
-      setExpandedWorkspaceKeys((keys) => {
+      setToggledWorkspaceKeys((keys) => {
         const next = new Set(keys);
         if (next.has(location.key)) {
           next.delete(location.key);
@@ -82,9 +86,18 @@ function AppShellBody({ userName, onLogout }: Props) {
     setMobileConversationOpen(true);
     setHomeConversationCollapsed(false);
     if (isWorkspace) {
-      setExpandedWorkspaceKeys((keys) =>
-        keys.has(location.key) ? keys : new Set(keys).add(location.key),
-      );
+      // Open means "toggled" where the default is collapsed, and "not
+      // toggled" where the default is open.
+      setToggledWorkspaceKeys((keys) => {
+        if (keys.has(location.key) === workspaceStartsCollapsed) return keys;
+        const next = new Set(keys);
+        if (workspaceStartsCollapsed) {
+          next.add(location.key);
+        } else {
+          next.delete(location.key);
+        }
+        return next;
+      });
     }
   }
 

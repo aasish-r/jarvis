@@ -199,7 +199,7 @@ function renderShell(initialEntry: string) {
   );
 }
 
-/** The Goals Workspace with a real goal card, its Conversation collapsed. */
+/** The Goals Workspace with a real goal card, its Conversation open. */
 function renderGoalsWorkspace() {
   return render(
     <QueryClientProvider client={queryClient}>
@@ -257,9 +257,7 @@ describe("AppShell", () => {
     );
 
     expect(screen.getByText("Learnings page")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });
 
   it("keeps the Conversation present on nested workspace routes", () => {
@@ -282,8 +280,9 @@ describe("AppShell", () => {
     );
 
     expect(screen.getByText("Health access page")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
   });
 
   it("keeps the idle Side Panel to the whiteboard, with no day line", () => {
@@ -328,13 +327,21 @@ describe("AppShell", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("lands on the Workspace collapsed when a module route is deep-linked", () => {
+  it("lands on the Workspace with the Conversation open when a module route is deep-linked", () => {
     renderShell("/goals");
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Expand Jarvis conversation" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("lands on a mobile Workspace collapsed so the Conversation does not cover it", () => {
+    mockMobileViewport();
+    renderShell("/goals");
+
+    expect(screen.getByText("Goals workspace")).toBeInTheDocument();
     expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
   });
 
@@ -347,9 +354,7 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByText("Open goals"));
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Go back"));
 
@@ -357,12 +362,12 @@ describe("AppShell", () => {
     expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
   });
 
-  it("re-expands a Workspace the user expanded when returning via Back", () => {
+  it("keeps a Workspace the user collapsed collapsed when returning via Back", () => {
     renderShell("/");
 
     fireEvent.click(screen.getByText("Open goals"));
     fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Open home"));
     expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
@@ -370,7 +375,7 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByText("Go back"));
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
-    expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
   });
 
   it("takes a write staged from a Workspace home to its confirmation", async () => {
@@ -388,6 +393,7 @@ describe("AppShell", () => {
       ],
     });
     renderGoalsWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
     expect(
       screen.getByRole("button", { name: "Expand Jarvis conversation" }),
     ).toBeInTheDocument();
@@ -482,6 +488,7 @@ describe("AppShell", () => {
 
   it("keeps the home Conversation expanded for a review opened from a workspace", () => {
     renderShell("/goals");
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
     expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "open-review" }));
@@ -509,6 +516,7 @@ describe("AppShell", () => {
 
   it("expands the Conversation on a Workspace route when it is revealed", () => {
     renderShell("/goals");
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
     expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Expand Jarvis conversation" }),

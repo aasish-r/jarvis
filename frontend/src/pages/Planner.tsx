@@ -11,9 +11,7 @@ import { useLocation, useSearchParams } from "react-router-dom";
 import { BulkApproveBar } from "../components/BulkApproveBar";
 import { SessionFeedbackForm } from "../components/SessionFeedbackForm";
 import { PlannerHeader } from "../components/PlannerHeader";
-import { PlannerRail } from "../components/PlannerRail";
 import { PlannerSetupCard } from "../components/PlannerSetupCard";
-import { TaskRail } from "../components/TaskRail";
 import { TimeGrid } from "../components/TimeGrid";
 import { WorkspaceDnd } from "../components/WorkspaceDnd";
 import { SuggestedPlanDragOverlay } from "../components/SuggestedPlanLayer";
@@ -61,10 +59,8 @@ function matchesLifeAreaFilter(
 }
 
 /**
- * The drag overlay for the Planner workspace. Backlog tasks return `null` so
- * `WorkspaceDnd` falls back to its default task chip; the suggested-plan layer
- * renders its own ghost preview, and scheduled blocks render a small slot
- * preview because a task chip would be misleading.
+ * The drag overlay for the Planner workspace. The suggested-plan layer renders
+ * its own ghost preview, and scheduled blocks render a small slot preview.
  */
 function renderPlannerOverlay(
   active: Record<string, unknown>,
@@ -145,10 +141,10 @@ export function Planner() {
   const { tasks: openTasks } = useOpenTasks();
 
   // Build id-to-title map for suggested block title resolution. Suggested
-  // blocks reference the board's TODAY task ids, which the day plan's rail does
-  // not carry (tasks scheduled for today sit outside `plannable_tasks`); the
-  // open-task read shares the grid's cached query, so titles resolve without an
-  // extra request. The suggestion hook needs this before it renders, because
+  // blocks reference the board's TODAY task ids, which the day plan's
+  // `unscheduled_tasks` does not carry (tasks scheduled for today sit outside
+  // `plannable_tasks`); the open-task read shares the grid's cached query, so
+  // titles resolve without an extra request. The suggestion hook needs this before it renders, because
   // accepting a ghost block writes this title onto the slot.
   const taskMap = useMemo(() => {
     const map = buildTaskMap(dayPlan?.unscheduled_tasks ?? []);
@@ -183,8 +179,7 @@ export function Planner() {
 
   /**
    * The workspace drag end routes a dragged suggested block to its local
-   * suggestion state (no write); every other drag keeps its existing meaning
-   * (backlog → new slot, scheduled block → reschedule).
+   * suggestion state (no write); a dragged scheduled block reschedules.
    */
   const handleWorkspaceDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -340,13 +335,6 @@ export function Planner() {
     (block) => block.block_type === "focus" && isRunning(block),
   );
   const hasRunningFocus = Boolean(runningFocus);
-  const filteredTaskRailTasks = useMemo(
-    () =>
-      (dayPlan?.unscheduled_tasks ?? []).filter((task) =>
-        matchesLifeAreaFilter(task.life_area, lifeAreaFilter),
-      ),
-    [dayPlan?.unscheduled_tasks, lifeAreaFilter],
-  );
   // The suggested-plan layer applies this view policy itself; the page only
   // declares which life area the current view shows.
   const isSuggestedBlockVisible = useCallback(
@@ -405,16 +393,6 @@ export function Planner() {
         <div
           className={`flex h-full ${showSetupCard ? "opacity-25" : "opacity-100"} transition-opacity duration-300`}
         >
-          {/* Left: Task Rail */}
-          <div className="hidden md:block group-data-[conversation=open]:hidden">
-            <TaskRail
-              unscheduledTasks={filteredTaskRailTasks}
-              guidelines={dayPlan.guidelines}
-              selectedDate={selectedDate}
-            />
-          </div>
-
-          {/* Center: Time Grid */}
           <div className="flex-1 min-w-0 bg-bg-page flex flex-col relative">
             <PlannerHeader
               selectedDate={selectedDate}
@@ -555,7 +533,7 @@ export function Planner() {
                 className="rounded-md border border-border-subtle bg-bg-card px-3 py-2 text-body-sm text-text-muted"
               >
                 {skippedTaskCount} task{skippedTaskCount === 1 ? "" : "s"}{" "}
-                didn&apos;t fit today — still in the rail.
+                didn&apos;t fit today — still on your board.
               </p>
             ) : null}
 
@@ -564,7 +542,6 @@ export function Planner() {
               <TimeGrid
                 scheduledBlocks={filteredScheduledBlocks}
                 gcalEvents={dayPlan?.gcal_events ?? []}
-                digitalWellbeing={dayPlan?.digital_wellbeing}
                 selectedDate={selectedDate}
                 goals={goals}
                 onCreateSlot={createSlot}
@@ -594,14 +571,6 @@ export function Planner() {
                 }
               />
             )}
-          </div>
-
-          {/* Right: Planner rail — Guidelines + digital wellbeing */}
-          <div className="hidden md:block group-data-[conversation=open]:hidden">
-            <PlannerRail
-              guidelines={dayPlan.guidelines}
-              digitalWellbeing={dayPlan.digital_wellbeing}
-            />
           </div>
         </div>
       </WorkspaceDnd>

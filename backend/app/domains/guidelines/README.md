@@ -31,10 +31,10 @@ Owns the user's standing guidelines — short text rules (optionally "hard") wit
 
 ## Frontend
 
-- `pages/Guidelines.tsx`, `api/guidelines.ts`, `types/guidelines.ts`, `hooks/useGuidelines.ts`, `components/DowChipPicker.tsx`, `GuidelineCard.tsx`, `GuidelineModal.tsx`, `GuidelinesProgress.tsx`.
+- `pages/Guidelines.tsx`, `api/guidelines.ts`, `types/guidelines.ts`, `hooks/useGuidelines.ts`, `components/DowChipPicker.tsx`, `GuidelineCard.tsx`, `GuidelineModal.tsx`. The day plan's guideline progress is no longer shown on the web Planner (its rail was removed).
 - Registered View Component `guidelines.list`; its actions map to `guidelines.update` / `guidelines.archive` Capabilities.
 
 ## Tests
 
 - Backend: `backend/tests/domains/test_guidelines.py`, `test_generic_guidelines.py`; `backend/tests/test_capabilities_guidelines.py`.
-- Frontend: `frontend/src/__tests__/Guidelines.test.tsx`, `GuidelinesProgress.test.tsx`, `viewComponents/GuidelineListView.test.tsx`.
+- Frontend: `frontend/src/__tests__/Guidelines.test.tsx`, `viewComponents/GuidelineListView.test.tsx`.

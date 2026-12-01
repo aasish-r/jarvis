@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { GoalResponse } from "../types/goals";
 import type {
   GCalEvent,
-  PlannerDigitalWellbeing,
   SlotCreateRequest,
   SlotUpdateRequest,
   TimeBlockOut,
@@ -13,7 +12,6 @@ import { addMinutesToTime, compareTimes } from "../lib/plannerSlots";
 import { nowToPixel, timeToPixel } from "../lib/timeGrid";
 import { GridBlock } from "./GridBlock";
 import { ManualSlotPopover } from "./ManualSlotPopover";
-import { PlannerDistractionOverlay } from "./PlannerDistractionOverlay";
 import {
   SuggestedPlanLayer,
   type SuggestedPlanLayerProps,
@@ -24,7 +22,6 @@ import { useOpenTasks } from "../hooks/useOpenTasks";
 interface Props {
   scheduledBlocks: TimeBlockOut[];
   gcalEvents: GCalEvent[];
-  digitalWellbeing?: PlannerDigitalWellbeing;
   selectedDate: string;
   onCreateSlot?: (data: SlotCreateRequest) => void;
   onResizeBlock?: (id: string, newEndsAt: string) => void;
@@ -53,7 +50,6 @@ interface DraftSelection {
 export function TimeGrid({
   scheduledBlocks,
   gcalEvents,
-  digitalWellbeing,
   selectedDate,
   onCreateSlot,
   onResizeBlock,
@@ -274,11 +270,6 @@ export function TimeGrid({
 
         {/* Now-line (today only) */}
         {isToday && <NowLine now={now} />}
-
-        {/* Day-wide distraction overlay bands */}
-        {digitalWellbeing && (
-          <PlannerDistractionOverlay segments={digitalWellbeing.segments} />
-        )}
 
         {/* Scheduled task blocks */}
         {scheduledBlocks.map((block) => (
