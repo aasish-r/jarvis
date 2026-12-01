@@ -27,7 +27,7 @@ Planner, then **Progress**, at `/progress`. The conversation stays on the left o
   - **Wins**
   - **Focus session**, with "Focused work completed"
   - **Challenge:** what got in the way
-  - **Evidence logged**: days with goal progress or learning evidence.
+  - **Evidence logged**: days with goal progress.
 
 ## Ask Jarvis
 

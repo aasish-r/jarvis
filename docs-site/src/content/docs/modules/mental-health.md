@@ -26,7 +26,7 @@ Top nav: **Health** → **Mental**. The address is `/mental-health`. Connecting 
 ## What you can do
 
 - **Pick a day.** The "Day" field at the top is capped at today.
-- **Read "Focus today".** It shows "Required focus" (or "Not set" if you have no target), "Today focus" (your planned focus blocks minus the time you were distracted in them) and "Distracted in focus" (it says "Clean" when that is zero). Your target comes from your guidelines, and a "Manage guidelines" link takes you there.
+- **Read "Focus today".** It shows "Required focus" (or "Not set" if you have no target), "Today focus" (your planned focus blocks minus the time you were distracted in them) and "Distracted in focus" (it says "Clean" when that is zero). Your target comes from your rules (for example "focus 4 hours a day"), and a "Manage rules" link takes you to Settings.
 - **See "Day-wide distraction".** The sources that took your attention are ranked, using names such as YouTube or Instagram.
 - **Tick "Focus habits".** Each habit is a chip you check off for the day. You start with "Phone away", "10m meditation" and "Site blocker on". Press "Manage" to add your own (type a habit title and press "Add") or hide one you don't want. A journal entry that says you did the thing, such as "meditated", can tick the matching habit for you. Sentences about intentions, like "should" or "tomorrow", don't count.
 - **Watch "Progress".** It plots "Focus against target" and "Distracted in focus" over several weeks.
@@ -52,7 +52,7 @@ See [everything the assistant can do](/assistant/capabilities/).
 
 ## Words you'll see
 
-- **Required focus**: the daily focus target taken from your guidelines.
+- **Required focus**: the daily focus target taken from the rules that apply that weekday.
 - **Distracted in focus**: time on distracting sites or apps during your focus time.
 - **Focus habits**: simple daily checkboxes on this page. They are separate from the habits linked to goals in the planner.
 - **Pairing code**: a one-time code that links the extension or phone app to your account.

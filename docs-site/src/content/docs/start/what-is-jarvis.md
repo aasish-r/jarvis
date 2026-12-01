@@ -48,11 +48,10 @@ The top navigation groups them like this.
   - [Whole health](/modules/whole-health/): your health record and visit briefs.
 - **Reflect**
   - [Journal](/modules/journal/): daily writing that Jarvis reads and acts on, with notes in the margin and reflections beneath it.
-  - [Learnings](/modules/learnings/): lessons worth keeping.
 - **Money**: accounts, spending, bills and what is [available](/modules/money/).
 - **Settings**: profile, coaching, connections and [what Jarvis remembers](/modules/settings/).
 
-[Guidelines](/modules/guidelines/) (rules the planner should respect) are not in the top bar.
+Rules and lessons live in [what Jarvis knows](/modules/memory/), in Settings.
 
 ## Next
 
