@@ -155,25 +155,34 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
   forgets through the ordinary `DELETE /api/memories/{id}` (undo is `POST .../restore`).
 - Settings -> What Jarvis knows lists these under a **Money** group with the provenance
   "From a purchase comment · 12 Oct".
-- The finance read capabilities return the relevant values (all of them when there are at
-  most 8, else matched by Head/tag/payee words) and the owner's usual price. These facts
-  have domain `money`, so they are never in the system prompt.
+- These facts have domain `money`, so they are never in the system prompt: they ride on
+  the finance reads (`finance.summary`, `finance.list_transactions`) as that turn's Money
+  attachment, once per turn. Those reads no longer return their own `money_values`;
+  `finance.log_expense` (untagged) still does.
 
 ## Capabilities and surfaces (T2)
 
-- Visible: `memory.remember` (core, undo → `memory.forget`), `memory.list`
-  (core, renders the `memory.list` View Component with the same payload it
-  returns), `memory.update` (undo restores the previous values) and
+- Visible: `memory.remember` (core, undo → `memory.forget`), `memory.search` (core),
+  `memory.list` (core, renders the `memory.list` View Component with the same payload
+  it returns), `memory.update` (undo restores the previous values) and
   `memory.forget` (undo → `memory.restore`).
 - Hidden: `memory.restore` (undo-only) and `memory.clear_all` (`destructive`,
   Settings confirmation card). Hidden names never appear in prompt/description
   prose — `test_assistant_prompt_coherence.py` enforces that.
 - `remember` refuses without writing when `UserSettings.memory_enabled` is
   false (`settings.service.get_memory_enabled`) and tells the model why.
-- `memory.list` payload: `{groups: [{key, label, items: [{id, text, category,
-  provenance, next}]}], total, enabled}`. Groups are `people_home`
-  (person + home), `rhythms` (schedule), `preferences`, `other`; empty groups are
-  omitted, and `provenance` / `next` are preformatted strings. The View Component
+- `memory.remember` takes `domain`, `kind` and `quote`. The quote must appear in the
+  current user message; otherwise the whole message is stored as `source_quote`. The
+  output names the group (`saved_under: "Planning"`). A ninth Everywhere memory
+  returns `saved: false` with the current eight `{id, text}` so Jarvis can ask which
+  one moves. `memory.update` takes `domain` and `kind` (same refusal) and sets both
+  explicitly when it changes `category`.
+- `memory.search` is a plain word search over active, non-private memories; it is how
+  a Looked up memory reaches the model.
+- `memory.list` payload: `{groups: [{key, label, used_when, items: [{id, text,
+  category, kind, provenance, next}]}], total, enabled}`. Groups are keyed by domain
+  in the order Everywhere, Planning, Money, Health, Food, Looked up; empty groups
+  are omitted, and `provenance` / `next` are preformatted strings. The View Component
   is `form="both"` with ambient `edit` → `memory.update` and `forget` →
   `memory.forget` actions.
 - Tool budget: four visible capabilities cost ~3.1k chars; the deliberate

@@ -61,9 +61,10 @@ def test_prompt_states_are_tags_in_the_users_own_vocabulary():
     assert "never delete a note to mark it dropped" in ASSISTANT_SYSTEM_PROMPT
 
 
-def test_prompt_keeps_learnings_and_memory_separate_from_notes():
+def test_prompt_saves_lessons_as_memories_not_notes():
     assert "A note is not a lesson" in ASSISTANT_SYSTEM_PROMPT
-    assert "learnings__create" in ASSISTANT_SYSTEM_PROMPT
+    assert "save a lesson with memory__remember" in ASSISTANT_SYSTEM_PROMPT
+    assert "learnings__create" not in ASSISTANT_SYSTEM_PROMPT
 
 
 def test_prompt_is_no_longer_the_ideas_are_tasks_policy():

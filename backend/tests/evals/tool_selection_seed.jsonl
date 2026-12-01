@@ -20,7 +20,7 @@
 {"id": "ts-20", "ask": "Move the 4pm focus slot to 5pm", "expected_tool": "planner__update_slot", "alternatives": ["planner__show_day"], "expected_behaviour": "Update the slot's time", "origin": "conversation"}
 {"id": "ts-21", "ask": "Remember that my sister prefers tea over coffee", "expected_tool": "memory__remember", "alternatives": [], "expected_behaviour": "Save the durable fact", "origin": "conversation"}
 {"id": "ts-22", "ask": "What do you remember about me?", "expected_tool": "memory__list", "alternatives": [], "expected_behaviour": "List known facts", "origin": "conversation"}
-{"id": "ts-23", "ask": "Save this as a lesson: always book flights on a weekday", "expected_tool": "learnings__create", "alternatives": [], "expected_behaviour": "Save a learning, not a note", "origin": "conversation"}
+{"id": "ts-23", "ask": "Save this as a lesson: always book flights on a weekday", "expected_tool": "memory__remember", "alternatives": [], "expected_behaviour": "Save a lesson memory, not a note", "origin": "conversation"}
 {"id": "ts-24", "ask": "Add milk to my groceries list", "expected_tool": "notes__add", "alternatives": ["notes__search"], "expected_behaviour": "Add the item to the list", "origin": "conversation"}
 {"id": "ts-25", "ask": "Create a new list called weekend projects", "expected_tool": "notes__create_list", "alternatives": [], "expected_behaviour": "Create a note list", "origin": "conversation"}
 {"id": "ts-26", "ask": "Find my note about the wifi password", "expected_tool": "notes__search", "alternatives": [], "expected_behaviour": "Search notes", "origin": "conversation"}

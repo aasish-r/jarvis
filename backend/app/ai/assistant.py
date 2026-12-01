@@ -62,9 +62,10 @@ ASSISTANT_SYSTEM_PROMPT = (
     "search for 'weight' to load the chart and weigh-in tools. Prefer calling those "
     "directly, and never render the same view twice in one answer. Never invent data "
     "a tool can provide. When "
-    "the user asks to save a learning, lesson, or principle they want to remember, "
-    "call learnings__create; a note is reference material, not a lesson, so never "
-    "file a learning as a note or a note list. If the "
+    "the user asks to save a lesson or principle they want to remember, call "
+    "memory__remember with kind lesson and the closest domain (Planning for how "
+    "they work); a note is reference material, not a lesson, so never file a "
+    "lesson as a note or a note list. If the "
     "user asks for something "
     "none of your tools can do, first call assistant__report_limitation with a short "
     "summary of what they wanted, then tell them plainly and kindly that you cannot "
@@ -160,7 +161,7 @@ ASSISTANT_SYSTEM_PROMPT += (
     "to do, are tasks. A note's state ('explored', 'dropped', 'considering') is "
     "a tag in the user's own wording: reuse an existing tag spelling when it "
     "fits, never invent a reserved namespace, and never delete a note to mark it "
-    "dropped. A note is not a lesson: save a learning with learnings__create."
+    "dropped. A note is not a lesson: save a lesson with memory__remember."
 )
 
 # How many model steps one turn may take before it must answer. A realistic

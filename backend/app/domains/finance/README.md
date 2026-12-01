@@ -559,9 +559,11 @@ See `domains/memory/README.md` for the Memory side.
   drawer shows "Remembered: ..." under the Comment; its X forgets through `DELETE
   /api/memories/{id}` with an undo toast (`POST .../restore`). After a save that produced a
   new value the drawer stays open so the receipt is seen.
-- Advice context for the Assistant (`money_values.advice_context`): `finance.summary`,
-  `finance.list_transactions` and `finance.log_expense` results add `money_values` (all money
-  values when there are at most 8, else those matching the Head/tag/payee words) and
+- Advice context for the Assistant (`money_values.advice_context`): `finance.log_expense`
+  results add `money_values` (all money values when there are at most 8, else those matching
+  the Head/tag/payee words). `finance.summary` and `finance.list_transactions` are tagged with
+  the Money memory domain instead (#552, ADR-0060), so the turn's first one carries every
+  Money memory and neither repeats them as `money_values`. All three add
   `usual_prices` (`{scope: head|tag|payee, label, median_label, median_minor, count}`: the median
   My share of the owner's posted Expenses in that scope, newest 200, at least 2 of them;
   `log_expense` leaves the new row out of its own baseline; `summary` gives the three biggest
