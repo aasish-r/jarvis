@@ -503,30 +503,69 @@ async def test_list_pending_includes_linked_goal_name(client, auth_and_user, db)
     assert response.json()[0]["goal_name"] == "Build Jarvis"
 
 
-async def test_list_pending_includes_linked_learning_title(client, auth_and_user, db):
-    headers, user_id = auth_and_user
-    learning_res = await client.post(
-        "/api/learnings",
-        headers=headers,
-        json={"title": "Morning focus", "lesson": "Start with the hard thing."},
-    )
-    suggestion = Suggestion(
+async def _journal_source(db, user_id, source_type="journal"):
+    source = InputSource(
         user_id=user_id,
-        type="learning_evidence",
-        body_text="Followed the lesson",
-        parsed_data={
-            "learning_id": learning_res.json()["id"],
-            "polarity": "followed",
-            "summary": "Did the hard thing first.",
-        },
+        type=source_type,
+        content="I focus better before lunch",
+        date=date(2026, 8, 2),
     )
-    db.add(suggestion)
+    db.add(source)
     await db.flush()
+    return source
 
-    response = await client.get("/api/suggestions", headers=headers)
 
-    assert response.status_code == 200
-    assert response.json()[0]["learning_title"] == "Morning focus"
+def _lesson_item(confidence=0.95):
+    return ExtractedItem(
+        type="lesson",
+        body_text="Focus is better before lunch",
+        parsed_data={
+            "text": "Focus is better before lunch.",
+            "quote": "I focus better before lunch",
+        },
+        confidence=confidence,
+    )
+
+
+async def test_a_journal_lesson_is_staged_even_at_high_confidence_and_saves_on_approval(
+    db, sample_user
+):
+    from app.domains.memory.models import Memory
+
+    source = await _journal_source(db, sample_user.id)
+
+    outcome = await service.materialize_or_stage_extracted_item(
+        db, sample_user.id, _lesson_item(), source.id
+    )
+
+    assert outcome.suggestion is not None and not outcome.saved
+    assert (await db.execute(select(Memory))).first() is None
+
+    await service.approve_suggestion(db, outcome.suggestion)
+
+    memory = (await db.execute(select(Memory))).scalar_one()
+    assert (memory.domain, memory.kind, memory.source) == (
+        "planning",
+        "lesson",
+        "journal_extracted",
+    )
+    assert memory.source_quote == "I focus better before lunch"
+    assert memory.source_ref_id == source.id
+
+
+async def test_a_lesson_from_an_email_creates_no_memory(db, sample_user):
+    """AC15: nothing Jarvis reads (an email) proposes or saves a memory."""
+    from app.domains.memory.models import Memory
+
+    source = await _journal_source(db, sample_user.id, source_type="email")
+
+    with pytest.raises(ValueError, match="journal"):
+        await service.materialize_or_stage_extracted_item(
+            db, sample_user.id, _lesson_item(), source.id
+        )
+
+    assert (await db.execute(select(Memory))).first() is None
+    assert (await db.execute(select(Suggestion))).first() is None
 
 
 async def test_count(client, seed_suggestions):

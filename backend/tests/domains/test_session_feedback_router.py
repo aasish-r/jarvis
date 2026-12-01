@@ -2,10 +2,10 @@ from datetime import datetime
 
 import pytest
 
-from app.ai.feedback_learning_extractor import LearningDraft
+from app.ai.feedback_learning_extractor import LessonDraft
 
 
-class _NoLearningLLM:
+class _NoLessonLLM:
     """Feedback with a note runs learning extraction; these tests are about the routes."""
 
     def __init__(self):
@@ -13,12 +13,12 @@ class _NoLearningLLM:
 
     async def complete(self, prompt, response_model=None, system_prompt=None, **_):
         self.calls += 1
-        return LearningDraft(extracted=False)
+        return LessonDraft(extracted=False)
 
 
 @pytest.fixture(autouse=True)
 def learning_llm(monkeypatch):
-    llm = _NoLearningLLM()
+    llm = _NoLessonLLM()
     monkeypatch.setattr("app.domains.planner.service.get_llm_client", lambda *args, **kwargs: llm)
     return llm
 
@@ -84,6 +84,36 @@ async def test_post_feedback_creates(client, db):
     assert body["focus_rating"] == 4
     assert body["work_rating"] == 5
     assert "missed_reason" not in body
+
+
+@pytest.mark.asyncio
+async def test_feedback_stating_a_lesson_saves_a_planning_lesson_memory(
+    client, db, learning_llm, monkeypatch
+):
+    """AC16: the owner's quote is kept and no followed/drifted evidence is recorded."""
+    from sqlalchemy import select
+
+    from app.domains.learnings.models import LearningEvidence
+    from app.domains.memory.models import Memory
+
+    async def complete(prompt, response_model=None, system_prompt=None, **_):
+        return LessonDraft(extracted=True, lesson="Focus is better before lunch.")
+
+    monkeypatch.setattr(learning_llm, "complete", complete)
+    headers, block_id = await _auth_and_block(client, db, status="done")
+    note = "I focus better before lunch"
+    response = await client.post(
+        f"/api/planner/sessions/{block_id}/feedback",
+        headers=headers,
+        json={"focus_rating": 5, "work_rating": 5, "note": note},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["learning_id"] is None
+
+    memory = (await db.execute(select(Memory))).scalar_one()
+    assert (memory.domain, memory.kind, memory.source_quote) == ("planning", "lesson", note)
+    assert memory.source_ref_type == "session_feedback"
+    assert (await db.execute(select(LearningEvidence))).first() is None
 
 
 @pytest.mark.asyncio

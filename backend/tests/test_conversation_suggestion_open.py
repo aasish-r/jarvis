@@ -12,7 +12,6 @@ from __future__ import annotations
 from app.core.auth.service import create_token
 from app.domains.conversation.service import append_message, get_or_create_active
 from app.domains.goals.models import Goal
-from app.domains.learnings.models import Learning
 from app.domains.suggestions.models import Suggestion
 
 OPEN_COMPONENT_ID = "suggestions.review"
@@ -134,33 +133,6 @@ async def test_open_carries_the_goal_name_and_created_at(client, db, sample_user
     assert snapshot["confidence"] is None
     assert snapshot["input_source_id"] is None
     assert snapshot["created_at"]
-
-
-async def test_open_carries_the_learning_title_for_evidence_review(client, db, sample_user):
-    learning = Learning(
-        user_id=sample_user.id,
-        title="Morning focus",
-        lesson="Start with the hard thing.",
-    )
-    db.add(learning)
-    await db.flush()
-    suggestion = _task_suggestion(
-        sample_user.id,
-        type_="learning_evidence",
-        body="Followed the lesson",
-        parsed={
-            "learning_id": learning.id,
-            "polarity": "followed",
-            "summary": "Did the hard thing first.",
-        },
-    )
-    db.add(suggestion)
-    await db.flush()
-
-    response = await _open(client, sample_user.id, suggestion.id)
-
-    snapshot = response.json()["views"][0]["params"]["suggestion"]
-    assert snapshot["learning_title"] == "Morning focus"
 
 
 # --- idempotency ------------------------------------------------------------

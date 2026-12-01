@@ -72,7 +72,6 @@ async def _gather_context(
     """The grounding blocks the extraction prompt may use (best-effort)."""
     active_tasks: list[dict] = []
     wellbeing_context: dict | None = None
-    active_learnings: list[dict] = []
 
     if triage.has_task_action and db is not None and user_id:
         from app.ai.active_tasks_context import get_active_tasks_context
@@ -96,18 +95,9 @@ async def _gather_context(
         except Exception:
             logger.exception("Failed to load wellbeing context user=%s", user_id)
 
-        try:
-            from app.domains.learnings.service import active_learnings_context
-
-            active_learnings = await active_learnings_context(db, user_id)
-        except Exception:
-            logger.exception("Failed to load learnings context user=%s", user_id)
-            active_learnings = []
-
     return {
         "active_tasks": active_tasks,
         "wellbeing_context": wellbeing_context,
-        "active_learnings": active_learnings,
     }
 
 
@@ -150,7 +140,6 @@ async def extract_items(
         today=resolved_today,
         active_tasks=context["active_tasks"],
         wellbeing_context=context["wellbeing_context"],
-        active_learnings=context["active_learnings"],
         targets=targets,
     )
     result = await llm.complete(user, response_model=FullExtractionResult, system_prompt=system)

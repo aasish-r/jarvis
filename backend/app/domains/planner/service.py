@@ -12,13 +12,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.ai.feedback_learning_extractor import FeedbackLearningExtractor, derive_polarity
+from app.ai.feedback_learning_extractor import FeedbackLessonExtractor
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.effects import EffectResource, write_effect
 from app.core.time import day_bounds, to_local, today, user_tz
 from app.domains.goals.models import Goal
-from app.domains.learnings.service import create_evidence, create_learning
+from app.domains.memory.service import remember
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.planner.models import SessionFeedback, SlotSeries, TimeBlock, time_block_tasks
 from app.domains.planner.recurrence import (
@@ -1639,10 +1639,16 @@ async def extract_and_attach_learning(
     *,
     llm: LLMClient | None = None,
 ) -> str | None:
+    """Save a lesson memory under Planning when the feedback note states one.
+
+    The owner's note is the memory's quote and the feedback its ``source_ref``.
+    No evidence is recorded and ``feedback.learning_id`` is no longer set. The
+    name is kept for the router; it returns the memory id.
+    """
     if llm is None:
         llm = get_llm_client(model=settings.simple_model)
 
-    extractor = FeedbackLearningExtractor(llm)
+    extractor = FeedbackLessonExtractor(llm)
     block_ctx = {
         "title": block.title,
         "block_type": block.block_type,
@@ -1658,31 +1664,17 @@ async def extract_and_attach_learning(
     if draft is None:
         return None
 
-    learning = await create_learning(db, user_id, draft.model_dump(exclude={"extracted"}))
-    feedback.learning_id = learning.id
-    await db.flush()
-
-    polarity = derive_polarity(feedback.focus_rating, feedback.work_rating)
-    await create_evidence(
+    memory = await remember(
         db,
         user_id,
-        learning.id,
         {
-            "occurred_on": (
-                to_local(block.starts_at, await user_tz(db, user_id)).date()
-                if block.starts_at
-                else await today(db, user_id)
-            ),
-            "polarity": polarity,
-            "summary": (feedback.note or "Session reflection").strip()[:500],
-            "quote": feedback.note,
+            "text": draft.lesson.strip(),
+            "domain": "planning",
+            "kind": "lesson",
+            "source": "user_stated",
+            "source_quote": (feedback.note or "").strip(),
         },
+        source_ref=("session_feedback", feedback.id),
     )
-    await db.flush()
-    logger.info(
-        "Feedback to learning attached block=%s learning=%s polarity=%s",
-        block.id,
-        learning.id,
-        polarity,
-    )
-    return learning.id
+    logger.info("Feedback lesson saved block=%s memory=%s", block.id, memory.id)
+    return memory.id
