@@ -8,7 +8,7 @@ describe("TopNav", () => {
     vi.clearAllMocks();
   });
 
-  it("shows the learnings destination in the mobile reflect menu", () => {
+  it("keeps Journal in the Reflect menu and has no Learnings or Guidelines destination", () => {
     render(
       <MemoryRouter>
         <TopNav
@@ -23,10 +23,16 @@ describe("TopNav", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /menu/i }));
 
-    expect(screen.getByRole("link", { name: "Learnings" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Journal" })).toHaveAttribute(
       "href",
-      "/learnings",
+      "/journal",
     );
+    expect(
+      screen.queryByRole("link", { name: "Learnings" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Guidelines" }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not expose Weekly summary in Reflect", () => {

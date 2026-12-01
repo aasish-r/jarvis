@@ -9,10 +9,6 @@ import type {
 } from "../../types/progress";
 import type { TaskResponse } from "../../types/tasks";
 
-vi.mock("../../api/learnings", () => ({
-  listLearningEvidenceByDate: vi.fn(),
-}));
-
 vi.mock("../../api/tasks", () => ({
   listCompletedTasksByDate: vi.fn(),
 }));
@@ -21,7 +17,6 @@ vi.mock("../../api/goals", () => ({
   listGoalProgress: vi.fn(),
 }));
 
-import { listLearningEvidenceByDate } from "../../api/learnings";
 import { listCompletedTasksByDate } from "../../api/tasks";
 import { listGoalProgress } from "../../api/goals";
 import { ProgressCalendar } from "../../components/ProgressCalendar";
@@ -185,7 +180,6 @@ const completedTask: TaskResponse = {
 
 describe("ProgressCalendar", () => {
   beforeEach(() => {
-    vi.mocked(listLearningEvidenceByDate).mockResolvedValue([]);
     vi.mocked(listCompletedTasksByDate).mockResolvedValue([]);
     vi.mocked(listGoalProgress).mockResolvedValue([]);
   });
@@ -551,7 +545,6 @@ describe("ProgressCalendar", () => {
 
 describe("ProgressCalendar quota commitments", () => {
   beforeEach(() => {
-    vi.mocked(listLearningEvidenceByDate).mockResolvedValue([]);
     vi.mocked(listCompletedTasksByDate).mockResolvedValue([]);
     vi.mocked(listGoalProgress).mockResolvedValue([]);
   });

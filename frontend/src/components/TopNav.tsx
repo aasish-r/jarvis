@@ -15,11 +15,8 @@ const VERBS = [
   {
     label: "Reflect",
     defaultPath: "/journal",
-    items: [
-      { label: "Journal", path: "/journal" },
-      { label: "Learnings", path: "/learnings" },
-    ],
-    matchPaths: ["/journal", "/learnings"],
+    items: [{ label: "Journal", path: "/journal" }],
+    matchPaths: ["/journal"],
   },
   {
     label: "Health",

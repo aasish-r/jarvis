@@ -68,9 +68,8 @@ import {
 import { BacklogDrawer } from "../components/BacklogDrawer";
 import { BoardTaskDetailModal } from "../components/BoardTaskDetailModal";
 import { CoachMargin } from "../components/CoachMargin";
-import { LearningDetailModal } from "../components/LearningDetailModal";
 import { usePlannerHandoff } from "../components/PlannerHandoff";
-import type { BoardLearningCard, BoardSuggestion } from "../api/coaching";
+import type { BoardSuggestion } from "../api/coaching";
 import type { ViewComponentAction, ViewComponentProps } from "./registry";
 import { WhiteboardCard, type WhiteboardCardHandlers } from "./WhiteboardCard";
 
@@ -1475,7 +1474,6 @@ function BoardSurface({
   boardActions,
   coach,
   onOpenSuggestionTask,
-  onOpenLearning,
   onPlanToday,
   onOpenBacklog,
   onOpenCard,
@@ -1496,8 +1494,6 @@ function BoardSurface({
   coach: BoardCoachState | null;
   /** Open the card a coach suggestion names; absent on a read-only preview. */
   onOpenSuggestionTask?: (suggestion: BoardSuggestion) => void;
-  /** Open a learning card's evidence; absent on a read-only preview. */
-  onOpenLearning?: (card: BoardLearningCard) => void;
   onPlanToday?: () => void;
   onOpenBacklog?: () => void;
   onOpenCard?: (card: BoardCard) => void;
@@ -1509,7 +1505,6 @@ function BoardSurface({
       observation={coach.observation}
       ambientLine={coach.ambientLine}
       suggestions={coach.suggestions}
-      learningCard={coach.learningCard}
       more={coach.more}
       busySuggestionId={coach.acceptingSuggestionId}
       onDismiss={() => void coach.dismiss()}
@@ -1520,7 +1515,6 @@ function BoardSurface({
         void coach.discussSuggestion(suggestion)
       }
       onOpenSuggestionTask={onOpenSuggestionTask}
-      onOpenLearning={onOpenLearning}
     />
   ) : null;
 
@@ -1640,13 +1634,9 @@ function InteractiveBoard({
   const [backlogOpen, setBacklogOpen] = useState(false);
   // The card is a Task summary; the detail editor fetches the full record.
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
-  // The learning card has no card on the board, so its detail gets its own modal.
-  const [learningId, setLearningId] = useState<string | null>(null);
   // The card whose editor reported a write. Cleared on open and on close, so a
   // burst of edits in one visit produces exactly one coach re-read.
   const changedTaskId = useRef<string | null>(null);
-  // The learning whose modal reported a write; same one-read-per-visit rule.
-  const learningChanged = useRef(false);
 
   const openDetail = useCallback((taskId: string) => {
     changedTaskId.current = null;
@@ -1665,15 +1655,6 @@ function InteractiveBoard({
     changedTaskId.current = null;
     setDetailTaskId(null);
     if (changed) void coach.refresh(changed);
-  }
-
-  // The learning card is a coach read too: an edit or archive from its modal
-  // changes the record the card names, so the margin re-reads on close.
-  function closeLearning() {
-    const changed = learningChanged.current;
-    learningChanged.current = false;
-    setLearningId(null);
-    if (changed) void coach.refresh();
   }
 
   // The explicit prop still wins (a host or test can supply it); otherwise the
@@ -1702,7 +1683,6 @@ function InteractiveBoard({
         boardActions={coachedActions}
         coach={coach}
         onOpenSuggestionTask={(suggestion) => openDetail(suggestion.task_id)}
-        onOpenLearning={(card) => setLearningId(card.learning_id)}
         onPlanToday={planToday}
         onOpenBacklog={() => setBacklogOpen(true)}
         onOpenCard={openCard}
@@ -1724,15 +1704,6 @@ function InteractiveBoard({
             if (detailTaskId !== null) changedTaskId.current = detailTaskId;
           }}
           onClose={closeDetail}
-        />
-      ) : null}
-      {learningId ? (
-        <LearningDetailModal
-          learningId={learningId}
-          onChanged={() => {
-            learningChanged.current = true;
-          }}
-          onClose={closeLearning}
         />
       ) : null}
     </>

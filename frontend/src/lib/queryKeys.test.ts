@@ -25,7 +25,6 @@ describe("queryKeys", () => {
     expect(queryKeys.tasks.insights()).toEqual(["insights"]);
     expect(queryKeys.journal.reflections()).toEqual(["journal-reflections"]);
     expect(queryKeys.journal.entryDates()).toEqual(["entryDates"]);
-    expect(queryKeys.learnings.detail()).toEqual(["learning"]);
   });
 
   it("builds identity-scoped keys", () => {
@@ -51,7 +50,6 @@ describe("queryKeys", () => {
       "2026-09-01",
       "2026-09-30",
     ]);
-    expect(queryKeys.learnings.detail("abc")).toEqual(["learning", "abc"]);
   });
 
   it("keeps the finance trends key under the finance family", () => {
@@ -105,17 +103,6 @@ describe("queryKeys", () => {
   });
 
   it("covers the ProgressCalendar per-date families", () => {
-    // Learning evidence for a day (the `learnings` resource owns the family).
-    expect(queryKeys.learnings.evidenceByDate()).toEqual(["learnings"]);
-    expect(queryKeys.learnings.evidenceByDate("2026-09-16")).toEqual([
-      "learnings",
-      "2026-09-16",
-    ]);
-    expect(queryKeys.learnings.evidenceByDate(null)).toEqual([
-      "learnings",
-      null,
-    ]);
-
     // Completed tasks for a day (the `tasks` resource owns the family).
     expect(queryKeys.tasks.completedByDate()).toEqual(["tasks"]);
     expect(queryKeys.tasks.completedByDate("2026-09-16")).toEqual([
@@ -253,10 +240,7 @@ describe("queryKeys", () => {
     expect(queryKeys.conversation()).toEqual(["conversation"]);
     expect(queryKeys.settings()).toEqual(["settings"]);
     expect(queryKeys.profiles()).toEqual(["profiles"]);
-    expect(queryKeys.guidelines()).toEqual(["guidelines", "active"]);
     expect(queryKeys.memories()).toEqual(["memories"]);
-    expect(queryKeys.learnings.list()).toEqual(["learnings"]);
-    expect(queryKeys.learnings.active()).toEqual(["learnings", "active"]);
     expect(queryKeys.mental.all()).toEqual(["mental"]);
     expect(queryKeys.mental.focusDashboard("2026-09-16")).toEqual([
       "mental",

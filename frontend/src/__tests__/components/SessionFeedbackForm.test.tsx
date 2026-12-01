@@ -14,7 +14,6 @@ vi.mock("../../api/sessionFeedback", () => ({
     focus_rating: 4,
     work_rating: 5,
     note: "flowed",
-    learning_id: null,
   })),
   createFocusCheckin: vi.fn(async () => ({
     id: "f1",
@@ -22,7 +21,6 @@ vi.mock("../../api/sessionFeedback", () => ({
     focus_rating: null,
     work_rating: null,
     note: null,
-    learning_id: null,
   })),
   markSessionDone: vi.fn(async () => ({
     id: "b1",

@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type {
-  BoardLearningCard,
   BoardObservation,
   BoardSuggestion,
   BoardSuggestionSection,
@@ -15,7 +14,6 @@ export interface CoachMarginProps {
   /** The coach's one line. The margin is its only surface (round 2). */
   ambientLine: string | null;
   suggestions: BoardSuggestion[];
-  learningCard: BoardLearningCard | null;
   more: boolean;
   /** The suggestion whose capture is in flight, if any. */
   busySuggestionId?: string | null;
@@ -24,8 +22,6 @@ export interface CoachMarginProps {
   onDiscussSuggestion(suggestion: BoardSuggestion): void;
   /** Opens the task named by the suggestion in the board's task detail modal. */
   onOpenSuggestionTask?(suggestion: BoardSuggestion): void;
-  /** Opens the learning's evidence; the card itself is the affordance. */
-  onOpenLearning?(card: BoardLearningCard): void;
 }
 
 /** A paper "tape" strip: the mockup's mark for a found/generated note. */
@@ -244,71 +240,18 @@ function SuggestionSections({
   );
 }
 
-function LearningNote({
-  card,
-  onOpenLearning,
-}: {
-  card: BoardLearningCard;
-  onOpenLearning?(card: BoardLearningCard): void;
-}) {
-  // One affordance per action: when the learning can be opened, the whole card
-  // is the target (no separate "Open evidence" button beside it).
-  return (
-    <div
-      data-testid="coach-learning"
-      className={cn(
-        "relative flex flex-col gap-1 rounded-sm border border-border-default bg-note-cream p-3 shadow-sm",
-        onOpenLearning && "cursor-pointer hover:border-border-focus",
-      )}
-      role={onOpenLearning ? "button" : undefined}
-      tabIndex={onOpenLearning ? 0 : undefined}
-      aria-label={onOpenLearning ? `Open learning: ${card.title}` : undefined}
-      onClick={onOpenLearning ? () => onOpenLearning(card) : undefined}
-      onKeyDown={
-        onOpenLearning
-          ? (event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                onOpenLearning(card);
-              }
-            }
-          : undefined
-      }
-    >
-      {/* A paper "tape" marks this as a found learning, not a quote slot. */}
-      <Tape className="left-5 -rotate-2" />
-      <SectionLabel>Learning</SectionLabel>
-      <Text
-        variant="body-strong"
-        className={cn(onOpenLearning && "hover:underline")}
-      >
-        {card.title}
-      </Text>
-      <Text as="p" variant="body" className="line-clamp-2">
-        {card.lesson}
-      </Text>
-      <div className="flex flex-wrap items-center gap-2">
-        <Text variant="micro">
-          {card.evidence_count} reflections · {card.source_date}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
 /**
  * The coach's quiet margin: at most one grounded observation, one coach line,
- * up to two suggestions per destination section and one taped learning. An
+ * up to two suggestions per destination section. An
  * actionable suggestion carries a one-tap board gesture on its card; the
  * worth-a-look ones offer Discuss alone.
  * Everything here is server copy over the user's own data; the margin never
  * measures or scolds.
  *
- * Two click targets sit over the copy: a suggestion's title + reason opens that
- * task in the board's detail modal (`onOpenSuggestionTask`), and a learning
- * card opens its evidence (`onOpenLearning`). Both are the repo's role="button"
- * card pattern — Enter/Space activate them, and without the callback the card
- * renders as plain read-only copy. The buttons on a suggestion stay their own
+ * A suggestion's title + reason opens that task in the board's detail modal
+ * (`onOpenSuggestionTask`). It is the repo's role="button" card pattern —
+ * Enter/Space activate it, and without the callback the card renders as plain
+ * read-only copy. The buttons on a suggestion stay their own
  * gestures and never open the task.
  *
  * Desktop renders it as the board's right-hand column (mockup D's margin): a
@@ -320,17 +263,15 @@ export function CoachMargin({
   observation,
   ambientLine,
   suggestions,
-  learningCard,
   more,
   busySuggestionId,
   onDismiss,
   onAcceptSuggestion,
   onDiscussSuggestion,
   onOpenSuggestionTask,
-  onOpenLearning,
 }: CoachMarginProps) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const hasMore = suggestions.length > 0 || Boolean(learningCard);
+  const hasMore = suggestions.length > 0;
   const empty = !observation && !ambientLine && !hasMore;
   if (empty) return null;
 
@@ -394,9 +335,6 @@ export function CoachMargin({
           onDiscussSuggestion={onDiscussSuggestion}
           onOpenSuggestionTask={onOpenSuggestionTask}
         />
-      ) : null}
-      {showMore && learningCard ? (
-        <LearningNote card={learningCard} onOpenLearning={onOpenLearning} />
       ) : null}
     </section>
   );

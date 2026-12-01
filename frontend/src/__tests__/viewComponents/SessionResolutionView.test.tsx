@@ -128,7 +128,6 @@ describe("planner.sessionResolution View Component", () => {
         focus_rating: 4,
         work_rating: 3,
         note: "good session",
-        learning_id: null,
       },
     });
 

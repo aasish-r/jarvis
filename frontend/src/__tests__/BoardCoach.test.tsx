@@ -8,7 +8,6 @@ import {
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  BoardLearningCard,
   BoardObservation,
   BoardObserveResponse,
   BoardSuggestion,
@@ -228,14 +227,6 @@ const DISCUSS_CASES: Array<{
   },
 ];
 
-const LEARNING: BoardLearningCard = {
-  learning_id: "learn-1",
-  title: "Mornings are for writing",
-  lesson: "Deep work before the first meeting is the pattern that holds.",
-  evidence_count: 3,
-  source_date: "2026-10-18",
-};
-
 function observeResponse(
   overrides: Partial<BoardObserveResponse> = {},
 ): BoardObserveResponse {
@@ -243,7 +234,6 @@ function observeResponse(
     observation: null,
     ambient_line: null,
     suggestions: [],
-    learning_card: null,
     more: false,
     ...overrides,
   };
@@ -575,17 +565,6 @@ describe("board coach observe", () => {
     },
   );
 
-  it("renders the learning card supplied by the server", async () => {
-    coachApi.observeBoardCoach.mockResolvedValue(
-      observeResponse({ learning_card: LEARNING }),
-    );
-    renderBoard();
-
-    const learning = await screen.findByTestId("coach-learning");
-    expect(learning).toHaveTextContent("Mornings are for writing");
-    expect(learning).toHaveTextContent("3");
-  });
-
   it("observes the first cross-off once per session", async () => {
     renderBoard();
 
@@ -716,9 +695,6 @@ function RefreshHarness() {
           {suggestion.title}
         </p>
       ))}
-      {coach.learningCard ? (
-        <p data-testid="harness-learning">{coach.learningCard.learning_id}</p>
-      ) : null}
     </div>
   );
 }
@@ -888,28 +864,6 @@ describe("board coach refresh after a task write", () => {
     );
     expect(screen.queryByText(SUGGESTION.title)).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("harness-suggestion")).toHaveLength(0);
-  });
-
-  it("clears a learning card the post-write read dropped", async () => {
-    // Archiving a learning from its board modal is a write the margin reflects:
-    // the re-read comes back without a card, and the stale one must leave.
-    coachApi.observeBoardCoach.mockImplementation(
-      async (input: { trigger: string }) =>
-        input.trigger === "board_changed"
-          ? observeResponse({ ambient_line: "Fresh read." })
-          : observeResponse({ learning_card: LEARNING }),
-    );
-    renderRefreshHarness();
-    expect(await screen.findByTestId("harness-learning")).toHaveTextContent(
-      LEARNING.learning_id,
-    );
-
-    await press(screen.getByRole("button", { name: "refresh plain" }));
-
-    expect(await screen.findByTestId("harness-ambient")).toHaveTextContent(
-      "Fresh read.",
-    );
-    expect(screen.queryByTestId("harness-learning")).not.toBeInTheDocument();
   });
 
   it("does nothing when the coach channel is absent", async () => {

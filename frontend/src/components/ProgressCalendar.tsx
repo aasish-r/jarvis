@@ -2,7 +2,6 @@
  * Progress Calendar: Interactive calendar with day detail view
  *
  * Click any day to see what happened:
- * - Learning outcomes (evidence of applying lessons)
  * - Habits (the selected goal's repeating tasks and their day state)
  * - Completed tasks
  * - Wins logged
@@ -20,10 +19,6 @@ import type {
   ProgressCommitment,
   ProgressDay,
 } from "../types/progress";
-import {
-  listLearningEvidenceByDate,
-  type LearningEvidenceWithLearning,
-} from "../api/learnings";
 import { listCompletedTasksByDate } from "../api/tasks";
 import { listGoalProgress } from "../api/goals";
 import { queryKeys } from "../lib/queryKeys";
@@ -128,15 +123,6 @@ export function ProgressCalendar({
   const [selectedDate, setSelectedDate] = useState<string | null>(
     format(new Date(), "yyyy-MM-dd"),
   );
-
-  // Fetch learning evidence for selected date
-  const { data: dayLearnings = [], isLoading: isLoadingLearnings } = useQuery<
-    LearningEvidenceWithLearning[]
-  >({
-    queryKey: queryKeys.learnings.evidenceByDate(selectedDate),
-    queryFn: () => listLearningEvidenceByDate(selectedDate!),
-    enabled: !!selectedDate,
-  });
 
   // Fetch completed tasks for selected date
   const { data: dayTasks = [], isLoading: isLoadingTasks } = useQuery({
@@ -428,57 +414,6 @@ export function ProgressCalendar({
 
           {selectedDate && (
             <div className="space-y-6">
-              {/* Learning outcomes for the day (hidden when empty) */}
-              {(isLoadingLearnings || dayLearnings.length > 0) && (
-                <div>
-                  <h4 className="font-medium text-text-primary mb-3 flex items-center gap-2">
-                    <span className="text-lg">💡</span>
-                    Learning outcomes
-                  </h4>
-                  {isLoadingLearnings ? (
-                    <Text className="text-text-dim text-sm italic">
-                      Loading...
-                    </Text>
-                  ) : (
-                    <ul className="space-y-2">
-                      {dayLearnings.map((evidence) => {
-                        const badgeColor = {
-                          followed: "bg-bg-pale text-accent-gold",
-                          noticed: "bg-bg-pale text-text-secondary",
-                          drifted: "bg-bg-pale text-text-muted",
-                        }[evidence.polarity];
-
-                        return (
-                          <li
-                            key={evidence.id}
-                            className="flex gap-3 items-start p-3 rounded-lg bg-bg-pale"
-                          >
-                            <span
-                              className={`px-2 py-1 rounded text-xs font-medium ${badgeColor}`}
-                            >
-                              {evidence.polarity}
-                            </span>
-                            <div className="flex-1">
-                              <Text className="font-medium">
-                                {evidence.summary}
-                              </Text>
-                              {evidence.learning_title && (
-                                <Text
-                                  as="div"
-                                  className="text-xs font-semibold text-text-secondary mt-1"
-                                >
-                                  {evidence.learning_title}
-                                </Text>
-                              )}
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
-
               {/* Habits for the day (hidden when the goal has none) */}
               {dayCommitments.length > 0 && (
                 <div>
@@ -631,10 +566,8 @@ export function ProgressCalendar({
               {/* Focus/recovery evidence: shown when the day has no other
                   loggable content but still carries focus proof, so the
                   sidebar matches the calendar's gold dot. */}
-              {!isLoadingLearnings &&
-                !isLoadingTasks &&
+              {!isLoadingTasks &&
                 !isLoadingProgress &&
-                dayLearnings.length === 0 &&
                 dayTasks.length === 0 &&
                 dayGoalProgress.length === 0 &&
                 dayWins.length === 0 &&
@@ -672,10 +605,8 @@ export function ProgressCalendar({
                 )}
 
               {/* Empty state */}
-              {!isLoadingLearnings &&
-                !isLoadingTasks &&
+              {!isLoadingTasks &&
                 !isLoadingProgress &&
-                dayLearnings.length === 0 &&
                 dayTasks.length === 0 &&
                 dayGoalProgress.length === 0 &&
                 dayWins.length === 0 &&

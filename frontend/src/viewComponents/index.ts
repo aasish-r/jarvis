@@ -21,10 +21,6 @@ import {
   type FinanceTrendsPayload,
 } from "./FinanceTrendsView";
 import { GoalListView, type GoalListViewPayload } from "./GoalListView";
-import {
-  GuidelineListView,
-  type GuidelineListViewPayload,
-} from "./GuidelineListView";
 import { MemoryListView, type MemoryListViewPayload } from "./MemoryListView";
 import { NoteListView, type NoteListViewPayload } from "./NoteListView";
 import { NutritionLogView, type NutritionLogPayload } from "./NutritionLogView";
@@ -55,7 +51,6 @@ export * from "./TaskTodayView";
 export * from "./WhiteboardView";
 export * from "./WhiteboardCard";
 export * from "./GoalListView";
-export * from "./GuidelineListView";
 export * from "./MemoryListView";
 export * from "./NoteListView";
 export * from "./ConfirmationCard";
@@ -192,16 +187,6 @@ function registerDefaultViewComponents(): void {
     actions: {
       status: { capability: "goals.update", label: "Toggle status" },
       delete: { capability: "goals.delete", label: "Delete" },
-    },
-  });
-  registerViewComponent<GuidelineListViewPayload>({
-    id: "guidelines.list",
-    title: "Guideline list",
-    form: "both",
-    component: GuidelineListView,
-    actions: {
-      toggle: { capability: "guidelines.update", label: "Toggle strictness" },
-      archive: { capability: "guidelines.archive", label: "Archive" },
     },
   });
   // The Assistant's remembered facts. Edit and Forget are ambient writes on

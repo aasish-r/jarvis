@@ -3,7 +3,6 @@ import {
   dismissBoardCoach,
   observeBoardCoach,
   type BoardCoachTrigger,
-  type BoardLearningCard,
   type BoardObservation,
   type BoardObserveResponse,
   type BoardSuggestion,
@@ -40,7 +39,6 @@ export interface BoardCoachState {
   /** The coach's one line; the margin is now its only surface (round 2). */
   ambientLine: string | null;
   suggestions: BoardSuggestion[];
-  learningCard: BoardLearningCard | null;
   more: boolean;
   /** The suggestion whose board gesture is in flight, if any. */
   acceptingSuggestionId: string | null;
@@ -87,7 +85,6 @@ function merge(
     suggestions: next.suggestions.length
       ? keep(next.suggestions)
       : keep(previous?.suggestions ?? []),
-    learning_card: next.learning_card ?? previous?.learning_card ?? null,
     more: next.more || Boolean(previous?.more),
   };
 }
@@ -95,7 +92,7 @@ function merge(
 /**
  * The post-write read: unlike `merge`, an empty surface is an answer. The user
  * just changed something the margin reflects, so the next read is the truth
- * about it — a suggestion set or learning card that came back empty must leave
+ * about it — a suggestion set that came back empty must leave
  * the margin, never fall back to the state the write invalidated. The
  * observation stays sticky, except when it was about the card that just
  * changed: that write may have removed what it described.
@@ -117,7 +114,6 @@ function applyRefresh(
     suggestions: next.suggestions.filter(
       (suggestion) => !handled.has(suggestion.id),
     ),
-    learning_card: next.learning_card,
     more: next.more,
   };
 }
@@ -225,7 +221,7 @@ export function useBoardCoach({
 
   /**
    * A write the margin reflects landed (a task edit/status move from the card
-   * detail, or a learning edit/archive): re-read the coach for the same board
+   * detail): re-read the coach for the same board
    * day. The channel guard matches the gesture triggers (no shell, no coach
    * surface), and a refresh supersedes any read still in flight — the newest
    * write wins. The `fired` set is deliberately bypassed: a user may write many
@@ -343,7 +339,6 @@ export function useBoardCoach({
     observation: result?.observation ?? null,
     ambientLine: result?.ambient_line ?? null,
     suggestions: result?.suggestions ?? [],
-    learningCard: result?.learning_card ?? null,
     more: result?.more ?? false,
     acceptingSuggestionId,
     dismiss,

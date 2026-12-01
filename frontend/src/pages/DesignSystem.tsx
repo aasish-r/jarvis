@@ -271,8 +271,8 @@ export default function DesignSystem() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        eyebrow="Guidelines"
-        title="Edit guideline"
+        eyebrow="Memory"
+        title="Edit memory"
         size="sm"
         footer={
           <>

@@ -243,20 +243,20 @@ describe("AppShell", () => {
   it("keeps the Conversation present alongside a workspace route", () => {
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/learnings"]}>
+        <MemoryRouter initialEntries={["/goals"]}>
           <Routes>
             <Route
               path="/"
               element={<AppShell userName="Test User" onLogout={vi.fn()} />}
             >
-              <Route path="learnings" element={<div>Learnings page</div>} />
+              <Route path="goals" element={<div>Goals page</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("Learnings page")).toBeInTheDocument();
+    expect(screen.getByText("Goals page")).toBeInTheDocument();
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
   });
 

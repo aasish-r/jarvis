@@ -14,13 +14,13 @@ describe("Modal", () => {
 
   it("renders as a dialog and moves focus inside", () => {
     render(
-      <Modal open onClose={vi.fn()} title="Edit guideline">
+      <Modal open onClose={vi.fn()} title="Edit memory">
         body
       </Modal>,
     );
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(dialog).toHaveTextContent("Edit guideline");
+    expect(dialog).toHaveTextContent("Edit memory");
     expect(screen.getByLabelText("Close")).toHaveFocus();
   });
 

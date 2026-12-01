@@ -20,7 +20,7 @@ import { getViewComponent } from "../viewComponents/registry";
 import { ConfirmProvider, ToastProvider } from "../ui";
 import { ConversationSpineProvider } from "../components/ConversationSpine";
 import { BoardCoachProvider } from "../components/BoardCoachContext";
-import type { BoardLearningCard, BoardSuggestion } from "../api/coaching";
+import type { BoardSuggestion } from "../api/coaching";
 import type { BoardCard, BoardZone, WhiteboardRead } from "../types/whiteboard";
 import type { QuotaCard } from "../types/tasks";
 import "../viewComponents";
@@ -94,20 +94,15 @@ vi.mock("../components/BoardTaskDetailModal", () => ({
   ),
 }));
 
-// The margin and the learning detail have their own suites. These stubs expose
-// the two hand-offs the board must wire: a suggestion opens its task's detail,
-// a learning card opens the learning detail.
+// The margin has its own suite. This stub exposes the hand-off the board must
+// wire: a suggestion opens its task's detail.
 vi.mock("../components/CoachMargin", () => ({
   CoachMargin: ({
     suggestions,
-    learningCard,
     onOpenSuggestionTask,
-    onOpenLearning,
   }: {
     suggestions: BoardSuggestion[];
-    learningCard: BoardLearningCard | null;
     onOpenSuggestionTask?: (suggestion: BoardSuggestion) => void;
-    onOpenLearning?: (card: BoardLearningCard) => void;
   }) => (
     <div>
       {suggestions.map((suggestion) => (
@@ -118,29 +113,6 @@ vi.mock("../components/CoachMargin", () => ({
           open suggestion {suggestion.task_id}
         </button>
       ))}
-      {learningCard ? (
-        <button onClick={() => onOpenLearning?.(learningCard)}>
-          open learning {learningCard.learning_id}
-        </button>
-      ) : null}
-    </div>
-  ),
-}));
-
-vi.mock("../components/LearningDetailModal", () => ({
-  LearningDetailModal: ({
-    learningId,
-    onClose,
-    onChanged,
-  }: {
-    learningId: string;
-    onClose: () => void;
-    onChanged?: () => void;
-  }) => (
-    <div role="dialog" aria-label="Learning details">
-      {learningId}
-      <button onClick={() => onChanged?.()}>learning write</button>
-      <button onClick={onClose}>learning close</button>
     </div>
   ),
 }));
@@ -245,14 +217,6 @@ interface BoardMocks {
   undoAction: Mock<(actionId: string) => Promise<void>>;
 }
 
-/** The mocked observe call's trigger, without widening the shared mock. */
-function observeTriggers(trigger: string): number {
-  const calls = coachApi.observeBoardCoach.mock.calls as unknown as Array<
-    [{ trigger?: string }]
-  >;
-  return calls.filter(([input]) => input?.trigger === trigger).length;
-}
-
 const COACH_SUGGESTION: BoardSuggestion = {
   id: "sug-1",
   title: "Keep 'Review the migration diff' on today",
@@ -261,14 +225,6 @@ const COACH_SUGGESTION: BoardSuggestion = {
   section: "today",
   task_title: "Review the migration diff",
   task_id: "task-9",
-};
-
-const COACH_LEARNING: BoardLearningCard = {
-  learning_id: "learn-1",
-  title: "Mornings are for writing",
-  lesson: "Deep work before the first meeting is the pattern that holds.",
-  evidence_count: 3,
-  source_date: "2026-10-18",
 };
 
 function renderBoard({
@@ -1461,7 +1417,6 @@ describe("WhiteboardCanvas coach hand-offs", () => {
       observation: null,
       ambient_line: null,
       suggestions: [COACH_SUGGESTION],
-      learning_card: null,
       more: false,
     });
     renderBoard({ withCoach: true });
@@ -1473,54 +1428,5 @@ describe("WhiteboardCanvas coach hand-offs", () => {
     expect(
       screen.getByRole("dialog", { name: "Task details" }),
     ).toHaveTextContent("task-9");
-  });
-
-  it("opens the learning detail for the card the margin names", async () => {
-    coachApi.observeBoardCoach.mockResolvedValue({
-      observation: null,
-      ambient_line: null,
-      suggestions: [],
-      learning_card: COACH_LEARNING,
-      more: false,
-    });
-    renderBoard({ withCoach: true });
-
-    await press(
-      await screen.findByRole("button", { name: "open learning learn-1" }),
-    );
-
-    expect(
-      screen.getByRole("dialog", { name: "Learning details" }),
-    ).toHaveTextContent("learn-1");
-  });
-
-  it("re-reads the coach once after a learning write, when its modal closes", async () => {
-    coachApi.observeBoardCoach.mockResolvedValue({
-      observation: null,
-      ambient_line: null,
-      suggestions: [],
-      learning_card: COACH_LEARNING,
-      more: false,
-    });
-    renderBoard({ withCoach: true });
-
-    await press(
-      await screen.findByRole("button", { name: "open learning learn-1" }),
-    );
-    // Two writes in one visit collapse to one re-read, and the read happens on
-    // close, not per keystroke.
-    await press(screen.getByRole("button", { name: "learning write" }));
-    await press(screen.getByRole("button", { name: "learning write" }));
-    expect(observeTriggers("board_changed")).toBe(0);
-
-    await press(screen.getByRole("button", { name: "learning close" }));
-
-    await waitFor(() =>
-      expect(coachApi.observeBoardCoach).toHaveBeenCalledWith(
-        { date: "2026-10-23", trigger: "board_changed" },
-        expect.any(AbortSignal),
-      ),
-    );
-    expect(observeTriggers("board_changed")).toBe(1);
   });
 });
