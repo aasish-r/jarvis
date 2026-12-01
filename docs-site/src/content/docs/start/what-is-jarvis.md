@@ -17,7 +17,7 @@ Jarvis is built for one person running their own life: their days, tasks, money,
 
 You talk to one assistant. It answers questions ("How much can I spend before payday?") and it acts ("Add a task to renew my passport on Friday"). It can do this across every module, so you do not need to learn where each feature lives.
 
-The screens still matter. They are for looking at things and making quick adjustments by hand. On desktop, the conversation sits on the left of every screen. On mobile, it sits behind a conversation bar, and you tap the bar to open it.
+The screens still matter. They are for looking at things and making quick adjustments by hand. On desktop, the conversation stays open on the left of every screen, with the page beside it. The **Jarvis** button in the top bar collapses it to a slim rail, and the "J" on the rail brings it back. On mobile, it sits behind a conversation bar, and you tap the bar to open it.
 
 When you ask about something visual, the assistant opens a view in the side panel next to the conversation. That might be a task list, the day calendar or a money overview. You can keep talking while you look at it.
 

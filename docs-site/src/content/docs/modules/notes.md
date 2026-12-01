@@ -6,6 +6,7 @@ sidebar:
 covers:
   - frontend/src/pages/Notes.tsx
   - frontend/src/components/NotesView.tsx
+  - frontend/src/components/NotesListSwitcher.tsx
   - frontend/src/components/NoteDetailModal.tsx
   - frontend/src/components/NoteEditor.tsx
   - frontend/src/components/CommentThread.tsx
@@ -20,16 +21,16 @@ Notes holds reference material and ideas you might act on, such as recipes, book
 
 ## Where to find it
 
-Planner, then **Notes**, at `/notes`. The conversation stays on the left on desktop, or behind the conversation bar on mobile.
+Planner, then **Notes**, at `/notes`. On desktop the conversation opens on the left with the page beside it, and the **Jarvis** button in the top bar collapses it to a slim rail. On mobile it sits behind the conversation bar.
 
 ## What you can do
 
-- **Pick a list** under "Your lists", or create one with **New list**. Give it a name and an optional description. Use the "⋯" button in the header to edit a list.
+- **Pick a list** with the list name in the page title, which is a button. It opens the picker, showing each list's note count and linked tasks. Create one with **+ New list** at the bottom. Give it a name and an optional description. Use the "⋯" button in the header to edit a list.
 - **Add a note** with **+ New note**. Fields are Title, Body, Link (optional), List and Tags.
 - **Filter** by favorites only (the star) and by tags.
 - **Star a note** with its favorite control.
 - **Open a note** to read it, edit it, delete it or add comments.
-- **Link a list to a task.** Under "Linked to", search for a task and pick it. You can unlink it later.
+- **Link a list to a task.** The selected list's linked task shows next to the subtitle. Under "Linked to", search for a task and pick it. You can unlink it later.
 - **Comment on a note.** Use comments for a thought, something to try or progress. Notes can carry photo comments.
 
 ## Ask Jarvis

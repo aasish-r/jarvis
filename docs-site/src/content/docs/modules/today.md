@@ -29,9 +29,9 @@ Home is where Jarvis lives. You talk to the assistant, and it answers questions 
 
 ## Where to find it
 
-Home is the `/` address. You land here when you open Jarvis. On desktop the conversation sits on the left of every screen. On mobile it sits behind a compact conversation bar that shows "Jarvis" and a message count. Tap it to open the conversation in a drawer.
+Home is the `/` address. You land here when you open Jarvis. On desktop the conversation sits on the left of every screen, open by default on module pages too, with the page beside it. On mobile it sits behind a compact conversation bar that shows "Jarvis" and a message count. Tap it to open the conversation in a drawer.
 
-On desktop you can collapse the conversation to a slim rail with the "J" button. A dot on the rail tells you there is a new message.
+On desktop the top bar's **Jarvis** button collapses the conversation to a slim rail. The "J" on the rail expands it again, and a dot there tells you there is a new message. Each page you visit remembers its own state. Below the desktop width, a module page opens with the conversation collapsed.
 
 ## What you can do
 
