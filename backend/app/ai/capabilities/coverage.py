@@ -183,10 +183,10 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
     ),
     "mental": Exempt(
         reason=(
-            "Write-only by product decision: #312 removed the mood read surface and "
-            "the Assistant should not read mood/focus logs in v0."
+            "Focus habits and the focus dashboard only; #550 removed mood logging "
+            "(the log table and its write surface), so there is no Assistant surface."
         ),
-        follow_up="#312 (done) — keep capture/data, no Assistant read",
+        follow_up="#550 (done) — focus habits pending a separate decision",
     ),
     "notifications": Exempt(
         reason="Delivery infrastructure plus the inbox UI; no Assistant read has been requested.",

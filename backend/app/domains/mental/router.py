@@ -1,30 +1,24 @@
 """HTTP surface for the mental domain, mounted at ``/api/mental``.
 
-The mental-fitness log CRUD shape comes from
-:func:`app.core.resource_router.owned_resource_router`; the mental service owns
-the resource (and its `mental` Effect). The focus-habit lifecycle and focus
-read-model routes keep hand-written handlers because their shapes differ.
+The focus-habit lifecycle and focus read models. Habit writes declare the
+`mental` Effect in the service.
 """
 
 import logging
 from datetime import date as Date
 
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user
 from app.core.db import get_db
 from app.core.models import User
-from app.core.resource_router import owned_resource_router
 from app.domains.mental.schemas import (
     FocusDashboardResponse,
     FocusHabitCreate,
     FocusHabitResponse,
     FocusHabitUpdate,
     FocusOverviewResponse,
-    MentalFitnessLogCreate,
-    MentalFitnessLogResponse,
-    MentalFitnessLogUpdate,
 )
 from app.domains.mental.service import (
     complete_focus_habit,
@@ -35,22 +29,12 @@ from app.domains.mental.service import (
     get_focus_habit,
     get_focus_overview,
     list_focus_habits,
-    mental_logs,
     update_focus_habit,
 )
 
 logger = logging.getLogger(__name__)
 
-router = owned_resource_router(
-    mental_logs,
-    prefix="/api/mental",
-    tag="mental",
-    entity="Mental fitness log",
-    response_model=MentalFitnessLogResponse,
-    collection_path="/logs",
-    create_model=MentalFitnessLogCreate,
-    update_model=MentalFitnessLogUpdate,
-)
+router = APIRouter(prefix="/api/mental", tags=["mental"])
 
 
 @router.get("/focus-habits", response_model=list[FocusHabitResponse])

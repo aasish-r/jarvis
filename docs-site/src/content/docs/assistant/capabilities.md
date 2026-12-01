@@ -197,15 +197,6 @@ More about this area: [Sleep](/modules/fitness/).
 | `sleep.summary` | Show the user's recent sleep as a summary. | Answers |
 | `sleep.delete_log` | Delete a sleep log. | Asks you first |
 
-### Mental health
-
-More about this area: [Mental health](/modules/mental-health/).
-
-| Action | What it does | Kind |
-| --- | --- | --- |
-| `mental.log_session` | Log mental fitness. | Does it right away |
-| `mental.delete_log` | Delete a mental fitness log. | Asks you first |
-
 ### Whole health
 
 More about this area: [Whole health](/modules/whole-health/).
@@ -291,7 +282,7 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 | --- | --- |
 | One-off events | Generic one-off records exist for reflections; no product surface reads them today. |
 | Google Calendar | Calendar reads are deliberately deferred: the busy/free rollup already feeds the day plan, and a calendar read capability is a separate product decision. |
-| Mental health logs | Write-only by product decision: #312 removed the mood read surface and the Assistant should not read mood/focus logs in v0. |
+| Mental health logs | Focus habits and the focus dashboard only; #550 removed mood logging (the log table and its write surface), so there is no Assistant surface. |
 | Notifications | Delivery infrastructure plus the inbox UI; no Assistant read has been requested. |
 | Body profile | Body facts are inputs to fitness targets, not a record the Assistant reads. |
 | Weekly timetable | No Assistant capability until the sleep/timetable analysis (#314) decides the model. |
@@ -299,6 +290,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 94 actions the assistant can choose from.
+- 92 actions the assistant can choose from.
 - 24 more are hidden helpers it uses only to undo a change.
 - 21 areas covered, 13 left out on purpose (most of those are internal plumbing).

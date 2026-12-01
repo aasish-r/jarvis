@@ -7,7 +7,7 @@ satisfy lived in the materializer rather than at the boundary where untrusted
 model output enters. This module makes the item shapes explicit and reuses the
 **same Pydantic input models the Capabilities use** for the materializer types
 (``TaskCreate``, ``NutritionCreate``, ``FitnessCreate``, ``WeightLogCreate``,
-``SleepLogCreate``, ``MentalFitnessLogCreate``, ``GenericEventCreate``,
+``SleepLogCreate``, ``GenericEventCreate``,
 ``GoalProgressCreate``, ``LearningCreate``, ``EvidenceCreate``,
 ``HealthOccurrenceCreate``). See ``docs/adr/0051-one-task-creation-path.md``
 (phase-B addendum) and ADR-0040.
@@ -44,7 +44,6 @@ from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
 from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.health.schemas import HealthOccurrenceCreate
 from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
-from app.domains.mental.schemas import MentalFitnessLogCreate
 from app.domains.nutrition.schemas import MealIngredientItem, NutritionCreate, NutritionSkipCreate
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.tasks.schemas import TaskCreate
@@ -76,8 +75,6 @@ TYPED_ITEM_MODELS: dict[str, type[BaseModel]] = {
     "workout": FitnessCreate,
     "weight": WeightLogCreate,
     "sleep": SleepLogCreate,
-    "mood": MentalFitnessLogCreate,
-    "mental": MentalFitnessLogCreate,
     "event": GenericEventCreate,
     "fitness_milestone": GenericEventCreate,
     "goal_progress": GoalProgressCreate,
@@ -173,17 +170,6 @@ def _validate_weight(parsed: dict, body_text: str, goal_id: str | None, source_d
 def _validate_sleep(parsed: dict, body_text: str, goal_id: str | None, source_date: date) -> None:
     SleepLogCreate.model_validate(
         _schema_data(SleepLogCreate, parsed, date=_parse_date(parsed.get("date")) or source_date)
-    )
-
-
-def _validate_mental(parsed: dict, body_text: str, goal_id: str | None, source_date: date) -> None:
-    MentalFitnessLogCreate.model_validate(
-        _schema_data(
-            MentalFitnessLogCreate,
-            parsed,
-            date=_parse_date(parsed.get("date")) or source_date,
-            session_type=parsed.get("session_type") or "mood",
-        )
     )
 
 
@@ -283,8 +269,6 @@ _VALIDATORS = {
     "workout": _validate_workout,
     "weight": _validate_weight,
     "sleep": _validate_sleep,
-    "mood": _validate_mental,
-    "mental": _validate_mental,
     "event": _validate_event,
     "fitness_milestone": _validate_fitness_milestone,
     "goal_progress": _validate_goal_progress,

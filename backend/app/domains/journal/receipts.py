@@ -48,7 +48,6 @@ WORKOUT = "workout"
 MEAL = "meal"
 WEIGHT = "weight"
 SLEEP = "sleep"
-MENTAL = "mental"
 EVENT = "event"
 GOAL_PROGRESS = "goal_progress"
 LEARNING = "learning"
@@ -262,8 +261,6 @@ def _build_handlers() -> dict[str, UndoHandler]:
     from app.domains.fitness.weight_models import WeightLog
     from app.domains.fitness.weight_service import delete_weight_log
     from app.domains.goals.models import GoalProgress
-    from app.domains.mental.models import MentalFitnessLog
-    from app.domains.mental.service import delete_mental_log
     from app.domains.nutrition.models import NutritionLog
     from app.domains.nutrition.service import delete_nutrition_log
     from app.domains.sleep.models import SleepLog
@@ -275,7 +272,6 @@ def _build_handlers() -> dict[str, UndoHandler]:
         MEAL: _measurement_handler(NutritionLog, delete_nutrition_log),
         WEIGHT: _measurement_handler(WeightLog, delete_weight_log),
         SLEEP: _measurement_handler(SleepLog, delete_sleep_log),
-        MENTAL: _measurement_handler(MentalFitnessLog, delete_mental_log),
         EVENT: _measurement_handler(GenericEvent, _delete_event),
         GOAL_PROGRESS: _measurement_handler(GoalProgress, _delete_goal_progress),
         LEARNING: _undo_learning,

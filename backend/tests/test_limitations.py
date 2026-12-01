@@ -1,8 +1,8 @@
-"""Limitation capture: auto-merge, counter, and developer review surface.
+"""Limitation capture: auto-merge, counter, and the service reads.
 
 Seam 1 drives a full Assistant turn with a scripted model and asserts the
-persisted Limitation rows. The review API and the deterministic similarity
-helper are covered directly.
+persisted Limitation rows. The service reads and the deterministic similarity
+helper are covered directly; there is no HTTP surface (#550).
 """
 
 from datetime import date
@@ -20,6 +20,7 @@ from app.ai.capabilities.contract import CapabilityContext
 from app.ai.capabilities.limitations import ReportLimitationInput
 from app.ai.llm import ChatChunk, ToolCall
 from app.core.auth.service import create_token
+from app.core.models import User
 from app.domains.conversation.service import get_or_create_active, list_messages
 from app.domains.limitations.service import (
     close_limitation,
@@ -201,70 +202,51 @@ async def test_close_limitation_marks_it_closed(db, sample_user):
     assert await list_limitations(db, sample_user.id) == []
 
 
-# --- Review API -------------------------------------------------------------
+# --- No HTTP surface (#550) ------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_list_limitations_orders_by_frequency(client, db, sample_user):
+async def test_list_limitations_orders_by_frequency(db, sample_user):
     await record_limitation(db, sample_user.id, "play my podcast")
     await record_limitation(db, sample_user.id, "log a meal")
     await record_limitation(db, sample_user.id, "log a meal for me")
 
-    response = await client.get("/api/limitations", headers=_headers(sample_user.id))
+    rows = await list_limitations(db, sample_user.id)
 
-    assert response.status_code == 200
-    body = response.json()
-    assert [item["count"] for item in body] == [2, 1]
-    assert body[0]["capability_key"] is None
+    assert [row.count for row in rows] == [2, 1]
+    assert rows[0].capability_key is None
 
 
 @pytest.mark.asyncio
-async def test_close_limitation_route_moves_it_out_of_open(client, db, sample_user):
-    limitation = await record_limitation(db, sample_user.id, "play my podcast")
-
-    response = await client.post(
-        f"/api/limitations/{limitation.id}/close", headers=_headers(sample_user.id)
-    )
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "closed"
-    assert (await client.get("/api/limitations", headers=_headers(sample_user.id))).json() == []
-    closed = await client.get("/api/limitations?status=closed", headers=_headers(sample_user.id))
-    assert len(closed.json()) == 1
+async def test_close_unknown_limitation_raises(db, sample_user):
+    with pytest.raises(LookupError):
+        await close_limitation(db, sample_user.id, "does-not-exist")
 
 
 @pytest.mark.asyncio
-async def test_close_unknown_limitation_returns_404(client, sample_user):
-    response = await client.post(
-        "/api/limitations/does-not-exist/close", headers=_headers(sample_user.id)
-    )
-    assert response.status_code == 404
+async def test_limitations_are_user_scoped(db, sample_user):
+    other = User(email="l2@e.com", password_hash="x", name="L2")
+    db.add(other)
+    await db.flush()
+    await record_limitation(db, sample_user.id, "log a meal")
+    await record_limitation(db, other.id, "play my podcast")
+
+    assert [row.intent for row in await list_limitations(db, sample_user.id)] == ["log a meal"]
+    assert [row.intent for row in await list_limitations(db, other.id)] == ["play my podcast"]
+    limitation = (await list_limitations(db, other.id))[0]
+    with pytest.raises(LookupError):
+        await close_limitation(db, sample_user.id, limitation.id)
 
 
 @pytest.mark.asyncio
-async def test_limitation_routes_require_auth(client):
-    assert (await client.get("/api/limitations")).status_code in (401, 403)
-    assert (await client.post("/api/limitations/x/close")).status_code in (401, 403)
-
-
-@pytest.mark.asyncio
-async def test_limitations_are_user_scoped(client, db):
-    first = await client.post(
-        "/api/auth/register", json={"email": "l1@e.com", "password": "p", "name": "L1"}
-    )
-    second = await client.post(
-        "/api/auth/register", json={"email": "l2@e.com", "password": "p", "name": "L2"}
-    )
-    first_id = first.json()["user"]["id"]
-    second_id = second.json()["user"]["id"]
-    await record_limitation(db, first_id, "log a meal")
-    await record_limitation(db, second_id, "play my podcast")
-
-    first_body = (await client.get("/api/limitations", headers=_headers(first_id))).json()
-    second_body = (await client.get("/api/limitations", headers=_headers(second_id))).json()
-
-    assert [item["intent"] for item in first_body] == ["log a meal"]
-    assert [item["intent"] for item in second_body] == ["play my podcast"]
+async def test_limitations_have_no_http_surface(client, sample_user):
+    """The Limitations page is gone and the data has no UI or API (#550)."""
+    assert (
+        await client.get("/api/limitations", headers=_headers(sample_user.id))
+    ).status_code == 404
+    assert (
+        await client.post("/api/limitations/x/close", headers=_headers(sample_user.id))
+    ).status_code == 404
 
 
 # --- Migration --------------------------------------------------------------

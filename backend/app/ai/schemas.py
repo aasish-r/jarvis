@@ -92,16 +92,6 @@ class ExtractedSleep(BaseModel):
     notes: str | None = None
 
 
-class ExtractedMental(BaseModel):
-    session_type: str
-    duration_minutes: int | None = None
-    mood_score: int | None = None
-    energy_level: int | None = None
-    distraction_count: int | None = None
-    flow_state: bool | None = None
-    emotional_notes: str | None = None
-
-
 class ExtractedEvent(BaseModel):
     event_type: str
     category: str | None = None
@@ -120,7 +110,6 @@ class ExtractionResult(BaseModel):
     physical_fitness: list[ExtractedFitness] = []
     nutrition: list[ExtractedNutrition] = []
     sleep: list[ExtractedSleep] = []
-    mental_fitness: list[ExtractedMental] = []
     generic_events: list[ExtractedEvent] = []
     goal_progress: list[ExtractedGoalProgress] = []
 
@@ -130,7 +119,6 @@ class TriageResult(BaseModel):
     has_fitness: bool = False
     has_nutrition: bool = False
     has_sleep: bool = False
-    has_mental: bool = False
     has_events: bool = False
     has_goal_progress: bool = False
     has_task_action: bool = False
@@ -140,7 +128,7 @@ class TriageResult(BaseModel):
 
 
 class ExtractedItem(BaseModel):
-    type: str  # "task", "workout", "meal", "sleep", "mood", "mental", "event"
+    type: str  # "task", "workout", "meal", "sleep", "event", ...
     body_text: str
     parsed_data: dict = {}
     goal_id: str | None = None

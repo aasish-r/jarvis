@@ -31,7 +31,6 @@ from app.domains.fitness.schemas import FitnessCreate, WeightLogCreate
 from app.domains.goals.schemas import GoalProgressCreate
 from app.domains.health.schemas import HealthOccurrenceCreate
 from app.domains.learnings.schemas import EvidenceCreate, LearningCreate
-from app.domains.mental.schemas import MentalFitnessLogCreate
 from app.domains.nutrition.schemas import NutritionCreate, NutritionSkipCreate
 from app.domains.sleep.schemas import SleepLogCreate
 from app.domains.tasks.schemas import TaskCreate
@@ -63,8 +62,6 @@ def test_typed_models_are_the_capability_input_models():
         "workout": FitnessCreate,
         "weight": WeightLogCreate,
         "sleep": SleepLogCreate,
-        "mood": MentalFitnessLogCreate,
-        "mental": MentalFitnessLogCreate,
         "event": GenericEventCreate,
         "fitness_milestone": GenericEventCreate,
         "goal_progress": GoalProgressCreate,
@@ -84,7 +81,6 @@ def test_every_receipt_entity_kind_has_a_typed_writer():
         LEARNING,
         LEARNING_EVIDENCE,
         MEAL,
-        MENTAL,
         SLEEP,
         TASK,
         WEIGHT,
@@ -97,14 +93,13 @@ def test_every_receipt_entity_kind_has_a_typed_writer():
         MEAL: {"meal", "meal_skip"},
         WEIGHT: {"weight"},
         SLEEP: {"sleep"},
-        MENTAL: {"mood", "mental"},
         EVENT: {"event", "fitness_milestone"},
         GOAL_PROGRESS: {"goal_progress"},
         LEARNING: {"learning"},
         LEARNING_EVIDENCE: {"learning_evidence"},
         HEALTH: {"physical_health_issue", "mental_health_issue"},
     }
-    assert len(item_kind) == 11
+    assert len(item_kind) == 10
     for types in item_kind.values():
         assert types <= ITEM_TYPES
         for item_type in types:

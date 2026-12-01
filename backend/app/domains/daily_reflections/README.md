@@ -27,6 +27,7 @@ Owns the once-a-day AI reflection: a short narrative and one reflection question
 - `daily_reflections` must not import coaching. The orchestration lives in `app/ai/coaching_digest.py`:
   `generate_daily_with_digest(db, user_id, local_date, user_name, llm=...)` builds the day's digest through `coaching.digest.build_digest`, keeps only the coach items the digest API returns (`coaching.digest.coach_digest`: no journal prompts, no `accepted` or `retired` rows), then calls `generate_if_missing(..., digest_items=[...])`; `generate_digest_for_user` assembles the digest alone.
 - `generate_if_missing` reads `push_level` from the settings domain, aggregates the day via `app.ai.narration.aggregate_day`, passes the digest to `daily_reflection_prompt`, calls the LLM through the injected `LLMClient` (defaulting to `get_llm_client()`), and logs the call to the audit domain.
+- `aggregate_day` collects the day's completed tasks, fitness, sleep, nutrition and wellbeing. It has no `mental` key: mood logging was removed (#550).
 - `daily_reflection_prompt` may reference at most the supplied digest items. It must not invent an observation from `day_data`, and it never says "you promised".
 - Every generated reflection declares the `journal` Effect (`write_effect(EffectResource.journal)`); the `journal` resource owns the `journal-reflections` query key. The scheduler path collects it but never drains it.
 - The scheduler's `_scheduled_reflections_job` (`app/core/scheduler.py`) runs every minute and, at **22:00 local** for each user's timezone, generates the summary. The scheduler is expected to call `app.ai.coaching_digest.generate_daily_with_digest` (the digest and summary together); the same job at 23:00 extracts journal entries and creates the next-day reminder.
@@ -47,4 +48,5 @@ Owns the once-a-day AI reflection: a short narrative and one reflection question
 ## Tests
 
 - `backend/tests/domains/test_daily_reflections.py` — uniqueness, idempotent generation, route 200/404, migration dedupe, digest persistence/serialization, prompt grounding.
+- `backend/tests/test_narration_wellbeing.py` — `aggregate_day` (wellbeing grounding, completion-time tasks, no `mental` key).
 - `backend/tests/domains/test_coaching_digest.py` and `backend/tests/test_coaching_digest_routes.py` — digest assembly and its HTTP surface.

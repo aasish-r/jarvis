@@ -7,7 +7,6 @@ const ROUTES = [
   "/",
   "/journal",
   "/learnings",
-  "/limitations",
   "/goals",
   "/notes",
   "/guidelines",

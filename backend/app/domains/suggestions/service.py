@@ -71,9 +71,13 @@ GOAL_NUDGE_COOLDOWN_DAYS = 14
 # that has not run the retirement migration; reads hide it rather than render a
 # dead affordance, and the migration dismisses it. ``finance_statement_password``
 # (#537) was replaced by ``statement_unlock`` (#543): an old pending row is hidden.
+# ``mood`` / ``mental`` (#550) wrote the removed mental-fitness log: hidden, and
+# the migration that drops the table dismisses them.
 RETIRED_SUGGESTION_TYPES: tuple[str, ...] = (
     "coaching_candidate",
     "finance_statement_password",  # pragma: allowlist secret
+    "mood",
+    "mental",
 )
 
 #: Approving a goal nudge is the "keep it active" answer for both generated
@@ -843,27 +847,6 @@ async def _materialize_sleep(
     return _created(await create_sleep_log(db, user_id, data))
 
 
-async def _materialize_mental(
-    db: AsyncSession, user_id: str, suggestion: Suggestion
-) -> MaterializeResult:
-    from app.domains.mental.service import create_mental_log
-
-    parsed = suggestion.parsed_data or {}
-    data = {
-        "source_id": suggestion.input_source_id,
-        "date": await user_today(db, user_id),
-        "session_type": parsed.get("session_type") or "mood",
-        "duration_minutes": parsed.get("duration_minutes"),
-        "mood_score": parsed.get("mood_score"),
-        "energy_level": parsed.get("energy_level"),
-        "distraction_count": parsed.get("distraction_count"),
-        "flow_state": parsed.get("flow_state"),
-        "emotional_notes": parsed.get("emotional_notes"),
-        "status": "confirmed",
-    }
-    return _created(await create_mental_log(db, user_id, data))
-
-
 async def _materialize_event(
     db: AsyncSession, user_id: str, suggestion: Suggestion
 ) -> MaterializeResult:
@@ -1160,10 +1143,6 @@ def _validate_sleep(suggestion: Suggestion, source_date: date) -> None:
     _validate_typed(suggestion, source_date)
 
 
-def _validate_mental(suggestion: Suggestion, source_date: date) -> None:
-    _validate_typed(suggestion, source_date)
-
-
 def _validate_event(suggestion: Suggestion, source_date: date) -> None:
     _validate_typed(suggestion, source_date)
 
@@ -1320,8 +1299,6 @@ REGISTRY: dict[str, Materializer] = {
     "meal_skip": Materializer("nutrition", _validate_meal_skip, _materialize_meal_skip),
     "weight": Materializer("weight", _validate_weight, _materialize_weight),
     "sleep": Materializer("sleep", _validate_sleep, _materialize_sleep),
-    "mood": Materializer("mental", _validate_mental, _materialize_mental),
-    "mental": Materializer("mental", _validate_mental, _materialize_mental),
     "event": Materializer("events", _validate_event, _materialize_event),
     "fitness_milestone": Materializer(
         "events", _validate_fitness_milestone, _materialize_fitness_milestone

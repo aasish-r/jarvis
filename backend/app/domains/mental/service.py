@@ -7,10 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cross_domain_reads import YOUTUBE_ANDROID, YOUTUBE_WEB, source_label
 from app.core.effects import EffectResource, write_effect
 from app.core.models import InputSource
-from app.core.owner_scoped import OwnerScopedResource
-from app.core.time import day_bounds, to_local, today, user_tz
+from app.core.time import day_bounds, to_local, user_tz
 from app.domains.guidelines.service import list_guidelines
-from app.domains.mental.models import MentalFitnessLog, MentalFocusHabit, MentalFocusHabitCompletion
+from app.domains.mental.models import MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.mental.schemas import (
     FocusFollowThrough,
     FocusPlanVsReality,
@@ -22,12 +21,6 @@ from app.domains.planner.models import SessionFeedback, TimeBlock
 from app.domains.planner.service import list_slots_for_day
 from app.domains.wellbeing.service import planner_day_wellbeing
 from app.domains.wellbeing.service import summary as wellbeing_summary
-
-mental_logs = OwnerScopedResource(
-    MentalFitnessLog, label="Mental fitness log", effect=EffectResource.mental
-)
-
-RECENT_MENTAL_STATUSES = frozenset({"confirmed", "pending_review"})
 
 TREND_BLOCK_TYPES = {"focus"}
 
@@ -280,9 +273,7 @@ async def list_focus_habit_completion_state(
     ]
 
 
-async def _focus_day_data(
-    db: AsyncSession, user_id: str, day: date
-) -> tuple[list, dict, int, float | None]:
+async def _focus_day_data(db: AsyncSession, user_id: str, day: date) -> tuple[list, dict]:
     slots = [
         slot
         for slot in await list_slots_for_day(db, user_id, day)
@@ -290,19 +281,10 @@ async def _focus_day_data(
     ]
     focus_windows = [(slot.starts_at, slot.ends_at) for slot in slots]
     wb = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_windows)
-    logs = await list_mental_logs(db, user_id)
-    day_logs = [
-        log for log in logs if log.date == day and log.status in {"confirmed", "pending_review"}
-    ]
-    manual_focus_minutes = sum(
-        (log.duration_minutes or 0) for log in day_logs if log.session_type == "focus"
-    )
-    quality_values = [log.mood_score for log in day_logs if log.mood_score is not None]
-    quality = round(sum(quality_values) / len(quality_values), 1) if quality_values else None
-    return slots, wb, manual_focus_minutes, quality
+    return slots, wb
 
 
-def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -> dict:
+def _focus_summary_from_data(slots: list, wb: dict) -> dict:
     compliance = wb.get("focus_block_compliance", [])
     blocks: list[dict] = []
     planned_total = 0
@@ -324,7 +306,7 @@ def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -
 
     return {
         "required_focus_minutes": None,
-        "today_focus_minutes": max(0, planned_total - slipped_total) + manual_focus_minutes,
+        "today_focus_minutes": max(0, planned_total - slipped_total),
         "in_block_distraction_minutes": _minutes(distraction_seconds),
         "in_block_distraction_opens": opens_total,
         "blocks": blocks,
@@ -332,8 +314,8 @@ def _focus_summary_from_data(slots: list, wb: dict, manual_focus_minutes: int) -
 
 
 async def get_focus_summary(db: AsyncSession, user_id: str, day: date) -> dict:
-    slots, wb, manual_focus_minutes, _ = await _focus_day_data(db, user_id, day)
-    summary = _focus_summary_from_data(slots, wb, manual_focus_minutes)
+    slots, wb = await _focus_day_data(db, user_id, day)
+    summary = _focus_summary_from_data(slots, wb)
     summary["required_focus_minutes"], _ = await list_focus_guideline_evidence(
         db, user_id, day, summary["today_focus_minutes"]
     )
@@ -375,8 +357,8 @@ async def list_focus_guideline_evidence(
 
 async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict:
     tz = await user_tz(db, user_id)
-    slots, wb, manual_focus_minutes, quality = await _focus_day_data(db, user_id, day)
-    focus_summary = _focus_summary_from_data(slots, wb, manual_focus_minutes)
+    slots, wb = await _focus_day_data(db, user_id, day)
+    focus_summary = _focus_summary_from_data(slots, wb)
     compliance = wb.get("focus_block_compliance", [])
 
     blocks: list[dict] = []
@@ -436,7 +418,6 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
         "stats": {
             "planned_focus_minutes": planned_total,
             "actual_focus_minutes": focus_summary["today_focus_minutes"],
-            "quality_score": quality,
             "distraction_opens": opens_total or int(wb.get("totals", {}).get("opens", 0)),
             "slipped_minutes": focus_summary["in_block_distraction_minutes"],
         },
@@ -591,7 +572,7 @@ async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks
     _, guidelines = await list_focus_guideline_evidence(
         db, user_id, day, focus_summary["today_focus_minutes"]
     )
-    slots, _, _, _ = await _focus_day_data(db, user_id, day)
+    slots, _ = await _focus_day_data(db, user_id, day)
     focus_windows = [(slot.starts_at, slot.ends_at) for slot in slots]
     day_wellbeing = await wellbeing_summary(db, user_id, day, day, focus_blocks=focus_windows)
     anonymous = await planner_day_wellbeing(db, user_id, day, focus_blocks=focus_windows)
@@ -645,37 +626,3 @@ async def complete_focus_habits_from_journal(
             count += 1
             break
     return count
-
-
-async def list_mental_logs(db: AsyncSession, user_id: str) -> list[MentalFitnessLog]:
-    return await mental_logs.list(db, user_id)
-
-
-async def list_recent_mental_logs(
-    db: AsyncSession, user_id: str, days: int
-) -> list[MentalFitnessLog]:
-    return await mental_logs.recent(
-        db,
-        user_id,
-        days,
-        today=await today(db, user_id),
-        where=MentalFitnessLog.status.in_(RECENT_MENTAL_STATUSES),
-    )
-
-
-async def get_mental_log(db: AsyncSession, user_id: str, log_id: str) -> MentalFitnessLog | None:
-    return await mental_logs.get(db, user_id, log_id)
-
-
-async def create_mental_log(db: AsyncSession, user_id: str, data: dict) -> MentalFitnessLog:
-    return await mental_logs.create(db, user_id, data)
-
-
-async def update_mental_log(
-    db: AsyncSession, mental_log: MentalFitnessLog, data: dict
-) -> MentalFitnessLog:
-    return await mental_logs.update(db, mental_log, data)
-
-
-async def delete_mental_log(db: AsyncSession, mental_log: MentalFitnessLog) -> None:
-    await mental_logs.delete(db, mental_log)

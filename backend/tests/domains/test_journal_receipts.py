@@ -23,7 +23,6 @@ from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals.models import Goal, GoalProgress
 from app.domains.journal.models import ExtractionReceipt
 from app.domains.journal.service import get_entry, trigger_extraction
-from app.domains.mental.models import MentalFitnessLog
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.models import SleepLog
 from app.domains.suggestions.service import materialize_or_stage_extracted_item
@@ -187,12 +186,6 @@ async def test_undo_removes_every_materializer_type(client, auth_headers, db):
             confidence=0.9,
         ),
         ExtractedItem(
-            type="mental",
-            body_text="Felt calm",
-            parsed_data={"session_type": "mood", "mood_score": 4},
-            confidence=0.9,
-        ),
-        ExtractedItem(
             type="event",
             body_text="Dinner with friends",
             parsed_data={"event_type": "social"},
@@ -219,17 +212,16 @@ async def test_undo_removes_every_materializer_type(client, auth_headers, db):
         "meal",
         "weight",
         "sleep",
-        "mental",
         "event",
         "goal_progress",
     }
-    assert len(receipt.items) == 8
+    assert len(receipt.items) == 7
 
     undo = await client.post(f"/api/journal/receipts/{receipt.id}/undo", headers=auth_headers)
     assert undo.status_code == 200
     body = undo.json()
     assert body["status"] == "undone"
-    assert body["removed"] == 8
+    assert body["removed"] == 7
     assert body["kept"] == 0
     assert body["failed"] == 0
 
@@ -238,7 +230,6 @@ async def test_undo_removes_every_materializer_type(client, auth_headers, db):
         NutritionLog,
         WeightLog,
         SleepLog,
-        MentalFitnessLog,
         GoalProgress,
     ):
         assert list((await db.scalars(select(model))).all()) == [], model.__name__

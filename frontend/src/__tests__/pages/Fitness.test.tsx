@@ -54,7 +54,6 @@ vi.mock("../../api/mental", () => ({
     stats: {
       planned_focus_minutes: 240,
       actual_focus_minutes: 200,
-      quality_score: 4.1,
       distraction_opens: 24,
       slipped_minutes: 52,
     },

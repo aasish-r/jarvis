@@ -264,8 +264,6 @@ export const queryKeys = {
   // `enabled` pause switch alongside the rows.
   memories: (): QueryKey => ["memories"] as const,
 
-  limitations: (): QueryKey => ["limitations", "open"] as const,
-
   mental: {
     all: (): QueryKey => ["mental"] as const,
     focusDashboard: (date: IsoDate): QueryKey =>
