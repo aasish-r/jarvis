@@ -52,7 +52,7 @@ Owns the user's note lists: named collections of notes (each with an optional bo
 
 ## Frontend
 
-- `frontend/src/pages/Notes.tsx`, `api/notes.ts`, `hooks/useNotes.ts`, `types/notes.ts`; View Component `notes.list` (`viewComponents/NoteListView.tsx`).
+- `frontend/src/pages/Notes.tsx` (no list column: the page heading is the list switcher, `components/NotesListSwitcher.tsx` — a popover of lists with note counts and linked-task chips plus "+ New list"; the selected list's linked task also shows beside the subtitle), `api/notes.ts`, `hooks/useNotes.ts`, `types/notes.ts`; View Component `notes.list` (`viewComponents/NoteListView.tsx`).
 
 ## Tests
 

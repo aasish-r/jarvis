@@ -63,6 +63,15 @@ const LISTS: NoteList[] = [
     created_at: "2026-09-01T00:00:00Z",
     updated_at: "2026-09-01T00:00:00Z",
   },
+  {
+    id: "l2",
+    name: "Reading",
+    description: "",
+    note_count: 5,
+    linked_tasks: [],
+    created_at: "2026-09-01T00:00:00Z",
+    updated_at: "2026-09-01T00:00:00Z",
+  },
 ];
 
 function makeNote(overrides: Partial<Note> = {}): Note {
@@ -356,5 +365,68 @@ describe("Notes page", () => {
     await waitFor(() =>
       expect(unlinkNoteListTask).toHaveBeenCalledWith("l1", "t2"),
     );
+  });
+
+  it("switches lists from the heading and refetches that list's notes", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+    expect(screen.queryByText("Your lists")).not.toBeInTheDocument();
+
+    const heading = screen.getByRole("button", { name: /Recipes/ });
+    expect(heading).toHaveAttribute("aria-haspopup", "listbox");
+    expect(heading).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(heading);
+    expect(heading).toHaveAttribute("aria-expanded", "true");
+
+    const options = screen.getAllByRole("option");
+    expect(options).toHaveLength(2);
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+    expect(options[1]).toHaveAttribute("aria-selected", "false");
+
+    vi.mocked(listNotes).mockResolvedValue([
+      makeNote({ id: "n9", list_id: "l2", title: "Dune" }),
+    ]);
+    fireEvent.click(options[1]);
+
+    await screen.findByText("Dune");
+    expect(listNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ list_id: "l2" }),
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Reading" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("closes the switcher on Escape and returns focus to the heading", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+    const heading = screen.getByRole("button", { name: /Recipes/ });
+    fireEvent.click(heading);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(heading).toHaveFocus();
+  });
+
+  it("opens the new-list form from the switcher", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+
+    fireEvent.click(screen.getByRole("button", { name: /Recipes/ }));
+    fireEvent.click(screen.getByRole("button", { name: "+ New list" }));
+
+    expect(await screen.findByText("New list")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create" })).toBeInTheDocument();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("shows the linked task chip in the subtitle", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+
+    expect(screen.getByText("↳ Linked task")).toBeInTheDocument();
   });
 });
