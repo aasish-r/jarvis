@@ -250,15 +250,17 @@ async def test_undo_of_a_replace_restores_the_old_value(db, sample_user):
     assert facts.date_of_birth == date(1990, 4, 7)
 
 
-async def test_private_facts_stay_out_of_the_assistant_digest(db, sample_user):
-    from datetime import UTC, datetime
-
+async def test_private_facts_stay_out_of_what_the_assistant_loads(db, sample_user):
     from app.domains.memory import service
 
     await private.set_private(db, sample_user.id, "date_of_birth", None, "1990-04-07")
-    await service.remember(db, sample_user.id, {"text": "Maid comes Tuesdays"})
-    rows = await service.memory_digest_rows(db, sample_user.id, datetime.now(UTC))
-    assert [row["text"] for row in rows] == ["Maid comes Tuesdays"]
+    await service.remember(
+        db, sample_user.id, {"text": "Maid comes Tuesdays", "domain": "everywhere"}
+    )
+    rows = await service.everywhere_memories(db, sample_user.id)
+    assert [row.text for row in rows] == ["Maid comes Tuesdays"]
+    assert await service.domain_memories(db, sample_user.id, "looked_up") == []
+    assert await service.search_memories(db, sample_user.id, "birth") == []
 
 
 async def test_a_blank_scope_is_refused_for_a_scoped_fact(db, sample_user):

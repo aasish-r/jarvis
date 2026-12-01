@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 MemoryCategory = Literal["person", "schedule", "preference", "home", "money", "other", "private"]
 # What a create or edit may set: ``private`` is written only through
@@ -22,6 +23,12 @@ PrivateField = Literal[
     "statement_password",
 ]
 MemoryStatus = Literal["active", "forgotten"]
+# When a memory reaches the model (ADR-0060); mirrors ``models.MEMORY_DOMAINS``.
+MemoryDomain = Literal["everywhere", "planning", "money", "health", "food", "looked_up"]
+# The display label; mirrors ``models.MEMORY_KINDS``. ``private`` is set only by
+# ``memory/private.py``, so a create or edit offers the other four.
+MemoryKind = Literal["fact", "preference", "rule", "lesson", "private"]
+EditableMemoryKind = Literal["fact", "preference", "rule", "lesson"]
 MemorySource = Literal["user_stated", "journal_extracted", "finance_note"]
 
 _TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -33,10 +40,15 @@ def _normalize_text(value: str) -> str:
 
 
 class MemorySchedule(BaseModel):
-    """Weekly recurrence attached to a fact: ``weekdays`` (Mon=0) + local ``time``."""
+    """Weekly recurrence attached to a fact: ``weekdays`` (Mon=0) + optional local ``time``.
+
+    Weekdays alone are valid (#552): a rule that applies Monday to Friday has no time.
+    """
 
     weekdays: list[int] = Field(min_length=1, max_length=7)
-    time: str
+    # Optional; the null branch is left out of the JSON schema so the tool surface
+    # the model reads stays as small as before (leaving it out means "no time").
+    time: str | SkipJsonSchema[None] = None
     duration_minutes: int | None = Field(default=None, ge=1)
     model_config = ConfigDict(extra="forbid")
 
@@ -49,16 +61,22 @@ class MemorySchedule(BaseModel):
 
     @field_validator("time")
     @classmethod
-    def _check_time(cls, value: str) -> str:
-        if not _TIME_PATTERN.match(value):
+    def _check_time(cls, value: str | None) -> str | None:
+        if value is not None and not _TIME_PATTERN.match(value):
             raise ValueError("time must be a 24-hour HH:MM string")
         return value
 
 
 class MemoryCreate(BaseModel):
+    """A new memory. ``domain`` and ``kind`` default from ``category`` when left out."""
+
     text: str = Field(min_length=1, max_length=500)
     category: EditableMemoryCategory = "other"
     schedule: MemorySchedule | None = None
+    domain: MemoryDomain | None = None
+    kind: EditableMemoryKind | None = None
+    # The owner's own words the memory came from.
+    source_quote: str | None = Field(default=None, max_length=1000)
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("text")
@@ -71,11 +89,18 @@ class MemoryCreate(BaseModel):
 
 
 class MemoryUpdate(BaseModel):
-    """Partial edit. ``schedule: null`` explicitly clears a recurrence."""
+    """Partial edit. ``schedule: null`` explicitly clears a recurrence.
+
+    Changing ``domain`` moves the memory to another group; moving into ``everywhere``
+    when it already holds ``EVERYWHERE_LIMIT`` memories is refused (400).
+    """
 
     text: str | None = Field(default=None, min_length=1, max_length=500)
     category: EditableMemoryCategory | None = None
     schedule: MemorySchedule | None = None
+    domain: MemoryDomain | None = None
+    kind: EditableMemoryKind | None = None
+    source_quote: str | None = Field(default=None, max_length=1000)
     model_config = ConfigDict(extra="forbid")
 
     @field_validator("text")
@@ -126,8 +151,11 @@ class MemoryResponse(BaseModel):
     id: str
     text: str
     category: MemoryCategory
+    domain: MemoryDomain
+    kind: MemoryKind
     schedule: dict | None
     source: MemorySource
+    source_quote: str | None = None
     source_ref_type: str | None = None
     source_ref_id: str | None = None
     status: MemoryStatus
