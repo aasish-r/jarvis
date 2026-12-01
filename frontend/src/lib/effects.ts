@@ -106,11 +106,6 @@ export type EffectResourceToken = keyof typeof EFFECT_RESOURCES;
  */
 export const UNMAPPED_EFFECT_RESOURCES = {
   comments: "Fetched imperatively by CommentThread; no React Query cache.",
-  // T7 deletes these two backend tokens; drop the entries with them.
-  guidelines:
-    "Removed in #552: no reader remains; the backend token goes with T7.",
-  learnings:
-    "Removed in #552: no reader remains; the backend token goes with T7.",
   events: "Fetched imperatively by useTaskDetailModal; no React Query cache.",
   sleep: "No React Query reader; sleep logs are fetched imperatively.",
   timetable: "No React Query reader; the planner only fetches day plans.",

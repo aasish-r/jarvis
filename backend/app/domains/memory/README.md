@@ -194,6 +194,12 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
 
 - Settings → "What Jarvis knows" section + the `memory.list` View Component Pane
   (T4). No new route or nav noun.
+- Both group by domain (#552): Everywhere ("n of 8"), Planning, Money, Health, Food,
+  Looked up, each under its one-line "used when" heading; empty groups are hidden.
+  Group order, labels and copy live in `MEMORY_GROUP_SPECS` (`types/memories.ts`).
+  Each row shows its kind label and provenance (and the owner's quote in Settings).
+  Edit has a "Used when" group picker; saving moves the row, and a full Everywhere
+  keeps the form open with the server's message.
 
 ## Tests
 

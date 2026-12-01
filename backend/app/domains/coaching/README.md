@@ -72,7 +72,7 @@ push and no prompt are wired here.
 - `board.py` — the board's deterministic observe read (#222/#229): at most one
   digest/quiet-tier observation (reusing the selection contract), one ambient
   line for the overcommitted day shape, up to two suggestions per destination
-  section, one learning card gated by `journal` consent, and the `more`
+  section, and the `more`
   disclosure. Suggestions say where an accept puts the card: `today` holds the
   carried card, a card due today or overdue, and the one quick win; `this_week`
   holds cards due inside the next seven days and carries each card's target due
@@ -637,23 +637,20 @@ reasons. It is read-only and never touches the board read, signals, bells or the
 Conversation.
 
 `POST /api/coaching/board/observe` (`{date?, trigger}`) composes the board's one
-observation, one ambient line, up to two suggestions per destination section and
-one grounded learning card; `POST /api/coaching/board/dismiss` (`{signal_id}`) records `ignored` so
-the framework's two-ignore suppression applies. The observation and learning
-card render at every push level; the ambient line and suggestions need
-`Initiation.BOARD` (levels 3-5); the learning card additionally needs `journal`
-consent and hides at zero evidence. Only `CoachingSignalState` is written (plus
+observation, one ambient line and up to two suggestions per destination section
+(#552 removed its learning card); `POST /api/coaching/board/dismiss` (`{signal_id}`) records `ignored` so
+the framework's two-ignore suppression applies. The observation renders at every
+push level; the ambient line and suggestions need `Initiation.BOARD` (levels 3-5).
+Only `CoachingSignalState` is written (plus
 the `coaching` Effect); the coach never creates, moves or merges a task.
 
 `trigger` is the client's user action and never changes what is true, only when
 the client asks: `opened`, `card_added`, `first_cross_off`, `stale_pulled`,
 `overcommitted`, and `board_changed` (a write the margin reflects landed: a
-task edit or status move from the card's detail editor, or a learning edit or
-archive from its modal). The margin's suggestion cards open the task they name
-by `task_id` and the learning card opens its learning by `learning_id`; after
-such a write the client re-reads once with `board_changed` so the sections
-follow the new board (a card moved to backlog leaves TODAY, an archived
-learning's card disappears, a section that empties disappears). That re-read is
+task edit or status move from the card's detail editor). The margin's suggestion
+cards open the task they name by `task_id`; after such a write the client re-reads once with `board_changed` so the sections
+follow the new board (a card moved to backlog leaves TODAY, a section that
+empties disappears). That re-read is
 still the same deterministic compose — no model call, no coach write, no task
 mutation.
 
@@ -681,7 +678,7 @@ mutation.
   days/move counts, digest tier, owner scoping).
 - `backend/tests/domains/test_coaching_board_observe.py` (#222: one
   observation + `more`, cooldown to the next candidate, push-level and consent
-  gates, deterministic ambient/suggestions, learning card, dismiss/two-ignore,
+  gates, deterministic ambient/suggestions, dismiss/two-ignore,
   no task/notification/conversation writes).
 - `backend/tests/domains/test_coaching_delivery.py` (tiers, decay, no-push,
   no-interrupt, no writes).

@@ -29,9 +29,7 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Coaching](/modules/today/) | `coaching.board_context`, `coaching.methods`, `coaching.plan_vs_actual`, `coaching.review_day` | `coaching.review_week` — Run the weekly review in four steps. |
 | [Fitness](/modules/fitness/) | `fitness.deficit`, `fitness.weight_trend` | `fitness.log_workout` — Log a workout or activity (run, walk, gym, cycling, steps). |
 | [Goals](/modules/goals/) | `goals.list` | `goals.create` — Create a goal. |
-| [Guidelines](/modules/guidelines/) | `guidelines.list` | `guidelines.create` — Create a guideline or rule the planner should respect ('no caffeine after 2pm'). |
 | [Journal](/modules/journal/) | `journal.read`, `journal.search` | `journal.append` — Append a passage to the user's journal for a day, creating the day's entry if needed. |
-| [Learnings](/modules/learnings/) | `learnings.list` | `learnings.create` — Save a learning. |
 | [Meals](/modules/fitness/) | `nutrition.log` | `nutrition.log_meal` — Log food or drink the user ate. |
 | [Money](/modules/money/) | `finance.list_transactions`, `finance.summary` | `finance.log_expense` — Record a new expense or investment. |
 | [Notes](/modules/notes/) | `notes.comments`, `notes.lists`, `notes.search` | `notes.add` — Save one note — a candidate item the user is considering, or reference material — to a list, creating it if needed. |
@@ -44,7 +42,7 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Settings](/modules/settings/) | `settings.read` | `settings.update` — Update low-risk settings or profile. |
 | [Sleep](/modules/fitness/) | `sleep.summary` | `sleep.log` — Log sleep for a night. |
 | [Tasks](/modules/tasks/) | `tasks.list` | `tasks.create` — Create a task — a commitment the user has decided to do ('add', 'capture', 'remember'). |
-| [What Jarvis knows (memory)](/modules/memory/) | `memory.list` | `memory.remember` — Remember a durable fact the user states about their life — a person, a recurring schedule, a preference — so it is recalled in later conversations. |
+| [What Jarvis knows (memory)](/modules/memory/) | `memory.list`, `memory.search` | `memory.remember` — Remember a durable fact, rule or lesson the user states, never one read elsewhere. |
 | [Whole health](/modules/whole-health/) | `health.summary` | Read-only. The owner's health record is changed in the Whole Health UI; the Assistant gets an owner-only read and no health write Capability. |
 
 ## Everything it can do, by area
@@ -225,36 +223,16 @@ More about this area: [Reflections](/modules/journal/).
 | `reflections.weekly` | Read the stored weekly summary (narrative, patterns, wins, question) for the Monday-anchored week containing a date. | Answers |
 | `reflections.monthly` | Read the stored monthly reflection (narrative + reflection question) for a local month. | Answers |
 
-### Learnings
-
-More about this area: [Learnings](/modules/learnings/).
-
-| Action | What it does | Kind |
-| --- | --- | --- |
-| `learnings.list` | List every learning the user keeps (a durable lesson, with tags and evidence counts), newest first. | Answers |
-| `learnings.create` | Save a learning. | Does it right away |
-| `learnings.archive` | Archive a learning so it no longer appears in the active list, keeping it out of the way. | Does it right away *(no undo)* |
-
-### Guidelines
-
-More about this area: [Guidelines](/modules/guidelines/).
-
-| Action | What it does | Kind |
-| --- | --- | --- |
-| `guidelines.list` | List the user's guidelines (rules the planner respects), optionally filtered by status. | Answers |
-| `guidelines.create` | Create a guideline or rule the planner should respect ('no caffeine after 2pm'). | Does it right away |
-| `guidelines.update` | Update a guideline's text, strictness, days, or status. | Does it right away |
-| `guidelines.archive` | Archive a guideline so it no longer applies, keeping its history. | Does it right away |
-
 ### What Jarvis knows (memory)
 
 More about this area: [What Jarvis knows (memory)](/modules/memory/).
 
 | Action | What it does | Kind |
 | --- | --- | --- |
-| `memory.remember` | Remember a durable fact the user states about their life — a person, a recurring schedule, a preference — so it is recalled in later conversations. | Does it right away |
-| `memory.list` | List what Jarvis knows about the user. | Answers |
-| `memory.update` | Correct a remembered fact's text, category, or weekly schedule. | Does it right away |
+| `memory.remember` | Remember a durable fact, rule or lesson the user states, never one read elsewhere. | Does it right away |
+| `memory.list` | List what Jarvis knows, by group. | Answers |
+| `memory.search` | Search what Jarvis remembers, incl. | Answers |
+| `memory.update` | Correct a remembered fact's text, category, schedule, group or kind. | Does it right away |
 | `memory.forget` | Forget a remembered fact so it stops being recalled. | Does it right away |
 
 ### Settings
@@ -290,6 +268,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 92 actions the assistant can choose from.
+- 86 actions the assistant can choose from.
 - 24 more are hidden helpers it uses only to undo a change.
-- 21 areas covered, 13 left out on purpose (most of those are internal plumbing).
+- 19 areas covered, 13 left out on purpose (most of those are internal plumbing).
