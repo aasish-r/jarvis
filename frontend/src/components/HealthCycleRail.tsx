@@ -16,9 +16,26 @@ function geometry(span: Span, dateFrom: string, dateTo: string) {
   if (end < first || start > last) return null;
   const range = Math.max(1, last - first);
   return {
-    top: `${(((start - first) / range) * 100).toFixed(1)}%`,
-    height: `${(((end - start) / range) * 100).toFixed(1)}%`,
+    offset: ((start - first) / range) * 100,
+    size: ((end - start) / range) * 100,
   };
+}
+
+function spanLabel(span: Span) {
+  return span.kind === "estimated"
+    ? span.end_date
+      ? `Estimated ${span.start_date} – ${span.end_date}`
+      : `Expected start ${span.start_date}`
+    : `Recorded ${span.start_date}${span.end_date ? ` – ${span.end_date}` : ""}`;
+}
+
+function cycleSpans(rail: HealthConnectRail): Span[] {
+  return [
+    ...rail.recorded.map((span) => ({ ...span, kind: "recorded" as const })),
+    ...(rail.estimate
+      ? [{ ...rail.estimate, kind: "estimated" as const }]
+      : []),
+  ];
 }
 
 function cue(item: HealthTimelineItem, spans: Span[]) {
@@ -63,7 +80,7 @@ export function HealthCycleRail({
     return (
       <aside
         data-testid="cycle-rail"
-        className="border-t border-border-subtle pt-4 lg:border-l lg:border-t-0 lg:pl-5"
+        className="hidden border-l border-border-subtle pl-5 @4xl:block"
       >
         <h2 className="text-xs font-medium uppercase tracking-label text-text-muted">
           Cycle context
@@ -74,23 +91,18 @@ export function HealthCycleRail({
       </aside>
     );
   if (!rail) return null;
-  const spans: Span[] = [
-    ...rail.recorded.map((span) => ({ ...span, kind: "recorded" as const })),
-    ...(rail.estimate
-      ? [{ ...rail.estimate, kind: "estimated" as const }]
-      : []),
-  ];
+  const spans = cycleSpans(rail);
   return (
     <aside
       data-testid="cycle-rail"
-      className="self-stretch border-t border-border-subtle pt-4 lg:border-l lg:border-t-0 lg:pl-5"
+      className="hidden self-stretch border-l border-border-subtle pl-5 @4xl:block"
     >
       <h2 className="text-xs font-medium uppercase tracking-label text-text-muted">
         Cycle context
       </h2>
       <div
         data-testid="cycle-rail-canvas"
-        className="relative mt-4 min-h-[20rem] text-sm text-text-secondary lg:min-h-full"
+        className="relative mt-4 min-h-[20rem] text-sm text-text-secondary @4xl:min-h-full"
       >
         {!spans.length ? (
           <p className="text-text-muted">
@@ -99,7 +111,11 @@ export function HealthCycleRail({
         ) : (
           <>
             {spans.map((span) => {
-              const position = geometry(span, dateFrom, dateTo);
+              const g = geometry(span, dateFrom, dateTo);
+              const position = g && {
+                top: `${g.offset.toFixed(1)}%`,
+                height: `${g.size.toFixed(1)}%`,
+              };
               return (
                 position && (
                   <div
@@ -108,13 +124,7 @@ export function HealthCycleRail({
                     className={`absolute left-0 border-l-2 pl-3 ${span.kind === "estimated" ? "border-dashed border-accent-red" : "border-accent-red"}`}
                     style={position}
                   >
-                    <p>
-                      {span.kind === "estimated"
-                        ? span.end_date
-                          ? `Estimated ${span.start_date} – ${span.end_date}`
-                          : `Expected start ${span.start_date}`
-                        : `Recorded ${span.start_date}${span.end_date ? ` – ${span.end_date}` : ""}`}
-                    </p>
+                    <p>{spanLabel(span)}</p>
                     {span.kind === "estimated" && (
                       <>
                         <p className="mt-1 text-text-muted">
@@ -134,7 +144,7 @@ export function HealthCycleRail({
             })}
             {items.map((item) => {
               const text = cue(item, spans);
-              const position = geometry(
+              const g = geometry(
                 {
                   start_date: item.start_date,
                   end_date: item.start_date,
@@ -143,6 +153,7 @@ export function HealthCycleRail({
                 dateFrom,
                 dateTo,
               );
+              const position = g && { top: `${g.offset.toFixed(1)}%` };
               return (
                 text &&
                 position && (
@@ -161,5 +172,74 @@ export function HealthCycleRail({
         )}
       </div>
     </aside>
+  );
+}
+
+export function HealthCycleStrip({
+  rail,
+  isError,
+  dateFrom,
+  dateTo,
+}: {
+  rail?: HealthConnectRail;
+  isError: boolean;
+  dateFrom: string;
+  dateTo: string;
+}) {
+  if (!isError && !rail) return null;
+  const spans = rail ? cycleSpans(rail) : [];
+  const placed = spans.flatMap((span) => {
+    const g = geometry(span, dateFrom, dateTo);
+    return g ? [{ span, g }] : [];
+  });
+  return (
+    <section
+      data-testid="cycle-strip"
+      className="rounded-lg border border-border-subtle bg-bg-card p-4 @4xl:hidden"
+    >
+      <h2 className="text-xs font-medium uppercase tracking-label text-text-muted">
+        Cycle context
+      </h2>
+      {isError ? (
+        <p className="mt-3 text-sm text-text-muted">
+          Cycle context could not be refreshed. Try again later.
+        </p>
+      ) : !spans.length ? (
+        <p className="mt-3 text-sm text-text-muted">
+          Connect Health Connect for cycle context.
+        </p>
+      ) : (
+        <>
+          <div className="relative mt-3 h-4 rounded-full bg-bg-chip">
+            {placed.map(({ span, g }) => (
+              <div
+                key={`${span.kind}-${span.start_date}`}
+                data-testid={`cycle-strip-${span.kind}-${span.start_date}`}
+                className={`absolute inset-y-0 border-2 border-accent-red ${span.kind === "estimated" ? "border-dashed" : ""}`}
+                style={{
+                  left: `${g.offset.toFixed(1)}%`,
+                  width: `${g.size.toFixed(1)}%`,
+                  minWidth: "0.25rem",
+                }}
+              />
+            ))}
+          </div>
+          <div className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-text-secondary">
+            <span className="text-text-muted">{dateFrom}</span>
+            {placed.map(({ span }) => (
+              <span key={`${span.kind}-${span.start_date}`}>
+                {spanLabel(span)}
+              </span>
+            ))}
+            {rail?.estimate?.late_days ? (
+              <span className="text-text-muted">
+                Estimated start passed by {rail.estimate.late_days} days
+              </span>
+            ) : null}
+            <span className="text-text-muted">{dateTo}</span>
+          </div>
+        </>
+      )}
+    </section>
   );
 }

@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { HealthCycleRail } from "../../components/HealthCycleRail";
+import {
+  HealthCycleRail,
+  HealthCycleStrip,
+} from "../../components/HealthCycleRail";
 
 describe("HealthCycleRail", () => {
   it("aligns spans and every nonoverlapping concern to the selected date range", () => {
@@ -82,14 +85,54 @@ describe("HealthCycleRail", () => {
       />,
     );
     expect(screen.getByTestId("cycle-rail")).toHaveClass(
-      "border-t",
-      "lg:border-l",
-      "lg:border-t-0",
+      "hidden",
+      "border-l",
+      "@4xl:block",
     );
     expect(screen.getByTestId("cycle-rail-canvas")).toHaveClass(
       "relative",
       "min-h-[20rem]",
-      "lg:min-h-full",
+      "@4xl:min-h-full",
     );
+  });
+});
+
+describe("HealthCycleStrip", () => {
+  it("renders recorded and estimated spans with their labels", () => {
+    render(
+      <HealthCycleStrip
+        dateFrom="2026-11-01"
+        dateTo="2026-11-30"
+        isError={false}
+        rail={{
+          recorded: [{ start_date: "2026-11-05", end_date: "2026-11-09" }],
+          estimate: {
+            start_date: "2026-11-28",
+            end_date: null,
+            late_days: 2,
+          },
+        }}
+      />,
+    );
+    expect(screen.getByTestId("cycle-strip-recorded-2026-11-05")).toBeTruthy();
+    expect(screen.getByTestId("cycle-strip-estimated-2026-11-28")).toBeTruthy();
+    expect(screen.getByText("Recorded 2026-11-05 – 2026-11-09")).toBeTruthy();
+    expect(screen.getByText("Expected start 2026-11-28")).toBeTruthy();
+    expect(screen.getByText("Estimated start passed by 2 days")).toBeTruthy();
+    expect(screen.getByText("2026-11-01")).toBeTruthy();
+  });
+
+  it("shows the empty state", () => {
+    render(
+      <HealthCycleStrip
+        dateFrom="2026-11-01"
+        dateTo="2026-11-30"
+        isError={false}
+        rail={{ recorded: [], estimate: null }}
+      />,
+    );
+    expect(
+      screen.getByText("Connect Health Connect for cycle context."),
+    ).toBeTruthy();
   });
 });

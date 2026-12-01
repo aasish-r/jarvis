@@ -276,7 +276,7 @@ export function ProgressCalendar({
   );
 
   return (
-    <div className="max-w-[1200px] mx-auto pb-24">
+    <div className="@container max-w-[1200px] mx-auto pb-24">
       {/* Goal selector */}
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight">
@@ -319,7 +319,7 @@ export function ProgressCalendar({
       </div>
 
       {/* Two-column layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 @3xl:grid-cols-2 gap-6">
         {/* Calendar */}
         <Card className="p-6">
           <div className="flex justify-between items-center mb-4">

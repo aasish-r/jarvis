@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { HealthCycleRail } from "../components/HealthCycleRail";
+import {
+  HealthCycleRail,
+  HealthCycleStrip,
+} from "../components/HealthCycleRail";
 import { HealthProfileSelector } from "../components/HealthProfileSelector";
 import { HealthQuickLog } from "../components/HealthQuickLog";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
@@ -57,7 +60,7 @@ export function WholeHealth() {
       (domain === "all" || item.domain === domain),
   );
   return (
-    <div className="max-w-6xl space-y-5">
+    <div className="@container max-w-6xl space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border-subtle pb-4">
         <div>
           <p className="text-xs font-medium uppercase tracking-label text-text-muted">
@@ -141,7 +144,15 @@ export function WholeHealth() {
           }}
         />
       )}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      {canSeePeriod && (
+        <HealthCycleStrip
+          rail={rail.rail}
+          isError={rail.isError}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+        />
+      )}
+      <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
         <div>
           {loading ? (
             <p className="text-sm text-text-muted">Loading…</p>
