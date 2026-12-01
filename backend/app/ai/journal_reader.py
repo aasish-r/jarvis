@@ -898,9 +898,10 @@ async def read_entry(
     user_message = await append_message(db, thread.id, "user", content)
 
     now_local = await local_now(db, user_id)
-    standing_context = await turn_context.build(db, user_id, now_local)
+    # What Jarvis knows goes before the clock so the prefix caches (ADR-0060, AC7).
+    everywhere_context = await turn_context.build(db, user_id, now_local)
     system_prompt = (
-        assistant.system_prompt_for(now_local, standing_context)
+        assistant.system_prompt_for(now_local, memory_context=everywhere_context)
         + JOURNAL_READ_PROMPT
         + (PAST_DAY_PROMPT if past_day else "")
     )

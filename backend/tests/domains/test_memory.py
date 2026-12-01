@@ -855,3 +855,19 @@ def test_private_value_patterns_match_exactly(field, value, text):
 def test_private_value_patterns_mask_exact_forms(field, value, text):
     masked = service.mask_private_text(text, service.private_value_patterns(field, value))
     assert service.PRIVATE_MASK in masked
+
+
+async def test_restoring_into_a_full_everywhere_is_refused(client, auth_and_user):
+    headers, _ = auth_and_user
+    first = await _create(client, headers, text="Fact 0", domain="everywhere")
+    for i in range(1, service.EVERYWHERE_LIMIT):
+        await _create(client, headers, text=f"Fact {i}", domain="everywhere")
+    await client.delete(f"/api/memories/{first['id']}", headers=headers)
+    await _create(client, headers, text="A new one", domain="everywhere")
+
+    res = await client.post(f"/api/memories/{first['id']}/restore", headers=headers)
+
+    assert res.status_code == 400
+    assert "Everywhere already holds 8" in res.json()["detail"]
+    listed = (await client.get("/api/memories", headers=headers)).json()["memories"]
+    assert len(listed) == service.EVERYWHERE_LIMIT

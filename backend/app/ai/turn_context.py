@@ -22,12 +22,15 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import now as local_now
 from app.domains.memory.models import Memory
 from app.domains.memory.service import (
     EVERYWHERE_LIMIT,
     describe_schedule,
     domain_memories,
     everywhere_memories,
+    format_next_occurrence,
+    next_occurrence,
 )
 from app.domains.settings.service import get_memory_enabled
 
@@ -43,8 +46,9 @@ FOOTER = (
     "to (planning, money, health, food). If the user corrects a fact, call "
     "memory__list to find it, then memory__update or memory__forget. When the user "
     "asks for something 'when X happens' and X is a scheduled fact, schedule a "
-    "ONE-OFF task at the fact's next occurrence (scheduled_date + scheduled_time); "
-    "only repeat it when the user says 'every time'."
+    "ONE-OFF task at the fact's next occurrence (scheduled_date + scheduled_time): "
+    "a fact attached to a tool result shows it as [next: ...]; for one listed here, "
+    "memory__list gives its next date. Only repeat it when the user says 'every time'."
 )
 PAUSED = "The user has paused memory: do not save new facts this turn. What you know still applies."
 
@@ -65,15 +69,24 @@ DOMAIN_NOTE = (
 )
 
 
-def memory_line(memory: Memory) -> str:
+def memory_line(memory: Memory, now: datetime | None = None) -> str:
     """One memory as the model reads it: ``"[rule] No meetings before 10 (Mon–Fri)"``.
 
-    Clock-free (the schedule as weekdays and time, never a next date), so the line
-    only changes when the memory does.
+    Without ``now`` the line is clock-free (the schedule as weekdays and time), so it
+    only changes when the memory does: the Everywhere block uses this form (AC7).
+    With the user-local ``now`` a timed schedule also gets ``[next: Tue 28 Oct, 10:00]``
+    so the model never does the date math; tool results are not cached, so the
+    attached form can carry it.
     """
     line = memory.text if memory.kind in ("fact", "private") else f"[{memory.kind}] {memory.text}"
     when = describe_schedule(memory.schedule)
-    return f"{line} ({when})" if when else line
+    if when:
+        line = f"{line} ({when})"
+    if now is not None and now.tzinfo is not None:
+        upcoming = format_next_occurrence(next_occurrence(memory.schedule, now, now.tzinfo))
+        if upcoming:
+            line = f"{line} [next: {upcoming}]"
+    return line
 
 
 async def build(db: AsyncSession, user_id: str, now: datetime | None = None) -> str:
@@ -108,10 +121,11 @@ async def domain_memory_context(
     if not memories:
         return None
     label = DOMAIN_LABELS.get(domain, domain)
+    now = await local_now(db, user_id)
     return {
         "note": DOMAIN_NOTE.format(label=label),
         "domain": domain,
-        "items": [memory_line(memory) for memory in memories],
+        "items": [memory_line(memory, now) for memory in memories],
     }
 
 

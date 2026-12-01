@@ -241,7 +241,10 @@ async def restore_memory_route(
     if memory is None:
         logger.info("Memory not found id=%s user=%s", memory_id, current_user.id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
-    restored = await service.restore_memory(db, memory)
+    try:
+        restored = await service.restore_memory(db, memory)
+    except service.EverywhereFull as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     await db.commit()
     local_now, tz = await _local_clock(db, current_user.id)
     return _memory_response(restored, local_now, tz)

@@ -465,3 +465,51 @@ def test_memory_domain_for_resolves_a_string_or_a_function():
     assert resolved.memory_domain_for(_AddTicket(title="t")) is None
     assert resolved.memory_domain_for(_AddTicket(title="t", scheduled_time="09:00")) == "planning"
     assert untagged.memory_domain_for(_AddTicket(title="t")) is None
+
+
+@pytest.mark.asyncio
+async def test_an_attached_scheduled_memory_carries_its_next_date(db, sample_user):
+    # The Everywhere block stays clock-free (AC7); a tool result is not cached, so the
+    # attached line gives the next occurrence and the model never does date math.
+    db.add(
+        _memory(
+            sample_user.id,
+            "The maid comes",
+            category="schedule",
+            domain="planning",
+            schedule={"weekdays": [1, 4], "time": "10:00"},
+        )
+    )
+    await db.flush()
+    llm = _ScriptedLLM([("stub__plan_read", {})])
+
+    _ = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "remind me when she comes", llm, registry=_stub_registry()
+        )
+    ]
+
+    ((_, result),) = llm.tool_results
+    (line,) = result[MEMORY_CONTEXT_KEY]["items"]
+    assert line.startswith("The maid comes (Tue, Fri at 10:00) [next: ")
+
+
+@pytest.mark.asyncio
+async def test_a_failing_memory_lookup_never_breaks_the_turn(db, sample_user, monkeypatch):
+    async def _boom(*_args, **_kwargs):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr("app.ai.turn_context.domain_memory_context", _boom)
+    llm = _ScriptedLLM([("stub__plan_read", {})])
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "plan my week", llm, registry=_stub_registry()
+        )
+    ]
+
+    ((_, result),) = llm.tool_results
+    assert result == {"ok": True}
+    assert any(getattr(event, "text", None) == "Here you go." for event in events)

@@ -45,7 +45,10 @@ changes.
   (task/planner convention). `time` is optional: `{"weekdays": [0, 1, 2, 3, 4]}` is a
   valid Monday-to-Friday rule, with no `next_occurrence`. It describes the *fact*, never an action — a
   capability may resolve "when she comes" to the fact's next occurrence, but only
-  the user's explicit "every time" makes an action repeat.
+  the user's explicit "every time" makes an action repeat. The Everywhere block
+  shows a schedule clock-free ("Tue, Fri at 10:00") so it caches; a memory attached
+  to a tool result also carries `[next: Tue 28 Oct, 10:00]`, and `memory.list`
+  gives `next` for an Everywhere one.
 - `source` is `user_stated | journal_extracted | finance_note`; the Assistant and REST write
   `user_stated`, the purchase-comment extractor writes `finance_note`.
   `source_message_id` is provenance, the user message that taught the fact when
@@ -56,7 +59,8 @@ changes.
   (re-remembering identical text points the fact at the latest record).
 - `status` is `active | forgotten`. Forget is a soft delete: the row stays,
   disappears from lists and every load, `forgotten_at` is stamped, and restore
-  clears it. Hard delete/purge is not exposed.
+  clears it. Restoring an Everywhere memory while Everywhere already holds 8 is
+  refused like any other ninth (`EverywhereFull`, 400). Hard delete/purge is not exposed.
 - `next_occurrence` is **derived, never stored** (same stance as the clock,
   ADR-0008): the first occurrence **at or after** the user-local now. Asking
   Monday → Tuesday; Tuesday 09:00 → that same Tuesday 10:00; Tuesday 11:00 →
@@ -78,7 +82,7 @@ changes.
   `schedule`/`domain`/`kind`/`source_quote` (`schedule: null` clears it; a new
   `domain` moves the memory, and moving into a full Everywhere answers 400 with
   "Everywhere already holds 8 memories; …"); soft forget. `kind: private` is a 422.
-- `POST /{memory_id}/restore` — undo a forget.
+- `POST /{memory_id}/restore` — undo a forget (400 when it would be a ninth Everywhere memory).
 - `DELETE ""` — forget every active fact; returns `{ok, forgotten}`.
 - `PUT /private` — `{field, scope?, value}` replaces (or sets) one private fact; returns
   the new row. Errors name the field and never echo the value (below).

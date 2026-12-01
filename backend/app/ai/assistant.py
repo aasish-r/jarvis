@@ -405,7 +405,11 @@ class MemoryAttach:
         if domain is None or domain in self.loaded:
             return output
         self.loaded.add(domain)
-        context = await turn_context.domain_memory_context(db, user_id, domain)
+        try:
+            context = await turn_context.domain_memory_context(db, user_id, domain)
+        except Exception:  # noqa: BLE001 - the call already ran; never fail its turn
+            logger.warning("Memory attach failed capability=%s domain=%s", capability.name, domain)
+            return output
         if context is None:
             return output
         logger.info(

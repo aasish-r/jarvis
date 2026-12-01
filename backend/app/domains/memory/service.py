@@ -434,7 +434,11 @@ async def restore_memory(db: AsyncSession, memory: Memory) -> Memory:
 
     A private fact has at most one active row per (field, scope): restoring an
     older value (the Undo of a replace, #543) forgets the one that replaced it.
+    An Everywhere memory comes back only while Everywhere has room: past the cap
+    it raises ``EverywhereFull`` and nothing changes (AC6).
     """
+    if memory.domain == "everywhere" and memory.status != "active":
+        await _ensure_everywhere_room(db, memory.user_id, memory.id)
     if memory.category == PRIVATE_CATEGORY and memory.status != "active":
         await db.execute(
             update(Memory)
