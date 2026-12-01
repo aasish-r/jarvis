@@ -41,6 +41,13 @@ SIGNAL_OUTCOMES: tuple[str, ...] = ("ignored", "answered", "done", "dropped")
 #: in this wave, so the surface is a priority bell item and never a push.
 TASK_OVERDUE_SIGNAL_KIND = "task_overdue"
 
+#: The kind of the evening rule check's journal prompt (#552). It is not a
+#: detector on ``SIGNAL_READS``: the evening job raises at most one a day, about
+#: one Planning rule memory (``ref_type`` ``memory``, ``ref_id`` its id), and it
+#: sits beside the digest cap rather than inside it.
+RULE_BROKEN_SIGNAL_KIND = "rule_broken"
+RULE_BROKEN_REF_TYPE = "memory"
+
 
 @dataclass(frozen=True, slots=True)
 class Signal:
@@ -101,6 +108,8 @@ __all__ = [
     "PRIORITY_FRESH_JOURNAL",
     "PRIORITY_PATTERN",
     "PRIORITY_TASK_STALE",
+    "RULE_BROKEN_REF_TYPE",
+    "RULE_BROKEN_SIGNAL_KIND",
     "SIGNAL_OUTCOMES",
     "SIGNAL_SEVERITIES",
     "TASK_OVERDUE_SIGNAL_KIND",

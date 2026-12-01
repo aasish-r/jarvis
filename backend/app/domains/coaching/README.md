@@ -93,7 +93,8 @@ push and no prompt are wired here.
   allowlist, `compute_delivery`/`delivery_for`, and the no-interrupt seam.
 - `digest.py` — the daily digest (#186): `build_digest`, `pending_digest`,
   `answer_digest_item` (`done | dropped`, optional reason), the `DIGEST_CAP = 3`
-  rule, and the carry-once assembly.
+  rule, the carry-once assembly, and the evening rule prompt's store
+  (`add_rule_prompt`, `rule_prompt_for_day`, #552).
 - `digest_models.py` — `CoachingDigestItem`, the persisted snapshot of one
   answerable observation in a day's digest.
 - `digest_router.py` — `GET /api/coaching/digest` (Android; coach rows only),
@@ -333,6 +334,26 @@ the daily summary (`daily_reflections`) persists and narrates it.
   are not narrated as digest items: a tapped prompt already sits in the entry as
   a "Jarvis asked" line, which the reflection prompt reads as Jarvis's question.
   No notification rows are written.
+- **Evening rule check (#552, AC13).** Compliance with the owner's rules lives in
+  the journal, not the Planner. Before the summary is written,
+  `generate_daily_with_digest` calls `raise_rule_prompt`, which runs
+  `app/ai/rule_check.py`: it reads the active Planning **rule** memories that
+  apply today (no weekdays means every day), lays them beside the day's blocks
+  (cancelled included), calendar events and focus minutes, and makes **one**
+  model call (an `LLMTask`, `RuleCheckResult {broken_rule_id, fact}`). No rule
+  applies today means no call. The model names at most one broken rule and the
+  fact that broke it; an unknown id or an empty fact counts as nothing, and a
+  failed call raises nothing. A break becomes one coach-source `pending` row,
+  `kind = rule_broken`, `ref_type = memory`, `ref_id` the rule's id, worded
+  deterministically: “You had a 9:00 call; your rule says “No meetings before
+  10”.” + “Worth keeping the rule?”. A day every rule held raises nothing. The
+  check runs only while the day's summary is missing and skips a day that already
+  holds its rule prompt, so a re-run makes no second call and adds no second
+  prompt. The rule prompt sits **beside** the cap: it never marks the day built
+  (`_marks_built`), it does not use a signal's slot, and `journal_prompts` lists
+  it first, then up to three signal prompts, then the journal reader's. It
+  carries once like any pending prompt. The daily summary narrates it, and the
+  Android digest shows it like any coach item.
 
 Writes declare the `coaching` Effect; the daily-reflection write declares
 `journal` as before. Schema: table `coaching_digest_items` plus
@@ -672,6 +693,10 @@ mutation.
   seed route, plus the #179 seed contract).
 - `backend/tests/domains/test_coaching_digest.py` (cap, digest tier only,
   idempotence, carry-once, eight reasons, owner scoping, no notifications).
+- `backend/tests/domains/test_coaching_rule_check.py` (#552 AC13: a broken
+  rule raises one prompt quoting the rule and the fact, a held day raises none,
+  no applicable rule makes no call, a re-run makes no second call, a bad answer
+  or failed call raises nothing, the prompt sits beside the cap).
 - `backend/tests/test_coaching_digest_routes.py` (GET/POST, 400/404, the
   prompts and accept routes, Android reads coach-only with known statuses).
 - `backend/tests/domains/test_coaching_reasons.py` (closed enum, mix thresholds
