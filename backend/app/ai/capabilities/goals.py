@@ -204,6 +204,10 @@ async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> Ca
     data.pop("goal_id", None)
     if not data:
         raise ValueError("no fields to update")
+    if "current_value" in data and (data.get("measure") or goal.measure):
+        # A measured goal's progress is read from logged data (#555), and the
+        # loaded value is the derived one, so it can't be set or undone by hand.
+        raise ValueError("this goal's progress comes from logged data; log the data instead")
     undo_params = {"goal_id": goal.id}
     for key in data:
         undo_params[key] = jsonable(getattr(goal, key))

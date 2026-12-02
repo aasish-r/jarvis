@@ -21,6 +21,7 @@ from app.domains.goals.models import Goal
 from app.domains.health.models import HealthOccurrence, HealthOccurrenceAttachment
 from app.domains.settings.service import get_health_page_state, record_health_tip_shown
 from app.health_page.contract import HealthCard, HealthPrompt, PageScope
+from app.health_page.everyday import FOOD_DAYS, PROTEIN_G_PER_KG, PROTEIN_SHORT_SHARE
 
 # Light table handles, not the owning domains' models: Health reads these tables'
 # rows without importing fitness, nutrition or health_connect (domain import graph).
@@ -30,6 +31,7 @@ WeightLog = table(
     column("date"),
     column("weight_kg"),
     column("created_at"),
+    column("status"),
 )
 NutritionLog = table(
     "nutrition_logs",
@@ -37,14 +39,17 @@ NutritionLog = table(
     column("date"),
     column("meal_type"),
     column("total_protein_g"),
+    column("status"),
+    column("is_skipped"),
 )
+# Only confirmed rows count, as on the cards (pending reviews and imports don't).
+_WEIGHT_CONFIRMED = WeightLog.c.status == "confirmed"
+_MEAL_COUNTED = (NutritionLog.c.status == "confirmed") & NutritionLog.c.is_skipped.is_(False)
 HealthConnectDailyActivity = table("health_connect_daily_activity", column("user_id"))
 HealthConnectSync = table("health_connect_syncs", column("user_id"), column("connected_at"))
 
 MAX_PROMPTS = 3
 DINNER_AFTER_HOUR = 18
-#: Grams of protein a day per kg of the latest weigh-in below which protein "trails".
-PROTEIN_G_PER_KG = 1.0
 VISIT_KEY = "_visit"
 
 TIP_HEALTH_CONNECT = "health_connect"
@@ -58,9 +63,10 @@ _TIP_TEXT = {
 }
 
 _REPLY_TIP_AFTER = {
-    # A related logging action -> the tip it may carry.
+    # A related logging action -> the tip it may carry. The Assistant has no
+    # episode write yet (health is read-only to it), so the report tip lives on
+    # the page's prompts only until one exists.
     "fitness.log_weight": TIP_HEALTH_GOAL,
-    "health.log_episode": TIP_EPISODE_REPORT,
 }
 
 
@@ -143,25 +149,17 @@ async def reply_tip(db: AsyncSession, user_id: str, capability_name: str) -> str
     """The tip a reply may append after a related logging action, or ``None``.
 
     Same retirement rule as the page: a capability already used offers nothing.
-    The third manual weigh-in points at a goal; the first episode at a report.
+    The third confirmed weigh-in points at a health goal.
     """
     tip_key = _REPLY_TIP_AFTER.get(capability_name)
     if tip_key is None:
         return None
-    if capability_name == "fitness.log_weight":
-        weigh_ins = await db.scalar(
-            select(func.count()).select_from(WeightLog).where(WeightLog.c.user_id == user_id)
-        )
-        if weigh_ins != 3:
-            return None
-    elif (
-        await db.scalar(
-            select(func.count())
-            .select_from(HealthOccurrence)
-            .where(HealthOccurrence.user_id == user_id)
-        )
-        != 1
-    ):
+    weigh_ins = await db.scalar(
+        select(func.count())
+        .select_from(WeightLog)
+        .where(WeightLog.c.user_id == user_id, _WEIGHT_CONFIRMED)
+    )
+    if weigh_ins != 3:
         return None
     if tip_key not in await _unused_tips(db, user_id):
         return None
@@ -176,6 +174,7 @@ async def _dinner_missing(db: AsyncSession, user_id: str, now: datetime) -> bool
         .select_from(NutritionLog)
         .where(
             NutritionLog.c.user_id == user_id,
+            _MEAL_COUNTED,
             NutritionLog.c.date == now.date(),
             func.lower(NutritionLog.c.meal_type) == "dinner",
         )
@@ -186,13 +185,13 @@ async def _dinner_missing(db: AsyncSession, user_id: str, now: datetime) -> bool
 async def _protein_trails(db: AsyncSession, user_id: str, today: date) -> bool:
     weight = await db.scalar(
         select(WeightLog.c.weight_kg)
-        .where(WeightLog.c.user_id == user_id)
+        .where(WeightLog.c.user_id == user_id, _WEIGHT_CONFIRMED)
         .order_by(WeightLog.c.date.desc(), WeightLog.c.created_at.desc())
         .limit(1)
     )
     if not weight:
         return False
-    since = today - timedelta(days=7)
+    since = today - timedelta(days=FOOD_DAYS)
     per_day = (
         select(
             NutritionLog.c.date.label("day"),
@@ -200,6 +199,7 @@ async def _protein_trails(db: AsyncSession, user_id: str, today: date) -> bool:
         )
         .where(
             NutritionLog.c.user_id == user_id,
+            _MEAL_COUNTED,
             NutritionLog.c.date >= since,
             NutritionLog.c.date < today,
         )
@@ -208,7 +208,7 @@ async def _protein_trails(db: AsyncSession, user_id: str, today: date) -> bool:
     )
     row = (await db.execute(select(func.count(), func.avg(per_day.c.protein)))).one()
     days, average = row
-    return days >= 3 and (average or 0) < weight * PROTEIN_G_PER_KG
+    return days >= 3 and (average or 0) < PROTEIN_SHORT_SHARE * PROTEIN_G_PER_KG * weight
 
 
 async def _data_prompts(

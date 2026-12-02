@@ -19,11 +19,11 @@ Runs every builder in the registry, then:
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import case, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.health.access import resolve_health_profile
-from app.domains.health.models import HealthIssue, HealthOccurrence, VisitBrief
+from app.domains.health.models import VisitBrief
 from app.health_page.contract import (
     CONDITION_PREFIX,
     AttentionRow,
@@ -73,12 +73,7 @@ async def assemble_page(
     goal_keys = {link.card_key for link in links}
     by_key = {card.key: card for card in cards}
 
-    attention = _dedupe(
-        built_attention
-        + await _brief_rows(db, scope, by_key)
-        + behind_rows(links)
-        + await _condition_rows(db, scope, by_key)
-    )
+    attention = _dedupe(built_attention + await _brief_rows(db, scope, by_key) + behind_rows(links))
     for row in attention:
         if row.card_key in by_key:
             by_key[row.card_key].needs_attention = True
@@ -116,10 +111,12 @@ async def assemble_page(
 
 
 def _dedupe(rows: list[AttentionRow]) -> list[AttentionRow]:
-    seen: set[tuple[str | None, str | None]] = set()
+    # One row per visit brief, whichever builder raised it first (the conditions
+    # builder's row links its card); otherwise one row per card.
+    seen: set[tuple[str, str | None]] = set()
     out: list[AttentionRow] = []
     for row in rows:
-        key = (row.card_key, row.brief_id)
+        key = ("brief", row.brief_id) if row.brief_id else ("card", row.card_key)
         if key in seen:
             continue
         seen.add(key)
@@ -173,51 +170,3 @@ async def _brief_rows(
             if card is not None:
                 card.needs_attention = True
     return rows
-
-
-async def _condition_rows(
-    db: AsyncSession, scope: PageScope, by_key: dict[str, HealthCard]
-) -> list[AttentionRow]:
-    """An open condition with more episodes this week than last week (AC9).
-
-    Weeks are the owner's local Monday-anchored weeks; only conditions that have
-    a card on the page qualify, so each row links to its card.
-    """
-    ids = [key.removeprefix(CONDITION_PREFIX) for key in by_key if key.startswith(CONDITION_PREFIX)]
-    if not ids:
-        return []
-    monday = scope.today - timedelta(days=scope.today.weekday())
-    last_monday = monday - timedelta(days=7)
-    this_week = func.sum(case((HealthOccurrence.start_date >= monday, 1), else_=0))
-    rows = (
-        await db.execute(
-            select(
-                HealthIssue.id,
-                HealthIssue.display_name,
-                this_week,
-                func.count(HealthOccurrence.id) - this_week,
-            )
-            .join(HealthOccurrence, HealthOccurrence.issue_id == HealthIssue.id)
-            .where(
-                HealthIssue.user_id == scope.owner_id,
-                HealthIssue.id.in_(ids),
-                HealthIssue.status == "open",
-                HealthIssue.merged_into_id.is_(None),
-                HealthOccurrence.start_date >= last_monday,
-                HealthOccurrence.start_date <= scope.today,
-            )
-            .group_by(HealthIssue.id, HealthIssue.display_name)
-        )
-    ).all()
-    out: list[AttentionRow] = []
-    for issue_id, name, now, before in sorted(rows, key=lambda r: -(r[2] or 0)):
-        now, before = int(now or 0), int(before or 0)
-        if now > before:
-            noun = "episode" if now == 1 else "episodes"
-            out.append(
-                AttentionRow(
-                    text=f"{name}: {now} {noun} this week, {before} last week",
-                    card_key=f"{CONDITION_PREFIX}{issue_id}",
-                )
-            )
-    return out

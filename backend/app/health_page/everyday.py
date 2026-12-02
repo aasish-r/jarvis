@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.fitness.charts import kcal_chart, weight_chart, workout_heatmap
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
+from app.domains.goals.measures import count_workouts
 from app.domains.health_connect.models import HealthConnectDailyActivity
 from app.domains.nutrition.models import NutritionLog
 from app.domains.sleep.service import read_sleep_inference
@@ -34,6 +35,8 @@ ACTIVITY_WEEKS = 12
 SLEEP_TARGET_MINUTES = 450  # 7h30m
 FIBER_TARGET_G = 25.0
 PROTEIN_G_PER_KG = 1.2
+#: Protein "trails" below this share of the target. The Health prompt uses the same rule.
+PROTEIN_SHORT_SHARE = 0.85
 #: A steps-only day is shown on the heatmap as walking minutes at this pace.
 STEPS_PER_MINUTE = 100
 
@@ -115,6 +118,8 @@ async def _food(db: AsyncSession, uid: str, today: date):
                 select(NutritionLog).where(
                     NutritionLog.user_id == uid,
                     NutritionLog.status == "confirmed",
+                    # A skipped meal is not 0 g eaten; it must not drag the averages.
+                    NutritionLog.is_skipped.is_(False),
                     NutritionLog.date >= start,
                     NutritionLog.date <= today,
                 )
@@ -158,7 +163,9 @@ async def _food(db: AsyncSession, uid: str, today: date):
             .limit(1)
         )
         protein_target = round(weight_kg * PROTEIN_G_PER_KG) if weight_kg else None
-        protein_short = protein_target is not None and protein_avg < 0.85 * protein_target
+        protein_short = (
+            protein_target is not None and protein_avg < PROTEIN_SHORT_SHARE * protein_target
+        )
         protein_txt = f"Protein {protein_avg:.0f} g" + (
             f" of {protein_target} g" if protein_target else ""
         )
@@ -307,15 +314,14 @@ async def _activity(db: AsyncSession, uid: str, today: date):
                 )
             )
     week_days = heat[-1]["days"]
-    workouts_week = sum(len(d["exercise_names"]) for d in week_days)
+    # Counted by the goals' one definition, so a workouts goal and this card agree.
+    workouts_week = await count_workouts(db, uid, date.fromisoformat(week_days[0]["date"]), today)
     workout_dates = [
         date.fromisoformat(d["date"]) for w in heat for d in w["days"] if d["exercise_names"]
     ]
     if workout_dates:
         last_activity = max(last_activity or workout_dates[0], max(workout_dates))
-    today_workouts = sum(
-        len(d["exercise_names"]) for d in week_days if d["date"] == today.isoformat()
-    )
+    today_workouts = await count_workouts(db, uid, today, today)
     today_steps = steps.get(today)
     total_days = len(points)
     sentence = f"Active on {active_days} of the last {total_days} days."

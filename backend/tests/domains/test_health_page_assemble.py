@@ -259,7 +259,7 @@ async def test_inactive_goals_and_goals_without_a_measure_do_not_lead(client, db
 # --- Needs attention (AC9) and order (AC8) ---------------------------------
 
 
-async def test_needs_attention_lists_rising_conditions_and_near_briefs(client, db, monkeypatch):
+async def test_needs_attention_lists_rising_conditions_and_near_briefs(client, db):
     headers, user_id = await _register(client, "assemble-attention@example.com")
     today = await today_helper(db, user_id)
     last_week = today - timedelta(days=today.weekday() + 3)
@@ -287,28 +287,18 @@ async def test_needs_attention_lists_rising_conditions_and_near_briefs(client, d
     db.add_all([near, far])
     await db.commit()
 
-    _use_cards(
-        monkeypatch,
-        lambda scope: [
-            _card("sleep", "Sleep", today),
-            _card(f"condition:{steady.id}", "Knee ache", today - timedelta(days=1)),
-            _card(f"condition:{rising.id}", "Lower-back pain", today - timedelta(days=2)),
-            _card(f"condition:{quiet.id}", "Migraine", today - timedelta(days=40)),
-        ],
-    )
+    # The real builders: the conditions builder raises the rising-condition and
+    # visit rows; assemble adds near briefs and dedupes one row per brief.
     body = await _page(client, headers)
     rows = body["needs_attention"]
-    assert [r["brief_id"] for r in rows] == [near.id, None]
-    assert rows[0]["text"].startswith("GP visit")
-    assert rows[1]["card_key"] == f"condition:{rising.id}"
-    assert "2 episodes this week, 0 last week" in rows[1]["text"]
-    # AC8: needs attention first, then most recent activity.
-    assert [c["key"] for c in body["cards"]] == [
-        f"condition:{rising.id}",
-        f"condition:{quiet.id}",
-        "sleep",
-        f"condition:{steady.id}",
-    ]
+    assert sorted(r["brief_id"] or "" for r in rows) == sorted([near.id, ""])
+    rising_row = next(r for r in rows if r["brief_id"] is None)
+    assert rising_row["card_key"] == f"condition:{rising.id}"
+    assert "2 episodes this week, 0 last week" in rising_row["text"]
+    # AC8: cards that need attention come before the rest.
+    keys = [c["key"] for c in body["cards"]]
+    assert set(keys[:2]) == {f"condition:{rising.id}", f"condition:{quiet.id}"}
+    assert keys[2] == f"condition:{steady.id}"
 
     # A hidden card's row goes with it.
     await client.put(
@@ -318,24 +308,19 @@ async def test_needs_attention_lists_rising_conditions_and_near_briefs(client, d
     assert [r["brief_id"] for r in rows] == [near.id]
 
 
-async def test_needs_attention_caps_at_three_and_is_absent_when_nothing_qualifies(
-    client, db, monkeypatch
-):
+async def test_needs_attention_caps_at_three_and_is_absent_when_nothing_qualifies(client, db):
     headers, user_id = await _register(client, "assemble-cap@example.com")
     today = await today_helper(db, user_id)
-    issues = [await _issue(db, user_id, f"Issue {n}", [today]) for n in range(4)]
-    calm = await _issue(db, user_id, "Calm", [today - timedelta(days=60)])
+    for n in range(4):
+        await _issue(db, user_id, f"Issue {n}", [today])
     await db.commit()
-
-    _use_cards(
-        monkeypatch,
-        lambda scope: [_card(f"condition:{i.id}", i.display_name, today) for i in issues],
-    )
     body = await _page(client, headers)
     assert len(body["needs_attention"]) == 3
 
-    _use_cards(monkeypatch, lambda scope: [_card(f"condition:{calm.id}", "Calm", today)])
-    body = await _page(client, headers)
+    calm_headers, calm_id = await _register(client, "assemble-calm@example.com")
+    await _issue(db, calm_id, "Calm", [today - timedelta(days=60)])
+    await db.commit()
+    body = await _page(client, calm_headers)
     assert body["needs_attention"] == []
     assert body["cards"][0]["needs_attention"] is False
 

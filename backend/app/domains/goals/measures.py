@@ -54,6 +54,29 @@ FITNESS_LOGS = table(
     column("unit", String),
     column("status", String),
 )
+#: A workout is a confirmed fitness log that isn't a steps-only walk (#555). The
+#: Steps & workouts card counts with ``count_workouts`` too, so the goal and the
+#: card always agree.
+_IS_WORKOUT = (FITNESS_LOGS.c.status == "confirmed") & (
+    func.lower(func.coalesce(FITNESS_LOGS.c.unit, "")) != "steps"
+)
+
+
+async def count_workouts(db: AsyncSession, user_id: str, start: date, end: date) -> int:
+    """Workouts logged from ``start`` to ``end`` inclusive, by the one definition."""
+    return int(
+        await db.scalar(
+            select(func.count(FITNESS_LOGS.c.id)).where(
+                FITNESS_LOGS.c.user_id == user_id,
+                _IS_WORKOUT,
+                FITNESS_LOGS.c.date >= start,
+                FITNESS_LOGS.c.date <= end,
+            )
+        )
+        or 0
+    )
+
+
 #: ``health_connect.models.HealthConnectDailyActivity``.
 DAILY_ACTIVITY = table(
     "health_connect_daily_activity",
@@ -227,7 +250,7 @@ async def _workouts(db: AsyncSession, user_id: str, today: date) -> MeasureReadi
         await db.execute(
             select(func.count(FITNESS_LOGS.c.id), func.max(FITNESS_LOGS.c.date)).where(
                 FITNESS_LOGS.c.user_id == user_id,
-                FITNESS_LOGS.c.status == "confirmed",
+                _IS_WORKOUT,
                 FITNESS_LOGS.c.date >= monday,
                 FITNESS_LOGS.c.date <= today,
             )
@@ -238,8 +261,7 @@ async def _workouts(db: AsyncSession, user_id: str, today: date) -> MeasureReadi
         ever = (
             await db.execute(
                 select(func.max(FITNESS_LOGS.c.date)).where(
-                    FITNESS_LOGS.c.user_id == user_id,
-                    FITNESS_LOGS.c.status == "confirmed",
+                    FITNESS_LOGS.c.user_id == user_id, _IS_WORKOUT
                 )
             )
         ).scalar_one_or_none()

@@ -17,7 +17,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import week_span
+from app.core.time import to_local, user_tz, week_span
 from app.domains.goals.aggregation import list_goal_commitments
 from app.domains.goals.measures import MEASURE_UNITS, read_measures, weight_baseline
 from app.domains.goals.models import Goal
@@ -96,7 +96,12 @@ async def _weight_progress(
     target = goal.target_value
     if target is None:
         return None, None
-    start_day = goal.created_at.date() if goal.created_at else today
+    # The goal's start day is the owner's local day it was set, not the UTC one.
+    start_day = (
+        to_local(goal.created_at, await user_tz(db, goal.user_id)).date()
+        if goal.created_at
+        else today
+    )
     baseline = await weight_baseline(db, goal.user_id, start_day)
     start_kg = baseline.kg if baseline else current
     losing = target <= start_kg

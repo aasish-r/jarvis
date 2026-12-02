@@ -91,8 +91,8 @@ async def test_the_report_tip_waits_for_an_episode_and_follows_the_first_one(
     await record_health_tip_shown(db, sample_user.id, "_visit", "2020-01-02")
 
     assert _tips(await _prompts(client, sample_user.id)) == ["health_connect"]
-    # The first episode may carry the matching tip in its reply; a weigh-in may not.
-    assert "report or photo" in await reply_tip(db, sample_user.id, "health.log_episode")
+    # Only a related logging write carries a reply tip; no weigh-ins, no goal tip.
+    assert await reply_tip(db, sample_user.id, "health.summary") is None
     assert await reply_tip(db, sample_user.id, "fitness.log_weight") is None
 
 
