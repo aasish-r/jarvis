@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.health.access import resolve_health_profile
 from app.domains.health.models import HealthIssue, HealthOccurrence, MenstrualCycle, VisitBrief
-from app.domains.health.page.contract import (
+from app.health_page.contract import (
     CONDITION_PREFIX,
     CYCLE_KEY,
     AttentionRow,

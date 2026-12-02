@@ -11,15 +11,15 @@ from app.core.time import today as today_helper
 from app.domains.fitness.weight_service import upsert_weight
 from app.domains.goals.models import Goal
 from app.domains.health.models import HealthIssue, HealthOccurrence, VisitBrief
-from app.domains.health.page import assemble
-from app.domains.health.page.contract import (
+from app.domains.tasks.models import Task, TaskSeries
+from app.health_page import assemble
+from app.health_page.contract import (
     BuiltCards,
     CardChart,
     HealthCard,
     PageScope,
     TodayFigure,
 )
-from app.domains.tasks.models import Task, TaskSeries
 
 
 async def _register(client, email: str) -> tuple[dict[str, str], str]:

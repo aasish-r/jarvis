@@ -8,10 +8,10 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.domains.health import page_router
 from app.domains.health.access import grant_active_health_access, revoke_health_member
 from app.domains.health.models import HealthIssue, HealthOccurrence, MenstrualCycle, VisitBrief
 from app.domains.profiles.models import UserProfile
+from app.health_page import router as page_router
 
 TODAY = date(2026, 12, 2)  # a Wednesday; its week starts Mon Nov 30
 HIDDEN_NOTE = "private-note-text"

@@ -8,10 +8,10 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today
 from app.domains.health.access import resolve_health_profile
-from app.domains.health.page.assemble import assemble_page
-from app.domains.health.page.contract import CardPlacement, HealthPageResponse, PageScope
 from app.domains.health.service import can_view_period
 from app.domains.settings.service import get_health_page_state, set_health_card_placement
+from app.health_page.assemble import assemble_page
+from app.health_page.contract import CardPlacement, HealthPageResponse, PageScope
 
 router = APIRouter(prefix="/api/health/page", tags=["health"])
 

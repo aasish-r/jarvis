@@ -4,8 +4,8 @@ Each builder owns one module so parallel work never shares a file. Ordering,
 Pin/Hide, goals and prompts happen in ``assemble.py``.
 """
 
-from app.domains.health.page.conditions import build_condition_cards
-from app.domains.health.page.contract import CardBuilder
-from app.domains.health.page.everyday import build_everyday_cards
+from app.health_page.conditions import build_condition_cards
+from app.health_page.contract import CardBuilder
+from app.health_page.everyday import build_everyday_cards
 
 CARD_BUILDERS: tuple[CardBuilder, ...] = (build_everyday_cards, build_condition_cards)

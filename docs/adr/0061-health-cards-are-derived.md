@@ -14,8 +14,9 @@ with.
 ## Decision
 
 - **A Health card is computed on every read** from the data it shows
-  (`GET /api/health/page`, `backend/app/domains/health/page/`). There is no card
-  table. A card exists when its data does; builders in `page/registry.py` each
+  (`GET /api/health/page`, `backend/app/health_page/`). There is no card
+  table. The read model lives outside `app/domains` because it composes several
+  domains; inside `health` it would join the documented import cycles into one. A card exists when its data does; builders in `page/registry.py` each
   own one family of cards; `page/assemble.py` orders them.
 - **The only stored state is the viewer's arrangement**: Pin to top / Hide per
   record, and the day each Health tip was last shown, as JSON on

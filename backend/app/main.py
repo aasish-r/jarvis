@@ -46,6 +46,7 @@ from app.domains.tasks.router import router as tasks_router
 from app.domains.timetable.router import router as timetable_router
 from app.domains.weekly_summaries.router import router as weekly_summary_router
 from app.domains.wellbeing.router import router as wellbeing_router
+from app.health_page.router import router as health_page_router
 from app.spa import mount_spa
 from app.widgets.router import router as widgets_router
 
@@ -71,6 +72,8 @@ app.include_router(auth_router)
 app.include_router(goals_router)
 app.include_router(notes_router)
 app.include_router(health_router)
+# The Health page composes several domains, so it lives outside them (#555, ADR-0061).
+app.include_router(health_page_router)
 app.include_router(health_connect_router)
 app.include_router(tasks_router)
 app.include_router(comments_router)

@@ -6,9 +6,9 @@ from app.core.auth.service import create_token
 from app.core.time import today as local_today
 from app.domains.goals.models import Goal
 from app.domains.health.models import HealthIssue, HealthOccurrence
-from app.domains.health.page.prompts import reply_tip
 from app.domains.health_connect.models import HealthConnectSync
 from app.domains.settings.service import record_health_tip_shown
+from app.health_page.prompts import reply_tip
 
 
 def _headers(user_id: str) -> dict[str, str]:

@@ -21,7 +21,7 @@ from app.core.time import week_span
 from app.domains.goals.aggregation import list_goal_commitments
 from app.domains.goals.measures import MEASURE_UNITS, read_measures, weight_baseline
 from app.domains.goals.models import Goal
-from app.domains.health.page.contract import (
+from app.health_page.contract import (
     AttentionRow,
     CardChart,
     CardGoal,

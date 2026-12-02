@@ -19,8 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import now as local_now
 from app.domains.goals.models import Goal
 from app.domains.health.models import HealthOccurrence, HealthOccurrenceAttachment
-from app.domains.health.page.contract import HealthCard, HealthPrompt, PageScope
 from app.domains.settings.service import get_health_page_state, record_health_tip_shown
+from app.health_page.contract import HealthCard, HealthPrompt, PageScope
 
 # Light table handles, not the owning domains' models: Health reads these tables'
 # rows without importing fitness, nutrition or health_connect (domain import graph).

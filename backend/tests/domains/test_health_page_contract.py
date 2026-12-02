@@ -3,8 +3,8 @@
 from datetime import date
 
 from app.domains.health.access import grant_active_health_access
-from app.domains.health.page import assemble
-from app.domains.health.page.contract import BuiltCards, HealthCard, PageScope, TodayFigure
+from app.health_page import assemble
+from app.health_page.contract import BuiltCards, HealthCard, PageScope, TodayFigure
 
 
 async def _register(client, email: str) -> tuple[dict[str, str], str]:

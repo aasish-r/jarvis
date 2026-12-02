@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.health.access import resolve_health_profile
 from app.domains.health.models import HealthIssue, HealthOccurrence, VisitBrief
-from app.domains.health.page.contract import (
+from app.health_page.contract import (
     CONDITION_PREFIX,
     AttentionRow,
     HealthCard,
@@ -33,9 +33,9 @@ from app.domains.health.page.contract import (
     PageScope,
     TodayFigure,
 )
-from app.domains.health.page.goals import behind_rows, decorate_cards, health_goal_links
-from app.domains.health.page.prompts import build_prompts
-from app.domains.health.page.registry import CARD_BUILDERS
+from app.health_page.goals import behind_rows, decorate_cards, health_goal_links
+from app.health_page.prompts import build_prompts
+from app.health_page.registry import CARD_BUILDERS
 
 MAX_ATTENTION = 3
 MAX_TODAY = 4

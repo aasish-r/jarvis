@@ -14,7 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.fitness.charts import kcal_chart, weight_chart, workout_heatmap
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
-from app.domains.health.page.contract import (
+from app.domains.health_connect.models import HealthConnectDailyActivity
+from app.domains.nutrition.models import NutritionLog
+from app.domains.sleep.service import read_sleep_inference
+from app.health_page.contract import (
     BuiltCards,
     CardChart,
     ChartPoint,
@@ -23,9 +26,6 @@ from app.domains.health.page.contract import (
     PageScope,
     TodayFigure,
 )
-from app.domains.health_connect.models import HealthConnectDailyActivity
-from app.domains.nutrition.models import NutritionLog
-from app.domains.sleep.service import read_sleep_inference
 
 FOOD_DAYS = 14
 SLEEP_NIGHTS = 14

@@ -23,6 +23,7 @@ from app.ai.capabilities.contract import CapabilityResult, PermissionScope, View
 from app.ai.capabilities.memory import private_masks_for_call
 from app.ai.capabilities.views import render
 from app.ai.llm import LLMClient, ToolCall, get_llm_client
+from app.ai.prompts import DAY_NAMING_RULE, HEALTH_TIP_RULE
 from app.config import settings
 from app.core.time import now as local_now
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
@@ -34,6 +35,7 @@ from app.domains.conversation.service import (
 )
 from app.domains.limitations.service import record_limitation
 from app.domains.memory import service as memory_service
+from app.health_page.prompts import reply_tip
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +204,11 @@ UNBACKED_CLAIM_CORRECTION = (
     "tell the user plainly that nothing was saved and ask for whatever detail "
     "you need."
 )
+
+
+# #555: a logging reply names the day the entry landed on (the receipt does too),
+# and a Health tip is relayed only when the tool result offers one (reply_tip).
+ASSISTANT_SYSTEM_PROMPT += DAY_NAMING_RULE + HEALTH_TIP_RULE
 
 
 def _claims_data_change(text: str) -> bool:
@@ -849,6 +856,10 @@ async def run_loop(
                     tool_content = await memory_attach.attach(
                         db, user_id, capability, call.arguments, tool_content
                     )
+                    if outcome.action is not None and capability is not None:
+                        tip = await reply_tip(db, user_id, capability.name)
+                        if tip:
+                            tool_content = {**tool_content, "tip_you_may_add": tip}
                 stated = private_masks_for_call(call.name, call.arguments)
                 if (
                     stated

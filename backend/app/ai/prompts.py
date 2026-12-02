@@ -684,9 +684,6 @@ DAY_NAMING_RULE = (
 )
 
 HEALTH_TIP_RULE = (
-    " After you log a third manual weigh-in, you may add one short line offering to "
-    "set a health goal, only when they have no active goal tracking a measure. After "
-    "you log their first health episode, you may add one short line offering to keep "
-    "a report or photo with it, only when no episode has one yet. Offer each at most "
-    "once per conversation and never insist."
+    " When a tool result carries a 'tip_you_may_add' line, you may end your reply "
+    "with that one line, in your own words. Never invent a tip of your own."
 )
