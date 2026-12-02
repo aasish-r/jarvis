@@ -80,9 +80,8 @@ describe("TopNav", () => {
       "href",
       "/goals",
     );
-    expect(screen.getByRole("link", { name: "Progress" })).toHaveAttribute(
-      "href",
-      "/progress",
-    );
+    expect(
+      screen.queryByRole("link", { name: "Progress" }),
+    ).not.toBeInTheDocument();
   });
 });

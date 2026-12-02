@@ -33,9 +33,6 @@ const Goals = lazy(() =>
 const Notes = lazy(() =>
   import("./pages/Notes").then((module) => ({ default: module.Notes })),
 );
-const Progress = lazy(() =>
-  import("./pages/Progress").then((module) => ({ default: module.Progress })),
-);
 const Planner = lazy(() =>
   import("./pages/Planner").then((module) => ({ default: module.Planner })),
 );
@@ -181,7 +178,10 @@ function App() {
                   <Route path="/journal" element={<Journal />} />
                   <Route path="/goals" element={<Goals />} />
                   <Route path="/notes" element={<Notes />} />
-                  <Route path="/progress" element={<Progress />} />
+                  <Route
+                    path="/progress"
+                    element={<Navigate to="/goals" replace />}
+                  />
                   <Route path="/tasks" element={<Tasks />} />
                   <Route path="/money" element={<Money />} />
                   <Route path="/planner" element={<Planner />} />

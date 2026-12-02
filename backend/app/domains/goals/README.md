@@ -59,13 +59,15 @@ Deleting a goal is a hard delete, but its commitments keep running as ordinary r
 
 ## Frontend
 
-- `pages/Goals.tsx`, `api/goals.ts`, `types/goals.ts`, `hooks/useGoals.ts`, `components/GoalCard.tsx`, `CreateGoalForm.tsx`, `GoalFilterBar.tsx`.
-- `components/GoalDetailModal.tsx` + `hooks/useGoalProgress.ts`: tap a goal's name on a goal card (Goals page or Assistant chat) to open a read-only dialog with the goal's facts and every progress note, newest first. Notes refresh through the `progress`/`goals` Effects (key `queryKeys.goalProgressForGoal`).
-- Registered View Component `goals.list`; its actions map to `goals.update` / `goals.delete` Capabilities.
+- `pages/Goals.tsx` is the one goals workspace (#554): two columns on a wide window (`useIsWideLayout`), the list stacked above the goal below it. Left, `components/GoalWorkspaceList.tsx`: top-level goals with sub-goals indented under a left rule, life-area chip, one summary line (this week's habit completions, else the target) and "+ New goal". Right, the selected goal: `components/GoalWorkspaceHeader.tsx` (name, why, life-area and status chips, target, deadline, Edit / Deactivate–Activate / Delete — the `goals.update` / `goals.delete` Capability actions of the `goals.list` View Component, with the same delete confirmation; a sub-goal gets a "‹ parent" link), **Habits** (`CommitmentRow` per habit, the goal's own first then each sub-goal's grouped under its name; Edit habit / Stop habit through the series route; "+ Add a habit" opens the habit quick-add), **History** (`components/GoalHistory.tsx`) and **Progress notes** (`components/GoalProgressNotes.tsx`).
+- Selection lives in the URL: `/goals?goal=<id>` selects any goal (active or not, top-level or sub-goal); no or an unknown id selects the first active top-level goal. `/progress` redirects to `/goals`; the nav no longer offers Progress.
+- `api/goals.ts`, `types/goals.ts`, `hooks/useGoals.ts`, `components/GoalCard.tsx` (the edit form), `CreateGoalForm.tsx`, `GoalFilterBar.tsx`.
+- `components/GoalDetailModal.tsx` + `hooks/useGoalProgress.ts`: the read-only goal dialog the Assistant's Pane goal list still opens (replaced in a later #554 task).
+- Registered View Component `goals.list` (the Assistant's Pane list); its actions map to `goals.update` / `goals.delete` Capabilities.
 - `updateGoalStatus` is exported from `api/tasks.ts`, not `api/goals.ts`.
 
 ## Tests
 
 - Backend: `backend/tests/domains/test_goals.py`, `test_goal_progress.py`, `test_goal_status.py`, `test_goals_why.py`, `test_goal_context_why.py`; `backend/tests/test_capabilities_goals.py`, `test_goal_decomposer.py`, `test_goal_nudge_composer.py`, `test_goal_nudges.py`.
-- Frontend: `frontend/src/__tests__/pages/Goals.test.tsx` (incl. habit edit/stop through the series route), `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`, `components/GoalDetailModal.test.tsx` (goal detail dialog: notes, empty, error/retry, focus return, refresh).
+- Frontend: `frontend/src/__tests__/pages/Goals.test.tsx` (two-column workspace, `?goal=` selection, parent link, sub-goal habit grouping, stacked layout, habit edit/stop through the series route), `components/GoalWorkspaceList.test.tsx`, `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx`, `components/GoalDetailModal.test.tsx` (goal detail dialog: notes, empty, error/retry, focus return, refresh).
 - Commitments: `backend/tests/domains/test_goal_commitments.py`, `backend/tests/test_capabilities_goals.py`; frontend `viewComponents/GoalListView.test.tsx` and `components/ProgressCalendar.test.tsx`.
