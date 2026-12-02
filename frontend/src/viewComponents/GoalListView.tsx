@@ -260,7 +260,12 @@ function commitmentCount(commitment: GoalCommitment): {
   };
 }
 
-function CommitmentRow({
+/**
+ * One habit row: title, this week's count, cadence line, the 7-day trail and the
+ * optional Edit habit / Stop habit actions. Exported (#554) so the Goals page's
+ * selected-goal Habits section renders the exact same row as the Pane card.
+ */
+export function CommitmentRow({
   commitment,
   onEdit,
   onStop,

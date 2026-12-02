@@ -145,8 +145,8 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
     "progress": Covered(
         primary_write=None,
         read_only_reason=(
-            "The transformation-calendar aggregation owns no records and writes "
-            "nothing; it has no user write surface."
+            "The goal-history aggregation owns no records and writes nothing; "
+            "it has no user write surface."
         ),
     ),
     "health": Covered(

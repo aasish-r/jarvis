@@ -102,6 +102,24 @@ describe("queryKeys", () => {
     ]);
   });
 
+  it("scopes the goal history by goal and month", () => {
+    expect(queryKeys.progress.goalHistory()).toEqual([
+      "progress",
+      "goal-history",
+    ]);
+    expect(queryKeys.progress.goalHistory("g1")).toEqual([
+      "progress",
+      "goal-history",
+      "g1",
+    ]);
+    expect(queryKeys.progress.goalHistory("g1", "2026-11")).toEqual([
+      "progress",
+      "goal-history",
+      "g1",
+      "2026-11",
+    ]);
+  });
+
   it("covers the ProgressCalendar per-date families", () => {
     // Completed tasks for a day (the `tasks` resource owns the family).
     expect(queryKeys.tasks.completedByDate()).toEqual(["tasks"]);

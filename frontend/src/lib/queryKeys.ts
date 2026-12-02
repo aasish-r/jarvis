@@ -139,6 +139,14 @@ export const queryKeys = {
         return ["progress", "transformation-calendar", goalId] as const;
       return ["progress", "transformation-calendar", goalId, month] as const;
     },
+    // The Goals page's History + Progress notes read (#554): one key per goal
+    // and visible month (`YYYY-MM`). No identity is the whole family, which the
+    // `tasks`, `goals` and `progress` effects invalidate.
+    goalHistory: (goalId?: string, month?: IsoDate): QueryKey => {
+      if (goalId === undefined) return ["progress", "goal-history"] as const;
+      if (!month) return ["progress", "goal-history", goalId] as const;
+      return ["progress", "goal-history", goalId, month] as const;
+    },
   },
 
   // Goal-progress notes: fetched per goal, filtered to a day. Declared stale by

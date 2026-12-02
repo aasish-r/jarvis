@@ -35,15 +35,21 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     // Progress calendar/day detail must reconcile with it.
     ["goals"],
     ["progress", "transformation-calendar"],
+    ["progress", "goal-history"],
     ["goal-progress"],
   ],
   goals: [
     ["goals"],
     ["progress", "transformation-calendar"],
+    ["progress", "goal-history"],
     ["goal-progress"],
   ],
   notes: [["notes"], ["noteLists"], ["noteTags"]],
-  progress: [["progress", "transformation-calendar"], ["goal-progress"]],
+  progress: [
+    ["progress", "transformation-calendar"],
+    ["progress", "goal-history"],
+    ["goal-progress"],
+  ],
   fitness: [["fitness"]],
   // Money's single effect token invalidates the whole ledger family: overview,
   // accounts, bills, settings, transactions, trends and task budgets.

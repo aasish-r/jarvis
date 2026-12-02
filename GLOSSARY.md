@@ -183,6 +183,10 @@ _Avoid_: Instance, clone, series item.
 A recurring task linked to a goal, presented as that goal's habit — the days it plans this week, the days done, and the days left. It is a **view**, never a table, status or column: every number is derived from the goal-linked series and its occurrence rows. A one-off task is not a habit. Stopping the repeat (or removing the goal link) ends the habit while the history stays. The user-facing word is Habit; the data layer still calls the additive payload field `commitments` (ADR-0046).
 _Avoid_: Habit object/table, tracker, streak, habit log, commitment (as the screen word).
 
+**Progress note**:
+A dated note recorded against one goal, with how the owner felt (1–5): "ran 8 km, knee fine". It arrives from the Journal's extraction, the Assistant, or the API, and is shown only in the goal's **Progress notes** feed on the Goals page (newest first, including its sub-goals'), never in the History day panel. It is not a **Note** (the Notes module's candidate item) and not a Comment. Stored as `goal_progress`.
+_Avoid_: Note (as the bare word), win, evidence, proof, journal entry.
+
 **Repeat rule**:
 The schedule behind a recurring task. Two shapes: **date-set** — daily, weekly by weekday, or monthly by day of month, with an interval and an optional end (a date or a count); or **quota** — a target count per Monday-anchored week or calendar month ("3 times a week" / "3 times a month") with no named day, where any day counts and logging writes an ordinary done task. A log row counts the sessions on its day (two sessions are one row with count 2). It is edited through the task's repeat control, or from the Goals habit row through the series-addressed write; clearing it stops future occurrences.
 _Avoid_: Recurrence, RRULE, template, habit object.

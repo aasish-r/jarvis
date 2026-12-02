@@ -67,10 +67,11 @@ describe("applyEffects", () => {
     const keys = spy.mock.calls.map(
       ([arg]) => (arg as { queryKey: unknown[] }).queryKey,
     );
-    // A task write can be a commitment tick, so the Goals card's week read and
-    // the Progress calendar must reconcile with it.
+    // A task write can be a commitment tick, so the Goals card's week read, the
+    // Goals page's history and the Progress calendar must reconcile with it.
     expect(keys).toContainEqual(queryKeys.goals());
     expect(keys).toContainEqual(queryKeys.progress.transformationCalendar());
+    expect(keys).toContainEqual(queryKeys.progress.goalHistory());
     expect(keys).toContainEqual(queryKeys.goalProgress());
   });
 
@@ -83,6 +84,7 @@ describe("applyEffects", () => {
     );
     expect(keys).toContainEqual(queryKeys.goals());
     expect(keys).toContainEqual(queryKeys.progress.transformationCalendar());
+    expect(keys).toContainEqual(queryKeys.progress.goalHistory());
     expect(keys).toContainEqual(queryKeys.goalProgress());
   });
 });

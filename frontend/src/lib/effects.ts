@@ -29,15 +29,17 @@ export const EFFECT_RESOURCES = {
     // A quota log is an ordinary task create, so the week summary's derived
     // cards refresh from the same `tasks` effect that refreshes the board.
     queryKeys.tasks.quotas(),
-    // A task write can be a commitment tick, so the goal week read and the
-    // Progress calendar/day detail would otherwise disagree with Today.
+    // A task write can be a commitment tick, so the goal week read, the Goals
+    // page's history and the Progress calendar would otherwise disagree with Today.
     queryKeys.goals(),
     queryKeys.progress.transformationCalendar(),
+    queryKeys.progress.goalHistory(),
     queryKeys.goalProgress(),
   ],
   goals: () => [
     queryKeys.goals(),
     queryKeys.progress.transformationCalendar(),
+    queryKeys.progress.goalHistory(),
     queryKeys.goalProgress(),
   ],
   notes: () => [
@@ -47,6 +49,7 @@ export const EFFECT_RESOURCES = {
   ],
   progress: () => [
     queryKeys.progress.transformationCalendar(),
+    queryKeys.progress.goalHistory(),
     queryKeys.goalProgress(),
   ],
   fitness: () => [queryKeys.fitness.all()],
