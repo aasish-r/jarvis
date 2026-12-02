@@ -21,23 +21,24 @@ This page is a focus dashboard for your day. It shows your focus target, how muc
 
 ## Where to find it
 
-Top nav: **Health** → **Mental**. The address is `/mental-health`. Connecting your browser and phone happens in **Settings**, under "Digital wellbeing" and "Connections".
+Top nav: **Health** → **Mental**. The address is `/mental-health`. Connecting your browser and phone happens in **Settings**: pairing in **Connections** (`/settings/connections`), and what is tracked in **Digital wellbeing** (`/settings/wellbeing`).
 
 ## What you can do
 
 - **Pick a day.** The "Day" field at the top is capped at today.
 - **Read "Focus today".** It shows "Required focus" (or "Not set" if you have no target), "Today focus" (your planned focus blocks minus the time you were distracted in them) and "Distracted in focus" (it says "Clean" when that is zero). Your target comes from your guidelines, and a "Manage guidelines" link takes you there.
+- **Manage rules.** The focus dashboard's "Manage rules" link opens **Settings › What Jarvis knows**, because your rules are memories. Edit or forget them there.
 - **See "Day-wide distraction".** The sources that took your attention are ranked, using names such as YouTube or Instagram.
 - **Tick "Focus habits".** Each habit is a chip you check off for the day. You start with "Phone away", "10m meditation" and "Site blocker on". Press "Manage" to add your own (type a habit title and press "Add") or hide one you don't want. A journal entry that says you did the thing, such as "meditated", can tick the matching habit for you. Sentences about intentions, like "should" or "tomorrow", don't count.
 - **Watch "Progress".** It plots "Focus against target" and "Distracted in focus" over several weeks.
 
 ## Connect your devices
 
-In **Settings** you will find a "Browser extension" card and an "Android phone" card. Each has a "Generate pairing code" button. Codes work once and expire after 10 minutes. The phone also needs Usage Access granted before it can sync. A "Devices" card lists what is linked.
+In **Settings › Connections** you will find a "Browser extension" card and an "Android phone" card. Each has a "Generate pairing code" button. Codes work once and expire after 10 minutes. The phone also needs Usage Access granted before it can sync. A "Devices" card there lists what is linked.
 
 Some defaults to know:
 
-- Jarvis tracks a default list of attention-risk sites and apps. You can change that list in the tracked items card under "Digital wellbeing".
+- Jarvis tracks a default list of attention-risk sites and apps. You can change that list in the tracked items card under **Settings › Digital wellbeing**.
 - Page titles are captured by default. You can turn that off per site.
 - A paired device holds a credential that works like a key to your account, so only pair devices you own. Removing a device revokes it.
 - "Erase all wellbeing data" deletes all of your events, devices and tracked settings. It can't be undone.

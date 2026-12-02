@@ -23,7 +23,7 @@ When you ask about something visual, the assistant opens a view in the side pane
 
 ## It remembers what you tell it
 
-Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. You can see, edit or forget everything it remembers in Settings. Sensitive details it needs to open your locked statements, such as your date of birth or PAN, are kept encrypted and listed with their values hidden. Only you can see one, by tapping Show on its row, and none is ever sent to the AI model. Jarvis works out statement passwords itself and asks only for what it is missing. See [Memory](/modules/memory/).
+Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. When it saves one, the line under its reply reads "Saved under <group>" with an Undo; tap it to see the memory beside the conversation. You can see, edit or forget everything it remembers in Settings › What Jarvis knows. Sensitive details it needs to open your locked statements, such as your date of birth or PAN, are kept encrypted and listed with their values hidden. Only you can see one, by tapping Show on its row, and none is ever sent to the AI model. Jarvis works out statement passwords itself and asks only for what it is missing. See [Memory](/modules/memory/).
 
 ## It is honest about limits
 
@@ -49,7 +49,7 @@ The top navigation groups them like this.
   - [Journal](/modules/journal/): daily writing that Jarvis reads and acts on, with notes in the margin and reflections beneath it.
   - [Learnings](/modules/learnings/): lessons worth keeping.
 - **Money**: accounts, spending, bills and what is [available](/modules/money/).
-- **Settings**: profile, coaching, connections and [what Jarvis remembers](/modules/settings/).
+- **Settings**: what Jarvis knows, your profile, coaching, notifications, connections and digital wellbeing, one section at a time. See [Settings](/modules/settings/).
 
 [Guidelines](/modules/guidelines/) (rules the planner should respect) are not in the top bar.
 

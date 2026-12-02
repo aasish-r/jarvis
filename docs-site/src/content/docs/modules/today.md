@@ -31,7 +31,7 @@ Home is where Jarvis lives. You talk to the assistant, and it answers questions 
 
 Home is the `/` address. You land here when you open Jarvis. On desktop the conversation sits on the left of every screen, open by default on module pages too, with the page beside it. On mobile it sits behind a compact conversation bar that shows "Jarvis" and a message count. Tap it to open the conversation in a drawer.
 
-On desktop the top bar's **Jarvis** button collapses the conversation to a slim rail. The "J" on the rail expands it again, and a dot there tells you there is a new message. Each page you visit remembers its own state. Below the desktop width, a module page opens with the conversation collapsed.
+On desktop the top bar's **Jarvis** button collapses the conversation to a slim rail. The "J" on the rail expands it again, and a dot there tells you there is a new message. Each page you visit remembers its own state. The Settings sections count as one page, so moving between them keeps the conversation as you left it. Below the desktop width, a module page opens with the conversation collapsed.
 
 ## What you can do
 
@@ -62,7 +62,7 @@ Beside the board, a coach margin may show one observation, a few suggested moves
 
 ### Undo and confirm
 
-Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. When the change is a saved memory, the line reads "Saved under <group>" with **Undo** beside it, and tapping it opens [What Jarvis knows](/modules/memory/) beside the conversation. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
 ### Unlock a statement
 
