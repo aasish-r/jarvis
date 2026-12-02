@@ -94,6 +94,10 @@ async def test_the_report_tip_waits_for_an_episode_and_follows_the_first_one(
     # Only a related logging write carries a reply tip; no weigh-ins, no goal tip.
     assert await reply_tip(db, sample_user.id, "health.summary") is None
     assert await reply_tip(db, sample_user.id, "fitness.log_weight") is None
+    # The first episode the Assistant logs carries the report tip (#555 T10).
+    assert await reply_tip(db, sample_user.id, "health.log_episode") == (
+        "Drop in a report or photo to keep it with an episode"
+    )
 
 
 @pytest.mark.asyncio

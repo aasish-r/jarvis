@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
@@ -24,6 +24,8 @@ from app.domains.health.attachments import claim_attachments, delete_occurrence_
 from app.domains.health.constants import normalize_issue_name
 from app.domains.health.models import (
     HealthIssue,
+    HealthIssueAlias,
+    HealthIssueMerge,
     HealthOccurrence,
     HealthOccurrenceAttachment,
     HealthProfileAccess,
@@ -446,3 +448,93 @@ async def owner_summary(
     return OwnerHealthSummary(
         as_of=as_of, window_start=window_start, window_days=window_days, issues=reads
     )
+
+
+# --- The Assistant's one health write (#555 T10, ADR-0062) -------------------
+
+
+@dataclass(frozen=True)
+class LoggedEpisode:
+    """What ``log_owner_episode`` did, enough for a receipt and its undo.
+
+    ``review_candidate`` set means nothing was written: the name is close to one
+    open issue and the owner must say whether it is that issue or a new one.
+    """
+
+    issue: HealthIssue | None
+    occurrence: HealthOccurrence | None
+    created_issue_id: str | None
+    merge_id: str | None
+    review_candidate: HealthIssue | None
+
+
+async def log_owner_episode(
+    db: AsyncSession, owner_id: str, payload: HealthOccurrenceCreate
+) -> LoggedEpisode:
+    """Record an episode on the owner's own record through the quick-add path.
+
+    Owner-only: the owner is also the actor, so no shared-profile grant is
+    consulted and nothing reaches another user's record. Matching (exact, alias,
+    similarity, auto-merge, review) is ``create_occurrence``'s, unchanged.
+    """
+    before = set(
+        (await db.execute(select(HealthIssue.id).where(HealthIssue.user_id == owner_id))).scalars()
+    )
+    result = await create_occurrence(db, owner_id=owner_id, actor_id=owner_id, payload=payload)
+    if result.review_candidate is not None:
+        return LoggedEpisode(None, None, None, None, result.review_candidate)
+    occurrence = result.occurrence
+    created = occurrence.issue_id if occurrence.issue_id not in before else None
+    merge_id = getattr(result.merge, "id", None)
+    return LoggedEpisode(result.issue, occurrence, created, merge_id, None)
+
+
+async def undo_owner_episode(
+    db: AsyncSession,
+    owner_id: str,
+    *,
+    occurrence_id: str,
+    created_issue_id: str | None = None,
+    merge_id: str | None = None,
+) -> bool:
+    """Reverse ``log_owner_episode``: delete the episode, and the issue it created.
+
+    An auto-merge is reversed first so the episode is no longer behind a merged
+    issue. The created issue goes only when nothing else hangs off it (no other
+    episode, no issue merged into it). Returns ``False`` when already undone.
+    """
+    from app.domains.health.merges import reverse_merge
+
+    occurrence = await db.get(HealthOccurrence, occurrence_id)
+    if occurrence is None or occurrence.user_id != owner_id:
+        return False
+    if merge_id is not None:
+        merge = await db.get(HealthIssueMerge, merge_id)
+        if merge is not None and merge.user_id == owner_id and merge.reversed_at is None:
+            await reverse_merge(db, owner_id, merge_id)
+    await delete_occurrence(db, owner_id=owner_id, occurrence_id=occurrence_id)
+    if created_issue_id is None:
+        return True
+    issue = await db.get(HealthIssue, created_issue_id)
+    if issue is None or issue.user_id != owner_id:
+        return True
+    still_used = await db.scalar(
+        select(func.count())
+        .select_from(HealthOccurrence)
+        .where(HealthOccurrence.issue_id == issue.id)
+    ) or await db.scalar(
+        select(func.count()).select_from(HealthIssue).where(HealthIssue.merged_into_id == issue.id)
+    )
+    if still_used or issue.merged_into_id:
+        return True
+    await db.execute(delete(HealthIssueAlias).where(HealthIssueAlias.issue_id == issue.id))
+    await db.execute(
+        delete(HealthIssueMerge).where(
+            (HealthIssueMerge.source_issue_id == issue.id)
+            | (HealthIssueMerge.destination_issue_id == issue.id)
+        )
+    )
+    await db.delete(issue)
+    await db.flush()
+    write_effect(EffectResource.health)
+    return True

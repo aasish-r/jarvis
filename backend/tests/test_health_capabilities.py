@@ -652,3 +652,24 @@ async def test_sleep_summary_reads_real_sleep_rows(db, sample_user):
 
     assert result.views[0].component_id == "sleep.summary"
     assert [log["nap_minutes"] for log in result.views[0].params["logs"]] == [20]
+
+
+def test_log_episode_is_an_undoable_write_whose_inverse_is_hidden():
+    """#555 T10: the one health write; its undo is internal, never offered to the model."""
+    registry = _registry()
+    log = registry.get("health.log_episode")
+    undo = registry.get("health.undo_episode")
+
+    assert log.permission_scope is PermissionScope.write
+    assert log.day_param == "date"
+    assert not log.hidden
+    assert undo.hidden and undo.permission_scope is PermissionScope.write
+    assert set(log.input_schema.model_fields) == {
+        "condition",
+        "domain",
+        "date",
+        "severity",
+        "note",
+        "issue_id",
+        "merge_resolution",
+    }

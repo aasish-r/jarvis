@@ -63,10 +63,9 @@ _TIP_TEXT = {
 }
 
 _REPLY_TIP_AFTER = {
-    # A related logging action -> the tip it may carry. The Assistant has no
-    # episode write yet (health is read-only to it), so the report tip lives on
-    # the page's prompts only until one exists.
-    "fitness.log_weight": TIP_HEALTH_GOAL,
+    # A related logging action -> (the tip it may carry, on which record).
+    "fitness.log_weight": (TIP_HEALTH_GOAL, 3),
+    "health.log_episode": (TIP_EPISODE_REPORT, 1),  # #555 T10, ADR-0062
 }
 
 
@@ -149,17 +148,25 @@ async def reply_tip(db: AsyncSession, user_id: str, capability_name: str) -> str
     """The tip a reply may append after a related logging action, or ``None``.
 
     Same retirement rule as the page: a capability already used offers nothing.
-    The third confirmed weigh-in points at a health goal.
+    The third confirmed weigh-in points at a health goal; the first episode at
+    keeping a report or photo with it.
     """
-    tip_key = _REPLY_TIP_AFTER.get(capability_name)
+    tip_key, on_count = _REPLY_TIP_AFTER.get(capability_name, (None, 0))
     if tip_key is None:
         return None
-    weigh_ins = await db.scalar(
-        select(func.count())
-        .select_from(WeightLog)
-        .where(WeightLog.c.user_id == user_id, _WEIGHT_CONFIRMED)
-    )
-    if weigh_ins != 3:
+    if tip_key == TIP_EPISODE_REPORT:
+        records = await db.scalar(
+            select(func.count())
+            .select_from(HealthOccurrence)
+            .where(HealthOccurrence.user_id == user_id)
+        )
+    else:
+        records = await db.scalar(
+            select(func.count())
+            .select_from(WeightLog)
+            .where(WeightLog.c.user_id == user_id, _WEIGHT_CONFIRMED)
+        )
+    if records != on_count:
         return None
     if tip_key not in await _unused_tips(db, user_id):
         return None

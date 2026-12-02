@@ -46,7 +46,11 @@ from app.ai.capabilities.goals import (
     list_goals_capability,
     update_goal_capability,
 )
-from app.ai.capabilities.health import health_summary_capability
+from app.ai.capabilities.health import (
+    health_summary_capability,
+    log_episode_capability,
+    undo_episode_capability,
+)
 from app.ai.capabilities.journal import (
     journal_append_capability,
     journal_read_capability,
@@ -285,6 +289,8 @@ def build_default_registry() -> CapabilityRegistry:
         restore_suggestion_capability,
         progress_summary_capability,
         health_summary_capability,
+        log_episode_capability,
+        undo_episode_capability,
         finance_summary_capability,
         finance_list_transactions_capability,
         finance_log_expense_capability,

@@ -1169,6 +1169,7 @@ def test_a_day_param_names_an_optional_date_field_on_a_write():
         "finance.log_expense": "occurred_on",
         "fitness.log_weight": "date",
         "fitness.log_workout": "date",
+        "health.log_episode": "date",
         "nutrition.log_meal": "date",
         "sleep.log": "date",
         "tasks.log_quota": "day",
