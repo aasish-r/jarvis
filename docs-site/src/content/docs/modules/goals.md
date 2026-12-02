@@ -32,13 +32,13 @@ On a wide window the goal list is on the left and the selected goal is on the ri
 
 - **Pick a goal** from the list. Sub-goals are indented under their parent. Each row shows the life area and one line: this week's habit completions, or the target. Inactive goals are dimmed and say so.
 - **Read the header.** It shows the goal's name, why, life area, status, target and deadline. For a sub-goal, a link at the top returns to its parent.
-- **Create a goal** with **+ New goal** under the list. The form asks "What are you working toward?" and "Why does this matter?". You can also set a life area (None, Work, Personal) and a parent goal.
+- **Create a goal** with **+ New goal** under the list. The form asks "What are you working toward?" and "Why does this matter?". You can also set a life area (Personal or Work) and a parent goal (or none).
 - **Edit a goal** with **Edit** in the header. You can change the description, the reason, the life area and the parent goal.
 - **Deactivate or activate** a goal with the status button in the header.
 - **Delete a goal** with **Delete**. Its habits keep running as ordinary tasks. You're asked to confirm first.
 - **Add habits.** The **Habits** section has **+ Add a habit**. Edit a habit's repeat rule from its edit control. Stopping a habit keeps the days you already logged and ends future ones.
 - **Look back in History.** A month calendar, Monday first, fills each past day where you did something for the goal. Move between months, and pick a day to see its **Done** list: the habits you ticked and the tasks you finished.
-- **Read the Progress notes.** Every progress note for the goal, newest first, each with its date and mood. If there are none, write about the goal in your journal.
+- **Read the Progress notes.** Every progress note for the goal, newest first, each with its date and mood. Progress notes come from your journal: when you write about a goal there, Jarvis saves a note against it. Until then the section says "No progress notes yet."
 - **See a parent roll up its sub-goals.** A parent's habits, History and Progress notes include its sub-goals'. Habits from a sub-goal appear under its name, and a Done item from one says which sub-goal it belongs to.
 - **Filter tasks by goal** on the [Tasks](/modules/tasks/) page.
 
