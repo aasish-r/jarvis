@@ -1,26 +1,5 @@
 import api from "./client";
-import type {
-  GoalHistoryResponse,
-  TransformationCalendarResponse,
-} from "../types/progress";
-
-export async function getTransformationCalendar(params: {
-  goalId?: string | null;
-  start: string;
-  end: string;
-}): Promise<TransformationCalendarResponse> {
-  const res = await api.get<TransformationCalendarResponse>(
-    "/progress/transformation-calendar",
-    {
-      params: {
-        goal_id: params.goalId ?? undefined,
-        start: params.start,
-        end: params.end,
-      },
-    },
-  );
-  return res.data;
-}
+import type { GoalHistoryResponse } from "../types/progress";
 
 /**
  * A goal's history (#554): done items per day for `[start, end]` (inclusive

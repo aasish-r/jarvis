@@ -78,32 +78,6 @@ describe("queryKeys", () => {
     expect(queryKeys.notes.tags()).toEqual(["noteTags"]);
   });
 
-  it("scopes the transformation calendar by goal and month", () => {
-    expect(queryKeys.progress.transformationCalendar()).toEqual([
-      "progress",
-      "transformation-calendar",
-    ]);
-    expect(queryKeys.progress.transformationCalendar("g1")).toEqual([
-      "progress",
-      "transformation-calendar",
-      "g1",
-    ]);
-    expect(queryKeys.progress.transformationCalendar("g1", "2026-09")).toEqual([
-      "progress",
-      "transformation-calendar",
-      "g1",
-      "2026-09",
-    ]);
-    // The disabled initial state keeps its own key: null is an identity, only
-    // an omitted argument is the namespace.
-    expect(queryKeys.progress.transformationCalendar(null, "2026-09")).toEqual([
-      "progress",
-      "transformation-calendar",
-      null,
-      "2026-09",
-    ]);
-  });
-
   it("scopes the goal history by goal and month", () => {
     expect(queryKeys.progress.goalHistory()).toEqual([
       "progress",
@@ -122,7 +96,7 @@ describe("queryKeys", () => {
     ]);
   });
 
-  it("covers the ProgressCalendar per-date families", () => {
+  it("covers the completed-tasks per-date family", () => {
     // Completed tasks for a day (the `tasks` resource owns the family).
     expect(queryKeys.tasks.completedByDate()).toEqual(["tasks"]);
     expect(queryKeys.tasks.completedByDate("2026-09-16")).toEqual([
@@ -130,26 +104,6 @@ describe("queryKeys", () => {
       "2026-09-16",
     ]);
     expect(queryKeys.tasks.completedByDate(null)).toEqual(["tasks", null]);
-
-    // Goal-progress notes for a day (the `progress` resource owns the family).
-    expect(queryKeys.goalProgress()).toEqual(["goal-progress"]);
-    expect(queryKeys.goalProgress("2026-09-16", ["g1", "g2"])).toEqual([
-      "goal-progress",
-      "2026-09-16",
-      ["g1", "g2"],
-    ]);
-    expect(queryKeys.goalProgress(null, [])).toEqual([
-      "goal-progress",
-      null,
-      [],
-    ]);
-
-    // One goal's notes sit under the same prefix, so the Effects refresh them.
-    expect(queryKeys.goalProgressForGoal("g1")).toEqual([
-      "goal-progress",
-      "goal",
-      "g1",
-    ]);
   });
 
   it("covers the foods search keys", () => {

@@ -51,7 +51,7 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
     createdId = ((await created.json()) as { id: string }).id;
 
     // AC8: grouped by domain, each group under a "used when" heading.
-    await page.goto("/settings");
+    await page.goto("/settings/memory");
     await expect(
       page.getByRole("heading", { name: "What Jarvis knows" }),
     ).toBeVisible();
@@ -135,13 +135,13 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
       page.getByText(/compliance|rules? (held|broken|followed)|guidelines?/i),
     ).toHaveCount(0);
 
-    // AC17: no learning card in the coach margin, no Learning outcomes on Progress.
+    // AC17: no learning card in the coach margin, no Learning outcomes on Goals.
     await page.goto("/tasks");
     const margin = page.getByTestId("coach-margin").first();
     if ((await margin.count()) > 0) {
       await expect(margin.getByText(/learning/i)).toHaveCount(0);
     }
-    await page.goto("/progress");
+    await page.goto("/goals");
     await expect(page.getByRole("navigation").first()).toBeVisible();
     await expect(page.getByText("Learning outcomes")).toHaveCount(0);
   } finally {

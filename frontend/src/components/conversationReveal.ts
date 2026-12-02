@@ -12,3 +12,16 @@ export const ConversationRevealContext = createContext<() => void>(() => {});
 export function useRevealConversation(): () => void {
   return useContext(ConversationRevealContext);
 }
+
+/**
+ * Makes the Side Panel visible after something opens in it from the
+ * Conversation (#556: "Saved under …" opens the memory in the Pane). On the
+ * phone home the Conversation is a Drawer over the Pane, so this closes it;
+ * elsewhere the Pane already sits beside the Conversation. Outside the shell it
+ * is a no-op.
+ */
+export const PaneRevealContext = createContext<() => void>(() => {});
+
+export function useRevealPane(): () => void {
+  return useContext(PaneRevealContext);
+}

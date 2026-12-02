@@ -51,7 +51,7 @@ test("a private fact is saved privately, hidden in Settings, replaceable and for
     await expect(page.getByText("••••").first()).toBeVisible();
 
     // AC1: Settings → What Jarvis knows lists the PAN hidden, with Replace/Forget.
-    await page.goto("/settings");
+    await page.goto("/settings/memory");
     await expect(
       page.getByRole("heading", { name: "What Jarvis knows" }),
     ).toBeVisible();

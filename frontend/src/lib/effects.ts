@@ -29,31 +29,23 @@ export const EFFECT_RESOURCES = {
     // A quota log is an ordinary task create, so the week summary's derived
     // cards refresh from the same `tasks` effect that refreshes the board.
     queryKeys.tasks.quotas(),
-    // A task write can be a commitment tick, so the goal week read, the Goals
-    // page's history and the Progress calendar would otherwise disagree with Today.
+    // A task write can be a commitment tick, so the goal week read and the
+    // Goals page's history would otherwise disagree with Today.
     queryKeys.goals(),
-    queryKeys.progress.transformationCalendar(),
     queryKeys.progress.goalHistory(),
-    queryKeys.goalProgress(),
   ],
   goals: () => [
     queryKeys.goals(),
     // A goal with a measure leads the Health page and draws its target (#555).
     queryKeys.health.page(),
-    queryKeys.progress.transformationCalendar(),
     queryKeys.progress.goalHistory(),
-    queryKeys.goalProgress(),
   ],
   notes: () => [
     queryKeys.notes.list(),
     queryKeys.notes.lists(),
     queryKeys.notes.tags(),
   ],
-  progress: () => [
-    queryKeys.progress.transformationCalendar(),
-    queryKeys.progress.goalHistory(),
-    queryKeys.goalProgress(),
-  ],
+  progress: () => [queryKeys.progress.goalHistory()],
   // Weigh-ins, meals and workouts are Health cards (#555).
   fitness: () => [queryKeys.fitness.all(), queryKeys.health.page()],
   // Sleep's only cached reader is the Health page's Sleep card (#555).
@@ -85,7 +77,10 @@ export const EFFECT_RESOURCES = {
   // The backend token is `profiles` (plural), emitted by the profiles service.
   profiles: () => [queryKeys.profiles()],
   // The backend token is `memory` (singular, the resource a write dirties).
-  memory: () => [queryKeys.memories()],
+  // A memory write also refreshes the Conversation: its "Saved under …"
+  // markers read the memory's current group and whether it is still active
+  // (#556), and ambient Pane writes do not refetch the thread themselves.
+  memory: () => [queryKeys.memories(), queryKeys.conversation()],
   mental: () => [queryKeys.mental.all()],
   // The coach's own reads. A digest or weekly-review answer declares
   // `coaching`, which invalidates the day line and the plan-vs-actual together

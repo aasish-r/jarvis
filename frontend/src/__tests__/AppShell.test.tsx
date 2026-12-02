@@ -158,6 +158,9 @@ function NavHarness() {
       <span data-testid="loc-path">{location.pathname}</span>
       <span data-testid="loc-key">{location.key}</span>
       <button onClick={() => navigate("/goals")}>Open goals</button>
+      <button onClick={() => navigate("/settings/coach")}>
+        Open settings coach
+      </button>
       <button onClick={() => navigate("/")}>Open home</button>
       <button onClick={() => navigate(-1)}>Go back</button>
     </div>
@@ -189,6 +192,10 @@ function renderShell(initialEntry: string) {
                       <RevealButton />
                     </div>
                   }
+                />
+                <Route
+                  path="settings/:section"
+                  element={<div>Settings workspace</div>}
                 />
               </Route>
             </Routes>
@@ -243,16 +250,18 @@ describe("AppShell", () => {
   it("keeps the Conversation present alongside a workspace route", () => {
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/goals"]}>
-          <Routes>
-            <Route
-              path="/"
-              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-            >
-              <Route path="goals" element={<div>Goals page</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/goals"]}>
+            <Routes>
+              <Route
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route path="goals" element={<div>Goals page</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
 
@@ -263,19 +272,21 @@ describe("AppShell", () => {
   it("keeps the Conversation present on nested workspace routes", () => {
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/health/access"]}>
-          <Routes>
-            <Route
-              path="/"
-              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-            >
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/health/access"]}>
+            <Routes>
               <Route
-                path="health/access"
-                element={<div>Health access page</div>}
-              />
-            </Route>
-          </Routes>
-        </MemoryRouter>
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route
+                  path="health/access"
+                  element={<div>Health access page</div>}
+                />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
 
@@ -305,16 +316,18 @@ describe("AppShell", () => {
     ];
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/"]}>
-          <Routes>
-            <Route
-              path="/"
-              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-            >
-              <Route index element={<div />} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <Routes>
+              <Route
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route index element={<div />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
 
@@ -375,6 +388,18 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByText("Go back"));
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Conversation collapsed while moving between Settings sections", () => {
+    // #556: each section is its own history entry, but they are one page.
+    renderShell("/settings/you");
+    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Open settings coach"));
+
+    expect(screen.getByTestId("loc-path")).toHaveTextContent("/settings/coach");
     expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
   });
 
@@ -446,16 +471,18 @@ describe("AppShell", () => {
     ];
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/"]}>
-          <Routes>
-            <Route
-              path="/"
-              element={<AppShell userName="Test User" onLogout={vi.fn()} />}
-            >
-              <Route index element={<div />} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <Routes>
+              <Route
+                path="/"
+                element={<AppShell userName="Test User" onLogout={vi.fn()} />}
+              >
+                <Route index element={<div />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </QueryClientProvider>,
     );
 

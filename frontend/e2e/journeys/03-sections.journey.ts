@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 import { watchErrors } from "../support";
 
 // Every authenticated route in frontend/src/App.tsx (the dev-only
-// /design-system route is excluded).
+// /design-system route is excluded). /progress redirects to /goals, so it has
+// no screen of its own (journey 11 covers the redirect).
 const ROUTES = [
   "/",
   "/journal",
   "/goals",
   "/notes",
-  "/progress",
   "/tasks",
   "/money",
   "/planner",

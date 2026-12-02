@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/mental", () => ({
@@ -61,9 +62,11 @@ import { MentalFocusDashboard } from "../../components/MentalFocusDashboard";
 function wrap() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
-    <QueryClientProvider client={qc}>
-      <MentalFocusDashboard date="2026-06-27" />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={qc}>
+        <MentalFocusDashboard date="2026-06-27" />
+      </QueryClientProvider>
+    </MemoryRouter>
   );
 }
 
@@ -78,6 +81,10 @@ describe("MentalFocusDashboard", () => {
     expect(screen.queryByText("Coaching")).not.toBeInTheDocument();
     expect(screen.queryByText(/grounded coaching/i)).not.toBeInTheDocument();
     expect(screen.getByText("Progress")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /manage rules/i })).toHaveAttribute(
+      "href",
+      "/settings/memory",
+    );
 
     fireEvent.click(screen.getByRole("checkbox", { name: /10m meditation/i }));
 

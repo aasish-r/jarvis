@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
+import { settingsPath } from "../lib/settingsSections";
 import {
   useCreateMentalFocusHabit,
   useDeleteMentalFocusHabit,
@@ -123,9 +125,12 @@ export function MentalFocusDashboard({ date }: { date: string }) {
               <span className="text-text-muted">{rule.detail}</span>
             </div>
           ))}
-          <a className="text-xs text-accent-gold" href="/settings">
+          <Link
+            className="text-xs text-accent-gold"
+            to={settingsPath("memory")}
+          >
             Manage rules
-          </a>
+          </Link>
         </div>
         <div className="mt-4 border-t border-border-subtle pt-3">
           <div className="flex items-center justify-between">

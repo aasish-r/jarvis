@@ -118,11 +118,11 @@ the on/off map:
 
 ## Frontend
 
-- `frontend/src/pages/Settings.tsx`, `frontend/src/hooks/useSettings.ts`, `frontend/src/api/settings.ts`, `frontend/src/types/settings.ts`, `frontend/src/components/ConsentPanel.tsx` (the four switches), `frontend/src/ui/Toggle.tsx` (the switch primitive).
-- There is no push-level control in the Settings UI yet; the value is editable through the `settings.update` capability and `PATCH /api/settings`.
+- `frontend/src/pages/Settings.tsx` (a rail of six sections beside one section's panels; addresses `/settings/<section>`, `/settings` opens You, `/settings?gcal=…` opens Connections; a list-then-section layout on a phone), `frontend/src/components/settings/` (`SettingsRail`, `SettingsSectionPanels`), `frontend/src/hooks/useSettingsSectionStates.ts` (the rail's one-line state per section, from queries the panels already run), `frontend/src/lib/settingsSections.ts`, `frontend/src/hooks/useSettings.ts`, `frontend/src/api/settings.ts`, `frontend/src/types/settings.ts`, `frontend/src/components/ConsentPanel.tsx` (the four switches), `frontend/src/components/CoachMethodsPanel.tsx` (the five method toggles and the push-level select), `frontend/src/ui/Toggle.tsx` (the switch primitive).
+- The Coach section's `CoachMethodsPanel` has the push-level control (Witness … Rigorous); the same value is editable through the `settings.update` capability and `PATCH /api/settings`.
 
 ## Tests
 
 - Backend: `backend/tests/domains/test_settings.py`, `backend/tests/test_settings_capabilities.py`, `backend/tests/test_push_level.py` (semantics + gating of notifications, suggestions and reflections), `backend/tests/test_coach_consent.py` (consent defaults, enforcement, no deletion), `backend/tests/domains/test_coach_sources_migration.py` (M2 up/down), `backend/tests/domains/test_coach_methods.py` and `backend/tests/test_capabilities_coaching_methods.py` (#184 method set).
-- Frontend: `frontend/src/__tests__/ui-toggle.test.tsx`, `frontend/src/__tests__/components/ConsentPanel.test.tsx`. There is no method-set UI yet.
+- Frontend: `frontend/src/__tests__/ui-toggle.test.tsx`, `frontend/src/__tests__/components/ConsentPanel.test.tsx`. `frontend/src/__tests__/pages/Settings.test.tsx` and `frontend/src/__tests__/components/settings/` (rail, sections, state lines).
 

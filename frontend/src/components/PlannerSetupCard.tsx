@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGCalConnection } from "../hooks/useGCalConnection";
+import { settingsPath } from "../lib/settingsSections";
 
 interface PlannerSetupCardProps {
   hasScheduledBlocks: boolean;
@@ -60,7 +61,7 @@ export function PlannerSetupCard({
       label: "Connect Google Calendar",
       description: "Import your meetings so Jarvis can plan around them.",
       ctaLabel: "Connect Google Calendar",
-      ctaAction: () => navigate("/settings"),
+      ctaAction: () => navigate(settingsPath("connections")),
     },
     {
       label: "Schedule your first task",

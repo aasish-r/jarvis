@@ -88,6 +88,8 @@ export function useWellbeingPanel() {
     webDomains,
     androidApps,
     domainsLoading: domainsQ.isLoading,
+    /** True only once the tracked items have loaded (not after a failure). */
+    domainsLoaded: domainsQ.isSuccess,
 
     linkCode: code,
     linkExpiresAt: codeExpiresAt,
