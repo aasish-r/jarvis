@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-test("a goal's name opens its detail with progress, and Escape closes it", async ({
+test("a goal opens on the Goals page with its progress notes, newest first, and a note added elsewhere appears without a reload", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   // The name carries a unique token, so parallel runs never collide.
   const name = `E2E goal detail ${String(Date.now()).slice(-7)}`;
 
@@ -15,10 +16,16 @@ test("a goal's name opens its detail with progress, and Escape closes it", async
   // Seed through the API: one goal with an older and a newer progress note.
   const created = await page.request.post("/api/goals", {
     headers,
-    data: { name, why: "Prove the dialog works", life_area: "personal" },
+    data: { name, why: "Prove the Goals page works", life_area: "personal" },
   });
   expect(created.ok()).toBeTruthy();
   const goalId = (await created.json()).id as string;
+  const other = await page.request.post("/api/goals", {
+    headers,
+    data: { name: `${name} other`, life_area: "personal" },
+  });
+  expect(other.ok()).toBeTruthy();
+  const otherId = (await other.json()).id as string;
 
   try {
     const notes = [
@@ -33,47 +40,51 @@ test("a goal's name opens its detail with progress, and Escape closes it", async
       expect(res.ok()).toBeTruthy();
     }
 
-    // AC1: tapping the goal's name opens a dialog titled with that name.
+    // The goal's row in the list opens its detail in place (no dialog).
     await page.goto("/goals");
-    const nameButton = page.getByRole("button", { name, exact: true });
-    await nameButton.click();
-    const dialog = page.getByRole("dialog", { name });
-    await expect(dialog).toBeVisible();
+    const list = page.getByRole("navigation", { name: "Goals" });
+    await list.getByTestId(`goal-row-${goalId}`).click();
+    await expect(page).toHaveURL(new RegExp(`goal=${goalId}$`));
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const detail = page.getByRole("region", { name });
+    await expect(detail).toBeVisible();
+    await expect(page.getByTestId("goal-workspace-header")).toContainText(name);
 
-    // AC2: every note is listed, newest first, with its mood marker.
-    const newer = dialog.getByText("E2E newer note");
-    const older = dialog.getByText("E2E older note");
-    await expect(newer).toBeVisible();
-    await expect(older).toBeVisible();
-    const newerBox = await newer.boundingBox();
-    const olderBox = await older.boundingBox();
-    expect(newerBox!.y).toBeLessThan(olderBox!.y);
-    await expect(
-      dialog.getByRole("img", { name: "Mood 5 of 5" }),
-    ).toBeVisible();
-    await expect(
-      dialog.getByRole("img", { name: "Mood 2 of 5" }),
-    ).toBeVisible();
+    // Every note is in the Progress notes feed, newest first, with its mood.
+    const feed = page.getByTestId("goal-progress-note");
+    await expect(feed).toHaveCount(2);
+    await expect(feed.nth(0)).toContainText("E2E newer note");
+    await expect(feed.nth(0)).toContainText("5 of 5");
+    await expect(feed.nth(1)).toContainText("E2E older note");
+    await expect(feed.nth(1)).toContainText("2 of 5");
 
-    // AC5: Escape closes it and focus returns to the goal name.
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name })).toHaveCount(0);
-    await expect(nameButton).toBeFocused();
+    // Notes never appear in the History day panel.
+    await expect(page.getByTestId("goal-history-day-panel")).not.toContainText(
+      "E2E newer note",
+    );
 
-    // AC7: a note written outside this browser (no Effects reach the page)
-    // shows when the dialog reopens, without reloading.
-    const today = new Date().toISOString().slice(0, 10);
+    // A note written outside this browser (no Effects reach the page) shows
+    // when the goal is opened again, without reloading.
+    const today = new Date();
+    const iso = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
     const third = await page.request.post(`/api/goals/${goalId}/progress`, {
       headers,
-      data: { date: today, sentiment: 4, note: "E2E reopen note" },
+      data: { date: iso, sentiment: 4, note: "E2E reopen note" },
     });
     expect(third.ok()).toBeTruthy();
-    await nameButton.click();
-    await expect(
-      page.getByRole("dialog", { name }).getByText("E2E reopen note"),
-    ).toBeVisible();
+    // Open another goal, then this one again: the sections refetch on mount.
+    await list.getByTestId(`goal-row-${otherId}`).click();
+    await list.getByTestId(`goal-row-${goalId}`).click();
+    await expect(page.getByTestId("goal-progress-note").first()).toContainText(
+      "E2E reopen note",
+    );
   } finally {
     // Always remove the seeded goal, even when an assertion failed.
+    await page.request.delete(`/api/goals/${otherId}`, { headers });
     await page.request.delete(`/api/goals/${goalId}`, { headers });
   }
 });
