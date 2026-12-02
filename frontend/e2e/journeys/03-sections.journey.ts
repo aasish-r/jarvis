@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { watchErrors } from "../support";
 
-// Every authenticated route in frontend/src/App.tsx (the dev-only
+// Every authenticated route (/fitness and /mental-health now redirect, see
+// journey 13) in frontend/src/App.tsx (the dev-only
 // /design-system route is excluded). /progress redirects to /goals, so it has
 // no screen of its own (journey 11 covers the redirect).
 const ROUTES = [
@@ -12,9 +13,8 @@ const ROUTES = [
   "/tasks",
   "/money",
   "/planner",
-  "/fitness",
-  "/mental-health",
   "/health",
+  "/focus",
   "/health/access",
   "/health/visit-brief",
   "/settings",
@@ -43,12 +43,20 @@ test("the top navigation moves between the main sections", async ({ page }) => {
 
   for (const [verb, url] of [
     ["Reflect", /\/journal$/],
-    ["Health", /\/fitness$/],
+    ["Health", /\/health$/],
+    ["Focus", /\/focus$/],
     ["Planner", /\/tasks$/],
     ["Money", /\/money$/],
   ] as const) {
     await nav.getByRole("link", { name: verb }).click();
     await expect(page).toHaveURL(url);
+  }
+
+  // One Health entry and a Focus entry; the old labels are gone (#555).
+  for (const old of ["Physical", "Mental", "Wholistic Health View"]) {
+    await expect(nav.getByRole("link", { name: old, exact: true })).toHaveCount(
+      0,
+    );
   }
 
   await page.getByRole("link", { name: "Today" }).first().click();
