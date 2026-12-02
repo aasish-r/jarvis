@@ -119,8 +119,14 @@ async def test_goals_list_view_component_is_registered(db, sample_user):
 
 @pytest.mark.asyncio
 async def test_list_goals_capability_reads_goals_and_surfaces_a_view(db, sample_user):
-    await _create_goal(db, sample_user, name="Run a marathon", target_value=42.2, target_unit="km")
-    await _create_goal(db, sample_user, name="Read more", status="inactive")
+    marathon = await _create_goal(
+        db, sample_user, name="Run a marathon", target_value=42.2, target_unit="km"
+    )
+    reading = await _create_goal(db, sample_user, name="Read more", status="inactive")
+    # Goals list oldest first; one transaction gives both the same created_at.
+    marathon.created_at = datetime(2026, 1, 1, 9, 0)
+    reading.created_at = datetime(2026, 1, 2, 9, 0)
+    await db.flush()
 
     capability = build_default_registry().get("goals.list")
     result = await capability.run(_ctx(db, sample_user), ListGoalsInput())
