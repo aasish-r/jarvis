@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { HealthCard } from "../../components/health/HealthCard";
 import { addDays, todayLocalIso } from "../../lib/dates";
+import type { AxiosAdapter } from "axios";
+import api from "../../api/client";
 import { getDashboard, getMeals } from "../../api/fitness";
 import type { HealthCardChart, HealthCardData } from "../../types/healthPage";
 
@@ -314,5 +316,68 @@ describe("HealthCard", () => {
     await waitFor(() =>
       expect(getDashboard).toHaveBeenCalledWith(addDays(todayLocalIso(), -1)),
     );
+  });
+
+  it("opens Episodes ▾ in place for a condition card and closes it again", async () => {
+    const detail = {
+      id: "back",
+      domain: "physical",
+      display_name: "Lower-back pain",
+      normalized_name: "lower-back pain",
+      primary_category: "Pain",
+      merged_into_id: null,
+      created_at: "",
+      updated_at: "",
+      first_reported_date: null,
+      latest_reported_date: null,
+      reported_day_count: 0,
+      observed_runs: [],
+      period_overlap: null,
+      occurrences: [],
+    };
+    const adapter: AxiosAdapter = async (config) => ({
+      data: detail,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config,
+    });
+    const original = api.defaults.adapter;
+    api.defaults.adapter = adapter;
+    const onFooterLink = vi.fn();
+    try {
+      render(
+        wrap(
+          <HealthCard
+            onFooterLink={onFooterLink}
+            card={card({
+              key: "condition:back",
+              kind: "condition",
+              title: "Lower-back pain",
+              footer: [
+                { text: "Last episode Dec 2", link: null },
+                { text: "Episodes ▾", link: "episodes:back" },
+              ],
+            })}
+          />,
+        ),
+      );
+      const toggle = screen.getByRole("button", { name: "Episodes ▾" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      expect(
+        await screen.findByRole("region", {
+          name: "Lower-back pain episodes",
+        }),
+      ).toBeInTheDocument();
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(onFooterLink).not.toHaveBeenCalled();
+      fireEvent.click(toggle);
+      expect(
+        screen.queryByRole("region", { name: "Lower-back pain episodes" }),
+      ).not.toBeInTheDocument();
+    } finally {
+      api.defaults.adapter = original;
+    }
   });
 });

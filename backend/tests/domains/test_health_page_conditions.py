@@ -158,7 +158,10 @@ async def test_owner_sees_one_card_per_open_condition(client, db):
         "highlight": True,
     }
     assert [point["y"] for point in chart["points"]][-6:] == [0, 1, 0, 0, 1, 2]
-    assert back["footer"] == [{"text": "Last episode Dec 2", "link": None}]
+    assert back["footer"] == [
+        {"text": "Last episode Dec 2", "link": None},
+        {"text": "Episodes ▾", "link": f"episodes:{issues['back'].id}"},
+    ]
 
     assert anxiety["value"] == "None this week"
     assert anxiety["needs_attention"] is False
@@ -212,7 +215,11 @@ async def test_condition_footer_opens_its_visit_brief(client, db):
         "brief_id": upcoming.id,
     } in body["needs_attention"]
     anxiety = _cards(body)[f"condition:{issues['anxiety'].id}"]
-    assert all(item["link"] is None for item in anxiety["footer"])
+    # No brief covers anxiety: its only link is Episodes ▾.
+    assert [item["link"] for item in anxiety["footer"]] == [
+        None,
+        f"episodes:{issues['anxiety'].id}",
+    ]
 
 
 async def test_cycle_card_comes_from_imported_data_not_the_sex_field(client, db):
@@ -284,9 +291,14 @@ async def test_shared_viewer_sees_conditions_and_cycle_only_with_period_access(c
     assert viewer["is_owner"] is False
     assert set(_cards(viewer)) == condition_keys | {"cycle"}
     assert viewer["resolved"] == ["Knee ache"]
-    # Briefs open only for the owner or a manager, so a viewer's footer links nowhere.
+    # Briefs open only for the owner or a manager, so a viewer's condition footer links
+    # only to Episodes ▾ (AC25: the list opens for a viewer; the client hides the writes).
     for card in viewer["cards"]:
-        assert all(item["link"] is None for item in card["footer"])
+        links = [item["link"] for item in card["footer"] if item["link"]]
+        if card["kind"] == "condition":
+            assert links == [f"episodes:{card['key'].removeprefix('condition:')}"]
+        else:
+            assert links == []
         assert card["empty_line"] is None
     assert all(row["brief_id"] is None for row in viewer["needs_attention"])
     text = json.dumps(viewer)

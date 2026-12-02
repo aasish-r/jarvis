@@ -7,6 +7,7 @@ import type { HealthCardData, HealthFooterLink } from "../../types/healthPage";
 import { DayMealsList } from "../DayMealsList";
 import { DayWorkoutsList } from "../DayWorkoutsList";
 import { HealthCardChartView } from "./HealthCardChart";
+import { ConditionEpisodes } from "./ConditionEpisodes";
 import { HealthCardMenu } from "./HealthCardMenu";
 
 /**
@@ -14,8 +15,9 @@ import { HealthCardMenu } from "./HealthCardMenu";
  * + ⋯ menu, one sentence, one chart with its range named, a footer.
  *
  * The Health page (T6) passes `card` and the two callbacks. `day_meals` and
- * `day_workouts` footer links open Day ▾ inside the card; other links
- * (visit brief, goal) go to `onFooterLink`.
+ * `day_workouts` footer links open Day ▾ inside the card, and `episodes:<id>`
+ * opens Episodes ▾ (a condition's episodes, with edit, delete and merge);
+ * other links (visit brief, goal) go to `onFooterLink`.
  */
 export interface HealthCardProps {
   card: HealthCardData;
@@ -26,6 +28,8 @@ export interface HealthCardProps {
 }
 
 type DayPanel = "day_meals" | "day_workouts";
+
+const EPISODES_PREFIX = "episodes:";
 
 function dayLabel(date: string, today: string): string {
   if (date === today) return "Today";
@@ -127,11 +131,14 @@ function GoalFooter({ goal }: { goal: NonNullable<HealthCardData["goal"]> }) {
 
 export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
   const [panel, setPanel] = useState<DayPanel | null>(null);
+  const [episodesOpen, setEpisodesOpen] = useState(false);
   const today = todayLocalIso();
 
   const openLink = (link: HealthFooterLink) => {
     if (link === "day_meals" || link === "day_workouts") {
       setPanel((p) => (p === link ? null : link));
+    } else if (link.startsWith(EPISODES_PREFIX)) {
+      setEpisodesOpen((open) => !open);
     } else {
       onFooterLink?.(link);
     }
@@ -140,6 +147,11 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
   const dayLink = card.footer.find(
     (f) => f.link === "day_meals" || f.link === "day_workouts",
   )?.link;
+
+  const episodesItem = card.footer.find((f) =>
+    f.link?.startsWith(EPISODES_PREFIX),
+  );
+  const episodesIssueId = episodesItem?.link?.slice(EPISODES_PREFIX.length);
 
   return (
     <Card as="article" aria-label={card.title}>
@@ -178,6 +190,11 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
                 {item.link && !isDay ? (
                   <Button
                     variant="text"
+                    aria-expanded={
+                      item.link.startsWith(EPISODES_PREFIX)
+                        ? episodesOpen
+                        : undefined
+                    }
                     onClick={() => openLink(item.link as string)}
                   >
                     {item.text}
@@ -205,6 +222,9 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
       {card.goal ? <GoalFooter goal={card.goal} /> : null}
       {panel === "day_meals" ? <MealsDay today={today} /> : null}
       {panel === "day_workouts" ? <WorkoutsDay today={today} /> : null}
+      {episodesOpen && episodesIssueId ? (
+        <ConditionEpisodes issueId={episodesIssueId} />
+      ) : null}
     </Card>
   );
 }

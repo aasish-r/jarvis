@@ -35,7 +35,10 @@ export interface HealthCardChart {
   unit: string | null;
 }
 
-/** "day_meals" | "day_workouts" | "visit_brief:<id>" | "goal:<id>" */
+/**
+ * "day_meals" | "day_workouts" | "visit_brief:<id>" | "goal:<id>" | "episodes:<id>"
+ * (a condition's Episodes ▾, opened in place in the card).
+ */
 export type HealthFooterLink = string;
 
 export interface HealthFooterItem {
