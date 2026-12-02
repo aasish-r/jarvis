@@ -1,36 +1,203 @@
-import { Card, Heading, Text } from "../../ui";
+import { useState } from "react";
+import { Button, Card, Heading, Text } from "../../ui";
+import { useFitnessDashboard } from "../../hooks/useFitnessDashboard";
+import { useMealsByDate } from "../../hooks/useMealsByDate";
+import { addDays, todayLocalIso } from "../../lib/dates";
 import type { HealthCardData, HealthFooterLink } from "../../types/healthPage";
+import { DayMealsList } from "../DayMealsList";
+import { DayWorkoutsList } from "../DayWorkoutsList";
+import { HealthCardChartView } from "./HealthCardChart";
+import { HealthCardMenu } from "./HealthCardMenu";
 
 /**
  * One card shape for everything on the Health page (#555): title + latest value
  * + ⋯ menu, one sentence, one chart with its range named, a footer.
  *
- * Contract (T1). T7 owns the full render: charts, the ⋯ menu, Day ▾. The Health
- * page (T6) only passes these props, so the two are built in parallel.
+ * The Health page (T6) passes `card` and the two callbacks. `day_meals` and
+ * `day_workouts` footer links open Day ▾ inside the card; other links
+ * (visit brief, goal) go to `onFooterLink`.
  */
 export interface HealthCardProps {
   card: HealthCardData;
   /** Pin to top / Hide from the ⋯ menu. Absent for a read-only viewer. */
   onPlace?: (placement: { pinned?: boolean; hidden?: boolean }) => void;
-  /** A footer item with a link was chosen (Day ▾, visit brief, goal). */
+  /** A footer item with a link was chosen (visit brief, goal). */
   onFooterLink?: (link: HealthFooterLink) => void;
 }
 
-export function HealthCard({ card }: HealthCardProps) {
+type DayPanel = "day_meals" | "day_workouts";
+
+function dayLabel(date: string, today: string): string {
+  if (date === today) return "Today";
+  if (date === addDays(today, -1)) return "Yesterday";
+  return new Date(date + "T12:00:00").toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function DayStepper({
+  date,
+  today,
+  onChange,
+}: {
+  date: string;
+  today: string;
+  onChange: (date: string) => void;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <Button
+        variant="text"
+        aria-label="Earlier day"
+        onClick={() => onChange(addDays(date, -1))}
+      >
+        ‹ Earlier
+      </Button>
+      <Button
+        variant="text"
+        aria-label="Later day"
+        disabled={date >= today}
+        onClick={() => onChange(addDays(date, 1))}
+      >
+        Later ›
+      </Button>
+    </span>
+  );
+}
+
+function MealsDay({ today }: { today: string }) {
+  const [date, setDate] = useState(today);
+  const { data, isLoading } = useMealsByDate(date);
+  return (
+    <DayMealsList
+      meals={isLoading ? [] : (data?.meals ?? [])}
+      selectedDate={date}
+      today={today}
+      headerControl={
+        <DayStepper date={date} today={today} onChange={setDate} />
+      }
+    />
+  );
+}
+
+function WorkoutsDay({ today }: { today: string }) {
+  const [date, setDate] = useState(today);
+  const { data } = useFitnessDashboard(date);
+  return (
+    <DayWorkoutsList
+      workouts={data?.workouts ?? []}
+      heading={
+        date === today
+          ? "Today's workouts"
+          : `Workouts · ${dayLabel(date, today)}`
+      }
+      headerControl={
+        <DayStepper date={date} today={today} onChange={setDate} />
+      }
+    />
+  );
+}
+
+function GoalFooter({ goal }: { goal: NonNullable<HealthCardData["goal"]> }) {
+  const parts = [
+    goal.progress,
+    goal.pace === "on"
+      ? "On pace"
+      : goal.pace === "behind"
+        ? "Behind pace"
+        : null,
+    ...goal.habits.map((h) => `${h.title} ${h.done}/${h.planned} this week`),
+  ].filter((p): p is string => Boolean(p));
+  if (parts.length === 0) return null;
+  return (
+    <Text variant="label" tone="secondary" data-testid="goal-footer">
+      {parts.join(" · ")}
+    </Text>
+  );
+}
+
+export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
+  const [panel, setPanel] = useState<DayPanel | null>(null);
+  const today = todayLocalIso();
+
+  const openLink = (link: HealthFooterLink) => {
+    if (link === "day_meals" || link === "day_workouts") {
+      setPanel((p) => (p === link ? null : link));
+    } else {
+      onFooterLink?.(link);
+    }
+  };
+
+  const dayLink = card.footer.find(
+    (f) => f.link === "day_meals" || f.link === "day_workouts",
+  )?.link;
+
   return (
     <Card aria-label={card.title}>
-      <Heading variant="section">{card.title}</Heading>
-      {card.value ? <Text variant="body">{card.value}</Text> : null}
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <Heading variant="section">{card.title}</Heading>
+          {card.value ? <Text variant="body">{card.value}</Text> : null}
+        </div>
+        {onPlace ? (
+          <HealthCardMenu
+            title={card.title}
+            pinned={card.pinned}
+            onPlace={onPlace}
+          />
+        ) : null}
+      </div>
       {card.sentence ? (
         <Text variant="body" tone="secondary">
           {card.sentence}
         </Text>
       ) : null}
+      {card.chart ? <HealthCardChartView chart={card.chart} /> : null}
       {card.empty_line ? (
         <Text variant="label" tone="muted">
           {card.empty_line}
         </Text>
       ) : null}
+      {card.footer.length > 0 || dayLink ? (
+        <div className="flex flex-wrap items-center gap-x-1 text-label text-text-muted">
+          {card.footer.map((item, i) => {
+            const isDay =
+              item.link === "day_meals" || item.link === "day_workouts";
+            return (
+              <span key={`${item.text}-${i}`} className="inline-flex gap-1">
+                {i > 0 ? <span aria-hidden> · </span> : null}
+                {item.link && !isDay ? (
+                  <Button
+                    variant="text"
+                    onClick={() => openLink(item.link as string)}
+                  >
+                    {item.text}
+                  </Button>
+                ) : (
+                  <span>{item.text}</span>
+                )}
+              </span>
+            );
+          })}
+          {dayLink ? (
+            <span className="inline-flex gap-1">
+              {card.footer.length > 0 ? <span aria-hidden> · </span> : null}
+              <Button
+                variant="text"
+                aria-expanded={panel === dayLink}
+                onClick={() => openLink(dayLink)}
+              >
+                Day ▾
+              </Button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {card.goal ? <GoalFooter goal={card.goal} /> : null}
+      {panel === "day_meals" ? <MealsDay today={today} /> : null}
+      {panel === "day_workouts" ? <WorkoutsDay today={today} /> : null}
     </Card>
   );
 }

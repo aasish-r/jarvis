@@ -90,6 +90,19 @@ describe("DayMealsList", () => {
     // With no meals tracked for today, all three main meals show as missing.
     expect(screen.getByText(/Breakfast — not tracked/i)).toBeInTheDocument();
   });
+  it("renders a header control beside the heading", () => {
+    render(
+      withQueryClient(
+        <DayMealsList
+          meals={[]}
+          headerControl={<button type="button">Earlier day</button>}
+        />,
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Earlier day" }),
+    ).toBeInTheDocument();
+  });
   it("expands ingredients on click", () => {
     render(withQueryClient(<DayMealsList meals={[meal]} />));
     expect(screen.queryByText("paneer")).not.toBeInTheDocument();
