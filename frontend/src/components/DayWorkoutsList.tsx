@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   useDeleteFitnessLog,
   usePatchFitnessLog,
@@ -8,19 +8,25 @@ import type { FitnessWorkoutItem } from "../types/fitness";
 interface Props {
   workouts: FitnessWorkoutItem[];
   heading?: string;
+  /** Optional control rendered next to the heading (e.g. step back a day). */
+  headerControl?: ReactNode;
 }
 
 export function DayWorkoutsList({
   workouts,
   heading = "Today's workouts",
+  headerControl,
 }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   return (
     <section className="mb-6">
-      <h2 className="text-xs uppercase tracking-wide text-text-dim mb-2">
-        {heading}
-      </h2>
+      <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
+        <h2 className="text-xs uppercase tracking-wide text-text-dim">
+          {heading}
+        </h2>
+        {headerControl}
+      </div>
       {workouts.length === 0 ? (
         <p className="italic text-sm text-text-dim py-4">
           Workouts show up here.
