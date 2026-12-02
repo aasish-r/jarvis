@@ -47,17 +47,14 @@ describe("applyEffects", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("invalidates the ProgressCalendar per-date families through their resources", async () => {
+  it("invalidates the completed-tasks family through the tasks resource", async () => {
     const client = new QueryClient();
     const tasksKey = queryKeys.tasks.completedByDate("2026-09-16");
-    const goalProgressKey = queryKeys.goalProgress("2026-09-16", ["g1"]);
     client.setQueryData(tasksKey, []);
-    client.setQueryData(goalProgressKey, []);
 
     await applyEffects(client, ["tasks", "progress"]);
 
     expect(client.getQueryState(tasksKey)?.isInvalidated).toBe(true);
-    expect(client.getQueryState(goalProgressKey)?.isInvalidated).toBe(true);
   });
 
   it("refreshes the goal week and progress reads on a task write", async () => {
@@ -67,12 +64,10 @@ describe("applyEffects", () => {
     const keys = spy.mock.calls.map(
       ([arg]) => (arg as { queryKey: unknown[] }).queryKey,
     );
-    // A task write can be a commitment tick, so the Goals card's week read, the
-    // Goals page's history and the Progress calendar must reconcile with it.
+    // A task write can be a commitment tick, so the Goals card's week read and the
+    // Goals page's history must reconcile with it.
     expect(keys).toContainEqual(queryKeys.goals());
-    expect(keys).toContainEqual(queryKeys.progress.transformationCalendar());
     expect(keys).toContainEqual(queryKeys.progress.goalHistory());
-    expect(keys).toContainEqual(queryKeys.goalProgress());
   });
 
   it("refreshes the progress reads on a goal write", async () => {
@@ -83,8 +78,6 @@ describe("applyEffects", () => {
       ([arg]) => (arg as { queryKey: unknown[] }).queryKey,
     );
     expect(keys).toContainEqual(queryKeys.goals());
-    expect(keys).toContainEqual(queryKeys.progress.transformationCalendar());
     expect(keys).toContainEqual(queryKeys.progress.goalHistory());
-    expect(keys).toContainEqual(queryKeys.goalProgress());
   });
 });

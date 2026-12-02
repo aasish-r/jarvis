@@ -14,7 +14,7 @@ import type { TaskFilter } from "../types/tasks";
  * whole-resource invalidation.
  *
  * A few entries are not resources in their own right: a sub-family owned by a
- * resource (`queryKeys.goalProgress`, covered by `progress`) or a client-owned
+ * resource (`queryKeys.progress.goalHistory`, covered by `progress`) or a client-owned
  * key with no server resource (`queryKeys.foods.search`).
  *
  * Framework-light on purpose: keys are plain readonly tuples typed as
@@ -49,9 +49,9 @@ export const queryKeys = {
       date
         ? (["tasks", "whiteboard", date] as const)
         : (["tasks", "whiteboard"] as const),
-    // Completed tasks for one day. A null date is the disabled initial state
-    // (see `ProgressCalendar`); an omitted date is the whole family, used by
-    // the `tasks` effect to invalidate every day at once.
+    // Completed tasks for one day. A null date is a disabled initial state;
+    // an omitted date is the whole family, used by the `tasks` effect to
+    // invalidate every day at once.
     completedByDate: (date?: IsoDate | null): QueryKey =>
       date === undefined ? (["tasks"] as const) : (["tasks", date] as const),
     // One task's full record for the detail editor. The bare form is the whole
@@ -126,19 +126,6 @@ export const queryKeys = {
   },
 
   progress: {
-    // `undefined` means "no identity" (the whole family, for effects); a null
-    // goal is the disabled initial state `Progress` renders before goals load,
-    // and must keep its own key so cache identity is unchanged.
-    transformationCalendar: (
-      goalId?: string | null,
-      month?: IsoDate,
-    ): QueryKey => {
-      if (goalId === undefined)
-        return ["progress", "transformation-calendar"] as const;
-      if (!month)
-        return ["progress", "transformation-calendar", goalId] as const;
-      return ["progress", "transformation-calendar", goalId, month] as const;
-    },
     // The Goals page's History + Progress notes read (#554): one key per goal
     // and visible month (`YYYY-MM`). No identity is the whole family, which the
     // `tasks`, `goals` and `progress` effects invalidate.
@@ -148,18 +135,6 @@ export const queryKeys = {
       return ["progress", "goal-history", goalId, month] as const;
     },
   },
-
-  // Goal-progress notes: fetched per goal, filtered to a day. Declared stale by
-  // the `progress` resource (see `goals/progress_service.py`), not `goals`.
-  goalProgress: (date?: IsoDate | null, goalIds?: string[]): QueryKey =>
-    date === undefined || goalIds === undefined
-      ? (["goal-progress"] as const)
-      : (["goal-progress", date, goalIds] as const),
-
-  // One goal's progress notes (the goal detail dialog). Sits under the
-  // `["goal-progress"]` prefix so the `progress`/`goals` Effects refresh it.
-  goalProgressForGoal: (goalId: string): QueryKey =>
-    ["goal-progress", "goal", goalId] as const,
 
   fitness: {
     all: (): QueryKey => ["fitness"] as const,
