@@ -139,14 +139,7 @@ class CreateGoalInput(BaseModel):
     parent_goal_id: str | None = Field(default=None, description="Optional parent goal id.")
     target_value: float | None = Field(default=None, description="Optional numeric target.")
     target_unit: str | None = Field(default=None, description="Unit for the target, e.g. 'km'.")
-    measure: GoalMeasure | None = Field(
-        default=None,
-        description=(
-            "What the goal tracks, when it is a health goal: weight, sleep, steps, "
-            "workouts or kcal. Set it for goals like 'get to 70 kg' or 'sleep 7.5 h'; "
-            "progress is then read from the logged data."
-        ),
-    )
+    measure: GoalMeasure | None = Field(default=None, description="What a health goal tracks.")
     deadline: date | None = Field(default=None, description="Optional target date.")
 
 
@@ -190,14 +183,7 @@ class UpdateGoalInput(BaseModel):
     parent_goal_id: str | None = None
     target_value: float | None = None
     target_unit: str | None = None
-    measure: GoalMeasure | None = Field(
-        default=None,
-        description=(
-            "What the goal tracks, when it is a health goal: weight, sleep, steps, "
-            "workouts or kcal. Set it for goals like 'get to 70 kg' or 'sleep 7.5 h'; "
-            "progress is then read from the logged data."
-        ),
-    )
+    measure: GoalMeasure | None = None
     current_value: float | None = Field(default=None, description="Updated progress value.")
     deadline: date | None = None
     status: str | None = Field(default=None, description="active, inactive, or completed.")
