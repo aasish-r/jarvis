@@ -180,7 +180,10 @@ def _condition_card(
     rising = this_week > last_week
 
     key = f"{CONDITION_PREFIX}{issue.id}"
-    footer = [FooterItem(text=f"Last episode {_day(latest)}")]
+    footer = [
+        FooterItem(text=f"Last episode {_day(latest)}"),
+        FooterItem(text="Episodes ▾", link=f"episodes:{issue.id}"),
+    ]
     attention: list[AttentionRow] = []
     if rising:
         attention.append(

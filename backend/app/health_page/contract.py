@@ -19,8 +19,11 @@ CONDITION_PREFIX = "condition:"
 
 CardKind = Literal["weight", "food", "sleep", "activity", "cycle", "condition"]
 ChartForm = Literal["line", "bars", "heatmap", "weekly_bars", "cycle_lengths"]
-#: Where a footer item leads. ``visit_brief:<id>`` and ``goal:<id>`` carry an id.
-FooterLink = str  # "day_meals" | "day_workouts" | "visit_brief:<id>" | "goal:<id>"
+#: Where a footer item leads. ``visit_brief:<id>``, ``goal:<id>`` and ``episodes:<id>``
+#: (a condition's Episodes ▾, opened in place) carry an id.
+FooterLink = (
+    str  # "day_meals" | "day_workouts" | "visit_brief:<id>" | "goal:<id>" | "episodes:<id>"
+)
 
 
 class ChartPoint(BaseModel):
