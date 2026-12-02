@@ -1,10 +1,17 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Settings from "../../pages/Settings";
 
-// The page is a pure composition: each panel is mocked so this suite pins the
-// page's own structure — heading, section index, and which card sits in which
-// section — without data-mocking soup.
+// The page is a composition: each panel and the state-line hook are mocked so
+// this suite pins the page's own structure — the rail, which section shows,
+// and the addresses — without data-mocking soup.
+vi.mock("../../hooks/useSettingsSectionStates", () => ({
+  useSettingsSectionStates: () => ({
+    you: "Not set up",
+    memory: "3 things · Learning on",
+  }),
+}));
 vi.mock("../../components/OAuthCallbackToast", () => ({
   OAuthCallbackToast: () => <div data-testid="oauth-toast" />,
 }));
@@ -42,124 +49,155 @@ vi.mock("../../components/WellbeingEraseCard", () => ({
   WellbeingEraseCard: () => <div data-testid="wellbeing-erase" />,
 }));
 
-const SECTION_IDS = [
-  "profile",
-  "coaching",
-  "notifications",
-  "connections",
-  "wellbeing",
-  "memory",
-] as const;
+const ORDER = [
+  "You",
+  "What Jarvis knows",
+  "Coach",
+  "Notifications",
+  "Connections",
+  "Digital wellbeing",
+];
 
-function sectionById(id: string): HTMLElement {
-  const el = document.getElementById(id);
-  if (!el) throw new Error(`missing section #${id}`);
-  return el;
+function Where() {
+  const loc = useLocation();
+  return <div data-testid="where">{loc.pathname + loc.search}</div>;
 }
 
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Where />
+      <Routes>
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/settings/:section" element={<Settings />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function stubMobile(matches: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
 describe("Settings page", () => {
-  it("renders the page heading", () => {
-    const { container } = render(<Settings />);
-
-    expect(
-      screen.getByRole("heading", { name: "Settings" }),
-    ).toBeInTheDocument();
-    // The OAuth callback toast stays mounted on the page.
-    expect(container).not.toBeNull();
-  });
-
-  it("renders a section index with one link per section, in order", () => {
-    render(<Settings />);
-
+  it("shows a rail of six sections in order, with state lines", () => {
+    renderAt("/settings");
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     const links = within(nav).getAllByRole("link");
-    expect(links).toHaveLength(SECTION_IDS.length);
-
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(
-      SECTION_IDS.map((id) => `#${id}`),
+    expect(links.map((l) => l.textContent?.slice(0, 20))).toEqual(
+      ORDER.map((label) => expect.stringContaining(label.slice(0, 20))),
     );
-    expect(links.map((link) => link.textContent)).toEqual([
-      "Profile",
-      "Coaching",
-      "Notifications",
-      "Connections",
-      "Digital wellbeing",
-      "Memory",
+    expect(links[0]).toHaveTextContent("Not set up");
+    expect(links[1]).toHaveTextContent("3 things · Learning on");
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+      "/settings/you",
+      "/settings/memory",
+      "/settings/coach",
+      "/settings/notifications",
+      "/settings/connections",
+      "/settings/wellbeing",
     ]);
   });
 
-  it("marks no section current while scroll tracking is unavailable", () => {
-    // happy-dom has an IntersectionObserver but no layout; without real
-    // rects the highlight cannot be computed, so no pill is marked at all.
-    vi.stubGlobal("IntersectionObserver", undefined);
-    render(<Settings />);
-
-    const links = screen
-      .getAllByRole("link")
-      .filter((link) => link.getAttribute("href")?.startsWith("#"));
-    links.forEach((link) => {
-      expect(link).not.toHaveAttribute("aria-current");
-    });
-    vi.unstubAllGlobals();
+  it("opens You at /settings and shows one section at a time", () => {
+    renderAt("/settings");
+    const section = screen.getByRole("region", { name: "You" });
+    expect(within(section).getByTestId("profile-form")).toBeInTheDocument();
+    expect(screen.queryByTestId("memory-panel")).toBeNull();
+    expect(screen.getByRole("link", { name: /^You/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
-  it("resolves every section link to a real section element", () => {
-    render(<Settings />);
-
-    const nav = screen.getByRole("navigation", { name: "Settings sections" });
-    within(nav)
-      .getAllByRole("link")
-      .forEach((link) => {
-        const id = link.getAttribute("href")?.replace(/^#/, "") ?? "";
-        expect(id).not.toBe("");
-        expect(document.getElementById(id)).not.toBeNull();
-      });
+  it("opens the section named in the address", () => {
+    renderAt("/settings/memory");
+    const section = screen.getByRole("region", { name: "What Jarvis knows" });
+    expect(within(section).getByTestId("memory-panel")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /^What Jarvis knows/ }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /^You/ })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 
-  it("places each panel in its section", () => {
-    render(<Settings />);
+  it("holds each section's existing panels", () => {
+    const { unmount } = renderAt("/settings/coach");
+    expect(screen.getByTestId("consent-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("coach-methods-panel")).toBeInTheDocument();
+    unmount();
 
-    expect(
-      within(sectionById("profile")).getByTestId("profile-form"),
-    ).toBeInTheDocument();
-    expect(
-      within(sectionById("coaching")).getByTestId("consent-panel"),
-    ).toBeInTheDocument();
-    expect(
-      within(sectionById("coaching")).getByTestId("coach-methods-panel"),
-    ).toBeInTheDocument();
-    expect(
-      within(sectionById("notifications")).getByTestId("notifications-panel"),
-    ).toBeInTheDocument();
+    const second = renderAt("/settings/connections");
+    for (const id of [
+      "gcal-panel",
+      "wellbeing-browser",
+      "wellbeing-android",
+      "wellbeing-devices",
+    ]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+    second.unmount();
 
-    const connections = sectionById("connections");
-    expect(within(connections).getByTestId("gcal-panel")).toBeInTheDocument();
-    expect(
-      within(connections).getByTestId("wellbeing-browser"),
-    ).toBeInTheDocument();
-    expect(
-      within(connections).getByTestId("wellbeing-android"),
-    ).toBeInTheDocument();
-    expect(
-      within(connections).getByTestId("wellbeing-devices"),
-    ).toBeInTheDocument();
+    const third = renderAt("/settings/wellbeing");
+    expect(screen.getByTestId("wellbeing-tracked")).toBeInTheDocument();
+    expect(screen.getByTestId("wellbeing-erase")).toBeInTheDocument();
+    third.unmount();
 
-    const wellbeing = sectionById("wellbeing");
-    expect(
-      within(wellbeing).getByTestId("wellbeing-tracked"),
-    ).toBeInTheDocument();
-    expect(
-      within(wellbeing).getByTestId("wellbeing-erase"),
-    ).toBeInTheDocument();
+    renderAt("/settings/notifications");
+    expect(screen.getByTestId("notifications-panel")).toBeInTheDocument();
+  });
 
+  it("picking a rail entry changes the address and the section", () => {
+    renderAt("/settings");
+    fireEvent.click(screen.getByRole("link", { name: /^Coach/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/settings/coach");
+    expect(screen.getByTestId("coach-methods-panel")).toBeInTheDocument();
+  });
+
+  it("redirects an unknown section to You", () => {
+    renderAt("/settings/nope");
+    expect(screen.getByTestId("where")).toHaveTextContent("/settings/you");
+    expect(screen.getByTestId("profile-form")).toBeInTheDocument();
+  });
+
+  it("opens Connections for the Google return and keeps the query", () => {
+    renderAt("/settings?gcal=connected");
+    expect(screen.getByTestId("where")).toHaveTextContent(
+      "/settings/connections?gcal=connected",
+    );
+    expect(screen.getByTestId("gcal-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("oauth-toast")).toBeInTheDocument();
+  });
+
+  it("lists the sections on a phone, then opens one with a way back", () => {
+    stubMobile(true);
+    renderAt("/settings");
+    expect(screen.getByRole("link", { name: /^Coach/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("profile-form")).toBeNull();
+
+    fireEvent.click(screen.getByRole("link", { name: /^What Jarvis knows/ }));
+    expect(screen.getByTestId("memory-panel")).toBeInTheDocument();
     expect(
-      within(sectionById("memory")).getByTestId("memory-panel"),
+      screen.queryByRole("navigation", { name: "Settings sections" }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("link", { name: "All settings" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/settings$/);
+    expect(
+      screen.getByRole("navigation", { name: "Settings sections" }),
     ).toBeInTheDocument();
   });
 
-  it("renders the OAuth callback toast", () => {
-    render(<Settings />);
-
+  it("keeps the OAuth callback toast mounted", () => {
+    renderAt("/settings");
     expect(screen.getByTestId("oauth-toast")).toBeInTheDocument();
   });
 });
