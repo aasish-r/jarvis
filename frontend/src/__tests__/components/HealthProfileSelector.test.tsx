@@ -9,7 +9,13 @@ vi.mock("../../contexts/HealthProfileContext", () => ({
   useHealthProfile: useHealthProfileMock,
 }));
 
+import { useLocation } from "react-router-dom";
 import { HealthProfileSelector } from "../../components/HealthProfileSelector";
+
+function VisitBriefProbe() {
+  const { search } = useLocation();
+  return <h1>Visit brief {search}</h1>;
+}
 
 function renderPill() {
   return render(
@@ -17,6 +23,7 @@ function renderPill() {
       <Routes>
         <Route path="/health" element={<HealthProfileSelector />} />
         <Route path="/health/access" element={<h1>Sharing page</h1>} />
+        <Route path="/health/visit-brief" element={<VisitBriefProbe />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -62,5 +69,52 @@ describe("HealthProfileSelector", () => {
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitem", { name: "Sharing…" }));
     expect(screen.getByRole("heading", { name: "Sharing page" })).toBeVisible();
+  });
+
+  it("starts a visit brief for the record on show, when the viewer may manage briefs", () => {
+    const profiles = [
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "manager" },
+    ];
+    useHealthProfileMock.mockReturnValue({
+      profiles,
+      profileUserId: "owner-2",
+      profile: profiles[1],
+      setProfileUserId: vi.fn(),
+      canManageBriefs: true,
+    });
+
+    renderPill();
+
+    fireEvent.click(screen.getByRole("button", { name: "Health profile" }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Prepare a visit brief…" }),
+    );
+    expect(
+      screen.getByRole("heading", {
+        name: "Visit brief ?domain=combined&profile=owner-2",
+      }),
+    ).toBeVisible();
+  });
+
+  it("offers no visit brief to a viewer who may not manage briefs", () => {
+    const profiles = [
+      { user_id: "self-1", name: "Aram", role: "owner" },
+      { user_id: "owner-2", name: "Maya", role: "viewer" },
+    ];
+    useHealthProfileMock.mockReturnValue({
+      profiles,
+      profileUserId: "owner-2",
+      profile: profiles[1],
+      setProfileUserId: vi.fn(),
+      canManageBriefs: false,
+    });
+
+    renderPill();
+
+    fireEvent.click(screen.getByRole("button", { name: "Health profile" }));
+    expect(
+      screen.queryByRole("menuitem", { name: "Prepare a visit brief…" }),
+    ).not.toBeInTheDocument();
   });
 });

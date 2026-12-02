@@ -37,7 +37,7 @@ On desktop the top bar's **Jarvis** button collapses the conversation to a slim 
 
 ### Talk to Jarvis
 
-Type in the "Message Jarvis" box. A new thread says "Ask me anything." Jarvis can look things up, make changes and open screens for you.
+Type in the "Message Jarvis" box. A new thread says "Ask me anything." Jarvis can look things up, make changes and open screens for you. On the Health page the box reads "Tell Jarvis what you ate, how you slept, or drop in a report…", with up to three prompt chips above it. A chip fills the box without sending it. A reply may end with one Health tip, for example after your third weigh-in.
 
 ### See what Jarvis opens
 
@@ -61,6 +61,8 @@ Jarvis can pull suggestions out of what you tell it, such as a possible task. Th
 Beside the board, a coach margin may show one observation, a few suggested moves under **Add to today**, **Add to this week** and **Worth a look**, and a learning card. Accepting a suggestion never creates a task by itself. Jarvis can also review your day, compare planned time with calendar time, and run a weekly review. Your daily summary and reflections are on the Journal page, not here.
 
 ### Undo and confirm
+
+A logging receipt names the day it went to, such as "for today, Wed Dec 2" or "for yesterday, …". A logged condition episode names the condition.
 
 Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. When the change is a saved memory, the line reads "Saved under <group>" with **Undo** beside it, and tapping it opens [What Jarvis knows](/modules/memory/) beside the conversation. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 

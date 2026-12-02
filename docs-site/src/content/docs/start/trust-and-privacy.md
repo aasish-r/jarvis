@@ -33,7 +33,8 @@ Every change the assistant makes is recorded in an audit trail on your account.
 - **Your data is yours alone.** Everything is scoped to your account.
 - **An AI model provider sees what it needs to answer.** To respond, Jarvis sends your messages and the records relevant to the question to an AI model provider.
 - **You control what Jarvis remembers.** **Settings › What Jarvis knows** shows everything it remembers about you, and "Saved under …" under a reply opens it. You can edit any fact, forget it, or forget everything. You can also say "forget that." See [Memory](/modules/memory/).
-- **You choose who sees your health record, and how much.** When you share it, you pick a level: a Viewer can only read, a Contributor can also add entries, and a Manager can also manage records and visit briefs. Period data has its own level. Attachments and source excerpts stay hidden from anyone you share with. See [Whole health](/modules/whole-health/).
+- **You choose who sees your health record, and how much.** When you share it, you pick a level: a Viewer can only read, a Contributor can also add entries, and a Manager can also manage records and visit briefs. Period data has its own level. Attachments and source excerpts stay hidden from anyone you share with. See [Health](/modules/whole-health/).
+- **Health writes by the assistant are narrow.** The only one is logging a symptom episode on your own health record, and it has an **Undo**. It never writes to a record shared with you. Editing, deleting, resolving and merging stay on the Health page. See [Health](/modules/whole-health/).
 - **Some areas are closed to the assistant on purpose.** It cannot read your focus or screen-time data. See [What it deliberately doesn't do](/assistant/capabilities/#what-it-deliberately-doesnt-do).
 
 ## Paired devices

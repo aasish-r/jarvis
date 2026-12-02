@@ -40,6 +40,7 @@ On a wide window the goal list is on the left and the selected goal is on the ri
 - **Look back in History.** A month calendar, Monday first, fills each past day where you did something for the goal. Move between months, and pick a day to see its **Done** list: the habits you ticked and the tasks you finished.
 - **Read the Progress notes.** Every progress note for the goal, newest first, each with its date and mood. Progress notes come from your journal: when you write about a goal there, Jarvis saves a note against it. Until then the section says "No progress notes yet."
 - **See a parent roll up its sub-goals.** A parent's habits, History and Progress notes include its sub-goals'. Habits from a sub-goal appear under its name, and a Done item from one says which sub-goal it belongs to.
+- **Measure a goal from your data.** A goal can be measured by weight, sleep, steps, workouts or kcal. Its current value then comes from what you log, so you never type progress for it. Asking Jarvis to update its progress by hand is refused with "log the data instead". The [Health page](/modules/whole-health/) shows it on the matching card, with the target, progress, pace and habits.
 - **Filter tasks by goal** on the [Tasks](/modules/tasks/) page.
 
 When you ask the assistant to show your goals, the list opens in the side panel. Tapping a goal's name there opens it on this page. How a week went is a question for Jarvis; see [Progress](/modules/progress/).

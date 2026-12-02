@@ -21,7 +21,7 @@ This page is a focus dashboard for your day. It shows your focus target, how muc
 
 ## Where to find it
 
-Top nav: **Health** → **Mental**. The address is `/mental-health`. Connecting your browser and phone happens in **Settings**: pairing in **Connections** (`/settings/connections`), and what is tracked in **Digital wellbeing** (`/settings/wellbeing`).
+Top nav: **Focus**, next to Planner. The address is `/focus`. Old `/mental-health` links redirect there. Tracking your body and conditions is on the [Health page](/modules/whole-health/). Connecting your browser and phone happens in **Settings**: pairing in **Connections** (`/settings/connections`), and what is tracked in **Digital wellbeing** (`/settings/wellbeing`).
 
 ## What you can do
 

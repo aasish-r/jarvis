@@ -12,39 +12,35 @@ covers:
   - backend/app/ai/capabilities/fitness.py
   - backend/app/ai/capabilities/nutrition.py
   - backend/app/ai/capabilities/sleep.py
-  - frontend/src/pages/Fitness.tsx
-  - frontend/src/components/FitnessDayHeader.tsx
-  - frontend/src/components/FitnessStatRow.tsx
-  - frontend/src/components/FitnessCaptureBox.tsx
   - frontend/src/components/DayMealsList.tsx
   - frontend/src/components/DayWorkoutsList.tsx
   - frontend/src/components/DietChart.tsx
   - frontend/src/components/WorkoutHeatmap.tsx
-  - frontend/src/components/ProfileSetupBanner.tsx
   - frontend/src/viewComponents/WeightTrendView.tsx
   - frontend/src/viewComponents/DeficitView.tsx
   - frontend/src/viewComponents/NutritionLogView.tsx
 ---
 
-This is where you keep a daily record of what you ate, how you moved and how much you weigh. You pick a day, log things in plain language, and read trend charts underneath. Meals live on this page too. There is no separate meals screen. Sleep has no screen at all: you log and review it by talking to the assistant.
+This is the record behind the Health page's Weight, Food, Sleep and Steps & workouts cards. You tell Jarvis what you ate, how you moved and how much you weigh, and the cards and charts update. There is no separate fitness, meals or sleep screen.
 
 ## Where to find it
 
-Top nav: **Health** → **Physical**. The address is `/fitness`. The conversation sits on the left of every screen on desktop and behind the conversation bar on mobile.
+Top nav: **Health**, at `/health`. The old `/fitness` address redirects there. The Jarvis conversation sits on the left of every screen on desktop and behind the conversation bar on mobile. On Health its box reads "Tell Jarvis what you ate, how you slept, or drop in a report…".
 
 ## What you can do
 
-- **Pick a day.** The week strip at the top lets you move between days. Dots mark days that have entries. A one-line digest shows, for example, "1,850 kcal eaten · 1 workout".
-- **Log in plain language.** Type into the box ("Log a meal, weight, workout — natural language is fine.") and press **Capture**. Meals come back as pending cards you can **Approve**, edit or dismiss. Workouts and weigh-ins from the same text are reviewed in the review bell instead of on this page. Text you type here may be processed by an AI model to pull out the meals, workouts and weights.
-- **Read the day's numbers.** Stat cards show **Weight** (with the change over 7 days), **Calories** (eaten against your target, and whether you are under or over), **Macros** (Protein, Carbs, Fat, Fiber) and **Activity burn**. A line below shows steps if your phone syncs them through Health Connect.
+- **Log in plain language.** Tell Jarvis in the conversation ("I weighed 81.4 kg today", "chicken salad with rice for lunch", "ran 5k"). There is no capture box on the page. Text you type may be processed by an AI model to pull out the meals, workouts and weights. Replies name the day they were logged for.
+- **Read the cards.** **Weight** shows your latest weigh-in and its trend. **Food** shows calories against your target and macros. **Steps & workouts** shows your activity, with steps from Health Connect if your phone syncs them. **Sleep** shows how you have slept. Each card has one chart with its range and a footer.
+- **Correct a day.** Food and Steps & workouts have **Day ▾**. Open it to change a day's meals or workouts in place.
 - **Manage the day's workouts.** Edit the exercise, duration, calories burned and notes, or delete a workout. Workouts imported from Health Connect can't be edited or deleted.
-- **Manage the day's meals.** Meals are grouped into Breakfast, Lunch, Dinner and Snack. You can edit ingredients and amounts, mark a meal as a cheat meal, delete it, or press **Skip** on an empty slot (and **Undo skip** if you change your mind).
-- **Complete your body profile.** If your profile is incomplete, a banner asks for it and takes you to **Settings › You**. Your calorie target depends on those inputs.
-- **Read the trends.** The "Trends" section has its own ranges and does not follow the day you picked. It holds a weight trend, a calorie deficit view, an "Eaten vs target" chart with 7d, 30d and 90d toggles, and a workout heatmap.
+- **Manage the day's meals.** Meals are grouped into Breakfast, Lunch, Dinner and Snack. You can edit ingredients and amounts, mark a meal as a cheat meal, delete it, or skip a meal you didn't eat.
+- **Pin or hide a card.** Use the **⋯** menu on the card.
+- **Follow a goal.** A [goal](/modules/goals/) with a measure (weight, sleep, steps, workouts or kcal) leads its card with a target line, progress and pace.
+- **Set your body profile.** Your calorie target depends on your body profile, which you set in **Settings › You**.
 
 ## Sleep
 
-Sleep has no screen of its own. You log it and review it through the assistant. You can give a bedtime, a wake time, a quality rating, or a nap. Ask for a summary of the last week (or up to 60 days) and the assistant reads it back. If you have a paired Android phone with Health Connect, it can also contribute sleep evidence in the background. Only summaries are kept, and only for 14 days.
+Sleep has a card on the Health page, and you log it through the assistant. You can give a bedtime, a wake time, a quality rating, or a nap. Ask for a summary of the last week (or up to 60 days) and the assistant reads it back. The Sleep card shows the same data. If you have a paired Android phone with Health Connect, it can also contribute sleep evidence in the background. Only summaries are kept, and only for 14 days.
 
 ## Ask Jarvis
 
@@ -57,7 +53,7 @@ Sleep has no screen of its own. You log it and review it through the assistant. 
 - "I went to bed at 11:30 and woke at 7."
 - "How has my sleep been this week?"
 
-Logging applies straight away and shows an "Undo" button. Deleting a workout, a meal or a sleep entry shows a Confirm card with **Approve** and **Reject**. See [how Jarvis asks before acting](/start/trust-and-privacy/). The assistant can't read your body profile on this page's behalf, and the weight and deficit charts it shows are the same ones you see here.
+Logging applies straight away and shows an "Undo" button. The reply names the day, for example "for today, Wed Dec 2". Deleting a workout, a meal or a sleep entry shows a Confirm card with **Approve** and **Reject**. See [how Jarvis asks before acting](/start/trust-and-privacy/). The assistant can't read your body profile for you, and the weight and deficit charts it shows are the same ones you see on Health.
 
 See [everything the assistant can do](/assistant/capabilities/).
 

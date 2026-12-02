@@ -29,6 +29,7 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Coaching](/modules/today/) | `coaching.board_context`, `coaching.methods`, `coaching.plan_vs_actual`, `coaching.review_day` | `coaching.review_week` — Run the weekly review in four steps. |
 | [Fitness](/modules/fitness/) | `fitness.deficit`, `fitness.weight_trend` | `fitness.log_workout` — Log a workout or activity (run, walk, gym, cycling, steps). |
 | [Goals](/modules/goals/) | `goals.list` | `goals.create` — Create a goal. |
+| [Health](/modules/whole-health/) | `health.summary` | `health.log_episode` — Log a symptom episode on the user's own health condition (created if new). |
 | [Journal](/modules/journal/) | `journal.read`, `journal.search` | `journal.append` — Append a passage to the user's journal for a day, creating the day's entry if needed. |
 | [Meals](/modules/fitness/) | `nutrition.log` | `nutrition.log_meal` — Log food or drink the user ate. |
 | [Money](/modules/money/) | `finance.list_transactions`, `finance.summary` | `finance.log_expense` — Record a new expense or investment. |
@@ -43,7 +44,6 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Sleep](/modules/fitness/) | `sleep.summary` | `sleep.log` — Log sleep for a night. |
 | [Tasks](/modules/tasks/) | `tasks.list` | `tasks.create` — Create a task — a commitment the user has decided to do ('add', 'capture', 'remember'). |
 | [What Jarvis knows (memory)](/modules/memory/) | `memory.list`, `memory.search` | `memory.remember` — Remember a durable fact, rule or lesson the user states, never one read elsewhere. |
-| [Whole health](/modules/whole-health/) | `health.summary` | Read-only. The owner's health record is changed in the Whole Health UI; the Assistant gets an owner-only read and no health write Capability. |
 
 ## Everything it can do, by area
 
@@ -195,13 +195,14 @@ More about this area: [Sleep](/modules/fitness/).
 | `sleep.summary` | Show the user's recent sleep as a summary. | Answers |
 | `sleep.delete_log` | Delete a sleep log. | Asks you first |
 
-### Whole health
+### Health
 
-More about this area: [Whole health](/modules/whole-health/).
+More about this area: [Health](/modules/whole-health/).
 
 | Action | What it does | Kind |
 | --- | --- | --- |
 | `health.summary` | Read the owner's own open health issues and their occurrences in the last 30 days (titles, dates, severity). | Answers |
+| `health.log_episode` | Log a symptom episode on the user's own health condition (created if new). | Does it right away |
 
 ### Journal
 
@@ -268,6 +269,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 86 actions the assistant can choose from.
-- 24 more are hidden helpers it uses only to undo a change.
+- 87 actions the assistant can choose from.
+- 25 more are hidden helpers it uses only to undo a change.
 - 19 areas covered, 13 left out on purpose (most of those are internal plumbing).

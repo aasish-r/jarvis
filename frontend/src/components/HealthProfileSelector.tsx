@@ -5,12 +5,18 @@ import { MenuItem, MenuLabel, MenuSeparator, Popover } from "../ui";
 
 /**
  * The Health page's profile pill: it switches which shared record the page
- * shows, and its menu reaches sharing management (`/health/access`). It shows
- * even with one profile, because sharing management lives behind it.
+ * shows, and its menu starts a visit brief for that record (when the viewer may
+ * manage briefs) and reaches sharing management (`/health/access`). It shows
+ * even with one profile, because both live behind it.
  */
 export function HealthProfileSelector() {
-  const { profiles, profileUserId, profile, setProfileUserId } =
-    useHealthProfile();
+  const {
+    profiles,
+    profileUserId,
+    profile,
+    setProfileUserId,
+    canManageBriefs,
+  } = useHealthProfile();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -54,6 +60,18 @@ export function HealthProfileSelector() {
             ))}
             <MenuSeparator />
           </>
+        ) : null}
+        {canManageBriefs ? (
+          <MenuItem
+            onClick={() => {
+              setOpen(false);
+              navigate(
+                `/health/visit-brief?domain=combined${viewingOther ? `&profile=${profile.user_id}` : ""}`,
+              );
+            }}
+          >
+            Prepare a visit brief…
+          </MenuItem>
         ) : null}
         <MenuItem
           onClick={() => {

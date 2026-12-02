@@ -53,7 +53,7 @@ NAMESPACES: dict[str, tuple[str, str | None]] = {
     "nutrition": ("Meals", "modules/fitness"),
     "sleep": ("Sleep", "modules/fitness"),
     "mental": ("Mental health", "modules/mental-health"),
-    "health": ("Whole health", "modules/whole-health"),
+    "health": ("Health", "modules/whole-health"),
     "journal": ("Journal", "modules/journal"),
     "reflections": ("Reflections", "modules/journal"),
     "memory": ("What Jarvis knows (memory)", "modules/memory"),
