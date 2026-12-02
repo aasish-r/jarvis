@@ -47,6 +47,18 @@ Owns the user's health record: issues and their dated occurrences, visit briefs,
 - Emits Effect `health` on writes via `write_effect(EffectResource.health)`; `journal.py` marks a confirmed suggestion `approved` only when it was pending, and refuses (raising `HealthSuggestionAlreadyResolvedError`, surfaced as `409 already_resolved`) to materialize from an already resolved suggestion.
 - `similarity.py` reads the model through an injected `LLMClient` (default `get_llm_client(model=settings.simple_model)`); quick-add extraction receives `observed_on` from `app.core.time.today` at the router boundary.
 
+## Health page read model (#555, ADR-0061)
+
+Cards are computed on every read; nothing about a card is stored except the viewer's Pin/Hide. `page/registry.py` runs the builders (`everyday.py`, `conditions.py`), then `page/assemble.py` turns their output into the page:
+
+- **Goals** (`page/goals.py`): each active goal with a `measure` links to one card (`weight` → Weight, `sleep` → Sleep, `steps`/`workouts` → Steps & workouts, `kcal` → Food; the soonest deadline wins when two goals share a card). It sets the card's `goal` (name, progress such as "1.7 of 4.1 kg lost", pace `on|behind`, and the goal's Habits with this week's done/planned from the goals commitments read) and, for weight, sleep and kcal, the chart's `target`. A goal whose measure has no data yet still adds its card, with `empty_line` "Log a weigh-in to start tracking toward 70 kg". Goals are owner-only: a shared viewer's page has none.
+  - Progress reads the same `goals/measures.py` number the Goals page shows. Weight progress runs from the last weigh-in before the goal's start day (else its first since). Pace: weight against the straight line from that baseline to the deadline (0.5 kg slack; no deadline, no pace); steps/workouts against the share of the week already past; sleep against the target (15 min slack); kcal has no pace.
+- **Needs attention** (max 3, in this order): a visit brief whose appointment is within 7 days (only for a viewer who may manage briefs; its conditions' cards are flagged); an active health goal behind pace; an open, unmerged condition with more episodes this week than last week (local Monday weeks). Builder-supplied rows come first; duplicates collapse; a row whose card is hidden is dropped. A row's card gets `needs_attention`.
+- **Pin/Hide**: hidden cards move to `hidden[]`; pinned cards carry `pinned`.
+- **Order**: pinned, then goal-linked, then needs attention, then most recent `last_activity`.
+- **Today** (max 4): figures for shown cards, goal-linked first.
+- **Day one**: for the owner, when no builder returns a card or a resolved condition and there is no health goal, the page is only `day_one: true` plus prompts (every other section empty). Hiding every card is not day one.
+
 ## Assistant read (T3/#302)
 
 - `owner_summary(db, owner_id, *, as_of, window_days=30)` in `service.py` is the owner-only read: open, unmerged issues plus their occurrences overlapping the trailing window (merged issue ids are followed so a merged-away occurrence still counts under its canonical issue). It filters `user_id == owner_id` and never consults `HealthProfileAccess`, `resolve_health_profile` or any consent path, so a shared-profile viewer cannot reach another user's record through the Assistant.
@@ -60,3 +72,4 @@ Owns the user's health record: issues and their dated occurrences, visit briefs,
 
 - `backend/tests/domains/test_health_api.py`, `test_health_occurrences.py`, `test_health_models.py`, `test_health_merges.py`, `test_health_briefs.py`, `test_health_access.py`, `test_health_attachments.py`, `test_health_journal.py`, `test_health_effects.py`, `test_health_history.py`, `test_health_migration.py`
 - `backend/tests/test_health.py`, `backend/tests/test_health_capabilities.py`
+- Health page: `backend/tests/domains/test_health_page_contract.py` (shape, Pin/Hide storage), `test_health_page_assemble.py` (order, goals, Needs attention, Today, day one)

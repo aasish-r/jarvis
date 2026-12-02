@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.goals.aggregation import detach_goal_tasks
+from app.domains.goals.measures import apply_measured_values
 from app.domains.goals.models import Goal
 
 logger = logging.getLogger(__name__)
@@ -57,13 +58,17 @@ async def _ensure_goal_parent_is_valid(
 async def list_goals(db: AsyncSession, user_id: str) -> list[Goal]:
     result = await db.execute(select(Goal).where(Goal.user_id == user_id))
     goals = list(result.scalars().all())
+    await apply_measured_values(db, user_id, goals)
     logger.debug("Listed goals user=%s count=%d", user_id, len(goals))
     return goals
 
 
 async def get_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
     result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
-    return result.scalar_one_or_none()
+    goal = result.scalar_one_or_none()
+    if goal is not None:
+        await apply_measured_values(db, user_id, [goal])
+    return goal
 
 
 async def create_goal(db: AsyncSession, user_id: str, data: dict) -> Goal:
@@ -74,6 +79,7 @@ async def create_goal(db: AsyncSession, user_id: str, data: dict) -> Goal:
     goal = Goal(user_id=user_id, **data)
     db.add(goal)
     await db.flush()
+    await apply_measured_values(db, user_id, [goal])
     write_effect(EffectResource.goals)
     logger.info("Goal created id=%s user=%s", goal.id, user_id)
     return goal
@@ -92,6 +98,7 @@ async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
         setattr(goal, key, value)
     await db.flush()
     await db.refresh(goal)
+    await apply_measured_values(db, goal.user_id, [goal])
     write_effect(EffectResource.goals)
     logger.info("Goal updated id=%s user=%s", goal.id, goal.user_id)
     return goal
@@ -105,6 +112,7 @@ async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> G
         goal.finished_at = None
     await db.flush()
     await db.refresh(goal)
+    await apply_measured_values(db, goal.user_id, [goal])
     write_effect(EffectResource.goals)
     logger.info("Goal status updated id=%s status=%s user=%s", goal.id, new_status, goal.user_id)
     return goal
