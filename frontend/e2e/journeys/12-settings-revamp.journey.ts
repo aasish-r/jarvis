@@ -39,11 +39,12 @@ test("Settings opens on a section rail with a state line per entry and section a
   for (const [i, label] of SECTIONS.entries()) {
     const link = links.nth(i);
     await expect(link).toContainText(label);
-    // AC2: a state line beyond the label.
-    const text = ((await link.innerText()) ?? "").trim();
-    expect(text.length, `${label} has a state line`).toBeGreaterThan(
-      label.length,
-    );
+    // AC2: a state line beyond the label, once its data has loaded.
+    await expect
+      .poll(async () => (await link.innerText()).trim().length, {
+        message: `${label} has a state line`,
+      })
+      .toBeGreaterThan(label.length);
   }
 
   // AC4: the address opens that section with its entry marked.
@@ -51,17 +52,19 @@ test("Settings opens on a section rail with a state line per entry and section a
     rail.getByRole("link", { name: /^What Jarvis knows/ }),
   ).toHaveAttribute("aria-current", "page");
   await expect(
-    page.getByRole("region", { name: "What Jarvis knows" }),
+    page.getByRole("region", { name: "What Jarvis knows" }).first(),
   ).toBeVisible();
 
   // AC3: picking an entry changes the address; Back returns.
   await rail.getByRole("link", { name: /^Coach/ }).click();
   await expect(page).toHaveURL(/\/settings\/coach$/);
-  await expect(page.getByRole("region", { name: "Coach" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Coach" }).first(),
+  ).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/settings\/memory$/);
   await expect(
-    page.getByRole("region", { name: "What Jarvis knows" }),
+    page.getByRole("region", { name: "What Jarvis knows" }).first(),
   ).toBeVisible();
 });
 
@@ -73,17 +76,20 @@ test("A saved memory's marker opens What Jarvis knows in the Pane at that memory
   const token = await page.evaluate(() => localStorage.getItem("jarvis_token"));
   expect(token).toBeTruthy();
   const headers = { Authorization: `Bearer ${token}` };
-  const marker = `E2E ${Math.random().toString(36).slice(2, 8)}`;
+  // The Assistant keeps the owner's words and drops anything that looks like a
+  // test code, so the fact itself carries the unique part: a locker number.
+  const marker = String(1000 + Math.floor(Math.random() * 9000));
 
   try {
     const box = page.getByRole("textbox", { name: "Message Jarvis" });
-    await box.fill(`Please remember: ${marker} no calls on Sunday mornings`);
+    await box.fill(`Please remember: my gym locker is number ${marker}`);
     await page.getByRole("button", { name: "Send" }).click();
 
     // AC7: an action marker under the reply, "Saved under <group>".
     const marked = page.getByRole("button", { name: /^Saved under / });
-    await expect(marked.first()).toBeVisible({ timeout: 90_000 });
-    await marked.first().click();
+    // The newest marker is this turn's (an earlier one may still be listed).
+    await expect(marked.last()).toBeVisible({ timeout: 90_000 });
+    await marked.last().click();
 
     // AC8: the Pane shows What Jarvis knows with the new memory marked.
     await expect(
@@ -97,10 +103,8 @@ test("A saved memory's marker opens What Jarvis knows in the Pane at that memory
       page.getByRole("textbox", { name: "Message Jarvis" }),
     ).toBeVisible();
 
-    // Forget works on it there.
+    // Forget works on it there: one tap, no confirmation (an ambient write).
     await row.getByRole("button", { name: /^Forget/ }).click();
-    const confirm = page.getByRole("button", { name: /^(Forget|Confirm)/ });
-    if ((await confirm.count()) > 0) await confirm.last().click();
     await expect(
       page.getByRole("listitem").filter({ hasText: marker }),
     ).toHaveCount(0);
