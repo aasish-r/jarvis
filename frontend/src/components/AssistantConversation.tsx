@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { listMemories } from "../api/memories";
+import { buildMemoryGroups } from "../lib/memoryGroups";
 import type { ConversationAction } from "../types/conversation";
 import {
   Button,
@@ -23,6 +25,7 @@ export function AssistantConversation() {
     send,
     clear,
     undoAction,
+    openInPane,
   } = useConversationSpine();
   const [draft, setDraft] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -41,6 +44,28 @@ export function AssistantConversation() {
    */
   async function handleClear() {
     await clear();
+    if (location.pathname !== "/") navigate("/");
+  }
+
+  /**
+   * "Saved under Planning" is a door: read memories the way Settings does and
+   * open What Jarvis knows in the Pane at that memory. The Pane lives at `/`,
+   * so a Workspace route goes home to show it; the Conversation stays in view.
+   */
+  async function openMemory(memoryId: string) {
+    const { memories, total, enabled } = await listMemories();
+    openInPane([
+      {
+        component_id: "memory.list",
+        title: "What Jarvis knows",
+        params: {
+          groups: buildMemoryGroups(memories),
+          total,
+          enabled,
+          focus_memory_id: memoryId,
+        },
+      },
+    ]);
     if (location.pathname !== "/") navigate("/");
   }
 
@@ -82,6 +107,7 @@ export function AssistantConversation() {
             content={message.content}
             actions={message.actions}
             onUndo={undoAction}
+            onOpenMemory={openMemory}
           />
         ))}
 
@@ -133,15 +159,57 @@ export function AssistantConversation() {
 function ActionList({
   actions,
   onUndo,
+  onOpenMemory,
 }: {
   actions: ConversationAction[];
   onUndo: (actionId: string) => Promise<void>;
+  onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
-      {actions.map((action) =>
-        action.undoable ? (
+      {actions.map((action) => {
+        const memory = action.memory;
+        const openable =
+          Boolean(onOpenMemory) &&
+          memory != null &&
+          !memory.private &&
+          memory.active &&
+          memory.memory_id != null;
+        if (memory && action.undoable) {
+          return (
+            <span key={action.id} className="flex items-center gap-1">
+              {openable ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    void onOpenMemory?.(memory.memory_id as string)
+                  }
+                >
+                  {action.label}
+                </Button>
+              ) : (
+                <Text variant="label">{action.label}</Text>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="undo-action"
+                disabled={pendingId !== null}
+                onClick={() => {
+                  setPendingId(action.id);
+                  void onUndo(action.id).finally(() => setPendingId(null));
+                }}
+              >
+                Undo
+              </Button>
+            </span>
+          );
+        }
+        return action.undoable ? (
           <Button
             key={action.id}
             type="button"
@@ -162,8 +230,8 @@ function ActionList({
               ? `${action.label} undone`
               : `${action.label} applied`}
           </Text>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -174,12 +242,14 @@ function MessageBubble({
   thinking,
   actions,
   onUndo,
+  onOpenMemory,
 }: {
   role: "user" | "assistant";
   content: string;
   thinking?: boolean;
   actions?: ConversationAction[];
   onUndo?: (actionId: string) => Promise<void>;
+  onOpenMemory?: (memoryId: string) => Promise<void>;
 }) {
   const isUser = role === "user";
   return (
@@ -195,7 +265,11 @@ function MessageBubble({
       </div>
       {actions && actions.length > 0 && onUndo && (
         <div className="max-w-[80%]">
-          <ActionList actions={actions} onUndo={onUndo} />
+          <ActionList
+            actions={actions}
+            onUndo={onUndo}
+            onOpenMemory={onOpenMemory}
+          />
         </div>
       )}
     </div>

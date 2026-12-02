@@ -236,6 +236,12 @@ export function useConversation() {
     [refreshConversation],
   );
 
+  // A tap on a Conversation marker opens its subject in the Side Panel: the
+  // given views replace the Panel Set, the Conversation stays where it is.
+  const openInPane = useCallback((views: ViewReference[]) => {
+    setLivePanelSet(dedupeByComponent(views));
+  }, []);
+
   return {
     conversation,
     loading,
@@ -252,6 +258,7 @@ export function useConversation() {
     startSessionResolution,
     startSuggestionReview,
     startMoneyReview,
+    openInPane,
     approvePending,
     rejectPending,
     undoAction,

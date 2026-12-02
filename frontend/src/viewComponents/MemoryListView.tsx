@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { apiErrorOf } from "../api/errors";
 import { EVERYWHERE_LIMIT, MEMORY_GROUP_SPECS } from "../types/memories";
@@ -51,6 +51,8 @@ export interface MemoryListViewPayload extends Record<string, unknown> {
   groups: MemoryListViewGroup[];
   total: number;
   enabled: boolean;
+  /** A memory to open and mark (the Conversation's "Saved under …" door). */
+  focus_memory_id?: string | null;
 }
 
 /** The quiet line both surfaces end on: memory has no add form, conversation is the way in. */
@@ -81,6 +83,11 @@ export function MemoryListView({
     payload.total ??
     groups.reduce((count, group) => count + group.items.length, 0);
   const enabled = payload.enabled !== false;
+  const focusId = payload.focus_memory_id ?? null;
+  const focusRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    focusRef.current?.scrollIntoView?.({ block: "center" });
+  }, [focusId]);
   const canInvoke = Boolean(componentId && viewActions);
   const editAction = canInvoke ? actions?.edit : undefined;
   const forgetAction = canInvoke ? actions?.forget : undefined;
@@ -240,7 +247,11 @@ export function MemoryListView({
               return (
                 <li
                   key={item.id}
-                  className="border-b border-border-subtle py-2.5 last:border-b-0"
+                  ref={item.id === focusId ? focusRef : undefined}
+                  aria-current={item.id === focusId ? "true" : undefined}
+                  className={`border-b border-border-subtle py-2.5 last:border-b-0 ${
+                    item.id === focusId ? "bg-accent-gold-pale" : ""
+                  }`}
                   data-testid={`memory-row-${item.id}`}
                 >
                   <div className="flex items-start justify-between gap-3">

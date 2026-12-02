@@ -311,3 +311,47 @@ describe("memory.list View Component", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("MemoryListView focus_memory_id", () => {
+  it("marks the focused memory and leaves the others unmarked", () => {
+    render(
+      <ViewComponentHost
+        componentId="memory.list"
+        payload={{
+          groups: [
+            {
+              key: "planning",
+              label: "Planning",
+              items: [
+                {
+                  id: "a",
+                  text: "First",
+                  category: "other",
+                  provenance: "You told me",
+                  next: null,
+                },
+                {
+                  id: "b",
+                  text: "Second",
+                  category: "other",
+                  provenance: "You told me",
+                  next: null,
+                },
+              ],
+            },
+          ],
+          total: 2,
+          enabled: true,
+          focus_memory_id: "b",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("memory-row-b")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByTestId("memory-row-a")).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+});

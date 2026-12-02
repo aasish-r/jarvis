@@ -29,6 +29,49 @@ const undoableAction = {
   undoable: true,
 };
 
+const memoryAction = (
+  over: Record<string, unknown> = {},
+  label = "Saved under Planning",
+) => ({
+  id: "action-mem",
+  capability_name: "memory.remember",
+  label,
+  status: "applied",
+  undoable: true,
+  memory: {
+    memory_id: "mem-1",
+    saved_under: "Planning",
+    private: false,
+    active: true,
+    ...over,
+  },
+});
+
+const convoState = vi.hoisted(() => ({ actions: [] as unknown[] }));
+
+vi.mock("../../api/memories", () => ({
+  listMemories: vi.fn(async () => ({
+    memories: [
+      {
+        id: "mem-1",
+        text: "Maid comes Tuesdays",
+        category: "schedule",
+        domain: "planning",
+        kind: "fact",
+        schedule: null,
+        source: "conversation",
+        source_quote: null,
+        status: "active",
+        created_at: "2026-09-11T10:00:00Z",
+        updated_at: "2026-09-11T10:00:00Z",
+        next_occurrence: null,
+      },
+    ],
+    total: 1,
+    enabled: true,
+  })),
+}));
+
 vi.mock("../../api/conversation", () => ({
   getConversation: vi.fn(async () => ({
     id: "c1",
@@ -40,7 +83,9 @@ vi.mock("../../api/conversation", () => ({
         content: "Here are your tasks.",
         created_at: "2026-09-11T10:00:00Z",
         view_references: [viewReference, confirmationReference],
-        actions: [undoableAction],
+        actions: convoState.actions.length
+          ? convoState.actions
+          : [undoableAction],
       },
     ],
   })),
@@ -62,12 +107,21 @@ import {
   undoAction,
 } from "../../api/conversation";
 import "../../viewComponents";
+import { PanelSet } from "../../components/PanelSet";
+import { useConversationSpine } from "../../components/useConversationSpine";
 import { AssistantConversation } from "../../components/AssistantConversation";
 import { ConversationSpineProvider } from "../../components/ConversationSpine";
 
 function LocationProbe() {
   const location = useLocation();
   return <span data-testid="location">{location.pathname}</span>;
+}
+
+function PaneProbe() {
+  const { panelSet } = useConversationSpine();
+  // Only the memory door's Pane: other views belong to the transcript tests' absence checks.
+  const views = panelSet.filter((view) => view.component_id === "memory.list");
+  return <PanelSet views={views} />;
 }
 
 function renderConversation(entry = "/") {
@@ -79,6 +133,7 @@ function renderConversation(entry = "/") {
       <MemoryRouter initialEntries={[entry]}>
         <ConversationSpineProvider>
           <AssistantConversation />
+          <PaneProbe />
           <LocationProbe />
         </ConversationSpineProvider>
       </MemoryRouter>
@@ -89,6 +144,37 @@ function renderConversation(entry = "/") {
 describe("AssistantConversation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    convoState.actions = [];
+  });
+
+  it("opens a saved memory in the Pane from its marker", async () => {
+    convoState.actions = [memoryAction()];
+    renderConversation();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Saved under Planning" }),
+    );
+
+    const row = await screen.findByTestId("memory-row-mem-1");
+    expect(row).toHaveAttribute("aria-current", "true");
+    expect(row).toHaveTextContent("Maid comes Tuesdays");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.getByText("Here are your tasks.")).toBeInTheDocument();
+  });
+
+  it("shows a private marker as plain text, not a button", async () => {
+    convoState.actions = [
+      memoryAction(
+        { memory_id: null, saved_under: null, private: true },
+        "Saved privately",
+      ),
+    ];
+    renderConversation();
+
+    expect(await screen.findByText("Saved privately")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Saved privately" }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps View References out of the transcript", async () => {

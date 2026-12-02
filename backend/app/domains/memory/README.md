@@ -186,6 +186,14 @@ An Expense's Note (the drawer's multi-line Comment) can state a durable spending
   are omitted, and `provenance` / `next` are preformatted strings. The View Component
   is `form="both"` with ambient `edit` → `memory.update` and `forget` →
   `memory.forget` actions.
+- The Conversation door (#556): the action marker under a `memory.remember` reply
+  reads "Saved under <group>" and is a button. Tapping it reads memories through the
+  same REST read Settings uses, builds the payload with `lib/memoryGroups`, and replaces
+  the Panel Set with `memory.list` carrying `focus_memory_id`; `MemoryListView` marks
+  that row (`aria-current="true"`) and scrolls to it. Edit, moving group and Forget there
+  are the ambient `memory.update` / `memory.forget` actions. A private save reads
+  "Saved privately", is plain text, and never carries its value; a memory no longer
+  active is plain text too.
 - Tool budget: four visible capabilities cost ~3.1k chars; the deliberate
   `test_tool_surface_budget.py` raise (2026-10-27, #290) records the measured
   60,128-char surface (still 21% below the pre-hardening surface). `memory.list`
