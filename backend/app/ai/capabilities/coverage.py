@@ -149,13 +149,9 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
             "it has no user write surface."
         ),
     ),
-    "health": Covered(
-        primary_write=None,
-        read_only_reason=(
-            "The owner's health record is changed in the Whole Health UI; the "
-            "Assistant gets an owner-only read and no health write Capability."
-        ),
-    ),
+    # #555 T10 (ADR-0062): the Assistant can log an episode on the owner's own
+    # record; edit, delete and merge stay on the Health page.
+    "health": Covered(primary_write="health.log_episode"),
     # --- Internal / derived / not-planned surfaces. -------------------------
     "events": Exempt(
         reason=(

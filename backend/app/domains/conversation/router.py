@@ -113,6 +113,10 @@ def _action_out(
     action: AssistantAction, today: date, memories: dict[str, Memory] | None = None
 ) -> ActionOut:
     label = action.capability_name.replace(".", " ").replace("_", " ").capitalize()
+    condition = (action.undo_params or {}).get("condition")
+    if action.capability_name == "health.log_episode" and isinstance(condition, str):
+        # The receipt names the condition the episode landed on (#555 T10).
+        label = f"{label} · {condition}"
     day = actions_service.recorded_day(action.capability_name, action.params or {})
     if day is not None:
         # A logging write names the day it landed on, so a wrong day is visible

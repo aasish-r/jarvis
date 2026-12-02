@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.ai.capabilities import build_default_registry
+from app.ai.capabilities.contract import PermissionScope
 from app.ai.capabilities.coverage import (
     DOMAIN_COVERAGE,
     Covered,
@@ -225,3 +226,20 @@ def test_docs_do_not_claim_every_module_while_user_facing_exemptions_exist():
             f"{', '.join(user_facing_exemptions())}. Say 'across every module it "
             f"exposes' and point at backend/app/ai/capabilities/coverage.py."
         )
+
+
+def test_health_is_covered_by_its_one_episode_write():
+    """#555 T10 (ADR-0062): the Assistant logs an episode; nothing else in health."""
+    health = DOMAIN_COVERAGE["health"]
+    registry = build_default_registry()
+
+    assert health.primary_write == "health.log_episode"
+    assert health.read_only_reason is None
+    visible_writes = sorted(
+        c.name
+        for c in registry.all()
+        if c.name.startswith("health.")
+        and not c.hidden
+        and c.permission_scope is not PermissionScope.read
+    )
+    assert visible_writes == ["health.log_episode"]
