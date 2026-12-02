@@ -7,6 +7,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.models import OwnedBase, TimestampMixin
 
 LifeArea = Literal["work", "personal"]
+#: What a goal's progress is read from (#555). ``None`` means progress is set by hand.
+GoalMeasure = Literal["weight", "sleep", "steps", "workouts", "kcal"]
+GOAL_MEASURES: tuple[str, ...] = ("weight", "sleep", "steps", "workouts", "kcal")
 
 
 class Goal(OwnedBase, TimestampMixin):
@@ -24,6 +27,8 @@ class Goal(OwnedBase, TimestampMixin):
     target_unit: Mapped[str | None] = mapped_column(String(50), nullable=True)
     current_value: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The measure this goal tracks (#555); when set, progress comes from data.
+    measure: Mapped[str | None] = mapped_column(String(20), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="active")
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

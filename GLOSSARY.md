@@ -183,6 +183,26 @@ _Avoid_: Instance, clone, series item.
 A recurring task linked to a goal, presented as that goal's habit — the days it plans this week, the days done, and the days left. It is a **view**, never a table, status or column: every number is derived from the goal-linked series and its occurrence rows. A one-off task is not a habit. Stopping the repeat (or removing the goal link) ends the habit while the history stays. The user-facing word is Habit; the data layer still calls the additive payload field `commitments` (ADR-0046).
 _Avoid_: Habit object/table, tracker, streak, habit log, commitment (as the screen word).
 
+**Condition**:
+Something the owner is dealing with over time (back pain, type 2 diabetes, anxiety), physical or mental, open or resolved. Stored as a `HealthIssue`; the screen word is Condition. Aliases and merges keep one condition per real thing. A Condition gets one Health card. Domain: `backend/app/domains/health/`.
+_Avoid_: Issue, concern, ailment (as the stored noun), tracker.
+
+**Episode**:
+One flare-up or occurrence of a Condition on a day or span, with severity, what was tried and how it went, and attachments (photos, reports). Stored as a `HealthOccurrence`.
+_Avoid_: Entry, log, incident, symptom record.
+
+**Health card**:
+One card on the Health page: a title and latest value, one sentence, one chart with its range named, and a footer. Weight, Food, Sleep, Steps & workouts, Cycle and each open Condition are Health cards. It is a **view**, never a table: a card appears the first time its kind of data exists and is computed on every read. The only stored state is the viewer's Pin to top / Hide arrangement (`UserSettings.health_page`). A goal with a `measure` decorates the card it tracks with a target line, progress and its Habits (#555, ADR-0061).
+_Avoid_: Widget (that is the Home Panel Set), tile, tracker, module, dashboard section.
+
+**Goal measure**:
+What a health goal's progress is read from: `weight`, `sleep`, `steps`, `workouts` or `kcal` (`Goal.measure`). With a measure, the goal's current value is derived from logged data and never typed in; without one, progress stays manual (#555, ADR-0061).
+_Avoid_: Metric goal, linked tracker.
+
+**Health prompt**:
+Up to three short lines above the composer while the Health page is open, built from the owner's data ("Log dinner", "Why am I short on protein?"). Tapping one fills the composer and sends nothing; nothing posts into the Conversation. At most one is a tip about a capability not yet used; a tip is never offered on two visits in a row and retires once used (#555).
+_Avoid_: Suggestion (that is the bell), nudge, onboarding tour, Journal prompt (the journal's own questions).
+
 **Progress note**:
 A dated note recorded against one goal, with how the owner felt (1–5): "ran 8 km, knee fine". It arrives from the Journal's extraction, the Assistant, or the API, and is shown only in the goal's **Progress notes** feed on the Goals page (newest first, including its sub-goals'), never in the History day panel. It is not a **Note** (the Notes module's candidate item) and not a Comment. Stored as `goal_progress`.
 _Avoid_: Note (as the bare word), win, evidence, proof, journal entry.

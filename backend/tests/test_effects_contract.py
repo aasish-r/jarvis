@@ -147,7 +147,9 @@ CLIENT_ONLY = _object_entries(SOURCE, "CLIENT_ONLY_EFFECT_RESOURCES")
 
 def test_parses_the_exported_client_maps():
     assert {"dayPlan", "tasks", "coaching"} <= set(MAPPED)
-    assert {"comments", "events", "sleep", "timetable"} <= set(UNMAPPED)
+    # `sleep` is mapped since the Health page reads it (#555).
+    assert {"comments", "events", "timetable"} <= set(UNMAPPED)
+    assert "sleep" in MAPPED
     assert set(CLIENT_ONLY) == {"conversation"}
 
 

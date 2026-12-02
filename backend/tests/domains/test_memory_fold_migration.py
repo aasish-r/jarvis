@@ -173,7 +173,10 @@ def _memories(engine) -> dict[str, dict]:
 def test_fold_is_the_single_head():
     backend_dir = Path(__file__).parents[2]
     script = ScriptDirectory.from_config(Config(str(backend_dir / "alembic.ini")))
-    assert script.get_heads() == [FOLD_REVISION]
+    # Later revisions may follow the fold; it stays on the one linear history.
+    heads = script.get_heads()
+    assert len(heads) == 1
+    assert FOLD_REVISION in {rev.revision for rev in script.walk_revisions("base", heads[0])}
     assert script.get_revision(FOLD_REVISION).down_revision == PARENT_REVISION
 
 

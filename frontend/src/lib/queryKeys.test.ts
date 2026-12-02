@@ -8,6 +8,8 @@ import { queryKeys } from "./queryKeys";
  * `queryKeys.memories()` factory.
  */
 const FACTORY_NAMES: Record<string, string> = {
+  // Sleep has no key family of its own; its reader is the Health page (#555).
+  sleep: "health",
   memory: "memories",
 };
 

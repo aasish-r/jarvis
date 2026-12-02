@@ -40,6 +40,7 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   ],
   goals: [
     ["goals"],
+    ["health", "page"],
     ["progress", "transformation-calendar"],
     ["progress", "goal-history"],
     ["goal-progress"],
@@ -50,7 +51,8 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     ["progress", "goal-history"],
     ["goal-progress"],
   ],
-  fitness: [["fitness"]],
+  fitness: [["fitness"], ["health", "page"]],
+  sleep: [["health", "page"]],
   // Money's single effect token invalidates the whole ledger family: overview,
   // accounts, bills, settings, transactions, trends and task budgets.
   finance: [["finance"]],
@@ -66,7 +68,7 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
   wellbeing: [["wellbeing"]],
   notifications: [["notificationInbox"], ["notifications", "channels"]],
   gcal: [["gcal"]],
-  settings: [["settings"]],
+  settings: [["settings"], ["health", "page"]],
   profiles: [["profiles"]],
   memory: [["memories"]],
   mental: [["mental"]],
@@ -88,6 +90,8 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
 const FACTORY_NAMES: Partial<
   Record<EffectResourceToken, keyof typeof queryKeys>
 > = {
+  // Sleep has no key family of its own; its reader is the Health page (#555).
+  sleep: "health",
   memory: "memories",
 };
 

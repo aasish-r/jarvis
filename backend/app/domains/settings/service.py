@@ -95,3 +95,50 @@ async def update_settings(db: AsyncSession, settings: UserSettings, data: dict) 
     logger.info("UserSettings updated user=%s", settings.user_id)
     await db.refresh(settings)
     return settings
+
+
+async def get_health_page_state(db: AsyncSession, user_id: str) -> dict:
+    """The viewer's Health page arrangement and tip history (#555), never ``None``."""
+    settings = await get_or_create(db, user_id)
+    return dict(settings.health_page or {})
+
+
+async def set_health_card_placement(
+    db: AsyncSession,
+    user_id: str,
+    owner_id: str,
+    key: str,
+    *,
+    pinned: bool | None,
+    hidden: bool | None,
+) -> dict:
+    """Pin or hide one card on ``owner_id``'s record for this viewer (#555).
+
+    Pinning and hiding are independent switches; the newest pin goes first.
+    """
+    settings = await get_or_create(db, user_id)
+    state = dict(settings.health_page or {})
+    profiles = dict(state.get("profiles", {}))
+    placement = {k: list(v) for k, v in profiles.get(owner_id, {}).items()}
+    for name, value in (("pinned", pinned), ("hidden", hidden)):
+        if value is None:
+            continue
+        keys = [k for k in placement.get(name, []) if k != key]
+        placement[name] = [key, *keys] if value else keys
+    profiles[owner_id] = placement
+    state["profiles"] = profiles
+    settings.health_page = state
+    await db.flush()
+    write_effect(EffectResource.settings)
+    return state
+
+
+async def record_health_tip_shown(db: AsyncSession, user_id: str, tip_key: str, day: str) -> None:
+    """Remember the day a Health tip was last offered (#555 T5 reads it)."""
+    settings = await get_or_create(db, user_id)
+    state = dict(settings.health_page or {})
+    tips = dict(state.get("tips", {}))
+    tips[tip_key] = day
+    state["tips"] = tips
+    settings.health_page = state
+    await db.flush()

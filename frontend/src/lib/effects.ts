@@ -38,6 +38,8 @@ export const EFFECT_RESOURCES = {
   ],
   goals: () => [
     queryKeys.goals(),
+    // A goal with a measure leads the Health page and draws its target (#555).
+    queryKeys.health.page(),
     queryKeys.progress.transformationCalendar(),
     queryKeys.progress.goalHistory(),
     queryKeys.goalProgress(),
@@ -52,7 +54,10 @@ export const EFFECT_RESOURCES = {
     queryKeys.progress.goalHistory(),
     queryKeys.goalProgress(),
   ],
-  fitness: () => [queryKeys.fitness.all()],
+  // Weigh-ins, meals and workouts are Health cards (#555).
+  fitness: () => [queryKeys.fitness.all(), queryKeys.health.page()],
+  // Sleep's only cached reader is the Health page's Sleep card (#555).
+  sleep: () => [queryKeys.health.page()],
   // Money (#325): every finance write dirties the ledger, so one resource
   // reconciles the overview, trend series, accounts and any task-budget read.
   finance: () => [queryKeys.finance.all()],
@@ -75,7 +80,8 @@ export const EFFECT_RESOURCES = {
     queryKeys.notifications.channels(),
   ],
   gcal: () => [queryKeys.gcal.all()],
-  settings: () => [queryKeys.settings()],
+  // Pin to top / Hide live on settings (#555).
+  settings: () => [queryKeys.settings(), queryKeys.health.page()],
   // The backend token is `profiles` (plural), emitted by the profiles service.
   profiles: () => [queryKeys.profiles()],
   // The backend token is `memory` (singular, the resource a write dirties).
@@ -110,7 +116,6 @@ export type EffectResourceToken = keyof typeof EFFECT_RESOURCES;
 export const UNMAPPED_EFFECT_RESOURCES = {
   comments: "Fetched imperatively by CommentThread; no React Query cache.",
   events: "Fetched imperatively by useTaskDetailModal; no React Query cache.",
-  sleep: "No React Query reader; sleep logs are fetched imperatively.",
   timetable: "No React Query reader; the planner only fetches day plans.",
 } as const satisfies Record<string, string>;
 

@@ -20,6 +20,7 @@ Owns per-user preferences — push level, coach consent, enabled Widgets, planne
 - `coach_methods` is a non-null JSON map of optional coaching method → bool, defaulting to all five on; missing or unknown stored keys normalize to the default on read.
 - `enabled_widgets` defaults to `["yesterday", "open_loops", "body_today", "week_question"]`.
 - `rail_collapsed_by_page` defaults to `{}`; it is legacy state from the deleted Companion Rail (ADR-0017) and is retained but no longer read by any surface. `show_planner_setup` defaults to `True`.
+- `health_page` defaults to `{}`: the viewer's Health page arrangement and tip history (#555, ADR-0061), `{"profiles": {owner_id: {"pinned": [card keys], "hidden": [card keys]}}, "tips": {tip key: ISO date last shown}}`. Written only by `set_health_card_placement` (Pin to top / Hide, newest pin first; emits `settings`) and `record_health_tip_shown`; read by `get_health_page_state`. Cards themselves are never stored.
 - `memory_enabled` (`"Let Jarvis remember things"`, #290) defaults to `True`; it gates **new** memory saves only. Existing facts stay visible and are still injected into the Assistant's context when it is off.
 
 ## Push level (1–5)
