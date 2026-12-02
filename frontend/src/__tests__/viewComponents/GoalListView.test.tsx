@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ViewActionsProvider,
@@ -17,10 +17,6 @@ import type { GoalListViewItem } from "../../viewComponents/GoalListView";
 import type { CommitmentDayState, GoalCommitment } from "../../types/goals";
 import { addDays, mondayOf, todayLocalIso } from "../../lib/dates";
 import "../../viewComponents";
-
-vi.mock("../../api/goals", () => ({
-  listGoalProgress: vi.fn(async () => []),
-}));
 
 function renderList(
   invokeAction: ViewActions["invokeAction"] = vi.fn(async () => ({
@@ -586,8 +582,15 @@ describe("goals.list quota commitments", () => {
   });
 });
 
-describe("goal detail dialog", () => {
-  it("opens from the goal name with the goal's facts and no write controls", async () => {
+describe("goal name opens the Goals page", () => {
+  function LocationProbe() {
+    const location = useLocation();
+    return (
+      <p data-testid="location">{`${location.pathname}${location.search}`}</p>
+    );
+  }
+
+  it("navigates to /goals?goal=<id> in-app and leaves the card unchanged", () => {
     const actions: ViewActions = {
       approvePending: vi.fn(async () => {}),
       rejectPending: vi.fn(async () => {}),
@@ -595,7 +598,8 @@ describe("goal detail dialog", () => {
       invokeAction: vi.fn(async () => ({ status: "executed" })),
     };
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/conversation"]}>
+        <LocationProbe />
         <ViewActionsProvider value={actions}>
           <ViewComponentHost
             componentId="goals.list"
@@ -604,36 +608,25 @@ describe("goal detail dialog", () => {
                 {
                   id: "g1",
                   name: "Run a marathon",
-                  description: "Finish a full 42k",
                   why: "Stay healthy",
-                  status: "in_progress",
-                  life_area: "personal",
-                  current_value: 5,
-                  target_value: 42.2,
-                  target_unit: "km",
-                  deadline: "2026-10-01",
+                  status: "active",
+                  commitments: [],
                 },
               ],
             }}
           />
         </ViewActionsProvider>
-      </QueryClientProvider>,
+      </MemoryRouter>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Run a marathon" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: /Run a marathon/,
-    });
-    expect(within(dialog).getByText("Finish a full 42k")).toBeInTheDocument();
-    expect(within(dialog).getByText("— Stay healthy")).toBeInTheDocument();
-    const facts = within(dialog).getByText(/in progress/);
-    expect(facts.textContent).toContain("personal");
-    expect(facts.textContent).toContain("5 / 42.2 km");
-    expect(facts.textContent).toContain("Target Oct 1");
-    for (const name of [/edit/i, /delete/i, /deactivate/i, /add/i]) {
-      expect(within(dialog).queryByRole("button", { name })).toBeNull();
-    }
-    // The card's own controls are still there behind the dialog.
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/goals?goal=g1");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("active")).toBeInTheDocument();
+    expect(screen.getByText("— Stay healthy")).toBeInTheDocument();
     expect(screen.getByTestId("goal-action-status-g1")).toBeInTheDocument();
+    expect(screen.getByTestId("goal-action-delete-g1")).toBeInTheDocument();
+    expect(screen.getByTestId("goal-commitments-g1")).toBeInTheDocument();
   });
 });

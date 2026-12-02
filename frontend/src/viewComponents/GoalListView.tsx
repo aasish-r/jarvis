@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { GoalDetailModal } from "../components/GoalDetailModal";
+import { useInRouterContext, useNavigate } from "react-router-dom";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { addDays, formatMonthDay, mondayOf, todayLocalIso } from "../lib/dates";
 import type {
@@ -415,6 +415,45 @@ function GoalCommitments({
   );
 }
 
+const GOAL_NAME_CLASS =
+  "block max-w-full text-left text-sm text-text-primary hover:underline";
+
+function goalHref(goal: GoalListViewItem): string {
+  return `/goals?goal=${encodeURIComponent(goal.id)}`;
+}
+
+/** In-app navigation: the Goals page opens the goal and the Conversation stays open. */
+function RoutedGoalName({ goal }: { goal: GoalListViewItem }) {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      className={GOAL_NAME_CLASS}
+      onClick={() => navigate(goalHref(goal))}
+    >
+      {goal.name}
+    </button>
+  );
+}
+
+/**
+ * A goal's name opens that goal on the Goals page. A host outside a router
+ * (isolated renders) falls back to a plain location change.
+ */
+function GoalNameLink({ goal }: { goal: GoalListViewItem }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) return <RoutedGoalName goal={goal} />;
+  return (
+    <button
+      type="button"
+      className={GOAL_NAME_CLASS}
+      onClick={() => window.location.assign(goalHref(goal))}
+    >
+      {goal.name}
+    </button>
+  );
+}
+
 export function GoalListView({
   payload,
   componentId,
@@ -431,7 +470,6 @@ export function GoalListView({
     componentId,
     actions,
   );
-  const [openGoalId, setOpenGoalId] = useState<string | null>(null);
   const [statusById, setStatusById] = useState<Record<string, string>>({});
   const goals = useMemo(() => payload.goals ?? [], [payload.goals]);
   const canInvoke = Boolean(componentId && viewActions);
@@ -515,13 +553,7 @@ export function GoalListView({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <button
-              type="button"
-              className="block max-w-full text-left text-sm text-text-primary hover:underline"
-              onClick={() => setOpenGoalId(goal.id)}
-            >
-              {goal.name}
-            </button>
+            <GoalNameLink goal={goal} />
             {goal.why && (
               <p className="mt-0.5 text-xs italic text-text-muted">
                 — {goal.why}
@@ -605,22 +637,9 @@ export function GoalListView({
   }
 
   const rendered = nested ? roots : goals;
-  const openGoal = goals.find((goal) => goal.id === openGoalId);
   return (
-    <>
-      <ul className="space-y-2" data-testid="goals-list-view">
-        {rendered.map(renderGoal)}
-      </ul>
-      {openGoal && (
-        <GoalDetailModal
-          // The card's optimistic status wins, so a Pane toggle shows here too.
-          goal={{
-            ...openGoal,
-            status: statusById[openGoal.id] ?? openGoal.status,
-          }}
-          onClose={() => setOpenGoalId(null)}
-        />
-      )}
-    </>
+    <ul className="space-y-2" data-testid="goals-list-view">
+      {rendered.map(renderGoal)}
+    </ul>
   );
 }
