@@ -170,19 +170,28 @@ async def _goal_with_week_evidence(
     goal = Goal(user_id=user_id, name="Run a 10k", category="body", status="active")
     db.add(goal)
     await db.flush()
-    # Notes on every elapsed day of the week, so it is not a quiet week.
+    sub_goal = Goal(
+        user_id=user_id,
+        name="Long runs",
+        category="body",
+        status="paused",
+        parent_goal_id=goal.id,
+    )
+    db.add(sub_goal)
+    await db.flush()
     elapsed = (today - monday).days
-    for offset in range(min(3, elapsed + 1)):
+    days = [monday + timedelta(days=offset) for offset in range(min(3, elapsed + 1))]
+    for offset, day in enumerate(days):
         db.add(
             GoalProgress(
                 user_id=user_id,
                 goal_id=goal.id,
                 note="Ran 5k without stopping" if offset == 0 else f"Training day {offset}",
                 sentiment=5,
-                date=monday + timedelta(days=offset),
+                date=day,
             )
         )
-    # A habit: one done occurrence out of two planned this week.
+    # A daily habit, done on each elapsed day up to three.
     series = TaskSeries(
         user_id=user_id,
         title="Strength session",
@@ -193,17 +202,26 @@ async def _goal_with_week_evidence(
     )
     db.add(series)
     await db.flush()
+    for day in days:
+        db.add(
+            Task(
+                user_id=user_id,
+                title="Strength session",
+                status="done",
+                scheduled_date=day,
+                series_id=series.id,
+                goal_id=goal.id,
+                completed_at=datetime(day.year, day.month, day.day, 9, 0),
+            )
+        )
+    # A one-off task done for a (paused) sub-goal rolls up into the parent.
     db.add(
         Task(
             user_id=user_id,
-            title="Strength session",
+            title="Book the race",
             status="done",
-            scheduled_date=monday,
-            series_id=series.id,
-            goal_id=goal.id,
-            # Inside the fixture's week, not the real clock's: the calendar
-            # attributes the win to the completion day.
-            completed_at=datetime(monday.year, monday.month, monday.day, 9, 0),
+            goal_id=sub_goal.id,
+            completed_at=datetime(monday.year, monday.month, monday.day, 10, 0),
         )
     )
     await db.flush()
@@ -211,10 +229,8 @@ async def _goal_with_week_evidence(
 
 
 async def test_progress_summary_reads_the_current_week(db, sample_user):
-    # Pin the user-local clock to a Thursday of a fully elapsed week. The
-    # calendar only counts proof days up to "today", so a real Monday/Tuesday
-    # run would see <= 2 proof days and report a quiet week regardless of the
-    # fixture. The read still takes the default (no `week_start`) path.
+    # Pin the user-local clock to a Thursday of a week whose first three days
+    # have something done; the read still takes the default (no `week_start`) path.
     pinned_today = date(2026, 10, 29)
     goal, monday = await _goal_with_week_evidence(db, sample_user.id, today=pinned_today)
 
@@ -223,14 +239,22 @@ async def test_progress_summary_reads_the_current_week(db, sample_user):
     assert result.output["week_start"] == monday.isoformat()
     assert result.output["week_end"] == (monday + timedelta(days=6)).isoformat()
     assert result.output["goal_name"] == goal.name
-    assert result.output["days_with_proof"] >= 1
+    assert result.output["days_with_done"] == 3
     assert result.output["quiet_week"] is False
-    assert result.output["done_items"] >= 1
-    assert result.output["planned_items"] >= 1
-    assert any("Strength session" in win for win in result.output["wins"])
-    assert any("Ran 5k" in win for win in result.output["wins"])
-    assert goal.name in result.output["text"]
-    assert "Strength session" in result.output["text"]
+    assert result.output["habits_done"] == 3
+    assert result.output["habits_planned"] >= 3
+    done = {(item["kind"], item["title"], item["goal_name"]) for item in result.output["done"]}
+    assert ("habit", "Strength session", "Run a 10k") in done
+    assert ("task", "Book the race", "Long runs") in done
+    assert any("Ran 5k" in note["note"] for note in result.output["notes"])
+    text = result.output["text"]
+    assert goal.name in text
+    assert "Strength session" in text
+    assert "Book the race" in text
+    assert "Ran 5k without stopping" in text
+    for banned in ("proof", "recovery", "focus"):
+        assert banned not in text.lower()
+        assert banned not in str(result.output).lower()
 
 
 async def test_progress_summary_anchors_an_explicit_date_to_its_monday(db, sample_user):
@@ -250,7 +274,7 @@ async def test_progress_summary_is_honest_about_a_quiet_week(db, sample_user):
 
     result = await _run(db, sample_user, "progress.summary", {"week_start": monday.isoformat()})
 
-    assert result.output["days_with_proof"] == 0
+    assert result.output["days_with_done"] == 0
     assert result.output["quiet_week"] is True
     assert "quiet week" in result.output["text"].lower()
 
@@ -260,7 +284,7 @@ async def test_progress_summary_is_honest_without_an_active_goal(db, sample_user
 
     assert result.output["goal_name"] is None
     assert result.output["quiet_week"] is True
-    assert "No active goal" in result.output["text"]
+    assert "No goal" in result.output["text"]
 
 
 async def test_progress_summary_is_owner_scoped(db, sample_user):
