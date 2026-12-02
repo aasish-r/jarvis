@@ -197,3 +197,13 @@ async def test_shared_viewer_sees_no_everyday_cards(client, db):
     page = await _page(client, viewer_headers, profile_user_id=owner_id)
     assert page["is_owner"] is False
     assert page["cards"] == []
+
+
+async def test_one_logged_day_reads_in_the_singular(client, db):
+    headers, uid = await _register(client, "ev-food-one@example.com")
+    today = await user_today(db, uid)
+    db.add(_meal(uid, today, 178, 6))
+    await db.flush()
+    sentence = _by_key(await _page(client, headers))["food"]["sentence"]
+    assert "1 logged day" in sentence
+    assert "1 logged days" not in sentence

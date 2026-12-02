@@ -46,6 +46,10 @@ def _hm(minutes: float) -> str:
     return f"{total // 60}h {total % 60:02d}m"
 
 
+def _logged_days(n: int) -> str:
+    return f"{n} logged day" if n == 1 else f"{n} logged days"
+
+
 async def build_everyday_cards(db: AsyncSession, scope: PageScope) -> BuiltCards:
     if not scope.is_owner:
         return BuiltCards.empty()
@@ -177,7 +181,7 @@ async def _food(db: AsyncSession, uid: str, today: date):
         )
         if target is not None:
             under = sum(1 for p in logged if p["kcal"] <= target)
-            sentence = f"Under target on {under} of {len(logged)} logged days"
+            sentence = f"Under target on {under} of {_logged_days(len(logged))}"
             if protein_short and under >= len(logged) / 2:
                 sentence += "; protein is the gap, not calories."
             elif under < len(logged) / 2:
@@ -186,7 +190,7 @@ async def _food(db: AsyncSession, uid: str, today: date):
                 sentence += "."
         else:
             avg = sum(p["kcal"] for p in logged) / len(logged)
-            sentence = f"About {avg:,.0f} kcal a day over {len(logged)} logged days."
+            sentence = f"About {avg:,.0f} kcal a day over {_logged_days(len(logged))}."
     else:
         footer.append(FooterItem(text="Nothing logged in the last 14 days", link="day_meals"))
         sentence = "No meals logged in the last 14 days."

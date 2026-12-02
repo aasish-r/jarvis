@@ -43,8 +43,12 @@ function composer(page: Page) {
 }
 
 async function tell(page: Page, text: string) {
+  // Wait for the page to settle so a late render can't clear the draft.
+  await page.waitForLoadState("networkidle");
   await composer(page).fill(text);
+  await expect(composer(page)).toHaveValue(text);
   await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText(text, { exact: true }).last()).toBeVisible();
 }
 
 test("S1: the nav has one Health entry and Focus next to Planner, which shows the Mental page", async ({
@@ -61,8 +65,11 @@ test("S1: the nav has one Health entry and Focus next to Planner, which shows th
       0,
     );
   }
-  const labels = await nav.getByRole("link").allInnerTexts();
-  const names = labels.map((l) => l.trim());
+  // Entries with a submenu (Planner) are buttons, the rest links: read both.
+  const labels = await nav
+    .locator(":scope > *")
+    .evaluateAll((els) => els.map((el) => el.textContent ?? ""));
+  const names = labels.map((l) => l.replace(/[▾\s]+$/u, "").trim());
   const focus = names.indexOf("Focus");
   const planner = names.indexOf("Planner");
   expect(focus).toBeGreaterThan(-1);
@@ -130,6 +137,9 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
       .poll(async () => (await healthPageData(page, headers)).cards[0].key)
       .toBe(last.key);
     await page.reload();
+    await expect(
+      page.getByRole("main").getByRole("heading", { level: 2 }).first(),
+    ).toBeVisible();
     const titles = await page
       .getByRole("main")
       .getByRole("heading", { level: 2 })
@@ -255,11 +265,14 @@ test("S18: on Health the composer placeholder changes and prompts fill it withou
   const first = page.getByRole("button", { name: shown[0].text, exact: true });
   await expect(first).toBeVisible();
   const threadBefore = await page.getByText(shown[0].text).count();
+  const undoBefore = await page.getByRole("button", { name: "Undo" }).count();
 
   await first.click();
   await expect(composer(page)).toHaveValue(shown[0].text);
   // Nothing posted: the text is only in the chip and the composer.
-  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(
+    undoBefore,
+  );
   expect(await page.getByText(shown[0].text).count()).toBeLessThanOrEqual(
     threadBefore,
   );
