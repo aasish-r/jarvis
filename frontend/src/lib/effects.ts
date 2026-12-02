@@ -77,7 +77,10 @@ export const EFFECT_RESOURCES = {
   // The backend token is `profiles` (plural), emitted by the profiles service.
   profiles: () => [queryKeys.profiles()],
   // The backend token is `memory` (singular, the resource a write dirties).
-  memory: () => [queryKeys.memories()],
+  // A memory write also refreshes the Conversation: its "Saved under …"
+  // markers read the memory's current group and whether it is still active
+  // (#556), and ambient Pane writes do not refetch the thread themselves.
+  memory: () => [queryKeys.memories(), queryKeys.conversation()],
   mental: () => [queryKeys.mental.all()],
   // The coach's own reads. A digest or weekly-review answer declares
   // `coaching`, which invalidates the day line and the plan-vs-actual together

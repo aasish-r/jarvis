@@ -111,6 +111,8 @@ import { PanelSet } from "../../components/PanelSet";
 import { useConversationSpine } from "../../components/useConversationSpine";
 import { AssistantConversation } from "../../components/AssistantConversation";
 import { ConversationSpineProvider } from "../../components/ConversationSpine";
+import { listMemories } from "../../api/memories";
+import { ToastProvider } from "../../ui";
 
 function LocationProbe() {
   const location = useLocation();
@@ -130,13 +132,15 @@ function renderConversation(entry = "/") {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[entry]}>
-        <ConversationSpineProvider>
-          <AssistantConversation />
-          <PaneProbe />
-          <LocationProbe />
-        </ConversationSpineProvider>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <ConversationSpineProvider>
+            <AssistantConversation />
+            <PaneProbe />
+            <LocationProbe />
+          </ConversationSpineProvider>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -160,6 +164,23 @@ describe("AssistantConversation", () => {
     expect(row).toHaveTextContent("Maid comes Tuesdays");
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(screen.getByText("Here are your tasks.")).toBeInTheDocument();
+  });
+
+  it("says so when the memories can't be read, and leaves the Pane alone", async () => {
+    convoState.actions = [memoryAction()];
+    vi.mocked(listMemories).mockRejectedValueOnce(new Error("offline"));
+    renderConversation();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Saved under Planning" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Couldn't open what Jarvis knows. Please try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("memory-row-mem-1")).not.toBeInTheDocument();
   });
 
   it("shows a private marker as plain text, not a button", async () => {

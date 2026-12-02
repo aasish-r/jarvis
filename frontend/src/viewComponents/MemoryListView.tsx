@@ -53,6 +53,8 @@ export interface MemoryListViewPayload extends Record<string, unknown> {
   enabled: boolean;
   /** A memory to open and mark (the Conversation's "Saved under …" door). */
   focus_memory_id?: string | null;
+  /** Changes on every open, so reopening the same memory scrolls to it again. */
+  opened_at?: number | null;
 }
 
 /** The quiet line both surfaces end on: memory has no add form, conversation is the way in. */
@@ -85,9 +87,10 @@ export function MemoryListView({
   const enabled = payload.enabled !== false;
   const focusId = payload.focus_memory_id ?? null;
   const focusRef = useRef<HTMLLIElement | null>(null);
+  const openedAt = payload.opened_at ?? null;
   useEffect(() => {
     focusRef.current?.scrollIntoView?.({ block: "center" });
-  }, [focusId]);
+  }, [focusId, openedAt]);
   const canInvoke = Boolean(componentId && viewActions);
   const editAction = canInvoke ? actions?.edit : undefined;
   const forgetAction = canInvoke ? actions?.forget : undefined;

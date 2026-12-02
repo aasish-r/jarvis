@@ -10,7 +10,9 @@ import {
   LoadingText,
   Text,
   Textarea,
+  useToast,
 } from "../ui";
+import { useRevealPane } from "./conversationReveal";
 import { useConversationSpine } from "./useConversationSpine";
 
 export function AssistantConversation() {
@@ -31,6 +33,8 @@ export function AssistantConversation() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const toast = useToast();
+  const revealPane = useRevealPane();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -53,7 +57,17 @@ export function AssistantConversation() {
    * so a Workspace route goes home to show it; the Conversation stays in view.
    */
   async function openMemory(memoryId: string) {
-    const { memories, total, enabled } = await listMemories();
+    let read: Awaited<ReturnType<typeof listMemories>>;
+    try {
+      read = await listMemories();
+    } catch {
+      toast({
+        message: "Couldn't open what Jarvis knows. Please try again.",
+        tone: "danger",
+      });
+      return;
+    }
+    const { memories, total, enabled } = read;
     openInPane([
       {
         component_id: "memory.list",
@@ -63,9 +77,12 @@ export function AssistantConversation() {
           total,
           enabled,
           focus_memory_id: memoryId,
+          // A fresh value per tap, so a second tap scrolls back to the row.
+          opened_at: Date.now(),
         },
       },
     ]);
+    revealPane();
     if (location.pathname !== "/") navigate("/");
   }
 

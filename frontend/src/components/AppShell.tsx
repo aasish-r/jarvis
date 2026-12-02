@@ -4,7 +4,10 @@ import { Button, Drawer, useIsMobileLayout } from "../ui";
 import { BellDropdown } from "./BellDropdown";
 import { AssistantConversation } from "./AssistantConversation";
 import { ConversationSpineProvider } from "./ConversationSpine";
-import { ConversationRevealContext } from "./conversationReveal";
+import {
+  ConversationRevealContext,
+  PaneRevealContext,
+} from "./conversationReveal";
 import { PanelSet } from "./PanelSet";
 import { PlannerHandoffProvider } from "./PlannerHandoff";
 import { TopNav } from "./TopNav";
@@ -52,8 +55,14 @@ function AppShellBody({ userName, onLogout }: Props) {
 
   const isWorkspace = !isHome;
   const workspaceStartsCollapsed = isMobileLayout;
+  // Settings sections (#556) are history entries of one page: they share one
+  // collapse state, so moving between sections keeps the Conversation where
+  // the user left it while Back still walks the sections.
+  const collapseKey = location.pathname.startsWith("/settings")
+    ? "/settings"
+    : location.key;
   const conversationCollapsed = isWorkspace
-    ? toggledWorkspaceKeys.has(location.key) !== workspaceStartsCollapsed
+    ? toggledWorkspaceKeys.has(collapseKey) !== workspaceStartsCollapsed
     : homeConversationCollapsed;
 
   function toggleConversation() {
@@ -62,10 +71,10 @@ function AppShellBody({ userName, onLogout }: Props) {
     } else if (isWorkspace) {
       setToggledWorkspaceKeys((keys) => {
         const next = new Set(keys);
-        if (next.has(location.key)) {
-          next.delete(location.key);
+        if (next.has(collapseKey)) {
+          next.delete(collapseKey);
         } else {
-          next.add(location.key);
+          next.add(collapseKey);
         }
         return next;
       });
@@ -89,12 +98,12 @@ function AppShellBody({ userName, onLogout }: Props) {
       // Open means "toggled" where the default is collapsed, and "not
       // toggled" where the default is open.
       setToggledWorkspaceKeys((keys) => {
-        if (keys.has(location.key) === workspaceStartsCollapsed) return keys;
+        if (keys.has(collapseKey) === workspaceStartsCollapsed) return keys;
         const next = new Set(keys);
         if (workspaceStartsCollapsed) {
-          next.add(location.key);
+          next.add(collapseKey);
         } else {
-          next.delete(location.key);
+          next.delete(collapseKey);
         }
         return next;
       });
@@ -139,7 +148,11 @@ function AppShellBody({ userName, onLogout }: Props) {
               title="Jarvis"
               testId="mobile-conversation-drawer"
             >
-              <AssistantConversation />
+              <PaneRevealContext.Provider
+                value={() => setMobileConversationOpen(false)}
+              >
+                <AssistantConversation />
+              </PaneRevealContext.Provider>
             </Drawer>
           </div>
         </PlannerHandoffProvider>
@@ -158,12 +171,16 @@ function AppShellBody({ userName, onLogout }: Props) {
       />
       <PlannerHandoffProvider>
         <ConversationRevealContext.Provider value={openConversationForReview}>
-          <DesktopShell
-            workspace={isWorkspace ? <Outlet /> : null}
-            isWorkspace={isWorkspace}
-            conversationCollapsed={conversationCollapsed}
-            onToggleConversation={toggleConversation}
-          />
+          <PaneRevealContext.Provider
+            value={() => setMobileConversationOpen(false)}
+          >
+            <DesktopShell
+              workspace={isWorkspace ? <Outlet /> : null}
+              isWorkspace={isWorkspace}
+              conversationCollapsed={conversationCollapsed}
+              onToggleConversation={toggleConversation}
+            />
+          </PaneRevealContext.Provider>
         </ConversationRevealContext.Provider>
       </PlannerHandoffProvider>
     </div>

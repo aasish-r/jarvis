@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { listChannels } from "../api/notifications";
-import { PUSH_LEVELS } from "../lib/coachMethods";
+import { COACH_METHODS, PUSH_LEVELS } from "../lib/coachMethods";
 import { queryKeys } from "../lib/queryKeys";
 import type { SettingsSectionId } from "../lib/settingsSections";
 import { useGCalConnection } from "./useGCalConnection";
@@ -26,7 +26,7 @@ export function useSettingsSectionStates(): SettingsSectionStates {
     queryFn: listChannels,
   });
   const gcal = useGCalConnection();
-  const { webDomains, androidApps, domainsLoading } = useWellbeingPanel();
+  const { webDomains, androidApps, domainsLoaded } = useWellbeingPanel();
 
   const states: SettingsSectionStates = {};
 
@@ -39,14 +39,21 @@ export function useSettingsSectionStates(): SettingsSectionStates {
     }`;
   }
   if (settings) {
-    const on = Object.values(settings.coach_methods).filter(Boolean).length;
+    const on = COACH_METHODS.filter(
+      (method) => settings.coach_methods[method.key],
+    ).length;
     const level = PUSH_LEVELS.find((l) => l.value === settings.push_level);
-    states.coach = `${on} of 5 methods${level ? ` · ${level.label}` : ""}`;
+    states.coach = `${on} of ${COACH_METHODS.length} methods${
+      level ? ` · ${level.label}` : ""
+    }`;
   }
   if (channels.data) {
-    states.notifications = channels.data.some((c) => c.kind === "web_push")
-      ? "Push on"
-      : "Push off";
+    // Every channel Jarvis can reach counts: browsers and the Android app.
+    const reachable = channels.data.length;
+    states.notifications =
+      reachable === 0
+        ? "Push off"
+        : `Push on · ${reachable} ${reachable === 1 ? "device" : "devices"}`;
   }
   if (gcal.data) {
     states.connections =
@@ -54,7 +61,7 @@ export function useSettingsSectionStates(): SettingsSectionStates {
         ? (gcal.data.email ?? "Google Calendar connected")
         : "Not connected";
   }
-  if (!domainsLoading) {
+  if (domainsLoaded) {
     states.wellbeing = `Tracking ${webDomains.length + androidApps.length}`;
   }
   return states;

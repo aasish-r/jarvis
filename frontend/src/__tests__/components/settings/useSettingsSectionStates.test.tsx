@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   wellbeing: {
     webDomains: [] as unknown[],
     androidApps: [] as unknown[],
-    domainsLoading: false,
+    domainsLoaded: true,
   },
   channels: [] as unknown[],
 }));
@@ -53,25 +53,34 @@ describe("useSettingsSectionStates", () => {
     };
     mocks.settings = {
       push_level: 3,
-      coach_methods: { a: true, b: true, c: false, d: false, e: true },
+      coach_methods: {
+        anchor_if_then: true,
+        smallest_step: true,
+        obstacle_contrast: false,
+        coping_plan: false,
+        fresh_start: true,
+        stale_key: true,
+      },
     };
     mocks.gcal = { data: { status: "active", email: "me@example.com" } };
     mocks.wellbeing = {
       webDomains: [1, 2],
       androidApps: [3],
-      domainsLoading: false,
+      domainsLoaded: true,
     };
     mocks.channels = [{ id: "1", kind: "web_push" }];
 
     const { result } = renderHook(() => useSettingsSectionStates(), {
       wrapper,
     });
-    await waitFor(() => expect(result.current.notifications).toBe("Push on"));
+    await waitFor(() =>
+      expect(result.current.notifications).toBe("Push on · 1 device"),
+    );
     expect(result.current).toEqual({
       you: "Profile set up",
       memory: "4 things · Learning off",
       coach: "3 of 5 methods · Balanced",
-      notifications: "Push on",
+      notifications: "Push on · 1 device",
       connections: "me@example.com",
       wellbeing: "Tracking 3",
     });
@@ -82,7 +91,7 @@ describe("useSettingsSectionStates", () => {
     mocks.memories = { total: 0, enabled: true, loading: true, isError: false };
     mocks.settings = null;
     mocks.gcal = { data: { status: "disconnected", email: null } };
-    mocks.wellbeing = { webDomains: [], androidApps: [], domainsLoading: true };
+    mocks.wellbeing = { webDomains: [], androidApps: [], domainsLoaded: false };
     mocks.channels = [];
 
     const { result } = renderHook(() => useSettingsSectionStates(), {
@@ -94,5 +103,27 @@ describe("useSettingsSectionStates", () => {
       notifications: "Push off",
       connections: "Not connected",
     });
+  });
+
+  it("counts an Android-only channel as reachable", async () => {
+    mocks.channels = [{ id: "1", kind: "fcm" }];
+
+    const { result } = renderHook(() => useSettingsSectionStates(), {
+      wrapper,
+    });
+
+    await waitFor(() =>
+      expect(result.current.notifications).toBe("Push on · 1 device"),
+    );
+  });
+
+  it("leaves the wellbeing line out when tracked items failed to load", () => {
+    mocks.wellbeing = { webDomains: [], androidApps: [], domainsLoaded: false };
+
+    const { result } = renderHook(() => useSettingsSectionStates(), {
+      wrapper,
+    });
+
+    expect(result.current.wellbeing).toBeUndefined();
   });
 });
