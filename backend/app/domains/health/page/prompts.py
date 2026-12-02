@@ -13,17 +13,33 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import column, func, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import now as local_now
-from app.domains.fitness.weight_models import WeightLog
 from app.domains.goals.models import Goal
 from app.domains.health.models import HealthOccurrence, HealthOccurrenceAttachment
 from app.domains.health.page.contract import HealthCard, HealthPrompt, PageScope
-from app.domains.health_connect.models import HealthConnectDailyActivity, HealthConnectSync
-from app.domains.nutrition.models import NutritionLog
 from app.domains.settings.service import get_health_page_state, record_health_tip_shown
+
+# Light table handles, not the owning domains' models: Health reads these tables'
+# rows without importing fitness, nutrition or health_connect (domain import graph).
+WeightLog = table(
+    "weight_logs",
+    column("user_id"),
+    column("date"),
+    column("weight_kg"),
+    column("created_at"),
+)
+NutritionLog = table(
+    "nutrition_logs",
+    column("user_id"),
+    column("date"),
+    column("meal_type"),
+    column("total_protein_g"),
+)
+HealthConnectDailyActivity = table("health_connect_daily_activity", column("user_id"))
+HealthConnectSync = table("health_connect_syncs", column("user_id"), column("connected_at"))
 
 MAX_PROMPTS = 3
 DINNER_AFTER_HOUR = 18
@@ -56,13 +72,19 @@ def _parse(value: object) -> date | None:
 
 
 async def _health_connect_used(db: AsyncSession, user_id: str) -> bool:
-    sync = await db.get(HealthConnectSync, user_id)
-    if sync is not None and sync.connected_at is not None:
+    connected = await db.scalar(
+        select(func.count())
+        .select_from(HealthConnectSync)
+        .where(
+            HealthConnectSync.c.user_id == user_id, HealthConnectSync.c.connected_at.is_not(None)
+        )
+    )
+    if connected:
         return True
     rows = await db.scalar(
         select(func.count())
         .select_from(HealthConnectDailyActivity)
-        .where(HealthConnectDailyActivity.user_id == user_id)
+        .where(HealthConnectDailyActivity.c.user_id == user_id)
     )
     return bool(rows)
 
@@ -128,7 +150,7 @@ async def reply_tip(db: AsyncSession, user_id: str, capability_name: str) -> str
         return None
     if capability_name == "fitness.log_weight":
         weigh_ins = await db.scalar(
-            select(func.count()).select_from(WeightLog).where(WeightLog.user_id == user_id)
+            select(func.count()).select_from(WeightLog).where(WeightLog.c.user_id == user_id)
         )
         if weigh_ins != 3:
             return None
@@ -153,9 +175,9 @@ async def _dinner_missing(db: AsyncSession, user_id: str, now: datetime) -> bool
         select(func.count())
         .select_from(NutritionLog)
         .where(
-            NutritionLog.user_id == user_id,
-            NutritionLog.date == now.date(),
-            func.lower(NutritionLog.meal_type) == "dinner",
+            NutritionLog.c.user_id == user_id,
+            NutritionLog.c.date == now.date(),
+            func.lower(NutritionLog.c.meal_type) == "dinner",
         )
     )
     return not dinners
@@ -163,9 +185,9 @@ async def _dinner_missing(db: AsyncSession, user_id: str, now: datetime) -> bool
 
 async def _protein_trails(db: AsyncSession, user_id: str, today: date) -> bool:
     weight = await db.scalar(
-        select(WeightLog.weight_kg)
-        .where(WeightLog.user_id == user_id)
-        .order_by(WeightLog.date.desc(), WeightLog.created_at.desc())
+        select(WeightLog.c.weight_kg)
+        .where(WeightLog.c.user_id == user_id)
+        .order_by(WeightLog.c.date.desc(), WeightLog.c.created_at.desc())
         .limit(1)
     )
     if not weight:
@@ -173,13 +195,15 @@ async def _protein_trails(db: AsyncSession, user_id: str, today: date) -> bool:
     since = today - timedelta(days=7)
     per_day = (
         select(
-            NutritionLog.date.label("day"),
-            func.sum(func.coalesce(NutritionLog.total_protein_g, 0)).label("protein"),
+            NutritionLog.c.date.label("day"),
+            func.sum(func.coalesce(NutritionLog.c.total_protein_g, 0)).label("protein"),
         )
         .where(
-            NutritionLog.user_id == user_id, NutritionLog.date >= since, NutritionLog.date < today
+            NutritionLog.c.user_id == user_id,
+            NutritionLog.c.date >= since,
+            NutritionLog.c.date < today,
         )
-        .group_by(NutritionLog.date)
+        .group_by(NutritionLog.c.date)
         .subquery()
     )
     row = (await db.execute(select(func.count(), func.avg(per_day.c.protein)))).one()
