@@ -20,7 +20,8 @@ function dayLabel(date: string): string {
 /**
  * `Episodes ▾` on a condition card (#555 T11): the condition's recent episodes,
  * newest first (day, severity, note), each editable or deletable in place, and
- * the condition mergeable into another. Edit, delete and merge show only for a
+ * the condition resolvable (it moves to the page's Resolved line) or mergeable
+ * into another. Edit, delete, resolve and merge show only for a
  * role that may manage records (the owner or a manager); a view-only viewer
  * reads the list. The writes go through the health API, whose `health` Effect
  * refreshes the page query, so the card, chart and Needs attention follow.
@@ -88,9 +89,17 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
         </ul>
       )}
       {canManageRecords ? (
-        <Button variant="text" onClick={() => setMergeOpen(true)}>
-          Merge into another condition
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            variant="text"
+            onClick={() => void api.resolveHealthIssue(issueId)}
+          >
+            Mark as resolved
+          </Button>
+          <Button variant="text" onClick={() => setMergeOpen(true)}>
+            Merge into another condition
+          </Button>
+        </div>
       ) : null}
       {canManageRecords && mergeOpen ? (
         <HealthMergeDialog

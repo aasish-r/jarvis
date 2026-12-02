@@ -184,6 +184,18 @@ describe("ConditionEpisodes", () => {
     });
   });
 
+  it("marks the condition resolved and refreshes the page query", async () => {
+    renderEpisodes();
+    await screen.findAllByRole("listitem");
+    await waitFor(() => expect(pageFetches).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Mark as resolved" }));
+    await waitFor(() => expect(pageFetches).toBe(2));
+    expect(calls).toContainEqual({
+      method: "post",
+      url: "/health/issues/back/resolve",
+    });
+  });
+
   it("shows a view-only viewer the list without edit, delete or merge", async () => {
     useHealthProfileMock.mockReturnValue({
       role: "viewer",
@@ -195,6 +207,9 @@ describe("ConditionEpisodes", () => {
     expect(screen.queryByText("Delete occurrence")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Merge into another condition" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Mark as resolved" }),
     ).not.toBeInTheDocument();
   });
 
