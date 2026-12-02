@@ -123,7 +123,7 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
   try {
     await page.goto("/health");
     const card = page.getByLabel(last.title, { exact: true }).first();
-    await card.getByRole("button", { name: /more|⋯/i }).click();
+    await card.getByRole("button", { name: `${last.title} options` }).click();
     await page.getByRole("menuitem", { name: "Pin to top" }).click();
 
     await expect
@@ -140,14 +140,14 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
     await page
       .getByLabel(other.title, { exact: true })
       .first()
-      .getByRole("button", { name: /more|⋯/i })
+      .getByRole("button", { name: `${other.title} options` })
       .click();
     await page.getByRole("menuitem", { name: "Hide" }).click();
     const hidden = page.getByText(/^Hidden:/);
     await expect(hidden).toContainText(other.title);
     await expect(page.getByLabel(other.title, { exact: true })).toHaveCount(0);
 
-    await hidden.getByRole("button", { name: "Show" }).click();
+    await page.getByRole("button", { name: `Show ${other.title}` }).click();
     await expect(
       page.getByLabel(other.title, { exact: true }).first(),
     ).toBeVisible();

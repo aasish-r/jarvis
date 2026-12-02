@@ -69,7 +69,7 @@ The read model lives in `backend/app/health_page/`, outside `app/domains`, becau
 
 ## Frontend
 
-- `frontend/src/pages/WholeHealth.tsx`, `MentalHealth.tsx`, `HealthAccess.tsx`, `HealthVisitBrief.tsx`; `contexts/HealthProfileContext.tsx`; `hooks/useHealthApi.ts`, `useHealthIssues.ts`, `useHealthTimeline.ts`, `useHealthCycleRail.ts`; `api/health.ts`, `types/health.ts`; `components/HealthIssueCard.tsx`, `HealthOccurrenceEditor.tsx`, `HealthMergeDialog.tsx`, `HealthSuggestionCard.tsx`, `HealthAccessPanel.tsx`.
+- `frontend/src/pages/Health.tsx` (`/health`, #555: one column, Needs attention, Today line, Health cards from `useHealthPage`, Hidden and Resolved lines, day one), `components/health/HealthCard.tsx`, `HealthCardChart.tsx`, `HealthCardMenu.tsx` (Pin to top / Hide), `HealthPageSections.tsx`; the composer's Health prompts `components/HealthPrompts.tsx`. `/fitness` redirects to `/health`; the old Mental page is `/focus` (`MentalHealth.tsx`, `/mental-health` redirects). Still here: `HealthAccess.tsx`, `HealthVisitBrief.tsx`, `contexts/HealthProfileContext.tsx`, `components/HealthProfileSelector.tsx` (the profile pill), `HealthOccurrenceEditor.tsx`, `HealthMergeDialog.tsx`, `HealthSuggestionCard.tsx`, `HealthAccessPanel.tsx`; `hooks/useHealthPage.ts`, `useHealthApi.ts`; `api/healthPage.ts`, `api/health.ts`; `types/healthPage.ts`, `types/health.ts`.
 
 ## Tests
 
