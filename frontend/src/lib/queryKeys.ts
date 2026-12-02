@@ -217,6 +217,12 @@ export const queryKeys = {
       filters: Record<string, unknown>,
       userId: string | undefined,
     ): QueryKey => ["health", "issues", domain, filters, userId] as const,
+    // The Health page read model (#555). Every write that can change a card
+    // (fitness, nutrition, sleep, goals, settings, health) invalidates it.
+    page: (userId?: string): QueryKey =>
+      userId === undefined
+        ? (["health", "page"] as const)
+        : (["health", "page", userId] as const),
     connect: (): QueryKey => ["health-connect"] as const,
     cycleRail: (
       userId: string | undefined,

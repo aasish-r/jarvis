@@ -28,7 +28,7 @@ from app.core.time import today as today_helper
 from app.core.time import week_span
 from app.domains.goals import service as goals_service
 from app.domains.goals.aggregation import count_live_commitments, list_goal_commitments
-from app.domains.goals.schemas import GoalCommitment
+from app.domains.goals.schemas import GoalCommitment, GoalMeasure
 
 LifeArea = Literal["work", "personal"]
 
@@ -52,6 +52,7 @@ class GoalSummary(BaseModel):
     current_value: float
     target_value: float | None = None
     target_unit: str | None = None
+    measure: GoalMeasure | None = None
     deadline: date | None = None
     commitments: list[GoalCommitment] = Field(default_factory=list)
 
@@ -95,6 +96,7 @@ async def _run_list(context: CapabilityContext, params: ListGoalsInput) -> Capab
             current_value=goal.current_value,
             target_value=goal.target_value,
             target_unit=goal.target_unit,
+            measure=goal.measure,
             deadline=goal.deadline,
             commitments=commitments_by_goal.get(goal.id, []),
         )
@@ -137,6 +139,14 @@ class CreateGoalInput(BaseModel):
     parent_goal_id: str | None = Field(default=None, description="Optional parent goal id.")
     target_value: float | None = Field(default=None, description="Optional numeric target.")
     target_unit: str | None = Field(default=None, description="Unit for the target, e.g. 'km'.")
+    measure: GoalMeasure | None = Field(
+        default=None,
+        description=(
+            "What the goal tracks, when it is a health goal: weight, sleep, steps, "
+            "workouts or kcal. Set it for goals like 'get to 70 kg' or 'sleep 7.5 h'; "
+            "progress is then read from the logged data."
+        ),
+    )
     deadline: date | None = Field(default=None, description="Optional target date.")
 
 
@@ -180,6 +190,14 @@ class UpdateGoalInput(BaseModel):
     parent_goal_id: str | None = None
     target_value: float | None = None
     target_unit: str | None = None
+    measure: GoalMeasure | None = Field(
+        default=None,
+        description=(
+            "What the goal tracks, when it is a health goal: weight, sleep, steps, "
+            "workouts or kcal. Set it for goals like 'get to 70 kg' or 'sleep 7.5 h'; "
+            "progress is then read from the logged data."
+        ),
+    )
     current_value: float | None = Field(default=None, description="Updated progress value.")
     deadline: date | None = None
     status: str | None = Field(default=None, description="active, inactive, or completed.")

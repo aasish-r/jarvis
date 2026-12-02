@@ -36,4 +36,10 @@ class UserSettings(Base, TimestampMixin):
     coach_methods: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=lambda: dict(DEFAULT_COACH_METHODS)
     )
+    # The viewer's Health page arrangement and tip history (#555, ADR-0061):
+    # {"profiles": {owner_id: {"pinned": [...], "hidden": [...]}}, "tips": {key: iso}}.
+    # Cards are derived on every read and never stored.
+    health_page: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

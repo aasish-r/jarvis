@@ -14,6 +14,7 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 ## Model and invariants
 
 - `Goal` fields include `name`, `description`, `why`, `category`, `life_area` (`work | personal`), `parent_goal_id`, `target_value`/`target_unit`, `current_value`, `deadline`, `status`, `finished_at`.
+- `measure` (nullable, #555, ADR-0061) is what a health goal's progress is read from: `weight | sleep | steps | workouts | kcal`. Set through REST and `goals.create`/`goals.update`; the migration backfilled each profile's primary `kg` goal to `weight`.
 - `status` is `active | inactive | completed`; the status endpoint enforces that Literal. Moving to `completed` sets `finished_at`; moving away clears it.
 - Parent hierarchy: a goal cannot parent itself and parent cycles are rejected. `life_area` is inherited from the parent when omitted.
 - `current_value` is set explicitly (via PATCH); progress entries do not recompute it.

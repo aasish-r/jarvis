@@ -4,6 +4,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 LifeArea = Literal["work", "personal"]
+#: Mirrors ``GOAL_MEASURES`` in ``models.py``: what the goal's progress is read from.
+GoalMeasure = Literal["weight", "sleep", "steps", "workouts", "kcal"]
 #: How a commitment's schedule is expressed: a fixed date set or a quota
 #: ("N times a week, any day"). A quota names no day, so its row reads only
 #: ``done``/``not_planned`` days and has no weekday label.
@@ -19,6 +21,7 @@ class GoalCreate(BaseModel):
     parent_goal_id: str | None = None
     target_value: float | None = None
     target_unit: str | None = None
+    measure: GoalMeasure | None = None
     deadline: date | None = None
 
 
@@ -32,6 +35,7 @@ class GoalUpdate(BaseModel):
     target_value: float | None = None
     target_unit: str | None = None
     current_value: float | None = None
+    measure: GoalMeasure | None = None
     deadline: date | None = None
     status: str | None = None
 
@@ -83,6 +87,7 @@ class GoalResponse(BaseModel):
     target_value: float | None = None
     target_unit: str | None = None
     current_value: float
+    measure: GoalMeasure | None = None
     deadline: date | None = None
     status: str
     finished_at: datetime | None = None

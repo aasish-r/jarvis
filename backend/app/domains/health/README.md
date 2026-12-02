@@ -33,6 +33,7 @@ Owns the user's health record: issues and their dated occurrences, visit briefs,
 - Occurrences/issues: `POST /occurrences/extract`, `POST /occurrences`, `PATCH/DELETE /occurrences/{id}`, `PATCH /issues/{id}`, `GET /issues/match`, `GET /issues`, `GET /issues/{id}`, `POST /issues/{id}/resolve|reopen`, `GET /timeline`, `PATCH /occurrence-attachments/{id}`.
 - Merges: `GET /issues/{id}/merge-candidates`, `POST /issues/{id}/merge`, `POST /merges/{id}/reverse`.
 - Suggestions: `POST /suggestions/{id}/confirm` — one-shot: a `pending` suggestion materializes one occurrence and becomes `approved`; a non-pending row (approved by the generic `/api/suggestions/{id}/approve` route, or dismissed) returns `409 {"error": "already_resolved"}` and writes nothing, matching the generic approve contract. `422` is reserved for invalid request data and `404` for a missing/foreign suggestion.
+- Page (`/api/health/page`, #555, ADR-0061): `GET ""` (`?profile_user_id=`) returns the Health page read model (`page/contract.py`): Needs attention, Today, derived cards, hidden, resolved, `day_one`, prompts. `PUT /cards/{key}` with `{pinned?, hidden?}` stores the viewer's Pin/Hide for that record (`204`).
 - Briefs (`/api/health/briefs`): `POST ""`, `GET ""`, `GET/PATCH /{id}`, `POST /{id}/regenerate`.
 
 ## Behavior and gotchas
