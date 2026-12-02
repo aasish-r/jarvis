@@ -273,7 +273,9 @@ test("S18: on Health the composer placeholder changes and prompts fill it withou
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(
     undoBefore,
   );
+  // The composer now holds the text too (it counts as page text); the thread
+  // gained nothing.
   expect(await page.getByText(shown[0].text).count()).toBeLessThanOrEqual(
-    threadBefore,
+    threadBefore + 1,
   );
 });
