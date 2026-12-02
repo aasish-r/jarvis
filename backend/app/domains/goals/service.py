@@ -55,7 +55,11 @@ async def _ensure_goal_parent_is_valid(
 
 
 async def list_goals(db: AsyncSession, user_id: str) -> list[Goal]:
-    result = await db.execute(select(Goal).where(Goal.user_id == user_id))
+    # Oldest first: the Goals page opens on the first active top-level goal of
+    # this order, and progress.summary defaults to the same goal.
+    result = await db.execute(
+        select(Goal).where(Goal.user_id == user_id).order_by(Goal.created_at.asc(), Goal.id.asc())
+    )
     goals = list(result.scalars().all())
     logger.debug("Listed goals user=%s count=%d", user_id, len(goals))
     return goals

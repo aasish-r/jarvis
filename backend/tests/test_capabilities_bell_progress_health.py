@@ -531,10 +531,22 @@ async def test_turn_answers_how_are_my_health_issues(db, sample_user):
 async def test_progress_summary_defaults_to_the_goal_the_goals_page_opens_on(db, sample_user):
     # The Goals page opens on the first active top-level goal; the summary must
     # read that same goal, not a later parent that happens to have children.
-    first = Goal(user_id=sample_user.id, name="Read 12 books", category="mind", status="active")
+    first = Goal(
+        user_id=sample_user.id,
+        name="Read 12 books",
+        category="mind",
+        status="active",
+        created_at=datetime(2026, 1, 1, 9, 0),
+    )
     db.add(first)
     await db.flush()
-    parent = Goal(user_id=sample_user.id, name="Run a half", category="body", status="active")
+    parent = Goal(
+        user_id=sample_user.id,
+        name="Run a half",
+        category="body",
+        status="active",
+        created_at=datetime(2026, 2, 1, 9, 0),
+    )
     db.add(parent)
     await db.flush()
     db.add(
@@ -544,6 +556,7 @@ async def test_progress_summary_defaults_to_the_goal_the_goals_page_opens_on(db,
             category="body",
             status="active",
             parent_goal_id=parent.id,
+            created_at=datetime(2026, 2, 2, 9, 0),
         )
     )
     await db.flush()

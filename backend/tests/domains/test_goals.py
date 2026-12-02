@@ -235,3 +235,25 @@ async def test_delete_goal_declares_goals_and_tasks_effects(client, auth_headers
     # The delete also detaches the goal's recurring tasks (goal_id -> null),
     # so any task surface holding them has to refetch too.
     assert response.headers.get("x-data-effects") == "goals,tasks"
+
+
+async def test_goals_list_oldest_first(db, sample_user):
+    # The Goals page opens on the first active top-level goal of this order.
+    from datetime import datetime
+
+    from app.domains.goals.models import Goal
+    from app.domains.goals.service import list_goals
+
+    for name, created in (("Newer", datetime(2026, 3, 1)), ("Older", datetime(2026, 1, 1))):
+        db.add(
+            Goal(
+                user_id=sample_user.id,
+                name=name,
+                category="mind",
+                status="active",
+                created_at=created,
+            )
+        )
+    await db.flush()
+
+    assert [goal.name for goal in await list_goals(db, sample_user.id)] == ["Older", "Newer"]
