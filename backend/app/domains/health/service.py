@@ -499,25 +499,44 @@ async def undo_owner_episode(
 ) -> bool:
     """Reverse ``log_owner_episode``: delete the episode, and the issue it created.
 
-    An auto-merge is reversed first so the episode is no longer behind a merged
-    issue. The created issue goes only when nothing else hangs off it (no other
-    episode, no issue merged into it). Returns ``False`` when already undone.
+    An auto-merge is reversed first when it still can be (merges reverse newest
+    first), so the episode is no longer behind a merged issue. Like journal undo,
+    an episode still behind a merged issue is kept. The created issue goes only
+    when nothing else hangs off it (no other episode, no issue merged into it),
+    even if the episode was already deleted on the page. Returns ``False`` when
+    nothing was changed.
     """
     from app.domains.health.merges import reverse_merge
 
+    removed = False
     occurrence = await db.get(HealthOccurrence, occurrence_id)
-    if occurrence is None or occurrence.user_id != owner_id:
-        return False
-    if merge_id is not None:
-        merge = await db.get(HealthIssueMerge, merge_id)
-        if merge is not None and merge.user_id == owner_id and merge.reversed_at is None:
-            await reverse_merge(db, owner_id, merge_id)
-    await delete_occurrence(db, owner_id=owner_id, occurrence_id=occurrence_id)
+    if occurrence is not None and occurrence.user_id == owner_id:
+        if merge_id is not None:
+            merge = await db.get(HealthIssueMerge, merge_id)
+            if merge is not None and merge.user_id == owner_id and merge.reversed_at is None:
+                try:
+                    async with db.begin_nested():
+                        await reverse_merge(db, owner_id, merge_id)
+                except (LookupError, ValueError):
+                    pass  # a later merge or edit; the guard below decides
+        try:
+            await delete_occurrence(db, owner_id=owner_id, occurrence_id=occurrence_id)
+        except CannotWriteThroughMergedIssueError:
+            # Still behind a merge. When it is this log's own auto-merge (the
+            # issue exists only for this episode), remove the episode anyway;
+            # otherwise the owner merged it since, so keep it like journal undo.
+            if merge_id is None or occurrence.issue_id != created_issue_id:
+                return False
+            await delete_occurrence_attachments(db, owner_id, occurrence.id)
+            await db.delete(occurrence)
+            await db.flush()
+            write_effect(EffectResource.health)
+        removed = True
     if created_issue_id is None:
-        return True
+        return removed
     issue = await db.get(HealthIssue, created_issue_id)
     if issue is None or issue.user_id != owner_id:
-        return True
+        return removed
     still_used = await db.scalar(
         select(func.count())
         .select_from(HealthOccurrence)
@@ -526,7 +545,7 @@ async def undo_owner_episode(
         select(func.count()).select_from(HealthIssue).where(HealthIssue.merged_into_id == issue.id)
     )
     if still_used or issue.merged_into_id:
-        return True
+        return removed
     await db.execute(delete(HealthIssueAlias).where(HealthIssueAlias.issue_id == issue.id))
     await db.execute(
         delete(HealthIssueMerge).where(

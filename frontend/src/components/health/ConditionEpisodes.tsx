@@ -30,6 +30,7 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
   const api = useHealthApi();
   const { canManageRecords } = useHealthProfile();
   const [mergeOpen, setMergeOpen] = useState(false);
+  const [resolveError, setResolveError] = useState<string | null>(null);
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: [
       ...queryKeys.health.all(),
@@ -80,10 +81,18 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
                   {episode.note}
                 </Text>
               ) : null}
-              <HealthOccurrenceEditor
-                occurrence={episode}
-                onChanged={() => void refetch()}
-              />
+              {episode.issue_id === issueId ? (
+                <HealthOccurrenceEditor
+                  occurrence={episode}
+                  onChanged={() => void refetch()}
+                />
+              ) : (
+                // Recorded under a condition merged into this one: the domain
+                // refuses writes through a merge, so offer none.
+                <Text variant="label" tone="muted">
+                  Recorded under a merged name
+                </Text>
+              )}
             </li>
           ))}
         </ul>
@@ -92,7 +101,14 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
         <div className="flex flex-wrap gap-3">
           <Button
             variant="text"
-            onClick={() => void api.resolveHealthIssue(issueId)}
+            onClick={() => {
+              setResolveError(null);
+              api
+                .resolveHealthIssue(issueId)
+                .catch((error: unknown) =>
+                  setResolveError(api.errorMessage(error)),
+                );
+            }}
           >
             Mark as resolved
           </Button>
@@ -100,6 +116,11 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
             Merge into another condition
           </Button>
         </div>
+      ) : null}
+      {resolveError ? (
+        <Text variant="label" tone="danger" role="alert">
+          {resolveError}
+        </Text>
       ) : null}
       {canManageRecords && mergeOpen ? (
         <HealthMergeDialog

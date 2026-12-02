@@ -160,8 +160,16 @@ class LogEpisodeOutput(BaseModel):
 @typed_runner(LogEpisodeInput)
 async def _run_log_episode(context: CapabilityContext, params: LogEpisodeInput) -> CapabilityResult:
     day = params.date or context.today
+    domain = params.domain
+    if params.issue_id:
+        # Answering a review: the named condition decides the domain, not a guess.
+        try:
+            issue = await health_service.get_issue(context.db, context.user_id, params.issue_id)
+        except LookupError as exc:
+            raise ValueError("That condition is not on your health record.") from exc
+        domain = issue.domain
     payload = HealthOccurrenceCreate(
-        domain=params.domain,
+        domain=domain,
         issue_id=params.issue_id,
         issue_name=None if params.issue_id else params.condition,
         start_date=day,

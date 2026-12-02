@@ -290,3 +290,105 @@ async def test_the_first_episode_offers_the_report_tip(client, db, sample_user):
 
     assert "tip_you_may_add" in "".join(first.seen)
     assert "tip_you_may_add" not in "".join(second.seen)
+
+
+async def _undo(client, user_id: str, action: dict):
+    return await client.post(
+        f"/api/conversation/actions/{action['id']}/undo", headers=_headers(user_id)
+    )
+
+
+@pytest.mark.asyncio
+async def test_undo_after_a_later_auto_merge_does_not_crash(client, db, sample_user, monkeypatch):
+    """Two auto-merges into one condition: undoing the older one still removes its episode."""
+    back = await _issue(db, sample_user.id, "Back pain")
+    monkeypatch.setattr(
+        "app.domains.health.occurrences.assess_health_similarity", _judge("auto_merge", back)
+    )
+    await _turn(
+        client, sample_user.id, ScriptedLLM({"condition": "backache", "domain": "physical"})
+    )
+    await _turn(
+        client, sample_user.id, ScriptedLLM({"condition": "sore back", "domain": "physical"})
+    )
+    first, second = await _actions(client, sample_user.id)
+
+    undo = await _undo(client, sample_user.id, first)
+
+    assert undo.status_code == 200
+    remaining = await _occurrences(db, sample_user.id)
+    assert len(remaining) == 1
+    assert {i.display_name for i in await _issues(db, sample_user.id) if not i.merged_into_id} == {
+        "Back pain"
+    }
+
+
+@pytest.mark.asyncio
+async def test_undo_keeps_an_episode_whose_condition_was_merged_since(
+    client, db, sample_user, monkeypatch
+):
+    """Like journal undo: an episode now behind a merged condition is kept, not an error."""
+    monkeypatch.setattr(
+        "app.domains.health.occurrences.assess_health_similarity", _judge("separate")
+    )
+    await _turn(
+        client, sample_user.id, ScriptedLLM({"condition": "Migraine", "domain": "physical"})
+    )
+    [action] = await _actions(client, sample_user.id)
+    [migraine] = await _issues(db, sample_user.id)
+    headache = await _issue(db, sample_user.id, "Headache")
+    from app.domains.health.merges import merge_issues
+
+    await merge_issues(db, sample_user.id, migraine.id, headache.id, "Headache", "Pain")
+    await db.commit()
+
+    undo = await _undo(client, sample_user.id, action)
+
+    assert undo.status_code < 500
+    assert len(await _occurrences(db, sample_user.id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_undo_removes_a_created_condition_whose_episode_was_deleted(
+    client, db, sample_user, monkeypatch
+):
+    """The page deleted the episode first; undo still removes the empty new condition."""
+    monkeypatch.setattr(
+        "app.domains.health.occurrences.assess_health_similarity", _judge("separate")
+    )
+    await _turn(client, sample_user.id, ScriptedLLM({"condition": "Rash", "domain": "physical"}))
+    [action] = await _actions(client, sample_user.id)
+    [episode] = await _occurrences(db, sample_user.id)
+    deleted = await client.delete(
+        f"/api/health/occurrences/{episode.id}", headers=_headers(sample_user.id)
+    )
+    assert deleted.status_code in (200, 204)
+
+    await _undo(client, sample_user.id, action)
+
+    assert await _issues(db, sample_user.id) == []
+
+
+@pytest.mark.asyncio
+async def test_a_review_answer_takes_the_domain_from_the_named_condition(
+    client, db, sample_user, monkeypatch
+):
+    """The model guessed the wrong domain for the candidate it was offered; it still logs."""
+    anxiety = HealthIssue(
+        user_id=sample_user.id,
+        domain="mental",
+        display_name="Anxiety",
+        normalized_name="anxiety",
+        primary_category="Mood",
+    )
+    db.add(anxiety)
+    await db.commit()
+
+    await _turn(
+        client,
+        sample_user.id,
+        ScriptedLLM({"condition": "Anxiety", "domain": "physical", "issue_id": anxiety.id}),
+    )
+
+    [episode] = await _occurrences(db, sample_user.id)
+    assert episode.issue_id == anxiety.id

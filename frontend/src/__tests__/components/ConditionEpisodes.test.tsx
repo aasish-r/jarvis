@@ -196,6 +196,44 @@ describe("ConditionEpisodes", () => {
     });
   });
 
+  it("offers no edit on an episode recorded under a merged-in condition", async () => {
+    const detail = issueDetail();
+    detail.occurrences[1] = episode("new", "2026-12-02", {
+      issue_id: "head-pain",
+      severity: 7,
+    });
+    const merged = detail;
+    api.defaults.adapter = async (config) =>
+      ({
+        data: merged,
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      }) as never;
+    renderEpisodes();
+    const items = await screen.findAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Recorded under a merged name");
+    expect(screen.getAllByText("Edit occurrence")).toHaveLength(2);
+  });
+
+  it("says so when marking resolved fails", async () => {
+    renderEpisodes();
+    await screen.findAllByRole("listitem");
+    api.defaults.adapter = async (config) => {
+      if ((config.method ?? "get").toLowerCase() === "post")
+        return Promise.reject(
+          Object.assign(new Error("conflict"), {
+            isAxiosError: true,
+            response: { status: 409, data: { detail: "Issue was merged" } },
+          }),
+        );
+      return adapter(config);
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Mark as resolved" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
   it("shows a view-only viewer the list without edit, delete or merge", async () => {
     useHealthProfileMock.mockReturnValue({
       role: "viewer",
