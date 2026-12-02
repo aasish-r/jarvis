@@ -18,7 +18,9 @@ Jarvis remembers lasting facts you tell it, in your own words: a person, a recur
 
 ## Where to find it
 
-In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows"). There is no form for adding a fact; you add facts by telling the assistant. Private details (below) are the one thing the section can also change: you can replace or forget them there.
+In **Settings**, in the **What Jarvis knows** section, at `/settings/memory`. There is also a door from the conversation: when Jarvis saves a memory, the line under its reply reads "Saved under <group>", for example "Saved under Planning", with an **Undo** beside it. Tap "Saved under …" to open What Jarvis knows beside the conversation, with that memory marked. You can edit it, move it to another group or forget it there. A private detail's line reads "Saved privately" and can't be tapped. Once a memory is forgotten, its line is plain text.
+
+There is no form for adding a fact; you add facts by telling the assistant. Private details (below) are the one thing the section can also change: you can replace or forget them there.
 
 ## What you can do
 
@@ -33,7 +35,7 @@ In **Settings**, at `/settings`, in the **Memory** section ("What Jarvis knows")
 
 Some things are too sensitive to leave lying around, yet Jarvis needs them to open locked bank, card, loan and fund statements for you. These are **private facts**: your first and last name, date of birth, PAN and mobile number, each card's last four digits, a bank's customer ID and, only as a last resort, a statement's own password.
 
-- They are kept encrypted. Jarvis uses them only to build statement passwords. It never sends them to the AI model, and the assistant never sees or says a value. Asked, it can say only that a detail is known, and points you to **Show** in Settings › Memory. Only you can see a value, one at a time, by tapping Show on its own row.
+- They are kept encrypted. Jarvis uses them only to build statement passwords. It never sends them to the AI model, and the assistant never sees or says a value. Asked, it can say only that a detail is known, and points you to **Show** in Settings › What Jarvis knows. Only you can see a value, one at a time, by tapping Show on its own row.
 - You rarely add them yourself. When a locked statement needs one, the notification bell asks for just that detail, with a masked box you answer in place. See [Today](/modules/today/).
 - You can also say one in the conversation, such as "my PAN is ...". Jarvis saves it privately, says it saved it, and hides the value in that message. The assistant doesn't take a card's last four digits or a customer ID this way; the bell asks for those.
 - Forget one and Jarvis asks again the next time a statement needs it. If Jarvis learns a better format for your statements, it keeps the format, not your details.

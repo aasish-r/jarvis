@@ -33,7 +33,7 @@ Planner, then **Calendar**, at `/planner`. On desktop the conversation opens on 
 - **Switch the view.** The header's **All / Work / Personal** switch filters the day by life area.
 - **Bring tasks onto the calendar.** Ask Jarvis, or use **Put today on the calendar** (below). Suggested tasks that don't fit say they're "still on your board".
 - **Get suggested times.** Use **Put today on the calendar** from the Whiteboard on [home](/modules/today/). Suggested blocks appear as ghosts. Nothing is booked until you accept them, one by one or with **Approve All**.
-- **Connect Google Calendar.** If it isn't connected, a setup card offers **Connect Google Calendar**. Connected events appear as "Calendar event" blocks.
+- **Connect Google Calendar.** If it isn't connected, a setup card offers **Connect Google Calendar**, which takes you to **Settings › Connections**. Connected events appear as "Calendar event" blocks.
 
 Jarvis also keeps a weekly timetable (sleep, work, focus windows) that it uses behind the scenes. There is no screen for it yet, so you can't view or edit it here.
 

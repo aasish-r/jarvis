@@ -39,7 +39,7 @@ Top nav: **Health** → **Physical**. The address is `/fitness`. The conversatio
 - **Read the day's numbers.** Stat cards show **Weight** (with the change over 7 days), **Calories** (eaten against your target, and whether you are under or over), **Macros** (Protein, Carbs, Fat, Fiber) and **Activity burn**. A line below shows steps if your phone syncs them through Health Connect.
 - **Manage the day's workouts.** Edit the exercise, duration, calories burned and notes, or delete a workout. Workouts imported from Health Connect can't be edited or deleted.
 - **Manage the day's meals.** Meals are grouped into Breakfast, Lunch, Dinner and Snack. You can edit ingredients and amounts, mark a meal as a cheat meal, delete it, or press **Skip** on an empty slot (and **Undo skip** if you change your mind).
-- **Complete your body profile.** If your profile is incomplete, a banner asks for it. Your calorie target depends on those inputs.
+- **Complete your body profile.** If your profile is incomplete, a banner asks for it and takes you to **Settings › You**. Your calorie target depends on those inputs.
 - **Read the trends.** The "Trends" section has its own ranges and does not follow the day you picked. It holds a weight trend, a calorie deficit view, an "Eaten vs target" chart with 7d, 30d and 90d toggles, and a workout heatmap.
 
 ## Sleep

@@ -19,23 +19,25 @@ covers:
   - backend/app/ai/capabilities/limitations.py
 ---
 
-Settings is where you set your preferences and connections: your body profile, how hard Jarvis pushes, what it may read, notifications, Google Calendar, device pairing and memory.
+Settings is where you set your preferences and connections: your body profile, what Jarvis knows, how hard it pushes, what it may read, notifications, Google Calendar, device pairing and digital wellbeing.
 
 ## Where to find it
 
-The gear in the top nav, at `/settings`. A sticky index jumps to Profile, Coaching, Notifications, Connections, Digital wellbeing and Memory.
+The gear in the top nav, at `/settings`. A rail on the left lists six sections, in this order: **You**, **What Jarvis knows**, **Coach**, **Notifications**, **Connections** and **Digital wellbeing**. Each entry has a one-line state under its name, such as "4 things · Learning on", "3 of 5 methods · Balanced", "Push on · 2 devices", your connected Google account or "Not connected", and "Tracking 6".
+
+One section shows at a time, each at its own address: `/settings/you`, `/settings/memory`, `/settings/coach`, `/settings/notifications`, `/settings/connections` and `/settings/wellbeing`. `/settings` opens You. On a phone the rail is a list, and a section has an **All settings** control to go back to it. Moving between sections keeps the conversation open or collapsed, as you left it.
 
 ## What you can do
 
-- **Profile.** Sex at birth, birth year and height, used to work out your fitness targets. Your name and timezone have no field here; tell the assistant to change them.
-- **Coaching.**
+- **You.** Sex at birth, birth year and height, used to work out your fitness targets. Your name and timezone have no field here; tell the assistant to change them.
+- **What Jarvis knows.** Review, correct and forget what Jarvis remembers. See [What Jarvis knows](/modules/memory/).
+- **Coach.**
   - "What the coach may read" has switches for Journal, "Calendar and timetable", "Activity and health" and "Cycle". The last two are off until you allow them.
   - **Directness** sets how hard Jarvis pushes: Witness, Gentle, Balanced, Direct or Rigorous.
   - **Method** toggles let you switch off coaching styles: "Anchor it", "Shrink the step", "Name the obstacle", "Plan for the bad day" and "Start fresh". A few rules, such as "No shame mechanics.", are always on.
 - **Notifications.** "Enable notifications" turns on push on this device. Channels are listed and you can remove one.
 - **Connections.** Connect Google Calendar. Pair the Chrome extension or the Android app by choosing "Generate pairing code"; the code works once and expires after 10 minutes. "Linked devices" lists paired devices and lets you **Revoke** one.
 - **Digital wellbeing.** Choose which sites and apps are tracked. "Erase all wellbeing data" wipes what paired devices sent, after a confirmation.
-- **Memory.** Review what Jarvis knows. See [What Jarvis knows](/modules/memory/).
 
 ## Ask Jarvis
 
