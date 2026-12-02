@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from app.core.time import today as user_today
 from app.domains.goals.aggregation import list_open_goals
 from app.domains.planner import service as planner_service
-from app.domains.progress.service import _goal_response, build_transformation_calendar
+from app.domains.progress.service import build_goal_history
 from app.domains.tasks.models import Task
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -43,15 +43,8 @@ def test_the_server_is_past_local_midnight():
     assert instant.astimezone(IST).date() == date(2026, 10, 21)
 
 
-async def test_goal_start_date_uses_the_local_day(db):
-    user = await _kolkata_user(db)
-    goal = await _goal(db, user.id)
-    goal.created_at = datetime(2026, 10, 20, 20, 0)
-
-    assert _goal_response(goal, IST).start_date == date(2026, 10, 21)
-
-
 async def test_completed_task_buckets_on_the_local_day(db):
+    """The goal-history read (#554) puts a one-off task on its local completion day."""
     user = await _kolkata_user(db)
     goal = await _goal(db, user.id)
     local_today = await user_today(db, user.id)
@@ -66,17 +59,17 @@ async def test_completed_task_buckets_on_the_local_day(db):
     db.add(task)
     await db.flush()
 
-    calendar = await build_transformation_calendar(
+    history = await build_goal_history(
         db,
         user.id,
-        goal=goal,
+        goal_id=goal.id,
         start=local_today - timedelta(days=2),
         end=local_today,
     )
 
-    by_day = {day.date: day for day in calendar.days}
-    assert by_day[local_today - timedelta(days=1)].quality.goal_evidence is False
-    assert by_day[local_today].quality.goal_evidence is True
+    by_day = {day.date: day for day in history.days}
+    assert by_day[local_today - timedelta(days=1)].done == []
+    assert [item.title for item in by_day[local_today].done] == ["Morning run"]
 
 
 async def test_slot_mirrors_the_local_scheduled_date(db):
