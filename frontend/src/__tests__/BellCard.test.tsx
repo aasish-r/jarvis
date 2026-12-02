@@ -143,9 +143,10 @@ describe("BellCard", () => {
       </MemoryRouter>,
     );
 
-    expect(
-      screen.getByRole("link", { name: /review on \/fitness/i }),
-    ).toHaveAttribute("href", "/fitness?suggestion=s1");
+    expect(screen.getByRole("link", { name: /^review/i })).toHaveAttribute(
+      "href",
+      "/?suggestion=s1",
+    );
   });
 });
 

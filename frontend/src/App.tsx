@@ -8,6 +8,7 @@ import {
   Routes,
 } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
+import { RedirectKeepingQuery } from "./components/RedirectKeepingQuery";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { useAuth } from "./hooks/useAuth";
 import { queryClient } from "./lib/queryClient";
@@ -189,11 +190,11 @@ function App() {
                   >
                     <Route
                       path="/fitness"
-                      element={<Navigate to="/health" replace />}
+                      element={<RedirectKeepingQuery to="/health" />}
                     />
                     <Route
                       path="/mental-health"
-                      element={<Navigate to="/focus" replace />}
+                      element={<RedirectKeepingQuery to="/focus" />}
                     />
                     <Route path="/focus" element={<MentalHealth />} />
                     <Route path="/health" element={<Health />} />

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const page = vi.hoisted(() => ({
@@ -11,16 +12,19 @@ vi.mock("../../api/healthPage", () => ({
   placeHealthCard: vi.fn(),
 }));
 
+import { getHealthPage } from "../../api/healthPage";
 import { HealthPrompts } from "../../components/HealthPrompts";
 
-function renderPrompts(onPick = vi.fn()) {
+function renderPrompts(onPick = vi.fn(), url = "/health") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <QueryClientProvider client={client}>
-      <HealthPrompts onPick={onPick} />
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={[url]}>
+      <QueryClientProvider client={client}>
+        <HealthPrompts onPick={onPick} />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
   return onPick;
 }
@@ -53,5 +57,13 @@ describe("HealthPrompts", () => {
     renderPrompts();
     await Promise.resolve();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("shows none, and asks for none, while a shared record is open", async () => {
+    vi.mocked(getHealthPage).mockClear();
+    renderPrompts(vi.fn(), "/health?profile=partner-1");
+    await Promise.resolve();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(getHealthPage).not.toHaveBeenCalled();
   });
 });

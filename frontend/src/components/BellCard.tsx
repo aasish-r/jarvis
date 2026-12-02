@@ -161,10 +161,10 @@ function MealDetails({ suggestion }: { suggestion: Suggestion }) {
         ))}
       </ul>
       <Link
-        to={`/fitness?suggestion=${suggestion.id}`}
+        to={`/?suggestion=${suggestion.id}`}
         className="inline-block text-accent-gold hover:underline"
       >
-        Review on /fitness →
+        Review →
       </Link>
     </div>
   );

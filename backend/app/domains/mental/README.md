@@ -38,7 +38,7 @@ Owns the focus system: habits and completions, the focus dashboard/overview (inc
 
 ## Frontend
 
-- `frontend/src/pages/MentalHealth.tsx` (route `/mental-health`), `api/mental.ts`, `types/mental.ts`, `components/MentalFocusDashboard.tsx`, `hooks/useMentalFocusDashboard.ts`.
+- `frontend/src/pages/MentalHealth.tsx` (route `/focus`, its own top-nav entry next to Planner since #555; `/mental-health` redirects there keeping the query), `api/mental.ts`, `types/mental.ts`, `components/MentalFocusDashboard.tsx`, `hooks/useMentalFocusDashboard.ts`.
 
 ## Tests
 

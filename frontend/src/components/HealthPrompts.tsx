@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useHealthPage } from "../hooks/useHealthPage";
 import { Button } from "../ui";
 
@@ -9,9 +10,16 @@ const MAX_PROMPTS = 3;
  * data. Tapping one hands its text to the composer as a draft; nothing is sent
  * and nothing posts into the thread. Rendered only on `/health`, and only while
  * the page read model has prompts to offer.
+ *
+ * Prompts are the owner's own: the composer sits outside the page's profile
+ * context, so while a shared record is open (`?profile=`) it shows none rather
+ * than the viewer's own (the server sends none to a shared viewer either).
  */
 export function HealthPrompts({ onPick }: { onPick(text: string): void }) {
-  const { data } = useHealthPage();
+  const [searchParams] = useSearchParams();
+  const viewingShared = searchParams.has("profile");
+  const { data } = useHealthPage(!viewingShared);
+  if (viewingShared) return null;
   const prompts = (data?.prompts ?? []).slice(0, MAX_PROMPTS);
   if (prompts.length === 0) return null;
   return (

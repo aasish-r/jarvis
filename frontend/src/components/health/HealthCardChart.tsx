@@ -89,9 +89,9 @@ function Bars({ chart, labels }: { chart: HealthCardChart; labels?: boolean }) {
           <g key={`${p.x}-${i}`}>
             <rect
               x={PAD + i * slot + (slot - bw) / 2}
-              y={top}
+              y={Math.min(top, base)}
               width={bw}
-              height={Math.max(base - top, 1)}
+              height={Math.max(Math.abs(base - top), 1)}
               rx={1}
               className={
                 p.highlight ? "fill-accent-gold" : "fill-accent-gold-soft"

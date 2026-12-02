@@ -288,7 +288,7 @@ describe("HealthCard", () => {
     await waitFor(() =>
       expect(getMeals).toHaveBeenCalledWith(addDays(today, -1)),
     );
-    expect(screen.getByText(/Meals · Yesterday/)).toBeInTheDocument();
+    expect(await screen.findByText(/Meals · Yesterday/)).toBeInTheDocument();
   });
 
   it("Steps & workouts' Day ▾ keeps Health Connect rows read-only", async () => {

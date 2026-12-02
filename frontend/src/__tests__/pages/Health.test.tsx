@@ -431,4 +431,13 @@ describe("old links", () => {
     ).toBeVisible();
     expect(window.location.pathname).toBe("/focus");
   });
+
+  it("keeps the query on the way (?profile=, ?date= survive the redirect)", async () => {
+    window.history.pushState({}, "", "/fitness?date=2026-11-30#top");
+    render(<App />);
+    expect(await screen.findByLabelText("Get started")).toBeVisible();
+    expect(window.location.pathname).toBe("/health");
+    expect(window.location.search).toContain("date=2026-11-30");
+    expect(window.location.hash).toBe("#top");
+  });
 });

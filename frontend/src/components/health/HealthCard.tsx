@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Card, Heading, Text } from "../../ui";
+import { Button, Card, Heading, LoadingText, Text } from "../../ui";
 import { useFitnessDashboard } from "../../hooks/useFitnessDashboard";
 import { useMealsByDate } from "../../hooks/useMealsByDate";
 import { addDays, todayLocalIso } from "../../lib/dates";
@@ -70,9 +70,16 @@ function DayStepper({
 function MealsDay({ today }: { today: string }) {
   const [date, setDate] = useState(today);
   const { data, isLoading } = useMealsByDate(date);
+  if (isLoading)
+    return (
+      <div>
+        <DayStepper date={date} today={today} onChange={setDate} />
+        <LoadingText />
+      </div>
+    );
   return (
     <DayMealsList
-      meals={isLoading ? [] : (data?.meals ?? [])}
+      meals={data?.meals ?? []}
       selectedDate={date}
       today={today}
       headerControl={

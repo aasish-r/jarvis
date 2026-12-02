@@ -135,11 +135,11 @@ function openBell() {
 }
 
 describe("BellCard new suggestion types", () => {
-  it("renders meal totals and a Review on /fitness link", () => {
+  it("renders meal totals and a Review link that opens the suggestion", () => {
     render(wrap(<SuggestionDetails suggestion={make({})} />));
     expect(screen.getByText(/480 kcal/)).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: /review on \/fitness/i });
-    expect(link.getAttribute("href")).toContain("/fitness?suggestion=s1");
+    const link = screen.getByRole("link", { name: /^review/i });
+    expect(link.getAttribute("href")).toBe("/?suggestion=s1");
   });
 
   it("renders weight summary", () => {

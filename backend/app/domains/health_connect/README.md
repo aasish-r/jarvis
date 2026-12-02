@@ -41,7 +41,7 @@ Ingestion boundary for Android Health Connect: a paired device pushes batches of
 
 ## Frontend
 
-- `frontend/src/hooks/useHealthCycleRail.ts`, `frontend/src/components/HealthCycleRail.tsx`. Below the page's `@4xl` container width the rail becomes the horizontal `HealthCycleStrip` above the timeline (same spans and date math).
+- The Health page's Cycle card (#555) shows imported periods: built server-side in `backend/app/health_page/conditions.py` and drawn by `frontend/src/components/health/HealthCard.tsx`. Shown to a shared viewer only with period access.
 - `frontend/src/api/health.ts`, `frontend/src/types/health.ts`.
 
 ## Tests
