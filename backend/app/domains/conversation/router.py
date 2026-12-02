@@ -3,6 +3,7 @@ import contextlib
 import json
 import logging
 from collections.abc import AsyncIterator
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -108,8 +109,15 @@ def _remembered_id(action: AssistantAction) -> str | None:
     return memory_id if isinstance(memory_id, str) else None
 
 
-def _action_out(action: AssistantAction, memories: dict[str, Memory] | None = None) -> ActionOut:
+def _action_out(
+    action: AssistantAction, today: date, memories: dict[str, Memory] | None = None
+) -> ActionOut:
     label = action.capability_name.replace(".", " ").replace("_", " ").capitalize()
+    day = actions_service.recorded_day(action.capability_name, action.params or {})
+    if day is not None:
+        # A logging write names the day it landed on, so a wrong day is visible
+        # (and undoable) at a glance (#555).
+        label = f"{label} · {actions_service.day_phrase(day, today)}"
     memory_out: ActionMemoryOut | None = None
     if action.capability_name == REMEMBER_CAPABILITY:
         memory_id = _remembered_id(action)
@@ -143,10 +151,22 @@ def _action_out(action: AssistantAction, memories: dict[str, Memory] | None = No
     )
 
 
+async def _day_suffix(db: AsyncSession, user_id: str, action: AssistantAction | None) -> str:
+    day = (
+        actions_service.recorded_day(action.capability_name, action.params or {})
+        if action is not None
+        else None
+    )
+    if day is None:
+        return ""
+    return f" · {actions_service.day_phrase(day, await user_today(db, user_id))}"
+
+
 async def _conversation_out(
     db: AsyncSession, conversation: Conversation | None, user_id: str
 ) -> ConversationOut:
     messages = await list_messages(db, conversation.id) if conversation is not None else []
+    today = await user_today(db, user_id)
     actions_by_message = await actions_service.list_actions_for_messages(
         db, [message.id for message in messages]
     )
@@ -168,7 +188,7 @@ async def _conversation_out(
                 view_references=message.view_references,
                 attachments=message.attachments,
                 actions=[
-                    _action_out(action, memories)
+                    _action_out(action, today, memories)
                     for action in actions_by_message.get(message.id, [])
                 ],
                 created_at=message.created_at,
@@ -768,11 +788,12 @@ async def invoke_action_route(
         # Link the recorded write to a quiet marker in the thread so the user
         # can undo it, mirroring how a turn persists its assistant message. An
         # ambient action skips this: its View Component owns the undo affordance.
+        suffix = await _day_suffix(db, current_user.id, outcome.action)
         message = await append_message(
             db,
             conversation.id,
             "assistant",
-            f"{trust.summarize(capability, params)}.",
+            f"{trust.summarize(capability, params)}{suffix}.",
             view_references=views,
         )
         outcome.action.message_id = message.id

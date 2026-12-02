@@ -670,3 +670,23 @@ def task_similarity_prompt(
         f"Existing tasks:\n{json.dumps(candidates, indent=2, default=str)}"
     )
     return system, user
+
+
+# Health logging replies (#555): the Assistant's instructions for naming the day a
+# log landed on and for offering the next Health capability. The receipt under the
+# reply already carries the resolved day ("for today, Wed Dec 2"); the reply says it
+# too, so a wrong day is caught before it is buried.
+DAY_NAMING_RULE = (
+    " When you log something that happened on a day (a meal, a weigh-in, a workout, "
+    "sleep, an expense), name the day in your reply the way the receipt does: 'for "
+    "today, Wed Dec 2', 'for yesterday, Tue Dec 1', or the weekday and date for an "
+    "earlier day. Use the date the user named; with none, it is today."
+)
+
+HEALTH_TIP_RULE = (
+    " After you log a third manual weigh-in, you may add one short line offering to "
+    "set a health goal, only when they have no active goal tracking a measure. After "
+    "you log their first health episode, you may add one short line offering to keep "
+    "a report or photo with it, only when no episode has one yet. Offer each at most "
+    "once per conversation and never insist."
+)

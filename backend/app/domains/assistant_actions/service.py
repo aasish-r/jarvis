@@ -6,11 +6,14 @@ atomic gate that lets exactly one caller execute it.
 """
 
 import logging
+from datetime import date, timedelta
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pending import PendingStore
+from app.core.time import today as local_today
 from app.domains.assistant_actions.models import AssistantAction, PendingAction
 
 logger = logging.getLogger(__name__)
@@ -76,6 +79,45 @@ async def consume_pending(
     return await _pending_store.consume(db, pending_id=pending_id, resolution=resolution)
 
 
+@lru_cache(maxsize=1)
+def _day_params() -> dict[str, str]:
+    """Capability name -> the input field naming the day its write is for."""
+    # Imported here: the Capability catalog imports domains that import this module.
+    from app.ai.capabilities import build_default_registry
+
+    return {
+        capability.name: capability.day_param
+        for capability in build_default_registry().all()
+        if capability.day_param
+    }
+
+
+def day_param_of(capability_name: str) -> str | None:
+    return _day_params().get(capability_name)
+
+
+def day_phrase(day: date, today: date) -> str:
+    """'for today, Wed Dec 2' / 'for yesterday, Tue Dec 1' / 'for Mon Nov 30'."""
+    named = f"{day:%a %b} {day.day}"
+    if day == today:
+        return f"for today, {named}"
+    if day == today - timedelta(days=1):
+        return f"for yesterday, {named}"
+    return f"for {named}"
+
+
+def recorded_day(capability_name: str, params: dict) -> date | None:
+    """The day an action's write was recorded for, from its stored params."""
+    key = day_param_of(capability_name)
+    value = params.get(key) if key else None
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
 async def record_action(
     db: AsyncSession,
     *,
@@ -86,6 +128,11 @@ async def record_action(
     undo_capability_name: str | None = None,
     undo_params: dict | None = None,
 ) -> AssistantAction:
+    day_key = day_param_of(capability_name)
+    if day_key and not params.get(day_key):
+        # The write's runner fills a missing day from today; keep that day on the
+        # receipt so it can be named, whenever it is read.
+        params = {**params, day_key: (await local_today(db, user_id)).isoformat()}
     action = AssistantAction(
         user_id=user_id,
         conversation_id=conversation_id,
