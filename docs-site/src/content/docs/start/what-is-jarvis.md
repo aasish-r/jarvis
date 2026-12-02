@@ -39,9 +39,8 @@ The top navigation groups them like this.
 - **Planner**
   - [Tasks](/modules/tasks/): things you have decided to do.
   - [Calendar](/modules/calendar/): your day on a time grid, with focus blocks.
-  - [Goals](/modules/goals/): what you are working toward, and the habits behind it.
+  - [Goals](/modules/goals/): what you are working toward, the habits behind it, and each goal's history and progress notes.
   - [Notes](/modules/notes/): reference material and ideas, in lists.
-  - [Progress](/modules/progress/): how each goal is going, day by day.
 - **Health**
   - [Physical](/modules/fitness/): workouts, meals and weight.
   - [Mental](/modules/mental-health/): mental focus and wellbeing.

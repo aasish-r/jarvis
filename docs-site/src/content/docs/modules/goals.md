@@ -11,13 +11,16 @@ covers:
   - frontend/src/components/RepeatEditor.tsx
   - frontend/src/viewComponents/GoalListView.tsx
   - frontend/src/hooks/useGoals.ts
-  - frontend/src/components/GoalDetailModal.tsx
-  - frontend/src/hooks/useGoalProgress.ts
+  - frontend/src/components/GoalWorkspaceList.tsx
+  - frontend/src/components/GoalWorkspaceHeader.tsx
+  - frontend/src/components/GoalHistory.tsx
+  - frontend/src/components/GoalProgressNotes.tsx
+  - frontend/src/hooks/useGoalHistory.ts
   - backend/app/domains/goals/**
   - backend/app/ai/capabilities/goals.py
 ---
 
-Goals is where you write down what you're working toward. You can nest sub-goals under a parent goal. You can also attach habits, which are repeating tasks that count toward a goal.
+Goals is where you write down what you're working toward. You can nest sub-goals under a parent goal. You can also attach habits, which are repeating tasks that count toward a goal. Each goal also shows its history and its progress notes, so there is one place to see how it is going.
 
 ## Where to find it
 
@@ -25,15 +28,21 @@ Planner, then **Goals**, at `/goals`. The conversation stays on the left on desk
 
 ## What you can do
 
-- **See a goal's story.** Tap a goal's name to open it. You see its description, why, status, life area, target progress and target date. Below that is every progress note your journal recorded, newest first, each with its date and mood. It's read-only; edit with **Edit** on the card. If there are no notes yet, write about the goal in your journal.
-- **Create a goal** with **+ New goal**. The form asks "What are you working toward?" and "Why does this matter?". You can also set a life area (None, Work, Personal) and a parent goal.
-- **Edit a goal** with **Edit** on its card. You can change the description, the reason, the life area and the parent goal.
-- **Activate or deactivate** a goal with the status button on its card. Only active goals appear in [Progress](/modules/progress/).
-- **Delete a goal.** Its habits keep running as ordinary tasks. You're asked to confirm first.
-- **Add habits.** Each goal has a "Habits" section with **+ Add habit**. Edit a habit's repeat rule from its edit control. Stopping a habit keeps the days you already logged and ends future ones.
+On a wide window the goal list is on the left and the selected goal is on the right. On a narrow window the list sits above the goal. `/goals?goal=<id>` opens a specific goal.
+
+- **Pick a goal** from the list. Sub-goals are indented under their parent. Each row shows the life area and one line: this week's habit completions, or the target. Inactive goals are dimmed and say so.
+- **Read the header.** It shows the goal's name, why, life area, status, target and deadline. For a sub-goal, a link at the top returns to its parent.
+- **Create a goal** with **+ New goal** under the list. The form asks "What are you working toward?" and "Why does this matter?". You can also set a life area (None, Work, Personal) and a parent goal.
+- **Edit a goal** with **Edit** in the header. You can change the description, the reason, the life area and the parent goal.
+- **Deactivate or activate** a goal with the status button in the header.
+- **Delete a goal** with **Delete**. Its habits keep running as ordinary tasks. You're asked to confirm first.
+- **Add habits.** The **Habits** section has **+ Add a habit**. Edit a habit's repeat rule from its edit control. Stopping a habit keeps the days you already logged and ends future ones.
+- **Look back in History.** A month calendar, Monday first, fills each past day where you did something for the goal. Move between months, and pick a day to see its **Done** list: the habits you ticked and the tasks you finished.
+- **Read the Progress notes.** Every progress note for the goal, newest first, each with its date and mood. If there are none, write about the goal in your journal.
+- **See a parent roll up its sub-goals.** A parent's habits, History and Progress notes include its sub-goals'. Habits from a sub-goal appear under its name, and a Done item from one says which sub-goal it belongs to.
 - **Filter tasks by goal** on the [Tasks](/modules/tasks/) page.
 
-Each card also shows a target date and progress text.
+When you ask the assistant to show your goals, the list opens in the side panel. Tapping a goal's name there opens it on this page. How a week went is a question for Jarvis; see [Progress](/modules/progress/).
 
 ## Ask Jarvis
 
@@ -42,6 +51,7 @@ Each card also shows a target date and progress text.
 - "Mark the thesis goal as completed."
 - "Make the reading habit three times a week."
 - "Delete the old travel goal."
+- "How was my week on the thesis goal?"
 
 Jarvis can mark a goal as completed. The Goals page itself only toggles between active and inactive. Deleting a goal shows a **Confirm** card that says how many habits will be detached, and it can't be undone. Other changes apply straight away with an **Undo** button. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
