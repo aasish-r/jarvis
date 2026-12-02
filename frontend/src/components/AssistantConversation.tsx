@@ -13,7 +13,11 @@ import {
   useToast,
 } from "../ui";
 import { useRevealPane } from "./conversationReveal";
+import { HealthPrompts } from "./HealthPrompts";
 import { useConversationSpine } from "./useConversationSpine";
+
+const HEALTH_PLACEHOLDER =
+  "Tell Jarvis what you ate, how you slept, or drop in a report…";
 
 export function AssistantConversation() {
   const {
@@ -94,6 +98,7 @@ export function AssistantConversation() {
   }
 
   const messages = conversation?.messages ?? [];
+  const onHealth = location.pathname === "/health";
   const showEmptyState = !loading && messages.length === 0 && !pendingUser;
 
   return (
@@ -147,7 +152,13 @@ export function AssistantConversation() {
         <div ref={bottomRef} />
       </div>
 
-      <div className="mt-6 flex items-end gap-2">
+      {onHealth && (
+        <div className="mt-6">
+          <HealthPrompts onPick={setDraft} />
+        </div>
+      )}
+
+      <div className={`${onHealth ? "mt-2" : "mt-6"} flex items-end gap-2`}>
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -158,7 +169,7 @@ export function AssistantConversation() {
             }
           }}
           rows={1}
-          placeholder="Message Jarvis…"
+          placeholder={onHealth ? HEALTH_PLACEHOLDER : "Message Jarvis…"}
           aria-label="Message Jarvis"
           className="flex-1"
         />

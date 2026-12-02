@@ -72,6 +72,16 @@ vi.mock("../../api/memories", () => ({
   })),
 }));
 
+vi.mock("../../api/healthPage", () => ({
+  getHealthPage: vi.fn(async () => ({
+    prompts: [
+      { text: "Log today's weight", kind: "prompt", tip_key: null },
+      { text: "How did you sleep?", kind: "prompt", tip_key: null },
+    ],
+  })),
+  placeHealthCard: vi.fn(),
+}));
+
 vi.mock("../../api/conversation", () => ({
   getConversation: vi.fn(async () => ({
     id: "c1",
@@ -104,6 +114,7 @@ vi.mock("../../api/conversation", () => ({
 import {
   approvePendingAction,
   clearConversation,
+  streamTurn,
   undoAction,
 } from "../../api/conversation";
 import "../../viewComponents";
@@ -149,6 +160,28 @@ describe("AssistantConversation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     convoState.actions = [];
+  });
+
+  it("guides the composer on Health: placeholder, prompts that fill without sending", async () => {
+    renderConversation("/health");
+
+    expect(
+      screen.getByPlaceholderText(
+        "Tell Jarvis what you ate, how you slept, or drop in a report…",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByText("How did you sleep?"));
+    expect(screen.getByLabelText("Message Jarvis")).toHaveValue(
+      "How did you sleep?",
+    );
+    expect(streamTurn).not.toHaveBeenCalled();
+    expect(screen.queryByText("Log today's weight")).toBeInTheDocument();
+  });
+
+  it("leaves the composer unchanged elsewhere", () => {
+    renderConversation("/");
+    expect(screen.getByPlaceholderText("Message Jarvis…")).toBeInTheDocument();
+    expect(screen.queryByText("Log today's weight")).not.toBeInTheDocument();
   });
 
   it("opens a saved memory in the Pane from its marker", async () => {
