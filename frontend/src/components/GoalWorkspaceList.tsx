@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { GoalCommitment, GoalResponse } from "../types/goals";
-import { Button, Chip, LifeAreaChip, cn } from "../ui";
+import { goalTree } from "../lib/goalTree";
+import { Button, Chip, LifeAreaChip, OptionRow, cn } from "../ui";
 
 /** The REST list carries the additive commitments read (#263). */
 export type WorkspaceGoal = GoalResponse & { commitments?: GoalCommitment[] };
@@ -12,24 +13,6 @@ interface Props {
   onNew: () => void;
   /** Hides the "+ New goal" link while the create form is open. */
   creating?: boolean;
-}
-
-/** Direct children by parent id; a goal whose parent is absent is a root. */
-function goalTree(goals: WorkspaceGoal[]) {
-  const ids = new Set(goals.map((goal) => goal.id));
-  const childrenByParentId = new Map<string, WorkspaceGoal[]>();
-  const roots: WorkspaceGoal[] = [];
-  for (const goal of goals) {
-    const parentId = goal.parent_goal_id;
-    if (parentId && ids.has(parentId)) {
-      const children = childrenByParentId.get(parentId) ?? [];
-      children.push(goal);
-      childrenByParentId.set(parentId, children);
-    } else {
-      roots.push(goal);
-    }
-  }
-  return { roots, childrenByParentId };
 }
 
 /** The one quiet line a row carries: this week's habit completions, else the target. */
@@ -65,20 +48,15 @@ export function GoalWorkspaceList({
     const selected = goal.id === selectedId;
     return (
       <li key={goal.id}>
-        <button
-          type="button"
+        <OptionRow
+          variant="flush"
+          selected={selected}
           data-testid={`goal-row-${goal.id}`}
           aria-current={selected ? "true" : undefined}
           onClick={() => onSelect(goal.id)}
-          className={cn(
-            "block w-full rounded-md border px-3 py-2 text-left",
-            selected
-              ? "border-accent-gold bg-bg-card shadow-sm"
-              : "border-transparent hover:bg-bg-chip",
-            goal.status !== "active" && "opacity-70",
-          )}
+          className={cn(goal.status !== "active" && "opacity-70")}
         >
-          <span className="flex items-center justify-between gap-2">
+          <span className="flex w-full items-center justify-between gap-2">
             <span className="min-w-0 truncate text-sm text-text-primary">
               {goal.name}
             </span>
@@ -94,7 +72,7 @@ export function GoalWorkspaceList({
               {summary}
             </span>
           )}
-        </button>
+        </OptionRow>
         {children.length > 0 && (
           <ul
             data-testid={`goal-children-${goal.id}`}

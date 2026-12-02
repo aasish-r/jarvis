@@ -34,10 +34,18 @@ export function GoalWorkspaceHeader({
     "goals.list",
     actions,
   );
+  // An optimistic status for this goal until the server's status next changes:
+  // the refetch after this write, or a later Assistant write, always wins.
   const [statusOverride, setStatusOverride] = useState<{
     id: string;
     status: string;
   } | null>(null);
+  const serverStatus = `${goal.id}:${goal.status}`;
+  const [seenServerStatus, setSeenServerStatus] = useState(serverStatus);
+  if (seenServerStatus !== serverStatus) {
+    setSeenServerStatus(serverStatus);
+    setStatusOverride(null);
+  }
   const canInvoke = Boolean(viewActions);
   const statusAction = canInvoke ? actions?.status : undefined;
   const deleteAction = canInvoke ? actions?.delete : undefined;
@@ -77,14 +85,15 @@ export function GoalWorkspaceHeader({
   return (
     <header data-testid="goal-workspace-header">
       {parent && (
-        <button
-          type="button"
+        <Button
+          variant="text"
+          size="sm"
           data-testid="goal-parent-link"
-          className="mb-1 text-xs text-accent-gold hover:underline"
+          className="mb-1"
           onClick={() => onSelectParent?.(parent.id)}
         >
           ‹ {parent.name}
-        </button>
+        </Button>
       )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">

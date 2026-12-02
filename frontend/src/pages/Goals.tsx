@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createGoal, updateGoal } from "../api/goals";
 import { updateTaskSeries } from "../api/tasks";
 import { useGoals } from "../hooks/useGoals";
+import { goalTree } from "../lib/goalTree";
 import { queryKeys } from "../lib/queryKeys";
 import { recurrenceEditorInput, taskRepeatPayload } from "../lib/recurrence";
 import { CreateGoalForm } from "../components/CreateGoalForm";
@@ -27,24 +28,6 @@ interface HabitDraft {
   seriesId: string;
   title: string;
   rule: RecurrenceInput;
-}
-
-/** Direct children by parent id; a goal whose parent is absent is a root. */
-function goalTree(goals: WorkspaceGoal[]) {
-  const ids = new Set(goals.map((goal) => goal.id));
-  const childrenByParentId = new Map<string, WorkspaceGoal[]>();
-  const roots: WorkspaceGoal[] = [];
-  for (const goal of goals) {
-    const parentId = goal.parent_goal_id;
-    if (parentId && ids.has(parentId)) {
-      const children = childrenByParentId.get(parentId) ?? [];
-      children.push(goal);
-      childrenByParentId.set(parentId, children);
-    } else {
-      roots.push(goal);
-    }
-  }
-  return { roots, childrenByParentId };
 }
 
 /** The goal and every descendant, parents first (cycle-safe). */

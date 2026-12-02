@@ -111,4 +111,54 @@ describe("GoalProgressNotes", () => {
       screen.queryByText("No progress notes yet."),
     ).not.toBeInTheDocument();
   });
+
+  it("shows an error with a retry instead of an empty history when the read fails", async () => {
+    vi.mocked(getGoalHistory).mockRejectedValue(new Error("500"));
+    renderBoth();
+
+    expect(
+      await screen.findByText("Couldn't load progress notes."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't load this goal's history."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("No progress notes yet."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Nothing done for this goal on this day."),
+    ).not.toBeInTheDocument();
+
+    notes = [newer];
+    vi.mocked(getGoalHistory).mockImplementation(async ({ start, end }) => ({
+      goal_id: "g1",
+      start: start!,
+      end: end!,
+      days: [],
+      notes: [...notes],
+    }));
+    await act(async () => {
+      screen.getAllByRole("button", { name: "Try again" })[0].click();
+    });
+
+    expect(await screen.findByText("Ran twice")).toBeInTheDocument();
+  });
+
+  it("refetches when a section mounts again, so notes written without an Effect appear", async () => {
+    notes = [];
+    const queryClient = renderBoth();
+    await screen.findByText("No progress notes yet.");
+    const calls = vi.mocked(getGoalHistory).mock.calls.length;
+
+    notes = [newer];
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GoalProgressNotes goalId="g1" />
+      </QueryClientProvider>,
+    );
+
+    // Both mounted feeds share the refetched query.
+    expect(await screen.findAllByText("Ran twice")).toHaveLength(2);
+    expect(vi.mocked(getGoalHistory).mock.calls.length).toBeGreaterThan(calls);
+  });
 });

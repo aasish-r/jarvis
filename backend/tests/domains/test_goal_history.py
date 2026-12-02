@@ -291,3 +291,25 @@ async def test_old_transformation_calendar_route_is_gone(client, sample_user):
         "/api/progress/transformation-calendar", headers=_headers(sample_user)
     )
     assert response.status_code == 404
+
+
+async def test_a_reversed_or_overlong_window_is_refused(db, client, sample_user):
+    goal = await _goal(db, sample_user.id)
+    reversed_window = await _history(
+        client, sample_user, goal, date(2026, 11, 30), date(2026, 11, 1)
+    )
+    overlong = await _history(client, sample_user, goal, date(2026, 1, 1), date(2026, 12, 31))
+
+    assert reversed_window.status_code == 422
+    assert overlong.status_code == 422
+
+
+async def test_a_single_bound_takes_the_other_from_its_own_month(db, client, sample_user):
+    goal = await _goal(db, sample_user.id)
+
+    only_start = await _history(client, sample_user, goal, start=date(2027, 3, 10))
+    only_end = await _history(client, sample_user, goal, end=date(2026, 2, 14))
+
+    assert (only_start.json()["start"], only_start.json()["end"]) == ("2027-03-10", "2027-03-31")
+    assert (only_end.json()["start"], only_end.json()["end"]) == ("2026-02-01", "2026-02-14")
+    assert len(only_end.json()["days"]) == 14

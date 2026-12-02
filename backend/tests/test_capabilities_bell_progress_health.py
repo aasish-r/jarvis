@@ -526,3 +526,28 @@ async def test_turn_answers_how_are_my_health_issues(db, sample_user):
     tool_result = await _scripted_turn(db, sample_user, "health__summary", {})
 
     assert "Headache" in tool_result
+
+
+async def test_progress_summary_defaults_to_the_goal_the_goals_page_opens_on(db, sample_user):
+    # The Goals page opens on the first active top-level goal; the summary must
+    # read that same goal, not a later parent that happens to have children.
+    first = Goal(user_id=sample_user.id, name="Read 12 books", category="mind", status="active")
+    db.add(first)
+    await db.flush()
+    parent = Goal(user_id=sample_user.id, name="Run a half", category="body", status="active")
+    db.add(parent)
+    await db.flush()
+    db.add(
+        Goal(
+            user_id=sample_user.id,
+            name="Base mileage",
+            category="body",
+            status="active",
+            parent_goal_id=parent.id,
+        )
+    )
+    await db.flush()
+
+    result = await _run(db, sample_user, "progress.summary", {})
+
+    assert result.output["goal_name"] == "Read 12 books"

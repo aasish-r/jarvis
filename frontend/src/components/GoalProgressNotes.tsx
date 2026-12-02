@@ -1,30 +1,10 @@
 import type { ReactElement } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getGoalHistory } from "../api/progress";
-import { formatLocalDate, todayLocalIso } from "../lib/dates";
-import { queryKeys } from "../lib/queryKeys";
-import { EmptyState, LoadingText, Text } from "../ui";
+import { currentLocalMonth, useGoalHistory } from "../hooks/useGoalHistory";
+import { Button, EmptyState, LoadingText, Text } from "../ui";
 
 export interface GoalProgressNotesProps {
   /** The selected goal; the feed includes every descendant goal's notes. */
   goalId: string;
-}
-
-/**
- * The same query `GoalHistory` mounts for the owner's current local month (same
- * key, so one request per goal and month). Files that export components may not
- * export helpers, hence the small private copy.
- */
-function useCurrentMonthHistory(goalId: string) {
-  const today = todayLocalIso();
-  const month = today.slice(0, 7);
-  const [year, mon] = month.split("-").map(Number);
-  const start = `${month}-01`;
-  const end = formatLocalDate(new Date(year, mon, 0));
-  return useQuery({
-    queryKey: queryKeys.progress.goalHistory(goalId, month),
-    queryFn: () => getGoalHistory({ goalId, start, end }),
-  });
 }
 
 const FELT = ["rough", "low", "okay", "good", "great"];
@@ -52,8 +32,22 @@ function noteDate(iso: string): string {
 export function GoalProgressNotes({
   goalId,
 }: GoalProgressNotesProps): ReactElement {
-  const { data, isPending } = useCurrentMonthHistory(goalId);
+  const { data, isPending, isError, refetch } = useGoalHistory(
+    goalId,
+    currentLocalMonth(),
+  );
   if (isPending) return <LoadingText />;
+  if (isError && !data)
+    return (
+      <div className="space-y-2" role="alert">
+        <Text as="p" variant="dim">
+          Couldn't load progress notes.
+        </Text>
+        <Button variant="ghost" size="sm" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
   const notes = [...(data?.notes ?? [])].sort((a, b) =>
     a.date < b.date ? 1 : a.date > b.date ? -1 : 0,
   );

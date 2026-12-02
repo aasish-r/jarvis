@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.time import to_local, user_tz, week_span
+from app.core.time import day_bounds, to_local, user_tz, week_span
 from app.core.time import today as today_helper
 from app.domains.goals.aggregation import list_goal_commitments
 from app.domains.goals.models import Goal, GoalProgress
@@ -22,6 +22,14 @@ from app.domains.tasks.models import Task
 
 class GoalNotFoundError(Exception):
     """The goal does not exist or is not the owner's."""
+
+
+class InvalidWindowError(ValueError):
+    """The requested history window is reversed or longer than ``MAX_WINDOW_DAYS``."""
+
+
+#: The longest history window one request may ask for: a little over two months.
+MAX_WINDOW_DAYS = 62
 
 
 async def _load_user_goals(db: AsyncSession, user_id: str) -> list[Goal]:
@@ -50,18 +58,16 @@ def _roll_up(goals: list[Goal], goal: Goal) -> list[Goal]:
 
 
 def _pick_goal(goals: list[Goal], goal_id: str | None) -> Goal | None:
-    """An explicit id is any goal the owner has; otherwise the first active parent that has
-    active children, else the first active goal."""
+    """An explicit id is any goal the owner has. Otherwise the same default the Goals
+    page opens on: the first active top-level goal, else the first top-level goal
+    (a goal whose parent is not the owner's counts as top-level)."""
     if goal_id is not None:
         return next((goal for goal in goals if goal.id == goal_id), None)
-    for goal in goals:
-        if (
-            goal.parent_goal_id is None
-            and goal.status == "active"
-            and any(child.parent_goal_id == goal.id and child.status == "active" for child in goals)
-        ):
-            return goal
-    return next((goal for goal in goals if goal.status == "active"), None)
+    ids = {goal.id for goal in goals}
+    roots = [
+        goal for goal in goals if goal.parent_goal_id is None or goal.parent_goal_id not in ids
+    ]
+    return next((goal for goal in roots if goal.status == "active"), roots[0] if roots else None)
 
 
 async def resolve_selected_goal(
@@ -113,7 +119,10 @@ async def _done_items_by_day(
                     )
                 )
 
-    # One-off tasks, bucketed by the local date of completed_at.
+    # One-off tasks, bucketed by the local date of completed_at, read only for the
+    # window's UTC instants so a long-lived goal never loads its whole past.
+    window_start, _ = await day_bounds(db, user_id, start)
+    _, window_end = await day_bounds(db, user_id, end)
     result = await db.execute(
         select(Task)
         .where(
@@ -122,6 +131,8 @@ async def _done_items_by_day(
             Task.series_id.is_(None),
             Task.status == "done",
             Task.completed_at.is_not(None),
+            Task.completed_at >= window_start,
+            Task.completed_at < window_end,
             Task.deleted_at.is_(None),
         )
         .order_by(Task.completed_at.asc(), Task.title.asc(), Task.id.asc())
@@ -180,8 +191,10 @@ async def build_goal_history(
 ) -> GoalHistoryResponse:
     """What was done for a goal (and all its descendants) on each day of a window.
 
-    The window defaults to the owner's current local month. Notes are not
-    windowed. Raises ``GoalNotFoundError`` for a goal the owner does not have.
+    The window defaults to the owner's current local month; a single bound takes
+    the other from its own month. Notes are not windowed. Raises
+    ``GoalNotFoundError`` for a goal the owner does not have and
+    ``InvalidWindowError`` for a reversed window or one over ``MAX_WINDOW_DAYS``.
     """
     goals = await _load_user_goals(db, user_id)
     goal = next((g for g in goals if g.id == goal_id), None)
@@ -189,10 +202,17 @@ async def build_goal_history(
         raise GoalNotFoundError(goal_id)
     rolled = _roll_up(goals, goal)
     today = await today_helper(db, user_id)
-    if start is None or end is None:
-        month_start, month_end = _month_bounds(today)
-        start = start or month_start
-        end = end or month_end
+    # A missing bound comes from the other bound's month, else the current month.
+    if start is None and end is None:
+        start, end = _month_bounds(today)
+    elif end is None:
+        end = _month_bounds(start)[1]
+    elif start is None:
+        start = _month_bounds(end)[0]
+    if start > end or (end - start).days + 1 > MAX_WINDOW_DAYS:
+        raise InvalidWindowError(
+            f"window {start}..{end} must run forward and span at most {MAX_WINDOW_DAYS} days"
+        )
     by_day, _ = await _done_items_by_day(db, user_id, rolled, start=start, end=end, today=today)
     days = [
         GoalHistoryDay(date=day, done=by_day.get(day, []))

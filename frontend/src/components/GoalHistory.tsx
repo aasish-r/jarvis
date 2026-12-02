@@ -1,13 +1,8 @@
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getGoalHistory } from "../api/progress";
+import { monthOf, monthWindow, useGoalHistory } from "../hooks/useGoalHistory";
 import { formatLocalDate, todayLocalIso } from "../lib/dates";
-import { queryKeys } from "../lib/queryKeys";
-import type {
-  GoalHistoryDoneItem,
-  GoalHistoryResponse,
-} from "../types/progress";
+import type { GoalHistoryDoneItem } from "../types/progress";
 import { Button, EmptyState, IconButton, LoadingText, Text } from "../ui";
 import { cn } from "../ui";
 
@@ -16,36 +11,9 @@ export interface GoalHistoryProps {
   goalId: string;
 }
 
-/** The owner's local month of `iso`, as `YYYY-MM`. */
-function monthOf(iso: string): string {
-  return iso.slice(0, 7);
-}
-
-/** First and last local date of a `YYYY-MM` month. */
-function monthWindow(month: string): { start: string; end: string } {
-  const [year, mon] = month.split("-").map(Number);
-  return {
-    start: `${month}-01`,
-    end: formatLocalDate(new Date(year, mon, 0)),
-  };
-}
-
 function shiftMonth(month: string, delta: number): string {
   const [year, mon] = month.split("-").map(Number);
   return monthOf(formatLocalDate(new Date(year, mon - 1 + delta, 1)));
-}
-
-/**
- * The goal-history read both History and Progress notes share: one request per
- * goal and month, refreshed by the `tasks`, `goals` and `progress` Effects.
- * `month` is a local `YYYY-MM`, never derived from UTC.
- */
-function useGoalHistory(goalId: string, month: string) {
-  const { start, end } = monthWindow(month);
-  return useQuery<GoalHistoryResponse>({
-    queryKey: queryKeys.progress.goalHistory(goalId, month),
-    queryFn: () => getGoalHistory({ goalId, start, end }),
-  });
 }
 
 /** Monday-first cells of a month: `null` pads, otherwise a local ISO date. */
@@ -110,7 +78,7 @@ function GoalHistoryMonth({ goalId }: GoalHistoryProps): ReactElement {
   const today = todayLocalIso();
   const [month, setMonth] = useState(monthOf(today));
   const [selected, setSelected] = useState(today);
-  const { data, isPending } = useGoalHistory(goalId, month);
+  const { data, isPending, isError, refetch } = useGoalHistory(goalId, month);
 
   const doneByDate = new Map<string, GoalHistoryDoneItem[]>();
   for (const day of data?.days ?? []) doneByDate.set(day.date, day.done);
@@ -192,6 +160,15 @@ function GoalHistoryMonth({ goalId }: GoalHistoryProps): ReactElement {
         </Text>
         {isPending ? (
           <LoadingText />
+        ) : isError && !data ? (
+          <div className="space-y-2" role="alert">
+            <Text as="p" variant="dim">
+              Couldn't load this goal's history.
+            </Text>
+            <Button variant="ghost" size="sm" onClick={() => void refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : dayItems.length === 0 ? (
           <EmptyState>Nothing done for this goal on this day.</EmptyState>
         ) : (
