@@ -32,25 +32,13 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     // quota cards reconcile from the same `tasks` effect as the board.
     ["tasks", "quotas"],
     // A task write can be a commitment tick, so the goal week read and the
-    // Progress calendar/day detail must reconcile with it.
+    // Goals page's history must reconcile with it.
     ["goals"],
-    ["progress", "transformation-calendar"],
     ["progress", "goal-history"],
-    ["goal-progress"],
   ],
-  goals: [
-    ["goals"],
-    ["health", "page"],
-    ["progress", "transformation-calendar"],
-    ["progress", "goal-history"],
-    ["goal-progress"],
-  ],
+  goals: [["goals"], ["health", "page"], ["progress", "goal-history"]],
   notes: [["notes"], ["noteLists"], ["noteTags"]],
-  progress: [
-    ["progress", "transformation-calendar"],
-    ["progress", "goal-history"],
-    ["goal-progress"],
-  ],
+  progress: [["progress", "goal-history"]],
   fitness: [["fitness"], ["health", "page"]],
   sleep: [["health", "page"]],
   // Money's single effect token invalidates the whole ledger family: overview,
