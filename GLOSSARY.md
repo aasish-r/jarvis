@@ -124,7 +124,9 @@ decides when it reaches the model: **Everywhere** every turn (at most 8, before
 the clock); **Planning**, **Money**, **Health** and **Food** attached to that
 domain's tool results; **Looked up** only through `memory.search`. Memories are
 written only from the owner's own words (chat, journal or block feedback); the
-user can edit, move or forget any of them in Settings › What Jarvis knows. Memory
+user can edit, move or forget any of them in Settings › What Jarvis knows
+(`/settings/memory`), or in the Pane by tapping the "Saved under <group>" marker
+the save leaves under the Assistant's reply (#556). Memory
 is knowledge, never an action or a permission: a rule is mentioned once, then the
 owner's ask is done; a "when X happens" ask schedules a **one-off** task at the
 fact's next occurrence. Domain: `backend/app/domains/memory/` (#290, #552,

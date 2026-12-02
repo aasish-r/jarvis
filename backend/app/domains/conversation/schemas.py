@@ -4,6 +4,15 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
+class ActionMemoryOut(BaseModel):
+    """The memory a ``memory.remember`` action saved (#556). Never a private value."""
+
+    memory_id: str | None
+    saved_under: str | None
+    private: bool
+    active: bool
+
+
 class ActionOut(BaseModel):
     """A reversible write the Assistant applied during a turn, with undo state."""
 
@@ -12,6 +21,7 @@ class ActionOut(BaseModel):
     label: str
     status: str
     undoable: bool
+    memory: ActionMemoryOut | None = None
 
 
 class MessageOut(BaseModel):

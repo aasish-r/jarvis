@@ -220,6 +220,18 @@ async def get_memory(db: AsyncSession, user_id: str, memory_id: str) -> Memory |
     return result.scalar_one_or_none()
 
 
+async def memories_by_ids(
+    db: AsyncSession, user_id: str, memory_ids: list[str]
+) -> dict[str, Memory]:
+    """The owner's memories with these ids, in any status, keyed by id."""
+    if not memory_ids:
+        return {}
+    result = await db.execute(
+        select(Memory).where(Memory.user_id == user_id, Memory.id.in_(set(memory_ids)))
+    )
+    return {memory.id: memory for memory in result.scalars().all()}
+
+
 async def active_by_source_refs(
     db: AsyncSession, user_id: str, ref_type: str, ref_ids: list[str]
 ) -> dict[str, Memory]:

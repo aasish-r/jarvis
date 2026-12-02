@@ -37,6 +37,7 @@ from app.ai.capabilities.suggestions import (
     SUGGESTION_REVIEW_COMPONENT_ID,
     suggestion_review_view,
 )
+from app.ai.turn_context import DOMAIN_LABELS
 from app.core.db import get_db
 from app.core.effects import drain_effects
 from app.core.models import User
@@ -49,6 +50,7 @@ from app.domains.coaching.signals import TASK_OVERDUE_SIGNAL_KIND
 from app.domains.conversation.auth import get_conversation_user
 from app.domains.conversation.models import CONVERSATION_STATUS_JOURNAL, Conversation
 from app.domains.conversation.schemas import (
+    ActionMemoryOut,
     ActionOut,
     ConversationOut,
     InvokeActionRequest,
@@ -69,6 +71,8 @@ from app.domains.conversation.service import (
     list_messages,
     seed_coaching_message,
 )
+from app.domains.memory import service as memory_service
+from app.domains.memory.models import Memory
 from app.domains.planner.service import get_session_feedback, get_slot
 from app.domains.suggestions import coaching as coaching_suggestions
 from app.domains.suggestions import finance_renewal, finance_review, statement_unlock
@@ -87,13 +91,55 @@ TURN_HEARTBEAT_SECONDS = 5.0
 _SSE_KEEPALIVE_FRAME = ": keep-alive\n\n"
 
 
-def _action_out(action: AssistantAction) -> ActionOut:
+REMEMBER_CAPABILITY = "memory.remember"
+
+
+def _remembered_id(action: AssistantAction) -> str | None:
+    """The memory a remember action saved: its undo forgets exactly that row.
+
+    A private save that replaced an earlier value undoes by restoring the old
+    row instead, so it names no saved id (it is never opened anyway).
+    """
+    if action.capability_name != REMEMBER_CAPABILITY:
+        return None
+    if action.undo_capability_name != "memory.forget":
+        return None
+    memory_id = (action.undo_params or {}).get("memory_id")
+    return memory_id if isinstance(memory_id, str) else None
+
+
+def _action_out(action: AssistantAction, memories: dict[str, Memory] | None = None) -> ActionOut:
+    label = action.capability_name.replace(".", " ").replace("_", " ").capitalize()
+    memory_out: ActionMemoryOut | None = None
+    if action.capability_name == REMEMBER_CAPABILITY:
+        memory_id = _remembered_id(action)
+        memory = (memories or {}).get(memory_id) if memory_id else None
+        private = bool((action.params or {}).get("private")) or (
+            memory is not None and memory.category == memory_service.PRIVATE_CATEGORY
+        )
+        if private:
+            label = "Saved privately"
+            memory_out = ActionMemoryOut(
+                memory_id=memory_id, saved_under=None, private=True, active=False
+            )
+        elif memory is not None:
+            saved_under = DOMAIN_LABELS.get(memory.domain, memory.domain)
+            label = f"Saved under {saved_under}"
+            memory_out = ActionMemoryOut(
+                memory_id=memory.id,
+                saved_under=saved_under,
+                private=False,
+                active=memory.status == "active",
+            )
+        else:
+            label = "Saved"
     return ActionOut(
         id=action.id,
         capability_name=action.capability_name,
-        label=action.capability_name.replace(".", " ").replace("_", " ").capitalize(),
+        label=label,
         status=action.status,
         undoable=action.status == "applied" and bool(action.undo_capability_name),
+        memory=memory_out,
     )
 
 
@@ -104,6 +150,13 @@ async def _conversation_out(
     actions_by_message = await actions_service.list_actions_for_messages(
         db, [message.id for message in messages]
     )
+    remembered_ids = [
+        memory_id
+        for actions in actions_by_message.values()
+        for action in actions
+        if (memory_id := _remembered_id(action)) is not None
+    ]
+    memories = await memory_service.memories_by_ids(db, user_id, remembered_ids)
     return ConversationOut(
         id=conversation.id if conversation is not None else "",
         status=conversation.status if conversation is not None else "active",
@@ -114,7 +167,10 @@ async def _conversation_out(
                 content=message.content,
                 view_references=message.view_references,
                 attachments=message.attachments,
-                actions=[_action_out(action) for action in actions_by_message.get(message.id, [])],
+                actions=[
+                    _action_out(action, memories)
+                    for action in actions_by_message.get(message.id, [])
+                ],
                 created_at=message.created_at,
             )
             for message in messages

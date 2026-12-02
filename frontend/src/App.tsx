@@ -202,6 +202,7 @@ function App() {
                     />
                   </Route>
                   <Route path="/settings" element={<Settings />} />
+                  <Route path="/settings/:section" element={<Settings />} />
                 </Route>
               </Route>
             </Routes>

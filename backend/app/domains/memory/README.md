@@ -16,6 +16,7 @@ changes.
 - `schemas.py` — create/update/list/clear schemas and the `MemorySchedule`
   validator (weekdays Mon=0, 24-hour `HH:MM`).
 - `service.py` — CRUD, idempotent `remember`, soft forget/restore, clear-all,
+  `memories_by_ids` (owner-scoped, any status: the conversation's "Saved under …" markers, #556),
   `next_occurrence`, scoped loading (`everywhere_memories`, `domain_memories`,
   `search_memories`, `describe_schedule`), the `EverywhereFull` refusal, and the
   private-fact context block and value masking (below).

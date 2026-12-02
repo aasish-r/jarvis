@@ -4,6 +4,22 @@ export interface ConversationAction {
   label: string;
   status: "applied" | "undone" | string;
   undoable: boolean;
+  /**
+   * Set on a `memory.remember` action (#556): the memory it saved, so the
+   * marker can read "Saved under Planning" and open that memory in the Pane.
+   * A private save carries `private: true` and never its value.
+   */
+  memory?: ActionMemory | null;
+}
+
+export interface ActionMemory {
+  /** Null for a private save that replaced an earlier value. */
+  memory_id: string | null;
+  /** The group's label ("Planning"); null for a private save. */
+  saved_under: string | null;
+  private: boolean;
+  /** False once the memory is forgotten (undone, or forgotten elsewhere). */
+  active: boolean;
 }
 
 export interface ConversationMessage {
