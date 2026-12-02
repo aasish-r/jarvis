@@ -51,7 +51,7 @@ test("Settings groups memories by domain, an edit moves one, and the old surface
     createdId = ((await created.json()) as { id: string }).id;
 
     // AC8: grouped by domain, each group under a "used when" heading.
-    await page.goto("/settings");
+    await page.goto("/settings/memory");
     await expect(
       page.getByRole("heading", { name: "What Jarvis knows" }),
     ).toBeVisible();
