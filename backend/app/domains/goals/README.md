@@ -8,6 +8,7 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `schemas.py` — `GoalCreate`, `GoalUpdate`, `GoalStatusUpdate`, and progress payloads.
 - `service.py` — goal CRUD, parent validation, status/`finished_at` handling; Effects.
 - `progress_service.py` — progress entry create/list; Effects.
+- `measures.py` — a measured goal's current value, derived from data on every read (below).
 - `aggregation.py` — per-goal task-count aggregations (`list_open_goals`, `list_momentum`) read by the `open_goals` and `momentum` widgets, plus the commitments read (below). Its "today" / last-week windows resolve through `app.core.time.today` (ADR-0008).
 - `router.py` — HTTP surface, mounted at `/api/goals`.
 
@@ -17,7 +18,8 @@ Owns the user's goals (optionally nested) and the progress notes recorded agains
 - `measure` (nullable, #555, ADR-0061) is what a health goal's progress is read from: `weight | sleep | steps | workouts | kcal`. Set through REST and `goals.create`/`goals.update`; the migration backfilled each profile's primary `kg` goal to `weight`.
 - `status` is `active | inactive | completed`; the status endpoint enforces that Literal. Moving to `completed` sets `finished_at`; moving away clears it.
 - Parent hierarchy: a goal cannot parent itself and parent cycles are rejected. `life_area` is inherited from the parent when omitted.
-- `current_value` is set explicitly (via PATCH); progress entries do not recompute it.
+- `current_value` is set explicitly (via PATCH) for a goal without a `measure`; progress entries do not recompute it.
+- **Derived current value (#555):** for a goal with a `measure`, `service.py` replaces `current_value` with the number `measures.py` reads on every `list_goals`, `get_goal`, create, update and status change, so `GET /api/goals`, `GET /api/goals/{id}`, the `goals.list` Capability and the Health page show the same number and nobody types progress. `weight` = latest confirmed weigh-in (kg); `sleep` = average hours over the last 7 completed nights (sleep logs and Health Connect, via `sleep.service.read_sleep_inference`); `steps` = this local week's steps (Health Connect days, plus logged step walks on days it has none); `workouts` = this week's confirmed workouts (0 once any workout exists); `kcal` = average kcal a day over the last 7 days with meals. The value is set as loaded state (`set_committed_value`), so a read never writes the row; with no data yet the stored value stands. A PATCH of `current_value` on a measured goal is overridden by the data on the response. `measures.py` names the fitness and Health Connect tables (`weight_logs`, `physical_fitness_logs`, `health_connect_daily_activity`) as lightweight `table()` clauses instead of importing those domains, because fitness imports the goals service and the import would close a domain cycle; it imports nutrition models and the sleep read directly.
 - `GoalProgress` fields: `note`, `sentiment` (default 3), `date`, `status` (default `confirmed`), optional `source_id` (FK to `input_sources`).
 - `list_progress` returns entries for a goal, newest `date` first.
 
@@ -69,6 +71,6 @@ Deleting a goal is a hard delete, but its commitments keep running as ordinary r
 
 ## Tests
 
-- Backend: `backend/tests/domains/test_goals.py`, `test_goal_progress.py`, `test_goal_status.py`, `test_goals_why.py`, `test_goal_context_why.py`; `backend/tests/test_capabilities_goals.py`, `test_goal_decomposer.py`, `test_goal_nudge_composer.py`, `test_goal_nudges.py`.
+- Backend: `backend/tests/domains/test_goal_measures.py` (derived current value across REST, `goals.list` and Health), `backend/tests/domains/test_goals.py`, `test_goal_progress.py`, `test_goal_status.py`, `test_goals_why.py`, `test_goal_context_why.py`; `backend/tests/test_capabilities_goals.py`, `test_goal_decomposer.py`, `test_goal_nudge_composer.py`, `test_goal_nudges.py`.
 - Frontend: `frontend/src/__tests__/pages/Goals.test.tsx` (two-column workspace, `?goal=` selection, parent link, sub-goal habit grouping, stacked layout, habit edit/stop through the series route), `components/GoalWorkspaceList.test.tsx`, `CreateGoalForm.test.tsx`, `GoalCard.test.tsx`, `GoalFilterBar.test.tsx`, `viewComponents/GoalListView.test.tsx` (the Pane goal name opens `/goals?goal=<id>`), `components/GoalHistory.test.tsx` and `GoalProgressNotes.test.tsx` (History calendar, Done list, notes feed, error/retry, Effects refresh).
 - Commitments: `backend/tests/domains/test_goal_commitments.py`, `backend/tests/test_capabilities_goals.py`; frontend `viewComponents/GoalListView.test.tsx`; the goal-history read in `backend/tests/domains/test_goal_history.py`.
