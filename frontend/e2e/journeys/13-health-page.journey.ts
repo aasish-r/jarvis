@@ -115,11 +115,10 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
   test.skip(data.cards.length < 2, "needs at least two Health cards");
   const last = data.cards[data.cards.length - 1];
   const other = data.cards[0];
-  const state = [...data.cards, ...data.hidden].map((c) => ({
-    key: c.key,
-    pinned: "pinned" in c ? c.pinned : false,
-    hidden: !("pinned" in c),
-  }));
+  const state = [
+    ...data.cards.map((c) => ({ key: c.key, pinned: c.pinned, hidden: false })),
+    ...data.hidden.map((c) => ({ key: c.key, pinned: false, hidden: true })),
+  ];
 
   try {
     await page.goto("/health");
