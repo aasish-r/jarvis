@@ -53,8 +53,8 @@ Owns workout/activity logging, body-weight tracking, calorie and MET estimation,
 
 ## Frontend
 
-- `frontend/src/pages/Fitness.tsx` (route `/fitness`), `api/fitness.ts`, `types/fitness.ts`.
-- Components: `FitnessHeader`, `FitnessDayHeader`, `FitnessStatRow`, `FitnessCaptureBox`, `DayWorkoutsList`, `WeightChart`, `WeightTrendChart`, `WorkoutHeatmap`, `DeficitChart`, `DietChart`, `CaloriesChip`.
+- There is no Fitness page (#555). `/fitness` redirects to `/health`; the Health page (`frontend/src/pages/Health.tsx`) renders Weight, Food, Sleep and Steps & workouts as cards from the page read model (`hooks/useHealthPage`, `components/health/HealthCard`). It has no text box, Capture button or pending-meal card: Jarvis writes through the Conversation, and a `fitness` Effect refreshes the page in place.
+- Still used by cards and the Pane: `api/fitness.ts`, `types/fitness.ts`, `DayMealsList`, `DayWorkoutsList`, `WeightChart`, `WeightTrendChart`, `WorkoutHeatmap`, `DeficitChart`, `DietChart`, `CaloriesChip`.
 - Hooks: `useFitnessDashboard`, `useFitnessDays`, `useFitnessMutations`.
 - View Components: `fitness.weight_trend` (`WeightTrendView`), `fitness.deficit` (`DeficitView`).
 

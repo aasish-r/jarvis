@@ -41,18 +41,13 @@ const Money = lazy(() =>
   import("./pages/Money").then((module) => ({ default: module.Money })),
 );
 const Settings = lazy(() => import("./pages/Settings"));
-const Fitness = lazy(() =>
-  import("./pages/Fitness").then((module) => ({ default: module.Fitness })),
-);
 const MentalHealth = lazy(() =>
   import("./pages/MentalHealth").then((module) => ({
     default: module.MentalHealth,
   })),
 );
-const WholeHealth = lazy(() =>
-  import("./pages/WholeHealth").then((module) => ({
-    default: module.WholeHealth,
-  })),
+const Health = lazy(() =>
+  import("./pages/Health").then((module) => ({ default: module.Health })),
 );
 const HealthAccess = lazy(() =>
   import("./pages/HealthAccess").then((module) => ({
@@ -192,9 +187,16 @@ function App() {
                       </HealthProfileProvider>
                     }
                   >
-                    <Route path="/fitness" element={<Fitness />} />
-                    <Route path="/mental-health" element={<MentalHealth />} />
-                    <Route path="/health" element={<WholeHealth />} />
+                    <Route
+                      path="/fitness"
+                      element={<Navigate to="/health" replace />}
+                    />
+                    <Route
+                      path="/mental-health"
+                      element={<Navigate to="/focus" replace />}
+                    />
+                    <Route path="/focus" element={<MentalHealth />} />
+                    <Route path="/health" element={<Health />} />
                     <Route path="/health/access" element={<HealthAccess />} />
                     <Route
                       path="/health/visit-brief"

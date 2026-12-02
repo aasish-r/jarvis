@@ -47,29 +47,29 @@ describe("TopNav", () => {
     expect(screen.queryByText("Weekly summary")).not.toBeInTheDocument();
   });
 
-  it("groups existing destinations under Health and Planner", () => {
+  it("shows one Health entry and a Focus entry next to Planner (AC1)", () => {
     render(
       <MemoryRouter>
         <TopNav userName="Test User" onLogout={vi.fn()} bellSlot={<div />} />
       </MemoryRouter>,
     );
 
-    fireEvent.mouseEnter(screen.getByRole("link", { name: /health/i }));
-
-    expect(screen.getByRole("link", { name: "Physical" })).toHaveAttribute(
-      "href",
-      "/fitness",
+    const nav = screen.getByRole("navigation");
+    const labels = Array.from(nav.querySelectorAll("a")).map((a) =>
+      a.textContent?.replace(/\s*▾$/, "").trim(),
     );
-    expect(screen.getByRole("link", { name: "Mental" })).toHaveAttribute(
+    expect(labels.indexOf("Focus")).toBe(labels.indexOf("Planner") + 1);
+    expect(screen.getByRole("link", { name: "Health" })).toHaveAttribute(
       "href",
-      "/mental-health",
+      "/health",
     );
-    expect(
-      screen.queryByRole("link", { name: "Sleep" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Wholistic Health View" }),
-    ).toHaveAttribute("href", "/health");
+    expect(screen.getByRole("link", { name: "Focus" })).toHaveAttribute(
+      "href",
+      "/focus",
+    );
+    for (const gone of ["Physical", "Mental", "Wholistic Health View"]) {
+      expect(screen.queryByText(gone)).not.toBeInTheDocument();
+    }
 
     fireEvent.mouseEnter(screen.getByRole("link", { name: /planner/i }));
     expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute(
