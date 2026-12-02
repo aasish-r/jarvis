@@ -20,13 +20,9 @@ const VERBS = [
   },
   {
     label: "Health",
-    defaultPath: "/fitness",
-    items: [
-      { label: "Physical", path: "/fitness" },
-      { label: "Mental", path: "/mental-health" },
-      { label: "Wholistic Health View", path: "/health" },
-    ],
-    matchPaths: ["/fitness", "/mental-health", "/health"],
+    defaultPath: "/health",
+    items: [],
+    matchPaths: ["/health"],
   },
   {
     label: "Planner",
@@ -38,6 +34,12 @@ const VERBS = [
       { label: "Notes", path: "/notes" },
     ],
     matchPaths: ["/tasks", "/planner", "/goals", "/notes"],
+  },
+  {
+    label: "Focus",
+    defaultPath: "/focus",
+    items: [],
+    matchPaths: ["/focus"],
   },
   {
     label: "Money",

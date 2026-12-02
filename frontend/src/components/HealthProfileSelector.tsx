@@ -1,24 +1,69 @@
+import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useHealthProfile } from "../contexts/HealthProfileContext";
+import { MenuItem, MenuLabel, MenuSeparator, Popover } from "../ui";
 
+/**
+ * The Health page's profile pill: it switches which shared record the page
+ * shows, and its menu reaches sharing management (`/health/access`). It shows
+ * even with one profile, because sharing management lives behind it.
+ */
 export function HealthProfileSelector() {
-  const { profiles, profileUserId, setProfileUserId } = useHealthProfile();
-  if (profiles.length < 2) return null;
+  const { profiles, profileUserId, profile, setProfileUserId } =
+    useHealthProfile();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  const self = profiles[0];
+  const viewingOther = profile && self && profile.user_id !== self.user_id;
+  const label = viewingOther ? `${profile.name}’s health` : "Your health";
   return (
-    <label className="block text-xs font-medium text-text-muted">
-      Health profile
-      <select
+    <div className="shrink-0">
+      <button
+        ref={anchorRef}
+        type="button"
         aria-label="Health profile"
-        value={profileUserId}
-        onChange={(event) => setProfileUserId(event.currentTarget.value)}
-        className="mt-1 block rounded border border-border-default bg-bg-page px-2 py-1.5 text-sm text-text-primary"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="rounded-pill bg-bg-chip px-3 py-1 text-label text-text-primary hover:bg-bg-chip"
       >
-        <option value={profiles[0].user_id}>Your health</option>
-        {profiles.slice(1).map((profile) => (
-          <option key={profile.user_id} value={profile.user_id}>
-            {profile.name}’s health
-          </option>
-        ))}
-      </select>
-    </label>
+        {label} ▾
+      </button>
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchorRef}
+        align="end"
+        width={200}
+      >
+        {profiles.length > 1 ? (
+          <>
+            <MenuLabel>Record</MenuLabel>
+            {profiles.map((item, index) => (
+              <MenuItem
+                key={item.user_id}
+                active={item.user_id === (profileUserId ?? self?.user_id)}
+                onClick={() => {
+                  setOpen(false);
+                  setProfileUserId(item.user_id);
+                }}
+              >
+                {index === 0 ? "Your health" : `${item.name}’s health`}
+              </MenuItem>
+            ))}
+            <MenuSeparator />
+          </>
+        ) : null}
+        <MenuItem
+          onClick={() => {
+            setOpen(false);
+            navigate("/health/access");
+          }}
+        >
+          Sharing…
+        </MenuItem>
+      </Popover>
+    </div>
   );
 }

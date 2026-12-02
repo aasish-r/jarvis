@@ -1,0 +1,116 @@
+import { useCallback } from "react";
+import { useNavigate } from "react-router-dom";
+import { HealthCard } from "../components/health/HealthCard";
+import {
+  DayOneCard,
+  HiddenLine,
+  NeedsAttention,
+  ResolvedLine,
+  TodayLine,
+} from "../components/health/HealthPageSections";
+import { HealthProfileSelector } from "../components/HealthProfileSelector";
+import { useHealthProfile } from "../contexts/HealthProfileContext";
+import { usePlaceHealthCard, useHealthPage } from "../hooks/useHealthPage";
+import { Banner, Heading, LoadingText, Text } from "../ui";
+import type { HealthFooterLink } from "../types/healthPage";
+
+/** DOM id a Needs-attention or Today row scrolls to. */
+const healthCardAnchor = (key: string) => `health-card-${key}`;
+
+/**
+ * Health (#555): one calm column. The page reads; Jarvis writes — there is no
+ * text box, Capture button or form here. Everything on it comes from
+ * `useHealthPage`, so a Conversation turn that logs a first entry of a new
+ * kind makes its card appear through the `fitness` / `sleep` Effect, with no
+ * reload.
+ */
+export function Health() {
+  const { profile, profileUserId, role } = useHealthProfile();
+  const navigate = useNavigate();
+  const { data: page, isLoading, isError } = useHealthPage();
+  const place = usePlaceHealthCard();
+  const shared = role !== "owner";
+  const profileQuery =
+    shared && profileUserId
+      ? `&profile=${encodeURIComponent(profileUserId)}`
+      : "";
+
+  const openCard = useCallback((key: string) => {
+    document
+      .getElementById(healthCardAnchor(key))
+      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, []);
+
+  const onFooterLink = useCallback(
+    (link: HealthFooterLink) => {
+      if (link.startsWith("visit_brief:")) {
+        const id = link.slice("visit_brief:".length);
+        navigate(
+          `/health/visit-brief?brief=${encodeURIComponent(id)}${profileQuery}`,
+        );
+      } else if (link.startsWith("goal:")) {
+        navigate(`/goals?goal=${encodeURIComponent(link.slice(5))}`);
+      }
+      // `day_meals` / `day_workouts` open Day ▾ inside the card itself.
+    },
+    [navigate, profileQuery],
+  );
+
+  return (
+    <div className="mx-auto w-full min-w-0 max-w-[720px] space-y-4 px-4 py-6 md:px-6 md:py-8">
+      <header className="flex items-center justify-between gap-3">
+        <Heading as="h1" variant="hero" className="min-w-0 truncate">
+          {profile && shared ? `${profile.name}’s health` : "Health"}
+        </Heading>
+        <HealthProfileSelector />
+      </header>
+
+      {isLoading ? (
+        <LoadingText>Loading…</LoadingText>
+      ) : isError || !page ? (
+        <Banner tone="danger">
+          Couldn’t load your health page. Please try again.
+        </Banner>
+      ) : page.day_one ? (
+        <DayOneCard isOwner={page.is_owner} />
+      ) : (
+        <>
+          <NeedsAttention
+            rows={page.needs_attention}
+            profileQuery={profileQuery}
+            onOpenCard={openCard}
+          />
+          <TodayLine figures={page.today} onOpenCard={openCard} />
+          {page.cards.length === 0 ? (
+            <Text variant="label" tone="muted">
+              No cards to show. Tell Jarvis what you ate, how you slept, or
+              what’s bothering you.
+            </Text>
+          ) : null}
+          {page.cards.map((card) => (
+            <div
+              key={card.key}
+              id={healthCardAnchor(card.key)}
+              className="min-w-0 scroll-mt-4"
+            >
+              <HealthCard
+                card={card}
+                onPlace={(placement) =>
+                  place.mutate({ key: card.key, placement })
+                }
+                onFooterLink={onFooterLink}
+              />
+            </div>
+          ))}
+          <HiddenLine
+            hidden={page.hidden}
+            onShow={(key) =>
+              place.mutate({ key, placement: { hidden: false } })
+            }
+          />
+          <ResolvedLine resolved={page.resolved} />
+        </>
+      )}
+    </div>
+  );
+}
