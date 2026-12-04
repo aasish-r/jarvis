@@ -8,6 +8,12 @@ interface Props {
   onAskJarvis(statement: string): void;
 }
 
+/** A pause-theme pattern is sampled in answers at the pause; the others in blocks. */
+function sampleUnit(kind: string, size: number): string {
+  if (kind === "pause_theme") return size === 1 ? "answer" : "answers";
+  return size === 1 ? "block" : "blocks";
+}
+
 /** Exactly one pattern, stated with its sample size, with one proposed change (AC13). */
 export function NextToTry({ data, busy, onMakeChange, onAskJarvis }: Props) {
   const pattern = data?.pattern ?? null;
@@ -28,7 +34,8 @@ export function NextToTry({ data, busy, onMakeChange, onAskJarvis }: Props) {
           <Text variant="body" className="block">
             {pattern.statement}{" "}
             <Text variant="muted" className="tabular-nums">
-              ({pattern.sample_size} blocks)
+              ({pattern.sample_size}{" "}
+              {sampleUnit(pattern.source.kind, pattern.sample_size)})
             </Text>
           </Text>
           <Text variant="prose" tone="primary" className="block">

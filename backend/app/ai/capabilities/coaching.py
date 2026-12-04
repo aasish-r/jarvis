@@ -171,7 +171,10 @@ plan_vs_actual_capability = Capability(
 NEXT_REVIEW_STEP: dict[int, str] = {
     1: "The numbers are counts, not a score — read them out, then confirm step 2.",
     2: "State the one pattern with its sample size, then ask for the one change.",
-    3: "Ask what one thing they want to change next week.",
+    3: (
+        "Ask what one thing they want to change next week. A suggested_change is only "
+        "a suggestion: offer it, but the change is theirs to choose."
+    ),
     4: (
         "Ask for the smallest behaviour, its anchor, its bad-day minimum and its "
         "if–then. Step 4 sets the series and the behaviour contract."
@@ -233,7 +236,16 @@ class ReviewWeekOutput(BaseModel):
     step: int
     numbers: ReviewNumbersView | None
     pattern: ReviewPatternView | None
-    change: str | None
+    change: str | None = Field(
+        description="The owner's own answer to step 3; null until they give it."
+    )
+    suggested_change: str | None = Field(
+        default=None,
+        description=(
+            "A suggestion from the step-2 focus pattern, not the owner's choice: "
+            "step 3 still needs their answer."
+        ),
+    )
     behaviour: ReviewBehaviourView | None
     as_of: datetime
     next_step: str
@@ -265,6 +277,7 @@ def _review_view(draft: review_service.WeeklyReviewDraft) -> ReviewWeekOutput:
             else None
         ),
         change=draft.change,
+        suggested_change=draft.suggested_change,
         behaviour=(
             ReviewBehaviourView(
                 text=draft.behaviour.text,

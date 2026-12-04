@@ -381,9 +381,10 @@ async def test_step_two_picks_a_focus_pattern_on_its_own(db, utc_user):
     assert draft.pattern.statement == "Instagram broke 4 of your last 6 focus blocks."
     assert draft.pattern.sample_size == 6
     assert draft.pattern.source.kind == "breaker_app"
-    # Step 3 is pre-filled with the pattern's one proposed change.
-    assert draft.change == draft.pattern.proposed_change
-    assert "Instagram" in draft.change
+    # Step 3 suggests the pattern's one proposed change; nothing is chosen yet.
+    assert draft.suggested_change == draft.pattern.proposed_change
+    assert "Instagram" in draft.suggested_change
+    assert draft.change is None
 
 
 async def test_a_reason_pattern_keeps_step_two_and_carries_its_source(db, sample_user):

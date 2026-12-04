@@ -514,7 +514,7 @@ no fifth WOOP turn (Ruling 2).
 | --- | --- | --- |
 | 1 | planned / done / dropped / open | counts only — never a score, rate or target |
 | 2 | one pattern, stated with its sample size | computed once from the week's own records, or a focus pattern (#557) |
-| 3 | one change | requires a non-empty sentence; a focus pattern pre-fills it |
+| 3 | one change | requires a non-empty sentence; a focus pattern suggests one (`suggested_change`), never chosen for the owner |
 | 4 | behaviour + anchor + bad-day minimum + if–then | creates one series and one contract |
 
 - **Draft and resume, never a read-time side effect.** `CoachWeeklyReview` is
@@ -541,7 +541,8 @@ no fifth WOOP turn (Ruling 2).
   occurrence count; an empty week says "nothing was planned" with sample size 0.
   No calendar window and no percentage (Ruling 3). Since #557 a reason pattern
   still wins, but otherwise the review may pick a **focus pattern** on its own:
-  the one the one-signal rule selects as of the end of the reviewed week. A
+  the first in the one-signal rule's selection order as of the end of the reviewed
+  week (raise state ignored; read-only). A
   pattern the owner carried in from the Focus page always takes step 2. The
   stored `pattern` keeps its `source` (kind + measure; planning patterns are
   `reason`/`planning` with `done_rate`), and a focus pattern its
@@ -597,19 +598,34 @@ Coaching reads mental, never the other way round. Everything below lives in
     answers at the pause: “not sure how to start”." Measure `theme_answers`; the
     theme's coaching `reason` travels with it, and its proposed change is the
     theme's `make_change` idea or the reason's.
-  `focus_pattern_read` puts them on `SIGNAL_READS` (gated on
-  `calendar_timetable`); `/focus/next` returns the one `select_signal` picks
-  among them (it writes state rows like any selection, never a raise).
+  `detect_focus_patterns` is gated on `calendar_timetable`: with that consent
+  off no focus pattern reaches the owner anywhere (the signal read, "Next to
+  try", the review's step 2, a carry-in by `pattern_id`). `focus_pattern_read`
+  puts them on `SIGNAL_READS`, where the opener and the board raise them and
+  start their cooldown. `/focus/next` and the review's step 2 pick one by the
+  selection order alone (priority, due date, id) and ignore raise state
+  (suppression and cooldown belong to the raise paths), so "Next to try" never
+  goes blank because the chat raised the same pattern. That pick is read-only: a
+  GET (or creating a review) writes no `CoachingSignalState` row.
 - **Carry-in.** `/focus/next/accept` takes a `pattern_id` (from "Next to try")
   or a `theme` label ("Make this next week's change" on a "why" theme; matched
-  case-insensitively). It stores the pattern, marked `carried`, on the coming
-  review's row — the review held at this week's weekly moment (the current
-  week), or the next week's when that review is already past step 2 — and
-  nothing else: `numbers` stay unset until the review starts (`current_review`
+  case-insensitively). A theme is matched over the period the "why" card showed
+  it for (`start` + `period`, the same bounds mental's card uses), else over the
+  28 days up to and including today; an explicit choice is counted straight from
+  the answers when the card's 10-answer minimum is not met, so any theme the
+  owner can see carries in. It stores the pattern, marked `carried`, on the
+  review the owner is walked through next — `default_review_week` (last week's
+  on every day but Sunday, this week's on Sunday; the same rule `review_week`
+  opens with) while that review is at step 2 or earlier, otherwise the following
+  week's — and returns its `week_start`; the page's chat follow-up names that
+  week. It stores nothing else: `numbers` stay unset until the review starts (`current_review`
   then stores them; a read computes them without storing). Until step 2 is
   confirmed the carried pattern is recomputed on every read, so its numbers
   are the weekly moment's, never the accept's; confirming step 2 stores them.
-  Step 3 is pre-filled (`draft.change`) with the proposed change until answered.
+  The proposed change is offered as `draft.suggested_change` until step 3 is
+  answered; `draft.change` is only ever the owner's stored answer, so a review
+  never reports a suggestion as chosen (`WeeklyReviewCoach` pre-fills step 3
+  from the suggestion; the Assistant's `review_week` view labels it one).
   404 when the pattern is no longer showing or the theme is unknown.
 - **This week's change.** The contract whose `week_start` is the Monday before
   the current week (a contract's week is the reviewed week; mental's pause
