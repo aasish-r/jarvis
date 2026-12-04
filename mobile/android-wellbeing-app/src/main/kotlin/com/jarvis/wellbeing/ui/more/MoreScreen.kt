@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jarvis.wellbeing.FocusPauseScheduler
 import com.jarvis.wellbeing.HealthConnectApi
 import com.jarvis.wellbeing.HealthConnectStatus
 import com.jarvis.wellbeing.MoreSettings
@@ -154,6 +155,11 @@ fun MoreScreen(
 
         SectionLabel("Notifications")
         NotificationsCard(state)
+
+        SectionLabel("Focus")
+        FocusPauseRow(
+            onOpen = { runCatching { context.startActivity(FocusPauseScheduler.setupIntent(context)) } },
+        )
 
         SectionLabel("Coaching")
         CoachingCard(
@@ -413,6 +419,36 @@ private fun NotificationsCard(state: MoreState) {
                 onCheckedChange = { state.setNotification(setting, it) },
                 last = index == entries.lastIndex,
                 testTag = "toggle_${setting.prefKey}",
+            )
+        }
+    }
+}
+
+// --- Pause during focus (#557) ---------------------------------------------
+
+/** Opens the pause's rationale screen, which asks for the two permissions it needs. */
+@Composable
+private fun FocusPauseRow(onOpen: () -> Unit) {
+    val tokens = LocalJarvisTokens.current
+    MoreCard(testTag = "card_focus_pause") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpen)
+                .padding(vertical = 10.dp)
+                .testTag("action_focus_pause"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Pause during focus",
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "Set up",
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.textDim,
             )
         }
     }

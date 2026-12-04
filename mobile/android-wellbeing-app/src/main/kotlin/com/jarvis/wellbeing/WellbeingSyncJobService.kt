@@ -12,6 +12,8 @@ class WellbeingSyncJobService : JobService() {
             try {
                 val outcome = WellbeingSync.performSync(applicationContext, null)
                 Log.i(TAG, outcome.message)
+                // Keep the pause's cached focus windows fresh on the same cadence (#557).
+                FocusPauseScheduler.wakeBlocking(applicationContext)
                 if (HealthConnectApi.canReadInBackground(applicationContext)) {
                     val prefs = getSharedPreferences("jarvis_wellbeing", MODE_PRIVATE)
                     val health = HealthConnectApi.sync(

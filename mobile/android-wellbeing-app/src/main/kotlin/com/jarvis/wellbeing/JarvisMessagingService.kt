@@ -27,6 +27,12 @@ class JarvisMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
+        // A high-priority push (slot_lead / slot_start at a focus block) is one
+        // of the moments Android lets the pause watcher start (#557). Before the
+        // notification toggles: the pause runs even with push notifications off.
+        FocusPauseScheduler.wake(applicationContext)
+        // The server's silent wake at the start of a focus window: nothing to show.
+        if (remoteMessage.data["kind"] == FOCUS_WINDOW_KIND) return
         val remoteNotification = remoteMessage.notification
         val action = NotificationAction.from(remoteMessage.data)
 
@@ -135,6 +141,9 @@ class JarvisMessagingService : FirebaseMessagingService() {
 
     companion object {
         private const val CHANNEL_ID = "jarvis_alerts"
+
+        /** Data-only, high-priority push the server sends as a focus window starts (#557). */
+        const val FOCUS_WINDOW_KIND = "focus_window"
 
         const val EXTRA_DEEP_LINK = "deep_link"
         const val EXTRA_DESTINATION = "notification_destination"
