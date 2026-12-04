@@ -42,6 +42,13 @@ const hooks = vi.hoisted(() => ({
   markRead: vi.fn().mockResolvedValue(undefined),
   dismissNotification: vi.fn().mockResolvedValue(undefined),
   approve: vi.fn(),
+  dismiss: vi.fn().mockResolvedValue(undefined),
+  updateAccount: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock("../../api/finance", async (orig) => ({
+  ...(await orig<typeof import("../../api/finance")>()),
+  updateAccount: hooks.updateAccount,
 }));
 
 vi.mock("../../hooks/useSuggestions", () => ({
@@ -49,7 +56,7 @@ vi.mock("../../hooks/useSuggestions", () => ({
     suggestions: hooks.suggestions,
     count: hooks.suggestions.length,
     approve: hooks.approve,
-    dismiss: vi.fn(),
+    dismiss: hooks.dismiss,
     edit: vi.fn(),
   }),
 }));
@@ -78,6 +85,8 @@ afterEach(() => {
   hooks.markRead.mockClear();
   hooks.dismissNotification.mockClear();
   hooks.approve.mockClear();
+  hooks.dismiss.mockClear();
+  hooks.updateAccount.mockClear();
   seedCheckBack.mockClear();
   seedReview.mockClear();
 });
@@ -601,5 +610,57 @@ describe("Statement unlock in the bell (statement_unlock)", () => {
     expect(seedCheckBack).not.toHaveBeenCalled();
     expect(onOpenConversation).not.toHaveBeenCalled();
     expect(screen.queryByText(/settings=statements/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Card name in the bell (card_name)", () => {
+  const card = () =>
+    make({
+      id: "cn-1",
+      type: "card_name",
+      input_source_id: null,
+      body_text: "What do you call HDFC Bank Credit Card ••6148?",
+      parsed_data: {
+        account_id: "a6148",
+        name: "HDFC Bank Credit Card ••6148",
+        last4: "6148",
+        institution: "hdfc",
+      },
+    });
+
+  it("asks the question and answers in place with a name", async () => {
+    hooks.suggestions = [card()];
+    const onOpenConversation = renderBell();
+    openBell();
+
+    expect(
+      screen.getByText("What do you call HDFC Bank Credit Card ••6148?"),
+    ).toBeVisible();
+    const field = screen.getByLabelText("Card name");
+    expect(field).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: "Millennia" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(hooks.updateAccount).toHaveBeenCalledWith("a6148", {
+        name: "Millennia",
+      }),
+    );
+    expect(seedReview).not.toHaveBeenCalled();
+    expect(onOpenConversation).not.toHaveBeenCalled();
+  });
+
+  it("dismisses without opening anything", async () => {
+    hooks.suggestions = [card()];
+    renderBell();
+    openBell();
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() => expect(hooks.dismiss).toHaveBeenCalledWith("cn-1"));
+    expect(hooks.updateAccount).not.toHaveBeenCalled();
+    expect(seedReview).not.toHaveBeenCalled();
   });
 });

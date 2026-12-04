@@ -8,6 +8,7 @@ import { useSuggestions } from "../hooks/useSuggestions";
 import { usePlanningSuggestions } from "../hooks/usePlanningSuggestions";
 import {
   bellRank,
+  CARD_NAME,
   COACHING_CHECK_BACK,
   moneyQueueRemaining,
   STATEMENT_UNLOCK,
@@ -19,6 +20,7 @@ import { OptionRow, Popover, Text } from "../ui";
 import { BellCard } from "./BellCard";
 import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
 import { useConversationSpine } from "./useConversationSpine";
+import { CardNameItem } from "./CardNameItem";
 import { StatementUnlockItem } from "./StatementUnlockItem";
 import { WeeklyReflectionBellItem } from "./WeeklyReflectionBellItem";
 
@@ -195,6 +197,13 @@ export function BellDropdown({ onOpenConversation }: Props) {
               <StatementUnlockItem
                 key={item.suggestion.id}
                 suggestion={item.suggestion}
+              />
+            ) : item.kind === "suggestion" &&
+              item.suggestion.type === CARD_NAME ? (
+              <CardNameItem
+                key={item.suggestion.id}
+                suggestion={item.suggestion}
+                onDismiss={dismiss}
               />
             ) : item.kind === "suggestion" ? (
               <BellCard
