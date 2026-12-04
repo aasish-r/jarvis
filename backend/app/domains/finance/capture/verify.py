@@ -30,11 +30,13 @@ and truncated), so nothing past the cut can prove anything.
   credit; that wins over the model's direction, and a disagreement with the
   model's type stages ``type_conflict``. No direction at all stages
   ``type_unclear``.
-* **FASTag tolls** (``fastag.read``): a toll's account is the tag (kind
-  ``wallet``, the vehicle's last four digits) and it is a charge by definition.
-  An issuer alert whose subject says FASTag, read as spending at a toll plaza the
-  body names, is a toll too (``fastag.read_cued``), on the issuer's tag when no
-  vehicle is read.
+* **FASTag tolls and recharges** (#565, ``fastag``): the model says a DKIM-bank alert is
+  the issuer's toll (or recharge) notice and which vehicle it names; code verifies the
+  sender, the amount and that the plate is written in the body outside a UPI handle
+  (``fastag.verified_vehicle``). A toll's account is the tag (kind ``wallet``, the
+  verified vehicle's last four digits, else the issuer's own tag) and it is a charge by
+  definition, whatever type the model gave. A recharge is a credit transfer on the tag.
+  The plaza, time and dedupe key are likewise kept only when the body states them.
 * **Whose account.** The digits are the owner's own (``account_owned``) when the
   bank's own alert says so: the owner's account in its own words ("debited from
   your A/c XX9556", "credited to your account XX1234", ``own_last4``), the card's
@@ -687,59 +689,41 @@ def assess(
         reference = None  # an account number posing as a reference
     extras: dict = {}
     toll = None
-    # Only a debit, and never against the model's transfer / refund / income
-    # (a FASTag recharge is money moved into the tag, not a toll).
-    if (
-        anchored_kind
-        and klass == "bank"
-        and direction == "debit"
-        and extraction.transaction_type in (None, "expense")
-    ):
-        toll = fastag.read(
-            body,
-            amount_minor=amount_minor,
-            stated_time=extraction.occurred_at_text,
-            model_names=[extraction.merchant, extraction.place, extraction.counterparty],
-        )
-        if toll is None and extraction.transaction_type == "expense" and amount_verified:
-            # The issuer's own FASTag alert, read as spending at a toll plaza.
-            toll = fastag.read_cued(
-                body,
-                subject=subject,
-                merchant=extraction.merchant,
-                stated_time=extraction.occurred_at_text,
-                model_names=[extraction.place, extraction.counterparty],
-            )
-    if toll is not None:
+    claim = extraction.fastag if anchored_kind and klass == "bank" else None
+    vehicle = fastag.verified_vehicle(extraction.vehicle, body) if claim else None
+    # The model says the issuer's alert is a toll; code has proven the sender (a DKIM
+    # bank) and the amount, and checks the vehicle below. Its transaction_type is not
+    # asked: "expense", "transfer" and null are all a toll. Money coming back is not.
+    if claim == "toll" and amount_verified and verb_direction != "credit":
         # A FASTag toll: a charge by definition, from the tag's wallet unless the
         # alert names the bank account it was paid from (a bank-linked tag).
+        toll = fastag.Toll(
+            vehicle=vehicle,
+            last4=vehicle[-4:] if vehicle else None,
+            plaza=fastag.plaza_in(
+                body, [extraction.merchant, extraction.place, extraction.counterparty]
+            ),
+            reference=reference,
+            time_of_day=fastag.time_in(body, extraction.occurred_at_text),
+        )
         direction, booking_type = "debit", "expense"
         if last4 is None:
             last4, account_kind = toll.last4, "wallet"
         occurred_on = _bounded_date(extraction.occurred_on, received_at)
-        key = toll.key(occurred_on) or (f"{fastag.KEY_PREFIX}{reference}" if reference else None)
         extras = {
             "toll_vehicle": toll.vehicle,
             "toll_plaza": toll.plaza,
-            "toll_key": key,
+            "toll_key": toll.key(occurred_on),
         }
-    recharge = None
-    if (
-        toll is None
-        and anchored_kind
-        and klass == "bank"
-        and last4 is None
-        and verb_direction != "debit"
-        and extraction.transaction_type in (None, "transfer", "income")
-    ):
+    recharge = False
+    if claim == "recharge" and last4 is None and verb_direction != "debit":
         # The issuer's "your FASTag was recharged" alert names no bank account:
         # the money arriving in the tag, the other side of the debit that paid.
-        recharge = fastag.read_recharge(body, subject=subject)
-    if recharge is not None:
+        recharge = True
         direction, booking_type = "credit", "transfer"
-        last4, account_kind = recharge.last4, "wallet"
-        extras = {"toll_vehicle": recharge.vehicle}
-    wallet_alert = (toll is not None or recharge is not None) and account_kind == "wallet"
+        last4, account_kind = vehicle[-4:] if vehicle else None, "wallet"
+        extras = {"toll_vehicle": vehicle}
+    wallet_alert = (toll is not None or recharge) and account_kind == "wallet"
     # A debit card or a cash withdrawal is money leaving a bank account (cash is not
     # spending yet), so only a credit card's own charge counts.
     card_charge = (

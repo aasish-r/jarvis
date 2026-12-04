@@ -63,7 +63,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, confirmation when the alert proves it, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `cashback.py` (pure: does the alert prove a card credit is cashback, a reward redemption or a fee reversal; #527; its one-time backfill is in `own_money.py`), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `cashback.py` (pure: does the alert prove a card credit is cashback, a reward redemption or a fee reversal; #527; its one-time backfill is in `own_money.py`), `fastag.py` (FASTag tolls: the model's claim verified by code — vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -1143,35 +1143,32 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      it never had a balance, every row on it is a captured Gmail expense from a UPI alert
      that the owner never edited, and no transfer leg, bill, card statement or loan report
      names it.
-   - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
-     toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
-     **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
-     series only right after a vehicle cue, so a PIN code "MH 400013" is not a car) or a numbered
-     tag id, on a bank-signed **debit** the model did not call a transfer / refund / income.
-     Recharge / top-up / load / credited / reversal / refund wording is never a toll (a FASTag
-     recharge is money moved into the tag) — except in the holder's advice ("If you wish to
-     recharge your FASTag, click here", "To recharge your FASTag using UPI …"), which says nothing
-     about this transaction and is ignored here and by the recharge reader. The tag is the account: kind `wallet`, named "ICICI
-     FASTag TG08BG5569" and matched by the full vehicle number (two cars ending alike are two
-     tags), last-4 = the vehicle's last four digits (a bank-linked tag whose alert names the bank
-     account keeps that account). The plaza is read after "at" (or the model's merchant when the
-     text states it); the dedupe key is the toll's transaction id (≥ 8 digits), else vehicle +
-     date + the time in the toll's own sentence (or the model's time when the body states it;
-     never a footer's "Call us 09:00"), prefixed `toll:`. **Subject cue** (`fastag.read_cued`):
-     an issuer alert that names no vehicle or puts the plaza far from the amount (ICICI's "ICICI
-     Bank FASTag transaction alert") is a toll too when the **subject** says FASTag, the model
-     read a proven-amount debit as spending (`expense`) at a toll-plaza merchant, and the body
-     names that plaza (its name or toll wording); every exclusion above still holds (recharge /
-     top-up / load / credited / reversal / refund wording, a model transfer / refund / income).
-     With no vehicle the tag is the issuer's: the wallet "ICICI FASTag" (no last-4), else the
-     owner's only wallet from that issuer; the key falls back to `toll:tag:<date>T<time>`.
-   - **FASTag recharges** (`fastag.read_recharge`): the issuer's own "your FASTag TG08BG5569 has
-     been recharged with Rs.1,000.00" alert (a bank sender, no bank-account digits, no debit
-     wording, FASTag + recharge / top-up / load wording in the subject or body, never a failed /
-     reversed / refunded one, the model not calling it spending) is a **credit on the tag's
-     wallet** typed `transfer`: the tag's side of the bank or card debit that paid for it, which
-     own-money pairing folds into that debit's row. "recharged / topped up / loaded with ₹X"
-     anchors the amount without saying which way it went.
+   - **FASTag tolls and recharges** (#565, "AI reads, code verifies"): the extraction's `fastag`
+     (`"toll"` = the issuer's own notice of a toll charged to the tag, `"recharge"` = money loaded
+     into it, else null) and `vehicle` (the registration number as written) are the model's
+     claims, taken only from a **bank-signed** alert (never a non-bank sender, never an
+     unanchored kind) with the **amount found in the body** and no credit verb (money coming
+     back is not a toll); a reversed / failed body still stages `failure_language`, so it never
+     posts. Code verifies the vehicle (`fastag.verified_vehicle`): a valid Indian registration
+     number (`TG08BG5569`: a 1–3 letter series, spaces or hyphens allowed, so a PIN code "MH
+     400013" is not a car) that the body writes somewhere other than inside a UPI handle
+     (`netc.MH01ES1234@icici` is an example plate, not the owner's). The model's
+     `transaction_type` is **not** asked: `expense`, `transfer` and null are all a toll. A toll
+     is a charge (`debit` / `expense`) on the tag: kind `wallet`, named "ICICI FASTag
+     TG08BG5569" and matched by the full vehicle number (two cars ending alike are two tags),
+     last-4 = the verified vehicle's last four digits; a bank-linked tag whose alert names the
+     bank account keeps that account. With no verified vehicle the tag is the issuer's: the
+     wallet "ICICI FASTag" (no last-4), else the owner's only wallet from that issuer. The plaza
+     is the model's merchant, else place, else counterparty — the first whose words the body
+     itself names (`fastag.plaza_in`); the time is the model's only when that exact time is in
+     the body (`fastag.time_in`; never a footer's "Call us 09:00"). The dedupe key is the toll's
+     verified `reference_id`, else vehicle (or last-4, or `tag`) + date + time, prefixed `toll:`
+     (no time: keyless). No wording of the mail (a footer that says "recharge", a second plate
+     in the hint) rules a toll in or out. A **recharge** claim (a bank sender, no bank-account
+     digits, no debit verb) is a **credit on the tag's wallet** typed `transfer`: the tag's side
+     of the bank or card debit that paid for it, which own-money pairing folds into that debit's
+     row. A bank debit that pays *for* a recharge ("FASTAG RECHARGE PAYTM") is not a FASTag
+     notice: the model leaves `fastag` null. The prompt is `email-extract-v3`.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,
@@ -1324,7 +1321,9 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `requeue-v4` runs it again after the review-queue audit — card tag, owner surname, payee
    history, shop-QR debits, differing references, a card bill already answered for its payee, and `requeue-v5` once every plain debit is
    spending, so rows waiting on "spending, family or money moved?" for a debit post as expense,
-   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking):
+   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking; a
+   waiting row already booked as a toll — a toll key or a FASTag wallet — whose stored reading
+   predates `email-extract-v3` (no `fastag` claim) keeps its account and type):
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next
@@ -1419,7 +1418,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `tests/domains/test_finance_cashback.py`.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
-   `parse_note`, `extraction_model`, `parser_version` (`email-extract-v2`) and
+   `parse_note`, `extraction_model`, `parser_version` (`email-extract-v3`) and
    `extraction_encrypted` (extraction + assessment JSON, Fernet). An `ai_audit_logs` row records
    kind, action, outcome, reasons and flags (no body, no names). Model parse failures are logged
    by error type and field paths only (`app.ai.llm.describe_parse_error`), never the output.

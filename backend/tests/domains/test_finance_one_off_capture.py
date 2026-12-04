@@ -121,7 +121,7 @@ def test_extraction_reads_one_off_leniently(raw, expected):
 
 def test_an_old_stored_extraction_without_the_field_still_parses():
     assert EmailExtraction.model_validate({"kind": "bank_alert"}).one_off is None
-    assert PROMPT_VERSION == "email-extract-v2"
+    assert PROMPT_VERSION == "email-extract-v3"
 
 
 # --- Through the email pipeline -----------------------------------------------

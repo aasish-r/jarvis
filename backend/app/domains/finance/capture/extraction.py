@@ -28,7 +28,7 @@ from app.ai.llm import LLMClient
 from app.domains.finance.capture.amounts import normalize_text
 from app.domains.finance.capture.models import EMAIL_KINDS
 
-PROMPT_VERSION = "email-extract-v2"
+PROMPT_VERSION = "email-extract-v3"
 MAX_BODY_CHARS = 6_000
 # What the model reads after boilerplate is stripped: alerts are short; a
 # receipt's items need more room.
@@ -124,6 +124,10 @@ class EmailExtraction(BaseModel):
     tags: list[str] = Field(default_factory=list)
     transaction_type: Literal[TRANSACTION_TYPES] | None = None  # type: ignore[valid-type]
     place: str | None = None
+    # A FASTag issuer's own notice (#565): a toll charged to the tag, or money loaded into
+    # it, and the registration number the tag is linked to. Code verifies both.
+    fastag: Literal["toll", "recharge"] | None = None
+    vehicle: str | None = None
     confidence: float = 0.0
     review_question: str | None = Field(default=None, max_length=300)
     review_options: list[ExtractedReviewOption] = Field(default_factory=list)
@@ -152,6 +156,12 @@ class EmailExtraction(BaseModel):
         value = str(value or "").strip().lower()
         return value if value in ("debit", "credit") else None
 
+    @field_validator("fastag", mode="before")
+    @classmethod
+    def _known_fastag(cls, value: Any) -> Any:
+        value = str(value or "").strip().lower()
+        return value if value in ("toll", "recharge") else None
+
     @field_validator("transaction_type", mode="before")
     @classmethod
     def _known_type(cls, value: Any) -> Any:
@@ -170,6 +180,7 @@ class EmailExtraction(BaseModel):
         "title",
         "head",
         "place",
+        "vehicle",
         "review_question",
         mode="before",
     )
@@ -262,6 +273,12 @@ digests, offers and account updates are promo or other, even when they mention a
 - A wallet's own notice of a payment from its balance, or of a refund or cashback into it \
 (e.g. Amazon Pay "Your payment of ₹X to Y was successful"), is a bank_alert: fill amount, \
 direction, merchant (who was paid), reference_id and occurred_on as for any alert.
+- A FASTag issuer's own notice (e.g. ICICI "FASTag transaction alert"): set fastag to "toll" \
+when it reports a toll charged to the tag, or "recharge" when it reports money loaded into the \
+tag; set vehicle to the registration number the tag is linked to, exactly as written. A plate \
+shown only as an example (such as in a UPI handle like "netc.MH01ES1234@icici") is not the \
+vehicle. Leave both null for anything else, including a bank debit that pays for a recharge \
+(e.g. "FASTAG RECHARGE PAYTM" on a bank account).
 - For merchant_receipt also fill receipt: {merchant, order_total (string as written), \
 order_date (YYYY-MM-DD), items_summary (at most 120 characters), place}.
 - Leave a field null when the email does not state it.

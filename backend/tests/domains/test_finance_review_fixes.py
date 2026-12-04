@@ -203,7 +203,7 @@ NOT_TOLLS = {
 
 @pytest.mark.parametrize("body", NOT_TOLLS.values(), ids=NOT_TOLLS.keys())
 def test_these_are_not_tolls(body):
-    assert fastag.read(body) is None
+    # The model does not call any of these a FASTag toll, so code books none.
     result = _assess(body, last4="1234" if "XX1234" in body else None)
     assert "toll_key" not in result.extras and result.account_kind != "wallet"
 
@@ -213,13 +213,20 @@ def test_a_recharge_the_model_called_a_transfer_stays_a_transfer():
     assert result.booking_type == "transfer" and result.account_kind == "bank"
 
 
-def test_a_vehicle_number_needs_its_series_or_a_vehicle_cue():
-    assert fastag.read(DUKKA.body).vehicle == "TG08BG5569"
+def test_a_vehicle_number_needs_its_series():
+    assert fastag.verified_vehicle("TG08BG5569", DUKKA.body) == "TG08BG5569"
     cued = "Toll transaction of Rs.60.00 at Pullur toll plaza for vehicle DL 03 1234 on 1-11-26"
-    assert fastag.read(cued).vehicle == "DL031234"
+    assert fastag.verified_vehicle("DL031234", cued) is None  # a PIN-like number is no plate
 
 
-# --- 4. A toll's time comes from its own sentence ------------------------------
+def test_a_plate_only_inside_a_upi_handle_is_not_the_vehicle():
+    body = "Toll at Kokapet. To recharge, pay netc.MH01ES1234@icici. Linked to TG08BG5569."
+    assert fastag.verified_vehicle("MH01ES1234", body) is None
+    assert fastag.verified_vehicle("TG08BG5569", body) == "TG08BG5569"
+    assert fastag.verified_vehicle("MH01ES1234", body + " Also MH01ES1234 here.") == "MH01ES1234"
+
+
+# --- 4. A toll's time is the one its own alert states --------------------------
 
 BOILER = (
     "Rs.45.00 deducted at Dukkavanipalem toll plaza for TG08BG5569 on 10-11-2026. "
@@ -227,17 +234,16 @@ BOILER = (
 )
 
 
-def test_a_footer_time_is_never_a_tolls_time():
-    toll = fastag.read(BOILER)
-    assert toll is not None and toll.time_of_day is None
-    assert toll.key(date(2026, 11, 10)) is None
+def test_a_time_the_body_does_not_state_is_never_a_tolls_time():
+    # No time from the model: a footer's "Call us 09:00" is not the toll's time.
+    assert fastag.time_in(BOILER, None) is None
+    assert fastag.Toll("TG08BG5569", "5569", None, None, None).key(date(2026, 11, 10)) is None
 
 
 def test_the_time_the_model_read_counts_when_the_email_states_it():
-    toll = fastag.read(BOILER, stated_time="10-11-2026 14:23")
-    assert toll.time_of_day is None  # not in the body
+    assert fastag.time_in(BOILER, "10-11-2026 14:23") is None  # not in the body
     timed = BOILER.replace("on 10-11-2026.", "on 10-11-2026 14:23.")
-    assert fastag.read(timed, stated_time="10-11-2026 14:23").time_of_day == "14:23"
+    assert fastag.time_in(timed, "10-11-2026 14:23") == "14:23"
 
 
 def _boiler(n, plaza="Dukkavanipalem"):
@@ -437,6 +443,9 @@ async def test_two_vehicles_ending_alike_are_two_fastags(db, sample_user):
         amount="Rs.45.00",
         merchant="DukkavanipalemTollPlaza",
         occurred_on="2026-11-10",
+        occurred_at_text="10-11-2026 14:23:11",
+        reference_id="845512345600",
+        vehicle="AP31CD5569",
     )
     await _run(db, sample_user.id, DUKKA, other, llm=_llm(DUKKA, other))
     wallets = await finance_service.list_accounts(db, sample_user.id)

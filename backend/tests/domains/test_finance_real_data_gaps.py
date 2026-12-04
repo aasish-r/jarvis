@@ -53,7 +53,7 @@ def _toll(id, subject, body, received, **llm) -> corpus.Email:
             head="Fuel",
             confidence=0.6,
             review_question=RAMBLING,
-            **llm,
+            **{"fastag": "toll", "vehicle": "TG08BG5569", **llm},
         ),
     )
 
@@ -69,6 +69,7 @@ DUKKA = _toll(
     merchant="DukkavanipalemTollPlaza",
     occurred_on="2026-11-10",
     occurred_at_text="10-11-2026 14:23:11",
+    reference_id="845512345678",
     title="Toll at DukkavanipalemTollPlaza",
 )
 CHILLAKALLU = _toll(
@@ -80,6 +81,7 @@ CHILLAKALLU = _toll(
     amount="Rs.105.00",
     merchant="Chillakallu toll plaza",
     occurred_on="2026-11-10",
+    occurred_at_text="10-Nov-26 09:12",
     title="Chillakallu toll",
 )
 INORBIT = _toll(
@@ -91,6 +93,8 @@ INORBIT = _toll(
     datetime(2026, 11, 11, 13, 40),
     amount="Rs.40.00",
     merchant="Inorbit Mall Vizag toll plaza",
+    reference_id="845512349999",
+    occurred_at_text="11-11-2026 19:02:40",
     occurred_on="2026-11-11",
 )
 
@@ -105,6 +109,8 @@ def _pedda(n: int, txn: str, time: str, received: datetime) -> corpus.Email:
         received,
         amount="Rs.100.00",
         merchant="PeddaAmberpetTollPlaza",
+        reference_id=txn,
+        occurred_at_text=f"12-11-2026 {time}",
         occurred_on="2026-11-12",
     )
 
@@ -210,19 +216,23 @@ def test_plaza_names_read_like_a_person_wrote_them(plaza, pretty):
     assert fastag.pretty_plaza(plaza) == pretty
 
 
-def test_a_fastag_toll_is_read_by_code():
-    toll = fastag.read(DUKKA.body)
-    assert toll.vehicle == "TG08BG5569" and toll.last4 == "5569"
-    assert toll.plaza == "DukkavanipalemTollPlaza"
-    assert toll.reference == "845512345678" and toll.time_of_day == "14:23:11"
+def test_the_models_toll_claims_are_verified_against_the_body():
+    assert fastag.verified_vehicle("tg 08 bg-5569", DUKKA.body) == "TG08BG5569"
+    spaced = "Toll txn of Rs 60 at Pullur toll plaza for TG 08 BG 5569 on 1-11-26"
+    assert fastag.verified_vehicle("TG08BG5569", spaced) == "TG08BG5569"
+    assert fastag.verified_vehicle("TG08BG5569", "Rs.45.00 debited, no plate here") is None
+    assert fastag.verified_vehicle("MH 400013", "PIN MH 400013") is None  # not a plate
+    assert fastag.plaza_in(DUKKA.body, [None, "DukkavanipalemTollPlaza"]) == (
+        "DukkavanipalemTollPlaza"
+    )
+    assert fastag.plaza_in(DUKKA.body, ["Somewhere Else"]) is None
+    assert fastag.time_in(DUKKA.body, "10-11-2026 14:23:11") == "14:23:11"
+    assert fastag.time_in(DUKKA.body, "10-11-2026 09:00") is None  # not in the body
+    toll = fastag.Toll("TG08BG5569", "5569", None, "845512345678", "14:23:11")
     assert toll.key(date(2026, 11, 10)) == "toll:845512345678"
-    spaced = fastag.read("Toll txn of Rs 60 at Pullur toll plaza for TG 08 BG 5569 on 1-11-26")
-    assert spaced.vehicle == "TG08BG5569"
-    chill = fastag.read(CHILLAKALLU.body)
+    chill = fastag.Toll("TG08BG5569", "5569", None, None, "09:12")
     assert chill.key(date(2026, 11, 10)) == "toll:TG08BG5569:2026-11-10T09:12"
-    # No toll wording, or no vehicle / tag: not a toll.
-    assert fastag.read("Rs.45.00 debited from account XX9556 for TG08BG5569 insurance") is None
-    assert fastag.read("Toll transaction of Rs.45.00 at Some Plaza on 10-11-2026") is None
+    assert fastag.Toll(None, None, None, None, None).key(date(2026, 11, 10)) is None
     assert fastag.wallet_name("ICICI Bank") == "ICICI FASTag"
 
 
@@ -296,6 +306,7 @@ async def test_tolls_without_a_reference_are_told_apart_by_their_time(db, sample
         amount="Rs.105.00",
         merchant="Chillakallu toll plaza",
         occurred_on="2026-11-10",
+        occurred_at_text="10-Nov-26 09:12",
     )
     evening = _toll(
         "icici-fastag-chill-pm",
@@ -305,6 +316,7 @@ async def test_tolls_without_a_reference_are_told_apart_by_their_time(db, sample
         amount="Rs.105.00",
         merchant="Chillakallu toll plaza",
         occurred_on="2026-11-10",
+        occurred_at_text="10-Nov-26 18:47",
     )
     repeat = _toll(
         "icici-fastag-chill-pm-again",
@@ -314,6 +326,7 @@ async def test_tolls_without_a_reference_are_told_apart_by_their_time(db, sample
         amount="Rs.105.00",
         merchant="Chillakallu toll plaza",
         occurred_on="2026-11-10",
+        occurred_at_text="10-Nov-26 18:47",
     )
     report = await _run(
         db, sample_user.id, morning, evening, repeat, llm=_llm(morning, evening, repeat)

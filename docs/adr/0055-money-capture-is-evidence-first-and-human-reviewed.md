@@ -379,3 +379,20 @@ and read in memory with pypdf, discarded. Only the figures and a per-statement s
   `wrong_password` when the card's saved password failed) and the card asks once, in Money settings,
   for its own password, stored encrypted on the card. It is retried only when that password or the
   identity is saved: there is no retry loop. Passwords are typed in settings, never in the chat.
+
+## Addendum #10 (2026-12-04): FASTag identity is read by the model and verified by code (#565)
+
+Addendum #5 and #354 say the model reads and code verifies, but FASTag tolls were still decided by
+code-side wording rules (`fastag.read` / `read_cued` / `read_recharge`: toll wording near the
+amount, "recharge" wording that rules a toll out, exactly one plate in the body). ICICI changed its
+toll alert footer twice, and each change broke those rules: the first added "recharge" advice
+(`requeue-v3`), the second, around 26 Nov 2026, added "raise dispute/**recharge** links" and an
+example plate in the UPI hint (`netc.MH01ES1234@icici`). Tolls were then booked as transfers into
+the wallet, or fell through to the bank account.
+
+FASTag now follows the same split as every other alert. The extraction states `fastag` (`toll` /
+`recharge` / null) and `vehicle`; code verifies the sender (a DKIM bank), the amount, and that the
+plate is written in the body outside a UPI handle, then the plaza, time and reference the same
+way. The regex readers are deleted. A footer's wording can no longer decide what a mail is. The
+cost is that the prompt carries one more bullet (`email-extract-v3`), and rows stored before v3
+have no claim: the requeue never lets such a reading undo an already booked toll.

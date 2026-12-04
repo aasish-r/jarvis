@@ -14,7 +14,8 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import fastag, own_money, pipeline, processor, requeue
+from app.domains.finance.capture import own_money, pipeline, processor, requeue, verify
+from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import FinanceImportCursor
 from app.domains.finance.models import FinanceTransaction
 from tests.domains import finance_email_corpus as corpus
@@ -275,6 +276,8 @@ TAG_RECHARGED = corpus.Email(
         account_last4=None,
         occurred_on="2026-11-09",
         title="FASTag recharge",
+        fastag="recharge",
+        vehicle="TG08BG5569",
     ),
 )
 
@@ -580,10 +583,25 @@ def test_a_wallet_load_needs_load_wording_and_a_wallet_the_owner_tracks():
 
 
 def test_the_tags_own_recharged_alert_is_read_onto_the_tag():
-    recharge = fastag.read_recharge(TAG_RECHARGED.body, subject=TAG_RECHARGED.subject)
-    assert recharge == fastag.Recharge(vehicle="TG08BG5569", last4="5569")
-    assert fastag.read_recharge("Your FASTag recharge of Rs.500 failed.", subject=None) is None
-    assert fastag.read_recharge("Rs.500 credited to your account.", subject="FASTag") is None
+    assessment = verify.assess(
+        EmailExtraction.model_validate(TAG_RECHARGED.llm),
+        body=TAG_RECHARGED.body,
+        dkim_domain=TAG_RECHARGED.dkim,
+        received_at=TAG_RECHARGED.received,
+        subject=TAG_RECHARGED.subject,
+    )
+    assert (assessment.direction, assessment.booking_type) == ("credit", "transfer")
+    assert (assessment.account_kind, assessment.account_last4) == ("wallet", "5569")
+    assert assessment.extras == {"toll_vehicle": "TG08BG5569"}
+    # The model's claim is not enough: a recharge alert from a non-bank sender is no wallet credit.
+    stranger = verify.assess(
+        EmailExtraction.model_validate(TAG_RECHARGED.llm),
+        body=TAG_RECHARGED.body,
+        dkim_domain="example.com",
+        received_at=TAG_RECHARGED.received,
+        subject=TAG_RECHARGED.subject,
+    )
+    assert stranger.account_kind != "wallet" and stranger.action != verify.BOOK
 
 
 # --- The owner's own name -----------------------------------------------------

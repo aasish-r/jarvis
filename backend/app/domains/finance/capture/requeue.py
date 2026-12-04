@@ -62,7 +62,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.domains.finance import service as finance_service
-from app.domains.finance.capture import accounts, hygiene, own_money, pipeline, processor, verify
+from app.domains.finance.capture import (
+    accounts,
+    fastag,
+    hygiene,
+    own_money,
+    pipeline,
+    processor,
+    verify,
+)
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import (
@@ -225,6 +233,16 @@ async def _is_original(db: AsyncSession, user_id: str, other_id: str | None) -> 
     return waiting is None or verify.POSSIBLE_DUPLICATE not in (waiting.review_reasons or [])
 
 
+async def _is_toll_row(
+    db: AsyncSession, row: FinanceTransaction, candidate: FinanceCaptureCandidate
+) -> bool:
+    """A row already booked as a FASTag toll: its candidate's toll key, or a FASTag wallet."""
+    if fastag.is_toll_key(candidate.reference_id):
+        return True
+    account = await db.get(FinanceAccount, row.account_id) if row.account_id else None
+    return account is not None and account.kind == "wallet" and fastag.says_fastag(account.name)
+
+
 async def _reassess(
     db: AsyncSession,
     user_id: str,
@@ -240,6 +258,10 @@ async def _reassess(
         return None
     extraction, assessment = reading
     body = own_money._body(record)
+    if "toll_key" not in assessment.extras and await _is_toll_row(db, row, candidate):
+        # A reading stored before the model said "toll" (#565) cannot take a toll's
+        # wallet or type away: the row keeps what it was booked as.
+        return None
     if (
         assessment.action not in (verify.BOOK, verify.STAGE)
         or assessment.kind == "investment_confirmation"
