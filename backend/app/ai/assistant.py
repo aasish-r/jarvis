@@ -347,8 +347,47 @@ def _to_chat_messages(messages: list[Message]) -> list[dict]:
                 }
             )
         else:
+            if message.role == "assistant" and message.capability_calls:
+                chat_messages.extend(_earlier_calls_note(message))
             chat_messages.append({"role": message.role, "content": message.content})
     return chat_messages
+
+
+EARLIER_CALL_NOTE = "Earlier call; the full result is not kept. The reply that follows used it."
+
+
+def _earlier_calls_note(message: Message) -> list[dict]:
+    """Replay an earlier reply's Capability calls as a short note (#564).
+
+    The calls come back the way a turn replays its own steps (an assistant
+    tool-call message, then one tool message per call) but carry no arguments
+    and only ``EARLIER_CALL_NOTE`` as the result, so the history stays cheap and
+    nothing private is replayed. The model then knows that reply was answered
+    from those reads instead of disowning it as unchecked. The note is never put
+    in the assistant's own text, so the model does not copy its format. Ids are
+    ``earlier_<message id>_<n>``: a provider's own ids (``toolu_…``) cannot
+    collide with them, and two earlier replies cannot collide with each other.
+    """
+    calls = [
+        ToolCall(
+            id=f"earlier_{message.id.replace('-', '')}_{index}",
+            name=name.replace(".", "__"),
+            arguments={},
+        )
+        for index, name in enumerate(message.capability_calls or [])
+    ]
+    return [
+        _assistant_tool_call_message("", calls),
+        *(
+            {
+                "role": "tool",
+                "tool_call_id": call.id,
+                "name": call.name,
+                "content": EARLIER_CALL_NOTE,
+            }
+            for call in calls
+        ),
+    ]
 
 
 def _assistant_tool_call_message(text: str, tool_calls: list[ToolCall]) -> dict:
@@ -606,8 +645,13 @@ async def persist_turn(
     text_parts: list[str],
     views: list[ViewReference],
     applied_actions: list[AssistantAction],
+    capability_calls: list[str] | None = None,
 ) -> Message:
-    """Persist the assistant's reply and link any applied actions to it."""
+    """Persist the assistant's reply and link any applied actions to it.
+
+    ``capability_calls`` are the names of the Capabilities the turn called
+    (#564); a later turn replays them as a short note before this reply.
+    """
     reply = "\n\n".join(text_parts).strip()
     assistant_message = await append_message(
         db,
@@ -615,6 +659,7 @@ async def persist_turn(
         "assistant",
         reply,
         view_references=[view.to_dict() for view in views],
+        capability_calls=capability_calls,
     )
     for action in applied_actions:
         action.message_id = assistant_message.id
@@ -641,6 +686,9 @@ class LoopResult:
     steps_used: int = 0
     exhausted: bool = False
     discovered: int = 0
+    # Capability names this turn called through the trust spine, in call order
+    # (#564). The discovery meta-tool and unknown or hidden names are not here.
+    capability_calls: list[str] = field(default_factory=list)
 
 
 async def execute_capability(
@@ -844,6 +892,9 @@ async def run_loop(
                 )
                 continue
 
+            resolved = registry.resolve_tool(call.name)
+            if resolved is not None:
+                result.capability_calls.append(resolved.name)
             if outcome.outcome is trust.TrustOutcome.noop:
                 # Nothing matched, so there is no confirmation to show; the
                 # model is told so it can report the count instead of
@@ -1028,7 +1079,12 @@ async def stream_turn(
         result.exhausted,
     )
     assistant_message = await persist_turn(
-        db, conversation.id, result.text_parts, result.views.references, result.applied_actions
+        db,
+        conversation.id,
+        result.text_parts,
+        result.views.references,
+        result.applied_actions,
+        capability_calls=result.capability_calls,
     )
     yield AssistantEvent("done", message=assistant_message)
 

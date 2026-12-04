@@ -75,6 +75,12 @@ class Message(Base):
     # renders them on reload. Empty for every assistant message and every
     # text-only user turn.
     attachments: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
+    # The Capabilities an assistant reply's turn called, by name in call order
+    # (#564), e.g. ``["finance.summary"]``. Names only: never arguments or
+    # results, so nothing private is stored a second time. A later turn replays
+    # them as a short note so the model knows the reply came from those reads.
+    # NULL when the turn called nothing, and on every message from before #564.
+    capability_calls: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     # Explicit Python default (microsecond resolution) rather than server_default: message
     # ordering is part of the contract, and SQLite's CURRENT_TIMESTAMP only resolves to the
     # second, which would let a user turn and its reply tie.

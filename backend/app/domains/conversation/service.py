@@ -145,6 +145,7 @@ async def append_message(
     content: str,
     view_references: list[dict] | None = None,
     attachments: list[dict] | None = None,
+    capability_calls: list[str] | None = None,
 ) -> Message:
     message = Message(
         conversation_id=conversation_id,
@@ -152,6 +153,7 @@ async def append_message(
         content=content,
         view_references=view_references or [],
         attachments=attachments or [],
+        capability_calls=capability_calls or None,
     )
     db.add(message)
     await db.flush()
