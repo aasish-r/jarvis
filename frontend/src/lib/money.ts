@@ -135,6 +135,11 @@ export function windowLabel(window: FinanceWindow): string {
   return `until ${formatShortDate(window.end)}`;
 }
 
+/** "Until payday 29 Dec" — the window the first Available answer covers. */
+export function untilPaydayLabel(window: FinanceWindow): string {
+  return `Until payday ${formatShortDate(window.end)}`;
+}
+
 // --- Month and feed helpers (#350) -------------------------------------------
 
 const LONG_MONTHS = [

@@ -621,19 +621,138 @@ describe("Money header and month", () => {
   });
 });
 
+const AFTER_SALARY = {
+  window: { start: "2026-11-29", end: "2026-12-29" },
+  salary_minor: 24700000,
+  salary_seen_on: "2026-11-27",
+  salary_stated: false,
+  bills: [
+    {
+      id: "b-rent",
+      name: "Rent",
+      amount_minor: 3000000,
+      due_on: "2026-12-05",
+      recurrence: "monthly" as const,
+      is_active: true,
+    },
+  ],
+  bills_due_minor: 3000000,
+  available_minor: 29308000,
+};
+
+const CARD_BILLS = [
+  {
+    id: "card:a-1:2026-12-05",
+    name: "HDFC Regalia",
+    amount_minor: 4419900,
+    due_on: "2026-12-05",
+    recurrence: "none" as const,
+    is_active: true,
+    kind: "card" as const,
+    account_id: "a-1",
+    state: "running" as const,
+    closes_on: "2026-12-12",
+    due_approx: true,
+  },
+  {
+    id: "card:a-2:2026-11-20",
+    name: "ICICI Amazon",
+    amount_minor: 900000,
+    due_on: "2026-11-20",
+    recurrence: "none" as const,
+    is_active: true,
+    kind: "card" as const,
+    account_id: "a-2",
+    state: "paid" as const,
+    paid_on: "2026-11-18",
+  },
+];
+
 describe("Available", () => {
-  it("is one line that expands into the itemised breakdown", async () => {
+  it("is the first figure on the page: Until payday → After salary", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue(
+      overview({ after_salary: AFTER_SALARY }),
+    );
     renderMoney();
 
     const line = await screen.findByTestId("money-available");
-    expect(line).toHaveTextContent("Available until 29 Nov");
+    expect(line).toHaveTextContent("Until payday 29 Nov");
     expect(line).toHaveTextContent("₹1,29,561");
+    expect(line).toHaveTextContent("After salary");
+    expect(line).toHaveTextContent("₹2,93,080");
+    expect(line.parentElement?.firstElementChild).toBe(line);
+  });
+
+  it("says it is waiting for the first payday when no salary is known", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue(
+      overview({
+        after_salary: {
+          ...AFTER_SALARY,
+          salary_minor: null,
+          salary_seen_on: null,
+          available_minor: null,
+        },
+      }),
+    );
+    renderMoney();
+    const line = await screen.findByTestId("money-available");
+    expect(line).toHaveTextContent("waiting for your first payday");
+  });
+
+  it("shows only Until payday on a payload without after_salary", async () => {
+    renderMoney();
+    const line = await screen.findByTestId("money-available");
+    expect(line).toHaveTextContent("Until payday 29 Nov");
+    expect(line).not.toHaveTextContent("After salary");
+  });
+
+  it("opens into one running sum with declared and card bills in one list", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue(
+      overview({
+        bills: [
+          {
+            id: "b-net",
+            name: "Netflix",
+            amount_minor: 64900,
+            due_on: "2026-11-03",
+            recurrence: "monthly",
+            is_active: true,
+          },
+          ...CARD_BILLS,
+        ],
+        after_salary: AFTER_SALARY,
+      }),
+    );
+    renderMoney();
+    const line = await screen.findByTestId("money-available");
     expect(screen.queryByText("Money in bank")).not.toBeInTheDocument();
 
     fireEvent.click(within(line).getByRole("button", { expanded: false }));
     expect(screen.getByText("Money in bank")).toBeInTheDocument();
-    expect(screen.getByText("Card dues")).toBeInTheDocument();
+    expect(screen.queryByText("Card dues")).not.toBeInTheDocument();
+    expect(screen.getByText("Bills due before payday")).toBeInTheDocument();
     expect(screen.getByText("Buffer")).toBeInTheDocument();
+    expect(screen.getByText("Salary")).toBeInTheDocument();
+    expect(line).toHaveTextContent("seen 27 Nov");
+    expect(line).toHaveTextContent("Netflix · 3 Nov");
+    expect(line).toHaveTextContent(
+      "HDFC Regalia · so far · closes 12 Dec · due about 5 Dec",
+    );
+    expect(line).toHaveTextContent("ICICI Amazon · paid 18 Nov");
+    expect(line).toHaveTextContent("Rent · 5 Dec");
+    expect(screen.getByTestId("finance-after-salary")).toHaveTextContent(
+      "₹2,93,080",
+    );
+  });
+
+  it("says 'you told me' for a stated salary", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue(
+      overview({ after_salary: { ...AFTER_SALARY, salary_stated: true } }),
+    );
+    renderMoney();
+    const line = await screen.findByTestId("money-available");
+    fireEvent.click(within(line).getByRole("button", { expanded: false }));
+    expect(line).toHaveTextContent("you told me");
   });
 
   it("explains only the accounts Available is made of, with when each was stated", async () => {

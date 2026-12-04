@@ -4,11 +4,12 @@ import {
   balanceDay,
   formatInr,
   formatShortDate,
-  windowLabel,
+  untilPaydayLabel,
 } from "../../lib/money";
 import type {
   FinanceAccount,
   FinanceAccountKind,
+  FinanceBillDue,
   FinanceOverview,
 } from "../../types/finance";
 
@@ -45,9 +46,9 @@ function canRenderAvailable(overview: FinanceOverview): boolean {
 }
 
 /**
- * The itemised Available number. One renderer for the `finance.overview` Pane;
- * the Money page shows the same breakdown inside its one "Available" line,
- * so the Assistant and the page can never disagree about what it is made of.
+ * The itemised Available answer. One renderer for the `finance.overview` Pane;
+ * the Money page opens the same running sum under its top line, so the
+ * Assistant and the page can never disagree about what it is made of.
  */
 export function AvailableCard({
   overview,
@@ -60,7 +61,7 @@ export function AvailableCard({
   return (
     <Card data-testid={testId} padding="lg">
       <SectionLabel className="text-accent-gold">
-        Available {windowLabel(overview.window)}
+        {untilPaydayLabel(overview.window)}
       </SectionLabel>
       <div
         data-testid="finance-available-value"
@@ -90,7 +91,103 @@ export function AvailableCard({
   );
 }
 
-/** The rows behind Available, the payday window, and the "why" detail. */
+/** A bill row's second part: "so far · closes 12 Dec", "about 5 Jan", "paid 3 Dec". */
+function billWhen(bill: FinanceBillDue): string {
+  if (bill.state === "paid")
+    return `paid ${formatShortDate(bill.paid_on ?? null)}`;
+  const due = bill.due_approx
+    ? `about ${formatShortDate(bill.due_on)}`
+    : formatShortDate(bill.due_on);
+  if (bill.kind === "card" && bill.state === "running") {
+    return `so far · closes ${formatShortDate(bill.closes_on ?? null)} · due ${due}`;
+  }
+  return due;
+}
+
+function SumRow({
+  testId,
+  label,
+  detail,
+  value,
+  sign,
+  strong,
+}: {
+  testId?: string;
+  label: string;
+  detail?: string;
+  value: number;
+  sign?: "+" | "−" | "=";
+  strong?: boolean;
+}) {
+  return (
+    <li
+      data-testid={testId}
+      className="flex items-baseline justify-between gap-4"
+    >
+      <div className="min-w-0">
+        <Text variant={strong ? "body-strong" : "body"}>{label}</Text>
+        {detail ? (
+          <Text variant="dim" className="mt-0.5 block truncate">
+            {detail}
+          </Text>
+        ) : null}
+      </div>
+      <Text variant="body-strong" className="whitespace-nowrap tabular-nums">
+        {sign ? `${sign} ` : ""}
+        {formatInr(value)}
+      </Text>
+    </li>
+  );
+}
+
+/** One list of Bills (declared and card): name · when · amount. */
+function BillList({
+  bills,
+  empty,
+}: {
+  bills: FinanceBillDue[];
+  empty: string;
+}) {
+  if (bills.length === 0) {
+    return (
+      <Text variant="dim" className="block pl-3">
+        {empty}
+      </Text>
+    );
+  }
+  return (
+    <ul className="space-y-1 pl-3">
+      {bills.map((bill) => {
+        const paid = bill.state === "paid";
+        return (
+          <li
+            key={bill.id}
+            data-testid="finance-bill-row"
+            className="flex items-baseline justify-between gap-4"
+          >
+            <Text variant="muted" tone={paid ? "dim" : "muted"}>
+              {bill.name} · {billWhen(bill)}
+            </Text>
+            <Text
+              variant="muted"
+              tone={paid ? "dim" : "muted"}
+              className={`whitespace-nowrap tabular-nums ${paid ? "line-through" : ""}`}
+            >
+              {formatInr(bill.amount_minor)}
+            </Text>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * The one running sum behind Available: Money in bank + → Bills due before
+ * payday − → Planned task costs − → Buffer − → = Until payday → Salary + →
+ * Bills due next window − → = After salary. A `paid` bill is listed, never
+ * counted. An older payload without `after_salary` shows the first half only.
+ */
 export function AvailableBreakdown({
   overview,
   className,
@@ -106,65 +203,90 @@ export function AvailableBreakdown({
   const accounts = overview.accounts ?? [];
   const bills = overview.bills ?? [];
   const plannedTasks = overview.planned_tasks ?? [];
+  const afterSalary = overview.after_salary ?? null;
   const bankAccounts = accounts.filter((a) => a.kind === "bank");
   const cards = accounts.filter((a) => a.kind === "credit_card");
-  const rows = [
-    {
-      label: "Money in bank",
-      value: components.money_on_hand_minor,
-      sign: "+" as const,
-      detail:
-        bankAccounts.map((a) => a.name).join(" · ") || "No bank account yet",
-    },
-    {
-      label: "Card dues",
-      value: components.card_dues_minor,
-      sign: "−" as const,
-      detail: cards.map((a) => a.name).join(" · ") || "No card dues",
-    },
-    {
-      label: "Bills due",
-      value: components.bills_due_minor,
-      sign: "−" as const,
-      detail:
-        bills.map((b) => b.name).join(" · ") || "Nothing due in the window",
-    },
-    {
-      label: "Planned task costs",
-      value: components.planned_task_costs_minor,
-      sign: "−" as const,
-      detail: plannedTasks.map((t) => t.title).join(" · ") || "No dated plans",
-    },
-    {
-      label: "Buffer",
-      value: components.buffer_minor,
-      sign: "−" as const,
-      detail: "Your floor — never spent",
-    },
-  ];
+  const billsDue = components.bills_due_minor + components.card_dues_minor;
 
   return (
     <div data-testid="finance-available-breakdown" className={className}>
       <ul className="space-y-3">
-        {rows.map((row) => (
-          <li
-            key={row.label}
-            className="flex items-baseline justify-between gap-4"
-          >
-            <div className="min-w-0">
-              <Text variant="body">{row.label}</Text>
-              <Text variant="dim" className="mt-0.5 block truncate">
-                {row.detail}
-              </Text>
-            </div>
-            <Text
-              variant="body-strong"
-              className="whitespace-nowrap tabular-nums"
-            >
-              {row.sign} {formatInr(row.value)}
-            </Text>
-          </li>
-        ))}
+        <SumRow
+          label="Money in bank"
+          value={components.money_on_hand_minor}
+          sign="+"
+          detail={
+            bankAccounts.map((a) => a.name).join(" · ") || "No bank account yet"
+          }
+        />
+        <SumRow label="Bills due before payday" value={billsDue} sign="−" />
+        <li>
+          <BillList bills={bills} empty="Nothing due before payday" />
+        </li>
+        <SumRow
+          label="Planned task costs"
+          value={components.planned_task_costs_minor}
+          sign="−"
+          detail={
+            plannedTasks.map((t) => t.title).join(" · ") || "No dated plans"
+          }
+        />
+        <SumRow
+          label="Buffer"
+          value={components.buffer_minor}
+          sign="−"
+          detail="Your floor — never spent"
+        />
+        <SumRow
+          testId="finance-until-payday"
+          label={untilPaydayLabel(overview.window)}
+          value={overview.available_minor}
+          sign="="
+          strong
+        />
+        {afterSalary ? (
+          <>
+            {afterSalary.salary_minor !== null ? (
+              <SumRow
+                label="Salary"
+                value={afterSalary.salary_minor}
+                sign="+"
+                detail={
+                  afterSalary.salary_stated
+                    ? "you told me"
+                    : `seen ${formatShortDate(afterSalary.salary_seen_on)}`
+                }
+              />
+            ) : (
+              <li>
+                <Text variant="body">Salary</Text>
+                <Text variant="dim" className="mt-0.5 block">
+                  waiting for your first payday
+                </Text>
+              </li>
+            )}
+            <SumRow
+              label={`Bills due ${formatShortDate(afterSalary.window.start)} → ${formatShortDate(afterSalary.window.end)}`}
+              value={afterSalary.bills_due_minor}
+              sign="−"
+            />
+            <li>
+              <BillList
+                bills={afterSalary.bills}
+                empty="Nothing due in the next window"
+              />
+            </li>
+            {afterSalary.available_minor !== null ? (
+              <SumRow
+                testId="finance-after-salary"
+                label="After salary"
+                value={afterSalary.available_minor}
+                sign="="
+                strong
+              />
+            ) : null}
+          </>
+        ) : null}
       </ul>
 
       <Divider className="my-4" />
@@ -193,23 +315,12 @@ export function AvailableBreakdown({
               {accountWhy(account)}
             </Text>
           ))}
-          {bills.map((bill) => (
-            <Text key={bill.id} variant="muted" className="block">
-              {bill.name} · due {formatShortDate(bill.due_on)} ·{" "}
-              {formatInr(bill.amount_minor)}
-              {bill.recurrence === "monthly" ? " (monthly)" : ""}
-            </Text>
-          ))}
           {plannedTasks.map((task) => (
             <Text key={task.task_id} variant="muted" className="block">
               {task.title} · planned {formatInr(task.planned_minor)}
               {task.due_on ? ` · ${formatShortDate(task.due_on)}` : ""}
             </Text>
           ))}
-          <Text variant="dim" className="block pt-1">
-            Not counted: expected salary or money coming back — neither is in
-            hand yet.
-          </Text>
         </div>
       ) : null}
     </div>

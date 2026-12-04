@@ -499,6 +499,17 @@ export function Money() {
       </header>
 
       <div className="mt-5 space-y-3">
+        {overviewQuery.isError ? (
+          <ReadErrorCard
+            testId="finance-available-error"
+            label="Available"
+            message="Available didn't load."
+            onRetry={() => void overviewQuery.refetch()}
+          />
+        ) : overviewQuery.data ? (
+          <AvailableLine overview={overviewQuery.data} />
+        ) : null}
+
         {monthQuery.isPending ? (
           <LoadingText>Loading the month…</LoadingText>
         ) : monthQuery.isError || !monthData ? (
@@ -525,17 +536,6 @@ export function Money() {
             await setWalletBalance.mutateAsync({ id, balanceMinor });
           }}
         />
-
-        {overviewQuery.isError ? (
-          <ReadErrorCard
-            testId="finance-available-error"
-            label="Available"
-            message="Available didn't load."
-            onRetry={() => void overviewQuery.refetch()}
-          />
-        ) : overviewQuery.data ? (
-          <AvailableLine overview={overviewQuery.data} />
-        ) : null}
       </div>
 
       {/* `grid-cols-1` is `minmax(0,1fr)`: an implicit track would grow to
