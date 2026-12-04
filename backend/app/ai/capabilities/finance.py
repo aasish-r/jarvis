@@ -1966,6 +1966,126 @@ finance_restore_salary_capability = Capability(
 )
 
 
+# --- Account names (#563) -----------------------------------------------------
+#
+# A card is named after its bank until its mail or the owner names it. The owner
+# renames any live account in words ("call ••6148 my Millennia card"); the write
+# is the same service update as ``PATCH /api/finance/accounts/{id}``.
+
+
+class RenameAccountInput(BaseModel):
+    account: str = Field(
+        min_length=1, description="The account's last 4 digits (e.g. '6148') or current name."
+    )
+    name: str = Field(min_length=1, max_length=120, description="The new name.")
+
+
+class RenameAccountOutput(BaseModel):
+    summary: str
+    account_id: str
+    name: str
+
+
+def _account_label(account: Any) -> str:
+    return f"{account.name} ••{account.last4}" if account.last4 else account.name
+
+
+def _match_account(accounts: Sequence[Any], ref: str) -> Any:
+    """One live account by last 4 digits or name; an error naming the choices otherwise."""
+    text = ref.strip()
+    digits = re.sub(r"\D", "", text)
+    matches: list[Any] = []
+    if len(digits) >= 4 and len(digits) == len(re.sub(r"[\s•*xX.#-]", "", text)):
+        matches = [a for a in accounts if a.last4 and a.last4 == digits[-4:]]
+    if not matches:
+        wanted = text.casefold()
+        matches = [a for a in accounts if a.name.casefold() == wanted]
+    if not matches:
+        wanted = text.casefold()
+        matches = [a for a in accounts if wanted in _account_label(a).casefold()]
+    if len(matches) == 1:
+        return matches[0]
+    choices = ", ".join(_account_label(a) for a in (matches or accounts))
+    if matches:
+        raise ValueError(f"'{ref}' matches more than one account: {choices}. Which one?")
+    raise ValueError(f"No account matches '{ref}'. The accounts are: {choices}.")
+
+
+@typed_runner(RenameAccountInput)
+async def _run_rename_account(
+    context: CapabilityContext, params: RenameAccountInput
+) -> CapabilityResult:
+    accounts = await service.list_accounts(context.db, context.user_id)
+    account = _match_account(accounts, params.account)
+    before_name = account.name
+    old_label = _account_label(account)
+    account = await service.update_account(
+        context.db, context.user_id, account, {"name": params.name}
+    )
+    output = RenameAccountOutput(
+        summary=f"Renamed {old_label} to {_account_label(account)}.",
+        account_id=account.id,
+        name=account.name,
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        undo=UndoSpec(
+            "finance.restore_account_name", {"account_id": account.id, "name": before_name}
+        ),
+    )
+
+
+finance_rename_account_capability = Capability(
+    name="finance.rename_account",
+    description=(
+        "Rename one of the owner's accounts or cards ('call ••6148 my Millennia card'). "
+        "Applies now; undoable."
+    ),
+    input_schema=RenameAccountInput,
+    output_schema=RenameAccountOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_rename_account,
+)
+
+
+class RestoreAccountNameInput(BaseModel):
+    account_id: str
+    name: str
+    """The earlier name. Undo puts back only the name: renaming confirmed the
+    account, as an owner's edit on Money does, and that stays."""
+
+
+class RestoreAccountNameOutput(BaseModel):
+    restored: bool
+
+
+@typed_runner(RestoreAccountNameInput)
+async def _run_restore_account_name(
+    context: CapabilityContext, params: RestoreAccountNameInput
+) -> CapabilityResult:
+    account = await service.get_account(context.db, context.user_id, params.account_id)
+    if account is None:
+        raise LookupError(f"Account '{params.account_id}' was not found.")
+    await service.update_account(
+        context.db, context.user_id, account, {"name": params.name}, owner_edit=False
+    )
+    return CapabilityResult(output=RestoreAccountNameOutput(restored=True).model_dump())
+
+
+finance_restore_account_name_capability = Capability(
+    name="finance.restore_account_name",
+    description=(
+        "Internal: put an account's name back as it was. Used only to undo "
+        "finance.rename_account and never called directly."
+    ),
+    input_schema=RestoreAccountNameInput,
+    output_schema=RestoreAccountNameOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_account_name,
+    hidden=True,
+)
+
+
 # --- Renewal prompts: the review Pane and its answers (#521) ------------------
 #
 # A Bill about to renew asks "Worth renewing?" from the bell (``finance_renewal``).

@@ -38,6 +38,8 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   every ledger write (see "Money questions in the bell and the Conversation").
 - `statement_bell.py` — mirrors what locked card statements, loan reports and CAS statements wait on
   (`waiting_on`) into `statement_unlock` bell items (see "Statement unlock").
+- `card_names.py` — card names (#563): the subject reader, the naming pass after each email pass and
+  the `card_name` bell items (see "Card names").
 - `unlock_answers.py` — the two bell answers, `POST /unlock/fact` and `POST /unlock/password`, and the
   tried-format reveal `POST /unlock/reveal` (#547).
 - `schemas.py` — Pydantic wire models and serializers (amounts on the wire are paise; the Assistant
@@ -344,6 +346,34 @@ after the day it was told (a later payday's rise; an older backfilled rise never
 There is no ledger row and nothing to fill in. With no salary, `after_salary.available_minor` is null
 and the page and the Assistant say "waiting for the first payday".
 
+## Card names (#563, `card_names.py`)
+
+A card capture creates is named after its bank ("HDFC Bank Credit Card", `capture/accounts.account_name`),
+its **default name**. Three things give it a real one; any other name is the owner's and is never
+overwritten:
+
+- **Its own mail.** `name_from_subject` (pure) reads a subject that names the product: the capitalised
+  words just before "Credit Card", without a leading "Your" or the word "Bank", with the bank's short
+  name kept once ("Your HDFC Bank - Regalia Gold Credit Card Statement" → "HDFC Regalia Gold",
+  "Your HDFC Bank - Swiggy HDFC Bank Credit Card Statement" → "Swiggy HDFC", "… Your Tata Neu Plus HDFC
+  Bank Credit Card xx1308" → "Tata Neu Plus HDFC", "Amazon Pay ICICI Bank Credit Card Statement …" →
+  "Amazon Pay ICICI"). A subject naming only the bank ("Transaction alert for your ICICI Bank Credit
+  Card", "… via Credit Card **1308") names nothing. After every email pass
+  (`processor.run_after_sync`, right after the card statement pass; committed on its own, a failure is
+  logged and rolled back) `name_cards_from_mail` names each **live, confirmed** credit card still on
+  its default name from the newest naming subject among its own mail: the source records of the
+  statements attached to it plus those behind its rows (capture candidates on the card or booked to
+  one of its transactions). Another card's mail never names it.
+- **The bell.** `sync_card_name_bell` keeps one `card_name` item per live, confirmed card still on its
+  default name: "What do you call HDFC Bank Credit Card ••6148?", `parsed_data` `{account_id, name,
+  last4, institution}`. It runs after the naming pass and after `service.create_account` /
+  `update_account`. The item is answered in place by `PATCH /accounts/{id}` `{name}`; it resolves
+  itself (`approved`, `resolved_by: "system"`) once the card's name changes (by mail or the owner), or
+  the card is archived. The owner's dismissal sticks (never re-raised). Archived and discovered cards
+  are never asked about. Rank 4 with the Money account questions (`suggestions/card_name.py`); it is
+  never approved (`409 opened_not_approved`) and never opens a chat (`409 answer_in_bell`).
+- **The Assistant.** `finance.rename_account` (see Assistant surface).
+
 ## Wallets (#544)
 
 A `wallet` account is any prepaid balance the owner spends from: a FASTag, the Amazon Pay
@@ -619,8 +649,14 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   (a card, for its annual fee) and `active` (false stops it). Undo is the hidden `finance.restore_bill`
   (removes a created Bill, or puts every field back). `finance.summary` returns `tracked_bills` (every
   Bill, paused too, with next due date and `paid_on`) so the model has ids.
-- Hidden undo adapters: `finance.delete_expense`, `finance.restore_expense` and
-  `finance.restore_bill` (never on the model's tool list).
+- `finance.rename_account` (write, #563) — `{account, name}`: rename one live account or card
+  ("call ••6148 my Millennia card"). `account` matches the last 4 digits ("6148", "••6148",
+  "xx6148"), then the exact name, then part of "name ••last4"; an ambiguous or unknown match is an
+  error naming the choices. The write is `service.update_account`, the same as
+  `PATCH /accounts/{id}` (so it confirms a discovered account and resolves the card's `card_name`
+  bell item). Undo is the hidden `finance.restore_account_name`, which puts back only the name.
+- Hidden undo adapters: `finance.delete_expense`, `finance.restore_expense`,
+  `finance.restore_bill` and `finance.restore_account_name` (never on the model's tool list).
 - `finance.update_expense` also takes `value_from` / `value_amount` / `value_kind` and `finance.set_bill` `benefit_percent` / `benefit_payee` (#520, see Value links).
 - **Money units:** every money argument in a Capability schema is documented and accepted **in
   rupees** and converted once through `money.rupees_to_minor` (grouping separators tolerated); storage,
@@ -1929,6 +1965,10 @@ other failure says it did not open.
   `test_finance_balance_notice.py` (salary learned from notices) and `test_finance_after_salary.py`
   (card bills in Available, after salary, a bank-paid card bill counted once, `finance.summary`'s
   after-salary label and Pane) (#558).
+- `backend/tests/domains/test_finance_card_names.py` (the subject reader on real subjects, the email
+  pass naming a card from its statement or alert mail, the owner's name kept, the `card_name` bell
+  item answered by `PATCH`, dismissed, resolved by mail, never for archived or discovered cards) and
+  `backend/tests/ai/test_finance_rename_account.py` (`finance.rename_account` and its Undo) (#563).
 - `backend/tests/domains/test_finance_tail_balance.py` — an alert that names its account by a
   masked tail ("Account XX947") sets that account's balance; one with no digits never does.
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,

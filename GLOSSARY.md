@@ -516,6 +516,17 @@ email; it never makes one verified. Domain: `backend/app/domains/finance/capture
 (`verify.assess`).
 _Avoid_: Trusted email, AI-booked, parsed SMS, the From header (never trusted).
 
+**Card name**:
+What a credit card is called in Money, Bills due and the Pane ("HDFC Regalia Gold
+••9649"). A card starts on its bank's default name ("HDFC Bank Credit Card"); the
+newest of its own mail that names the product renames it ("Your HDFC Bank - Regalia
+Gold Credit Card Statement" → "HDFC Regalia Gold"). A live, confirmed card no mail
+names is asked about once in the bell ("What do you call HDFC Bank Credit Card
+••6148?"), answered in place. The owner can rename any account in Money or by telling
+the Assistant; a name the owner chose is never overwritten by mail. Domain:
+`backend/app/domains/finance/card_names.py`.
+_Avoid_: Card label, nickname, product name (the bank's word for it).
+
 **Discovered account**:
 A bank account or card Jarvis created from a verified alert's institution and
 last-4 digits, named after the bank ("HDFC Bank", "HDFC Bank Credit Card") with

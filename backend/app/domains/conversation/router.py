@@ -75,8 +75,8 @@ from app.domains.conversation.service import (
 from app.domains.memory import service as memory_service
 from app.domains.memory.models import Memory
 from app.domains.planner.service import get_session_feedback, get_slot
+from app.domains.suggestions import card_name, finance_renewal, finance_review, statement_unlock
 from app.domains.suggestions import coaching as coaching_suggestions
-from app.domains.suggestions import finance_renewal, finance_review, statement_unlock
 from app.domains.suggestions import service as suggestions_service
 from app.domains.suggestions.first_run import ensure_first_observation
 
@@ -521,9 +521,12 @@ async def open_suggestion_route(
                 "message": f"Suggestion is already {suggestion.status}.",
             },
         )
-    if statement_unlock.is_statement_unlock(suggestion.type):
+    if statement_unlock.is_statement_unlock(suggestion.type) or card_name.is_card_name(
+        suggestion.type
+    ):
         # A private fact or a password must never be typed to the LLM: this item
-        # never seeds a chat. The bell answers it in place.
+        # never seeds a chat. The bell answers it in place. A card's name question
+        # (#563) is answered in place too, with one name field.
         raise HTTPException(
             status_code=409,
             detail={

@@ -273,6 +273,11 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # salary" rides the same overview; its salary is learned from the bank
         # balance notices, and finance.set_salary is the owner's correction ("my
         # salary is ₹2,50,000"), undone by the hidden finance.restore_salary.
+        # Card names (#563): a card is named from its own mail; one it is not
+        # named by is asked about in the bell (card_name), answered in place
+        # outside the chat. finance.rename_account renames any live account in
+        # words ("call ••6148 my Millennia card"), undone by the hidden
+        # finance.restore_account_name.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

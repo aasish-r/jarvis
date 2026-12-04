@@ -69,10 +69,13 @@ CORE_BUDGET_CHARS = 20_400
 # #558 landed 2026-12-04: finance.set_salary (one `amount` param, 386 chars) lets the owner
 # correct the salary "after salary" learns; card bills ride finance.summary. Finance measures
 # 8,068 (7 tools). Raised to 8,300 = 8,068 + ~250 headroom (ADR-0042 #12 note).
+# #563 landed 2026-12-04: finance.rename_account (`account` + `name`, ~490 chars) renames a card
+# in words ("call ••6148 my Millennia card"); its undo is hidden. Finance measures 8,557 (8 tools).
+# Raised to 8,800 = 8,557 + ~250 headroom (ADR-0042 #12 note).
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 8_300,  # 7 tools, 8,068 measured (after #558); see the arithmetic above
+    "finance": 8_800,  # 8 tools, 8,557 measured (after #563); see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured

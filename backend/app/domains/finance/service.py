@@ -203,6 +203,14 @@ async def _sync_bell(db: AsyncSession, user_id: str) -> None:
     mark_review_bell_stale(db, user_id)
 
 
+async def _sync_card_name_bell(db: AsyncSession, user_id: str) -> None:
+    """Ask about a card still on its default name; resolve the item once it is named (#563)."""
+    # Lazy: card_names builds on the capture package, which builds on this service.
+    from app.domains.finance.card_names import sync_card_name_bell
+
+    await sync_card_name_bell(db, user_id)
+
+
 # --- Accounts -----------------------------------------------------------------
 
 
@@ -248,6 +256,7 @@ async def create_account(db: AsyncSession, user_id: str, data: dict) -> FinanceA
         from app.domains.finance.capture import own_money
 
         await own_money.reclassify_for_account(db, user_id, account)
+    await _sync_card_name_bell(db, user_id)
     _effect()
     return account
 
@@ -305,6 +314,7 @@ async def update_account(
         await _archive_rows(db, user_id, account)
     await db.flush()
     await _sync_bell(db, user_id)
+    await _sync_card_name_bell(db, user_id)
     # ``updated_at`` is a server-side onupdate column; refresh so the response
     # serializes it without a lazy load on an expired attribute.
     await db.refresh(account)

@@ -1171,7 +1171,9 @@ async def run_after_sync(db: AsyncSession, user_id: str) -> None:
 
     Then the CAS holdings import (#359) reads the statements ``handle_statement``
     queued, outside any write transaction; it also discovers CAS mail the pass
-    has not routed yet (by subject or attachment name).
+    has not routed yet (by subject or attachment name). After the card statements,
+    the naming pass (``card_names``, #563) names cards from their own mail and asks
+    about the rest in the bell.
     """
     try:
         await process_pending(db, user_id)
@@ -1185,6 +1187,16 @@ async def run_after_sync(db: AsyncSession, user_id: str) -> None:
         await card_statements.process_statements(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance card statements after sync failed user=%s", user_id)
+    try:
+        # Cards get their real names from their own mail; the rest are asked
+        # about in the bell (#563). Lazy: card_names builds on the capture modules.
+        from app.domains.finance import card_names
+
+        await card_names.run_naming_pass(db, user_id)
+        await db.commit()
+    except Exception:  # noqa: BLE001
+        await db.rollback()
+        logger.exception("finance card names after sync failed user=%s", user_id)
     try:
         await loan_report.process_statements(db, user_id)
     except Exception:  # noqa: BLE001

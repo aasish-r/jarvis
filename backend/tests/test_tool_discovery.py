@@ -209,9 +209,10 @@ def test_the_manifest_lists_all_product_domains_and_every_visible_tool():
     }
     assert non_core <= listed
     assert (
-        len(listed) == 88
+        len(listed) == 89
     )  # #550 removed mental.*; #552 added memory.search; #555 health.log_episode
-    # and removed guidelines.* and learnings.*; #558 finance.set_salary; #557 focus.week
+    # and removed guidelines.* and learnings.*; #558 finance.set_salary; #557 focus.week;
+    # #563 finance.rename_account
     assert all(
         description for domain_entries in entries.values() for _, description, _ in domain_entries
     )
@@ -294,8 +295,9 @@ def test_every_visible_non_core_tool_is_discoverable_by_exact_name():
         if not capability.hidden and capability.name not in CORE_TOOL_NAMES
     ]
     assert (
-        len(visible) == 71
-    )  # #552 removed guidelines.* and learnings.* (6 non-core); #555 +1; #558 +1; #557 +1
+        len(visible) == 72
+    )  # #552 removed guidelines.* and learnings.* (6 non-core); #555 +1; #558 +1; #557 +1;
+    # #563 +1 (finance.rename_account)
 
     for capability in visible:
         discovery = ToolDiscovery(registry)
