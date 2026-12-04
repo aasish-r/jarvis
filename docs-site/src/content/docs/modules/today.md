@@ -66,6 +66,10 @@ A logging receipt names the day it went to, such as "for today, Wed Dec 2" or "f
 
 Ordinary changes apply straight away, and an **Undo** button appears under Jarvis's message. When the change is a saved memory, the line reads "Saved under <group>" with **Undo** beside it, and tapping it opens [What Jarvis knows](/modules/memory/) beside the conversation. Deletes and other hard-to-reverse changes show a **Confirm** card with **Approve** and **Reject**. Nothing happens until you approve. An unanswered request expires after an hour. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
+### Name a card
+
+When a credit card's mail never names it, the bell asks once, "What do you call HDFC Bank Credit Card ••6148?". Type the name in the box right there; it is not an item you open in the conversation. The item clears itself once the card has a name, and a dismissed one stays dismissed. See [Money](/modules/money/).
+
 ### Unlock a statement
 
 When a bank, card, loan or fund statement arrives locked, Jarvis tries to open it itself, building the password from your [private facts](/modules/memory/) and the formats banks commonly use. For a bank it doesn't know, it looks the format up on the web. If it is missing one detail, the bell shows a single item asking for just that, such as "Your date of birth". One item covers every statement waiting on that detail. Type the answer in the masked box right there; it is not an item you open in the conversation. When it works, the statement opens and the item clears itself. If the answer was saved but the statement still didn't open, the item stays, so you can try again.
@@ -93,4 +97,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 - **Zone**: one of Today, This week, Someday or Crossed off.
 - **Check-back**: an overdue task that appears in the bell the day after it was due. It never sends a push.
 - **Statement unlock**: a bell item asking for one missing private detail, or last of all a statement's password, answered in a masked box.
+- **Card name**: a bell item asking what you call a credit card, answered in place.
 - **Coach margin**: the read-only coaching notes beside the board.

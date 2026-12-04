@@ -162,6 +162,7 @@ More about this area: [Money](/modules/money/).
 | `finance.set_task_cost` | Set or clear a task's Planned cost and read Actual from linked expenses at My share. | Does it right away |
 | `finance.set_bill` | Create, change or stop a Bill. | Does it right away |
 | `finance.set_salary` | Set the owner's monthly salary when they state it. | Does it right away |
+| `finance.rename_account` | Rename one of the owner's accounts or cards ('call ••6148 my Millennia card'). | Does it right away |
 
 ### Fitness
 
@@ -278,6 +279,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 89 actions the assistant can choose from.
-- 26 more are hidden helpers it uses only to undo a change.
+- 90 actions the assistant can choose from.
+- 27 more are hidden helpers it uses only to undo a change.
 - 20 areas covered, 12 left out on purpose (most of those are internal plumbing).

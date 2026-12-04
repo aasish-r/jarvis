@@ -27,6 +27,10 @@ Money is your personal ledger. It keeps your bank and card accounts, your expens
 
 Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail chip in the header. Jarvis reads bank and card mail and turns it into entries. Open **Money settings** to add or edit accounts. The kinds are "Bank (money on hand)", "Credit card (dues)", "Investment platform", "Wallet (FASTag, Amazon Pay)" and "Loan (owed)". You can archive an account you no longer use. Statements for holdings, cards and loans arrive as Gmail attachments. When one is locked, Jarvis builds the password from what it already knows about you (name, date of birth, PAN, a card's last four digits, kept privately in What Jarvis knows) and asks in the notification bell for anything it is missing, so you don't type statement passwords into settings.
 
+### Card names
+
+Jarvis names a credit card from its bank's own mail, for example "HDFC Regalia Gold ••9649" or "Amazon Pay ICICI ••8003". It never replaces a name you chose. For a card whose mail never names it, the notification bell asks once, "What do you call HDFC Bank Credit Card ••6148?", and you answer right there. You can rename any card in Money settings, or tell the Assistant ("call ••6148 my Millennia card"). Either way there is an **Undo**.
+
 ### Log an expense
 
 Tap **Add** to open "Add a transaction". Pick Expense, Refund, Income, Transfer, Investment or Family. For an expense you record two amounts:
@@ -111,8 +115,9 @@ The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual fund
 - "Set ₹8,000 as the planned cost of the flight-booking task."
 - "How much do I owe on my loan, and is my pledge safe?"
 - "How much is in my Amazon Pay, and what did I pay from it this month?"
+- "Call ••6148 my Millennia card."
 
-Money changes apply straight away with an "Undo" button. Deleting an expense from its drawer also shows an undo toast. See [trust and privacy](/start/trust-and-privacy/). Jarvis can't add Heads or rename accounts for you.
+Money changes apply straight away with an "Undo" button. Deleting an expense from its drawer also shows an undo toast. See [trust and privacy](/start/trust-and-privacy/). Jarvis can rename a card or account for you, but it can't add Heads.
 
 See [everything the assistant can do](/assistant/capabilities/).
 
