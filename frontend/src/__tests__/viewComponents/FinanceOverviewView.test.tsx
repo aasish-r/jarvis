@@ -94,9 +94,13 @@ describe("FinanceOverviewView", () => {
         )}
       />,
     );
+    // The Pane names After salary even before a salary is known (AC8).
     expect(
-      screen.getByText("waiting for your first payday"),
-    ).toBeInTheDocument();
+      screen.getByTestId("finance-after-salary-waiting"),
+    ).toHaveTextContent("After salary");
+    expect(
+      screen.getByTestId("finance-after-salary-waiting"),
+    ).toHaveTextContent("waiting for your first payday");
     expect(
       screen.queryByTestId("finance-after-salary"),
     ).not.toBeInTheDocument();
