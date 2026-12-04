@@ -254,7 +254,7 @@ async def update_balance(
     if account.kind != "bank" or stated_at is None:
         return
     if account.balance_as_of is not None and account.balance_as_of >= stated_at:
-        return  # the backfill reads newest first; an older line never regresses it
+        return  # an older line (a late mail, a backfill) never regresses it
     await finance_service.update_account(
         db,
         user_id,

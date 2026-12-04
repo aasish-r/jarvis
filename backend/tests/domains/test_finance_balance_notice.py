@@ -190,21 +190,59 @@ def _notices(*items):
     ]
 
 
+def _n(email_id, amount, day, received):
+    return _email(email_id, _notice_body(amount, day), received)
+
+
+NOV26 = ("28,435.22", "26-NOV-26", datetime(2026, 11, 27, 3, 0))
+NOV27 = ("2,75,564.22", "27-NOV-26", datetime(2026, 11, 28, 3, 0))
+
+
 async def test_an_unexplained_rise_around_payday_is_the_salary(db, sample_user):
     # Prod: ••9556 ₹28,435.22 on 26 Nov -> ₹2,75,564.22 on 27 Nov; payday is 29.
-    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
-    await _pass(
-        db,
-        sample_user.id,
-        _email("p", _notice_body("2,75,564.22", "27-NOV-26"), datetime(2026, 11, 28, 3, 0)),
-    )
+    # Both wait in one pass, and the pass handles the newest first: the payday
+    # notice is still measured against the notice before it.
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 20, 18, 29, 59))
+    await _pass(db, sample_user.id, _n("p", *NOV27), _n("q", *NOV26))
     found = await salary.current(db, sample_user.id)
     assert found == salary.Salary(24_712_900, date(2026, 11, 27), False)
 
 
+async def test_the_salary_is_measured_from_notices_not_an_intraday_balance(db, sample_user):
+    # An alert stated ₹1,00,000 mid-day; what counts is the previous notice.
+    await _bank(db, sample_user.id, 10_000_000, datetime(2026, 11, 27, 4, 30))
+    await _pass(db, sample_user.id, _n("q", *NOV26))
+    await _pass(db, sample_user.id, _n("p", *NOV27))
+    assert (await salary.current(db, sample_user.id)).amount_minor == 24_712_900
+
+
+async def test_a_salary_offset_by_booked_debits_the_same_day_is_still_seen(db, sample_user):
+    account = await _bank(db, sample_user.id, 5_000_000, datetime(2026, 11, 20, 18, 29, 59))
+    await finance_service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "occurred_on": date(2026, 11, 29),
+            "amount_minor": 8_500_000,
+            "direction": "expense",
+            "account_id": account.id,
+            "title": "Rent",
+        },
+    )
+    await db.commit()
+    await _pass(
+        db,
+        sample_user.id,
+        _n("a", "50,000.00", "28-NOV-26", datetime(2026, 11, 29, 3, 0)),
+        _n("b", "65,000.00", "29-NOV-26", datetime(2026, 11, 30, 3, 0)),
+    )
+    assert await salary.current(db, sample_user.id) == salary.Salary(
+        10_000_000, date(2026, 11, 29), False
+    )
+
+
 async def test_a_rise_a_booked_row_explains_is_not_the_salary(db, sample_user):
-    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
-    account = (await finance_service.list_accounts(db, sample_user.id))[0]
+    account = await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 20, 18, 29, 59))
     await finance_service.create_transaction(
         db,
         sample_user.id,
@@ -217,27 +255,31 @@ async def test_a_rise_a_booked_row_explains_is_not_the_salary(db, sample_user):
         },
     )
     await db.commit()
-    await _pass(
-        db,
-        sample_user.id,
-        _email("p", _notice_body("2,75,564.22", "27-NOV-26"), datetime(2026, 11, 28, 3, 0)),
-    )
+    await _pass(db, sample_user.id, _n("q", *NOV26), _n("p", *NOV27))
     assert await salary.current(db, sample_user.id) is None
 
 
 async def test_a_rise_far_from_payday_or_too_small_is_not_the_salary(db, sample_user):
-    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 12, 9, 18, 29, 59))
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 12, 1, 18, 29, 59))
     await _pass(
         db,
         sample_user.id,
-        _email("far", _notice_body("2,75,564.22", "10-DEC-26"), datetime(2026, 12, 11, 3, 0)),
+        _n("f0", "28,435.22", "09-DEC-26", datetime(2026, 12, 10, 3, 0)),
+        _n("far", "2,75,564.22", "10-DEC-26", datetime(2026, 12, 11, 3, 0)),
     )
     assert await salary.current(db, sample_user.id) is None
     await _pass(
         db,
         sample_user.id,
-        _email("small", _notice_body("2,80,000.00", "27-DEC-26"), datetime(2026, 12, 28, 3, 0)),
+        _n("s0", "2,70,000.00", "26-DEC-26", datetime(2026, 12, 27, 3, 0)),
+        _n("small", "2,80,000.00", "27-DEC-26", datetime(2026, 12, 28, 3, 0)),
     )
+    assert await salary.current(db, sample_user.id) is None
+
+
+async def test_no_previous_notice_means_no_salary(db, sample_user):
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
+    await _pass(db, sample_user.id, _n("p", *NOV27))
     assert await salary.current(db, sample_user.id) is None
 
 
@@ -245,38 +287,38 @@ async def test_a_stated_salary_yields_only_to_a_later_payday(db, sample_user):
     await salary.record(
         db, sample_user.id, amount_minor=25_000_000, seen_on=date(2026, 11, 30), stated=True
     )
-    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
-    await _pass(
-        db,
-        sample_user.id,
-        _email("old", _notice_body("2,75,564.22", "27-NOV-26"), datetime(2026, 11, 28, 3, 0)),
-    )
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 20, 18, 29, 59))
+    await _pass(db, sample_user.id, _n("q", *NOV26), _n("p", *NOV27))
     assert (await salary.current(db, sample_user.id)).stated is True
     await _pass(
         db,
         sample_user.id,
-        _email("a", _notice_body("2,70,000.00", "28-DEC-26"), datetime(2026, 12, 28, 3, 0)),
-    )
-    await _pass(
-        db,
-        sample_user.id,
-        _email("b", _notice_body("5,20,000.00", "29-DEC-26"), datetime(2026, 12, 30, 3, 0)),
+        _n("a", "2,70,000.00", "28-DEC-26", datetime(2026, 12, 28, 3, 0)),
+        _n("b", "5,20,000.00", "29-DEC-26", datetime(2026, 12, 30, 3, 0)),
     )
     assert await salary.current(db, sample_user.id) == salary.Salary(
         25_000_000, date(2026, 12, 29), False
     )
 
 
-async def test_the_backfill_learns_the_salary_even_when_the_balance_is_newer(db, sample_user):
+async def test_the_v2_backfill_learns_the_salary_from_notices_v1_already_read(db, sample_user):
     account = await _bank(db, sample_user.id, 10_662_162, datetime(2026, 12, 3, 18, 29, 59))
-    for email in _notices(
-        ("28,435.22", "26-NOV-26", datetime(2026, 11, 27, 3, 0)),
-        ("2,75,564.22", "27-NOV-26", datetime(2026, 11, 28, 3, 0)),
-    ):
+    for email in (_n("q", *NOV26), _n("p", *NOV27)):
         assert await evidence.store_email(db, sample_user.id, email)
-    for record in (await db.execute(select(FinanceSourceRecord))).scalars():
+    # One as the model left it, one as v1 (or the live path) relabelled it.
+    records = (
+        (await db.execute(select(FinanceSourceRecord).order_by(FinanceSourceRecord.received_at)))
+        .scalars()
+        .all()
+    )
+    for record, kind in zip(records, ("other", "balance_notice"), strict=True):
         record.parse_state = "ignored"
-        record.kind = "other"
+        record.kind = kind
+    db.add(
+        FinanceImportCursor(
+            user_id=sample_user.id, source=balance_notice.BACKFILL_SOURCE, watermark="v1"
+        )
+    )
     await db.commit()
     await balance_notice.backfill_once(db, sample_user.id)
     await db.refresh(account)

@@ -86,6 +86,7 @@ class Cycle:
     anchor: date  # a known close
     offset_days: int  # due = close + offset
     approx: bool  # from mail dates, not a read statement
+    day: int | None = None  # the close day of month, clamped per month; None = anchor's
 
 
 def card_name(card: FinanceAccount) -> str:
@@ -96,20 +97,32 @@ def card_name(card: FinanceAccount) -> str:
     return name
 
 
-def close_on(anchor: date, months: int) -> date:
-    """The anchor's close moved by whole months, reapplying its day (clamped)."""
+def close_on(anchor: date, months: int, day: int | None = None) -> date:
+    """The anchor's close moved by whole months on ``day`` (default the anchor's),
+    clamped per month, so a clamped anchor (28 Feb for a 30th close) never drifts."""
     index = anchor.month - 1 + months
-    return clamp_day(anchor.year + index // 12, index % 12 + 1, anchor.day)
+    return clamp_day(anchor.year + index // 12, index % 12 + 1, day or anchor.day)
 
 
-def last_and_next_close(anchor: date, today: date) -> tuple[date, date, date]:
+def last_and_next_close(
+    anchor: date, today: date, day: int | None = None
+) -> tuple[date, date, date]:
     """``(close before last, last close < today, next close >= today)``."""
     k = (today.year - anchor.year) * 12 + (today.month - anchor.month) + 1
-    while close_on(anchor, k) >= today:
+    while close_on(anchor, k, day) >= today:
         k -= 1
-    while close_on(anchor, k + 1) < today:
+    while close_on(anchor, k + 1, day) < today:
         k += 1
-    return close_on(anchor, k - 1), close_on(anchor, k), close_on(anchor, k + 1)
+    return close_on(anchor, k - 1, day), close_on(anchor, k, day), close_on(anchor, k + 1, day)
+
+
+def _close_day(days: list[int]) -> int:
+    """The close day of month from several closes: the most common, later on a tie
+    (a clamped short-month close, 28 Feb for the 30th, never wins over the 30th)."""
+    counts: dict[int, int] = {}
+    for day in days:
+        counts[day] = counts.get(day, 0) + 1
+    return max(counts, key=lambda d: (counts[d], d))
 
 
 # --- Reads ------------------------------------------------------------------------
@@ -155,7 +168,12 @@ def _cycle(
     own_ok = _ok(s for s in statements if s.account_id == card.id)
     if own_ok:
         newest = own_ok[0]
-        return Cycle(newest.period_end, (newest.due_on - newest.period_end).days, approx=False)
+        return Cycle(
+            newest.period_end,
+            (newest.due_on - newest.period_end).days,
+            approx=False,
+            day=max(s.period_end.day for s in own_ok[:6]),
+        )
 
     at_issuer = [c for c in cards if capture_accounts.at_institution(c, card.institution)]
     sole_at_issuer = len(at_issuer) == 1
@@ -171,12 +189,17 @@ def _cycle(
     ]
     if not mails:
         return None
-    arrived = max(to_local(s.received_at, tz).date() for s in mails)
+    closes = sorted(
+        (to_local(s.received_at, tz).date() - timedelta(days=1) for s in mails), reverse=True
+    )
+    arrived = closes[0] + timedelta(days=1)
     issuer_ok = _ok(s for s in statements if of_issuer(s))
     gap = (
         (issuer_ok[0].due_on - issuer_ok[0].period_end).days if issuer_ok else DEFAULT_DUE_GAP_DAYS
     )
-    return Cycle(arrived - timedelta(days=1), gap, approx=True)
+    return Cycle(
+        arrived - timedelta(days=1), gap, approx=True, day=_close_day([d.day for d in closes[:6]])
+    )
 
 
 async def _card_rows(
@@ -194,11 +217,16 @@ async def _card_rows(
     return list(result.scalars().all())
 
 
-async def _is_credit_leg(db: AsyncSession, user_id: str, row: FinanceTransaction) -> bool:
-    """A transfer on the card whose email evidence reads as money into it."""
+async def _side(db: AsyncSession, user_id: str, row: FinanceTransaction) -> str | None:
+    """The side a transfer on the card reads as in its email evidence, else ``None``."""
     from app.domains.finance.capture import own_money  # capture imports service
 
-    return await own_money.side_of(db, user_id, row) == "credit"
+    return await own_money.side_of(db, user_id, row)
+
+
+async def _is_credit_leg(db: AsyncSession, user_id: str, row: FinanceTransaction) -> bool:
+    """A transfer on the card whose email evidence reads as money into it."""
+    return await _side(db, user_id, row) == "credit"
 
 
 async def _owed(
@@ -208,12 +236,21 @@ async def _owed(
     owed = 0
     credit_legs: list[FinanceTransaction] = []
     for row in rows:
-        if row.direction == "transfer" and await _is_credit_leg(db, user_id, row):
-            credit_legs.append(row)
+        if row.direction == "transfer":
+            side = await _side(db, user_id, row)
+            if side == "credit":
+                credit_legs.append(row)
+                continue
+            # Only a transfer whose evidence says money left the card (a wallet load)
+            # is owed; one with no readable evidence (typed by hand, pruned) may be a
+            # payment, so it never raises the bill.
+            if side != "debit" or row.status != "posted":
+                continue
+            owed += row.amount_minor
             continue
         if row.status != "posted":
             continue
-        if row.direction in ("expense", "investment", "transfer") or (
+        if row.direction in ("expense", "investment") or (
             row.direction == "family" and row.flow == "out"
         ):
             owed += row.amount_minor
@@ -317,7 +354,7 @@ async def _card_bills(
     *,
     today: date,
 ) -> list[BillDueResponse]:
-    before_last, last_close, next_close = last_and_next_close(cycle.anchor, today)
+    before_last, last_close, next_close = last_and_next_close(cycle.anchor, today, cycle.day)
     bills: list[BillDueResponse] = []
 
     # The closed cycle: its statement when read, else its own spends.
@@ -340,7 +377,7 @@ async def _card_bills(
         rows = await _card_rows(db, user_id, card.id, before_last, last_close)
         amount, _ = await _owed(db, user_id, rows)
         due, closed = last_close + timedelta(days=cycle.offset_days), last_close
-        approx = cycle.approx
+        approx = True  # projected: this close's statement is not read
     if amount > 0:
         paid = await _paid_on(db, user_id, card, amount=amount, closed=closed, due=due, today=today)
         if paid is not None:

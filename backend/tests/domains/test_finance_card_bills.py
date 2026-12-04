@@ -435,3 +435,58 @@ def test_closes_repeat_monthly_on_the_anchor_day_clamped():
         date(2026, 11, 12),
         date(2026, 12, 12),
     )
+
+
+def test_a_clamped_close_never_drifts_the_cycle():
+    # Closes on the 30th; the newest statement is February's (28 Feb).
+    assert card_bills.last_and_next_close(date(2026, 2, 28), date(2026, 4, 10), 30) == (
+        date(2026, 2, 28),
+        date(2026, 3, 30),
+        date(2026, 4, 30),
+    )
+
+
+async def test_the_close_day_comes_from_several_statements(db, sample_user):
+    uid = sample_user.id
+    card = await _account(db, uid, name="ICICI Card", institution="ICICI Bank", last4="8003")
+    for end, due in (
+        (date(2026, 1, 30), date(2026, 2, 17)),
+        (date(2026, 2, 28), date(2026, 3, 18)),
+    ):
+        await _statement(
+            db,
+            uid,
+            card,
+            issuer="ICICI Bank",
+            received_at=datetime.combine(end, datetime.min.time()),
+            period_end=end,
+            due_on=due,
+            total_due_minor=100,
+        )
+    await _row(db, uid, card, date(2026, 3, 29), 50_000)  # the 29th: still March's cycle
+    bills = await _bills(db, uid, date(2026, 3, 29))
+    running = next(b for b in bills if b.state == "running")
+    assert running.closes_on == date(2026, 3, 30)
+
+
+async def test_a_transfer_on_the_card_with_no_readable_evidence_never_raises_the_bill(
+    db, sample_user
+):
+    uid = sample_user.id
+    card = await _icici(db, uid)
+    await _row(db, uid, card, date(2026, 11, 20), 300_000)
+    await _row(db, uid, card, date(2026, 11, 21), 2_500_000, direction="transfer")  # typed by hand
+    await _row(db, uid, card, date(2026, 11, 22), 40_000, direction="transfer", side="debit")
+    bills = await _bills(db, uid, date(2026, 11, 25))
+    running = next(b for b in bills if b.state == "running")
+    assert running.amount_minor == 340_000  # the spend and the wallet load, not the typed one
+
+
+async def test_a_closed_cycle_projected_from_spends_reads_about(db, sample_user):
+    uid = sample_user.id
+    card = await _icici(db, uid)  # read statement closed 12 Nov
+    await _row(db, uid, card, date(2026, 11, 20), 300_000)
+    # 15 Dec: the 12 Dec close's statement is not read yet.
+    bills = await _bills(db, uid, date(2026, 12, 15))
+    closed = next(b for b in bills if b.state == "due")
+    assert (closed.amount_minor, closed.due_approx) == (300_000, True)
