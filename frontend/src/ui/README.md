@@ -11,7 +11,7 @@ See the live reference at `/design-system` (dev only).
 1. **Import from `../ui`**, not Tailwind class strings, for anything a primitive
    covers: `Button`, `Card`, `Input`/`Textarea`/`Select`/`InlineInput`, `Chip`,
    `Text`, `Heading`, `SectionLabel`, `Modal`, `Drawer`, `Popover`/`MenuItem`,
-   `Banner`, `EmptyState`, `LoadingText`, `ProgressBar`, `Spinner`, `Divider`,
+   `Banner`, `EmptyState`, `LoadingText`, `ProgressBar`, `Spinner`, `Divider`, `Markdown` (safe subset for Assistant replies: bold, italic, code, lists, headings as bold lines; HTML stays text),
    `IconButton`, `ExternalLink` (new-tab link).
 2. **Reach for a primitive, not the raw element.** No intrinsic `<button>`,
    `<input>`, `<select>`, `<textarea>` or `<a>`; use `Button`, `IconButton`, `ExternalLink`,

@@ -8,6 +8,7 @@ import {
   EmptyState,
   Heading,
   LoadingText,
+  Markdown,
   Text,
   Textarea,
   useToast,
@@ -283,13 +284,19 @@ function MessageBubble({
   return (
     <div className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}>
       <div
-        className={`max-w-[80%] whitespace-pre-wrap wrap-anywhere rounded-lg px-4 py-2 text-sm ${
+        className={`max-w-[80%] wrap-anywhere ${isUser ? "whitespace-pre-wrap" : ""} rounded-lg px-4 py-2 text-sm ${
           isUser
             ? "bg-bg-button-primary text-text-oncard-dark"
             : "border border-border-subtle bg-bg-card text-text-primary"
         }`}
       >
-        {thinking ? <Text variant="dim">Thinking…</Text> : content}
+        {thinking ? (
+          <Text variant="dim">Thinking…</Text>
+        ) : isUser ? (
+          content
+        ) : (
+          <Markdown>{content}</Markdown>
+        )}
       </div>
       {actions && actions.length > 0 && onUndo && (
         <div className="max-w-[80%]">

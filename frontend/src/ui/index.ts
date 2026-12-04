@@ -24,6 +24,7 @@ export {
   type TextTone,
   type HeadingVariant,
 } from "./Text";
+export { Markdown } from "./Markdown";
 export { Divider } from "./Divider";
 export { EmptyState } from "./EmptyState";
 export { LoadingText } from "./LoadingText";
