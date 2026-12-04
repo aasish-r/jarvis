@@ -173,6 +173,50 @@ tab, `task_due` / `task_reminder` open the Today tab, and `focus_checkin` opens 
 full-screen focus check-in. The routing uses the backend `url` deep-link carried on the
 notification, so a reminder does not just land on the default Chat tab.
 
+## Pause during focus
+
+While a focus block is running (a planned focus block's window, or a focus session the owner
+started), opening a tracked app shows a pause over it within about a second (#557). **Outside
+a focus window nothing pauses and nothing is asked**; the usage sync records app time as before.
+
+- **What it shows.** The block's title, the minutes left, this week's change (the Weekly
+  review behaviour), "What pulled you here?" with a free-text field and voice input (the system
+  speech recognizer), up to three one-tap shortcuts made from the owner's own recent answers,
+  `Back to <block>` (goes home) and `Skip and open`.
+- **After an answer.** Jarvis's one next step (a headline and one sentence), `Back to it`
+  (goes home), `Split '<task>' into steps` when the reply offers it (opens the web planner) and
+  `Open <app> for 5 min`. If the reply fails or is slow there is no reply line, and the app still
+  opens. A shortcut tap answers in one tap.
+- **It never blocks.** Skip and "Open for 5 min" let the app open for the server's
+  `open_minutes` (5) without pausing again; after that it can pause again. Leaving the app while
+  asked counts as back to work. Every outcome is posted to `POST /api/mental/pause`
+  (`back` | `skip` | `answered`), best effort with no offline queue.
+- **Which apps pause.** Only tracked apps the server marks `pauses` (pause on, and not marked as
+  work). That is set in Jarvis Settings on the web; the phone has no list of its own.
+- **Deciding offline.** The phone caches `GET /api/mental/pause/context` (today's focus windows,
+  the change, the shortcuts and the tracked apps) in its prefs and decides from the cache, so
+  the pause never waits on the network. Opening and leaving the app, boot, app updates and an
+  alarm shortly before the next cached window refresh the cache and start the watcher.
+- **The watcher is cheap.** `FocusPauseService` is a foreground service (type `specialUse`,
+  with a quiet "Focus until …" notification) that runs only from up to 15 minutes before a cached
+  window until it ends. During a window it reads the foreground app from Usage Access every half
+  second (every 3 seconds with the screen off), and refreshes the context every 5 minutes so a
+  session finished on the web stops pausing.
+- **Permissions.** Usage access (to see which app is opened) and Display over other apps (to
+  draw the pause). `MainActivity` with action `com.jarvis.wellbeing.action.FOCUS_PAUSE_SETUP`
+  shows a plain rationale screen with a button for each.
+- **Android's start rules.** Android 12+ starts a foreground service only at allowed moments.
+  The app opening or closing and boot are allowed; a high-priority FCM push is too. On Android
+  15+ an inexact alarm is not, so the window alarm may not start the watcher there by itself.
+
+Code: `FocusPause.kt` (the cache, the window and decision rules, the wire format),
+`FocusPauseApi.kt` (device-token client), `FocusPauseService.kt` (scheduler, watcher service,
+watch loop, overlay window, voice trampoline) and `ui/FocusPauseOverlay.kt` (the card, its
+session and the rationale screen). Tests: `src/test/.../FocusPauseTest.kt` (JVM) and
+`src/androidTest/.../FocusPauseOverlayTest.kt` (on a device: the real watcher and overlay with a
+fake context and API; it grants this app overlay and usage access with `appops` and uses the
+Jarvis app itself as the stand-in tracked app, so no other app is touched).
+
 ## Today
 
 The Today tab is the phone's day surface. It loads `GET /api/planner/device/today` (Now /
