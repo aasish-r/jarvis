@@ -154,6 +154,8 @@ async def _run_plan_vs_actual(
 
 plan_vs_actual_capability = Capability(
     name="coaching.plan_vs_actual",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Show planned time versus time the calendar was busy for a day. That is "
         "time arithmetic, not attention: say 'away 22 of 45', never claim focus "

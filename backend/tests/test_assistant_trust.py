@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.ai import trust
-from app.ai.assistant import stream_turn
+from app.ai.assistant import _claims_data_change, stream_turn
 from app.ai.capabilities import CapabilityRegistry, build_default_registry
 from app.ai.capabilities.contract import (
     Capability,
@@ -782,3 +782,48 @@ async def test_a_report_does_not_cover_a_made_up_write_after_another_call(db, sa
     assert any(event.type == "reset" for event in events)
     message = next(event.message for event in events if event.type == "done")
     assert "Logged your coffee" not in message.content
+
+
+# --- The detector ignores negated and descriptive mentions (#561) -------------
+
+_NOT_CLAIMS = [
+    "Not yet, as far as the app can see. Your Money page shows no bills or planned costs, "
+    "no income this month, and no salary recorded.",
+    "I can't tell yet. Money doesn't have any bills, salary, or account balance recorded, "
+    "so there's nothing to check against.",
+    'I couldn\'t find a task called "Logged a 5k run," open or completed. '
+    'I also searched for "5k" and "run" and got nothing.',
+    "That rule is already saved under Planning: no calls on Sunday mornings, "
+    "so I didn't add a duplicate.",
+    "You haven't logged any focus time this week (Nov 30 to Dec 6).",
+]
+
+_REAL_CLAIMS = [
+    "Logged your snack: mutter and samosa chaat.",
+    "I've added milk to your shopping list.",
+    "Done, I saved that note.",
+    "Created the task 'Call Mum'.",
+]
+
+
+@pytest.mark.parametrize("text", _NOT_CLAIMS)
+def test_detector_ignores_negated_and_descriptive_mentions(text):
+    assert not _claims_data_change(text)
+
+
+@pytest.mark.parametrize("text", _REAL_CLAIMS)
+def test_detector_catches_real_success_claims(text):
+    assert _claims_data_change(text)
+
+
+@pytest.mark.asyncio
+async def test_a_finance_style_report_turn_is_not_reset(db, sample_user):
+    registry = CapabilityRegistry([_report])
+    answer = _NOT_CLAIMS[1]
+    llm = ScriptedLLM(
+        [ChatChunk(tool_call=ToolCall(id="call_1", name="test__report", arguments={}))],
+        [ChatChunk(text=answer)],
+    )
+    events = [e async for e in stream_turn(db, sample_user.id, "can I afford it?", llm, registry)]
+    assert not any(event.type == "reset" for event in events)
+    assert next(e.message for e in events if e.type == "done").content == answer

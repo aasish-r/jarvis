@@ -120,6 +120,8 @@ async def _run_summary(context: CapabilityContext, params: HealthSummaryInput) -
 health_summary_capability = Capability(
     name="health.summary",
     memory_domain="health",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Read the owner's own open health issues and their occurrences in the "
         "last 30 days (titles, dates, severity). Never shared profiles. Read-only; "

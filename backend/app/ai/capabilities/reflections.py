@@ -90,6 +90,8 @@ async def _run_daily(context: CapabilityContext, params: ReflectionsDailyInput) 
 
 reflections_daily_capability = Capability(
     name="reflections.daily",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Read the stored daily reflection (narrative + reflection question) for a "
         "local date; defaults to today then the latest. Read-only; never generates."
@@ -179,6 +181,8 @@ async def _run_weekly(
 
 reflections_weekly_capability = Capability(
     name="reflections.weekly",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Read the stored weekly summary (narrative, patterns, wins, question) for "
         "the Monday-anchored week containing a date; defaults to the current week, "
@@ -248,6 +252,8 @@ async def _run_monthly(
 
 reflections_monthly_capability = Capability(
     name="reflections.monthly",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Read the stored monthly reflection (narrative + reflection question) for a "
         "local month; defaults to the current month, then the latest. Read-only; "

@@ -152,6 +152,8 @@ async def _run_summary(
 
 progress_summary_capability = Capability(
     name="progress.summary",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Read how a week went for a goal (defaults to the current Monday-anchored "
         "week), as the Goals page's History shows it: days with something done, "

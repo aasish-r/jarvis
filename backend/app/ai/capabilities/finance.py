@@ -317,6 +317,8 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
 finance_summary_capability = Capability(
     name="finance.summary",
     memory_domain="money",
+    # The answer is this read's prose, not a write: its figures are not claims.
+    reports=True,
     description=(
         "Money available until payday and after salary, this month's "
         "spent, invested, income, moved and family, CAS holdings, loans owed (pledge "
