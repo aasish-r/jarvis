@@ -33,7 +33,16 @@ from app.core.cross_domain_reads import (
 )
 from app.core.effects import EffectResource, write_effect
 from app.core.time import today
-from app.domains.finance import bill_value, money_values, places, recurring, trips, windows
+from app.domains.finance import (
+    bill_value,
+    card_bills,
+    money_values,
+    places,
+    recurring,
+    salary,
+    trips,
+    windows,
+)
 from app.domains.finance.capture import fastag
 from app.domains.finance.capture.evidence import gmail_message_url
 from app.domains.finance.capture.models import (
@@ -69,6 +78,7 @@ from app.domains.finance.normalize import (
 )
 from app.domains.finance.probably_spending import ProbablySpending, qualifies
 from app.domains.finance.schemas import (
+    AfterSalaryResponse,
     BillDueResponse,
     BillResponse,
     BillValue,
@@ -3161,33 +3171,22 @@ async def get_overview(
     # liability (its balance is the amount outstanding): it is neither money on hand
     # nor a card due, and a payment to it is a transfer, so it never changes Available.
     money_on_hand = sum(account.balance_minor for account in accounts if account.kind == "bank")
-    card_dues = sum(account.balance_minor for account in accounts if account.kind == "credit_card")
+    # The window after this one (#558): payday → the following payday, for "after salary".
+    next_end = windows.next_payday(window_end, settings.payday_day)
 
-    bills_due = 0
-    bill_rows: list[BillDueResponse] = []
-    for bill in await list_bills(db, user_id):
-        occurrence = windows.bill_occurrence_in_window(
-            bill.due_on, bill.recurrence, day, window_end
-        )
-        if occurrence is None:
-            continue
-        # A Bill whose current cycle already has an attached payment is paid:
-        # the money left the account (or sits in the card's dues), so reserving
-        # it again would count it twice.
-        if await bill_cycle_payment(db, user_id, bill, occurrence=occurrence, through=day):
-            continue
-        bills_due += bill.amount_minor
-        bill_rows.append(
-            BillDueResponse(
-                id=bill.id,
-                name=bill.name,
-                amount_minor=bill.amount_minor,
-                due_on=occurrence,
-                recurrence=bill.recurrence,  # type: ignore[arg-type]
-                is_active=bill.is_active,
-            )
-        )
-    bill_rows.sort(key=lambda row: (row.due_on, row.name.lower()))
+    # Card bills (#558) are Bills on the card, derived on read: one read covers both
+    # windows, split by due date. A card *balance* is never subtracted; only its bills
+    # are, and a ``paid`` one is listed but never counted (the bank balance already
+    # dropped by the payment, AC9).
+    card_rows = await card_bills.bills_for(db, user_id, today=day, through=next_end)
+    now_cards = [row for row in card_rows if row.due_on <= window_end]
+    next_cards = [row for row in card_rows if row.due_on > window_end]
+    card_dues = _unpaid_total(now_cards)
+
+    declared = await list_bills(db, user_id)
+    declared_now = await _declared_bills_due(db, user_id, declared, day, day, window_end)
+    bills_due = _unpaid_total(declared_now)
+    bill_rows = _sorted_bills([*declared_now, *now_cards])
 
     planned_rows: list[PlannedTaskResponse] = []
     planned_total = 0
@@ -3225,6 +3224,35 @@ async def get_overview(
         )
     ).get(f"{day.year:04d}-{day.month:02d}", ProbablySpending(0, 0))
     available = money_on_hand - card_dues - bills_due - planned_total - settings.buffer_minor
+
+    # After salary: the next window's declared Bills (an occurrence after payday) plus
+    # its card bills, against the salary learned from the balance notices or told.
+    declared_next = await _declared_bills_due(
+        db, user_id, declared, day, window_end + timedelta(days=1), next_end
+    )
+    next_rows = _sorted_bills([*declared_next, *next_cards])
+    next_due = _unpaid_total(next_rows)
+    pay = await salary.current(db, user_id)
+    if pay is not None and pay.seen_on > day:
+        pay = None  # a backdated read never uses a salary first seen later
+    # Paid a few days early (the last working day): it is already money on hand.
+    landed = (
+        pay is not None
+        and not pay.stated
+        and window_end - timedelta(days=salary.PAYDAY_WINDOW_DAYS) <= pay.seen_on <= day
+    )
+    after_salary = AfterSalaryResponse(
+        window=WindowResponse(start=window_end, end=next_end),
+        salary_minor=pay.amount_minor if pay else None,
+        salary_seen_on=pay.seen_on if pay else None,
+        salary_stated=pay.stated if pay else False,
+        salary_landed=landed,
+        bills=next_rows,
+        bills_due_minor=next_due,
+        available_minor=(
+            available + (0 if landed else pay.amount_minor) - next_due if pay else None
+        ),
+    )
     return OverviewResponse(
         available_minor=available,
         currency=settings.currency,
@@ -3246,7 +3274,53 @@ async def get_overview(
             probably_spending_minor=month_probably.minor,
             probably_spending_count=month_probably.count,
         ),
+        after_salary=after_salary,
     )
+
+
+def _unpaid_total(rows: Sequence[BillDueResponse]) -> int:
+    """What a list of Bills due sets aside: every row except a ``paid`` one."""
+    return sum(row.amount_minor for row in rows if row.state != "paid")
+
+
+def _sorted_bills(rows: Sequence[BillDueResponse]) -> list[BillDueResponse]:
+    return sorted(rows, key=lambda row: (row.due_on, row.name.lower(), row.id))
+
+
+async def _declared_bills_due(
+    db: AsyncSession,
+    user_id: str,
+    bills: Sequence[FinanceBill],
+    day: date,
+    start: date,
+    end: date,
+) -> list[BillDueResponse]:
+    """The declared Bills with an unpaid occurrence from ``start`` through ``end``.
+
+    ``start == day`` is Available's window (an overdue one-off still counts); a later
+    ``start`` is the window after payday, where only an occurrence on/after ``start``
+    counts, so nothing already set aside before payday is set aside twice. A Bill whose
+    cycle already has an attached payment (through ``day``) is paid and left out: the
+    money left the account, so reserving it again would count it twice.
+    """
+    rows: list[BillDueResponse] = []
+    for bill in bills:
+        occurrence = windows.bill_occurrence_in_window(bill.due_on, bill.recurrence, start, end)
+        if occurrence is None or (start > day and occurrence < start):
+            continue
+        if await bill_cycle_payment(db, user_id, bill, occurrence=occurrence, through=day):
+            continue
+        rows.append(
+            BillDueResponse(
+                id=bill.id,
+                name=bill.name,
+                amount_minor=bill.amount_minor,
+                due_on=occurrence,
+                recurrence=bill.recurrence,  # type: ignore[arg-type]
+                is_active=bill.is_active,
+            )
+        )
+    return rows
 
 
 # --- Task budgets -------------------------------------------------------------

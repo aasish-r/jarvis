@@ -85,7 +85,8 @@ class FinanceAccount(OwnedBase, TimestampMixin):
 
     For a ``bank`` row ``balance_minor`` is money the owner has. For a
     ``credit_card`` row it is the amount owed, so both kinds are positive
-    numbers in their own direction and Available subtracts card dues. An
+    numbers in their own direction. A card's balance is never part of Available:
+    Available subtracts the card's *bills* (``card_bills.py``, #558). An
     ``investment`` row is never part of Available, nor is a ``wallet`` (a FASTag,
     identified by the vehicle's last four digits, #354). For a ``loan`` row (#541,
     a loan against securities) ``balance_minor`` is the outstanding owed: the

@@ -291,6 +291,8 @@ export interface FinanceAfterSalary {
   salary_minor: number | null;
   salary_seen_on: string | null;
   salary_stated: boolean;
+  /** This payday's salary already landed: it is in Money in bank, shown but not added. */
+  salary_landed?: boolean;
   bills: FinanceBillDue[];
   bills_due_minor: number;
   available_minor: number | null;

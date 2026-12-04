@@ -95,9 +95,11 @@ async def test_money_flow_through_rest(client, auth):
     payload = overview.json()
     assert payload["window"] == {"start": "2026-10-30", "end": "2026-11-29"}
     assert payload["components"]["money_on_hand_minor"] == 5_000_000
-    assert payload["components"]["card_dues_minor"] == 1_000_000
+    # A card balance is not a card bill (#558): this card has no statement, so no bill.
+    assert payload["components"]["card_dues_minor"] == 0
     assert payload["components"]["buffer_minor"] == 1_000_000
-    assert payload["available_minor"] == 3_000_000
+    assert payload["available_minor"] == 4_000_000
+    assert payload["after_salary"]["available_minor"] is None  # no salary seen yet
     assert payload["month"]["total_minor"] == 200_000
 
     patched = await client.patch(

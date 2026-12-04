@@ -205,7 +205,6 @@ export function AvailableBreakdown({
   const plannedTasks = overview.planned_tasks ?? [];
   const afterSalary = overview.after_salary ?? null;
   const bankAccounts = accounts.filter((a) => a.kind === "bank");
-  const cards = accounts.filter((a) => a.kind === "credit_card");
   const billsDue = components.bills_due_minor + components.card_dues_minor;
 
   return (
@@ -246,7 +245,16 @@ export function AvailableBreakdown({
         />
         {afterSalary ? (
           <>
-            {afterSalary.salary_minor !== null ? (
+            {afterSalary.salary_minor !== null && afterSalary.salary_landed ? (
+              <li data-testid="finance-salary-landed">
+                <Text variant="body">Salary</Text>
+                <Text variant="dim" className="mt-0.5 block">
+                  {formatInr(afterSalary.salary_minor)} landed{" "}
+                  {formatShortDate(afterSalary.salary_seen_on)} · already in
+                  Money in bank
+                </Text>
+              </li>
+            ) : afterSalary.salary_minor !== null ? (
               <SumRow
                 label="Salary"
                 value={afterSalary.salary_minor}
@@ -308,9 +316,10 @@ export function AvailableBreakdown({
 
       {showWhy ? (
         <div data-testid="finance-why" className="mt-3 space-y-2">
-          {/* Only the accounts Available is made of: a wallet, a loan or an
-              investment platform is never part of it. */}
-          {[...bankAccounts, ...cards].map((account) => (
+          {/* Only the accounts Available is made of: a card counts through
+              its bills (listed above), never its balance; a wallet, a loan or
+              an investment platform is never part of it. */}
+          {bankAccounts.map((account) => (
             <Text key={account.id} variant="muted" className="block">
               {accountWhy(account)}
             </Text>
