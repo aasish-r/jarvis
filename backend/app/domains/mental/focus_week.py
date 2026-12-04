@@ -159,9 +159,9 @@ def _app_rows(
             offset = 2
         else:
             continue
-        if session.in_focus_seconds or session.opened_in_focus:
+        if session.in_focus_seconds or session.distracting_open:
             row = inside[session.label]
-            row[offset] += 1 if session.opened_in_focus else 0
+            row[offset] += 1 if session.distracting_open else 0
             row[offset + 1] += session.in_focus_seconds
         if session.outside_seconds or not session.opened_in_focus:
             row = outside[session.label]
@@ -266,7 +266,7 @@ def _today_detail(facts: FocusFacts, tz: ZoneInfo, today: date) -> FocusToday:
                 minute=local.hour * 60 + local.minute,
                 label=session.label,
                 minutes=_minutes((session.end - session.start).total_seconds()),
-                in_focus=session.opened_in_focus,
+                in_focus=session.distracting_open,
             )
         )
     return FocusToday(date=today, blocks=blocks, marks=marks)

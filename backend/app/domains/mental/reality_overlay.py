@@ -16,15 +16,15 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import source_label as canonical_label
-from app.core.time import day_bounds
+from app.core.time import day_bounds, user_tz
 from app.domains.planner.models import SessionFeedback, TimeBlock
-from app.domains.wellbeing.models import WellbeingEvent
+from app.domains.wellbeing.models import WellbeingEvent, WellbeingTrackedDomain
 from app.domains.wellbeing.sessions import (
     ensure_utc,
     group_sessions,
@@ -150,6 +150,14 @@ class AttentionSession:
     outside_seconds: int = 0
     #: True when the open itself happened inside a focus window.
     opened_in_focus: bool = False
+    #: An app or site the owner marked as work (category ``professional``): its
+    #: time inside focus is neither distraction nor an in-focus open.
+    work: bool = False
+
+    @property
+    def distracting_open(self) -> bool:
+        """An open inside focus that counts as distraction (work never does)."""
+        return self.opened_in_focus and not self.work
 
 
 @dataclass
@@ -211,7 +219,9 @@ def _merge_windows(windows: list[tuple[datetime, datetime]]) -> list[tuple[datet
     return merged
 
 
-def _attention_sessions(events: list[WellbeingEvent], bound: datetime) -> list[AttentionSession]:
+def _attention_sessions(
+    events: list[WellbeingEvent], bound: datetime, work: set[tuple[str, str]]
+) -> list[AttentionSession]:
     grouped: dict[tuple[str, str], list[WellbeingEvent]] = defaultdict(list)
     for event in events:
         label = source_label(event)
@@ -231,6 +241,7 @@ def _attention_sessions(events: list[WellbeingEvent], bound: datetime) -> list[A
                     label=canonical_label(
                         {"domain": first.domain, "app_package": first.app_package}
                     ),
+                    work=_tracking_key(first) in work,
                 )
             )
     sessions.sort(key=lambda session: session.start)
@@ -251,8 +262,9 @@ async def load_focus_facts(
     wellbeing events (padded by the longest session before the run).
     """
     now_utc = ensure_utc(now) if now is not None else datetime.now(UTC)
-    window_start, _ = await day_bounds(db, user_id, first_day)
-    _, window_end = await day_bounds(db, user_id, last_day)
+    tz = await user_tz(db, user_id)
+    window_start = datetime.combine(first_day, time(0), tzinfo=tz).astimezone(UTC)
+    window_end = datetime.combine(last_day + timedelta(days=1), time(0), tzinfo=tz).astimezone(UTC)
     rows = await db.execute(
         select(TimeBlock, SessionFeedback)
         .outerjoin(SessionFeedback, SessionFeedback.time_block_id == TimeBlock.id)
@@ -291,7 +303,19 @@ async def load_focus_facts(
         )
         .order_by(WellbeingEvent.occurred_at.asc())
     )
-    sessions = _attention_sessions(list(event_rows.scalars().all()), window_end)
+    work_rows = await db.execute(
+        select(WellbeingTrackedDomain).where(
+            WellbeingTrackedDomain.user_id == user_id,
+            WellbeingTrackedDomain.category == "professional",
+        )
+    )
+    work = {
+        ("android", (item.app_package or "").lower())
+        if item.kind == "android"
+        else ("web", (item.domain or "").lower())
+        for item in work_rows.scalars().all()
+    }
+    sessions = _attention_sessions(list(event_rows.scalars().all()), window_end, work)
 
     counted = [(block.start, block.end) for block in blocks if block.counts]
     merged = _merge_windows(counted)
@@ -304,8 +328,10 @@ async def load_focus_facts(
         while index < len(merged) and merged[index][0] < max(session.end, session.start):
             inside += _overlap_seconds(session.start, session.end, *merged[index])
             index += 1
-        session.in_focus_seconds = min(duration, inside)
-        session.outside_seconds = duration - session.in_focus_seconds
+        inside = min(duration, inside)
+        session.outside_seconds = duration - inside
+        # Work during focus is focus: it adds no distraction seconds.
+        session.in_focus_seconds = 0 if session.work else inside
         session.opened_in_focus = _starts_inside(merged, merged_starts, session.start)
 
     starts = [session.start for session in sessions]
@@ -315,12 +341,21 @@ async def load_focus_facts(
         lo = bisect_left(starts, block.start - _SESSION_LOOKBACK)
         hi = bisect_left(starts, block.end)
         for session in sessions[lo:hi]:
+            if session.work:
+                continue
             share = _overlap_seconds(session.start, session.end, block.start, block.end)
             if share:
                 block.slips.append((session, share))
             if block.start <= session.start < block.end:
                 block.opens.append(session)
     return FocusFacts(blocks=blocks, sessions=sessions)
+
+
+def _tracking_key(event: WellbeingEvent) -> tuple[str, str]:
+    """How ingest matched the event to a tracked item: package on Android, domain on the web."""
+    if event.app_package:
+        return ("android", event.app_package.lower())
+    return ("web", (event.domain or "").lower())
 
 
 def _starts_inside(

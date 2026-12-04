@@ -13,7 +13,7 @@ from app.domains.mental import focus_week
 from app.domains.mental.models import FocusPause
 from app.domains.mental.schemas import FocusTargetAcceptRequest
 from app.domains.planner.models import SessionFeedback, TimeBlock
-from app.domains.wellbeing.models import WellbeingDevice, WellbeingEvent
+from app.domains.wellbeing.models import WellbeingDevice, WellbeingEvent, WellbeingTrackedDomain
 
 # Mon 2026-06-15 .. Sun 06-21; the previous week is Mon 06-08 .. Sun 06-14.
 THURSDAY_NOON = datetime(2026, 6, 18, 12, 0, tzinfo=UTC)
@@ -631,3 +631,26 @@ async def test_planned_minutes_include_blocks_later_in_the_week(db, sample_user)
         120,
         0,
     )
+
+
+async def test_a_site_marked_as_work_is_never_distraction(db, sample_user):
+    """Work during focus is focus; the same site after the block is neutral time."""
+    device = await _device(db, sample_user)
+    db.add(
+        WellbeingTrackedDomain(
+            user_id=sample_user.id, kind="web", domain="docs.google.com", category="professional"
+        )
+    )
+    await _block(db, sample_user, _at(16, 9), 60)
+    # 20 minutes from 09:50: ten inside the block, ten after it ends.
+    await _use_site(db, sample_user, device, "docs.google.com", _at(16, 9, 50), 20)
+    await _use_site(db, sample_user, device, "reddit.com", _at(16, 9, 10), 5)
+
+    response = await _week(db, sample_user, date(2026, 6, 15))
+
+    day = {d.day: d for d in response.days}[date(2026, 6, 16)]
+    assert (day.in_focus_opens, day.in_focus_minutes) == (1, 5)  # reddit only
+    assert day.focused_min == 55
+    assert day.outside_opens == 0  # the work open happened inside the block
+    assert day.outside_minutes == 10
+    assert [row.label for row in response.in_focus_apps] == ["reddit.com"]
