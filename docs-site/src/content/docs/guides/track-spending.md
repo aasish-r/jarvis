@@ -68,11 +68,11 @@ Sometimes Jarvis cannot settle a row, such as which Head a payment belongs to. T
 
 ## 5. Set up a Bill
 
-A **Bill** is an upcoming charge Jarvis can set aside from Available. A credit card's next bill is a Bill too: Jarvis works it out for you (the statement's total due once read, otherwise your spends so far this cycle) and you never type it.
+A **Bill** is an upcoming charge Jarvis can set aside from Available. A credit card's next bill is a Bill too: Jarvis works it out for you (the statement's total due once read, otherwise the card's spends minus refunds for that cycle) and you never type it.
 
 - "Track Netflix as a monthly bill of 499, due on the 5th."
 
-Bills can be one-off, monthly or yearly. In **Money settings** (the gear on the Money page), the Bills section lets you edit, pause or resume one. Jarvis may also suggest a Bill it spotted in your spending. Turn on **Ask before it renews** to get a "Worth renewing?" question ahead of each renewal.
+Bills can be one-off, monthly or yearly. In **Money settings** (the gear on the Money page), the Bills section lets you edit, pause or resume one. Jarvis may also suggest a Bill it spotted in your spending. Turn on **Ask before it renews** to get a "Worth renewing?" question before it renews: a yearly Bill asks once each cycle, a monthly Bill only when its value looks doubtful, at most once a quarter.
 
 ## Tips
 
