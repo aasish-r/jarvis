@@ -52,7 +52,7 @@ Ask:
 - "How much can I spend before payday?"
 - "What did I spend on dining this month?"
 
-The Money page shows tiles for **Spent**, **Invested**, **Came in**, **Moved between yours** and **Family**. **Available** is the money in your bank, less card dues, bills due, planned task costs and your buffer. Open **Why this number** to see each part. Use the arrows beside the title to change month. **Where it went** breaks spending down by **Head** (your category, such as Dining or Fuel).
+The Money page shows tiles for **Spent**, **Invested**, **Came in**, **Moved between yours** and **Family**. The page opens with one line, "Until payday <date> ₹X → After salary ₹Y". **Until payday** (Available) is the money in your bank, less the Bills due before payday (your declared Bills and your cards' next bills, in one list), planned task costs and your buffer. **After salary** adds your Salary and sets aside the Bills due in the following window; until Jarvis has seen a salary it says it is waiting for your first payday. Open the line to see each part, or tell the Assistant your salary if it is off. Use the arrows beside the title to change month. **Where it went** breaks spending down by **Head** (your category, such as Dining or Fuel).
 
 Paying back a loan is not spending. A payment from your bank to your lender is counted as **Moved between yours**, and it lowers what you owe. What you owe sits on the **Loan** card on Money and never changes **Available**. See [Loans](/modules/money/#loans).
 
@@ -68,7 +68,7 @@ Sometimes Jarvis cannot settle a row, such as which Head a payment belongs to. T
 
 ## 5. Set up a Bill
 
-A **Bill** is an upcoming charge Jarvis can set aside from Available.
+A **Bill** is an upcoming charge Jarvis can set aside from Available. A credit card's next bill is a Bill too: Jarvis works it out for you (the statement's total due once read, otherwise your spends so far this cycle) and you never type it.
 
 - "Track Netflix as a monthly bill of 499, due on the 5th."
 

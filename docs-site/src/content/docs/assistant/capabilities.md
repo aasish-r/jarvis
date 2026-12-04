@@ -154,12 +154,13 @@ More about this area: [Money](/modules/money/).
 
 | Action | What it does | Kind |
 | --- | --- | --- |
-| `finance.summary` | Money available before payday (salary not added), this month's spent, invested, income, moved and family, CAS holdings, loans owed (pledge cover, EMI), wallet balances and spend, and spending by month and Head. | Answers |
+| `finance.summary` | Money available until payday and after salary, this month's spent, invested, income, moved and family, CAS holdings, loans owed (pledge cover, EMI), wallet balances and spend, and spending by month and Head. | Answers |
 | `finance.list_transactions` | List/search expenses by date, Head, tag, type, account, one-off or text (also Comments: 'for dad'), with the net total. | Answers |
 | `finance.log_expense` | Record a new expense or investment. | Does it right away |
 | `finance.update_expense` | Fix an expense or answer one that needs a look (answer=, or fields + status 'posted'; no id: the open one). | Does it right away |
 | `finance.set_task_cost` | Set or clear a task's Planned cost and read Actual from linked expenses at My share. | Does it right away |
 | `finance.set_bill` | Create, change or stop a Bill. | Does it right away |
+| `finance.set_salary` | Set the owner's monthly salary when they state it. | Does it right away |
 
 ### Fitness
 
@@ -269,6 +270,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 87 actions the assistant can choose from.
-- 25 more are hidden helpers it uses only to undo a change.
+- 88 actions the assistant can choose from.
+- 26 more are hidden helpers it uses only to undo a change.
 - 19 areas covered, 13 left out on purpose (most of those are internal plumbing).
