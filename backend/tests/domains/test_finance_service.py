@@ -118,14 +118,15 @@ async def test_available_itemises_every_component_and_explains_the_number(db, sa
     assert overview.window.start == AS_OF
     assert overview.window.end == WINDOW_END
     assert overview.components.money_on_hand_minor == 1_500_000
-    assert overview.components.card_dues_minor == 300_000
+    # A card's balance is not its bill (#558): with no statement or statement mail,
+    # no cycle is known, so the card counts no bill.
+    assert overview.components.card_dues_minor == 0
     # Electricity + overdue Insurance + Broadband's next monthly occurrence.
     assert overview.components.bills_due_minor == 190_000
     # Only the open, dated task inside the window reserves money.
     assert overview.components.planned_task_costs_minor == 80_000
     assert overview.components.buffer_minor == 1_000_000
-    assert overview.available_minor == 1_500_000 - 300_000 - 190_000 - 80_000 - 1_000_000
-    assert overview.available_minor == -70_000  # a negative answer is honest
+    assert overview.available_minor == 1_500_000 - 190_000 - 80_000 - 1_000_000
 
     assert [row.name for row in overview.bills] == [
         "Insurance",
