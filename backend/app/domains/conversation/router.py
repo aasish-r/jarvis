@@ -377,7 +377,7 @@ async def turn_route(
         # Pull one event at a time through a pending task so a slow model step
         # can be interrupted by a comment frame. `wait_for(anext(events))` is not
         # usable here: its timeout cancels the underlying generator, aborting
-        # the turn (and rolling back its writes) instead of keeping it alive.
+        # the turn (and rolling back its current step) instead of keeping it alive.
         pending: asyncio.Task | None = None
         try:
             while True:
@@ -396,7 +396,9 @@ async def turn_route(
         finally:
             # A client disconnect cancels this generator mid-wait: cancel the
             # in-flight model step and close the turn generator, so the turn
-            # unwinds (and its session rolls back) instead of leaking.
+            # unwinds (and its session rolls back) instead of leaking. The turn
+            # commits before every model call (ADR-0063), so only the step in
+            # flight is lost; earlier tool writes keep their AssistantAction.
             if pending is not None:
                 pending.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -404,7 +406,8 @@ async def turn_route(
             with contextlib.suppress(Exception, asyncio.CancelledError):
                 await events.aclose()
         # Persist the turn before the client learns about its effects, so a
-        # refetch triggered by those effects cannot race the commit.
+        # refetch triggered by those effects cannot race the commit. Earlier
+        # steps already committed; this one saves the reply and the last step.
         await db.commit()
         # A streamed response cannot carry the effects header (the response line
         # is already sent), so declared effects ride their own event.

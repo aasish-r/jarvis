@@ -26,7 +26,7 @@ Jarvis is a personal life-management product whose primary surface is a **Conver
                     │   Domains (34)   AI services   Effects    │
                     └────────┬──────────────────────────────────┘
                              ▼
-        SQLite (60+ tables, Alembic) · GCS backups · LLM via LiteLLM
+        SQLite (60+ tables, Alembic; WAL, 10 s busy timeout, ADR-0063) · GCS backups · LLM via LiteLLM
 ```
 
 Async work (notifications, scheduled extractions) runs on the in-process scheduler.
