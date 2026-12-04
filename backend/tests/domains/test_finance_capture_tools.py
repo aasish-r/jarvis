@@ -16,7 +16,7 @@ from app.domains.finance.capture import pipeline, tools, verify
 from app.domains.finance.capture.amounts import body_amounts
 from app.domains.finance.capture.anonymize import Anonymizer, leaks
 from app.domains.finance.capture.extraction import EmailExtraction
-from app.domains.finance.capture.models import FinanceSourceRecord
+from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.models import FinanceTransaction
 from tests.domains import finance_email_corpus as corpus
 from tests.domains.test_finance_account_proof import _icici_2026
@@ -324,6 +324,36 @@ async def test_fastag_repair_rebooks_wrong_tolls_in_place(db, sample_user):
 
 async def _snapshot_of(db, row):
     return (row.account_id, row.direction, row.head_id, row.title, tuple(row.tags or []))
+
+
+async def test_fastag_repair_fixes_a_toll_with_a_merged_duplicate_alert(db, sample_user):
+    user_id = sample_user.id
+    first, repeat = _toll("t-first", "10:06:00"), _toll("t-repeat", "10:06:00")
+    await _run(db, user_id, first, repeat, llm=corpus.RecordedLLM([first, repeat]))
+    (row,) = await _rows(db, user_id)  # the repeat alert merged into the toll
+    others = await db.execute(
+        select(FinanceCaptureCandidate).where(
+            FinanceCaptureCandidate.transaction_id == row.id,
+            FinanceCaptureCandidate.source_record_id != (await _record(db, user_id, "t-first")).id,
+        )
+    )
+    assert others.scalars().first() is not None
+    bank = await finance_service.create_account(
+        db,
+        user_id,
+        {"name": "ICICI Bank ••9947", "kind": "bank", "institution": "ICICI Bank", "last4": "9947"},
+    )
+    row.account_id, row.title, row.tags, row.head_id = bank.id, None, [], None
+    await db.commit()
+
+    stats = await tools.fastag_repair(
+        db, user_id, dry_run=False, llm=corpus.RecordedLLM([first, repeat])
+    )
+
+    assert stats["outcomes"] == {"fixed": 1}
+    row = await db.get(FinanceTransaction, row.id, populate_existing=True)
+    account = await finance_service.get_account(db, user_id, row.account_id)
+    assert (account.kind, account.last4) == ("wallet", "5569")
 
 
 async def test_fastag_repair_dry_run_calls_the_model_and_writes_nothing(db, sample_user):

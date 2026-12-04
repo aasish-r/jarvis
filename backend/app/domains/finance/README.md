@@ -1163,8 +1163,16 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      itself names (`fastag.plaza_in`); the time is the model's only when that exact time is in
      the body (`fastag.time_in`; never a footer's "Call us 09:00"). The dedupe key is the toll's
      verified `reference_id`, else vehicle (or last-4, or `tag`) + date + time, prefixed `toll:`
-     (no time: keyless). No wording of the mail (a footer that says "recharge", a second plate
-     in the hint) rules a toll in or out. A **recharge** claim (a bank sender, no bank-account
+     (no time: keyless); a time stated "05:05:00 p.m" is keyed on the 24-hour clock, so the same
+     clock time morning and evening are two tolls (keys stored before keep the 12-hour form and
+     stay valid toll keys). The claim must be **grounded in the mail**: any FASTag claim needs
+     FASTag wording in the subject or body (`says_fastag`), else it is ignored; a **toll** claim is
+     ignored when the payee / merchant / counterparty, or the sentence stating the amount, says
+     load or recharge (a payment *for* a recharge, which `own_money` makes a transfer into the
+     tag); a **recharge** claim needs load wording outside the holder's advice sentences ("To
+     recharge your FASTag, click here", "By clicking on the raise dispute/recharge links …"; kept
+     small, `fastag.news_sentences`). No other wording (a footer that says "recharge", a second
+     plate in the hint) rules a toll in or out. A **recharge** claim (a bank sender, no bank-account
      digits, no debit verb) is a **credit on the tag's wallet** typed `transfer`: the tag's side
      of the bank or card debit that paid for it, which own-money pairing folds into that debit's
      row. A bank debit that pays *for* a recharge ("FASTAG RECHARGE PAYTM") is not a FASTag
@@ -1177,7 +1185,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      committed before it); and, when the new reading calls a toll of the same amount, re-books the row
      **in place** (wallet, expense, Travel, `car`/`toll`, "Toll at <plaza>", the toll key). Never an
      amount or a new row; a row the reading does not call a toll, a row waiting on a question and a
-     paired row (`counter_account_id`, or another leg's evidence) are left alone and counted. A
+     paired row (a `counter_account_id`, or another leg's evidence merged by pairing — not a duplicate alert merged into the toll) are left alone and counted. A
      wallet transfer that is the tag's side of a pairing was already folded into its debit row, so no
      dangling leg remains. It prints counts only; a second run finds only the rows still not tolls.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
@@ -1334,7 +1342,8 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    spending, so rows waiting on "spending, family or money moved?" for a debit post as expense,
    and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking; a
    waiting row already booked as a toll — a toll key or a FASTag wallet — whose stored reading
-   predates `email-extract-v3` (no `fastag` claim) keeps its account and type):
+   predates `email-extract-v3` (no `fastag` claim) keeps its account and type, and still confirms its
+   unconfirmed FASTag wallet):
    first every discovered, unarchived account that a stored alert on its rows proves is the
    owner's (`account_owned`, today's verification, no model call) is confirmed through the "Yes,
    mine" path (one savepoint per account: rows waiting only on it post, the rest ask their next

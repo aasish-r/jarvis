@@ -491,6 +491,141 @@ def test_a_recharge_claim_is_a_credit_transfer_on_the_wallet():
     assert "toll_key" not in assessment.extras
 
 
+# --- the model's FASTag claim must be grounded in the mail (#565 review) -------------
+
+HDFC_RECHARGE_DEBIT = _email(
+    "hdfc-recharge-debit",
+    "Dear Customer, Rs.500.00 has been debited from your A/c XX9947 on 14-11-26 towards "
+    "FASTAG RECHARGE PAYTM. Your UPI transaction reference number is 631712340009.",
+    kind="bank_alert",
+    amount="Rs.500.00",
+    account_last4="9947",
+    merchant="FASTAG RECHARGE PAYTM",
+    transaction_type="expense",
+    fastag="toll",
+    vehicle=None,
+)
+GROCERY_DEBIT = _email(
+    "grocery-debit",
+    "Dear Customer, Rs.320.00 has been debited from your A/c XX9556 to VPA grocer@ybl "
+    "FRESH GROCER on 14-11-26. Your UPI transaction reference number is 631712340010.",
+    kind="upi_alert",
+    amount="Rs.320.00",
+    account_last4="9556",
+    counterparty="FRESH GROCER",
+    fastag="toll",
+)
+HDFC_CREDIT_NOT_RECHARGE = _email(
+    "hdfc-credit-john",
+    "Dear Customer, Rs.700.00 has been credited to your account XX1234 on 14-11-26 by UPI "
+    "from JOHN.",
+    kind="bank_alert",
+    direction="credit",
+    transaction_type="income",
+    amount="Rs.700.00",
+    account_last4="1234",
+    counterparty="JOHN",
+    fastag="recharge",
+)
+
+
+@pytest.mark.parametrize("email", [HDFC_RECHARGE_DEBIT, GROCERY_DEBIT])
+def test_a_toll_claim_on_a_bank_debit_that_is_not_a_fastag_toll_is_ignored(email):
+    assessment = _assess(email)
+    assert "toll_key" not in assessment.extras
+    assert assessment.account_kind == "bank" and assessment.direction == "debit"
+
+
+def test_a_recharge_claim_on_a_bank_credit_naming_no_account_is_ignored():
+    body = "Dear Customer, Rs.700.00 has been credited to your account on 14-11-26 from JOHN."
+    email = replace(HDFC_CREDIT_NOT_RECHARGE, body=body)
+    assessment = _assess(replace(email, llm={**email.llm, "account_last4": None}))
+    assert assessment.account_kind == "bank" and assessment.extras == {}
+    assert assessment.booking_type != "transfer"
+
+
+def test_a_recharge_claim_on_a_plain_bank_credit_is_ignored():
+    assessment = _assess(HDFC_CREDIT_NOT_RECHARGE)
+    assert assessment.account_kind == "bank" and assessment.account_last4 == "1234"
+    assert assessment.extras == {} and assessment.booking_type == "income"
+
+
+def test_a_toll_claim_whose_payee_says_recharge_is_not_a_toll():
+    email = replace(
+        _icici_2026(merchant="FASTAG RECHARGE PAYTM", place=None),
+        body=ICICI_2026_BODY.replace("Toll Plaza: Kokapet", "Toll Plaza: FASTAG RECHARGE PAYTM"),
+    )
+    assert "toll_key" not in _assess(email).extras
+
+
+def test_the_holders_advice_lines_do_not_stop_a_real_toll():
+    assessment = _assess(_icici_2026())  # "To recharge your FASTag, click here" is in the body
+    assert assessment.extras["toll_vehicle"] == "TG08BG5569"
+    assert (assessment.account_kind, assessment.account_last4) == ("wallet", "5569")
+
+
+def test_a_recharge_claim_on_advice_wording_only_is_not_a_recharge():
+    credit = _icici_2026(fastag="recharge", direction="credit", transaction_type="income")
+    assessment = _assess(credit)  # only "To recharge your FASTag, click here"
+    assert "toll_key" not in assessment.extras
+    assert assessment.booking_type != "transfer"
+
+
+def test_a_recharge_alert_that_names_a_bank_account_is_not_a_recharge():
+    body = (
+        "Dear Customer, Rs.500.00 has been credited to your account XX1234 on 03-12-2026 "
+        "towards FASTag recharge."
+    )
+    email = _fastag(
+        "recharge-bank",
+        body,
+        fastag="recharge",
+        amount="Rs.500.00",
+        direction="credit",
+        transaction_type="income",
+        account_last4="1234",
+    )
+    assessment = _assess(email)
+    assert assessment.account_kind == "bank" and assessment.extras == {}
+
+
+def test_a_recharge_claim_without_any_fastag_wording_is_ignored():
+    body = "Dear Customer, Rs.500.00 has been added to your wallet on 03-12-2026."
+    email = _fastag(
+        "no-fastag",
+        body,
+        subject="Wallet alert",
+        fastag="recharge",
+        amount="Rs.500.00",
+        direction="credit",
+        transaction_type="income",
+    )
+    assert "toll_key" not in _assess(email).extras
+
+
+def test_two_tolls_at_the_same_clock_time_am_and_pm_keep_two_keys():
+    for stated, suffix in (("05:05:00 a.m", "05:05:00"), ("05:05:00 p.m", "17:05:00")):
+        email = _icici_2026(occurred_at_text=f"Dec 03, 2026 {stated}")
+        email = replace(email, body=email.body.replace("10:06:00 a.m", stated))
+        key = _assess(email).extras["toll_key"]
+        assert key == f"toll:TG08BG5569:2026-12-03T{suffix}"
+        assert fastag.is_toll_key(key)
+
+
+async def test_tolls_at_05_05_am_and_pm_are_two_rows(db, sample_user):
+    user_id = sample_user.id
+    emails = []
+    for name, stated in (("am", "05:05:00 a.m"), ("pm", "05:05:00 p.m")):
+        email = _icici_2026(f"t-{name}", occurred_at_text=f"Dec 03, 2026 {stated}")
+        emails.append(replace(email, body=email.body.replace("10:06:00 a.m", stated)))
+    await _run(db, user_id, *emails, llm=corpus.RecordedLLM(list(emails)), own=False)
+    assert len(await _rows(db, user_id)) == 2
+
+
+def test_a_toll_key_stored_before_the_meridiem_fix_is_still_a_toll_key():
+    assert fastag.is_toll_key("toll:TG08BG5569:2026-12-03T05:05:00")
+
+
 async def test_the_real_2026_icici_toll_posts_as_a_travel_expense_on_the_tag(db, sample_user):
     user_id = sample_user.id
     email = _icici_2026()
@@ -548,6 +683,21 @@ async def test_old_readings_without_the_fastag_claim_never_undo_a_booked_toll(db
     }
     assert after == before  # the same wallet, expense type, key and amount
     assert len(await finance_service.list_accounts(db, user_id)) == 1
+
+
+async def test_an_old_toll_reading_still_confirms_its_unconfirmed_fastag_wallet(db, sample_user):
+    user_id = sample_user.id
+    email = _icici_2026()
+    await _run(db, user_id, email, llm=corpus.RecordedLLM([email]), own=False)
+    (wallet,) = await finance_service.list_accounts(db, user_id)
+    wallet.discovered = True  # found by an alert, not yet confirmed
+    await db.commit()
+    await _forget_the_fastag_claim(db, user_id)
+
+    assert await requeue.confirm_proven_accounts(db, user_id) == 1
+    db.expire_all()
+    (wallet,) = await finance_service.list_accounts(db, user_id)
+    assert not wallet.discovered
 
 
 # --- 3. requeue-v2 ------------------------------------------------------------------

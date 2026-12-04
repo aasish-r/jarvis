@@ -411,12 +411,18 @@ async def fastag_repair(
 
 
 async def _paired(db: AsyncSession, user_id: str, row_id: str, record_id: str) -> bool:
-    """Another leg's evidence sits on this row: it is a paired move, not a toll."""
+    """A recharge's two legs are one move: the row has a counter account, or another leg's
+    evidence sits on it (``own_money`` pairs them). A duplicate alert merged into the
+    toll is no pair."""
+    row = await db.get(FinanceTransaction, row_id)
+    if row is not None and row.counter_account_id is not None:
+        return True
     result = await db.execute(
         select(FinanceCaptureCandidate.id).where(
             FinanceCaptureCandidate.user_id == user_id,
             FinanceCaptureCandidate.transaction_id == row_id,
             FinanceCaptureCandidate.source_record_id != record_id,
+            FinanceCaptureCandidate.note == own_money._PAIR_NOTE,  # noqa: SLF001
         )
     )
     return result.first() is not None

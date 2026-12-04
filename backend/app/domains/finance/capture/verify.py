@@ -37,6 +37,9 @@ and truncated), so nothing past the cut can prove anything.
   verified vehicle's last four digits, else the issuer's own tag) and it is a charge by
   definition, whatever type the model gave. A recharge is a credit transfer on the tag.
   The plaza, time and dedupe key are likewise kept only when the body states them.
+  The claim must be grounded in the mail: FASTag wording in the subject or body, a toll
+  whose payee or amount sentence says load / recharge is a payment *for* one (ignored),
+  and a recharge needs load wording outside the holder's advice sentences.
 * **Whose account.** The digits are the owner's own (``account_owned``) when the
   bank's own alert says so: the owner's account in its own words ("debited from
   your A/c XX9556", "credited to your account XX1234", ``own_last4``), the card's
@@ -690,6 +693,16 @@ def assess(
     extras: dict = {}
     toll = None
     claim = extraction.fastag if anchored_kind and klass == "bank" else None
+    if claim and not (fastag.says_fastag(subject) or fastag.says_fastag(body)):
+        claim = None  # a FASTag claim needs FASTag wording in the mail itself
+    if claim == "toll" and fastag.pays_for_load(
+        extraction.amount,
+        body,
+        [extraction.merchant, extraction.counterparty, extraction.place],
+    ):
+        claim = None  # a payment *for* a recharge: own_money makes it a transfer into the tag
+    if claim == "recharge" and not (fastag.says_news_load(subject) or fastag.says_news_load(body)):
+        claim = None  # load wording only in the holder's advice lines is no recharge
     vehicle = fastag.verified_vehicle(extraction.vehicle, body) if claim else None
     # The model says the issuer's alert is a toll; code has proven the sender (a DKIM
     # bank) and the amount, and checks the vehicle below. Its transaction_type is not

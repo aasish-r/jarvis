@@ -157,9 +157,58 @@ def plaza_in(body: str, names: list[str | None]) -> str | None:
 
 
 def time_in(body: str, stated: str | None) -> str | None:
-    """The time of day the model read, only when that exact time is written in the body."""
+    """The time of day the model read, only when that exact time is written in the body.
+
+    Returned on the 24-hour clock: "05:05:00 p.m" in the body gives "17:05:00", so the
+    same clock time in the morning and in the evening never share a key.
+    """
     match = _TIME_RE.search(stated or "")
-    return match.group(0) if match and match.group(0) in body else None
+    if not match or match.group(0) not in body:
+        return None
+    hour, minute, second = match.group(1), match.group(2), match.group(3)
+    meridiem = re.search(rf"{re.escape(match.group(0))}\s*([ap])\.?\s?m\b", body, re.IGNORECASE)
+    if meridiem and int(hour) <= 12:
+        pm = meridiem.group(1).lower() == "p"
+        hour = f"{int(hour) % 12 + (12 if pm else 0):02d}"
+    return ":".join(part for part in (hour, minute, second) if part is not None)
+
+
+# A sentence that tells the holder what to do ("To recharge your FASTag, click here",
+# "By clicking on the raise dispute/recharge links ..."): not the alert's own news.
+_ADVICE_RE = re.compile(
+    r"\bclick|\bto\s+(?:re)?charge\b|\bto\s+top[\s\-]?up\b|\bfor example\b"
+    r"|\bthrough upi\b|\bdispute\b",
+    re.IGNORECASE,
+)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def news_sentences(text: str | None) -> list[str]:
+    """The sentences of a text that are not advice to the holder."""
+    return [
+        sentence
+        for sentence in _SENTENCE_SPLIT_RE.split(text or "")
+        if sentence.strip() and not _ADVICE_RE.search(sentence)
+    ]
+
+
+def says_news_load(text: str | None) -> bool:
+    """Load wording in a sentence that is not advice (:func:`says_load`)."""
+    return any(says_load(sentence) for sentence in news_sentences(text))
+
+
+def pays_for_load(amount: str | None, body: str, payees: list[str | None]) -> bool:
+    """A payment *for* a recharge: its payee, or the sentence stating the amount, says load.
+
+    The tag's own toll alert never does; a bank debit "towards FASTAG RECHARGE PAYTM" does.
+    """
+    if any(says_load(payee) for payee in payees):
+        return True
+    digits = "".join(ch for ch in (amount or "") if ch.isdigit() or ch == ".")
+    digits = digits.removesuffix(".00").strip(".")
+    return bool(digits) and any(
+        digits in sentence and says_load(sentence) for sentence in news_sentences(body)
+    )
 
 
 # --- Wording other modules read: money put into a tag ---------------------------

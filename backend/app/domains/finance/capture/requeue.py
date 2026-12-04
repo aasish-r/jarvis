@@ -529,6 +529,16 @@ def _names_account(account: FinanceAccount, assessment: verify.Assessment) -> bo
     )
 
 
+async def _is_stored_toll(
+    db: AsyncSession, user_id: str, record: FinanceSourceRecord | None
+) -> bool:
+    """A source record whose booked candidate carries a toll key (pre-v3 readings too)."""
+    if record is None:
+        return False
+    candidate = await pipeline.candidate_for_source(db, user_id, record.id)
+    return candidate is not None and fastag.is_toll_key(candidate.reference_id)
+
+
 async def confirm_proven_accounts(db: AsyncSession, user_id: str) -> int:
     """Confirm each discovered account a stored alert proves is the owner's.
 
@@ -558,7 +568,11 @@ async def confirm_proven_accounts(db: AsyncSession, user_id: str) -> int:
         )
         proven = False
         for row in rows.scalars().all():
-            reading = _stored_reading(await own_money._record_of(db, user_id, row))
+            record = await own_money._record_of(db, user_id, row)
+            if account.kind == "wallet" and await _is_stored_toll(db, user_id, record):
+                proven = True  # the issuer charged this tag: its wallet is the owner's
+                break
+            reading = _stored_reading(record)
             if (
                 reading is not None
                 and reading[1].account_owned
