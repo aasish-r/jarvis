@@ -1169,6 +1169,17 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      of the bank or card debit that paid for it, which own-money pairing folds into that debit's
      row. A bank debit that pays *for* a recharge ("FASTAG RECHARGE PAYTM") is not a FASTag
      notice: the model leaves `fastag` null. The prompt is `email-extract-v3`.
+     **Tolls booked before v3** (on a bank account, or as a wallet `transfer`) are repaired once by
+     the owner with `python -m app.domains.finance.capture.tools fastag-repair --user-email … --dry-run`,
+     then without `--dry-run` (it is a tool, not a requeue: requeue makes no model call). It selects
+     live, captured, never-edited, posted rows whose email's subject says FASTag and that sit on a
+     non-wallet account or are a wallet transfer; re-reads each with the current prompt (one call,
+     committed before it); and, when the new reading calls a toll of the same amount, re-books the row
+     **in place** (wallet, expense, Travel, `car`/`toll`, "Toll at <plaza>", the toll key). Never an
+     amount or a new row; a row the reading does not call a toll, a row waiting on a question and a
+     paired row (`counter_account_id`, or another leg's evidence) are left alone and counted. A
+     wallet transfer that is the tag's side of a pairing was already folded into its debit row, so no
+     dangling leg remains. It prints counts only; a second run finds only the rows still not tolls.
    - **direction from the verb**: the **nearest** debit/credit verb anchoring the amount decides
      and wins over the model; a disagreement with the model's direction or type stages
      `type_conflict`; no direction at all stages `type_unclear`. **Money coming in** (income,

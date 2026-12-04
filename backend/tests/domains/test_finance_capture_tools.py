@@ -6,18 +6,21 @@ exported email still verifies exactly as the original did.
 """
 
 import json
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import select
 
-from app.domains.finance.capture import tools, verify
+from app.domains.finance import service as finance_service
+from app.domains.finance.capture import pipeline, tools, verify
 from app.domains.finance.capture.amounts import body_amounts
 from app.domains.finance.capture.anonymize import Anonymizer, leaks
 from app.domains.finance.capture.extraction import EmailExtraction
 from app.domains.finance.capture.models import FinanceSourceRecord
 from app.domains.finance.models import FinanceTransaction
 from tests.domains import finance_email_corpus as corpus
-from tests.domains.test_finance_email_pipeline import _run, _store
+from tests.domains.test_finance_account_proof import _icici_2026
+from tests.domains.test_finance_email_pipeline import _head_name, _record, _rows, _run, _store
 
 # --- Anonymizer ---------------------------------------------------------------
 
@@ -236,3 +239,145 @@ async def test_export_refuses_to_write_when_an_account_last4_survives(
     with pytest.raises(SystemExit, match="account_last4"):
         await tools.export_fixtures(db, sample_user, out=out, limit=5)
     assert not out.exists()
+
+
+# --- fastag-repair (#565) -----------------------------------------------------
+
+
+def _toll(id: str, clock: str) -> corpus.Email:
+    email = _icici_2026(id, occurred_at_text=f"Dec 03, 2026 {clock} a.m")
+    return replace(email, body=email.body.replace("10:06:00 a.m", f"{clock} a.m"))
+
+
+async def _tolls_gone_wrong(db, user_id):
+    """Two tolls booked the old way, one correct toll and one non-FASTag spend."""
+    on_bank, as_transfer, correct = (
+        _toll("t-bank", "10:06:00"),
+        _toll("t-transfer", "11:20:00"),
+        _toll("t-correct", "12:30:00"),
+    )
+    everything = (on_bank, as_transfer, correct, corpus.HDFC_CARD_FUEL)
+    await _run(db, user_id, *everything, llm=corpus.RecordedLLM(list(everything)))
+    rows = {
+        record.external_message_id: row
+        for row in await _rows(db, user_id)
+        for record in [await _record(db, user_id, row.external_ref)]
+    }
+    bank = await finance_service.create_account(
+        db,
+        user_id,
+        {"name": "ICICI Bank ••9947", "kind": "bank", "institution": "ICICI Bank", "last4": "9947"},
+    )
+    broken = rows["t-bank"]
+    broken.account_id, broken.title, broken.tags, broken.head_id = bank.id, None, [], None
+    moved = rows["t-transfer"]
+    moved.direction, moved.title, moved.tags, moved.head_id = "transfer", None, [], None
+    await db.commit()
+    return rows, (on_bank, as_transfer, correct), bank
+
+
+async def _snapshot(db, user_id):
+    return [
+        (r.id, r.account_id, r.direction, r.head_id, r.title, tuple(r.tags or []), r.amount_minor)
+        for r in await _rows(db, user_id)
+    ]
+
+
+async def test_fastag_repair_rebooks_wrong_tolls_in_place(db, sample_user):
+    user_id = sample_user.id
+    rows, emails, _bank = await _tolls_gone_wrong(db, user_id)
+    untouched = {
+        key: await _snapshot_of(db, rows[key]) for key in ("t-correct", corpus.HDFC_CARD_FUEL.id)
+    }
+    amounts = {key: row.amount_minor for key, row in rows.items()}
+    count = len(await _rows(db, user_id))
+
+    stats = await tools.fastag_repair(
+        db, user_id, dry_run=False, llm=corpus.RecordedLLM(list(emails))
+    )
+
+    assert stats["candidates"] == 2
+    assert stats["outcomes"] == {"fixed": 2}
+    assert stats["moved"] == {"bank -> wallet": 1, "wallet -> wallet": 1}
+    assert len(await _rows(db, user_id)) == count  # never a new row
+    for key in ("t-bank", "t-transfer"):
+        row = await db.get(FinanceTransaction, rows[key].id, populate_existing=True)
+        account = await finance_service.get_account(db, user_id, row.account_id)
+        assert (account.kind, account.last4) == ("wallet", "5569")
+        assert row.direction == "expense" and row.amount_minor == amounts[key]
+        assert row.title == "Toll at Kokapet toll plaza" and row.tags[:2] == ["car", "toll"]
+        assert await _head_name(db, user_id, row.head_id) == "Travel"
+        candidate = await pipeline.candidate_for_source(
+            db, user_id, (await _record(db, user_id, key)).id
+        )
+        assert candidate.reference_id.startswith("toll:TG08BG5569:")
+        assert candidate.direction == "expense"
+    for key, before in untouched.items():
+        row = await db.get(FinanceTransaction, rows[key].id, populate_existing=True)
+        assert await _snapshot_of(db, row) == before
+
+    # A second run finds nothing to repair, and no model call.
+    llm = corpus.RecordedLLM(list(emails))
+    again = await tools.fastag_repair(db, user_id, dry_run=False, llm=llm)
+    assert again["candidates"] == 0 and again["outcomes"] == {} and llm.prompts == []
+
+
+async def _snapshot_of(db, row):
+    return (row.account_id, row.direction, row.head_id, row.title, tuple(row.tags or []))
+
+
+async def test_fastag_repair_dry_run_calls_the_model_and_writes_nothing(db, sample_user):
+    user_id = sample_user.id
+    _rows_, emails, _bank = await _tolls_gone_wrong(db, user_id)
+    before = await _snapshot(db, user_id)
+    readings = {
+        record.id: record.extraction_encrypted
+        for record in (await db.execute(select(FinanceSourceRecord))).scalars()
+    }
+    llm = corpus.RecordedLLM(list(emails))
+
+    stats = await tools.fastag_repair(db, user_id, dry_run=True, llm=llm)
+
+    assert stats["outcomes"] == {"would_fix": 2}
+    assert stats["moved"] == {"bank -> wallet": 1, "wallet -> wallet": 1}
+    assert len(llm.prompts) == 2
+    assert await _snapshot(db, user_id) == before
+    after = {
+        record.id: record.extraction_encrypted
+        for record in (await db.execute(select(FinanceSourceRecord))).scalars()
+    }
+    assert after == readings
+    out = json.dumps(stats)
+    assert "TG08" not in out and "Kokapet" not in out and "9947" not in out
+
+
+async def test_fastag_repair_leaves_a_row_the_new_reading_does_not_call_a_toll(db, sample_user):
+    user_id = sample_user.id
+    rows, emails, _bank = await _tolls_gone_wrong(db, user_id)
+    not_toll = [
+        replace(email, llm={**email.llm, "fastag": None}) if email.id == "t-bank" else email
+        for email in emails
+    ]
+    before = await _snapshot_of(db, rows["t-bank"])
+
+    stats = await tools.fastag_repair(db, user_id, dry_run=False, llm=corpus.RecordedLLM(not_toll))
+
+    assert stats["outcomes"] == {"fixed": 1, "not_a_toll": 1}
+    row = await db.get(FinanceTransaction, rows["t-bank"].id, populate_existing=True)
+    assert await _snapshot_of(db, row) == before
+
+
+async def test_fastag_repair_counts_a_failed_model_call_and_goes_on(db, sample_user):
+    user_id = sample_user.id
+    _rows_, emails, _bank = await _tolls_gone_wrong(db, user_id)
+
+    stats = await tools.fastag_repair(
+        db, user_id, dry_run=False, llm=corpus.RecordedLLM(list(emails), fail={"t-bank"})
+    )
+
+    assert stats["outcomes"] == {"fixed": 1, "failed": 1}
+
+
+def test_fastag_repair_is_a_command():
+    args = tools._parser().parse_args(["fastag-repair", "--user-email", "a@b.c", "--dry-run"])
+    assert (args.command, args.dry_run) == ("fastag-repair", True)

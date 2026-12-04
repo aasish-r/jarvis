@@ -619,6 +619,9 @@ async def _fix_toll(
     }
     if resolved.rule is None:
         wanted["head_id"] = resolved.head_id  # Travel, the owner's own Head only
+    if resolved.booking_type == "expense" and row.direction == "transfer":
+        # A toll the model's "transfer" booked as money moved (#565): it is spending.
+        wanted["direction"] = "expense"
     update.update(
         {key: value for key, value in wanted.items() if value and getattr(row, key) != value}
     )
@@ -654,6 +657,8 @@ async def _fix_toll(
         candidate.account_last4 = resolved.account_last4 or candidate.account_last4
         candidate.reference_id = resolved.reference_id or candidate.reference_id
         candidate.merchant = resolved.merchant or candidate.merchant
+        if update.get("direction"):
+            candidate.direction = candidate.kind = update["direction"]
     await finance_service.update_transaction(
         db, user_id, row, update, owner_edit=False, retrip=False
     )

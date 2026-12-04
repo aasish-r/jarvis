@@ -22,6 +22,25 @@ booked is booked now if it passes, and a record that already has a candidate is
 never booked again. ``--limit`` caps the number of emails read (newest first) —
 every email is one extraction-model call.
 
+``fastag-repair`` (#565) fixes the FASTag tolls booked before prompt v3: tolls the
+old readers or the model's ``transaction_type`` put on a bank account, or booked
+as a wallet transfer. Run it once, dry run first::
+
+    python -m app.domains.finance.capture.tools fastag-repair --user-email you@example.com --dry-run
+    python -m app.domains.finance.capture.tools fastag-repair --user-email you@example.com
+
+It selects captured, live, never-edited rows whose source email's subject says
+FASTag and that sit on a non-wallet account or are an unpaired wallet transfer
+(one model call each; never the amount, never a new row). The current prompt
+re-reads the email; a row the new reading calls a toll is re-booked in place (the
+FASTag wallet, expense, Head Travel, tags ``car``/``toll``, "Toll at <plaza>", the
+toll key), every other row is left alone and counted. A row that is paired with
+another leg, or still waiting on a question, is left alone and counted. It commits
+before each model call, each row has its own savepoint, and a second run finds only
+the rows that are still not tolls. ``--dry-run`` makes the model calls and writes
+nothing; it prints would-fix / not-a-toll / failed counts and the account kinds
+moved (``bank -> wallet``).
+
 ``export-fixtures`` writes up to ``--limit`` stored emails as ANONYMISED test
 fixtures (``anonymize.Anonymizer``): account digits, names, phone numbers, VPAs,
 personal email addresses and reference ids become consistent fakes; amounts,
@@ -54,13 +73,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.models import User
-from app.domains.finance.capture import accounts, cas_tools, pipeline, processor, verify
+from app.domains.finance import places
+from app.domains.finance.capture import (
+    accounts,
+    cas_tools,
+    fastag,
+    own_money,
+    pipeline,
+    processor,
+    requeue,
+    verify,
+)
 from app.domains.finance.capture.anonymize import Anonymizer, leaks
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.extraction import extract_email
-from app.domains.finance.capture.models import FinanceSourceRecord
+from app.domains.finance.capture.models import FinanceCaptureCandidate, FinanceSourceRecord
 from app.domains.finance.capture.trust import sender_class
-from app.domains.finance.models import FinanceAccount
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
 
 GMAIL = "gmail"
 
@@ -242,6 +271,157 @@ async def reparse(
     return stats
 
 
+async def _fastag_rows(db: AsyncSession, user_id: str) -> list[tuple[str, str]]:
+    """``(row id, account kind)`` of the tolls that may be booked wrong (#565).
+
+    A live, captured, never-edited row whose source email's subject says FASTag and
+    that sits on a non-wallet account, or is a wallet ``transfer``. A paired row
+    (``counter_account_id`` set) is never one: its debit leg is a recharge.
+    """
+    result = await db.execute(
+        select(FinanceTransaction)
+        .where(
+            FinanceTransaction.user_id == user_id,
+            FinanceTransaction.deleted_at.is_(None),
+            FinanceTransaction.source == processor.GMAIL_SOURCE,
+            FinanceTransaction.user_edited.is_(False),
+            FinanceTransaction.counter_account_id.is_(None),
+            FinanceTransaction.direction.in_(("expense", "transfer")),
+        )
+        .order_by(FinanceTransaction.occurred_on, FinanceTransaction.created_at)
+    )
+    found: list[tuple[str, str]] = []
+    for row in result.scalars().all():
+        record = await own_money._record_of(db, user_id, row)
+        if record is None or not fastag.says_fastag(record.subject):
+            continue
+        account = await db.get(FinanceAccount, row.account_id) if row.account_id else None
+        kind = account.kind if account is not None else "none"
+        if kind != "wallet" or row.direction == "transfer":
+            found.append((row.id, kind))
+    return found
+
+
+async def fastag_repair(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    dry_run: bool,
+    llm: LLMClient | None = None,
+) -> dict:
+    """Re-read mis-booked FASTag tolls and re-book them in place; counts only."""
+    rows = await _fastag_rows(db, user_id)
+    context = await processor.owner_context(db, user_id, seed=not dry_run)
+    stats: dict = {
+        "candidates": len(rows),
+        "dry_run": dry_run,
+        "outcomes": Counter(),
+        "moved": Counter(),
+    }
+    await db.commit()  # never hold a write transaction across the model calls
+    if rows:
+        llm = llm or get_llm_client(settings.extraction_model)
+    model = processor.model_name(llm) if llm is not None else ""
+    for row_id, before_kind in rows:
+        row = await db.get(FinanceTransaction, row_id)
+        record = await own_money._record_of(db, user_id, row) if row is not None else None
+        if row is None or record is None:
+            stats["outcomes"]["failed"] += 1
+            continue
+        try:
+            body = decrypt_body(record.raw_body_encrypted)
+        except Exception:  # noqa: BLE001
+            stats["outcomes"]["failed"] += 1
+            continue
+        record_id, amount_minor = record.id, row.amount_minor
+        sender, subject = record.sender, record.subject
+        received_at, dkim_domain = record.received_at, record.dkim_domain
+        status = row.status
+        await db.commit()  # the model call holds no transaction
+        try:
+            extraction = await extract_email(
+                llm,
+                sender=sender,
+                subject=subject,
+                received_at=received_at,
+                body=body,
+                heads=context.head_names,
+                rules=context.rules,
+                sender_class=sender_class(dkim_domain),
+            )
+        except Exception:  # noqa: BLE001
+            stats["outcomes"]["failed"] += 1
+            continue
+        extraction = places.ground_place(extraction, body)
+        assessment = verify.assess(
+            extraction,
+            body=body,
+            dkim_domain=dkim_domain,
+            received_at=received_at,
+            subject=subject,
+        )
+        if (
+            "toll_key" not in assessment.extras
+            or assessment.action not in (verify.BOOK, verify.STAGE)
+            or assessment.booking_type != "expense"
+            or assessment.amount_minor != amount_minor
+        ):
+            stats["outcomes"]["not_a_toll"] += 1
+            continue
+        if await _paired(db, user_id, row_id, record_id):
+            stats["outcomes"]["paired_left"] += 1  # a recharge's debit leg, not a toll
+            continue
+        if status != "posted":
+            stats["outcomes"]["waiting_left"] += 1  # its open question is the owner's
+            continue
+        if dry_run:
+            stats["outcomes"]["would_fix"] += 1
+            stats["moved"][f"{before_kind} -> {assessment.account_kind}"] += 1
+            continue
+        savepoint = await db.begin_nested()
+        try:
+            record = await db.get(FinanceSourceRecord, record_id)
+            row = await db.get(FinanceTransaction, row_id, populate_existing=True)
+            if await pipeline.candidate_for_source(db, user_id, record_id) is None:
+                raise LookupError("no candidate")
+            await processor.apply_extraction(
+                db,
+                user_id,
+                record,
+                body,
+                extraction,
+                model=model,
+                context=context,
+                book=False,
+            )
+            fixed = await requeue._fix_toll(db, user_id, row, context)  # noqa: SLF001
+        except Exception:  # noqa: BLE001 - one bad row is skipped, never the run
+            await savepoint.rollback()
+            stats["outcomes"]["failed"] += 1
+            continue
+        await savepoint.commit()
+        await db.commit()
+        stats["outcomes"]["fixed" if fixed else "not_a_toll"] += 1
+        if fixed:
+            account = await db.get(FinanceAccount, row.account_id)
+            stats["moved"][f"{before_kind} -> {account.kind}"] += 1
+    return {
+        key: dict(value) if isinstance(value, Counter) else value for key, value in stats.items()
+    }
+
+
+async def _paired(db: AsyncSession, user_id: str, row_id: str, record_id: str) -> bool:
+    """Another leg's evidence sits on this row: it is a paired move, not a toll."""
+    result = await db.execute(
+        select(FinanceCaptureCandidate.id).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.transaction_id == row_id,
+            FinanceCaptureCandidate.source_record_id != record_id,
+        )
+    )
+    return result.first() is not None
+
+
 async def export_fixtures(db: AsyncSession, user: User, *, out: Path, limit: int = 200) -> dict:
     """Write anonymised fixtures for up to ``limit`` emails; returns counts only."""
     records = await _records(db, user.id, 0)
@@ -321,6 +501,9 @@ def _parser() -> argparse.ArgumentParser:
     rerun.add_argument("--user-email", required=True)
     rerun.add_argument("--dry-run", action="store_true")
     rerun.add_argument("--limit", type=int, default=0, help="newest N emails (0 = all)")
+    repair = commands.add_parser("fastag-repair", help="re-book mis-booked FASTag tolls (#565)")
+    repair.add_argument("--user-email", required=True)
+    repair.add_argument("--dry-run", action="store_true")
     export = commands.add_parser("export-fixtures", help="write anonymised fixtures")
     export.add_argument("--user-email", required=True)
     export.add_argument("--out", required=True, type=Path)
@@ -344,6 +527,8 @@ async def _main(argv: Sequence[str]) -> dict:
         user = await find_user(db, args.user_email)
         if args.command == "reparse":
             return await reparse(db, user.id, dry_run=args.dry_run, limit=args.limit)
+        if args.command == "fastag-repair":
+            return await fastag_repair(db, user.id, dry_run=args.dry_run)
         if args.command == "cas-check":
             return await cas_tools.cas_check(db, user.id, limit=args.limit, shape=args.shape)
         if args.command == "cas-requeue":
