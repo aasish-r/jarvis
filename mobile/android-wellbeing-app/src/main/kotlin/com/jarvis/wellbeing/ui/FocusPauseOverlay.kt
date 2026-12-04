@@ -68,7 +68,8 @@ enum class FocusPausePhase { ASK, SENDING, REPLIED }
 /** Everything the pause card draws. */
 data class FocusPauseUiState(
     val blockTitle: String,
-    val minutesLeft: Int,
+    /** Null for a focus session, which has no end yet. */
+    val minutesLeft: Int?,
     /** This week's change (the Weekly review behaviour), or null. */
     val change: String?,
     /** Up to three of the owner's own recent answers. */
@@ -276,7 +277,7 @@ fun FocusPauseCard(
                 .padding(horizontal = 22.dp, vertical = 22.dp),
         ) {
             Text(
-                text = "IN FOCUS · ${FocusPause.minutesLeftLabel(state.minutesLeft).uppercase()}",
+                text = FocusPause.eyebrow(state.minutesLeft),
                 style = MaterialTheme.typography.labelSmall,
                 color = tokens.textMuted,
                 modifier = Modifier.testTag("focus_pause_minutes"),

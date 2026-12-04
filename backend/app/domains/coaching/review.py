@@ -6,8 +6,12 @@ record §5.8, Slice 3). It is four steps and stops:
 1. **What happened** — counts of planned / done / dropped / open. It is never a
    score, a rate or a streak.
 2. **One pattern** — a single observation with its sample size stated out loud
-   (Ruling 3). The count is the honesty; there is no calendar window.
-3. **One change** — exactly one sentence, chosen by the user.
+   (Ruling 3). The count is the honesty; there is no calendar window. A
+   dropped-item reason pattern wins; otherwise a focus pattern (#557,
+   ``coaching/focus.py``) may take the step on its own, and a pattern the owner
+   carried in from the Focus page ("Make this next week's change") always does.
+3. **One change** — exactly one sentence, chosen by the user. A focus pattern
+   pre-fills it with its proposed change.
 4. **Next week's behaviour** — the smallest behaviour, its anchor, its bad-day
    minimum and its if–then (WOOP's last panel, Ruling 2). This step is the only
    write: it creates one ``SlotSeries`` (a behaviour *is* a series, not a new
@@ -40,6 +44,8 @@ from app.core.effects import EffectResource, write_effect
 from app.core.time import today as user_today
 from app.core.time import week_span
 from app.domains.coaching import day_items as day_items_service
+from app.domains.coaching import focus as focus_service
+from app.domains.coaching.focus_models import LessonOfferOut, PatternSource
 from app.domains.coaching.reasons import REASON_MEANINGS, Reason
 from app.domains.coaching.review_models import (
     REVIEW_COMPLETE_STEP,
@@ -65,6 +71,8 @@ BEHAVIOUR_DURATION_MINUTES = 30
 #: a pattern).
 PATTERN_MINIMUM = 2
 
+_PLANNING_SOURCE = PatternSource(kind="planning", measure="done_rate")
+
 
 @dataclass(frozen=True, slots=True)
 class WeeklyReviewNumbers:
@@ -82,6 +90,12 @@ class WeeklyReviewPattern:
 
     statement: str
     sample_size: int
+    #: The pattern's kind and measure (#557): how a change made from it is judged.
+    source: PatternSource | None = None
+    #: A focus pattern's one proposed change; step 3 is pre-filled with it.
+    proposed_change: str | None = None
+    #: The focus pattern's signal id, so a carried pattern can be recomputed.
+    pattern_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +122,8 @@ class WeeklyReviewDraft:
     change: str | None
     behaviour: WeeklyReviewBehaviour | None
     as_of: datetime
+    #: "Keep it as a lesson" when the review closes a week whose change held (#557).
+    lesson_offer: LessonOfferOut | None = None
 
 
 # --- week arithmetic ---------------------------------------------------------
@@ -201,6 +217,7 @@ def _pattern(
         return WeeklyReviewPattern(
             statement="Nothing was planned this week, so there is no pattern to name.",
             sample_size=0,
+            source=_PLANNING_SOURCE,
         )
 
     if len(reasons) >= PATTERN_MINIMUM:
@@ -215,6 +232,7 @@ def _pattern(
                     f"this week say {REASON_MEANINGS[dominant]}."
                 ),
                 sample_size=len(reasons),
+                source=PatternSource(kind="reason", measure="done_rate", subject=dominant.value),
             )
 
     unfinished = sum(unfinished_by_weekday.values())
@@ -229,11 +247,13 @@ def _pattern(
                     f"{count} of the {unfinished} items you did not keep this week were on {name}."
                 ),
                 sample_size=unfinished,
+                source=PatternSource(kind="planning", measure="done_rate", subject=name),
             )
 
     return WeeklyReviewPattern(
         statement=f"You completed {done} of the {planned} items the week asked of you.",
         sample_size=planned,
+        source=_PLANNING_SOURCE,
     )
 
 
@@ -251,7 +271,8 @@ async def _load_review(
 
 async def _create_review(db: AsyncSession, user_id: str, week_start: date) -> CoachWeeklyReview:
     """Create the draft on first read, with its numbers and pattern computed once."""
-    numbers, pattern = await _week_evidence(db, user_id, week_start)
+    numbers, planning = await _week_evidence(db, user_id, week_start)
+    pattern = await _review_pattern(db, user_id, week_start, planning)
     row = CoachWeeklyReview(
         user_id=user_id,
         week_start=week_start,
@@ -262,7 +283,7 @@ async def _create_review(db: AsyncSession, user_id: str, week_start: date) -> Co
             "dropped": numbers.dropped,
             "open": numbers.open,
         },
-        pattern={"statement": pattern.statement, "sample_size": pattern.sample_size},
+        pattern=_pattern_dict(pattern),
     )
     db.add(row)
     await db.flush()
@@ -283,13 +304,82 @@ def _numbers_from_row(row: CoachWeeklyReview) -> WeeklyReviewNumbers | None:
     )
 
 
+async def _review_pattern(
+    db: AsyncSession, user_id: str, week_start: date, planning: WeeklyReviewPattern
+) -> WeeklyReviewPattern:
+    """Step 2's one pattern: a reason pattern, else a focus pattern, else the planning one.
+
+    The focus pattern is the one the one-signal rule picks as of the end of the
+    reviewed week (or today, while that week is still running).
+    """
+    if planning.source is not None and planning.source.kind == "reason":
+        return planning
+    today = await user_today(db, user_id)
+    as_of = min(today, week_start + timedelta(days=7))
+    focus = await focus_service.select_focus_pattern(db, user_id, as_of)
+    if focus is None:
+        return planning
+    return WeeklyReviewPattern(
+        statement=focus.statement,
+        sample_size=focus.sample_size,
+        source=focus.source,
+        proposed_change=focus.proposed_change,
+        pattern_id=focus.id,
+    )
+
+
+def _pattern_dict(pattern: WeeklyReviewPattern) -> dict:
+    data: dict = {"statement": pattern.statement, "sample_size": pattern.sample_size}
+    if pattern.source is not None:
+        data["source"] = pattern.source.model_dump()
+    if pattern.proposed_change:
+        data["proposed_change"] = pattern.proposed_change
+    if pattern.pattern_id:
+        data["pattern_id"] = pattern.pattern_id
+    return data
+
+
+def _source_from(value: object) -> PatternSource | None:
+    if not isinstance(value, dict):
+        return None
+    try:
+        return PatternSource.model_validate(value)
+    except ValueError:
+        return None
+
+
+def _pattern_from_dict(data: Mapping[str, object] | None) -> WeeklyReviewPattern | None:
+    if not data:
+        return None
+    proposed = data.get("proposed_change")
+    pattern_id = data.get("pattern_id")
+    return WeeklyReviewPattern(
+        statement=str(data.get("statement", "")),
+        sample_size=int(data.get("sample_size", 0) or 0),  # type: ignore[call-overload]
+        source=_source_from(data.get("source")),
+        proposed_change=str(proposed) if proposed else None,
+        pattern_id=str(pattern_id) if pattern_id else None,
+    )
+
+
 def _pattern_from_row(row: CoachWeeklyReview) -> WeeklyReviewPattern | None:
+    return _pattern_from_dict(row.pattern)
+
+
+def _is_carried(row: CoachWeeklyReview) -> bool:
+    """A pattern carried in from the Focus page and not yet confirmed at step 2."""
+    return bool(row.pattern and row.pattern.get("carried")) and row.step <= 2
+
+
+async def _refreshed_pattern(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> dict | None:
+    """The carried pattern with its numbers recomputed now (never frozen early)."""
     if not row.pattern:
         return None
-    return WeeklyReviewPattern(
-        statement=str(row.pattern.get("statement", "")),
-        sample_size=int(row.pattern.get("sample_size", 0)),
-    )
+    today = await user_today(db, user_id)
+    fresh = await focus_service.refresh_pattern(db, user_id, today, row.pattern)
+    if fresh is None:
+        return dict(row.pattern)
+    return focus_service.pattern_dict(fresh, carried=bool(row.pattern.get("carried")))
 
 
 def _behaviour_from_row(row: CoachWeeklyReview) -> WeeklyReviewBehaviour | None:
@@ -305,16 +395,37 @@ def _behaviour_from_row(row: CoachWeeklyReview) -> WeeklyReviewBehaviour | None:
 
 
 async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> WeeklyReviewDraft:
+    """The draft as the surface sees it.
+
+    A row a carried pattern created before the weekly moment has no numbers yet:
+    they are computed on read (and stored once the review starts). A carried
+    pattern's numbers are recomputed until step 2 confirms it, and its proposed
+    change pre-fills step 3 until the owner answers it.
+    """
+    numbers = _numbers_from_row(row)
+    if numbers is None:
+        numbers, _ = await _week_evidence(db, user_id, row.week_start)
+    pattern = _pattern_from_row(row)
+    if _is_carried(row):
+        refreshed = await _refreshed_pattern(db, user_id, row)
+        if refreshed is not None:
+            pattern = _pattern_from_dict(refreshed)
+    change = row.change
+    if change is None and row.step <= 3 and pattern is not None and pattern.proposed_change:
+        change = pattern.proposed_change
     return WeeklyReviewDraft(
         id=row.id,
         week_start=row.week_start,
         week_end=row.week_start + timedelta(days=6),
         step=row.step,
-        numbers=_numbers_from_row(row),
-        pattern=_pattern_from_row(row),
-        change=row.change,
+        numbers=numbers,
+        pattern=pattern,
+        change=change,
         behaviour=_behaviour_from_row(row),
         as_of=datetime.now(UTC),
+        lesson_offer=await focus_service.lesson_offer(
+            db, user_id, row.week_start, await user_today(db, user_id)
+        ),
     )
 
 
@@ -338,6 +449,9 @@ async def current_review(
     row = await _load_review(db, user_id, start)
     if row is None:
         row = await _create_review(db, user_id, start)
+    elif row.numbers is None:
+        # A row a carried pattern made early: the review starts now, so do its numbers.
+        await _ensure_numbers(db, user_id, row)
     return await _to_draft(db, user_id, row)
 
 
@@ -517,9 +631,16 @@ async def _ensure_numbers(db: AsyncSession, user_id: str, row: CoachWeeklyReview
 
 async def _ensure_pattern(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> None:
     if row.pattern is not None:
+        if _is_carried(row):
+            # Confirming step 2 fixes the carried pattern with today's numbers.
+            confirmed = await _refreshed_pattern(db, user_id, row) or dict(row.pattern)
+            confirmed.pop("carried", None)
+            row.pattern = confirmed
+            await db.flush()
         return
-    _, pattern = await _week_evidence(db, user_id, row.week_start)
-    row.pattern = {"statement": pattern.statement, "sample_size": pattern.sample_size}
+    _, planning = await _week_evidence(db, user_id, row.week_start)
+    pattern = await _review_pattern(db, user_id, row.week_start, planning)
+    row.pattern = _pattern_dict(pattern)
     await db.flush()
 
 

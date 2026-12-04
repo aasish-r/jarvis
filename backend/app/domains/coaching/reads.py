@@ -4,7 +4,7 @@ This is deliberately not a registry. A domain that grows a detector appends one
 function to ``SIGNAL_READS``; the framework runs the tuple in order and keeps
 the deterministic selection rule in ``coaching/service.py``.
 
-Five real members are registered:
+The registered members:
 
 - ``timetable_gap_read`` (#195) — the declared-vs-inferred sleep shape gap. It
   is a thin adapter over ``app.domains.timetable.signals.declared_vs_inferred_gap``
@@ -24,6 +24,11 @@ Five real members are registered:
 - ``health_context_read`` (#187) — misses overlapping a recorded period or a
   short-sleep cluster, asked as one question and never applied silently; the
   detector lives in ``coaching/health_context.py``.
+- ``focus_pattern_read`` (#557) — the focus patterns: clean blocks by time of
+  day, the app that broke the most recent blocks, and the top pause theme, each
+  with its sample size, a minimum and one proposed change. The detectors live in
+  ``coaching/focus.py`` and read mental's focus facts (coaching reads mental,
+  never the other way round).
 
 Planned members, each landing with its own issue:
 
@@ -38,6 +43,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 
 from app.domains.coaching.context import CoachContext
+from app.domains.coaching.focus import focus_pattern_read
 from app.domains.coaching.health_context import health_context_observation
 from app.domains.coaching.reasons import read_missed_reason_mix
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
@@ -161,11 +167,13 @@ SIGNAL_READS: tuple[SignalRead, ...] = (
     sleep_deviation_read,
     health_context_read,
     task_stale_read,
+    focus_pattern_read,
 )
 
 __all__ = [
     "SIGNAL_READS",
     "SignalRead",
+    "focus_pattern_read",
     "free_block_read",
     "health_context_read",
     "task_stale_read",

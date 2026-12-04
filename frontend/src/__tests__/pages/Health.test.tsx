@@ -85,8 +85,8 @@ vi.mock("../../hooks/useAuth", () => ({
 vi.mock("../../components/AppShell", () => ({
   AppShell: () => <Outlet />,
 }));
-vi.mock("../../pages/MentalHealth", () => ({
-  MentalHealth: () => <h1>Focus blocks</h1>,
+vi.mock("../../pages/Focus", () => ({
+  Focus: () => <h1>Focus blocks</h1>,
 }));
 
 function card(key: string, title: string, extra: Partial<HealthCardData> = {}) {

@@ -24,7 +24,7 @@ from app.domains.memory.service import (
     remember,
     update_memory,
 )
-from app.domains.notifications.service import cancel_by_ref, schedule
+from app.domains.notifications.service import cancel_by_ref, schedule, send_focus_window
 from app.domains.planner.models import SessionFeedback, SlotSeries, TimeBlock, time_block_tasks
 from app.domains.planner.recurrence import (
     cadence_label,
@@ -89,11 +89,26 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+def _covers(block: TimeBlock, now: datetime) -> bool:
+    """Whether the block's time includes ``now`` (no end: still running)."""
+    if block.starts_at is None or _as_utc(block.starts_at) > now:
+        return False
+    return block.ends_at is None or now < _as_utc(block.ends_at)
+
+
 async def sync_slot_notifications(
     db: AsyncSession, block: TimeBlock, *, now: datetime | None = None
 ) -> None:
-    """Make pending reminders exactly match the current canonical slot state."""
+    """Make pending reminders exactly match the current canonical slot state.
+
+    Any change to a focus block whose time covers now (a running session, or a
+    planned block ticked, dropped, restored or moved while its window runs) also
+    wakes the owner's phone with the silent ``focus_window`` push (#557), so the
+    pause starts or stops at once rather than at the phone's next refresh.
+    """
     now = now or datetime.now(UTC)
+    if block.block_type == "focus" and _covers(block, now):
+        await send_focus_window(db, block.user_id, block.id)
     if block.status != "planned":
         for kind in _SLOT_NOTIFICATION_KINDS:
             await cancel_by_ref(db, block.user_id, kind, block.id)
@@ -918,6 +933,7 @@ async def start_focus_session(
     if task_ids:
         await _link_tasks_to_session(db, user_id, block, task_ids, add=False)
     await db.refresh(block)
+    await send_focus_window(db, user_id, block.id)
     logger.info("Focus session started id=%s user=%s", block.id, user_id)
     await _emit_day_effects(db, user_id, block, tasks=bool(task_ids))
     return block, True
@@ -938,6 +954,7 @@ async def undo_start_focus(db: AsyncSession, user_id: str, block_id: str) -> boo
     if block is None or block.status != "in_progress":
         return False
     await sync_slot_notifications(db, block)
+    await send_focus_window(db, user_id, block.id)
     await db.delete(block)
     await db.flush()
     logger.info("Focus session un-started id=%s user=%s", block_id, user_id)
@@ -952,6 +969,7 @@ async def finish_focus_session(db: AsyncSession, user_id: str, block: TimeBlock)
     block.status = "done"
     await db.flush()
     await sync_slot_notifications(db, block)
+    await send_focus_window(db, user_id, block.id)
     await db.refresh(block)
     logger.info("Focus session finished id=%s user=%s", block.id, user_id)
     await _emit_day_effects(db, user_id, block, momentum=True)
@@ -1313,6 +1331,7 @@ async def restore_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: d
     if ends_at_override is not _UNSET:
         block.ends_at = ends_at_override
     status_changed = status is not _UNSET and status != block.status
+    left_running = status_changed and block.status == "in_progress"
     if status is not _UNSET:
         block.status = status
     if cancellation_reason is not _UNSET:
@@ -1321,6 +1340,8 @@ async def restore_slot(db: AsyncSession, user_id: str, block: TimeBlock, data: d
         block.series_id = series_id
     await db.flush()
     await sync_slot_notifications(db, block)
+    if left_running:
+        await send_focus_window(db, user_id, block.id)
     await db.refresh(block)
     logger.info("Slot restored id=%s user=%s status=%s", block.id, user_id, block.status)
     await _emit_day_effects(db, user_id, block, momentum=status_changed)
@@ -1331,10 +1352,13 @@ async def cancel_slot(
     db: AsyncSession, user_id: str, block: TimeBlock, *, reason: str | None = None
 ) -> TimeBlock:
     """Soft-cancel a slot (D-11/D-16). Does NOT clear linked tasks' scheduled_date."""
+    was_running = block.status == "in_progress"
     block.status = "cancelled"
     block.cancellation_reason = reason
     await db.flush()
     await sync_slot_notifications(db, block)
+    if was_running:
+        await send_focus_window(db, user_id, block.id)
     await db.refresh(block)
     logger.info("Slot cancelled id=%s user=%s", block.id, user_id)
     await _emit_day_effects(db, user_id, block, tasks=bool(block.tasks))

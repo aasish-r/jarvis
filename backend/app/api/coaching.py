@@ -25,6 +25,7 @@ from app.core.auth.dependencies import get_user_from_jwt_or_device
 from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as user_today
+from app.domains.coaching import focus as focus_service
 from app.domains.coaching.board import (
     BOARD_OBSERVE_TRIGGERS,
     dismiss_board_signal,
@@ -631,6 +632,32 @@ async def answer_review_route(
     return _weekly_review_out(draft)
 
 
+class KeepLessonIn(BaseModel):
+    week_start: date
+
+
+class KeptLessonOut(BaseModel):
+    id: str
+    text: str
+
+
+@router.post("/review/lesson", response_model=KeptLessonOut)
+async def keep_review_lesson_route(
+    payload: KeepLessonIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> KeptLessonOut:
+    """Keep it as a lesson: save the review's lesson offer, tied to the review (AC17)."""
+    try:
+        memory = await focus_service.keep_lesson(
+            db, current_user.id, payload.week_start, await user_today(db, current_user.id)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return KeptLessonOut(id=memory.id, text=memory.text)
+
+
 # --- board coach surface (#222) ----------------------------------------------
 
 
@@ -733,28 +760,24 @@ __all__ = ["router"]
 
 # --- focus coaching (#557) ---------------------------------------------------
 #
-# Contract routes for the Focus page. The reads land in ``coaching/focus.py``
-# (#557 T6); until then these stubs raise and the routes answer 501. Coaching
-# reads mental here, never the other way round.
+# The Focus page's coaching reads (``coaching/focus.py``). Coaching reads mental
+# here, never the other way round.
 
 
 async def _focus_change(db: AsyncSession, user_id: str, today: date) -> FocusChangeOut:
-    raise NotImplementedError("focus change lands in #557 T6")
+    return await focus_service.focus_change(db, user_id, today)
 
 
 async def _focus_next(db: AsyncSession, user_id: str, today: date) -> FocusNextOut:
-    raise NotImplementedError("focus next pattern lands in #557 T6")
+    return await focus_service.focus_next(db, user_id, today)
 
 
 async def _accept_focus_next(
     db: AsyncSession, user_id: str, today: date, payload: FocusNextAcceptIn
 ) -> FocusNextAcceptOut:
-    raise NotImplementedError("focus pattern carry-in lands in #557 T6")
-
-
-def _focus_not_implemented(what: str) -> HTTPException:
-    logger.info("Coaching focus route not implemented yet: %s", what)
-    return HTTPException(status_code=501, detail=f"{what} is not available yet")
+    return await focus_service.accept_focus_next(
+        db, user_id, today, pattern_id=payload.pattern_id, theme=payload.theme
+    )
 
 
 @router.get("/focus/change", response_model=FocusChangeOut)
@@ -763,10 +786,7 @@ async def get_focus_change_route(
     db: AsyncSession = Depends(get_db),
 ) -> FocusChangeOut:
     """This week's change and whether it is working, as before-vs-since counts."""
-    try:
-        return await _focus_change(db, current_user.id, await user_today(db, current_user.id))
-    except NotImplementedError:
-        raise _focus_not_implemented("This week's change") from None
+    return await _focus_change(db, current_user.id, await user_today(db, current_user.id))
 
 
 @router.get("/focus/next", response_model=FocusNextOut)
@@ -775,10 +795,7 @@ async def get_focus_next_route(
     db: AsyncSession = Depends(get_db),
 ) -> FocusNextOut:
     """The one focus pattern to try next, or none before about two weeks of history."""
-    try:
-        return await _focus_next(db, current_user.id, await user_today(db, current_user.id))
-    except NotImplementedError:
-        raise _focus_not_implemented("Next to try") from None
+    return await _focus_next(db, current_user.id, await user_today(db, current_user.id))
 
 
 @router.post("/focus/next/accept", response_model=FocusNextAcceptOut)
@@ -794,8 +811,6 @@ async def accept_focus_next_route(
         result = await _accept_focus_next(
             db, current_user.id, await user_today(db, current_user.id), payload
         )
-    except NotImplementedError:
-        raise _focus_not_implemented("Make this next week's change") from None
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     await db.commit()

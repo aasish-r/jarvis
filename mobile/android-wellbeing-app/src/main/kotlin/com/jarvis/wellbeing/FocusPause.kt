@@ -35,6 +35,12 @@ object FocusPause {
     /** Start watching this early when a window is about to begin. */
     const val ARM_LEAD_MS: Long = 15L * 60L * 1000L
 
+    /** After a choice that left the app, how long a late usage event is ignored. */
+    const val LEAVE_GRACE_MS: Long = 3_000L
+
+    /** After voice input, how long the recognizer may still look like the app in front. */
+    const val VOICE_GRACE_MS: Long = 4_000L
+
     // --- The cached context ---------------------------------------------------
 
     /** A focus window the phone may pause in. Instants are epoch milliseconds. */
@@ -97,6 +103,8 @@ object FocusPause {
         val shortcuts = ArrayList<String>()
         val labels = root.optJSONArray("shortcuts") ?: JSONArray()
         for (i in 0 until labels.length()) {
+            // optString turns a JSON null into "null"; a null label is no shortcut.
+            if (labels.isNull(i)) continue
             val label = labels.optString(i).trim()
             if (label.isNotEmpty() && label !in shortcuts) shortcuts.add(label)
         }
@@ -134,16 +142,33 @@ object FocusPause {
 
     // --- Windows --------------------------------------------------------------
 
-    /** The window running at [nowMs] (start inclusive, end exclusive), or null. */
-    fun activeWindow(context: Context?, nowMs: Long): Window? =
-        context?.windows?.firstOrNull { it.contains(nowMs) }
+    /**
+     * The window running at [nowMs] (start inclusive, end exclusive), or null.
+     * Where windows overlap this is the server's rule (`mental/pause.py`
+     * `_running`): a live focus session wins, else the latest-started planned
+     * block. So the card's title and minutes left, and the `time_block_id` the
+     * phone posts, are the block the server records.
+     */
+    fun activeWindow(context: Context?, nowMs: Long): Window? {
+        val covering = context?.windows?.filter { it.contains(nowMs) } ?: return null
+        return covering.firstOrNull { it.source == SOURCE_SESSION }
+            ?: covering.maxByOrNull { it.startsAtMs }
+    }
+
+    const val SOURCE_SESSION = "session"
 
     /** The next window that starts after [nowMs], or null. */
     fun nextWindow(context: Context?, nowMs: Long): Window? =
         context?.windows?.filter { it.startsAtMs > nowMs }?.minByOrNull { it.startsAtMs }
 
-    /** Whole minutes left in [window], rounded up, never below zero. */
-    fun minutesLeft(window: Window, nowMs: Long): Int {
+    /**
+     * Whole minutes left in [window], rounded up, never below zero; null for a
+     * focus session. A session that is still running has no end yet: the server
+     * sends its window up to a horizon and `minutes_left: null`, so the card
+     * shows no countdown for it.
+     */
+    fun minutesLeft(window: Window, nowMs: Long): Int? {
+        if (window.source == SOURCE_SESSION) return null
         val ms = window.endsAtMs - nowMs
         if (ms <= 0) return 0
         return ((ms + 59_999L) / 60_000L).toInt()
@@ -167,13 +192,28 @@ object FocusPause {
         return if (next.startsAtMs - nowMs <= leadMs) Mode.ARM else Mode.IDLE
     }
 
+    /**
+     * When the window alarm should fire, or null for no alarm. It wakes the
+     * watcher [ARM_LEAD_MS] before the next window; once that lead has begun
+     * (the watcher should already be up) it is a fallback at the window's
+     * start. It is always after [nowMs], so the alarm never re-arms itself in
+     * a loop, and there is none when the pause cannot run on this phone.
+     */
+    fun alarmAt(context: Context?, nowMs: Long, ready: Boolean): Long? {
+        if (!ready) return null
+        val next = nextWindow(context, nowMs) ?: return null
+        val lead = next.startsAtMs - ARM_LEAD_MS
+        return if (lead > nowMs) lead else next.startsAtMs
+    }
+
     // --- The decision ---------------------------------------------------------
 
     /** Why the phone did not pause. */
     enum class Quiet { NO_CONTEXT, NO_WINDOW, NO_APP, OWN_APP, NOT_TRACKED, PAUSE_OFF, OPEN }
 
     sealed interface Decision {
-        data class Pause(val window: Window, val app: TrackedApp, val minutesLeft: Int) : Decision
+        /** [minutesLeft] is null for a focus session (no end yet). */
+        data class Pause(val window: Window, val app: TrackedApp, val minutesLeft: Int?) : Decision
 
         data class Stay(val reason: Quiet) : Decision
     }
@@ -226,26 +266,38 @@ object FocusPause {
 
         /** The owner left the paused app while the pause was up. */
         data class Dismiss(val packageName: String) : Step
+
+        /** The focus window ended (or went away) under the pause: close it, record nothing. */
+        data class Expire(val packageName: String) : Step
     }
 
     /**
      * One pause at a time. A pause shows when a pausing app is in front during
-     * a running window and no pause is up; it goes away when the owner leaves
-     * that app (home, recents, another app). While the voice recognizer is up
-     * the foreground is the recognizer, so leaving is not detected then. After
-     * a choice that leaves the app (back home, the planner), the app cannot
-     * pause again until the owner is seen outside it, so a late usage event
-     * never re-shows the pause over the home screen.
+     * a running window and no pause is up. It goes away when the owner leaves
+     * that app (home, recents, another app), and closes silently when the
+     * window ends under it: nothing pauses outside a window.
+     *
+     * Two short graces stop a stale foreground reading from acting:
+     * - after voice input the recognizer may still look like the app in front,
+     *   so leaving is not detected until the paused app or Jarvis is seen again,
+     *   or for [VOICE_GRACE_MS];
+     * - after a choice that left the app (home, the planner) a late usage event
+     *   could still show the app in front, so it cannot pause again until the
+     *   owner is seen outside it, or for [LEAVE_GRACE_MS] (a failed launch never
+     *   turns into a bypass).
      */
     class Watcher(private val ownPackage: String) {
         /** The package the pause is showing over, or null. */
         var showingPackage: String? = null
             private set
 
+        /** The system speech recognizer is up over the paused app. */
         var voiceActive: Boolean = false
+            private set
 
-        /** Left through a choice; quiet until the owner is seen outside it. */
+        private var voiceGraceUntil = 0L
         private var leaving: String? = null
+        private var leavingUntil = 0L
 
         fun tick(
             context: Context?,
@@ -254,17 +306,23 @@ object FocusPause {
             openGrants: Map<String, Long>,
         ): Step {
             leaving?.let { left ->
-                if (foregroundPackage == left) return Step.Nothing
+                if (foregroundPackage == left && nowMs < leavingUntil) return Step.Nothing
                 leaving = null
             }
             val showing = showingPackage
             if (showing != null) {
+                if (activeWindow(context, nowMs) == null) {
+                    reset()
+                    return Step.Expire(showing)
+                }
                 if (voiceActive) return Step.Nothing
-                if (foregroundPackage != null &&
-                    foregroundPackage != showing &&
-                    foregroundPackage != ownPackage
-                ) {
-                    showingPackage = null
+                if (voiceGraceUntil > 0L) {
+                    val back = foregroundPackage == showing || foregroundPackage == ownPackage
+                    if (!back && nowMs < voiceGraceUntil) return Step.Nothing
+                    voiceGraceUntil = 0L
+                }
+                if (leftFor(foregroundPackage, showing)) {
+                    reset()
                     return Step.Dismiss(showing)
                 }
                 return Step.Nothing
@@ -277,11 +335,52 @@ object FocusPause {
             return Step.Nothing
         }
 
-        /** The owner chose at the pause; the overlay is gone. */
-        fun closed(leftApp: Boolean = false) {
-            leaving = if (leftApp) showingPackage else null
+        fun voiceStarted() {
+            if (showingPackage != null) voiceActive = true
+        }
+
+        /** The recognizer answered (or was cancelled); the pause shows again. */
+        fun voiceEnded(nowMs: Long) {
+            voiceActive = false
+            voiceGraceUntil = nowMs + VOICE_GRACE_MS
+        }
+
+        /**
+         * The recognizer never answered. If the owner is outside the paused app
+         * by now, the pause ends as left ([Step.Dismiss]); otherwise it shows
+         * again ([Step.Nothing]).
+         */
+        fun voiceTimedOut(foregroundPackage: String?, nowMs: Long): Step {
+            val showing = showingPackage ?: return Step.Nothing
+            if (leftFor(foregroundPackage, showing)) {
+                reset()
+                return Step.Dismiss(showing)
+            }
+            voiceEnded(nowMs)
+            return Step.Nothing
+        }
+
+        /**
+         * The owner chose at the pause; the overlay is gone. [leftApp] is true
+         * only when Jarvis actually sent them out of the app (home, the planner).
+         */
+        fun closed(leftApp: Boolean = false, nowMs: Long = 0L) {
+            val shown = showingPackage
+            reset()
+            if (leftApp && shown != null) {
+                leaving = shown
+                leavingUntil = nowMs + LEAVE_GRACE_MS
+            }
+        }
+
+        private fun leftFor(foregroundPackage: String?, showing: String): Boolean =
+            foregroundPackage != null && foregroundPackage != showing && foregroundPackage != ownPackage
+
+        private fun reset() {
             showingPackage = null
             voiceActive = false
+            voiceGraceUntil = 0L
+            leaving = null
         }
     }
 
@@ -407,6 +506,10 @@ object FocusPause {
 
     fun minutesLeftLabel(minutes: Int): String =
         if (minutes == 1) "1 min left" else "$minutes min left"
+
+    /** The card's eyebrow: the countdown for a planned block, none for a session. */
+    fun eyebrow(minutesLeft: Int?): String =
+        if (minutesLeft == null) "IN FOCUS" else "IN FOCUS \u00b7 ${minutesLeftLabel(minutesLeft).uppercase()}"
 
     fun backLabel(blockTitle: String): String = "Back to $blockTitle"
 

@@ -15,6 +15,9 @@ from app.domains.settings.service import may_initiate
 
 logger = logging.getLogger(__name__)
 
+#: Silent, FCM-only sync message; the Android app wakes its pause watcher on it.
+FOCUS_WINDOW_KIND = "focus_window"
+
 
 def _payload(title: str, body: str) -> dict[str, str]:
     title_value = title.strip()
@@ -99,6 +102,27 @@ async def send_now(
         body=body,
         deep_link=deep_link,
         send_at=datetime.now(UTC),
+    )
+
+
+async def send_focus_window(db: AsyncSession, user_id: str, ref_id: str) -> Notification:
+    """Silent sync: tell the owner's phones a focus window started or ended.
+
+    A data-only, high-priority FCM message (never Web Push, see ``dispatch_due``)
+    that wakes the Android pause watcher so it refreshes its focus context. It
+    shows nothing, so it is not contact: no push-level or reminder gate, and not
+    an inbox kind. ``ref_id`` is the focus block; replaying it for the same block
+    resets the row to pending, so a start and then a finish each send once.
+    """
+    return await schedule(
+        db,
+        user_id,
+        kind=FOCUS_WINDOW_KIND,
+        title="Focus window",
+        body="Focus window changed",
+        deep_link="/planner",
+        send_at=datetime.now(UTC),
+        ref_id=ref_id,
     )
 
 

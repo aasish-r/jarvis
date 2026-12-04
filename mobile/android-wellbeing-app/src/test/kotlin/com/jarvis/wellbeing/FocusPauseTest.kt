@@ -103,6 +103,13 @@ class FocusPauseTest {
     }
 
     @Test
+    fun aNullShortcutIsNotTheWordNull() {
+        val json = contextJson(shortcuts = listOf("bored")).replace("\"shortcuts\": [\"bored\"]", "\"shortcuts\": [null, \"bored\"]")
+        assertTrue(json.contains("[null, \"bored\"]"))
+        assertEquals(listOf("bored"), FocusPause.parseContext(json).shortcuts)
+    }
+
+    @Test
     fun aMissingChangeOrOpenMinutesFallsBackQuietly() {
         val parsed = FocusPause.parseContext(contextJson(change = null, openMinutes = 0))
         assertNull(parsed.change)
@@ -127,6 +134,48 @@ class FocusPauseTest {
         assertNull(FocusPause.activeWindow(context, ms("2026-12-04T11:00:00Z")))
         assertNull(FocusPause.activeWindow(context, ms("2026-12-04T09:59:59Z")))
         assertNull(FocusPause.activeWindow(null, inBlock))
+    }
+
+    @Test
+    fun overlappingWindowsPickTheServersWindow() {
+        val early = window("p1", "2026-12-04T10:00:00Z", "2026-12-04T12:00:00Z", title = "Long block")
+        val late = window("p2", "2026-12-04T10:30:00Z", "2026-12-04T11:30:00Z", title = "Inner block")
+        val planned = FocusPause.parseContext(contextJson(windows = listOf(early, late)))
+        // The latest-started planned block, as mental/pause.py `_running` picks it.
+        assertEquals("p2", FocusPause.activeWindow(planned, ms("2026-12-04T10:45:00Z"))?.timeBlockId)
+        assertEquals("p1", FocusPause.activeWindow(planned, ms("2026-12-04T10:15:00Z"))?.timeBlockId)
+
+        val session = window("s1", "2026-12-04T09:50:00Z", "2026-12-04T11:50:00Z", "Focus", "session")
+        val withSession = FocusPause.parseContext(contextJson(running = session, windows = listOf(session, early, late)))
+        // A live session wins over any planned block.
+        assertEquals("s1", FocusPause.activeWindow(withSession, ms("2026-12-04T10:45:00Z"))?.timeBlockId)
+        val decision = FocusPause.decide(withSession, ms("2026-12-04T10:45:00Z"), INSTAGRAM, emptyMap(), OWN)
+        assertEquals("s1", (decision as Decision.Pause).window.timeBlockId)
+    }
+
+    @Test
+    fun aFocusSessionShowsNoCountdown() {
+        val session = window("s1", "2026-12-04T10:00:00Z", "2026-12-04T11:00:00Z", "Focus", "session")
+        val parsed = FocusPause.parseContext(contextJson(running = session))
+        val decision = FocusPause.decide(parsed, inBlock, INSTAGRAM, emptyMap(), OWN) as Decision.Pause
+        assertNull(decision.minutesLeft)
+        assertEquals("IN FOCUS", FocusPause.eyebrow(decision.minutesLeft))
+        assertEquals("IN FOCUS \u00b7 45 MIN LEFT", FocusPause.eyebrow(45))
+    }
+
+    @Test
+    fun theAlarmIsAlwaysInTheFutureAndNoneWhenThePauseCannotRun() {
+        // Well before the next window: wake the watcher 15 minutes early.
+        assertEquals(ms("2026-12-04T13:45:00Z"), FocusPause.alarmAt(context, betweenBlocks, ready = true))
+        // Inside the lead: a fallback at the window's start, never "now" again.
+        val inLead = ms("2026-12-04T13:50:00Z")
+        val at = FocusPause.alarmAt(context, inLead, ready = true)
+        assertEquals(ms("2026-12-04T14:00:00Z"), at)
+        assertTrue(at!! > inLead)
+        // Not ready (unpaired, or no overlay or usage access): no alarm at all.
+        assertNull(FocusPause.alarmAt(context, betweenBlocks, ready = false))
+        // No window left today: no alarm.
+        assertNull(FocusPause.alarmAt(context, ms("2026-12-04T16:00:00Z"), ready = true))
     }
 
     @Test
@@ -220,7 +269,7 @@ class FocusPauseTest {
     fun theVoiceRecognizerInFrontDoesNotCloseThePause() {
         val watcher = FocusPause.Watcher(OWN)
         watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
-        watcher.voiceActive = true
+        watcher.voiceStarted()
         assertEquals(
             FocusPause.Step.Nothing,
             watcher.tick(context, inBlock + 500, "com.google.android.googlequicksearchbox", emptyMap()),
@@ -250,7 +299,7 @@ class FocusPauseTest {
     fun afterGoingHomeALateUsageEventDoesNotReShowThePause() {
         val watcher = FocusPause.Watcher(OWN)
         watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
-        watcher.closed(leftApp = true)
+        watcher.closed(leftApp = true, nowMs = inBlock)
         // The launcher's resume has not been read yet: Instagram still looks in front.
         assertEquals(FocusPause.Step.Nothing, watcher.tick(context, inBlock + 500, INSTAGRAM, emptyMap()))
         // Seen at home, then opening Instagram again is a new pull and pauses.
@@ -259,6 +308,111 @@ class FocusPauseTest {
             watcher.tick(context, inBlock + 1_000, "com.google.android.apps.nexuslauncher", emptyMap()),
         )
         assertTrue(watcher.tick(context, inBlock + 9_000, INSTAGRAM, emptyMap()) is FocusPause.Step.Show)
+    }
+
+    @Test
+    fun aFailedLaunchHomeNeverBecomesABypass() {
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
+        watcher.closed(leftApp = true, nowMs = inBlock)
+        assertEquals(FocusPause.Step.Nothing, watcher.tick(context, inBlock + 2_000, INSTAGRAM, emptyMap()))
+        // Still in Instagram after the grace: going home did not happen, so it pauses again.
+        val again = watcher.tick(context, inBlock + FocusPause.LEAVE_GRACE_MS, INSTAGRAM, emptyMap())
+        assertTrue(again is FocusPause.Step.Show)
+    }
+
+    @Test
+    fun withoutALaunchThereIsNoGraceAtAll() {
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
+        watcher.closed(leftApp = false, nowMs = inBlock)
+        assertTrue(watcher.tick(context, inBlock + 500, INSTAGRAM, emptyMap()) is FocusPause.Step.Show)
+    }
+
+    @Test
+    fun aPauseStillUpWhenTheWindowEndsClosesWithoutAnOutcome() {
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, ms("2026-12-04T10:59:00Z"), INSTAGRAM, emptyMap())
+        assertEquals(
+            FocusPause.Step.Expire(INSTAGRAM),
+            watcher.tick(context, ms("2026-12-04T11:00:00Z"), INSTAGRAM, emptyMap()),
+        )
+        assertNull(watcher.showingPackage)
+        // And nothing pauses after it.
+        assertEquals(FocusPause.Step.Nothing, watcher.tick(context, ms("2026-12-04T11:00:01Z"), INSTAGRAM, emptyMap()))
+    }
+
+    @Test
+    fun theWindowEndingDuringVoiceAlsoClosesThePause() {
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, ms("2026-12-04T10:59:00Z"), INSTAGRAM, emptyMap())
+        watcher.voiceStarted()
+        assertEquals(
+            FocusPause.Step.Expire(INSTAGRAM),
+            watcher.tick(context, ms("2026-12-04T11:00:30Z"), "com.google.android.googlequicksearchbox", emptyMap()),
+        )
+        assertFalse(watcher.voiceActive)
+    }
+
+    @Test
+    fun aRefreshThatDropsTheWindowClosesThePause() {
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
+        val finishedOnTheWeb = FocusPause.parseContext(contextJson(windows = listOf(afternoon)))
+        assertEquals(
+            FocusPause.Step.Expire(INSTAGRAM),
+            watcher.tick(finishedOnTheWeb, inBlock + 500, INSTAGRAM, emptyMap()),
+        )
+    }
+
+    @Test
+    fun afterVoiceTheRecognizerStillInFrontIsNotLeaving() {
+        val recognizer = "com.google.android.googlequicksearchbox"
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
+        watcher.voiceStarted()
+        watcher.voiceEnded(inBlock + 5_000)
+        // The recognizer's resume is the last event read: not "left", the answer is kept.
+        assertEquals(FocusPause.Step.Nothing, watcher.tick(context, inBlock + 5_500, recognizer, emptyMap()))
+        // Back in Instagram: the grace ends and leaving is detected again.
+        assertEquals(FocusPause.Step.Nothing, watcher.tick(context, inBlock + 6_000, INSTAGRAM, emptyMap()))
+        assertEquals(
+            FocusPause.Step.Dismiss(INSTAGRAM),
+            watcher.tick(context, inBlock + 6_500, "com.google.android.apps.nexuslauncher", emptyMap()),
+        )
+    }
+
+    @Test
+    fun theVoiceGraceIsShort() {
+        val recognizer = "com.google.android.googlequicksearchbox"
+        val watcher = FocusPause.Watcher(OWN)
+        watcher.tick(context, inBlock, INSTAGRAM, emptyMap())
+        watcher.voiceStarted()
+        watcher.voiceEnded(inBlock)
+        assertEquals(FocusPause.Step.Nothing, watcher.tick(context, inBlock + 3_000, recognizer, emptyMap()))
+        assertEquals(
+            FocusPause.Step.Dismiss(INSTAGRAM),
+            watcher.tick(context, inBlock + FocusPause.VOICE_GRACE_MS, recognizer, emptyMap()),
+        )
+    }
+
+    @Test
+    fun aVoiceTimeoutEndsAsLeftOnlyWhenTheOwnerIsElsewhere() {
+        val away = FocusPause.Watcher(OWN)
+        away.tick(context, inBlock, INSTAGRAM, emptyMap())
+        away.voiceStarted()
+        assertEquals(
+            FocusPause.Step.Dismiss(INSTAGRAM),
+            away.voiceTimedOut("com.google.android.apps.nexuslauncher", inBlock + 60_000),
+        )
+        assertNull(away.showingPackage)
+
+        val stayed = FocusPause.Watcher(OWN)
+        stayed.tick(context, inBlock, INSTAGRAM, emptyMap())
+        stayed.voiceStarted()
+        assertEquals(FocusPause.Step.Nothing, stayed.voiceTimedOut(INSTAGRAM, inBlock + 60_000))
+        assertEquals(INSTAGRAM, stayed.showingPackage)
+        assertFalse(stayed.voiceActive)
     }
 
     // --- Choices ---------------------------------------------------------------------

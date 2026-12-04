@@ -310,3 +310,141 @@ async def test_reading_returns_the_started_draft(db, sample_user):
     assert draft is not None
     assert draft.id == started.id
     assert draft.step == 1
+
+
+# --- focus patterns and the lesson offer (#557) ----------------------------------------
+
+
+async def _focus_block(db, user_id: str, start: datetime, *, broken_by: str | None = None):
+    from app.domains.wellbeing.models import WellbeingDevice, WellbeingEvent
+
+    block = TimeBlock(
+        user_id=user_id,
+        title="Deep work",
+        block_type="focus",
+        life_area="work",
+        source="manual",
+        starts_at=start,
+        ends_at=start + timedelta(minutes=60),
+        status="done",
+    )
+    db.add(block)
+    if broken_by is not None:
+        device = (
+            await db.execute(select(WellbeingDevice).where(WellbeingDevice.user_id == user_id))
+        ).scalar_one_or_none()
+        if device is None:
+            device = WellbeingDevice(user_id=user_id, name="Pixel", token_hash="x")
+            db.add(device)
+            await db.flush()
+        opened = start + timedelta(minutes=10)
+        for kind, at in (("app_focused", opened), ("app_blurred", opened + timedelta(minutes=5))):
+            db.add(
+                WellbeingEvent(
+                    user_id=user_id,
+                    device_id=device.id,
+                    event_type=kind,
+                    app_package=broken_by,
+                    platform="android",
+                    occurred_at=at,
+                )
+            )
+    await db.flush()
+    return block
+
+
+def _nine(day: date) -> datetime:
+    return datetime.combine(day, time(9, 0))
+
+
+@pytest.fixture
+async def utc_user(db, sample_user):
+    sample_user.timezone = "UTC"
+    await db.flush()
+    return sample_user
+
+
+async def test_step_two_picks_a_focus_pattern_on_its_own(db, utc_user):
+    user_id = utc_user.id
+    week_start = _default_review_week(await user_today(db, user_id))
+    await _focus_block(db, user_id, _nine(week_start - timedelta(days=20)))
+    for offset, broken in enumerate((False, True, True, True, False, True)):
+        await _focus_block(
+            db,
+            user_id,
+            _nine(week_start + timedelta(days=offset)),
+            broken_by="com.instagram.android" if broken else None,
+        )
+
+    draft = await current_review(db, user_id)
+
+    assert draft.pattern.statement == "Instagram broke 4 of your last 6 focus blocks."
+    assert draft.pattern.sample_size == 6
+    assert draft.pattern.source.kind == "breaker_app"
+    # Step 3 is pre-filled with the pattern's one proposed change.
+    assert draft.change == draft.pattern.proposed_change
+    assert "Instagram" in draft.change
+
+
+async def test_a_reason_pattern_keeps_step_two_and_carries_its_source(db, sample_user):
+    week_start = _default_review_week(await user_today(db, sample_user.id))
+    await _seed_week(db, sample_user.id, week_start)
+
+    draft = await current_review(db, sample_user.id)
+
+    assert draft.pattern.source is not None
+    assert (draft.pattern.source.kind, draft.pattern.source.measure) == ("reason", "done_rate")
+    assert draft.change is None
+
+
+async def test_a_review_closing_a_week_whose_change_held_offers_a_lesson(client, db, utc_user):
+    from app.core.auth.service import create_token
+
+    user_id = utc_user.id
+    week_start = _default_review_week(await user_today(db, user_id))
+    reviewed = week_start - timedelta(days=7)
+    db.add(
+        CoachBehaviourContract(
+            user_id=user_id,
+            week_start=reviewed,
+            behaviour="Phone in the drawer",
+            anchor="At my desk",
+            bad_day_minimum="Ten minutes",
+            if_then="If I reach for it, I write the next step",
+        )
+    )
+    for offset in range(4):
+        await _focus_block(
+            db,
+            user_id,
+            _nine(reviewed + timedelta(days=offset)),
+            broken_by="com.instagram.android",
+        )
+    await _focus_block(db, user_id, _nine(week_start))
+
+    draft = await current_review(db, user_id)
+
+    assert draft.lesson_offer is not None
+    assert draft.lesson_offer.text == "For focus, this works: Phone in the drawer."
+    assert draft.lesson_offer.quote.startswith("opens during focus: 4 (20 min) in 7 days before")
+
+    res = await client.get(
+        "/api/coaching/review/current",
+        params={"week_start": week_start.isoformat()},
+        headers={"Authorization": f"Bearer {create_token(user_id)}"},
+    )
+    assert res.json()["lesson_offer"]["text"] == "For focus, this works: Phone in the drawer."
+
+
+async def test_no_lesson_offer_key_without_a_change(client, db, sample_user):
+    from app.core.auth.service import create_token
+
+    draft = await current_review(db, sample_user.id)
+    res = await client.get(
+        "/api/coaching/review/current",
+        params={"week_start": draft.week_start.isoformat()},
+        headers={"Authorization": f"Bearer {create_token(sample_user.id)}"},
+    )
+
+    assert res.status_code == 200
+    assert "lesson_offer" not in res.json()

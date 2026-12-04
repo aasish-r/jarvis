@@ -92,7 +92,18 @@ export async function startWeeklyReview(
   return res.data;
 }
 
-/** This week's change and before-vs-since counts (#557). 501 until it lands. */
+/** "Keep it as a lesson": the server saves the review's offer, tied to the review (#557). */
+export async function keepWeeklyLesson(
+  weekStart: string,
+): Promise<{ id: string; text: string }> {
+  const res = await api.post<{ id: string; text: string }>(
+    "/coaching/review/lesson",
+    { week_start: weekStart },
+  );
+  return res.data;
+}
+
+/** This week's change and before-vs-since counts (#557). */
 export async function getFocusChange(): Promise<FocusChange> {
   const res = await api.get<FocusChange>("/coaching/focus/change");
   return res.data;

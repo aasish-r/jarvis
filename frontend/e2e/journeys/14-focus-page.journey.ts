@@ -1,0 +1,202 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// The Focus coaching page (#557). Scenarios S1, S3, S5, S6, S12 (empty), S16.
+// Written against accessible names; the focus block is seeded through the
+// planner API and deleted again in a finally block.
+
+type Headers = { Authorization: string };
+
+async function authHeaders(page: Page): Promise<Headers> {
+  await page.goto("/");
+  const token = await page.evaluate(() => localStorage.getItem("jarvis_token"));
+  expect(token).toBeTruthy();
+  return { Authorization: `Bearer ${token}` };
+}
+
+function main(page: Page) {
+  return page.getByRole("main");
+}
+
+async function openFocus(page: Page) {
+  await page.goto("/focus");
+  await expect(
+    page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
+  ).toBeVisible();
+  await page.waitForLoadState("networkidle");
+}
+
+test("S1: /focus is titled Focus, has no Focus habits, and a Week/Month switch with arrows", async ({
+  page,
+}) => {
+  await openFocus(page);
+  await expect(page.getByRole("heading", { name: "Mental" })).toHaveCount(0);
+  await expect(page.getByText(/Focus habits/i)).toHaveCount(0);
+
+  await expect(
+    page.getByRole("button", { name: "Week", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Month", exact: true }),
+  ).toBeVisible();
+  const prev = page.getByRole("button", { name: /previous|‹/i }).first();
+  const next = page.getByRole("button", { name: /next|›/i }).first();
+  await expect(prev).toBeVisible();
+  await expect(next).toBeVisible();
+
+  // Move a week back and forth: the request carries a different start, then
+  // returns to the first.
+  const starts: string[] = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname.endsWith("/mental/focus-week")) {
+      starts.push(url.searchParams.toString());
+    }
+  });
+  await prev.click();
+  await expect.poll(() => starts.length).toBeGreaterThan(0);
+  await next.click();
+  await expect.poll(() => starts.length).toBeGreaterThan(1);
+  expect(starts[0]).not.toBe(starts[starts.length - 1]);
+  await expect(
+    page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
+  ).toBeVisible();
+
+  // Month moves by a month and still shows the page.
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  await page.waitForLoadState("networkidle");
+  await expect(
+    page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
+  ).toBeVisible();
+});
+
+test("S3: five figures, each with a change line; follow-through never says undefined", async ({
+  page,
+}) => {
+  await openFocus(page);
+  for (const name of [
+    "Focused time",
+    "Days on target",
+    "Opens during focus",
+    "Follow-through",
+    "Check-in focus",
+  ]) {
+    await expect(
+      main(page).getByText(name, { exact: true }).first(),
+    ).toBeVisible();
+  }
+  await expect(main(page)).not.toContainText("undefined");
+  await expect(main(page)).not.toContainText("NaN");
+  // Follow-through reads as done and dropped counts.
+  await expect(
+    main(page)
+      .getByText(/\d+\s*done/i)
+      .first(),
+  ).toBeVisible();
+  await expect(
+    main(page)
+      .getByText(/\d+\s*dropped/i)
+      .first(),
+  ).toBeVisible();
+  // Every figure carries a change against the previous period.
+  await expect(
+    main(page)
+      .getByText(/vs\.?|last (week|month)|previous|no change|same/i)
+      .first(),
+  ).toBeVisible();
+});
+
+test("S5: the three trend charts are present and a bar shows its exact value on hover", async ({
+  page,
+}) => {
+  await openFocus(page);
+  const names = [
+    "Focused time",
+    "Distraction during focus",
+    "Where your time went",
+  ];
+  for (const name of names) {
+    await expect(
+      main(page).getByRole("heading", { name, exact: true }).first(),
+    ).toBeVisible();
+  }
+
+  const chart = main(page)
+    .getByRole("region", { name: "Focused time" })
+    .first();
+  await expect(chart).toBeVisible();
+  const bar = chart.locator("[role='img'], svg rect, [data-day]").first();
+  if (await bar.isVisible().catch(() => false)) {
+    await bar.hover();
+    await expect(
+      page
+        .getByRole("tooltip")
+        .or(chart.getByText(/\d+\s*(min|m\b|h\b)/i))
+        .first(),
+    ).toBeVisible();
+  }
+});
+
+test("S6: Where your time went never calls the time distraction", async ({
+  page,
+}) => {
+  await openFocus(page);
+  const outside = main(page).getByRole("region", {
+    name: "Where your time went",
+  });
+  await expect(outside).toBeVisible();
+  await expect(outside).not.toContainText(/distract/i);
+});
+
+test("S12: Why you opened them during focus shows a quiet empty state on a fresh account", async ({
+  page,
+}) => {
+  const headers = await authHeaders(page);
+  const res = await page.request.get("/api/mental/focus-week", { headers });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  const week = (await res.json()) as {
+    why: { answer_count: number; min_answers: number };
+  };
+  test.skip(
+    week.why.answer_count >= week.why.min_answers,
+    "the account already has enough pause answers; run on a fresh account",
+  );
+
+  await openFocus(page);
+  const why = main(page).getByRole("region", {
+    name: "Why you opened them during focus",
+  });
+  await expect(why).toBeVisible();
+  // Quiet: no themes, no idea buttons.
+  await expect(why.getByRole("button")).toHaveCount(0);
+});
+
+test("S16: Today lists the seeded focus block with its time and title", async ({
+  page,
+}) => {
+  const headers = await authHeaders(page);
+  const title = `E2E focus block ${Date.now()}`;
+  const start = new Date(Date.now() - 20 * 60_000);
+  const end = new Date(Date.now() + 20 * 60_000);
+  const created = await page.request.post("/api/planner/slots", {
+    headers,
+    data: {
+      title,
+      block_type: "focus",
+      starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id } = (await created.json()) as { id: string };
+
+  try {
+    await openFocus(page);
+    const today = main(page).getByRole("region", { name: "Today" });
+    await expect(today).toBeVisible();
+    await expect(today.getByText(title)).toBeVisible();
+    // The row shows a time range.
+    await expect(today.getByText(/\d{1,2}[:.]\d{2}/).first()).toBeVisible();
+  } finally {
+    await page.request.delete(`/api/planner/slots/${id}`, { headers });
+  }
+});

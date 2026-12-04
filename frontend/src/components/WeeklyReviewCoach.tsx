@@ -1,5 +1,8 @@
 import { useState } from "react";
-import type { WeeklyReviewDraft } from "../types/coaching";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepWeeklyLesson } from "../api/coaching";
+import { queryKeys } from "../lib/queryKeys";
+import type { LessonOffer, WeeklyReviewDraft } from "../types/coaching";
 import {
   useStartWeeklyReview,
   useWeeklyReview,
@@ -38,6 +41,10 @@ const STEP_TITLES = [
  * does not carry the card as permanent noise.
  *
  * There is no milestone rung and no fifth WOOP turn.
+ *
+ * When the review closes a week whose change held, the server attaches a
+ * `lesson_offer` (#557): "Keep it as a lesson" saves it as a Memory lesson under
+ * Planning with the evidence as its quote, through the ordinary memory create.
  */
 export function WeeklyReviewCoach({
   weeklyMoment = false,
@@ -89,6 +96,12 @@ export function WeeklyReviewCoach({
         {draft.week_start} to {draft.week_end}
       </Text>
       <Divider className="my-3" />
+      {draft.lesson_offer ? (
+        <LessonOfferBlock
+          offer={draft.lesson_offer}
+          weekStart={draft.week_start}
+        />
+      ) : null}
       {draft.step === 1 ? (
         <StepNumbers
           draft={draft}
@@ -123,6 +136,61 @@ export function WeeklyReviewCoach({
 }
 
 type AnswerFn = ReturnType<typeof useWeeklyReviewAnswer>["mutate"];
+
+function LessonOfferBlock({
+  offer,
+  weekStart,
+}: {
+  offer: LessonOffer;
+  weekStart: string;
+}) {
+  const queryClient = useQueryClient();
+  const save = useMutation({
+    mutationFn: () => keepWeeklyLesson(weekStart),
+    onSuccess: () =>
+      Promise.all(
+        [
+          queryKeys.coaching.weeklyReview(),
+          queryKeys.memories(),
+          queryKeys.mental.all(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
+  });
+
+  return (
+    <div className="mb-3 space-y-1" aria-label="Last week's change held">
+      <Text as="p" variant="body-strong">
+        Last week's change held
+      </Text>
+      <Text as="p" variant="muted">
+        {offer.quote}
+      </Text>
+      {save.isSuccess ? (
+        <Text as="p" variant="dim">
+          Saved as a lesson under Planning.
+        </Text>
+      ) : (
+        <>
+          <Text as="p" variant="body">
+            {offer.text}
+          </Text>
+          <Button
+            variant="gold-outline"
+            loading={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            Keep it as a lesson
+          </Button>
+          {save.isError ? (
+            <Text as="p" variant="dim">
+              Could not save the lesson. Try again.
+            </Text>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
 
 function StepNumbers({
   draft,
