@@ -44,7 +44,6 @@ test("the top navigation moves between the main sections", async ({ page }) => {
   for (const [verb, url] of [
     ["Reflect", /\/journal$/],
     ["Health", /\/health$/],
-    ["Focus", /\/focus$/],
     ["Planner", /\/tasks$/],
     ["Money", /\/money$/],
   ] as const) {
@@ -52,7 +51,15 @@ test("the top navigation moves between the main sections", async ({ page }) => {
     await expect(page).toHaveURL(url);
   }
 
-  // One Health entry and a Focus entry; the old labels are gone (#555).
+  // Focus sits under Reflect, beside Journal (#557), not on the bar itself.
+  await expect(
+    nav.getByRole("link", { name: "Focus", exact: true }),
+  ).toHaveCount(0);
+  await nav.getByRole("link", { name: /^Reflect/ }).hover();
+  await page.getByRole("link", { name: "Focus", exact: true }).click();
+  await expect(page).toHaveURL(/\/focus$/);
+
+  // One Health entry; the old labels are gone (#555).
   for (const old of ["Physical", "Mental", "Wholistic Health View"]) {
     await expect(nav.getByRole("link", { name: old, exact: true })).toHaveCount(
       0,
