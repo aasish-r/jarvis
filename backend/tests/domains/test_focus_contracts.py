@@ -191,7 +191,7 @@ async def test_tracked_items_carry_pause_enabled(client, db, sample_user):
 # --- routes exist with their auth plane and answer 501 until implemented ---------
 
 
-async def test_focus_week_and_target_answer_501_until_implemented(client, sample_user):
+async def test_focus_week_and_target_routes_use_the_user_plane(client, sample_user):
     headers = _headers(sample_user.id)
 
     week = await client.get("/api/mental/focus-week?start=2026-12-01&period=month", headers=headers)
@@ -201,8 +201,9 @@ async def test_focus_week_and_target_answer_501_until_implemented(client, sample
         json={"direction": "raise", "to_minutes": 135},
     )
 
-    assert week.status_code == 501
-    assert accept.status_code == 501
+    assert week.status_code == 200
+    # No offer is on the table, so accepting one conflicts.
+    assert accept.status_code == 409
     assert (
         await client.get("/api/mental/focus-week?period=year", headers=headers)
     ).status_code == 422
