@@ -209,11 +209,49 @@ test("S16: Today lists the seeded focus block with its time and title", async ({
   }
 });
 
+/** The ways a reply may state a number of minutes: "125 minutes", "2h 5m", "2 hours and 5 minutes". */
+function spoken(minutes: number): RegExp {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const min = String.raw`\s*(?:m\b|mins?\b|minutes?\b)`;
+  const hr = String.raw`\s*(?:h\b|hrs?\b|hours?\b)`;
+  const forms = [String.raw`\b${minutes}${min}`];
+  if (h > 0) {
+    forms.push(
+      m === 0
+        ? String.raw`\b${h}${hr}`
+        : String.raw`\b${h}${hr}[\s,]*(?:and\s+)?${m}${min}`,
+    );
+  }
+  return new RegExp(forms.join("|"), "i");
+}
+
 test("S18: asking how focus went this week answers with the Focus page's figure", async ({
   page,
 }) => {
   test.slow();
   const headers = await authHeaders(page);
+  // This Monday in the browser's local date.
+  const monday = await page.evaluate(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
+  const focused = async (): Promise<number> => {
+    const res = await page.request.get(
+      `/api/mental/focus-week?start=${monday}&period=week`,
+      { headers },
+    );
+    expect(res.ok(), await res.text()).toBeTruthy();
+    const week = (await res.json()) as {
+      figures: { focused_minutes: { value: number } };
+    };
+    return Math.round(week.figures.focused_minutes.value);
+  };
+  // The shared account may already hold focus this week: measure from it.
+  const before = await focused();
+
   const now = Date.now();
   const created = await page.request.post("/api/planner/slots", {
     headers,
@@ -228,22 +266,9 @@ test("S18: asking how focus went this week answers with the Focus page's figure"
   const { id } = (await created.json()) as { id: string };
 
   try {
-    // This Monday in the browser's local date.
-    const monday = await page.evaluate(() => {
-      const d = new Date();
-      d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-      const pad = (n: number) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    });
-    const res = await page.request.get(
-      `/api/mental/focus-week?start=${monday}&period=week`,
-      { headers },
-    );
-    expect(res.ok(), await res.text()).toBeTruthy();
-    const week = (await res.json()) as {
-      figures: { focused_minutes: { value: number } };
-    };
-    expect(week.figures.focused_minutes.value).toBe(45);
+    const total = await focused();
+    expect(total - before).toBe(45);
+    const figure = spoken(total);
 
     await page.goto("/");
     await page.waitForLoadState("networkidle");
@@ -274,14 +299,11 @@ test("S18: asking how focus went this week answers with the Focus page's figure"
     };
     await expect
       .poll(reply, { timeout: 90_000, intervals: [2_000] })
-      .toMatch(/\b45\s*(m\b|min)/);
+      .toMatch(figure);
     expect(await reply()).not.toMatch(/Nothing was saved/);
     // The Pane's transcript shows that same answer.
     await expect(
-      page
-        .getByTestId("conversation-transcript")
-        .getByText(/\b45\s*(m\b|min)/)
-        .first(),
+      page.getByTestId("conversation-transcript").getByText(figure).first(),
     ).toBeVisible();
   } finally {
     await page.request.delete(`/api/planner/slots/${id}`, { headers });
