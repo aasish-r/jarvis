@@ -18,7 +18,15 @@ and all silent before ``MIN_HISTORY_DAYS`` of focus history:
 - **pause theme** — the top "why" theme ("17 of your 51 answers at the pause: …"),
   measured as ``theme_answers``.
 
-One pattern is picked by the existing one-signal rule (``service.select_signal``).
+Consent: every focus pattern reads day-plan structure, so
+``detect_focus_patterns`` — the one path every detector read goes through (the
+signal read, "Next to try", the review's step 2, a carry-in by id) — returns
+nothing while ``calendar_timetable`` is off.
+
+On the page and in the review, one pattern is picked by the one-signal rule's
+selection order alone (priority, then id), ignoring raise state: the chat opener
+and the board raise the same signals and start their cooldown, and that must not
+blank "Next to try". That pick is a pure read — it writes no signal state.
 
 **This week's change** is the behaviour contract whose ``week_start`` is the
 Monday *before* the current week (a contract's week is the week that was
@@ -43,7 +51,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.effects import EffectResource, write_effect
 from app.core.time import local_day_window_utc, user_tz, week_span
 from app.domains.coaching import day_items as day_items_service
-from app.domains.coaching.context import CoachContext, coach_context
+from app.domains.coaching.context import CoachContext
 from app.domains.coaching.focus_models import (
     FocusChangeContract,
     FocusChangeOut,
@@ -63,10 +71,11 @@ from app.domains.coaching.review_models import (
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
 from app.domains.memory.models import Memory
 from app.domains.memory.service import remember
+from app.domains.mental.focus_week import period_bounds
 from app.domains.mental.models import FocusPause
 from app.domains.mental.pause_themes import MIN_ANSWERS, read_theme_summary
 from app.domains.mental.reality_overlay import FocusBlockFact, FocusFacts, load_focus_facts
-from app.domains.mental.schemas import FocusTheme
+from app.domains.mental.schemas import FocusPeriod, FocusTheme
 from app.domains.planner.models import TimeBlock
 from app.domains.settings.consent import ConsentFamily
 from app.domains.settings.service import may_read
@@ -319,7 +328,14 @@ async def _has_history(db: AsyncSession, user_id: str, today: date, tz: ZoneInfo
 async def detect_focus_patterns(
     db: AsyncSession, user_id: str, today: date, *, now: datetime | None = None
 ) -> list[FocusDetection]:
-    """Every grounded focus pattern, or none before ``MIN_HISTORY_DAYS`` of history."""
+    """Every grounded focus pattern, or none before ``MIN_HISTORY_DAYS`` of history.
+
+    Consent: focus blocks are day-plan structure, so every focus pattern sits under
+    ``calendar_timetable`` like the other planner-derived reads. The check lives
+    here because every path that shows a focus pattern goes through this read.
+    """
+    if not await may_read(db, user_id, ConsentFamily.CALENDAR_TIMETABLE):
+        return []
     tz = await user_tz(db, user_id)
     if not await _has_history(db, user_id, today, tz):
         return []
@@ -337,13 +353,7 @@ async def detect_focus_patterns(
 
 
 async def focus_pattern_read(ctx: CoachContext) -> Sequence[Signal]:
-    """The focus patterns as a ``SignalRead`` on ``SIGNAL_READS``.
-
-    Consent: focus blocks are day-plan structure, so the read sits under
-    ``calendar_timetable`` like the other planner-derived reads.
-    """
-    if not await may_read(ctx.db, ctx.user_id, ConsentFamily.CALENDAR_TIMETABLE):
-        return ()
+    """The focus patterns as a ``SignalRead`` on ``SIGNAL_READS`` (consent is checked inside)."""
     detections = await detect_focus_patterns(ctx.db, ctx.user_id, ctx.today)
     return tuple(detection.signal for detection in detections)
 
@@ -351,21 +361,24 @@ async def focus_pattern_read(ctx: CoachContext) -> Sequence[Signal]:
 async def select_focus_pattern(
     db: AsyncSession, user_id: str, today: date, *, now: datetime | None = None
 ) -> FocusPatternOut | None:
-    """The one focus pattern the existing one-signal rule picks, or ``None``."""
-    # Imported here: ``service`` imports ``reads``, which imports this module.
-    from app.domains.coaching.service import select_signal
+    """The one focus pattern for the page and the review, or ``None``.
 
+    Chosen by the one-signal rule's selection order alone (priority, due date, id),
+    ignoring raise state: a pattern the chat opener or the board raised is in its
+    cooldown there, not here. A pure read: no signal state is written.
+    """
     detections = await detect_focus_patterns(db, user_id, today, now=now)
     if not detections:
         return None
-    by_id = {detection.signal.id: detection.pattern for detection in detections}
-
-    async def _read(_ctx: CoachContext) -> Sequence[Signal]:
-        return [detection.signal for detection in detections]
-
-    ctx = await coach_context(db, user_id, today=today)
-    chosen = await select_signal(ctx, reads=(_read,), now=now)
-    return by_id.get(chosen.id) if chosen is not None else None
+    chosen = min(
+        detections,
+        key=lambda detection: (
+            detection.signal.priority,
+            detection.signal.due_at or date.min,
+            detection.signal.id,
+        ),
+    )
+    return chosen.pattern
 
 
 async def focus_next(
@@ -375,17 +388,72 @@ async def focus_next(
     return FocusNextOut(pattern=await select_focus_pattern(db, user_id, today, now=now))
 
 
+def _norm(label: str) -> str:
+    return " ".join(label.split()).casefold()
+
+
+async def _theme_from_answers(
+    db: AsyncSession, user_id: str, first: date, last: date, wanted: str
+) -> tuple[FocusTheme, int] | None:
+    """The theme as counted straight from the answers, with no minimum (an explicit choice)."""
+    tz = await user_tz(db, user_id)
+    start, _ = local_day_window_utc(tz, first)
+    _, end = local_day_window_utc(tz, last)
+    rows = (
+        await db.execute(
+            select(FocusPause.theme, FocusPause.reason, FocusPause.answer)
+            .where(
+                FocusPause.user_id == user_id,
+                FocusPause.outcome == "answered",
+                FocusPause.occurred_at >= start,
+                FocusPause.occurred_at < end,
+            )
+            .order_by(FocusPause.occurred_at.desc(), FocusPause.id.desc())
+        )
+    ).all()
+    members = [row for row in rows if row.theme and _norm(row.theme) == wanted]
+    if not members:
+        return None
+    reasons = Counter(row.reason for row in members if row.reason)
+    theme = FocusTheme(
+        label=members[0].theme,
+        count=len(members),
+        example_quote=members[0].answer or members[0].theme,
+        reason=reasons.most_common(1)[0][0] if reasons else None,
+    )
+    return theme, len(rows)
+
+
 async def theme_pattern(
-    db: AsyncSession, user_id: str, today: date, label: str
+    db: AsyncSession,
+    user_id: str,
+    today: date,
+    label: str,
+    *,
+    start: date | None = None,
+    period: FocusPeriod | None = None,
 ) -> FocusPatternOut | None:
-    """A "why" theme as a pattern, matched case-insensitively among the period's themes."""
-    first, last = _window(today)
+    """A "why" theme as a pattern, matched case-insensitively.
+
+    Matched over the period the "why" card showed (``start`` and ``period``, the
+    same bounds mental's card used), else over the ``HISTORY_DAYS`` up to and
+    including today. A theme the card listed matches as the card drew it (its idea
+    is the proposed change); an explicit choice below the card's minimum is still
+    counted from the answers, so any theme the owner can see carries in.
+    """
+    if start is not None:
+        first, last = period_bounds(start, period or "week")
+    else:
+        first, last = today - timedelta(days=HISTORY_DAYS), today
+    wanted = _norm(label)
     why = await read_theme_summary(db, user_id, first, last)
-    wanted = " ".join(label.split()).casefold()
     for theme in why.themes:
-        if " ".join(theme.label.split()).casefold() == wanted:
+        if _norm(theme.label) == wanted:
             return _theme_detection(theme, why.answer_count).pattern
-    return None
+    counted = await _theme_from_answers(db, user_id, first, last, wanted)
+    if counted is None:
+        return None
+    return _theme_detection(*counted).pattern
 
 
 async def find_pattern(
@@ -395,16 +463,21 @@ async def find_pattern(
     *,
     pattern_id: str | None = None,
     theme: str | None = None,
+    start: date | None = None,
+    period: FocusPeriod | None = None,
     now: datetime | None = None,
 ) -> FocusPatternOut | None:
-    """A pattern by its id (from ``/focus/next``) or a "why" theme by its label."""
+    """A pattern by its id (from ``/focus/next``) or a "why" theme by its label.
+
+    ``start`` and ``period`` name the period the "why" card showed the theme for.
+    """
     if pattern_id:
         for detection in await detect_focus_patterns(db, user_id, today, now=now):
             if detection.signal.id == pattern_id:
                 return detection.pattern
         return None
     if theme and theme.strip():
-        return await theme_pattern(db, user_id, today, theme)
+        return await theme_pattern(db, user_id, today, theme, start=start, period=period)
     return None
 
 
@@ -446,17 +519,19 @@ def pattern_dict(pattern: FocusPatternOut, *, carried: bool) -> dict:
 async def carry_into_review(
     db: AsyncSession, user_id: str, today: date, pattern: FocusPatternOut
 ) -> date:
-    """Put the pattern on the coming Weekly review's step 2; step 3 is pre-filled from it.
+    """Put the pattern on the review the owner will be walked through next.
 
-    The coming review is the one held at this week's weekly moment (it reviews the
-    current week). When that review has already passed step 2, the pattern goes to
-    the following week's. Only the pattern is stored: the review's numbers stay
-    unset until the weekly moment, and the pattern's own numbers are recomputed
-    whenever the draft is read before step 2 is confirmed.
+    That is the review the Weekly review opens by default (``review_week`` with no
+    week: last week's on every day but Sunday, this week's on Sunday) while it is
+    at step 2 or earlier; once it has passed step 2, the following week's. Step 3
+    is suggested from the pattern. Only the pattern is stored: a review not yet
+    started keeps its numbers unset until it starts, and the pattern's own numbers
+    are recomputed whenever the draft is read before step 2 is confirmed. Returns
+    the review's ``week_start``.
     """
-    week = week_span(today)[0]
+    week = default_review_week(today)
     row = await _review_row(db, user_id, week)
-    if row is not None and row.step > 2:
+    while row is not None and row.step > 2:
         week += timedelta(days=7)
         row = await _review_row(db, user_id, week)
     if row is None:
@@ -476,19 +551,34 @@ async def accept_focus_next(
     *,
     pattern_id: str | None = None,
     theme: str | None = None,
+    start: date | None = None,
+    period: FocusPeriod | None = None,
     now: datetime | None = None,
 ) -> FocusNextAcceptOut:
     """``POST /focus/next/accept``: carry a pattern or a theme into the coming review.
 
     ``ValueError`` when the pattern is no longer showing or the theme is unknown.
     """
-    pattern = await find_pattern(db, user_id, today, pattern_id=pattern_id, theme=theme, now=now)
+    pattern = await find_pattern(
+        db, user_id, today, pattern_id=pattern_id, theme=theme, start=start, period=period, now=now
+    )
     if pattern is None:
         if pattern_id:
             raise ValueError("That pattern is no longer showing.")
         raise ValueError("That theme is not among your pause answers.")
     week = await carry_into_review(db, user_id, today, pattern)
     return FocusNextAcceptOut(week_start=week, pattern=pattern)
+
+
+def default_review_week(today: date) -> date:
+    """The week the Weekly review opens on by default.
+
+    Sunday is the weekly moment, so the week that is ending is the subject; every
+    other day reviews the week that ended on the previous Sunday. ``review`` uses
+    this same rule (it imports this module, so the rule lives here).
+    """
+    monday = week_span(today)[0]
+    return monday if today.weekday() == 6 else monday - timedelta(days=7)
 
 
 async def _review_row(db: AsyncSession, user_id: str, week: date) -> CoachWeeklyReview | None:
@@ -821,6 +911,7 @@ __all__ = [
     "change_source",
     "compare",
     "comparison_statement",
+    "default_review_week",
     "detect_focus_patterns",
     "find_pattern",
     "focus_change",

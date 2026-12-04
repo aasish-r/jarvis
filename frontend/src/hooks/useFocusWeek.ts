@@ -48,8 +48,14 @@ export function useAcceptFocusNext() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: FocusNextAccept) => acceptFocusNext(body),
+    // The accept rewrites a Weekly review row too, so that draft is stale as well.
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["coaching", "focus"] }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["coaching", "focus"] }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.coaching.weeklyReview(),
+        }),
+      ]),
   });
 }
 

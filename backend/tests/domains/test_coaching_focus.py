@@ -269,7 +269,8 @@ async def test_accept_carries_the_pattern_into_the_coming_review(client, db, sam
 
     assert res.status_code == 200
     body = res.json()
-    monday = week_span(today)[0]
+    # The review the Weekly review opens by default (last week's but on Sunday).
+    monday = focus.default_review_week(today)
     assert body["week_start"] == monday.isoformat()
     assert body["pattern"]["statement"] == "Instagram broke 4 of your last 6 focus blocks."
 
@@ -286,10 +287,12 @@ async def test_accept_carries_the_pattern_into_the_coming_review(client, db, sam
     assert draft is not None
     assert draft.pattern.statement == "Instagram broke 5 of your last 6 focus blocks."
     assert draft.pattern.source.kind == "breaker_app"
-    assert draft.change == body["pattern"]["proposed_change"]
+    # Suggested for step 3, never reported as the chosen change.
+    assert draft.suggested_change == body["pattern"]["proposed_change"]
+    assert draft.change is None
     assert draft.numbers is not None
 
-    # Starting the review stores its numbers; step 2 confirms the pattern; step 3 pre-filled.
+    # Starting the review stores its numbers; step 2 confirms the pattern; step 3 suggested.
     started = await current_review(db, sample_user.id, week_start=monday)
     assert started.numbers is not None and row.numbers is not None
     await answer_step(db, sample_user.id, monday, 1, {})
@@ -297,7 +300,13 @@ async def test_accept_carries_the_pattern_into_the_coming_review(client, db, sam
     assert at_three.step == 3
     assert "carried" not in row.pattern
     assert at_three.pattern.statement == "Instagram broke 5 of your last 6 focus blocks."
-    assert at_three.change == body["pattern"]["proposed_change"]
+    assert at_three.change is None
+    assert at_three.suggested_change == body["pattern"]["proposed_change"]
+
+    # Once step 3 is answered the change is the owner's and the suggestion goes away.
+    at_four = await answer_step(db, sample_user.id, monday, 3, {"change": "Phone in a drawer"})
+    assert at_four.change == "Phone in a drawer"
+    assert at_four.suggested_change is None
 
 
 async def test_accept_a_why_theme(client, db, sample_user):
@@ -330,9 +339,11 @@ async def test_accept_a_why_theme(client, db, sample_user):
     }
     assert pattern["statement"] == "6 of your 12 answers at the pause: “Needed a break”."
     assert pattern["reason"] == "capacity"
-    draft = await read_review(db, sample_user.id, week_start=week_span(today)[0])
+    assert res.json()["week_start"] == focus.default_review_week(today).isoformat()
+    draft = await read_review(db, sample_user.id, week_start=focus.default_review_week(today))
     assert draft.pattern.statement == pattern["statement"]
-    assert draft.change == pattern["proposed_change"]
+    assert draft.suggested_change == pattern["proposed_change"]
+    assert draft.change is None
 
 
 async def test_accept_unknown_pattern_or_theme_is_404_and_empty_is_422(client, db, sample_user):
@@ -349,10 +360,10 @@ async def test_accept_unknown_pattern_or_theme_is_404_and_empty_is_422(client, d
     assert (unknown.status_code, theme.status_code, empty.status_code) == (404, 404, 422)
 
 
-async def test_accept_after_this_weeks_review_passed_step_two_goes_to_next_week(db, sample_user):
+async def test_accept_after_the_default_review_passed_step_two_goes_to_the_next(db, sample_user):
     today = await user_today(db, sample_user.id)
     await _seed_breaker(db, sample_user, today)
-    monday = week_span(today)[0]
+    monday = focus.default_review_week(today)
     db.add(CoachWeeklyReview(user_id=sample_user.id, week_start=monday, step=4, numbers={}))
     await db.flush()
 
@@ -361,6 +372,162 @@ async def test_accept_after_this_weeks_review_passed_step_two_goes_to_next_week(
     )
 
     assert accepted.week_start == monday + timedelta(days=7)
+
+
+async def test_accept_lands_in_the_review_the_owner_is_walked_through(db, sample_user):
+    """The Weekly review opened with no week (the chat's follow-up) shows it at step 2."""
+    today = await user_today(db, sample_user.id)
+    await _seed_breaker(db, sample_user, today)
+    # A started default review still at step 2 takes the pattern in place of its own.
+    monday = focus.default_review_week(today)
+    await current_review(db, sample_user.id)
+    await answer_step(db, sample_user.id, monday, 1, {})
+
+    accepted = await focus.accept_focus_next(
+        db, sample_user.id, today, pattern_id="focus_breaker_app:focus_app:Instagram"
+    )
+
+    assert accepted.week_start == monday
+    opened = await current_review(db, sample_user.id)
+    assert opened.week_start == monday
+    assert opened.step == 2
+    assert opened.pattern.statement == "Instagram broke 4 of your last 6 focus blocks."
+    assert opened.suggested_change == accepted.pattern.proposed_change
+    assert opened.change is None
+
+
+async def test_a_theme_the_card_shows_for_this_week_carries_in(client, db, sample_user):
+    """Answers given today: the 28 days up to yesterday hold none, the card's week does."""
+    today = await user_today(db, sample_user.id)
+    device = await _device(db, sample_user)
+    for minute in range(6):
+        await _answer(db, sample_user, device, _at(today, 0, minute), "Needed a break")
+    for minute in range(4):
+        await _answer(db, sample_user, device, _at(today, 0, 10 + minute), "bored")
+
+    res = await client.post(
+        "/api/coaching/focus/next/accept",
+        headers=_headers(sample_user.id),
+        json={"theme": "Needed a break", "start": today.isoformat(), "period": "week"},
+    )
+
+    assert res.status_code == 200
+    assert res.json()["pattern"]["statement"] == (
+        "6 of your 10 answers at the pause: “Needed a break”."
+    )
+
+
+async def test_a_theme_the_card_shows_for_a_past_month_carries_in(client, db, sample_user):
+    today = await user_today(db, sample_user.id)
+    month = (today.replace(day=1) - timedelta(days=40)).replace(day=1)
+    device = await _device(db, sample_user)
+    for hour in range(7):
+        await _answer(db, sample_user, device, _at(month + timedelta(days=2), 8 + hour), "stuck")
+    for hour in range(3):
+        await _answer(db, sample_user, device, _at(month + timedelta(days=3), 8 + hour), "news")
+
+    res = await client.post(
+        "/api/coaching/focus/next/accept",
+        headers=_headers(sample_user.id),
+        json={"theme": "stuck", "start": month.isoformat(), "period": "month"},
+    )
+
+    assert res.status_code == 200
+    assert res.json()["pattern"]["statement"] == "7 of your 10 answers at the pause: “stuck”."
+
+
+async def test_an_explicitly_chosen_theme_needs_no_minimum(db, sample_user):
+    today = await user_today(db, sample_user.id)
+    device = await _device(db, sample_user)
+    for minute in range(3):
+        await _answer(db, sample_user, device, _at(today, 0, minute), "stuck", "unclear")
+    await _answer(db, sample_user, device, _at(today, 0, 5), "bored")
+
+    accepted = await focus.accept_focus_next(db, sample_user.id, today, theme="Stuck")
+
+    assert accepted.pattern.statement == "3 of your 4 answers at the pause: “stuck”."
+    assert accepted.pattern.reason is not None and accepted.pattern.reason.value == "unclear"
+
+
+# --- raise state and consent (Wave 2 review) -------------------------------------------
+
+
+async def _signal_states(db, user_id: str) -> int:
+    from app.domains.coaching.models import CoachingSignalState
+
+    return len(
+        (
+            await db.execute(
+                select(CoachingSignalState).where(CoachingSignalState.user_id == user_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def test_next_to_try_ignores_a_raise_cooldown_and_never_writes(client, db, sample_user):
+    from app.domains.coaching.models import CoachingSignalState
+
+    today = await user_today(db, sample_user.id)
+    await _seed_breaker(db, sample_user, today)
+    # The chat opener raised it a moment ago: its cooldown runs there, not on the page.
+    db.add(
+        CoachingSignalState(
+            user_id=sample_user.id,
+            kind=focus.BREAKER_KIND,
+            ref_type="focus_app",
+            ref_id="Instagram",
+            last_raised_at=datetime.now(UTC).replace(tzinfo=None),
+            raised_count=1,
+        )
+    )
+    await db.flush()
+
+    res = await client.get("/api/coaching/focus/next", headers=_headers(sample_user.id))
+
+    assert res.status_code == 200
+    assert res.json()["pattern"]["statement"] == "Instagram broke 4 of your last 6 focus blocks."
+    assert await _signal_states(db, sample_user.id) == 1
+    # The review's step 2 offers it too, and starting the review writes no signal state.
+    draft = await current_review(db, sample_user.id, week_start=week_span(today)[0])
+    assert draft.pattern.statement == "Instagram broke 4 of your last 6 focus blocks."
+    assert await _signal_states(db, sample_user.id) == 1
+
+
+async def test_a_page_read_writes_no_signal_state(client, db, sample_user):
+    today = await user_today(db, sample_user.id)
+    await _seed_breaker(db, sample_user, today)
+
+    res = await client.get("/api/coaching/focus/next", headers=_headers(sample_user.id))
+
+    assert res.json()["pattern"] is not None
+    assert await _signal_states(db, sample_user.id) == 0
+
+
+async def test_no_focus_pattern_anywhere_without_calendar_consent(client, db, sample_user):
+    from app.domains.coaching.context import coach_context
+    from app.domains.settings.service import get_or_create, update_settings
+
+    today = await user_today(db, sample_user.id)
+    await _seed_breaker(db, sample_user, today)
+    settings = await get_or_create(db, sample_user.id)
+    await update_settings(db, settings, {"coach_sources": {"calendar_timetable": False}})
+    headers = _headers(sample_user.id)
+
+    next_res = await client.get("/api/coaching/focus/next", headers=headers)
+    accept = await client.post(
+        "/api/coaching/focus/next/accept",
+        headers=headers,
+        json={"pattern_id": "focus_breaker_app:focus_app:Instagram"},
+    )
+    draft = await current_review(db, sample_user.id, week_start=week_span(today)[0])
+    read = await focus.focus_pattern_read(await coach_context(db, sample_user.id, today=today))
+
+    assert next_res.json()["pattern"] is None
+    assert accept.status_code == 404
+    assert draft.pattern is not None and draft.pattern.source.kind != "breaker_app"
+    assert read == ()
 
 
 # --- this week's change (AC4) ----------------------------------------------------------

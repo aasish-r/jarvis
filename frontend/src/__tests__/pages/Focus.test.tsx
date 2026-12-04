@@ -163,11 +163,11 @@ function Probe() {
   return null;
 }
 
-function renderPage(initial = "/focus?period=week&start=2026-11-30") {
+function renderPage(
+  initial = "/focus?period=week&start=2026-11-30",
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const spine = { send } as unknown as ConversationState;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   return render(
     <MemoryRouter initialEntries={[initial]}>
       <Probe />
@@ -392,12 +392,18 @@ describe("Focus page", () => {
     await waitFor(() =>
       expect(acceptFocusNext).toHaveBeenCalledWith({
         theme: "too hard to start",
+        start: "2026-11-30",
+        period: "week",
       }),
     );
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         expect.stringContaining("Start with the smallest step."),
       ),
+    );
+    // The follow-up names the review the pattern landed in.
+    expect(send).toHaveBeenCalledWith(
+      expect.stringContaining("Weekly review for the week starting 2026-12-07"),
     );
   });
 
@@ -414,6 +420,67 @@ describe("Focus page", () => {
     renderPage();
     expect(await screen.findByText("Put deep work before lunch")).toBeVisible();
     expect(screen.getByText("(12 blocks)")).toBeVisible();
+  });
+
+  it("states a pause-theme pattern's sample in answers, not blocks", async () => {
+    vi.mocked(getFocusNext).mockResolvedValue({
+      pattern: {
+        id: "p2",
+        statement: "5 of your 12 answers at the pause: “stuck”.",
+        sample_size: 12,
+        proposed_change: "Write the first small step",
+        source: { kind: "pause_theme", measure: "theme_answers" },
+      },
+    });
+    renderPage();
+    expect(await screen.findByText("Write the first small step")).toBeVisible();
+    expect(screen.getByText("(12 answers)")).toBeVisible();
+    expect(screen.queryByText(/blocks\)/)).toBeNull();
+  });
+
+  it("carrying a pattern in marks the Weekly review stale too", async () => {
+    vi.mocked(getFocusNext).mockResolvedValue({
+      pattern: {
+        id: "p1",
+        statement: "Instagram broke 4 of your last 6 focus blocks.",
+        sample_size: 6,
+        proposed_change: "Log out of Instagram",
+        source: { kind: "breaker_app", measure: "app_breaks" },
+      },
+    });
+    vi.mocked(acceptFocusNext).mockResolvedValue({
+      week_start: "2026-11-23",
+      pattern: {
+        id: "p1",
+        statement: "Instagram broke 4 of your last 6 focus blocks.",
+        sample_size: 6,
+        proposed_change: "Log out of Instagram",
+        source: { kind: "breaker_app", measure: "app_breaks" },
+      },
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(["coaching", "review", "2026-11-23"], { step: 2 });
+    renderPage(undefined, client);
+    const next = await screen.findByTestId("focus-next");
+    fireEvent.click(
+      await within(next).findByRole("button", {
+        name: "Make this next week's change",
+      }),
+    );
+    await waitFor(() =>
+      expect(acceptFocusNext).toHaveBeenCalledWith({ pattern_id: "p1" }),
+    );
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["coaching", "review", "2026-11-23"])
+          ?.isInvalidated,
+      ).toBe(true),
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.stringContaining("Weekly review for the week starting 2026-11-23"),
+    );
   });
 
   it("offers a target change, accepts it, and refetches on 409", async () => {

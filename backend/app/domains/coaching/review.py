@@ -11,7 +11,8 @@ record §5.8, Slice 3). It is four steps and stops:
    ``coaching/focus.py``) may take the step on its own, and a pattern the owner
    carried in from the Focus page ("Make this next week's change") always does.
 3. **One change** — exactly one sentence, chosen by the user. A focus pattern
-   pre-fills it with its proposed change.
+   offers its proposed change as ``suggested_change``; ``change`` stays empty
+   until the user answers step 3, so a suggestion is never reported as chosen.
 4. **Next week's behaviour** — the smallest behaviour, its anchor, its bad-day
    minimum and its if–then (WOOP's last panel, Ruling 2). This step is the only
    write: it creates one ``SlotSeries`` (a behaviour *is* a series, not a new
@@ -92,7 +93,7 @@ class WeeklyReviewPattern:
     sample_size: int
     #: The pattern's kind and measure (#557): how a change made from it is judged.
     source: PatternSource | None = None
-    #: A focus pattern's one proposed change; step 3 is pre-filled with it.
+    #: A focus pattern's one proposed change; step 3 suggests it.
     proposed_change: str | None = None
     #: The focus pattern's signal id, so a carried pattern can be recomputed.
     pattern_id: str | None = None
@@ -119,9 +120,13 @@ class WeeklyReviewDraft:
     step: int
     numbers: WeeklyReviewNumbers | None
     pattern: WeeklyReviewPattern | None
+    #: The user's own answer to step 3; ``None`` until they give it.
     change: str | None
     behaviour: WeeklyReviewBehaviour | None
     as_of: datetime
+    #: The pattern's proposed change, offered at step 3 until it is answered (#557).
+    #: A suggestion, never the chosen change.
+    suggested_change: str | None = None
     #: "Keep it as a lesson" when the review closes a week whose change held (#557).
     lesson_offer: LessonOfferOut | None = None
 
@@ -143,10 +148,10 @@ def _default_review_week(today: date) -> date:
     the previous Sunday.
 
     Only the weekly moment looks at the current week; a review started any other
-    day is for a completed week, so its numbers cannot move under the draft.
+    day is for a completed week, so its numbers cannot move under the draft. The
+    rule lives in ``focus`` so the Focus page's carry-in lands in this same review.
     """
-    monday = week_span(today)[0]
-    return monday if today.weekday() == 6 else monday - timedelta(days=7)
+    return focus_service.default_review_week(today)
 
 
 def _week_days(week_start: date) -> list[date]:
@@ -309,8 +314,9 @@ async def _review_pattern(
 ) -> WeeklyReviewPattern:
     """Step 2's one pattern: a reason pattern, else a focus pattern, else the planning one.
 
-    The focus pattern is the one the one-signal rule picks as of the end of the
-    reviewed week (or today, while that week is still running).
+    The focus pattern is the first in the one-signal rule's order (raise state
+    ignored, read-only) as of the end of the reviewed week (or today, while that
+    week is still running).
     """
     if planning.source is not None and planning.source.kind == "reason":
         return planning
@@ -399,8 +405,9 @@ async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> W
 
     A row a carried pattern created before the weekly moment has no numbers yet:
     they are computed on read (and stored once the review starts). A carried
-    pattern's numbers are recomputed until step 2 confirms it, and its proposed
-    change pre-fills step 3 until the owner answers it.
+    pattern's numbers are recomputed until step 2 confirms it. A focus pattern's
+    proposed change is offered as ``suggested_change`` until step 3 is answered;
+    ``change`` is only ever the owner's stored answer.
     """
     numbers = _numbers_from_row(row)
     if numbers is None:
@@ -410,9 +417,11 @@ async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> W
         refreshed = await _refreshed_pattern(db, user_id, row)
         if refreshed is not None:
             pattern = _pattern_from_dict(refreshed)
-    change = row.change
-    if change is None and row.step <= 3 and pattern is not None and pattern.proposed_change:
-        change = pattern.proposed_change
+    suggested = (
+        pattern.proposed_change
+        if row.change is None and row.step <= 3 and pattern is not None
+        else None
+    )
     return WeeklyReviewDraft(
         id=row.id,
         week_start=row.week_start,
@@ -420,9 +429,10 @@ async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> W
         step=row.step,
         numbers=numbers,
         pattern=pattern,
-        change=change,
+        change=row.change,
         behaviour=_behaviour_from_row(row),
         as_of=datetime.now(UTC),
+        suggested_change=suggested,
         lesson_offer=await focus_service.lesson_offer(
             db, user_id, row.week_start, await user_today(db, user_id)
         ),

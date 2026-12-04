@@ -166,18 +166,33 @@ describe("WeeklyReviewCoach", () => {
     ).toBeInTheDocument();
   });
 
-  it("pre-fills step 3 with the carried pattern's proposed change", () => {
+  it("pre-fills step 3 with the carried pattern's suggested change", () => {
     useWeeklyReviewMock.mockReturnValue({
       data: {
         ...base,
         step: 3,
-        change: "Before each block, write the first small step on the task.",
+        change: null,
+        suggested_change:
+          "Before each block, write the first small step on the task.",
       },
     });
     render(<WeeklyReviewCoach weeklyMoment />);
     expect(screen.getByRole("textbox")).toHaveValue(
       "Before each block, write the first small step on the task.",
     );
+  });
+
+  it("prefers the owner's own answer over the suggestion at step 3", () => {
+    useWeeklyReviewMock.mockReturnValue({
+      data: {
+        ...base,
+        step: 3,
+        change: "Phone in a drawer",
+        suggested_change: "Log out of Instagram",
+      },
+    });
+    render(<WeeklyReviewCoach weeklyMoment />);
+    expect(screen.getByRole("textbox")).toHaveValue("Phone in a drawer");
   });
 
   it("offers to keep a change that held as a Planning lesson", async () => {

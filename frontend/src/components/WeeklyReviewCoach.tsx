@@ -282,7 +282,10 @@ function StepChange({
   onAnswer: AnswerFn;
   pending: boolean;
 }) {
-  const [change, setChange] = useState(draft.change ?? "");
+  // A focus pattern's proposed change is a suggestion: it pre-fills the box only.
+  const [change, setChange] = useState(
+    draft.change ?? draft.suggested_change ?? "",
+  );
   return (
     <div>
       <Text as="p" variant="body">

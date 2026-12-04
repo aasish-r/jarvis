@@ -23,6 +23,7 @@ import {
   useMarkAsWork,
 } from "../hooks/useFocusWeek";
 import { addDays, isValidIsoDate, mondayOf, todayLocalIso } from "../lib/dates";
+import type { FocusNextAccept } from "../types/coaching";
 import type { FocusPeriod, FocusTheme } from "../types/mental";
 import {
   Banner,
@@ -97,12 +98,13 @@ export function Focus() {
     void send(message);
   };
 
-  const makeChange = async (body: { pattern_id?: string; theme?: string }) => {
+  const makeChange = async (body: FocusNextAccept) => {
     try {
       const res = await acceptNext.mutateAsync(body);
       reveal();
+      // Name the review it landed in, so the Weekly review that opens shows it.
       void send(
-        `I want to make this next week's change: ${res.pattern.proposed_change} Walk me through it in my Weekly review.`,
+        `I want to make this next week's change: ${res.pattern.proposed_change} Walk me through it in my Weekly review for the week starting ${res.week_start}.`,
       );
     } catch (error) {
       toast({
@@ -186,7 +188,9 @@ export function Focus() {
           <WhereTimeWent week={week} />
           <WhyCard
             why={week.why}
-            onMakeChange={(t) => void makeChange({ theme: t.label })}
+            onMakeChange={(t) =>
+              void makeChange({ theme: t.label, start, period })
+            }
             onAskJarvis={themeAsk}
             onMarkAsWork={(id) =>
               markAsWork.mutate(id, {

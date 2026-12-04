@@ -142,7 +142,13 @@ export interface WeeklyReviewDraft {
   step: number;
   numbers: WeeklyReviewNumbers | null;
   pattern: WeeklyReviewPattern | null;
+  /** The owner's own answer to step 3; null until they give it. */
   change: string | null;
+  /**
+   * A focus pattern's proposed change, offered at step 3 until it is answered.
+   * A suggestion, never the chosen change.
+   */
+  suggested_change?: string | null;
   behaviour: WeeklyReviewBehaviour | null;
   as_of: string;
   /** Set when the review closes a week whose change held: "Keep it as a lesson". */
@@ -235,10 +241,16 @@ export interface FocusNext {
 export interface FocusNextAccept {
   pattern_id?: string | null;
   theme?: string | null;
+  /** With `theme`: the period the "why" card showed it for, so it always matches. */
+  start?: string | null;
+  period?: "week" | "month" | null;
 }
 
 export interface FocusNextAccepted {
-  /** Monday of the review week whose step 2 will show it. */
+  /**
+   * Monday of the review week whose step 2 will show it: the review the Weekly
+   * review opens next (last week's, or the following one once it passed step 2).
+   */
   week_start: string;
   pattern: FocusPattern;
 }

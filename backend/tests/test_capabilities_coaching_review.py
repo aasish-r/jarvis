@@ -85,3 +85,43 @@ async def test_the_capability_completes_the_review(db, sample_user):
 
     assert result.output["step"] == 5
     assert result.output["behaviour"]["anchor"] == "After my morning coffee"
+
+
+async def test_the_view_reports_a_suggested_change_apart_from_the_chosen_one(db, sample_user):
+    """A focus pattern's proposed change is a suggestion: step 3 still needs an answer."""
+    from app.domains.coaching.review_models import CoachWeeklyReview
+
+    week = await _current_week_start(db, sample_user.id)
+    db.add(
+        CoachWeeklyReview(
+            user_id=sample_user.id,
+            week_start=week,
+            step=2,
+            numbers={"planned": 0, "done": 0, "dropped": 0, "open": 0},
+            pattern={
+                "statement": "Instagram broke 4 of your last 6 focus blocks.",
+                "sample_size": 6,
+                "source": {"kind": "breaker_app", "measure": "app_breaks", "subject": "Instagram"},
+                "proposed_change": "Log out of Instagram before each block.",
+            },
+        )
+    )
+    await db.flush()
+
+    at_two = await review_week_capability.run(_ctx(db, sample_user), ReviewWeekInput())
+    assert at_two.output["step"] == 2
+    assert at_two.output["change"] is None
+    assert at_two.output["suggested_change"] == "Log out of Instagram before each block."
+
+    at_three = await review_week_capability.run(
+        _ctx(db, sample_user), ReviewWeekInput(advance=ReviewAdvance(step=2))
+    )
+    assert at_three.output["change"] is None
+    assert "suggestion" in at_three.output["next_step"]
+
+    at_four = await review_week_capability.run(
+        _ctx(db, sample_user),
+        ReviewWeekInput(advance=ReviewAdvance(step=3, answer={"change": "Phone in a drawer"})),
+    )
+    assert at_four.output["change"] == "Phone in a drawer"
+    assert at_four.output["suggested_change"] is None

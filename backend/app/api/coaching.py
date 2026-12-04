@@ -56,6 +56,7 @@ from app.domains.coaching.review import WeeklyReviewDraft
 from app.domains.coaching.review import answer_step as answer_review_step
 from app.domains.coaching.review import current_review as current_weekly_review
 from app.domains.coaching.review import read_review as read_weekly_review
+from app.domains.mental.schemas import FocusPeriod
 from app.domains.settings.service import (
     get_coach_methods,
     get_coach_sources,
@@ -276,9 +277,14 @@ class WeeklyReviewDraftOut(BaseModel):
     step: int
     numbers: WeeklyReviewNumbersOut | None = None
     pattern: WeeklyReviewPatternOut | None = None
+    #: The owner's own answer to step 3; null until they give it.
     change: str | None = None
     behaviour: WeeklyReviewBehaviourOut | None = None
     as_of: str
+    #: A focus pattern's proposed change, offered at step 3 until it is answered.
+    #: A suggestion, never the chosen change (#557). Left off the wire when there is
+    #: none (optional in the TS type).
+    suggested_change: str | None = Field(default=None, exclude_if=lambda v: v is None)
     #: Set when the review closes a week whose change held: "Keep it as a lesson".
     #: Left off the wire when there is no offer (optional in the TS type).
     lesson_offer: LessonOfferOut | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -320,6 +326,7 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
             else None
         ),
         change=draft.change,
+        suggested_change=draft.suggested_change,
         behaviour=(
             WeeklyReviewBehaviourOut(
                 text=draft.behaviour.text,
@@ -772,11 +779,28 @@ async def _focus_next(db: AsyncSession, user_id: str, today: date) -> FocusNextO
     return await focus_service.focus_next(db, user_id, today)
 
 
+class FocusNextAcceptBody(FocusNextAcceptIn):
+    """The accept body plus the period the "why" card showed a theme for (#557 T12).
+
+    ``start`` and ``period`` are the Focus page's own period; a theme is matched over
+    the same days the card used, so any theme the owner can see carries in.
+    """
+
+    start: date | None = None
+    period: FocusPeriod | None = None
+
+
 async def _accept_focus_next(
-    db: AsyncSession, user_id: str, today: date, payload: FocusNextAcceptIn
+    db: AsyncSession, user_id: str, today: date, payload: FocusNextAcceptBody
 ) -> FocusNextAcceptOut:
     return await focus_service.accept_focus_next(
-        db, user_id, today, pattern_id=payload.pattern_id, theme=payload.theme
+        db,
+        user_id,
+        today,
+        pattern_id=payload.pattern_id,
+        theme=payload.theme,
+        start=payload.start,
+        period=payload.period,
     )
 
 
@@ -800,7 +824,7 @@ async def get_focus_next_route(
 
 @router.post("/focus/next/accept", response_model=FocusNextAcceptOut)
 async def accept_focus_next_route(
-    payload: FocusNextAcceptIn,
+    payload: FocusNextAcceptBody,
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ) -> FocusNextAcceptOut:
