@@ -445,6 +445,10 @@ class PauseRequest(BaseModel):
     def _check(self) -> "PauseRequest":
         if (self.domain is None) == (self.app_package is None):
             raise ValueError("Provide exactly one of 'domain' or 'app_package'")
+        if self.platform == "web" and self.domain is None:
+            raise ValueError("A web pause names its site in 'domain'")
+        if self.platform == "android" and self.app_package is None:
+            raise ValueError("An android pause names its app in 'app_package'")
         has_answer = bool((self.answer or "").strip()) or bool((self.shortcut or "").strip())
         if self.outcome == "answered" and not has_answer:
             raise ValueError("An answered pause needs an 'answer' or a 'shortcut'")

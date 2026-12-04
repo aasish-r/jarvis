@@ -333,3 +333,17 @@ def test_openapi_publishes_the_focus_contracts():
     assert "lesson_offer" in _schema_props("WeeklyReviewDraftOut")
     assert "source" in _schema_props("WeeklyReviewPatternOut")
     assert "pause_enabled" in _schema_props("TrackedDomainResponse")
+
+
+@pytest.mark.parametrize(
+    ("platform", "identifier"),
+    [("web", {"app_package": "com.instagram.android"}), ("android", {"domain": "reddit.com"})],
+)
+def test_pause_request_ties_platform_to_its_identifier(platform, identifier):
+    """A web pause names a site and an android pause names an app; a mismatch is refused."""
+    from pydantic import ValidationError
+
+    from app.domains.mental.schemas import PauseRequest
+
+    with pytest.raises(ValidationError):
+        PauseRequest(outcome="back", platform=platform, **identifier)

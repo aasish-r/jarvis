@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domains.coaching.reasons import Reason
+
 #: Where a pattern came from: block timing, the app that broke blocks, a pause theme,
 #: a dropped-item reason, or a non-focus planning pattern.
 PatternKind = Literal["timing", "breaker_app", "pause_theme", "reason", "planning"]
@@ -87,8 +89,8 @@ class FocusPatternOut(BaseModel):
     #: The one change it proposes, in Weekly review terms.
     proposed_change: str
     source: PatternSource
-    #: Optional coaching ``Reason`` value the pattern matches.
-    reason: str | None = None
+    #: Optional coaching ``Reason`` the pattern matches (the closed taxonomy, #178).
+    reason: Reason | None = None
 
 
 class FocusNextOut(BaseModel):

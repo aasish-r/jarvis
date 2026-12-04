@@ -19,7 +19,7 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 
 ## Model and invariants
 
-- `FocusPause`: who (`user_id`), which device (`device_id`, FK `wellbeing_devices` `ON DELETE CASCADE`), when (`occurred_at`, UTC), `platform` (`android` | `web`) with `app_package` or `domain`, the interrupted block (`time_block_id`, FK `time_blocks` `ON DELETE SET NULL`), `outcome` (`back` | `skip` | `answered`), the `answer` text, its `theme` label in the owner's words, an optional coaching `reason` value, and the reply shown (`reply_headline`, `reply_body`). Every outcome is recorded, so "Back to work" can be counted.
+- `FocusPause`: who (`user_id`), which device (`device_id`, FK `wellbeing_devices` `ON DELETE CASCADE`), when (`occurred_at`, UTC), `platform` (`android` | `web`) with `app_package` or `domain`, the interrupted block (`time_block_id`, FK `time_blocks` `ON DELETE SET NULL`; SQLite does not enforce it and the planner deletes blocks with `db.delete`, so readers treat a pause whose block no longer exists as unattributed), `outcome` (`back` | `skip` | `answered`), the `answer` text, its `theme` label in the owner's words, an optional coaching `reason` value, and the reply shown (`reply_headline`, `reply_body`). Every outcome is recorded, so "Back to work" can be counted.
 - `reality_overlay` marks an open "big" at ≥5 minutes (300 s).
 
 ## Decisions (#557)
