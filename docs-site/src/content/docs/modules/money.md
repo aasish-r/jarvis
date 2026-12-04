@@ -29,7 +29,7 @@ Connect Gmail from the empty state ("Connect Gmail to fill Money") or the Gmail 
 
 ### Card names
 
-Jarvis names a credit card from its bank's own mail, for example "HDFC Regalia Gold ••9649" or "Amazon Pay ICICI ••8003". It never replaces a name you chose. For a card whose mail never names it, the notification bell asks once, "What do you call HDFC Bank Credit Card ••6148?", and you answer right there. You can rename any card in Money settings, or tell the Assistant ("call ••6148 my Millennia card"). Either way there is an **Undo**.
+Jarvis names a credit card from its bank's own mail, for example "HDFC Regalia Gold ••9649" or "Amazon Pay ICICI ••8003". It never replaces a name you chose. For a card whose mail never names it, the notification bell asks once, "What do you call HDFC Bank Credit Card ••6148?", and you answer right there. You can rename any card in Money settings, or tell the Assistant ("call ••6148 my Millennia card"), which offers an **Undo**.
 
 ### Log an expense
 
