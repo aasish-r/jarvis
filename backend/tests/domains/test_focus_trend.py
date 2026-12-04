@@ -56,7 +56,7 @@ async def test_follow_through_zero_total_is_zero_rate(db, sample_user):
     assert follow_through.rate == 0.0
 
 
-async def test_trend_loops_per_day_and_flags_below_baseline(db, sample_user):
+async def test_trend_flags_below_baseline_per_day(db, sample_user):
     start = date(2026, 6, 16)
     end = date(2026, 6, 20)
     first = TimeBlock(**_block_kwargs(start, 9, user_id=sample_user.id, status="done"))
@@ -142,3 +142,72 @@ async def test_focus_dashboard_formats_block_times_in_local_time(db, sample_user
     dashboard = await get_focus_dashboard(db, sample_user.id, day)
     assert dashboard["blocks"][0]["start_time"] == "09:00"
     assert dashboard["blocks"][0]["end_time"] == "10:00"
+
+
+async def test_trend_reads_a_month_in_as_many_queries_as_a_day(db, sample_user):
+    """One batched read per source, never one query set per day (#557)."""
+    from sqlalchemy import event
+
+    sample_user.timezone = "UTC"
+    for offset in range(28):
+        db.add(
+            TimeBlock(
+                **_block_kwargs(
+                    date(2026, 6, 1) + timedelta(days=offset), 9, user_id=sample_user.id
+                )
+            )
+        )
+    await db.flush()
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = db.bind.sync_engine
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        await compute_trend(db, sample_user.id, date(2026, 6, 1), date(2026, 6, 1))
+        one_day = len(statements)
+        statements.clear()
+        month = await compute_trend(db, sample_user.id, date(2026, 6, 1), date(2026, 6, 28))
+        many_days = len(statements)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+
+    assert many_days == one_day
+    assert len(month.days) == 28
+    assert month.plan_vs_reality.planned_min == 28 * 60
+
+
+async def test_trend_counts_distraction_in_focus_only(db, sample_user):
+    """Tracked use outside every focus block is not an open or a slipped minute."""
+    from app.domains.wellbeing.models import WellbeingDevice, WellbeingEvent
+
+    sample_user.timezone = "UTC"
+    day = date(2026, 6, 20)
+    db.add(TimeBlock(**_block_kwargs(day, 9, user_id=sample_user.id)))
+    device = WellbeingDevice(user_id=sample_user.id, name="Chrome", token_hash="x")
+    db.add(device)
+    await db.flush()
+    for kind, hour, minute in (
+        ("tab_focused", 9, 10),
+        ("tab_blurred", 9, 20),
+        ("tab_focused", 21, 0),
+        ("tab_blurred", 21, 30),
+    ):
+        db.add(
+            WellbeingEvent(
+                user_id=sample_user.id,
+                device_id=device.id,
+                event_type=kind,
+                domain="reddit.com",
+                platform="web",
+                occurred_at=datetime(2026, 6, 20, hour, minute, tzinfo=UTC),
+            )
+        )
+    await db.flush()
+
+    trend = await compute_trend(db, sample_user.id, day, day, now=datetime(2026, 6, 21, tzinfo=UTC))
+
+    only = trend.days[0]
+    assert (only.opens, only.in_block_distraction_minutes, only.focused_min) == (1, 10, 50)
