@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { LoanCard } from "../../components/finance/LoanCard";
+import { LoanLines } from "../../components/finance/LoanCard";
 import type { FinanceLoan, FinanceLoans } from "../../types/finance";
 
 function loan(over: Partial<FinanceLoan> = {}): FinanceLoan {
@@ -51,39 +51,46 @@ function homeLoan(): FinanceLoan {
   });
 }
 
-describe("LoanCard", () => {
-  it("shows a loan against securities with limit, cover and collateral", () => {
-    render(<LoanCard loans={data(loan())} />);
-    const card = screen.getByTestId("money-loans");
+function openLine(id: string) {
+  fireEvent.click(
+    within(screen.getByTestId(`money-loan-line-${id}`)).getAllByRole(
+      "button",
+    )[0],
+  );
+}
+
+describe("LoanLines", () => {
+  it("shows lender, owed and cover on the line, and the rest when opened", () => {
+    render(<LoanLines loans={data(loan())} />);
+    const line = screen.getByTestId("money-loan-line-a1");
+    expect(line).toHaveTextContent("Loan · Bajaj Finserv");
     expect(screen.getByTestId("loan-owed")).toHaveTextContent("₹9,80,000");
-    expect(screen.getByTestId("loan-kind")).toHaveTextContent(
-      "Loan against securities · Bajaj Finserv",
-    );
-    expect(screen.getByTestId("loan-limit")).toHaveTextContent("₹12,00,000");
+    expect(line).toHaveTextContent("cover 122.45%");
+    expect(screen.queryByTestId("loan-shortfall")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("loan-can-draw")).not.toBeInTheDocument();
+
+    openLine("a1");
     expect(screen.getByTestId("loan-can-draw")).toHaveTextContent("₹2,20,000");
     expect(screen.getByTestId("loan-cover")).toHaveTextContent("122.45%");
     expect(screen.getByTestId("loan-collateral")).toHaveTextContent(
       "₹24,00,000",
     );
-    expect(card).toHaveTextContent("as of 15 Nov");
+    expect(line).toHaveTextContent("as of 15 Nov");
     expect(screen.queryByTestId("loan-emi")).not.toBeInTheDocument();
     expect(screen.queryByTestId("loan-rate")).not.toBeInTheDocument();
-    expect(card).not.toHaveTextContent("Drawing power");
-    expect(card).not.toHaveTextContent("DP to Loan");
-    expect(card).not.toHaveTextContent("Available");
   });
 
   it("shows a term loan's EMI, next due and rate and no collateral rows", () => {
-    render(<LoanCard loans={data(homeLoan())} />);
+    render(<LoanLines loans={data(homeLoan())} />);
     expect(screen.getByTestId("loan-owed")).toHaveTextContent("₹12,40,000");
-    expect(screen.getByTestId("loan-kind")).toHaveTextContent(
-      "Home loan · HDFC Bank",
+    expect(screen.getByTestId("money-loan-line-h1")).toHaveTextContent(
+      "Loan · HDFC Bank",
     );
+    openLine("h1");
     expect(screen.getByTestId("loan-emi")).toHaveTextContent("₹24,500");
     expect(screen.getByTestId("loan-next-due")).toHaveTextContent("5 Dec");
     expect(screen.getByTestId("loan-rate")).toHaveTextContent("8.6%");
     for (const id of [
-      "loan-limit",
       "loan-can-draw",
       "loan-collateral",
       "loan-cover",
@@ -93,19 +100,19 @@ describe("LoanCard", () => {
     }
   });
 
-  it("warns about a shortfall only when coverage is low", () => {
-    const { rerender } = render(<LoanCard loans={data(loan())} />);
+  it("says short by on the line, with no tap, only when coverage is low", () => {
+    const { rerender } = render(<LoanLines loans={data(loan())} />);
     expect(screen.queryByTestId("loan-shortfall")).not.toBeInTheDocument();
     rerender(
-      <LoanCard
+      <LoanLines
         loans={data(loan({ low_coverage: true, shortfall_minor: 5_000_000 }))}
       />,
     );
     expect(screen.getByTestId("loan-shortfall")).toHaveTextContent(
-      "Short by ₹50,000: the lender may ask you to add collateral or repay",
+      "short by ₹50,000",
     );
     rerender(
-      <LoanCard
+      <LoanLines
         loans={data(
           loan({
             low_coverage: true,
@@ -116,28 +123,30 @@ describe("LoanCard", () => {
       />,
     );
     expect(screen.getByTestId("loan-shortfall")).toHaveTextContent(
-      "Cover is below 100%: the lender may ask you to add collateral or repay",
+      "cover below 100%",
     );
   });
+
   it("renders nothing without loans", () => {
-    const { container, rerender } = render(<LoanCard loans={data()} />);
+    const { container, rerender } = render(<LoanLines loans={data()} />);
     expect(container).toBeEmptyDOMElement();
-    rerender(<LoanCard loans={null} />);
+    rerender(<LoanLines loans={null} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("shows interest and charges only when non-zero", () => {
     const { rerender } = render(
-      <LoanCard
+      <LoanLines
         loans={data(
           loan({ outstanding_interest_minor: 0, outstanding_charges_minor: 0 }),
         )}
       />,
     );
+    openLine("a1");
     expect(screen.queryByTestId("loan-interest")).not.toBeInTheDocument();
     expect(screen.queryByTestId("loan-charges")).not.toBeInTheDocument();
     rerender(
-      <LoanCard loans={data(loan({ outstanding_interest_minor: 123_400 }))} />,
+      <LoanLines loans={data(loan({ outstanding_interest_minor: 123_400 }))} />,
     );
     expect(screen.getByTestId("loan-interest")).toHaveTextContent("₹1,234");
   });
