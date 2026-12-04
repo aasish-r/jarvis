@@ -530,10 +530,6 @@ def classify(
     kind = account.kind if account is not None else account_kind
     named = [a for a in others if names_last4(payee_text, a.last4)]
     debit_out = side == "debit" and kind in ("bank", "credit_card")
-    if side == "debit" and kind == "bank" and hygiene.says_cash_withdrawal(payee_text, body):
-        # Cash out of an ATM is Spent the day it is withdrawn (#566): never asked, whatever
-        # else the model or a tag said (the owner's own payee rule still wins upstream).
-        return Flow("cash_withdrawal", "expense")
     if debit_out and (paid := _loan_payment(payee_text, body, others, lender_names, amount_minor)):
         return paid
     if len(named) == 1:
@@ -559,6 +555,11 @@ def classify(
         if len(destination) == 1:
             return _to_own_account(destination[0], side)
         return Flow("self_name", "transfer", stage_reason=SELF_UNPAIRED)
+    if side == "debit" and kind == "bank" and hygiene.says_cash_withdrawal(payee_text, body=body):
+        # Cash out of an ATM is Spent the day it is withdrawn (#566): never asked, whatever
+        # the model or a tag said. After every rule that proves the money is the owner's
+        # own (a loan, a card bill, an own account); the owner's payee rule wins upstream.
+        return Flow("cash_withdrawal", "expense")
     if side == "debit" and hygiene.says_moved(*payees):
         # "Transfer to payee Car", "Card payment to ...": money sent to someone we cannot
         # place, so it asks "spending or money moved?" instead of counting as spent.
@@ -1450,7 +1451,7 @@ async def _hygiene_reason(
             return pipeline.REASON_DUPLICATE
     if row.direction != "expense":
         return None
-    if hygiene.says_cash_withdrawal(row.counterparty, row.merchant, row.title, _body(record)):
+    if hygiene.says_cash_withdrawal(row.counterparty, row.merchant, row.title, body=_body(record)):
         return None  # cash is Spent (#566)
     if hygiene.has_own_money_tag(row.tags) or hygiene.says_moved(row.counterparty, row.merchant):
         return verify.TYPE_UNCLEAR

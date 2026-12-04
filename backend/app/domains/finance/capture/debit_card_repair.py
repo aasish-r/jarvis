@@ -47,6 +47,8 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "debit-card-repair"
 VERSION = "debit-card-repair-v1"
+# A pass with an item not done runs again next time, at most this many runs in all.
+MAX_RUNS = 5
 
 _TYPE_REASONS = frozenset(pipeline.TYPE_REASONS)
 
@@ -102,7 +104,12 @@ def _debit_card_institution(record: FinanceSourceRecord | None) -> str | None:
 # --- 1. The fake credit card ----------------------------------------------------
 
 
-async def _repair_card(db: AsyncSession, user_id: str, card: FinanceAccount) -> bool:
+FIXED, SKIPPED, PENDING = "fixed", "skipped", "pending"
+
+
+async def _repair_card(db: AsyncSession, user_id: str, card: FinanceAccount) -> str:
+    """``FIXED``; ``SKIPPED`` (not a debit card's, or never ours to move); or ``PENDING``
+    (it is a debit card's but its bank account is ambiguous or only discovered: later)."""
     rows = list(
         (
             await db.execute(
@@ -127,24 +134,24 @@ async def _repair_card(db: AsyncSession, user_id: str, card: FinanceAccount) -> 
         ).scalars()
     )
     if not rows and not candidates:
-        return False
+        return SKIPPED
     institutions: set[str] = set()
     for candidate in candidates:
         record = await db.get(FinanceSourceRecord, candidate.source_record_id)
         institution = _debit_card_institution(record)
         if institution is None:
-            return False  # one alert that is not a debit card's: it is a real card
+            return SKIPPED  # one alert that is not a debit card's: it is a real card
         institutions.add(institution)
     for row in rows:
         record = await _record_of(db, user_id, row.source, row.external_ref)
         institution = _debit_card_institution(record) if row.source == "gmail" else None
         if institution is None:
-            return False  # a row the owner made, or from another kind of evidence
+            return SKIPPED  # a row the owner made, or from another kind of evidence
         institutions.add(institution)
     if len(institutions) != 1:
-        return False
+        return SKIPPED
     if await _otherwise_used(db, user_id, card):
-        return False
+        return SKIPPED
     institution = institutions.pop()
     bank = await accounts.sole_account(db, user_id, institution=institution, kind="bank")
     if bank is None:
@@ -154,7 +161,7 @@ async def _repair_card(db: AsyncSession, user_id: str, card: FinanceAccount) -> 
             card.last4,
             user_id,
         )
-        return False
+        return PENDING
     for row in rows:
         if not row.user_edited:
             row.account_id = bank.id
@@ -168,7 +175,7 @@ async def _repair_card(db: AsyncSession, user_id: str, card: FinanceAccount) -> 
             db, user_id, card, {"is_archived": True}, owner_edit=False
         )
     write_effect(EffectResource.finance)
-    return True
+    return FIXED
 
 
 async def _otherwise_used(db: AsyncSession, user_id: str, card: FinanceAccount) -> bool:
@@ -192,7 +199,8 @@ async def _otherwise_used(db: AsyncSession, user_id: str, card: FinanceAccount) 
     return bill.first() is not None
 
 
-async def _fix_fake_cards(db: AsyncSession, user_id: str) -> int:
+async def _fix_fake_cards(db: AsyncSession, user_id: str) -> tuple[int, int]:
+    """``(cards fixed, cards not done)``: a card that could not be moved yet or failed."""
     cards = list(
         (
             await db.execute(
@@ -206,15 +214,17 @@ async def _fix_fake_cards(db: AsyncSession, user_id: str) -> int:
             )
         ).scalars()
     )
-    fixed = 0
+    fixed = open_ = 0
     for card in cards:
         try:
             async with db.begin_nested():
-                if await _repair_card(db, user_id, card):
-                    fixed += 1
+                outcome = await _repair_card(db, user_id, card)
+            fixed += outcome == FIXED
+            open_ += outcome == PENDING
         except Exception:  # noqa: BLE001 - log and skip; the next owner still runs
             logger.exception("debit-card repair: card ••%s failed user=%s", card.last4, user_id)
-    return fixed
+            open_ += 1
+    return fixed, open_
 
 
 # --- 2. A withdrawal merged into another one ------------------------------------
@@ -229,11 +239,15 @@ async def _rebook(db: AsyncSession, user_id: str, candidate: FinanceCaptureCandi
     )
     if record is None or row is None or candidate.amount_minor is None:
         return False
-    mine = pipeline.stated_balance(record)
-    theirs = pipeline.stated_balance(await _record_of(db, user_id, row.source, row.external_ref))
-    if mine is None or theirs is None or mine == theirs:
-        return False
     if candidate.account_id is None or candidate.occurred_on is None:
+        return False
+    account = await finance_service.get_account(db, user_id, candidate.account_id)
+    if account is None or account.kind != "bank":
+        return False
+    # The mail evidence decides, never who merged it: an automatic merge and one the
+    # owner accepted are treated alike (#566).
+    theirs = await _record_of(db, user_id, row.source, row.external_ref)
+    if not pipeline.evidence_proves_separate(record, theirs):
         return False
     if candidate.amount_minor != row.amount_minor:
         return False
@@ -275,14 +289,14 @@ async def _rebook(db: AsyncSession, user_id: str, candidate: FinanceCaptureCandi
     )
     candidate.status = pipeline.AUTO_POSTED
     candidate.transaction_id = transaction.id
-    candidate.note = "Re-booked: its balance differs from the transaction it was merged into."
+    candidate.note = "Re-booked: the mail proves it is another transaction (a different balance)."
     candidate.reviewed_at = pipeline.utcnow()
     await db.flush()
     write_effect(EffectResource.finance)
     return True
 
 
-async def _fix_lost_withdrawals(db: AsyncSession, user_id: str) -> int:
+async def _fix_lost_withdrawals(db: AsyncSession, user_id: str) -> tuple[int, int]:
     merged = list(
         (
             await db.execute(
@@ -296,7 +310,7 @@ async def _fix_lost_withdrawals(db: AsyncSession, user_id: str) -> int:
             )
         ).scalars()
     )
-    fixed = 0
+    fixed = failed = 0
     for candidate in merged:
         try:
             async with db.begin_nested():
@@ -306,7 +320,8 @@ async def _fix_lost_withdrawals(db: AsyncSession, user_id: str) -> int:
             logger.exception(
                 "debit-card repair: candidate %s failed user=%s", candidate.id, user_id
             )
-    return fixed
+            failed += 1
+    return fixed, failed
 
 
 # --- 3. Cash that waits on its type ----------------------------------------------
@@ -342,16 +357,20 @@ async def _post_cash(db: AsyncSession, user_id: str, row: FinanceTransaction) ->
         row.counterparty,
         row.merchant,
         row.title,
-        own_money._body(record),  # noqa: SLF001
+        body=own_money._body(record),  # noqa: SLF001
     ):
         return False
     await finance_service.update_transaction(
         db, user_id, row, {"direction": "expense", "status": "posted"}, owner_edit=False
     )
+    for candidate in waiting:  # as a normal post leaves its candidate, never still staged
+        candidate.status = pipeline.AUTO_POSTED
+        candidate.reviewed_at = pipeline.utcnow()
+    await db.flush()
     return True
 
 
-async def _post_waiting_cash(db: AsyncSession, user_id: str) -> int:
+async def _post_waiting_cash(db: AsyncSession, user_id: str) -> tuple[int, int]:
     rows = list(
         (
             await db.execute(
@@ -366,7 +385,7 @@ async def _post_waiting_cash(db: AsyncSession, user_id: str) -> int:
             )
         ).scalars()
     )
-    posted = 0
+    posted = failed = 0
     for row in rows:
         try:
             async with db.begin_nested():
@@ -374,24 +393,29 @@ async def _post_waiting_cash(db: AsyncSession, user_id: str) -> int:
                     posted += 1
         except Exception:  # noqa: BLE001 - log and skip
             logger.exception("debit-card repair: row %s failed user=%s", row.id, user_id)
-    return posted
+            failed += 1
+    return posted, failed
 
 
 # --- The pass -------------------------------------------------------------------
 
 
-async def run(db: AsyncSession, user_id: str) -> tuple[int, int, int]:
-    """The three repairs, in order: ``(cards fixed, withdrawals re-booked, cash posted)``."""
-    cards = await _fix_fake_cards(db, user_id)
-    rebooked = await _fix_lost_withdrawals(db, user_id)
-    cash = await _post_waiting_cash(db, user_id)
-    return cards, rebooked, cash
+async def run(db: AsyncSession, user_id: str) -> tuple[int, int, int, int]:
+    """The three repairs, in order: ``(cards fixed, withdrawals re-booked, cash posted,
+    items not done)``. An item not done (failed, or a card whose bank account is
+    ambiguous or only discovered) means the pass must run again."""
+    cards, cards_open = await _fix_fake_cards(db, user_id)
+    rebooked, rebook_failed = await _fix_lost_withdrawals(db, user_id)
+    cash, cash_failed = await _post_waiting_cash(db, user_id)
+    return cards, rebooked, cash, cards_open + rebook_failed + cash_failed
 
 
 async def run_once(db: AsyncSession, user_id: str) -> None:
     """Repair once per owner (marker: source :data:`SOURCE`, watermark :data:`VERSION`).
 
-    Never raises; a failure rolls back and the next pass retries.
+    The marker is set only when no item is left not done; otherwise the pass runs again
+    next time, up to :data:`MAX_RUNS` runs, then it logs and stops. Never raises; a
+    failure rolls back and the next pass retries.
     """
     try:
         result = await db.execute(
@@ -402,19 +426,27 @@ async def run_once(db: AsyncSession, user_id: str) -> None:
         marker = result.scalar_one_or_none()
         if marker is not None and marker.watermark == VERSION:
             return
-        cards, rebooked, cash = await run(db, user_id)
+        runs = int(marker.watermark.rsplit(":", 1)[1]) if marker and marker.watermark else 0
+        cards, rebooked, cash, not_done = await run(db, user_id)
+        runs += 1
         if marker is None:
             marker = FinanceImportCursor(user_id=user_id, source=SOURCE)
             db.add(marker)
-        marker.watermark = VERSION
-        marker.last_synced_at = pipeline.utcnow()
+        gave_up = not_done and runs >= MAX_RUNS
+        marker.watermark = VERSION if (not not_done or gave_up) else f"{VERSION}:{runs}"
+        marker.last_attempt_at = pipeline.utcnow()
+        marker.last_synced_at = pipeline.utcnow() if not not_done else marker.last_synced_at
+        marker.last_error = f"{not_done} item(s) not done after {runs} runs" if gave_up else None
         await db.commit()
-        logger.info(
-            "finance debit-card repair user=%s cards=%d rebooked=%d cash=%d",
+        logger.log(
+            logging.WARNING if gave_up else logging.INFO,
+            "finance debit-card repair user=%s cards=%d rebooked=%d cash=%d not_done=%d run=%d",
             user_id,
             cards,
             rebooked,
             cash,
+            not_done,
+            runs,
         )
     except Exception:  # noqa: BLE001
         await db.rollback()

@@ -375,3 +375,315 @@ async def test_the_repair_posts_a_waiting_cash_withdrawal_as_an_expense(db, samp
     await db.refresh(row)
     assert (row.status, row.direction, row.amount_minor) == ("posted", "expense", 400000)
     assert row.occurred_on == date(2026, 11, 14)
+
+
+# --- Review fixes (#566 T2) ---------------------------------------------------------------
+
+from app.domains.finance.capture import hygiene, own_money  # noqa: E402
+from app.domains.finance.models import FinanceAccount  # noqa: E402
+
+# The same 10,000 withdrawal seen by another kind of mail (a different subject and sender
+# template) stating a different, differently measured balance: not proof of two payments.
+CROSS_TEMPLATE = _email(
+    "hdfc-atm-other-template",
+    "Alert: cash withdrawn from your HDFC Bank account",
+    "Dear Customer, Rs 10000.00 was withdrawn using your HDFC Bank Debit Card ending 2314 at "
+    "YELAMANCHILI on 06-03-2026 10:17:09. Available balance Rs 95000.00.",
+    amount="Rs 10000.00",
+    available_balance="Rs 95000.00",
+    occurred_on="2026-03-06",
+    occurred_at_text="06-03-2026 10:17:09",
+    merchant="YELAMANCHILI",
+)
+
+
+async def _merged_candidates(db):
+    return list(
+        (
+            await db.execute(
+                select(FinanceCaptureCandidate).where(
+                    FinanceCaptureCandidate.status == pipeline.MERGED
+                )
+            )
+        ).scalars()
+    )
+
+
+# 1. The repair re-books what the evidence proves, whoever merged it
+
+
+async def test_the_repair_rebooks_an_owner_accepted_merge_of_two_same_template_alerts(
+    db, sample_user
+):
+    bank = await _bank(db, sample_user.id)
+    _, merged = await _fake_card_state(db, sample_user.id, bank)
+    merged.note = "Accepted as the existing expense (strong match)."  # the owner said "same"
+    merged.reviewed_at = datetime(2026, 11, 20)
+    await db.commit()
+
+    await debit_card_repair.run_once(db, sample_user.id)
+
+    rows = await _rows(db, sample_user.id)
+    assert sorted(row.amount_minor for row in rows) == [280000, 304000, 1000000, 1000000]
+    await db.refresh(merged)
+    assert merged.status == pipeline.AUTO_POSTED
+
+
+async def test_the_repair_leaves_a_cross_template_merge_alone(db, sample_user):
+    await _bank(db, sample_user.id)
+    emails = [ATM_A, CROSS_TEMPLATE]
+    await _run(db, sample_user.id, *emails, llm=corpus.RecordedLLM(emails), own=False)
+    assert len(await _rows(db, sample_user.id)) == 1  # today's matching still merges them
+    assert len(await _merged_candidates(db)) == 1
+
+    await debit_card_repair.run(db, sample_user.id)
+
+    assert len(await _rows(db, sample_user.id)) == 1
+    assert len(await _merged_candidates(db)) == 1
+
+
+async def test_the_repair_leaves_the_same_alert_stored_twice_alone(db, sample_user):
+    await _bank(db, sample_user.id)
+    emails = [ATM_A, ATM_A_REPEAT]
+    await _run(db, sample_user.id, *emails, llm=corpus.RecordedLLM(emails), own=False)
+    await debit_card_repair.run(db, sample_user.id)
+    assert len(await _rows(db, sample_user.id)) == 1
+    assert len(await _merged_candidates(db)) == 1
+
+
+async def test_the_repair_only_rebooks_on_a_bank_account(db, sample_user):
+    bank = await _bank(db, sample_user.id)
+    _, merged = await _fake_card_state(db, sample_user.id, bank)
+    # The candidate's account is a credit card now (and stays one): never re-booked.
+    real = await finance_service.create_account(
+        db,
+        sample_user.id,
+        {"name": "Card", "kind": "credit_card", "institution": "HDFC Bank", "last4": "1308"},
+    )
+    merged.account_id = real.id
+    await db.commit()
+    rebooked, failed = await debit_card_repair._fix_lost_withdrawals(db, sample_user.id)
+    assert (rebooked, failed) == (0, 0)
+
+
+# 2. Every strong-match lookup applies the rule; 3. only the same template splits
+
+
+async def test_the_second_march_withdrawal_accepted_after_another_question_stays_its_own_row(
+    db, sample_user
+):
+    await _bank(db, sample_user.id)
+    emails = [ATM_A, ATM_B]
+    await _run(db, sample_user.id, *emails, llm=corpus.RecordedLLM(emails), own=False)
+    first, second = await _rows(db, sample_user.id)
+    # B waited on another question; the owner now accepts it.
+    second.status = "needs_review"
+    candidate = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.transaction_id == second.id
+            )
+        )
+    ).scalar_one()
+    candidate.status = pipeline.STAGED
+    candidate.review_reasons = ["type_unclear"]
+    await db.commit()
+
+    await pipeline.accept_candidate(db, sample_user.id, candidate.id)
+
+    rows = await _rows(db, sample_user.id)
+    assert [(row.amount_minor, row.status) for row in rows] == [(1000000, "posted")] * 2
+    await db.refresh(candidate)
+    assert candidate.status == pipeline.CHOSEN and candidate.transaction_id == second.id
+
+
+async def test_a_same_payment_answer_on_a_pair_the_evidence_proves_separate_books_its_own_row(
+    db, sample_user
+):
+    await _bank(db, sample_user.id)
+    emails = [ATM_A, ATM_B]
+    await _run(db, sample_user.id, *emails, llm=corpus.RecordedLLM(emails), own=False)
+    _, second = await _rows(db, sample_user.id)
+    second.status = "needs_review"
+    candidate = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.transaction_id == second.id
+            )
+        )
+    ).scalar_one()
+    candidate.status = pipeline.STAGED
+    candidate.review_reasons = ["possible_duplicate"]
+    await db.commit()
+
+    await finance_service.update_transaction(
+        db, sample_user.id, second, {"duplicate_answer": "same"}
+    )
+
+    rows = await _rows(db, sample_user.id)
+    assert [(row.amount_minor, row.status) for row in rows] == [(1000000, "posted")] * 2
+
+
+async def test_two_templates_with_different_balances_still_merge(db, sample_user):
+    await _bank(db, sample_user.id)
+    emails = [ATM_A, CROSS_TEMPLATE]
+    await _run(db, sample_user.id, *emails, llm=corpus.RecordedLLM(emails), own=False)
+    assert len(await _rows(db, sample_user.id)) == 1
+
+
+# 4. Debit-card detection reads only the transaction sentence
+
+CREDIT_WITH_DEBIT_FOOTER = (
+    "Dear Customer, Rs.612.89 is debited from your HDFC Bank Credit Card ending 1308 towards "
+    "BIGBASKET on 14 Nov, 2026. Not you? Block your debit card 5678 or call 1800."
+)
+DEBIT_WITH_CREDIT_FOOTER = (
+    "Dear Customer, Rs.3040.00 is debited from your HDFC Bank Debit Card ending 2314 at RRR "
+    "LIQUOR MART on 31 Oct, 2026. Apply for the HDFC Bank credit card today and earn rewards."
+)
+
+
+def test_a_credit_card_alert_with_a_block_debit_card_footer_stays_a_credit_card():
+    assert verify.debit_card_last4(CREDIT_WITH_DEBIT_FOOTER) is None
+    email = _email(
+        "credit-footer",
+        "Rs.612.89 debited via Credit Card **1308",
+        CREDIT_WITH_DEBIT_FOOTER,
+        account_last4="1308",
+        amount="Rs.612.89",
+        merchant="BIGBASKET",
+    )
+    assert _assess(email).account_kind == "credit_card"
+
+
+def test_a_debit_card_mail_with_a_credit_card_promo_footer_is_still_a_debit_card():
+    assert verify.debit_card_last4(DEBIT_WITH_CREDIT_FOOTER) == "2314"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Rs.50.00 is debited from your account. Block your debit card 5678 if not you.",
+        "Rs.50.00 is debited via Debit Card 1234 5678 at SHOP.",
+    ],
+)
+def test_a_bare_or_footer_debit_card_number_decides_nothing(body):
+    assert verify.debit_card_last4(body) is None
+
+
+# 5. Cash wording only where it describes this transaction
+
+
+def _flow(body, payee, *, account, owned, amount_minor=1200000, side="debit"):
+    return own_money.classify(
+        side=side,
+        account=account,
+        account_kind=account.kind,
+        payees=[payee],
+        body=body,
+        owner_name=None,
+        owned=owned,
+        amount_minor=amount_minor,
+    )
+
+
+def _acct(id, kind, last4, institution):
+    return FinanceAccount(id=id, kind=kind, last4=last4, institution=institution, name=institution)
+
+
+def test_a_loan_emi_whose_footer_mentions_a_cash_withdrawal_limit_stays_a_loan_payment():
+    bank = _acct("b", "bank", "9556", "HDFC Bank")
+    loan = _acct("l", "loan", "7788", "Bajaj Finance")
+    flow = _flow(
+        "Rs 12,000.00 has been debited from your account towards loan 7788 EMI. Your daily "
+        "cash withdrawal limit is Rs 50,000.00. Visit hdfcbank.com.",
+        "BAJAJ FINANCE",
+        account=bank,
+        owned=[bank, loan],
+    )
+    assert flow is not None and flow.rule == "loan_payment"
+
+
+def test_a_cash_deposit_is_never_an_expense():
+    bank = _acct("b", "bank", "9556", "HDFC Bank")
+    flow = _flow(
+        "Rs 5,000.00 cash deposit credited to your account by CASH DEPOSIT at ATM.",
+        "CASH DEPOSIT",
+        account=bank,
+        owned=[bank],
+        side="credit",
+    )
+    assert flow is None or flow.booking_type != "expense"
+    assert not hygiene.says_cash_withdrawal("CASH DEPOSIT", body="cash deposit at ATM, Rs 5000")
+
+
+def test_cash_wording_in_a_footer_never_counts():
+    assert not hygiene.says_cash_withdrawal(
+        None, body="Rs 99 debited at SHOP. Your daily cash withdrawal limit is Rs 50000."
+    )
+    assert hygiene.says_cash_withdrawal("NFS*CASH WDL*43")
+    assert hygiene.says_cash_withdrawal(None, body="Rs 99 debited for ATM withdrawal at X.")
+
+
+# 6. A posted cash row's candidate leaves STAGED, 7. the marker, 8. balances
+
+
+async def _waiting_cash(db, user_id):
+    await _bank(db, user_id, last4="0421", institution="ICICI Bank")
+    await _run(db, user_id, ICICI_CASH, llm=corpus.RecordedLLM([ICICI_CASH]), own=False)
+    (row,) = await _rows(db, user_id)
+    row.status = "needs_review"
+    row.direction = "transfer"
+    candidate = (await db.execute(select(FinanceCaptureCandidate))).scalar_one()
+    candidate.status = pipeline.STAGED
+    candidate.review_reasons = ["type_unclear"]
+    await db.commit()
+    return row, candidate
+
+
+async def test_a_posted_cash_rows_candidate_is_no_longer_staged(db, sample_user):
+    row, candidate = await _waiting_cash(db, sample_user.id)
+    await debit_card_repair.run_once(db, sample_user.id)
+    await db.refresh(candidate)
+    assert candidate.status == pipeline.AUTO_POSTED
+    assert candidate.transaction_id == row.id
+
+
+async def test_the_marker_waits_while_a_card_cannot_be_moved_and_stops_after_the_cap(
+    db, sample_user
+):
+    bank = await _bank(db, sample_user.id)
+    await _fake_card_state(db, sample_user.id, bank)
+    await _bank(db, sample_user.id, last4="1111")  # ambiguous: the card is left alone
+
+    await debit_card_repair.run_once(db, sample_user.id)
+    marker = await _marker(db, sample_user.id)
+    assert marker.watermark != debit_card_repair.VERSION  # not done: runs again
+
+    for _ in range(debit_card_repair.MAX_RUNS):
+        await debit_card_repair.run_once(db, sample_user.id)
+    marker = await _marker(db, sample_user.id)
+    assert marker.watermark == debit_card_repair.VERSION  # gave up, logged
+    assert marker.last_error
+
+
+async def test_the_marker_is_set_when_nothing_is_left_to_do(db, sample_user):
+    bank = await _bank(db, sample_user.id)
+    await _fake_card_state(db, sample_user.id, bank)
+    await debit_card_repair.run_once(db, sample_user.id)
+    marker = await _marker(db, sample_user.id)
+    assert marker.watermark == debit_card_repair.VERSION and marker.last_error is None
+
+
+async def test_the_repair_moves_no_balance(db, sample_user):
+    bank = await _bank(db, sample_user.id)
+    bank.balance_minor = 5_000_000
+    card, _ = await _fake_card_state(db, sample_user.id, bank)
+    card.balance_minor = 123_400
+    await db.commit()
+
+    await debit_card_repair.run_once(db, sample_user.id)
+
+    accounts = {a.id: a for a in await _all_accounts(db, sample_user.id)}
+    assert accounts[bank.id].balance_minor == 5_000_000  # HDFC's own notices set it
+    assert accounts[card.id].balance_minor == 123_400  # the fake card's figure is untouched

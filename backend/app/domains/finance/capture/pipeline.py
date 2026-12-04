@@ -713,49 +713,93 @@ async def _without_distinct_reference(
     return [row for row in rows if not theirs.get(row.id) or mine in theirs[row.id]]
 
 
+def _stored_json(record: FinanceSourceRecord | None) -> dict:
+    if record is None or not record.extraction_encrypted:
+        return {}
+    try:
+        data = json.loads(decrypt_body(record.extraction_encrypted))
+    except Exception:  # noqa: BLE001 - unreadable evidence states nothing
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def stated_balance(record: FinanceSourceRecord | None) -> int | None:
     """The available / after balance a stored alert states and code verified, else ``None``.
 
     Read from the record's stored extraction (its assessment); never the model's say-so.
     """
-    if record is None or not record.extraction_encrypted:
-        return None
-    try:
-        assessment = json.loads(decrypt_body(record.extraction_encrypted)).get("assessment") or {}
-    except Exception:  # noqa: BLE001 - unreadable evidence states nothing
-        return None
+    assessment = _stored_json(record).get("assessment") or {}
     value = assessment.get("balance_minor")
     return value if assessment.get("balance_verified") and isinstance(value, int) else None
 
 
-async def _without_different_balance(
+def _template(record: FinanceSourceRecord | None) -> tuple[str, str, str] | None:
+    """What kind of mail an alert is: sender address, mail kind, subject without digits.
+
+    Two alerts of one template state the same figure measured the same way, so their
+    balances compare; a card's "available balance on your card" against an account
+    alert's balance, or a rounded one against an exact one, do not.
+    """
+    if record is None or not record.sender or not record.subject:
+        return None
+    data = _stored_json(record)
+    kind = (data.get("assessment") or {}).get("kind") or (data.get("extraction") or {}).get("kind")
+    if not kind:
+        return None
+    sender = re.search(r"[\w.+-]+@[\w.-]+", record.sender)
+    subject = re.sub(r"[\d\W_]+", " ", record.subject).strip().lower()
+    return ((sender.group(0) if sender else record.sender).lower(), str(kind), subject)
+
+
+def evidence_proves_separate(
+    mine: FinanceSourceRecord | None, theirs: FinanceSourceRecord | None
+) -> bool:
+    """Two alerts of the same template whose verified stated balances differ are two
+    transactions, whoever merged them (#566). The caller checks the account is a bank's."""
+    template = _template(mine)
+    if template is None or template != _template(theirs):
+        return False
+    a, b = stated_balance(mine), stated_balance(theirs)
+    return a is not None and b is not None and a != b
+
+
+async def _record_for_row(
+    db: AsyncSession, user_id: str, row: FinanceTransaction
+) -> FinanceSourceRecord | None:
+    if not row.external_ref:
+        return None
+    result = await db.execute(
+        select(FinanceSourceRecord).where(
+            FinanceSourceRecord.user_id == user_id,
+            FinanceSourceRecord.source == row.source,
+            FinanceSourceRecord.external_message_id == row.external_ref,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def _without_separate_evidence(
     db: AsyncSession,
     user_id: str,
-    balance_minor: int | None,
+    candidate: FinanceCaptureCandidate,
     rows: list[FinanceTransaction],
 ) -> list[FinanceTransaction]:
-    """Drop the rows whose own alert states a different balance than the candidate's.
+    """Drop the rows the mail evidence proves are another transaction (#566).
 
-    Two alerts on one account that each state the balance after the money moved, and
-    differ, are two transactions even with the same amount, day and payee (#566). Only
-    when both sides state one; a side without proves nothing.
+    On a bank account, two alerts of one sender and template that each state a verified
+    balance and differ are two transactions, with the same amount, day and payee. Read
+    from the candidate's own source record, so every caller gets the rule.
     """
-    if balance_minor is None or not rows:
+    if not rows or not candidate.account_id or not candidate.source_record_id:
+        return rows
+    account = await finance_service.get_account(db, user_id, candidate.account_id)
+    mine = await db.get(FinanceSourceRecord, candidate.source_record_id)
+    if account is None or account.kind != "bank" or stated_balance(mine) is None:
         return rows
     kept = []
     for row in rows:
-        record = None
-        if row.external_ref:
-            result = await db.execute(
-                select(FinanceSourceRecord).where(
-                    FinanceSourceRecord.user_id == user_id,
-                    FinanceSourceRecord.source == row.source,
-                    FinanceSourceRecord.external_message_id == row.external_ref,
-                )
-            )
-            record = result.scalar_one_or_none()
-        theirs = stated_balance(record)
-        if theirs is None or theirs == balance_minor:
+        theirs = await _record_for_row(db, user_id, row)
+        if not evidence_proves_separate(mine, theirs):
             kept.append(row)
     return kept
 
@@ -769,7 +813,7 @@ async def _find_exact_match(
     exclude_transaction_id: str | None = None,
     direction: str | None = None,
     flow: str | None = None,
-    balance_minor: int | None = None,
+    split_by_evidence: bool = True,
 ) -> MatchResult:
     """Strong = same real payment; medium = possible duplicate (must be reviewed).
 
@@ -829,7 +873,8 @@ async def _find_exact_match(
     if exclude_transaction_id:
         statement = statement.where(FinanceTransaction.id != exclude_transaction_id)
     rows = list((await db.execute(statement.order_by(FinanceTransaction.created_at))).scalars())
-    rows = await _without_different_balance(db, user_id, balance_minor, rows)
+    if split_by_evidence:
+        rows = await _without_separate_evidence(db, user_id, candidate, rows)
     if not rows:
         return MatchResult(kind="none")
 
@@ -872,7 +917,7 @@ async def _find_match(
     exclude_transaction_id: str | None = None,
     direction: str | None = None,
     flow: str | None = None,
-    balance_minor: int | None = None,
+    split_by_evidence: bool = True,
 ) -> MatchResult:
     """The exact match (:func:`_find_exact_match`), else a *related* repeat (a medium
     match, so the owner is asked): the same toll seen by FASTag and by UPI, or the
@@ -885,7 +930,7 @@ async def _find_match(
         exclude_transaction_id=exclude_transaction_id,
         direction=direction,
         flow=flow,
-        balance_minor=balance_minor,
+        split_by_evidence=split_by_evidence,
     )
     if exact.kind != "none":
         return exact
@@ -1222,7 +1267,6 @@ async def book_parsed(
         user_id,
         candidate,
         exclude_candidate_id=candidate.id,
-        balance_minor=parsed.balance_minor,
     )
     if match.kind == "strong":
         candidate.status = MERGED

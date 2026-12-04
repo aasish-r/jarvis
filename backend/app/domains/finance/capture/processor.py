@@ -581,7 +581,6 @@ def build_candidate(
         account_id=account.id if account is not None else None,
         account_institution=assessment.institution,
         account_tail=assessment.account_tail,
-        balance_minor=assessment.balance_minor if assessment.balance_verified else None,
         stage_reason=stage_reason,
         stage_reasons=tuple(open_reasons),
         review_question=question,
@@ -751,6 +750,19 @@ async def apply_extraction(
     }.get(assessment.action, "skipped")
     reasons = assessment.reasons
     transaction_id: str | None = None
+    # The matcher reads the incoming alert's stated balance and template from its stored
+    # evidence (``pipeline.stated_balance``), so write it before booking (#566).
+    record.extraction_encrypted = encrypt_body(
+        json.dumps(
+            {
+                "prompt_version": PROMPT_VERSION,
+                "model": model,
+                "extraction": extraction.model_dump(mode="json"),
+                "assessment": {**assessment.as_json(), "reasons": list(reasons)},
+                "outcome": None,
+            }
+        )
+    )
     if extraction.kind == "statement":
         await handle_statement(db, user_id, record, extraction)
     if book and assessment.action in (verify.BOOK, verify.STAGE):

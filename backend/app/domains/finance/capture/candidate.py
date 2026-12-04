@@ -67,9 +67,6 @@ class ParsedCandidate:
     # A card credit the alert's wording proves is cashback / a reward redemption /
     # a fee reversal (``capture/cashback.py``); a refund with no Head (#527).
     cashback: bool = False
-    # The available / after balance the alert states, only when code verified it. Two
-    # alerts on one account that state different balances are two transactions (#566).
-    balance_minor: int | None = None
 
 
 # --- Suggested Head (deterministic; no model on the ingestion path) ------------

@@ -71,7 +71,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from app.domains.finance.capture import fastag
+from app.domains.finance.capture import fastag, hygiene
 from app.domains.finance.capture.amounts import (
     amount_in_body,
     anchor,
@@ -102,8 +102,9 @@ _CARD_BILL_RE = re.compile(r"\bcredit\s*card\b|\bcard\s*(?:bill|payment|dues?)\b
 # "Debit Card ending 2314", "debited via Debit Card **2314", "Debit Card XX2314": the
 # card the money moved on. Its digits are the card's, never an account's last-4 (#566).
 _DEBIT_CARD_RE = re.compile(
-    r"\bdebit\s*card\b[\s:\-]*(?:no\.?[\s:\-]*)?(?:ending(?:\s+with|\s+in)?[\s:\-]*)?"
-    r"(?:[x*•][\s\-]*)*(?<!\d)(?P<last4>\d{4})(?!\d)",
+    r"\bdebit\s*card\b[\s:\-]*(?:no\.?[\s:\-]*)?"
+    r"(?:ending(?:\s+with|\s+in)?[\s:\-]*(?:[x*•][\s\-]*)*|(?:[x*•][\s\-]*)+)"
+    r"(?<!\d)(?P<last4>\d{4})(?!\d)",
     re.IGNORECASE,
 )
 
@@ -113,11 +114,14 @@ def debit_card_last4(body: str) -> str | None:
 
     A debit card is not an account: it is the bank account it is attached to, so
     the alert is a bank-account movement and these digits are never an account's.
-    Never when the body also names a credit card (a card bill paid from the account).
+    Reads only the sentence that carries the transaction, never a footer ("Block your
+    debit card 5678", a promo), and only a masked or "ending" form. Never when that
+    sentence also names a credit card (a card bill paid from the account).
     """
-    if _CARD_BILL_RE.search(body):
+    text = hygiene.transaction_text(body)
+    if _CARD_BILL_RE.search(text):
         return None
-    found = {match.group("last4") for match in _DEBIT_CARD_RE.finditer(body)}
+    found = {match.group("last4") for match in _DEBIT_CARD_RE.finditer(text)}
     return found.pop() if len(found) == 1 else None
 
 

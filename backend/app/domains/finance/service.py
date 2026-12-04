@@ -1985,6 +1985,25 @@ async def update_transaction(
             direction=transaction.direction,
         )
         if match.kind == "none":
+            if (
+                await pipeline._find_match(
+                    db,
+                    user_id,
+                    candidate,
+                    exclude_candidate_id=candidate.id,
+                    exclude_transaction_id=transaction.id,
+                    direction=transaction.direction,
+                    split_by_evidence=False,
+                )
+            ).kind != "none":
+                # The mail evidence proves two payments (#566): "same payment" does not
+                # merge them; the row books as its own transaction.
+                candidate.status = pipeline.CHOSEN
+                candidate.transaction_id = transaction.id
+                candidate.reviewed_at = _utcnow()
+                return await update_transaction(
+                    db, user_id, transaction, {"status": "posted"}, owner_edit=False
+                )
             # Never remove the last copy of a payment: the original is gone.
             raise ValueError("The payment this row would repeat is gone; it is not a repeat.")
         # "No, same one": the repeat leaves the feed (restorable like a delete).

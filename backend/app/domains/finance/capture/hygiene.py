@@ -29,12 +29,37 @@ _CARD_BILL_RE = re.compile(
 _TOLL_RE = re.compile(r"\btoll\b|\bplaza\b|\bfastag\b|\bnhai\b", re.IGNORECASE)
 
 # Cash out of an ATM: "ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal".
-# Cash is Spent the day it is withdrawn (#566); it is never "money moved".
+# Cash is Spent the day it is withdrawn (#566); it is never "money moved". A deposit
+# ("cash deposit") never matches.
 _CASH_RE = re.compile(
     r"\batm\s*(?:withdrawal|wdl|cash)\b|\bnfs\b[\s*]*cash\b|\bcash\s*(?:withdrawal|wdl)\b"
     r"|\bwithdrawal\s+(?:at|from)\s+atm\b",
     re.IGNORECASE,
 )
+
+# The sentence of a mail that carries the transaction: it says the money moved. A
+# footer (a limit, "Not you? ... BLOCK DEBIT CARD ...", a promo) never does.
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])|\n+")
+_TRANSACTION_VERB_RE = re.compile(
+    r"\b(?:used|using|debited|spent|withdrawal|withdrawn|wdl|paid|purchase)\b", re.IGNORECASE
+)
+_FOOTER_RE = re.compile(
+    r"\blimits?\b|\bblock\b|\bnot\s+you\b|\bdid\s+not\b|\bsms\b|\bcall\b|\bapply\b"
+    r"|\boffers?\b|\bearn\b|\brewards?\b|\bcashback\b|\bvisit\b|\breport\b",
+    re.IGNORECASE,
+)
+
+
+def transaction_text(body: str | None) -> str:
+    """Only the sentence(s) of a mail that carry the transaction, never a footer."""
+    if not body:
+        return ""
+    return " ".join(
+        sentence
+        for sentence in _SENTENCE_SPLIT_RE.split(body)
+        if _TRANSACTION_VERB_RE.search(sentence) and not _FOOTER_RE.search(sentence)
+    )
+
 
 TOLL_TAG = "toll"
 
@@ -56,6 +81,7 @@ def has_own_money_tag(tags: Iterable[str] | None) -> bool:
     return bool(OWN_MONEY_TAGS & set(tags or ()))
 
 
-def says_cash_withdrawal(*texts: str | None) -> bool:
-    """The payee or the alert's own wording says cash left the account at an ATM."""
-    return any(_CASH_RE.search(text) for text in texts if text)
+def says_cash_withdrawal(*texts: str | None, body: str | None = None) -> bool:
+    """The payee, merchant or title, or the mail's transaction sentence, says cash left
+    at an ATM. Never a footer ("daily cash withdrawal limit") and never a deposit."""
+    return any(_CASH_RE.search(text) for text in (*texts, transaction_text(body)) if text)
