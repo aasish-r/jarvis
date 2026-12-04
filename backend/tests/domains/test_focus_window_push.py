@@ -106,3 +106,56 @@ async def test_focus_window_is_not_an_inbox_item(db, sample_user):
 
     await planner.start_focus_session(db, sample_user.id)
     assert await list_inbox(db, sample_user.id) == []
+
+
+@pytest.mark.asyncio
+async def test_ticking_a_running_planned_block_done_wakes_the_phone(db, sample_user):
+    """Ending a planned focus block early ends the phone's window at once."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.domains.planner.models import TimeBlock
+
+    await _channels(db, sample_user.id)
+    now = datetime.now(UTC)
+    block = TimeBlock(
+        user_id=sample_user.id,
+        title="Deep work",
+        block_type="focus",
+        source="manual",
+        starts_at=now - timedelta(minutes=20),
+        ends_at=now + timedelta(minutes=40),
+        status="planned",
+    )
+    db.add(block)
+    await db.flush()
+
+    await planner.mark_session_done(db, sample_user.id, block)
+    fcm_send, web_send = await _dispatch(db)
+
+    assert [call.kwargs["kind"] for call in fcm_send.await_args_list] == ["focus_window"]
+    web_send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_block_later_today_sends_nothing(db, sample_user):
+    from datetime import UTC, datetime, timedelta
+
+    from app.domains.planner.models import TimeBlock
+
+    await _channels(db, sample_user.id)
+    now = datetime.now(UTC)
+    block = TimeBlock(
+        user_id=sample_user.id,
+        title="Later",
+        block_type="focus",
+        source="manual",
+        starts_at=now + timedelta(hours=2),
+        ends_at=now + timedelta(hours=3),
+        status="planned",
+    )
+    db.add(block)
+    await db.flush()
+
+    await planner.sync_slot_notifications(db, block)
+
+    assert await _rows(db, sample_user.id) == []

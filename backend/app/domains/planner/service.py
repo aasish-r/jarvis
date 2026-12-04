@@ -89,11 +89,26 @@ def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
+def _covers(block: TimeBlock, now: datetime) -> bool:
+    """Whether the block's time includes ``now`` (no end: still running)."""
+    if block.starts_at is None or _as_utc(block.starts_at) > now:
+        return False
+    return block.ends_at is None or now < _as_utc(block.ends_at)
+
+
 async def sync_slot_notifications(
     db: AsyncSession, block: TimeBlock, *, now: datetime | None = None
 ) -> None:
-    """Make pending reminders exactly match the current canonical slot state."""
+    """Make pending reminders exactly match the current canonical slot state.
+
+    Any change to a focus block whose time covers now (a running session, or a
+    planned block ticked, dropped, restored or moved while its window runs) also
+    wakes the owner's phone with the silent ``focus_window`` push (#557), so the
+    pause starts or stops at once rather than at the phone's next refresh.
+    """
     now = now or datetime.now(UTC)
+    if block.block_type == "focus" and _covers(block, now):
+        await send_focus_window(db, block.user_id, block.id)
     if block.status != "planned":
         for kind in _SLOT_NOTIFICATION_KINDS:
             await cancel_by_ref(db, block.user_id, kind, block.id)
