@@ -825,15 +825,54 @@ class PlannedTaskResponse(BaseModel):
 
 
 class BillDueResponse(BaseModel):
+    """One row of a window's Bills due: a declared Bill or a card bill (#558).
+
+    A card bill is derived, never stored: its ``id`` is ``card:<account_id>:<due_on>``,
+    ``recurrence`` is ``none`` and ``account_id`` is the card. ``state`` says where its
+    amount came from: ``due`` (a declared Bill, or a read statement's total due),
+    ``running`` (spends minus refunds since the last close, still rising; ``closes_on``
+    is the close) or ``paid`` (a payment covered it on ``paid_on``; shown, never
+    counted). ``due_approx`` marks a due date guessed from mail dates (a locked
+    statement). Every field after ``is_active`` defaults, so an older persisted Pane
+    payload still parses.
+    """
+
     id: str
     name: str
     amount_minor: int
     due_on: date
     recurrence: BillRecurrence
     is_active: bool
+    kind: Literal["bill", "card"] = "bill"
+    account_id: str | None = None
+    state: Literal["due", "running", "paid"] = "due"
+    closes_on: date | None = None
+    due_approx: bool = False
+    paid_on: date | None = None
+
+
+class AfterSalaryResponse(BaseModel):
+    """Available's second answer (#558): what is left once payday's salary lands and
+    the Bills due in the next payday window (declared and card bills) are set aside.
+
+    ``available_minor`` = Available + ``salary_minor`` − ``bills_due_minor``; ``None``
+    when no salary is known yet. ``window`` runs from payday to the following payday.
+    """
+
+    window: WindowResponse
+    salary_minor: int | None = None
+    salary_seen_on: date | None = None
+    salary_stated: bool = False
+    bills: list[BillDueResponse] = Field(default_factory=list)
+    bills_due_minor: int = 0
+    available_minor: int | None = None
 
 
 class OverviewResponse(BaseModel):
+    """Available itemised. ``components.card_dues_minor`` is the card bills due before
+    payday (the ``kind == "card"`` rows of ``bills`` that are not paid) and
+    ``bills_due_minor`` the declared Bills; ``bills`` lists both in one list."""
+
     available_minor: int
     currency: str
     window: WindowResponse
@@ -842,6 +881,7 @@ class OverviewResponse(BaseModel):
     bills: list[BillDueResponse]
     planned_tasks: list[PlannedTaskResponse]
     month: MonthSpend
+    after_salary: AfterSalaryResponse | None = None
 
 
 # --- Trends -------------------------------------------------------------------

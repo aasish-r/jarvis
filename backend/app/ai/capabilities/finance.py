@@ -33,6 +33,7 @@ from app.domains.finance import (
     loans,
     money_values,
     review_queue,
+    salary,
     service,
     wallets,
     windows,
@@ -1835,6 +1836,114 @@ finance_restore_bill_capability = Capability(
 )
 
 
+# --- Salary (#558) -------------------------------------------------------------
+#
+# "After salary" adds the salary Jarvis learns from the bank balance notices. The
+# owner corrects it in words ("my salary is ₹2,50,000"); a later payday's balance
+# rise replaces a stated figure (``salary.record``).
+
+
+class SetSalaryInput(BaseModel):
+    amount: float = Field(gt=0, description="Monthly take-home salary in rupees.")
+
+
+class SetSalaryOutput(BaseModel):
+    summary: str
+    salary_minor: int
+    after_salary_minor: int | None = None
+
+
+def _after_salary_phrase(overview: OverviewResponse) -> str:
+    after = overview.after_salary
+    if after is None or after.available_minor is None:
+        return ""
+    return f" {_money(after.available_minor)} left after salary on {after.window.start:%d %b}."
+
+
+@typed_runner(SetSalaryInput)
+async def _run_set_salary(context: CapabilityContext, params: SetSalaryInput) -> CapabilityResult:
+    before = await salary.current(context.db, context.user_id)
+    amount_minor = rupees_to_minor(params.amount)
+    await salary.record(
+        context.db, context.user_id, amount_minor=amount_minor, seen_on=context.today, stated=True
+    )
+    overview = await _overview_payload(context)
+    output = SetSalaryOutput(
+        summary=f"Salary set to {_money(amount_minor)}.{_after_salary_phrase(overview)}",
+        salary_minor=amount_minor,
+        after_salary_minor=overview.after_salary.available_minor if overview.after_salary else None,
+    )
+    undo_state = (
+        None
+        if before is None
+        else {
+            "amount_minor": before.amount_minor,
+            "seen_on": before.seen_on.isoformat(),
+            "stated": before.stated,
+        }
+    )
+    return CapabilityResult(
+        output=output.model_dump(mode="json"),
+        views=[render("finance.overview", params=overview.model_dump(mode="json"))],
+        undo=UndoSpec("finance.restore_salary", {"state": undo_state}),
+    )
+
+
+finance_set_salary_capability = Capability(
+    name="finance.set_salary",
+    description=(
+        "Set the owner's monthly salary when they state it; Available's 'after salary' "
+        "adds it on payday. Applies now; undoable."
+    ),
+    input_schema=SetSalaryInput,
+    output_schema=SetSalaryOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_set_salary,
+)
+
+
+class RestoreSalaryInput(BaseModel):
+    state: dict[str, Any] | None = None
+    """The earlier salary (amount_minor, seen_on, stated); null clears it."""
+
+
+class RestoreSalaryOutput(BaseModel):
+    restored: bool
+
+
+@typed_runner(RestoreSalaryInput)
+async def _run_restore_salary(
+    context: CapabilityContext, params: RestoreSalaryInput
+) -> CapabilityResult:
+    state = params.state
+    await salary.restore(
+        context.db,
+        context.user_id,
+        None
+        if state is None
+        else salary.Salary(
+            int(state["amount_minor"]),
+            date.fromisoformat(str(state["seen_on"])),
+            bool(state.get("stated")),
+        ),
+    )
+    return CapabilityResult(output=RestoreSalaryOutput(restored=True).model_dump())
+
+
+finance_restore_salary_capability = Capability(
+    name="finance.restore_salary",
+    description=(
+        "Internal: put the salary back as it was. Used only to undo "
+        "finance.set_salary and never called directly."
+    ),
+    input_schema=RestoreSalaryInput,
+    output_schema=RestoreSalaryOutput,
+    permission_scope=PermissionScope.write,
+    run=_run_restore_salary,
+    hidden=True,
+)
+
+
 # --- Renewal prompts: the review Pane and its answers (#521) ------------------
 #
 # A Bill about to renew asks "Worth renewing?" from the bell (``finance_renewal``).
@@ -2137,6 +2246,8 @@ __all__ = [
     "finance_restore_bill_capability",
     "finance_restore_expense_capability",
     "finance_set_bill_capability",
+    "finance_set_salary_capability",
+    "finance_restore_salary_capability",
     "finance_set_task_cost_capability",
     "finance_summary_capability",
     "finance_update_expense_capability",

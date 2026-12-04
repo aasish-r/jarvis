@@ -233,7 +233,9 @@ export interface FinanceWindow {
 
 export interface FinanceOverviewComponents {
   money_on_hand_minor: number;
+  /** Card bills due before payday (#558): the unpaid `kind: "card"` rows of `bills`. */
   card_dues_minor: number;
+  /** Declared Bills due before payday. */
   bills_due_minor: number;
   planned_task_costs_minor: number;
   buffer_minor: number;
@@ -256,6 +258,14 @@ export interface FinancePlannedTask {
   head_id: string | null;
 }
 
+/**
+ * One row of a window's Bills due: a declared Bill or a card bill (#558).
+ * A card bill is derived (`id` is `card:<account_id>:<due_on>`). `state`:
+ * `due` (declared, or a read statement's total due), `running` (spends since the
+ * last close, still rising until `closes_on`) or `paid` (shown, never counted).
+ * `due_approx` marks a due date guessed from mail dates. The #558 fields are
+ * optional so an older persisted Pane payload still renders.
+ */
 export interface FinanceBillDue {
   id: string;
   name: string;
@@ -263,6 +273,27 @@ export interface FinanceBillDue {
   due_on: string;
   recurrence: FinanceBillRecurrence;
   is_active: boolean;
+  kind?: "bill" | "card";
+  account_id?: string | null;
+  state?: "due" | "running" | "paid";
+  closes_on?: string | null;
+  due_approx?: boolean;
+  paid_on?: string | null;
+}
+
+/**
+ * Available's second answer (#558): Available + salary − the Bills due in the
+ * payday → following payday window. `available_minor` is null until a salary is
+ * known; `salary_stated` is true when the owner told the Assistant.
+ */
+export interface FinanceAfterSalary {
+  window: FinanceWindow;
+  salary_minor: number | null;
+  salary_seen_on: string | null;
+  salary_stated: boolean;
+  bills: FinanceBillDue[];
+  bills_due_minor: number;
+  available_minor: number | null;
 }
 
 export interface FinanceOverview {
@@ -274,6 +305,8 @@ export interface FinanceOverview {
   bills: FinanceBillDue[];
   planned_tasks: FinancePlannedTask[];
   month: FinanceMonthSpend;
+  /** Optional so an older persisted Pane payload still renders. */
+  after_salary?: FinanceAfterSalary | null;
 }
 
 export interface FinanceTrendMonth {

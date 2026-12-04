@@ -401,6 +401,15 @@ class FinanceSettings(OwnedBase, TimestampMixin):
     statement_identity_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     # The owner's home city override (#361); NULL means inferred from spending.
     home_city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # The salary (#558), for Available's "after salary": learned from the bank balance
+    # notices (the rise around payday no booked row explains, ``salary_stated`` false)
+    # or told to the Assistant (``salary_stated`` true). ``salary_seen_on`` is the day
+    # it landed (learned) or was told (stated). Written only through ``salary.record``.
+    salary_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    salary_seen_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    salary_stated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
 
 
 class FinancePayeeRule(OwnedBase, TimestampMixin):

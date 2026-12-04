@@ -265,6 +265,11 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         # `renewal_prompt` (never turns the asking off); the prompt's four answers
         # are the Pane's `answer` action, the hidden finance.answer_renewal (undone
         # by the hidden finance.restore_renewal).
+        # Card bills (#558) add no tool: they are rows of the overview's Bills due
+        # (finance.summary), derived from card statements and card spends. "After
+        # salary" rides the same overview; its salary is learned from the bank
+        # balance notices, and finance.set_salary is the owner's correction ("my
+        # salary is ₹2,50,000"), undone by the hidden finance.restore_salary.
         primary_write="finance.log_expense",
         reads=("finance.summary", "finance.list_transactions"),
     ),

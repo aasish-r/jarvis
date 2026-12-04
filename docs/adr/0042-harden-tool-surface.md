@@ -403,6 +403,12 @@ parameters), not the system prompt. After trimming, Finance measures 7,624 chars
 373 more than the 7,251 on `main`, so its allowance is raised from 7,400 to 7,900 (7,624 plus ~250
 headroom). No new tool or parameter; `flow` stays off the schema.
 
+**Re-measure, #558 (2026-12-04):** one new visible tool, `finance.set_salary` (one `amount`
+parameter, 386 chars), for the owner correcting the salary Available's "after salary" learns from
+the bank balance notices; its undo is the hidden `finance.restore_salary`. Card bills add no tool:
+they are rows in `finance.summary`'s overview. Finance measures 8,068 chars across 7 tools, so its
+allowance is raised from 7,900 to 8,300 (8,068 plus ~250 headroom).
+
 The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
 titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
 amendments; owner decision.

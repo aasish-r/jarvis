@@ -541,7 +541,10 @@ inside the payday window and only until its current cycle has an attached paymen
 (an Expense whose payee matches the Bill's payee key, derived, never linked by
 hand). A Bill is not an Expense until it posts, and rent can instead ride a
 recurring task's Planned cost. Money settings suggests Bills from the Recurring
-detector.
+detector. A **card bill** is a Bill on a credit card that nobody declares: it is
+derived on read, the read statement's total due on its due date, or before the
+cycle closes the card's spends minus refunds since the last close ("so far"). It
+stops counting once a payment covers it or its due date passes, like any Bill.
 Domain: `backend/app/domains/finance/`.
 _Avoid_: Commitment (that is a goal-linked recurring task), recurring task,
 budget, expense.
@@ -578,14 +581,25 @@ provider), Not now (until the next cycle) and Don't raise again (sets the Bill's
 _Avoid_: Renewal alert, subscription review.
 
 **Available**:
-The single money answer: Money on hand minus credit-card dues, Bills due, dated
-planned task costs and the owner's buffer, for the window from today to the next
-payday. It is always shown itemised, may be negative, and never adds expected
-salary or money coming back. It is computed from account balances and declared
-obligations, not from the ledger history, so an Expense moves spending, trends
-and Actual cost but not Available until the account balance is updated. Domain:
+The single money answer: Money on hand minus the Bills due before the next payday
+(declared Bills and card bills, by due date), dated planned task costs and the
+owner's buffer, for the window from today to the next payday. It is always shown
+itemised and may be negative. Its second answer, **after salary**, adds the
+Salary and sets aside the Bills due in the following payday window; it is the only
+place expected money is added. Money coming back is never added. Available is
+computed from account balances and obligations, not from the ledger history, so
+an Expense moves spending, trends and Actual cost but not Available until the
+account balance is updated (a card spend moves its card bill). Domain:
 `backend/app/domains/finance/`.
 _Avoid_: Balance, safe to spend, left to spend, commitment, disposable income.
+
+**Salary**:
+The monthly take-home pay "after salary" adds on payday. HDFC sends no mail for
+it, so Jarvis learns it from the bank balance notices: the rise around payday that
+no booked row explains. The owner corrects it by telling the Assistant; a later
+payday's rise replaces that. It is never a ledger row. Domain:
+`backend/app/domains/finance/salary.py`.
+_Avoid_: Income (a Came in row), expected income, paycheck.
 
 **Planned cost / Actual cost**:
 A task's money pair: Planned cost is the finance-owned amount set on the task

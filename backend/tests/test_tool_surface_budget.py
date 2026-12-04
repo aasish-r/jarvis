@@ -66,10 +66,13 @@ CORE_BUDGET_CHARS = 20_400
 # finance tool descriptions (the model reads them at the moment of choice; the system prompt holds
 # no money guidance). After trimming the wording, Finance measures 7,624 (6 tools), +373 over
 # 7,251 on main. Raised to 7,900 = 7,624 + ~250 headroom (ADR-0042 #12 note).
+# #558 landed 2026-12-04: finance.set_salary (one `amount` param, 386 chars) lets the owner
+# correct the salary "after salary" learns; card bills ride finance.summary. Finance measures
+# 8,068 (7 tools). Raised to 8,300 = 8,068 + ~250 headroom (ADR-0042 #12 note).
 DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "tasks": 16_100,  # 14 tools, 15,832 measured
     "planner": 5_200,  # 4 tools, 4,950 measured
-    "finance": 7_900,  # 6 tools, 7,624 measured (after #542); see the arithmetic above
+    "finance": 8_300,  # 7 tools, 8,068 measured (after #558); see the arithmetic above
     "suggestions": 4_300,  # 4 tools, 4,038 measured
     "notes": 4_300,  # 9 tools, 4,012 measured
     "goals": 3_400,  # 4 tools, 3,114 measured
