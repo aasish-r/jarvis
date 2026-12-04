@@ -5,7 +5,7 @@ disown a correct earlier answer as "not checked"."""
 import pytest
 from sqlalchemy import select
 
-from app.ai.assistant import stream_turn
+from app.ai.assistant import EARLIER_CALL_NOTE, stream_turn
 from app.ai.capabilities import build_default_registry
 from app.ai.llm import ChatChunk, ToolCall
 from app.domains.conversation.models import Message
@@ -65,7 +65,10 @@ async def test_later_turn_sees_note_of_earlier_reads(db, sample_user):
     assert replayed["id"] == tool_message["tool_call_id"]
     assert not replayed["id"].startswith("toolu_")
     assert tool_message["name"] == "finance__summary"
-    assert "Earlier call" in tool_message["content"]
+    # The note says the call returned data, so the reply after it is not
+    # read as unchecked (#564).
+    assert tool_message["content"] == EARLIER_CALL_NOTE
+    assert "returned data" in tool_message["content"]
     assert reply == {"role": "assistant", "content": "The summary shows -₹10,000 available."}
     assert history[-1] == {"role": "user", "content": "List three small things"}
 

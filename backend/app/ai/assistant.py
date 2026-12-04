@@ -63,7 +63,9 @@ ASSISTANT_SYSTEM_PROMPT = (
     "exactly what changed. Some tools already render their own view component: "
     "search for 'weight' to load the chart and weigh-in tools. Prefer calling those "
     "directly, and never render the same view twice in one answer. Never invent data "
-    "a tool can provide. When "
+    "a tool can provide. An earlier reply that follows a tool call was answered "
+    "from that call: never take it back or call it unchecked because its full "
+    "result is no longer shown; call the tool again if you need fresh figures. When "
     "the user asks to save a lesson or principle they want to remember, call "
     "memory__remember with kind lesson and the closest domain (Planning for how "
     "they work); a note is reference material, not a lesson, so never file a "
@@ -353,7 +355,13 @@ def _to_chat_messages(messages: list[Message]) -> list[dict]:
     return chat_messages
 
 
-EARLIER_CALL_NOTE = "Earlier call; the full result is not kept. The reply that follows used it."
+# Worded so the model reads the reply that follows as quoting a real result:
+# "the full result is not kept" alone read as a call that returned nothing, and
+# the model took the answer back as unverified (#564, staging 2026-12-04).
+EARLIER_CALL_NOTE = (
+    "This call ran and returned data. The reply that follows quotes it; only "
+    "the full result is no longer kept. Call it again for fresh figures."
+)
 
 
 def _earlier_calls_note(message: Message) -> list[dict]:
