@@ -210,6 +210,80 @@ describe("Wellbeing cards", () => {
     );
   });
 
+  it("switches the pause off per item and marks an item as work", async () => {
+    vi.mocked(listDomains).mockResolvedValue([
+      {
+        domain: "example.com",
+        kind: "web",
+        app_package: null,
+        category: "social",
+        enabled: true,
+        capture_titles: true,
+        pause_enabled: true,
+      },
+      {
+        domain: null,
+        kind: "android",
+        app_package: "com.slack",
+        category: "professional",
+        enabled: true,
+        capture_titles: false,
+        pause_enabled: true,
+      },
+    ]);
+    renderCards();
+
+    const pause = await screen.findByRole("switch", {
+      name: "Pause during focus for example.com",
+    });
+    expect(pause).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(pause);
+    await waitFor(() =>
+      expect(upsertDomain).toHaveBeenCalledWith(
+        expect.objectContaining({
+          domain: "example.com",
+          pause_enabled: false,
+        }),
+        expect.anything(),
+      ),
+    );
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Used for work: example.com" }),
+    );
+    await waitFor(() =>
+      expect(upsertDomain).toHaveBeenCalledWith(
+        expect.objectContaining({
+          domain: "example.com",
+          category: "professional",
+        }),
+        expect.anything(),
+      ),
+    );
+
+    // A work app shows the pause off and locked, with the hint.
+    const slackPause = screen.getByRole("switch", {
+      name: "Pause during focus for com.slack",
+    });
+    expect(slackPause).toHaveAttribute("aria-checked", "false");
+    expect(slackPause).toBeDisabled();
+    expect(screen.getByText("Work apps never pause.")).toBeInTheDocument();
+
+    // Switching work off restores a non-work category.
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Used for work: com.slack" }),
+    );
+    await waitFor(() =>
+      expect(upsertDomain).toHaveBeenCalledWith(
+        expect.objectContaining({
+          app_package: "com.slack",
+          category: "other",
+        }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("removes a tracked item", async () => {
     vi.mocked(listDomains).mockResolvedValue([
       {
