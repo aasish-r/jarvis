@@ -10,6 +10,17 @@ It captures, for an opt-in allowlist of domains only:
 
 Events are queued in IndexedDB and flushed in batches every 15 minutes (or on demand).
 
+## The pause during focus (#557)
+
+While a focus block is running (a planned window or a focus session), opening a **tracked site** shows a warm card over the page, drawn in a shadow root so the page can't style it: the block's title, minutes left, this week's change, **"What pulled you here?"** (free text), up to 3 shortcuts, **Back to work** (records it and closes the tab) and **Skip and open**. After an answer the card shows Jarvis's one next step, **Back to it** (closes the tab), **Split '<task>' into steps** when offered (opens `/planner?split_task=<id>` on Jarvis in a new tab) and a quiet "Open <site> for 5 min". Skip and answer let that site open for `open_minutes` (5) without pausing again; the grace is keyed on the tracked domain and kept in `chrome.storage.local`.
+
+- **Never outside focus.** No running window in the cache → no card, no question. Sites whose pause is off, or marked work, never pause (`tracked[].pauses`). Incognito never pauses.
+- **No network wait.** `GET /api/mental/pause/context` is cached in `chrome.storage.local` and refreshed on the flush alarm, on service-worker start and on tab activation (at most every 10 s). The card decides from the cached windows against the local clock, so it appears immediately. Only when the cache shows nothing running and is more than 60 s old does the page wait, at most 1.5 s, for one refresh.
+- **Never blocks.** If `POST /api/mental/pause` fails the site still opens (grace applies) and the card shows a plain "Noted".
+- Content script now runs at `document_start` so the card is up before the page paints.
+
+Decision rules live in `src/pause.ts` (`decidePause`, pure), the card in `src/pause.ts` + `src/pause.css`, messaging in `background.ts` (`PAUSE_CHECK`, `PAUSE_SUBMIT`, `PAUSE_CLOSE_TAB`, `PAUSE_OPEN_PLANNER`).
+
 ## Build + sideload
 
 Prerequisites: Node.js 20+, Chrome 114+.
@@ -82,7 +93,8 @@ extension/
     storage.ts         # typed chrome.storage.local accessors
     queue.ts           # IndexedDB-backed event queue
     classifier.ts      # extractDomain + isAllowed
-    content.ts         # scroll-burst content script
+    content.ts         # scroll-burst content script + pause card host
+    pause.ts / .css    # pause decision rules (pure) and the shadow-DOM card
   dist/                # build output (gitignored)
 ```
 
