@@ -46,7 +46,6 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.jarvis.wellbeing.ui.FocusPauseOverlay
 import com.jarvis.wellbeing.ui.FocusPausePhase
 import com.jarvis.wellbeing.ui.FocusPauseSession
-import com.jarvis.wellbeing.ui.openInBrowser
 import com.jarvis.wellbeing.ui.theme.JarvisTheme
 import java.text.DateFormat
 import java.util.Date
@@ -142,15 +141,17 @@ object FocusPauseScheduler {
         }
     }
 
-    /** Wake shortly before the next cached window starts. */
+    /**
+     * Wake shortly before the next cached window starts ([FocusPause.alarmAt]):
+     * always in the future, and none while the pause cannot run here.
+     */
     fun scheduleAlarm(context: Context, cached: FocusPause.Context?, nowMs: Long) {
-        val next = FocusPause.nextWindow(cached, nowMs)
-        if (next == null) {
+        val at = FocusPause.alarmAt(cached, nowMs, ready(context))
+        if (at == null) {
             cancelAlarm(context)
             return
         }
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-        val at = maxOf(nowMs, next.startsAtMs - FocusPause.ARM_LEAD_MS)
         alarms.setWindow(AlarmManager.RTC_WAKEUP, at, ALARM_WINDOW_MS, alarmIntent(context))
     }
 
@@ -409,7 +410,7 @@ class FocusPauseController(
             scope.launch { refreshContext() }
         }
         if (watcher.voiceActive && now - voiceStartedMs > VOICE_TIMEOUT_MS) {
-            onVoiceDone(null)
+            onVoiceTimeout(now)
         }
         if (mode == FocusPause.Mode.IDLE && session == null) {
             onIdle()
@@ -420,6 +421,7 @@ class FocusPauseController(
             when (step) {
                 is FocusPause.Step.Show -> show(step.pause, cached, now)
                 is FocusPause.Step.Dismiss -> session?.choose(FocusPause.Choice.LEFT)
+                is FocusPause.Step.Expire -> closeSilently()
                 FocusPause.Step.Nothing -> Unit
             }
         }
@@ -455,26 +457,32 @@ class FocusPauseController(
 
     override fun finish(session: FocusPauseSession, effect: FocusPause.Effect) {
         handler.post {
+            val now = clock()
+            // Only a launch that worked counts as leaving the app; a failed one
+            // leaves the owner in it, and it can pause again.
+            var left = false
+            if (effect.goHome) left = goHome()
+            if (effect.openPlanner) left = openPlanner() || left
             if (this.session === session) {
                 overlay.hide()
                 this.session = null
-                watcher.closed(leftApp = effect.goHome || effect.openPlanner)
+                watcher.closed(leftApp = left, nowMs = now)
             }
-            val now = clock()
             if (effect.grantOpen) store.grantOpen(session.packageName, now, session.state.openMinutes)
-            if (effect.goHome) goHome()
-            if (effect.openPlanner) {
-                val server = FocusPauseScheduler.prefs(appContext)
-                    .getString(WellbeingSync.PREF_SERVER_URL, WellbeingSync.DEFAULT_SERVER_URL)
-                openInBrowser(appContext, FocusPause.plannerUrl(server.orEmpty()))
-            }
         }
+    }
+
+    /** The window ended under the pause: close it and record nothing. */
+    private fun closeSilently() {
+        FocusPauseVoice.clear()
+        overlay.hide()
+        session = null
     }
 
     override fun startVoice(session: FocusPauseSession) {
         handler.post {
             if (this.session !== session) return@post
-            watcher.voiceActive = true
+            watcher.voiceStarted()
             voiceStartedMs = clock()
             overlay.hide()
             FocusPauseVoice.await { text -> handler.post { onVoiceDone(text) } }
@@ -490,24 +498,47 @@ class FocusPauseController(
 
     private fun onVoiceDone(text: String?) {
         if (!watcher.voiceActive) return
-        watcher.voiceActive = false
+        watcher.voiceEnded(clock())
         FocusPauseVoice.clear()
         val current = session ?: return
         current.onVoiceResult(text)
+        reshow(current)
+    }
+
+    /** The recognizer never answered: end as left if the owner is elsewhere, else show again. */
+    private fun onVoiceTimeout(now: Long) {
+        FocusPauseVoice.clear()
+        val current = session ?: return
+        when (watcher.voiceTimedOut(foreground.current(now), now)) {
+            is FocusPause.Step.Dismiss -> current.choose(FocusPause.Choice.LEFT)
+            else -> reshow(current)
+        }
+    }
+
+    private fun reshow(current: FocusPauseSession) {
         if (!overlay.show(current, ::onSystemBack)) {
             session = null
             watcher.closed()
         }
     }
 
-    private fun goHome() {
-        runCatching {
+    private fun goHome(): Boolean = runCatching {
+        appContext.startActivity(
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }.isSuccess
+
+    private fun openPlanner(): Boolean {
+        val server = FocusPauseScheduler.prefs(appContext)
+            .getString(WellbeingSync.PREF_SERVER_URL, WellbeingSync.DEFAULT_SERVER_URL)
+        return runCatching {
             appContext.startActivity(
-                Intent(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_HOME)
+                Intent(Intent.ACTION_VIEW, Uri.parse(FocusPause.plannerUrl(server.orEmpty())))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }
+        }.isSuccess
     }
 
     private fun voiceAvailable(): Boolean =
