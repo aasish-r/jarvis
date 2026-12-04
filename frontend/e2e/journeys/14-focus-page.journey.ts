@@ -1,8 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The Focus coaching page (#557). Scenarios S1, S3, S5, S6, S12 (empty), S16.
-// Written against accessible names; the focus block is seeded through the
-// planner API and deleted again in a finally block.
+// The Focus coaching page (#557). Scenarios S1, S3, S5, S6, S12 (empty), S16,
+// S18. Written against accessible names; focus blocks are seeded through the
+// planner API and cancelled again in a finally block.
+
+// One worker, in order (not "serial": a failure does not skip the rest). S16's
+// running block counts toward the week's focused time, so run beside S18 it
+// moved S18's figure mid-question (the config is fullyParallel).
+test.describe.configure({ mode: "default" });
 
 type Headers = { Authorization: string };
 
