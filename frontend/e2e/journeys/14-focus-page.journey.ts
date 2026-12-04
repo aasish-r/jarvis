@@ -256,12 +256,33 @@ test("S18: asking how focus went this week answers with the Focus page's figure"
       page.getByText(question, { exact: true }).last(),
     ).toBeVisible();
 
-    // The reply is prose carrying the Focus page's figure, never the
-    // unbacked-claim retraction.
-    await expect(page.getByText(/\b45\s*(m\b|min)/).first()).toBeVisible({
-      timeout: 90_000,
-    });
-    await expect(page.getByText(/Nothing was saved/)).toHaveCount(0);
+    // Read the reply the turn persisted, not the stream: before ce20f865 the
+    // answer streamed in with its figure and was then retracted and replaced
+    // by "Nothing was saved", so only the turn's final reply proves AC18.
+    const reply = async (): Promise<string> => {
+      const res = await page.request.get("/api/conversation", { headers });
+      if (!res.ok()) return "";
+      const { messages } = (await res.json()) as {
+        messages: { role: string; content: string }[];
+      };
+      const asked = messages.map((m) => m.content).lastIndexOf(question);
+      if (asked < 0) return "";
+      const answer = messages
+        .slice(asked + 1)
+        .find((m) => m.role === "assistant");
+      return answer?.content ?? "";
+    };
+    await expect
+      .poll(reply, { timeout: 90_000, intervals: [2_000] })
+      .toMatch(/\b45\s*(m\b|min)/);
+    expect(await reply()).not.toMatch(/Nothing was saved/);
+    // The Pane's transcript shows that same answer.
+    await expect(
+      page
+        .getByTestId("conversation-transcript")
+        .getByText(/\b45\s*(m\b|min)/)
+        .first(),
+    ).toBeVisible();
   } finally {
     await page.request.delete(`/api/planner/slots/${id}`, { headers });
   }
