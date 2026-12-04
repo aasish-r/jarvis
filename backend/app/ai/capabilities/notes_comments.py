@@ -224,6 +224,7 @@ async def _run_comment(context: CapabilityContext, params: CommentOnNoteInput) -
 
 comment_on_note_capability = Capability(
     name="notes.comment",
+    label="Comment on note",
     description=(
         "Add a comment (a thought, a thing to try, progress) to a note; find it "
         "with notes__search or pass its id/title + list. Applies immediately; "

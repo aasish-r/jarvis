@@ -114,6 +114,7 @@ async def _run_log_sleep(context: CapabilityContext, params: LogSleepInput) -> C
 
 log_sleep_capability = Capability(
     name="sleep.log",
+    label="Log sleep",
     day_param="date",
     description=(
         "Log sleep for a night: bedtime, wake time, quality, or naps. Applies "
@@ -171,6 +172,7 @@ async def _run_delete_sleep_log(
 
 delete_sleep_log_capability = Capability(
     name="sleep.delete_log",
+    label="Delete sleep log",
     description=(
         "Delete a sleep log. Destructive: requires confirmation; cannot be undone. "
         "It is the undo of a sleep log."

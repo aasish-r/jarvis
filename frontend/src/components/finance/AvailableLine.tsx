@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Card, OptionRow, Text } from "../../ui";
+import { OptionRow, Text } from "../../ui";
 import { formatInr, untilPaydayLabel } from "../../lib/money";
 import type { FinanceOverview } from "../../types/finance";
 import { AvailableBreakdown } from "./AvailableCard";
@@ -9,7 +9,7 @@ interface Props {
 }
 
 /**
- * Available as one line, the first figure under the Money header: "Until
+ * Available as one line, the first line of the Today section: "Until
  * payday 29 Dec ₹X → After salary ₹Y". The running sum (the same one the
  * `finance.overview` Pane shows) opens underneath on demand.
  */
@@ -20,7 +20,7 @@ export function AvailableLine({ overview }: Props) {
   const afterSalary = overview.after_salary ?? null;
 
   return (
-    <Card data-testid="money-available" padding="sm">
+    <div data-testid="money-available">
       <OptionRow
         variant="flush"
         aria-expanded={open}
@@ -70,6 +70,6 @@ export function AvailableLine({ overview }: Props) {
       {open ? (
         <AvailableBreakdown overview={overview} className="px-2 pb-2 pt-3" />
       ) : null}
-    </Card>
+    </div>
   );
 }

@@ -25,6 +25,7 @@ import {
   fetchLoans,
   fetchMonth,
   fetchOverview,
+  fetchWallets,
   fetchSettings,
   getGmailConnectUrl,
   getTrends,
@@ -57,6 +58,7 @@ import type {
   FinanceHead,
   FinanceHoldings,
   FinanceLoans,
+  FinanceWallets,
   FinanceMonth,
   FinanceOverview,
   FinancePayeeRule,
@@ -402,6 +404,7 @@ function mockReads() {
   vi.mocked(listTransactionEvidence).mockResolvedValue(EVIDENCE);
   vi.mocked(fetchHoldings).mockResolvedValue(null);
   vi.mocked(fetchLoans).mockResolvedValue(null);
+  vi.mocked(fetchWallets).mockResolvedValue(null);
 }
 
 let queryClient: QueryClient;
@@ -669,7 +672,7 @@ const CARD_BILLS = [
 ];
 
 describe("Available", () => {
-  it("is the first figure on the page: Until payday → After salary", async () => {
+  it("is the first line of Today: Until payday → After salary", async () => {
     vi.mocked(fetchOverview).mockResolvedValue(
       overview({ after_salary: AFTER_SALARY }),
     );
@@ -680,7 +683,8 @@ describe("Available", () => {
     expect(line).toHaveTextContent("₹1,29,561");
     expect(line).toHaveTextContent("After salary");
     expect(line).toHaveTextContent("₹2,93,080");
-    expect(line.parentElement?.firstElementChild).toBe(line);
+    // First line of the Today section, right under its label.
+    expect(line.previousElementSibling).toHaveTextContent("Today");
   });
 
   it("says it is waiting for the first payday when no salary is known", async () => {
@@ -1679,13 +1683,20 @@ const HOLDINGS: FinanceHoldings = {
 };
 
 describe("Holdings (#359)", () => {
-  it("shows the holdings line under Invested and opens the list", async () => {
+  it("shows the holdings line in Today and opens the list", async () => {
     vi.mocked(fetchHoldings).mockResolvedValue(HOLDINGS);
     renderMoney();
     const line = await screen.findByTestId("money-holdings-line");
-    expect(line).toHaveTextContent("Holdings · ₹7,27,833.75 as of 31 Oct");
-    // Holdings are what is held: the Invested figure is still this month's.
-    expect(screen.getByTestId("money-invested")).toHaveTextContent("₹10,000");
+    expect(line).toHaveTextContent("Holdings · ₹7,27,833.75 · as of 31 Oct");
+    expect(
+      within(screen.getByTestId("money-today")).getByTestId(
+        "money-holdings-line",
+      ),
+    ).toBe(line);
+    // The Invested tile is this month's money and carries no holdings button.
+    const invested = screen.getByTestId("money-invested");
+    expect(invested).toHaveTextContent("₹10,000");
+    expect(within(invested).queryByRole("button")).not.toBeInTheDocument();
 
     fireEvent.click(line);
     const drawer = await screen.findByTestId("money-holdings-drawer");
@@ -1702,7 +1713,7 @@ describe("Holdings (#359)", () => {
     expect(funds).toHaveTextContent("₹1,90,022.78");
   });
 
-  it("shows no holdings line before a statement was read", async () => {
+  it("leaves the holdings line out before a statement was read", async () => {
     renderMoney();
     await screen.findByTestId("money-invested");
     expect(screen.queryByTestId("money-holdings-line")).not.toBeInTheDocument();
@@ -1733,20 +1744,173 @@ const LOANS: FinanceLoans = {
   ],
 };
 
-describe("Loans (#541)", () => {
-  it("shows the Loan block when a loan exists, leaving Available alone", async () => {
+const WALLETS: FinanceWallets = {
+  wallets: [
+    {
+      account_id: "w1",
+      name: "Amazon Pay",
+      institution: null,
+      last4: null,
+      balance_minor: null,
+      balance_as_of: null,
+      spent_this_month_minor: 48_831,
+      discovered: false,
+    },
+    {
+      account_id: "w2",
+      name: "FASTag",
+      institution: null,
+      last4: "4821",
+      balance_minor: 120_000,
+      balance_as_of: null,
+      spent_this_month_minor: 0,
+      discovered: false,
+    },
+  ],
+  total_balance_minor: 120_000,
+  spent_this_month_minor: 48_831,
+};
+
+describe("Today section (#568)", () => {
+  it("holds Available, a loan line, wallet lines and holdings, with no Loan or Wallets card", async () => {
     vi.mocked(fetchLoans).mockResolvedValue(LOANS);
+    vi.mocked(fetchWallets).mockResolvedValue(WALLETS);
+    vi.mocked(fetchHoldings).mockResolvedValue(HOLDINGS);
     renderMoney();
-    const card = await screen.findByTestId("money-loans");
-    expect(card).toHaveTextContent("₹9,80,000");
-    expect(card).toHaveTextContent("122.45%");
-    expect(screen.getByTestId("money-available")).toBeInTheDocument();
+    const today = await screen.findByTestId("money-today");
+    const inToday = within(today);
+    expect(today).toHaveTextContent("Today");
+    expect(await inToday.findByTestId("money-available")).toBeInTheDocument();
+    expect(
+      await inToday.findByTestId("money-loan-line-acc-loan"),
+    ).toHaveTextContent("Loan · Bajaj Finserv");
+    expect(await inToday.findByTestId("money-wallet-w1")).toHaveTextContent(
+      "Amazon Pay",
+    );
+    expect(inToday.getByTestId("money-wallet-w2")).toHaveTextContent(
+      "FASTag ••4821",
+    );
+    expect(inToday.getByTestId("money-holdings-line")).toBeInTheDocument();
+    expect(today).toHaveTextContent("Not part of Available");
+    expect(today).not.toHaveTextContent("spent this month");
+    expect(screen.queryByText("Loan")).not.toBeInTheDocument();
+    expect(screen.queryByText("Wallets")).not.toBeInTheDocument();
   });
 
-  it("shows no Loan block without loans", async () => {
+  it("stepping to a past month changes only the month section", async () => {
+    vi.mocked(fetchLoans).mockResolvedValue(LOANS);
+    renderMoney();
+    const today = await screen.findByTestId("money-today");
+    const section = screen.getByTestId("money-month-section");
+    expect(
+      within(section).getByTestId("money-month-label"),
+    ).toBeInTheDocument();
+    expect(within(today).queryByTestId("money-month-label")).toBeNull();
+    expect(
+      within(today).queryByRole("button", { name: "Previous month" }),
+    ).toBeNull();
+    await within(today).findByTestId("money-loan-line-acc-loan");
+    const before = today.textContent;
+
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Previous month" }),
+    );
+    const previous = shiftMonth(THIS_MONTH, -1);
+    await waitFor(() => expect(fetchMonth).toHaveBeenCalledWith(previous));
+    expect(screen.getByTestId("money-today").textContent).toBe(before);
+    expect(fetchOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the month stepper out of the header", async () => {
+    renderMoney();
+    await screen.findByTestId("money-today");
+    const header = screen
+      .getByRole("heading", { name: "Money" })
+      .closest("header");
+    expect(header).not.toBeNull();
+    expect(
+      within(header as HTMLElement).queryByRole("button", {
+        name: "Previous month",
+      }),
+    ).toBeNull();
+  });
+
+  it("shows a healthy loan with lender, owed and cover", async () => {
+    vi.mocked(fetchLoans).mockResolvedValue(LOANS);
+    renderMoney();
+    const line = await screen.findByTestId("money-loan-line-acc-loan");
+    expect(line).toHaveTextContent("Loan · Bajaj Finserv");
+    expect(line).toHaveTextContent("₹9,80,000 owed");
+    expect(line).toHaveTextContent("cover 122.45%");
+    expect(screen.queryByTestId("loan-shortfall")).not.toBeInTheDocument();
+  });
+
+  it("shows a short loan as short by on its line, with no tap", async () => {
+    vi.mocked(fetchLoans).mockResolvedValue({
+      ...LOANS,
+      loans: [
+        { ...LOANS.loans[0], low_coverage: true, shortfall_minor: 5_000_000 },
+      ],
+    });
+    renderMoney();
+    expect(await screen.findByTestId("loan-shortfall")).toHaveTextContent(
+      "short by ₹50,000",
+    );
+  });
+
+  it("opens a loan's other figures in place when its line is tapped", async () => {
+    vi.mocked(fetchLoans).mockResolvedValue(LOANS);
+    renderMoney();
+    const line = await screen.findByTestId("money-loan-line-acc-loan");
+    expect(screen.queryByTestId("loan-can-draw")).not.toBeInTheDocument();
+    fireEvent.click(within(line).getAllByRole("button")[0]);
+    expect(screen.getByTestId("loan-can-draw")).toHaveTextContent("₹2,20,000");
+    expect(screen.getByTestId("loan-collateral")).toHaveTextContent(
+      "₹24,00,000",
+    );
+    expect(screen.getByTestId("loan-cover")).toHaveTextContent("122.45%");
+    expect(line).toHaveTextContent("as of 15 Nov");
+  });
+
+  it("opens the balance dialog from a wallet's Set balance", async () => {
+    vi.mocked(fetchWallets).mockResolvedValue(WALLETS);
+    renderMoney();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Set balance for Amazon Pay" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Amazon Pay balance" }),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves out lines with no data, keeping Available", async () => {
+    renderMoney();
+    const today = await screen.findByTestId("money-today");
+    await within(today).findByTestId("money-available");
+    expect(within(today).queryByTestId("money-holdings-line")).toBeNull();
+    expect(today).not.toHaveTextContent("Loan ·");
+    expect(today).not.toHaveTextContent("Not part of Available");
+  });
+
+  it("shows the Available retry inside Today when it fails to load", async () => {
+    vi.mocked(fetchOverview).mockRejectedValue(new Error("boom"));
+    vi.mocked(fetchWallets).mockResolvedValue(WALLETS);
+    renderMoney();
+    const today = await screen.findByTestId("money-today");
+    expect(
+      await within(today).findByTestId("finance-available-error"),
+    ).toHaveTextContent("Available didn't load.");
+  });
+
+  it("shows no Today section when nothing today has data", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue({
+      ...overview(),
+      window: undefined,
+      components: undefined,
+    } as never);
     renderMoney();
     await screen.findByTestId("money-invested");
-    expect(screen.queryByTestId("money-loans")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("money-today")).not.toBeInTheDocument();
   });
 });
 

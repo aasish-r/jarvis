@@ -1,13 +1,5 @@
 import { useState } from "react";
-import {
-  Button,
-  Card,
-  Field,
-  Input,
-  Modal,
-  SectionLabel,
-  Text,
-} from "../../ui";
+import { Button, Field, Input, Modal, Text } from "../../ui";
 import { formatInr, minorToRupeeInput, parseRupeeInput } from "../../lib/money";
 import type { FinanceWallet, FinanceWallets } from "../../types/finance";
 
@@ -23,11 +15,11 @@ function walletTitle(wallet: FinanceWallet): string {
 }
 
 /**
- * Each live wallet (Amazon Pay, FASTag): what it spent this month and its
+ * One line per live wallet (Amazon Pay, FASTag) inside the Today section: its
  * balance once the owner states one. Wallets are held beside the month, never
  * part of Available.
  */
-export function WalletsCard({ wallets, onSetBalance }: Props) {
+export function WalletLines({ wallets, onSetBalance }: Props) {
   const [editing, setEditing] = useState<FinanceWallet | null>(null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -66,8 +58,7 @@ export function WalletsCard({ wallets, onSetBalance }: Props) {
   }
 
   return (
-    <Card data-testid="money-wallets" padding="sm" className="space-y-3">
-      <SectionLabel>Wallets</SectionLabel>
+    <div data-testid="money-wallets" className="space-y-1 px-2">
       {wallets.wallets.map((wallet) => (
         <div
           key={wallet.account_id}
@@ -77,9 +68,6 @@ export function WalletsCard({ wallets, onSetBalance }: Props) {
           <div className="min-w-0">
             <Text variant="body" className="block break-words">
               {walletTitle(wallet)}
-            </Text>
-            <Text variant="muted" className="block" data-testid="wallet-spent">
-              {`${formatInr(wallet.spent_this_month_minor)} spent this month`}
             </Text>
           </div>
           {wallet.balance_minor === null ? (
@@ -145,6 +133,6 @@ export function WalletsCard({ wallets, onSetBalance }: Props) {
           </div>
         </Modal>
       ) : null}
-    </Card>
+    </div>
   );
 }

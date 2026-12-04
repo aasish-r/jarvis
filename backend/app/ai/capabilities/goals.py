@@ -162,6 +162,7 @@ async def _run_create(context: CapabilityContext, params: CreateGoalInput) -> Ca
 
 create_goal_capability = Capability(
     name="goals.create",
+    label="Add goal",
     description=(
         "Create a goal. Use when the user asks to add, set, or capture a goal. "
         "Applies immediately; undoable."
@@ -221,6 +222,7 @@ async def _run_update(context: CapabilityContext, params: UpdateGoalInput) -> Ca
 
 update_goal_capability = Capability(
     name="goals.update",
+    label="Edit goal",
     description=(
         "Update a goal's name, progress, status, target, or other fields. "
         "Applies immediately; undoable."
@@ -279,6 +281,7 @@ async def _run_delete(context: CapabilityContext, params: DeleteGoalInput) -> Ca
 
 delete_goal_capability = Capability(
     name="goals.delete",
+    label="Delete goal",
     description=("Delete a goal. Destructive: requires confirmation; cannot be undone."),
     input_schema=DeleteGoalInput,
     output_schema=DeleteGoalOutput,
