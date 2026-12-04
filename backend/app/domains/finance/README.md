@@ -7,11 +7,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
 
 ## Files
 
-- `models.py` — `FinanceAccount` (bank money on hand, credit-card dues, an investment platform or a
+- `models.py` — `FinanceAccount` (bank money on hand, a credit card, an investment platform or a
   `wallet`: a FASTag keyed by the vehicle's last four digits (#354), or the Amazon Pay balance (#544)),
   `FinanceHead` (an owner-defined spending Head), `FinanceTransaction` (the Expense primitive and the
   only ledger row), `FinanceTaskBudget` (the optional Planned cost of a task), `FinanceBill` (a known
-  upcoming charge), `FinanceValueLink` (a manual saved / earned link, #520), `FinanceSettings` (payday day + buffer),
+  upcoming charge), `FinanceValueLink` (a manual saved / earned link, #520), `FinanceSettings` (payday day + buffer + the salary, #558),
   `FinancePayeeRule` (what the owner taught Jarvis about one payee) and `FinanceHolding` (what the
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
@@ -242,8 +242,9 @@ One read returns the number **and** the rows that explain it:
 ```
 window            = start (user-local today) → next payday strictly after today
 money_on_hand     = Σ bank balances (never a wallet / FASTag or an investment platform)
-card_dues         = Σ credit-card balances (outstanding)
-bills_due         = Σ one occurrence of each active Bill inside the window (overdue included;
+card_dues         = Σ card bills due in the window that are not paid (see "Card bills");
+                    never a card balance
+bills_due         = Σ one occurrence of each declared Bill inside the window (overdue included;
                     a monthly or yearly Bill rolls to its next occurrence), except a Bill whose
                     current cycle already has an attached payment
 planned_task_costs= Σ Planned cost of open tasks whose scheduled/due date is at or before window end
@@ -251,7 +252,23 @@ buffer            = owner setting (default ₹10,000)
 available         = money_on_hand − card_dues − bills_due − planned_task_costs − buffer
 ```
 
-Expected salary and money coming back are never added; a negative number is reported honestly. The
+`bills` lists the declared Bills and the card bills of the window in one list (due date, then name);
+a card bill a payment covered stays listed as `paid` but is never added. So a card bill paid from the
+bank lowers Available exactly once, through the bank balance's own drop (AC9).
+
+**After salary (#558).** `after_salary` is Available's second answer, over the window after this one
+(payday → the following payday, `windows.next_payday(window.end)`):
+
+```
+salary            = the learned or stated salary (see "Salary"); null before one is known
+bills (next)      = declared Bill occurrences after payday through the following payday
+                    (same paid rule) + card bills due in that window (paid ones listed, not added)
+after_salary      = available + salary − Σ unpaid next-window bills    (null with no salary)
+```
+
+An overdue one-off Bill counts only in the current window, never again after salary. A card can have
+a bill in each window (its closed cycle before payday, its running cycle after). Money coming back is
+never added; a negative number is reported honestly. The
 payday day (default 29) and buffer are per-owner settings, never hard-coded in the read. Undated tasks
 and resolved tasks never reserve money; a Planned cost outside the window does not count.
 `GET /api/finance/overview?as_of=YYYY-MM-DD` accepts a test/preview override for the local day.
@@ -263,6 +280,54 @@ no per-occurrence "paid" flag, so this is the conservative-for-double-counting r
 inactive (or delete it) once it is truly gone. The anchor rule for a monthly Bill always reapplies the
 stored day-of-month (a 31st Bill is the 28th in February and the 31st again in March — never a drift
 chain), and the payday window reapplies the configured payday day the same way after a clamp.
+
+## Card bills (#558, `card_bills.py`)
+
+A card bill is a Bill on that card (`BillDueResponse` with `kind = "card"`, `id` =
+`card:<account_id>:<due_on>`, `recurrence` `none`): one amount and one due date, derived on every
+read. The module only reads; it never writes a ledger row, a statement or a Bill.
+
+- **Which cards.** Only live, confirmed `credit_card` accounts: an archived card or a discovered card
+  not yet confirmed has no bill (AC10).
+- **The cycle** (close day + due offset). From the card's own `ok` statements: the newest one's
+  `period_end` anchors it, the latest day of month among its newest six closes is the close day
+  (reapplied every month, clamped, so a 28 Feb close never drifts a 30th cycle), and `due_on −
+  period_end` is the offset. With no `ok` statement (HDFC's are locked), from the statement **mail
+  dates**: the newest mail (owner-local day, any status; a row with no card counts when the card is its
+  issuer's only live, confirmed card) closed the day before it arrived, the close day is the most
+  common such day among the newest six mails, and the offset is the issuer's usual gap (from its
+  newest `ok` statement on any card), else 20 days. Such a due date is a guess: `due_approx` ("about
+  <date>"). No statement and no mail: no cycle, no bill.
+- **Spends** (`amount_minor`, the whole charge): posted, undeleted rows on the card — `expense`,
+  `investment`, `family` sent add; a `transfer` adds only when its evidence reads as a debit (a wallet
+  load); `refund` rows (cashback too) subtract. Income, family received and waiting rows are left out.
+- **The closed cycle** (last close, strictly before today): an `ok` statement closed within 3 days of
+  it gives its `total_due_minor` on its `due_on` (AC1); otherwise that cycle's spends minus refunds,
+  due on close + offset, always `due_approx`. State `due`.
+- **The running cycle** (AC2, AC3): spends minus refunds after the last close through today; state
+  `running`, `closes_on` = next close, due = next close + offset. It rises as alerts book; ≤ 0 has no bill.
+- **Paid** (AC4, closed cycle only): payments after the close through `min(today, due + 3 days)` cover
+  it when any one kind reaches its amount — the card's own transfer credit legs, summed; or transfers
+  from another account with `counter_account_id` = the card, summed; or a single bank debit (posted or
+  waiting) to CRED or a card-bill payee (`hygiene.reads_card_bill`) of exactly the amount. Each kind is
+  summed alone, so a credit leg and the bank debit of one payment never count twice. `paid_on` is the
+  day it was covered; a paid bill is listed, never counted. A closed-cycle bill whose due date passed
+  with no payment seen is dropped (Bills' rule: overdue counts as paid).
+
+`bills_for(today, through)` returns every bill due from today through `through`, paid ones included;
+`service.get_overview` calls it once (through the following payday) and splits it by payday.
+
+## Salary (#558, `salary.py`)
+
+The salary "after salary" adds, kept on `finance_settings` (`salary_minor`, `salary_seen_on`,
+`salary_stated`; a read never creates the row). HDFC sends no salary-credit mail, so it is **learned**
+from the daily balance notices (`capture/balance_notice.py`, see "Bank balance notices"), or **stated**
+by the owner telling the Assistant (`finance.set_salary`, undo `finance.restore_salary`). One rule
+picks which wins: a learned salary replaces a learned one seen on the same day or later; a stated one
+replaces anything (dated the day it was told); a learned one replaces a stated one only when it landed
+after the day it was told (a later payday's rise; an older backfilled rise never overrides the owner).
+There is no ledger row and nothing to fill in. With no salary, `after_salary.available_minor` is null
+and the page and the Assistant say "waiting for the first payday".
 
 ## Wallets (#544)
 
@@ -332,10 +397,14 @@ Bill's **cycle**: after one period before the occurrence (a month; a year for ye
 payment dated exactly on the previous occurrence paid the previous cycle. A Bill with no key has no
 payments. Nothing is stored; `BillResponse.paid_on` is the latest such payment.
 
+**Card bills are Bills (#558).** A credit card's next bill is a Bill on that card, derived on read and
+never stored or typed (`card_bills.bills_for`, see "Card bills"); it rides in the same `bills` list as
+the declared ones (`kind = "card"`).
+
 **Tracking-only reservation.** A Bill reserves money for Available only inside the payday window and
 only until its current cycle has an attached payment; once one attaches the Bill stops reserving (and
 leaves the Available `bills` rows), because the money has already left the account or sits in the
-card's dues. An unkeyed Bill keeps the v1 rule (a passed monthly/yearly occurrence is assumed paid; a
+card's bill. An unkeyed Bill keeps the v1 rule (a passed monthly/yearly occurrence is assumed paid; a
 passed one-off is still owed). Known limit: a payment made late for the *previous* cycle but dated
 inside the current one is read as the current cycle's.
 
@@ -474,7 +543,10 @@ All discoverable (none core; ADR-0042/0043/0049), all trust-routed, all writes u
   `income_label`, `moved_label` and `family_label` ("₹20,000 sent · ₹5,000 received") (Spent is
   quoted once, as `month_spend_label`), so "how much did I
   invest" and "how much did I spend" come from the same ledger as the screen. Available never adds
-  expected salary; the cash flow's income is money already received. It also carries `holdings`
+  the salary; `after_salary` does (#558), and `after_salary_label` ("₹2,93,080 left after salary on
+  29 Dec, once ₹1,20,000 of Bills due by 29 Jan are set aside", or "after salary: waiting for the
+  first payday") is what the model quotes for "can I afford next month's bills?" — the same sum the
+  `finance.overview` Pane and the Money page show. The cash flow's income is money already received. It also carries `holdings`
   — a summary of the same read as `GET /holdings`: `as_of`, `total_value_minor`, `count`,
   `sources`, totals `by_kind` and the five largest (`top`), never the whole list — and
   `holdings_label` ("₹7,27,833.75 as of 31 Oct 2026", or null before any CAS was read), so "what
@@ -691,7 +763,7 @@ answers keep their empty patch.
 
 ## Endpoints (`/api/finance`, JWT, owner-scoped)
 
-- `GET /overview` — Available + components + window + accounts + bills due + planned tasks + month spend (`month` also carries `probably_spending_minor`/`_count`).
+- `GET /overview` — Available + components + window + accounts + bills due (declared and card bills) + planned tasks + month spend (`month` also carries `probably_spending_minor`/`_count`) + `after_salary` (#558).
 - `GET /loans` — the owner's open loans and the total owed (#541, see "Loans").
 - `GET|POST /accounts`, `PATCH /accounts/{id}` — bank/credit-card/investment/loan balances with
   `discovered` and `balance_as_of`; any PATCH confirms a discovered account; archive rather than
@@ -1331,9 +1403,18 @@ stayed at a balance months old.
   it never creates or confirms one. The balance is as of the **end of the stated owner-local day**
   and a newer stated balance is never overwritten. A notice dated after the day the mail arrived,
   or more than seven days before it, is ignored.
+- **Salary (#558).** When a notice moves an account, the rise no booked row explains — new balance
+  − (the previous balance notice + net posted movements on the account dated after it through this
+  notice's day; a transfer counts in its evidence's direction) — is the salary when it is at least
+  ₹20,000 and the notice's day is within 5 days of payday (either side, across month ends):
+  `salary.record(..., stated=False)`, which applies the precedence rule (see "Salary"). The previous
+  balance is the account's previous stored notice (dated before this one, at most a week older),
+  never its current balance; whichever notice of a pair is applied second measures the pair (it
+  looks both ways), so processing order does not matter.
 - **Backfill.** Bank mail already settled as `ignored` / `other` is re-read once per owner after
   an extraction pass (`backfill_once`, marker `finance_import_cursors` source `balance-notices`,
-  watermark `v1`): each notice found is re-labelled `balance_notice` and the newest sets the balance.
+  watermark `v2`): each notice found is re-labelled `balance_notice` and the newest sets the balance.
+  `v2` also re-reads the notices `v1` already labelled, so the salary is learned from past paydays.
 
 ### Payee history answers small doubts (`capture/history.py`)
 
@@ -1797,6 +1878,11 @@ other failure says it did not open.
   answers, the scheduler window) and `backend/tests/test_conversation_finance_renewal.py` (the open
   route, the Pane answers and undo, the context block, the Bill API) (#521).
 - `backend/tests/domains/test_finance_bill_value.py` (the pure ledger), `test_finance_value_links.py`, `test_finance_value_links_migration.py` and `backend/tests/test_capabilities_finance_value.py` (#520).
+- `backend/tests/domains/test_finance_card_bills.py` (card bills: cycles, running, locked, paid,
+  which cards), `test_finance_salary_setting.py` (the precedence rule and `finance.set_salary`),
+  `test_finance_balance_notice.py` (salary learned from notices) and `test_finance_after_salary.py`
+  (card bills in Available, after salary, a bank-paid card bill counted once, `finance.summary`'s
+  after-salary label and Pane) (#558).
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
 - `backend/tests/domains/test_finance_money_values.py` — purchase comments to money values: the
