@@ -1129,8 +1129,11 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    the same path as "Yes, mine": every row that waited only on it posts) — unless another of the
    owner's accounts has those digits as a different kind or bank (`accounts.conflicts`; a
    wallet's vehicle digits are never compared), which still asks. A proven balance updates a
-   **confirmed** bank account, as of the time the email states (its date and time, owner-local),
-   unless a newer balance is stored; a discovered account takes no balance. **A row on a
+   **confirmed** bank account the body names (its last-4, or a masked tail such as ICICI's
+   "Account XX947", see below), as of the time the email states (its date and time, owner-local),
+   unless a newer balance is stored; a discovered account takes no balance, and neither does an
+   account found only because it is the sender's one account (a body with no digits: the balance
+   could be a FASTag's or another account's). **A row on a
    discovered account waits** (`new_account`): it asks "Is HDFC Bank ••2210 yours?" ("Is ICICI
    FASTag ••5569 yours?" for a wallet; one question per account — every waiting row carries the
    same text) with one answer, "Yes, mine" (`account_answer: mine`). There is no per-row "Not
@@ -1896,6 +1899,8 @@ other failure says it did not open.
   `test_finance_balance_notice.py` (salary learned from notices) and `test_finance_after_salary.py`
   (card bills in Available, after salary, a bank-paid card bill counted once, `finance.summary`'s
   after-salary label and Pane) (#558).
+- `backend/tests/domains/test_finance_tail_balance.py` — an alert that names its account by a
+  masked tail ("Account XX947") sets that account's balance; one with no digits never does.
 - `backend/tests/domains/test_finance_service.py` — ledger semantics, Available components, trends,
   soft delete/restore, Heads, task budgets, the detached task id and the finance effect.
 - `backend/tests/domains/test_finance_money_values.py` — purchase comments to money values: the

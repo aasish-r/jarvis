@@ -390,14 +390,7 @@ async def resolve(
             await accounts.confirm_owned(db, user_id, account)
         if account is None:
             account_last4 = None  # an archived account: ask, never book
-        elif take_balance and assessment.balance_minor is not None and not account.discovered:
-            # Only a confirmed account takes a balance, and only as of the time
-            # the email itself states (never the received time).
-            stated_at = await _stated_at(db, user_id, assessment, extraction)
-            if stated_at is not None:
-                await accounts.update_balance(
-                    db, user_id, account, assessment.balance_minor, stated_at
-                )
+    named = account is not None
 
     if (
         account is None
@@ -417,6 +410,22 @@ async def resolve(
         )
         if account is not None:
             account_last4 = account.last4
+            # "Account XX947" names the account; a body with no digits does not,
+            # so its balance could be another account's (or a FASTag's).
+            named = assessment.account_tail is not None
+
+    if (
+        account is not None
+        and named
+        and take_balance
+        and assessment.balance_minor is not None
+        and not account.discovered
+    ):
+        # Only a confirmed account the body names takes a balance, and only as of
+        # the time the email itself states (never the received time).
+        stated_at = await _stated_at(db, user_id, assessment, extraction)
+        if stated_at is not None:
+            await accounts.update_balance(db, user_id, account, assessment.balance_minor, stated_at)
 
     # The owner's payee rule wins over the model for Head, type, tags and title.
     rule = await finance_service.find_payee_rule(db, user_id, extraction.counterparty)
