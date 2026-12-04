@@ -100,6 +100,11 @@ def focus_week_text(week: FocusWeekResponse) -> str:
     return "\n".join(lines)
 
 
+def _bare(text: str | None) -> str:
+    """The owner's or a pattern's sentence without its closing punctuation, to join into prose."""
+    return (text or "").strip().rstrip(".!?;:, ").strip()
+
+
 @typed_runner(FocusWeekInput)
 async def _run_focus_week(context: CapabilityContext, params: FocusWeekInput) -> CapabilityResult:
     start = context.today
@@ -111,12 +116,17 @@ async def _run_focus_week(context: CapabilityContext, params: FocusWeekInput) ->
     if params.when == "this" and params.period == "week":
         change = await coaching_focus.focus_change(context.db, context.user_id, context.today)
         if change.statement:
-            lines.append(f"This week's change: {change.change.behaviour}. {change.statement}.")
+            lines.append(
+                f"This week's change: {_bare(change.change.behaviour)}. {_bare(change.statement)}."
+            )
         elif change.change is not None:
-            lines.append(f"This week's change: {change.change.behaviour}.")
+            lines.append(f"This week's change: {_bare(change.change.behaviour)}.")
         nxt = await coaching_focus.focus_next(context.db, context.user_id, context.today)
         if nxt.pattern is not None:
-            lines.append(f"Next to try: {nxt.pattern.proposed_change} ({nxt.pattern.statement}).")
+            lines.append(
+                f"Next to try: {_bare(nxt.pattern.proposed_change)} "
+                f"({_bare(nxt.pattern.statement)})."
+            )
     output = FocusWeekRead(
         start=week.start.isoformat(), end=week.end.isoformat(), text="\n".join(lines)
     )

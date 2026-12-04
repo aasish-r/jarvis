@@ -195,6 +195,29 @@ describe("WeeklyReviewCoach", () => {
     expect(screen.getByRole("textbox")).toHaveValue("Phone in a drawer");
   });
 
+  it("fills step 3 when a suggestion arrives after it opened", () => {
+    useWeeklyReviewMock.mockReturnValue({
+      data: { ...base, step: 3, change: null },
+    });
+    const { rerender } = render(<WeeklyReviewCoach weeklyMoment />);
+    expect(screen.getByRole("textbox")).toHaveValue("");
+
+    // A pattern carried in from the Focus page refetches the review.
+    useWeeklyReviewMock.mockReturnValue({
+      data: {
+        ...base,
+        step: 3,
+        change: null,
+        suggested_change: "Put Instagram out of reach before each block.",
+      },
+    });
+    rerender(<WeeklyReviewCoach weeklyMoment />);
+
+    expect(screen.getByRole("textbox")).toHaveValue(
+      "Put Instagram out of reach before each block.",
+    );
+  });
+
   it("offers to keep a change that held as a Planning lesson", async () => {
     keepLessonMock.mockResolvedValue({ id: "memory-1", text: "x" });
     useWeeklyReviewMock.mockReturnValue({

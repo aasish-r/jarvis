@@ -138,3 +138,53 @@ async def test_an_empty_week_says_so_plainly(db, sample_user):
     text = result.output["text"]
     assert "Focused 0m" in text
     assert "No tracked-app use during focus blocks." in text
+
+
+async def test_the_change_and_next_pattern_read_as_clean_sentences(db, sample_user, monkeypatch):
+    """The owner's change often ends with a full stop: the prose never doubles it."""
+    from app.domains.coaching import focus as coaching_focus
+    from app.domains.coaching.focus_models import (
+        FocusChangeContract,
+        FocusChangeOut,
+        FocusNextOut,
+        FocusPatternOut,
+        PatternSource,
+    )
+
+    async def change(*_args, **_kwargs):
+        return FocusChangeOut(
+            week_start=date(2026, 6, 15),
+            change=FocusChangeContract(
+                behaviour="Phone in a drawer before each block.",
+                anchor="At my desk",
+                if_then="If I reach for it, I put it back",
+                bad_day_minimum="Ten minutes",
+            ),
+            statement="afternoon blocks clean: 1 of 6 before, 3 of 4 since.",
+        )
+
+    async def next_pattern(*_args, **_kwargs):
+        return FocusNextOut(
+            pattern=FocusPatternOut(
+                id="focus_breaker_app:focus_app:Instagram",
+                statement="Instagram broke 4 of your last 6 focus blocks.",
+                sample_size=6,
+                source=PatternSource(kind="breaker_app", measure="app_breaks", subject="Instagram"),
+                proposed_change="Put Instagram out of reach before each block.",
+            )
+        )
+
+    monkeypatch.setattr(coaching_focus, "focus_change", change)
+    monkeypatch.setattr(coaching_focus, "focus_next", next_pattern)
+
+    text = (await _run(db, sample_user)).output["text"]
+
+    assert (
+        "This week's change: Phone in a drawer before each block. "
+        "afternoon blocks clean: 1 of 6 before, 3 of 4 since." in text
+    )
+    assert (
+        "Next to try: Put Instagram out of reach before each block "
+        "(Instagram broke 4 of your last 6 focus blocks)." in text
+    )
+    assert ".." not in text

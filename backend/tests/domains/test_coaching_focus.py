@@ -530,6 +530,120 @@ async def test_no_focus_pattern_anywhere_without_calendar_consent(client, db, sa
     assert read == ()
 
 
+# --- suppression, theme period, rollover, consent after a carry (Wave 3 review) ---------
+
+
+async def test_a_pattern_the_owner_silenced_stays_off_the_page_and_the_review(
+    client, db, sample_user
+):
+    from app.domains.coaching.models import CoachingSignalState
+
+    today = await user_today(db, sample_user.id)
+    await _seed_breaker(db, sample_user, today)
+    # "Not now" in chat (or two ignores) silenced it for a while.
+    db.add(
+        CoachingSignalState(
+            user_id=sample_user.id,
+            kind=focus.BREAKER_KIND,
+            ref_type="focus_app",
+            ref_id="Instagram",
+            suppressed_until=(datetime.now(UTC) + timedelta(days=7)).replace(tzinfo=None),
+        )
+    )
+    await db.flush()
+
+    res = await client.get("/api/coaching/focus/next", headers=_headers(sample_user.id))
+    draft = await current_review(db, sample_user.id, week_start=week_span(today)[0])
+
+    assert res.json()["pattern"] is None
+    assert draft.pattern is not None and draft.pattern.source.kind != "breaker_app"
+
+
+async def test_a_carried_theme_keeps_the_numbers_of_the_period_it_came_from(
+    client, db, sample_user
+):
+    """Carried from a past month, the review recounts over that month, not the last 28 days."""
+    today = await user_today(db, sample_user.id)
+    month = (today.replace(day=1) - timedelta(days=40)).replace(day=1)
+    device = await _device(db, sample_user)
+    for hour in range(7):
+        await _answer(db, sample_user, device, _at(month + timedelta(days=2), 8 + hour), "stuck")
+    for hour in range(3):
+        await _answer(db, sample_user, device, _at(month + timedelta(days=3), 8 + hour), "news")
+    # Recent answers that would give other numbers over the last 28 days.
+    for minute in range(2):
+        await _answer(db, sample_user, device, _at(today - timedelta(days=2), 9, minute), "stuck")
+
+    res = await client.post(
+        "/api/coaching/focus/next/accept",
+        headers=_headers(sample_user.id),
+        json={"theme": "stuck", "start": month.isoformat(), "period": "month"},
+    )
+    opened = await current_review(
+        db, sample_user.id, week_start=date.fromisoformat(res.json()["week_start"])
+    )
+
+    assert opened.pattern.statement == "7 of your 10 answers at the pause: “stuck”."
+
+
+async def test_a_carry_not_yet_walked_through_follows_to_sundays_review(db, sample_user):
+    """Carried into last week's review on a weekday; Sunday opens this week's, which takes it."""
+    today = await user_today(db, sample_user.id)
+    await _seed_breaker(db, sample_user, today)
+    this_monday = week_span(today)[0]
+    last_monday = this_monday - timedelta(days=7)
+    db.add(CoachWeeklyReview(user_id=sample_user.id, week_start=last_monday, step=1))
+    await db.flush()
+    pattern = await focus.find_pattern(
+        db, sample_user.id, today, pattern_id="focus_breaker_app:focus_app:Instagram"
+    )
+    assert pattern is not None
+    await focus.carry_into_review(db, sample_user.id, last_monday + timedelta(days=12), pattern)
+
+    sunday = await current_review(db, sample_user.id, week_start=this_monday)
+    earlier = await read_review(db, sample_user.id, week_start=last_monday)
+
+    assert sunday.pattern.statement == "Instagram broke 4 of your last 6 focus blocks."
+    assert sunday.suggested_change == pattern.proposed_change
+    # Moved, not copied: last week's review no longer holds it as a live carry.
+    row = (
+        await db.execute(
+            select(CoachWeeklyReview).where(
+                CoachWeeklyReview.user_id == sample_user.id,
+                CoachWeeklyReview.week_start == last_monday,
+            )
+        )
+    ).scalar_one()
+    assert not row.pattern.get("carried")
+    assert earlier is not None
+
+
+async def test_turning_consent_off_after_a_carry_drops_it_from_the_review(client, db, sample_user):
+    from app.domains.settings.service import get_or_create, update_settings
+
+    today = await user_today(db, sample_user.id)
+    device = await _seed_breaker(db, sample_user, today)
+    for minute in range(3):
+        await _answer(db, sample_user, device, _at(today, 0, minute), "stuck")
+    accepted = await focus.accept_focus_next(
+        db, sample_user.id, today, pattern_id="focus_breaker_app:focus_app:Instagram"
+    )
+    settings = await get_or_create(db, sample_user.id)
+    await update_settings(db, settings, {"coach_sources": {"calendar_timetable": False}})
+
+    draft = await current_review(db, sample_user.id, week_start=accepted.week_start)
+    theme = await client.post(
+        "/api/coaching/focus/next/accept",
+        headers=_headers(sample_user.id),
+        json={"theme": "stuck", "start": today.isoformat(), "period": "week"},
+    )
+
+    assert draft.pattern is not None and draft.pattern.source.kind != "breaker_app"
+    assert draft.suggested_change is None
+    assert theme.status_code == 404
+    assert "Calendar and timetable" in theme.json()["detail"]
+
+
 # --- this week's change (AC4) ----------------------------------------------------------
 
 # Mon 2026-06-15 .. Sun 06-21 is "this week"; the reviewed week is Mon 06-08 .. Sun 06-14.

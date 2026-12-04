@@ -118,6 +118,9 @@ export function WeeklyReviewCoach({
       ) : null}
       {draft.step === 3 ? (
         <StepChange
+          // A suggestion that arrives later (a pattern carried in from the Focus
+          // page) re-seeds the box.
+          key={`${draft.id}:${draft.suggested_change ?? ""}`}
           draft={draft}
           onAnswer={answer.mutate}
           pending={answer.isPending}

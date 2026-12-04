@@ -274,9 +274,32 @@ async def _load_review(
     return result.scalar_one_or_none()
 
 
+async def _take_carried(db: AsyncSession, user_id: str, week_start: date) -> dict | None:
+    """The pattern carried into the previous week's review and never confirmed, moved here.
+
+    The owner chose it on the Focus page for the review they would be walked
+    through next. When the weekly moment moves on (Sunday opens this week's
+    review) before that review passed step 2, the choice follows to the new one
+    rather than staying on a review that no longer opens by default.
+    """
+    earlier = await _load_review(db, user_id, week_start - timedelta(days=7))
+    if earlier is None or not _is_carried(earlier):
+        return None
+    carried = dict(earlier.pattern)
+    left = dict(earlier.pattern)
+    left.pop("carried", None)
+    earlier.pattern = left
+    return carried
+
+
 async def _create_review(db: AsyncSession, user_id: str, week_start: date) -> CoachWeeklyReview:
-    """Create the draft on first read, with its numbers and pattern computed once."""
+    """Create the draft on first read, with its numbers and pattern computed once.
+
+    A pattern carried into last week's review and not yet confirmed comes along
+    (:func:`_take_carried`) in place of the computed one.
+    """
     numbers, planning = await _week_evidence(db, user_id, week_start)
+    carried = await _take_carried(db, user_id, week_start)
     pattern = await _review_pattern(db, user_id, week_start, planning)
     row = CoachWeeklyReview(
         user_id=user_id,
@@ -288,7 +311,7 @@ async def _create_review(db: AsyncSession, user_id: str, week_start: date) -> Co
             "dropped": numbers.dropped,
             "open": numbers.open,
         },
-        pattern=_pattern_dict(pattern),
+        pattern=carried or _pattern_dict(pattern),
     )
     db.add(row)
     await db.flush()
@@ -378,14 +401,28 @@ def _is_carried(row: CoachWeeklyReview) -> bool:
 
 
 async def _refreshed_pattern(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> dict | None:
-    """The carried pattern with its numbers recomputed now (never frozen early)."""
+    """The carried pattern with its numbers recomputed now (never frozen early).
+
+    ``None`` when coaching may no longer read focus (calendar consent turned off
+    after the carry): the review then falls back to its planning pattern.
+    """
     if not row.pattern:
+        return None
+    if not await focus_service.may_use_focus(db, user_id):
         return None
     today = await user_today(db, user_id)
     fresh = await focus_service.refresh_pattern(db, user_id, today, row.pattern)
     if fresh is None:
         return dict(row.pattern)
-    return focus_service.pattern_dict(fresh, carried=bool(row.pattern.get("carried")))
+    return focus_service.pattern_dict(
+        fresh, carried=bool(row.pattern.get("carried")), window=row.pattern.get("window")
+    )
+
+
+async def _planning_pattern(db: AsyncSession, user_id: str, week_start: date) -> dict:
+    """The review's planning pattern, used when a carried focus pattern may not show."""
+    _, planning = await _week_evidence(db, user_id, week_start)
+    return _pattern_dict(planning)
 
 
 def _behaviour_from_row(row: CoachWeeklyReview) -> WeeklyReviewBehaviour | None:
@@ -415,8 +452,9 @@ async def _to_draft(db: AsyncSession, user_id: str, row: CoachWeeklyReview) -> W
     pattern = _pattern_from_row(row)
     if _is_carried(row):
         refreshed = await _refreshed_pattern(db, user_id, row)
-        if refreshed is not None:
-            pattern = _pattern_from_dict(refreshed)
+        if refreshed is None:
+            refreshed = await _planning_pattern(db, user_id, row.week_start)
+        pattern = _pattern_from_dict(refreshed)
     suggested = (
         pattern.proposed_change
         if row.change is None and row.step <= 3 and pattern is not None
@@ -643,7 +681,9 @@ async def _ensure_pattern(db: AsyncSession, user_id: str, row: CoachWeeklyReview
     if row.pattern is not None:
         if _is_carried(row):
             # Confirming step 2 fixes the carried pattern with today's numbers.
-            confirmed = await _refreshed_pattern(db, user_id, row) or dict(row.pattern)
+            confirmed = await _refreshed_pattern(db, user_id, row) or await _planning_pattern(
+                db, user_id, row.week_start
+            )
             confirmed.pop("carried", None)
             row.pattern = confirmed
             await db.flush()

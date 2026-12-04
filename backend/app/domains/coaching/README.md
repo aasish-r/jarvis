@@ -598,27 +598,34 @@ Coaching reads mental, never the other way round. Everything below lives in
     answers at the pause: “not sure how to start”." Measure `theme_answers`; the
     theme's coaching `reason` travels with it, and its proposed change is the
     theme's `make_change` idea or the reason's.
-  `detect_focus_patterns` is gated on `calendar_timetable`: with that consent
-  off no focus pattern reaches the owner anywhere (the signal read, "Next to
-  try", the review's step 2, a carry-in by `pattern_id`). `focus_pattern_read`
-  puts them on `SIGNAL_READS`, where the opener and the board raise them and
-  start their cooldown. `/focus/next` and the review's step 2 pick one by the
-  selection order alone (priority, due date, id) and ignore raise state
-  (suppression and cooldown belong to the raise paths), so "Next to try" never
-  goes blank because the chat raised the same pattern. That pick is read-only: a
-  GET (or creating a review) writes no `CoachingSignalState` row.
+  Every focus pattern sits under `calendar_timetable` (`may_use_focus`; pauses
+  only happen inside focus blocks): with that consent off no focus pattern
+  reaches the owner anywhere — the signal read, "Next to try", the review's step
+  2, a carry-in by `pattern_id` or by theme (404 naming the setting), and a
+  pattern carried in before consent was turned off (the review falls back to its
+  planning pattern, with no suggested change). `focus_pattern_read` puts them on
+  `SIGNAL_READS`, where the opener and the board raise them and start their
+  cooldown. `/focus/next` and the review's step 2 pick one by the selection
+  order alone (priority, due date, id) and ignore the raise cooldown, so "Next
+  to try" never goes blank because the chat raised the same pattern; a pattern
+  the owner silenced ("Not now", or ignored twice) stays off both until its
+  `suppressed_until` passes. That pick is read-only: a GET (or creating a review)
+  writes no `CoachingSignalState` row.
 - **Carry-in.** `/focus/next/accept` takes a `pattern_id` (from "Next to try")
   or a `theme` label ("Make this next week's change" on a "why" theme; matched
   case-insensitively). A theme is matched over the period the "why" card showed
-  it for (`start` + `period`, the same bounds mental's card uses), else over the
-  28 days up to and including today; an explicit choice is counted straight from
+  it for (`start` + `period`, the same bounds mental's card uses, kept on the
+  stored pattern as `window` so the review recounts it over the same days), else
+  over the 28 days up to and including today; an explicit choice is counted straight from
   the answers when the card's 10-answer minimum is not met, so any theme the
   owner can see carries in. It stores the pattern, marked `carried`, on the
   review the owner is walked through next — `default_review_week` (last week's
   on every day but Sunday, this week's on Sunday; the same rule `review_week`
   opens with) while that review is at step 2 or earlier, otherwise the following
   week's — and returns its `week_start`; the page's chat follow-up names that
-  week. It stores nothing else: `numbers` stay unset until the review starts (`current_review`
+  week. If the weekly moment moves on before that review passed step 2 (carried
+  on a weekday, then Sunday opens this week's review), the new review takes the
+  carried pattern over from last week's. It stores nothing else: `numbers` stay unset until the review starts (`current_review`
   then stores them; a read computes them without storing). Until step 2 is
   confirmed the carried pattern is recomputed on every read, so its numbers
   are the weekly moment's, never the accept's; confirming step 2 stores them.
