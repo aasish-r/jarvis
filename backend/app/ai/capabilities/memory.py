@@ -432,6 +432,7 @@ async def _run_remember(
 
 remember_memory_capability = Capability(
     name="memory.remember",
+    label="Remember",
     description=(
         "Remember a durable fact, rule or lesson the user states, never one read "
         "elsewhere. Confirm the group it was saved under. Not one-off events, tasks, "
@@ -580,6 +581,7 @@ async def _run_update(context: CapabilityContext, params: UpdateMemoryInput) -> 
 
 update_memory_capability = Capability(
     name="memory.update",
+    label="Edit memory",
     description=(
         "Correct a remembered fact's text, category, schedule, group or kind. "
         "Get its id from memory__list first. Undoable."
@@ -621,6 +623,7 @@ async def _run_forget(context: CapabilityContext, params: ForgetMemoryInput) -> 
 
 forget_memory_capability = Capability(
     name="memory.forget",
+    label="Forget",
     description=(
         "Forget a remembered fact so it stops being recalled. Get its id from "
         "memory__list first. Applies immediately; undoable."

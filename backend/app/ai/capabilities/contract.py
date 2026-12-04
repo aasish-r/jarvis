@@ -253,6 +253,14 @@ class Capability:
     permission_scope: PermissionScope
     run: CapabilityRunner
     output_schema: type[BaseModel] | None = None
+    label: str | None = None
+    """A short human verb phrase for the owner ("Rename account", "Log meal").
+
+    Sentence case, at most 4 words, never a capability name. The receipt, the Undo
+    button, the "Undone — …" line and ``trust.summarize`` use it, so a tool name never
+    reaches the UI. Required on every write the owner can see (not ``read``, not
+    internal or hidden); internal undo capabilities leave it ``None``.
+    """
     hidden: bool = False
     core: bool = False
     """Always loaded without a discovery step (ADR-0043 addendum, ADR-0049)."""

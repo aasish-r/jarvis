@@ -275,6 +275,7 @@ async def _run_add(context: CapabilityContext, params: AddNoteInput) -> Capabili
 
 add_note_capability = Capability(
     name="notes.add",
+    label="Add note",
     description=(
         "Save one note — a candidate item the user is considering, or reference "
         "material — to a list, creating it if needed: one call per item, never one "
@@ -343,6 +344,7 @@ async def _run_tag(context: CapabilityContext, params: TagNoteInput) -> Capabili
 
 tag_note_capability = Capability(
     name="notes.tag",
+    label="Tag note",
     description=(
         "Add and/or remove tags on a note, reusing existing tags ('that recipe "
         "was great'). Applies immediately; undoable."
@@ -380,6 +382,7 @@ async def _run_create_list(
 
 create_note_list_capability = Capability(
     name="notes.create_list",
+    label="Add note list",
     description=("Create an empty note list. Applies immediately; undoable."),
     input_schema=CreateNoteListInput,
     output_schema=CreateNoteListOutput,
@@ -418,6 +421,7 @@ async def _run_link(context: CapabilityContext, params: LinkNoteListInput) -> Ca
 
 link_note_list_capability = Capability(
     name="notes.link",
+    label="Link note list",
     description=("Link a note list to a task. Applies immediately; undoable."),
     input_schema=LinkNoteListInput,
     output_schema=LinkNoteListOutput,
@@ -451,6 +455,7 @@ async def _run_unlink(context: CapabilityContext, params: UnlinkNoteListInput) -
 
 unlink_note_list_capability = Capability(
     name="notes.unlink",
+    label="Unlink note list",
     description=(
         "Remove the link between a note list and a task. Applies immediately; not undoable."
     ),
@@ -483,6 +488,7 @@ async def _run_delete(context: CapabilityContext, params: DeleteNoteInput) -> Ca
 
 delete_note_capability = Capability(
     name="notes.delete",
+    label="Delete note",
     description=("Delete a saved note. Destructive: requires confirmation; cannot be undone."),
     input_schema=DeleteNoteInput,
     output_schema=DeleteNoteOutput,
@@ -515,6 +521,7 @@ async def _run_delete_list(
 
 delete_note_list_capability = Capability(
     name="notes.delete_list",
+    label="Delete note list",
     description=(
         "Delete a note list and all its notes. Destructive: requires "
         "confirmation; cannot be undone."

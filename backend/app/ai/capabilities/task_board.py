@@ -105,6 +105,7 @@ async def _run_board_update(
 
 board_update_capability = Capability(
     name="tasks.board_update",
+    label="Move task",
     description=(
         "Move a board card to today, this week (a named day within seven days), or "
         "someday; reorder it; set or clear colour; or restore a crossed-off card. "

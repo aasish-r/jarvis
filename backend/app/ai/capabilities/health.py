@@ -222,6 +222,7 @@ async def _run_log_episode(context: CapabilityContext, params: LogEpisodeInput) 
 
 log_episode_capability = Capability(
     name="health.log_episode",
+    label="Log episode",
     day_param="date",
     description=(
         "Log a symptom episode on the user's own health condition (created if new). "
