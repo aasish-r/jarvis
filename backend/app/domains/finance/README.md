@@ -189,6 +189,11 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   account the owner sends money to only to invest (tracker #3: HDFC ••4522): a debit naming it is
   an `investment` out of the sending account, counterparty "<name> ••<last4>", with
   `counter_account_id` on it; a credit from it is a redemption (see Own money below).
+  Migration `2026_12_04_finance_investment_account_4522` repaired production: the live HDFC
+  ••4522 bank account that never had a balance and has nothing booked on it became
+  `investment`, and the posted, captured, un-edited debits that went to it (a transfer pointing
+  at it, or a row whose title/payee names `A/c x4522`) were retyped `investment` as above. It is
+  not archived: archiving would take those rows out of every total.
   `discovered` marks an account Jarvis created from evidence and has not confirmed; any owner PATCH
   other than archiving (or `{discovered: false}`) confirms it — archiving a discovered account is
   not a confirmation. **Archiving is "not mine / not used"**: an owner PATCH `is_archived: true`
