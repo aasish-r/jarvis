@@ -97,7 +97,7 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 
 ## Frontend
 
-- `frontend/src/pages/Focus.tsx` (route `/focus`, its own top-nav entry next to Planner; `/mental-health` redirects there keeping the query) with its cards in `components/focus/`, `api/mental.ts` (`getFocusWeek`, `acceptFocusTarget`), `types/mental.ts` (the #557 contract types).
+- `frontend/src/pages/Focus.tsx` (route `/focus`, under Reflect in the top nav beside Journal; `/mental-health` redirects there keeping the query) with its cards in `components/focus/`, `api/mental.ts` (`getFocusWeek`, `acceptFocusTarget`), `types/mental.ts` (the #557 contract types).
 
 ## Tests
 

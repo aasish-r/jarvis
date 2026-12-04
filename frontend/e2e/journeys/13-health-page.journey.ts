@@ -51,7 +51,7 @@ async function tell(page: Page, text: string) {
   await expect(page.getByText(text, { exact: true }).last()).toBeVisible();
 }
 
-test("S1: the nav has one Health entry and Focus next to Planner, which shows the Focus page", async ({
+test("S1: the nav has one Health entry, and Focus under Reflect shows the Focus page", async ({
   page,
 }) => {
   await page.goto("/");
@@ -70,13 +70,12 @@ test("S1: the nav has one Health entry and Focus next to Planner, which shows th
     .locator(":scope > *")
     .evaluateAll((els) => els.map((el) => el.textContent ?? ""));
   const names = labels.map((l) => l.replace(/[▾\s]+$/u, "").trim());
-  const focus = names.indexOf("Focus");
-  const planner = names.indexOf("Planner");
-  expect(focus).toBeGreaterThan(-1);
-  expect(planner).toBeGreaterThan(-1);
-  expect(Math.abs(focus - planner)).toBe(1);
+  // Focus sits under Reflect, beside Journal: not an entry on the bar itself.
+  expect(names).not.toContain("Focus");
+  expect(names).toContain("Reflect");
 
-  await nav.getByRole("link", { name: "Focus", exact: true }).click();
+  await nav.getByRole("link", { name: /^Reflect/ }).hover();
+  await page.getByRole("link", { name: "Focus", exact: true }).click();
   await expect(page).toHaveURL(/\/focus$/);
   // #557 redesigned /focus as the Focus page (journey 14 covers it).
   await expect(

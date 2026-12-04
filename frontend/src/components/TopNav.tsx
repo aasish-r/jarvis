@@ -15,8 +15,11 @@ const VERBS = [
   {
     label: "Reflect",
     defaultPath: "/journal",
-    items: [{ label: "Journal", path: "/journal" }],
-    matchPaths: ["/journal"],
+    items: [
+      { label: "Journal", path: "/journal" },
+      { label: "Focus", path: "/focus" },
+    ],
+    matchPaths: ["/journal", "/focus"],
   },
   {
     label: "Health",
@@ -34,12 +37,6 @@ const VERBS = [
       { label: "Notes", path: "/notes" },
     ],
     matchPaths: ["/tasks", "/planner", "/goals", "/notes"],
-  },
-  {
-    label: "Focus",
-    defaultPath: "/focus",
-    items: [],
-    matchPaths: ["/focus"],
   },
   {
     label: "Money",

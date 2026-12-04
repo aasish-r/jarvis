@@ -47,7 +47,7 @@ describe("TopNav", () => {
     expect(screen.queryByText("Weekly summary")).not.toBeInTheDocument();
   });
 
-  it("shows one Health entry and a Focus entry next to Planner (AC1)", () => {
+  it("shows one Health entry, and Focus under Reflect, not on the bar", () => {
     render(
       <MemoryRouter>
         <TopNav userName="Test User" onLogout={vi.fn()} bellSlot={<div />} />
@@ -58,10 +58,15 @@ describe("TopNav", () => {
     const labels = Array.from(nav.querySelectorAll("a")).map((a) =>
       a.textContent?.replace(/\s*▾$/, "").trim(),
     );
-    expect(labels.indexOf("Focus")).toBe(labels.indexOf("Planner") + 1);
+    expect(labels).toEqual(["Reflect", "Health", "Planner", "Money"]);
     expect(screen.getByRole("link", { name: "Health" })).toHaveAttribute(
       "href",
       "/health",
+    );
+    fireEvent.mouseEnter(screen.getByRole("link", { name: /reflect/i }));
+    expect(screen.getByRole("link", { name: "Journal" })).toHaveAttribute(
+      "href",
+      "/journal",
     );
     expect(screen.getByRole("link", { name: "Focus" })).toHaveAttribute(
       "href",

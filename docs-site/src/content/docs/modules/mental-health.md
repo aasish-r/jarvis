@@ -21,7 +21,7 @@ The Focus page coaches you on how your focus is going. It shows your week, what 
 
 ## Where to find it
 
-Top nav: **Focus**, next to Planner. The address is `/focus`. Old `/mental-health` links redirect there. Tracking your body and conditions is on the [Health page](/modules/whole-health/). Connecting your browser and phone happens in **Settings**: pairing in **Connections** (`/settings/connections`), and what is tracked in **Digital wellbeing** (`/settings/wellbeing`).
+Top nav: **Reflect**, then **Focus**, beside Journal. The address is `/focus`. Old `/mental-health` links redirect there. Tracking your body and conditions is on the [Health page](/modules/whole-health/). Connecting your browser and phone happens in **Settings**: pairing in **Connections** (`/settings/connections`), and what is tracked in **Digital wellbeing** (`/settings/wellbeing`).
 
 ## What you can do
 

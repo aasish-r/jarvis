@@ -33,7 +33,7 @@ Changes are not silent. Ordinary changes can be undone, and deletes ask first. S
 
 ## A tour of the modules
 
-The top navigation is Reflect, Health, Planner, Focus and Money, with Settings under the gear. They group like this.
+The top navigation is Reflect, Health, Planner and Money, with Settings under the gear. They group like this.
 
 - **Today**: your home screen. The conversation plus your whiteboard of today's tasks. See [Today](/modules/today/).
 - **Planner**
@@ -42,9 +42,9 @@ The top navigation is Reflect, Health, Planner, Focus and Money, with Settings u
   - [Goals](/modules/goals/): what you are working toward, the habits behind it, and each goal's history and progress notes.
   - [Notes](/modules/notes/): reference material and ideas, in lists.
 - **Health**: one page for your workouts, meals, weight, sleep and health record. See [Health](/modules/whole-health/) and [Fitness](/modules/fitness/).
-- **Focus**: [mental focus and wellbeing](/modules/mental-health/), next to Planner.
 - **Reflect**
   - [Journal](/modules/journal/): daily writing that Jarvis reads and acts on, with notes in the margin and reflections beneath it.
+  - [Focus](/modules/mental-health/): how your focus blocks went, what pulled you away, and one change to try next week.
   - [Learnings](/modules/learnings/): lessons worth keeping.
 - **Money**: accounts, spending, bills and what is [available](/modules/money/).
 - **Settings**: what Jarvis knows, your profile, coaching, notifications, connections and digital wellbeing, one section at a time. See [Settings](/modules/settings/).
