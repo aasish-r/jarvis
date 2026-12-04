@@ -45,6 +45,11 @@ and truncated), so nothing past the cut can prove anything.
 * **Which kind.** A card alert is on a credit card. A bank or UPI alert is on a
   bank account unless the bank says the money moved on the owner's credit card (a
   UPI payment with a RuPay credit card, ``own_card_last4``): then it is on the card.
+  A **debit card** (``debit_card_last4``: "Debit Card ending 2314") is never an
+  account: whatever the mail kind, the alert is a movement on the bank account the
+  card is attached to (kind ``bank``), and the card's digits are not an account's
+  last-4 (#566). Without the account's own digits it is found like any digit-less
+  bank alert: the owner's one confirmed bank account at that bank, else asked.
 * **Wallet mail** (#544, ``trust.wallet_signer``: Amazon Pay). The wallet's own
   "payment … successful" mail is a debit on the wallet, and its "refund / cashback
   … to your Amazon Pay balance" mail a credit, both on the wallet account only
@@ -93,6 +98,28 @@ _NOT_A_CARD_CHARGE_RE = re.compile(
 
 # A bank alert about a card bill is about the card, not the savings account.
 _CARD_BILL_RE = re.compile(r"\bcredit\s*card\b|\bcard\s*(?:bill|payment|dues?)\b", re.IGNORECASE)
+
+# "Debit Card ending 2314", "debited via Debit Card **2314", "Debit Card XX2314": the
+# card the money moved on. Its digits are the card's, never an account's last-4 (#566).
+_DEBIT_CARD_RE = re.compile(
+    r"\bdebit\s*card\b[\s:\-]*(?:no\.?[\s:\-]*)?(?:ending(?:\s+with|\s+in)?[\s:\-]*)?"
+    r"(?:[x*•][\s\-]*)*(?<!\d)(?P<last4>\d{4})(?!\d)",
+    re.IGNORECASE,
+)
+
+
+def debit_card_last4(body: str) -> str | None:
+    """The one debit card the bank says the money moved on, else ``None`` (#566).
+
+    A debit card is not an account: it is the bank account it is attached to, so
+    the alert is a bank-account movement and these digits are never an account's.
+    Never when the body also names a credit card (a card bill paid from the account).
+    """
+    if _CARD_BILL_RE.search(body):
+        return None
+    found = {match.group("last4") for match in _DEBIT_CARD_RE.finditer(body)}
+    return found.pop() if len(found) == 1 else None
+
 
 AUTO_BOOK_CONFIDENCE = 0.75
 # An extracted date further than this from the received time is not believed;
@@ -676,7 +703,15 @@ def assess(
     last4 = last4_in_body(extraction.account_last4, body)
     if last4 is None and anchored_kind:
         last4 = own_last4(body, direction=direction)  # digits the model missed
-    if account_kind == "bank":
+    debit_card = debit_card_last4(body) if anchored_kind and account_kind else None
+    if debit_card is not None and own_card_last4(body, direction=direction) is None:
+        # The bank says the money moved on the owner's debit card: it is a movement on
+        # the bank account the card is attached to (#566), whatever the mail kind. The
+        # card's digits name no account; only an account the body states as such does.
+        account_kind = "bank"
+        if last4 == debit_card:
+            last4 = own_last4(body, direction=direction)
+    elif account_kind == "bank":
         # The mail kind says bank, but the account kind is what the bank says the
         # money moved on: a UPI payment with a RuPay credit card is on the card.
         card = own_card_last4(body, direction=direction)

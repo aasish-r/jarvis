@@ -28,6 +28,14 @@ _CARD_BILL_RE = re.compile(
 )
 _TOLL_RE = re.compile(r"\btoll\b|\bplaza\b|\bfastag\b|\bnhai\b", re.IGNORECASE)
 
+# Cash out of an ATM: "ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal".
+# Cash is Spent the day it is withdrawn (#566); it is never "money moved".
+_CASH_RE = re.compile(
+    r"\batm\s*(?:withdrawal|wdl|cash)\b|\bnfs\b[\s*]*cash\b|\bcash\s*(?:withdrawal|wdl)\b"
+    r"|\bwithdrawal\s+(?:at|from)\s+atm\b",
+    re.IGNORECASE,
+)
+
 TOLL_TAG = "toll"
 
 
@@ -46,3 +54,8 @@ def reads_toll(*texts: str | None) -> bool:
 
 def has_own_money_tag(tags: Iterable[str] | None) -> bool:
     return bool(OWN_MONEY_TAGS & set(tags or ()))
+
+
+def says_cash_withdrawal(*texts: str | None) -> bool:
+    """The payee or the alert's own wording says cash left the account at an ATM."""
+    return any(_CASH_RE.search(text) for text in texts if text)

@@ -221,7 +221,7 @@ class Flow:
     """What a deterministic rule says one leg is."""
 
     # own_account | wallet_load | loan_payment | card_bill | card_payment | investment
-    # | redemption | self_name | moved_wording
+    # | redemption | self_name | moved_wording | cash_withdrawal
     rule: str
     booking_type: str
     counterparty: str | None = None
@@ -530,6 +530,10 @@ def classify(
     kind = account.kind if account is not None else account_kind
     named = [a for a in others if names_last4(payee_text, a.last4)]
     debit_out = side == "debit" and kind in ("bank", "credit_card")
+    if side == "debit" and kind == "bank" and hygiene.says_cash_withdrawal(payee_text, body):
+        # Cash out of an ATM is Spent the day it is withdrawn (#566): never asked, whatever
+        # else the model or a tag said (the owner's own payee rule still wins upstream).
+        return Flow("cash_withdrawal", "expense")
     if debit_out and (paid := _loan_payment(payee_text, body, others, lender_names, amount_minor)):
         return paid
     if len(named) == 1:
@@ -1446,6 +1450,8 @@ async def _hygiene_reason(
             return pipeline.REASON_DUPLICATE
     if row.direction != "expense":
         return None
+    if hygiene.says_cash_withdrawal(row.counterparty, row.merchant, row.title, _body(record)):
+        return None  # cash is Spent (#566)
     if hygiene.has_own_money_tag(row.tags) or hygiene.says_moved(row.counterparty, row.merchant):
         return verify.TYPE_UNCLEAR
     if reading is not None:
