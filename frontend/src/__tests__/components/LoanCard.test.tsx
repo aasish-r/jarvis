@@ -70,6 +70,10 @@ describe("LoanLines", () => {
     expect(screen.queryByTestId("loan-can-draw")).not.toBeInTheDocument();
 
     openLine("a1");
+    expect(screen.getByTestId("loan-kind")).toHaveTextContent(
+      "Loan against securities",
+    );
+    expect(screen.getByTestId("loan-limit")).toHaveTextContent("₹12,00,000");
     expect(screen.getByTestId("loan-can-draw")).toHaveTextContent("₹2,20,000");
     expect(screen.getByTestId("loan-cover")).toHaveTextContent("122.45%");
     expect(screen.getByTestId("loan-collateral")).toHaveTextContent(

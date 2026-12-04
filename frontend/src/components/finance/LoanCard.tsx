@@ -1,7 +1,22 @@
 import { useState } from "react";
 import { OptionRow, Text } from "../../ui";
 import { formatInr, formatShortDate } from "../../lib/money";
-import type { FinanceLoan, FinanceLoans } from "../../types/finance";
+import type {
+  FinanceLoan,
+  FinanceLoanKind,
+  FinanceLoans,
+} from "../../types/finance";
+
+const KIND_LABELS: Partial<Record<FinanceLoanKind, string>> = {
+  securities: "Loan against securities",
+  home: "Home loan",
+  personal: "Personal loan",
+  vehicle: "Vehicle loan",
+  education: "Education loan",
+  gold: "Gold loan",
+  business: "Business loan",
+  credit_line: "Credit line",
+};
 
 interface Props {
   /** Absent until read, and null when the read isn't shipped. */
@@ -35,6 +50,7 @@ function LoanLine({ loan }: { loan: FinanceLoan }) {
   const [open, setOpen] = useState(false);
   const shortfall = loan.shortfall_minor ?? 0;
   const figures: Array<[string, string | null, string]> = [
+    ["Limit", money(loan.drawing_power_minor), "loan-limit"],
     [
       "Can still draw",
       money(loan.available_for_disbursement_minor),
@@ -111,6 +127,16 @@ function LoanLine({ loan }: { loan: FinanceLoan }) {
           className="space-y-1 px-2 pb-2 pt-1"
           data-testid={`money-loan-${loan.account_id}`}
         >
+          {loan.loan_kind && KIND_LABELS[loan.loan_kind] ? (
+            <Text variant="muted" className="block" data-testid="loan-kind">
+              {KIND_LABELS[loan.loan_kind]}
+            </Text>
+          ) : null}
+          {loan.low_coverage ? (
+            <Text variant="muted" tone="danger" className="block">
+              The lender may ask you to add collateral or repay.
+            </Text>
+          ) : null}
           {figures.map(([label, value, testId]) =>
             value === null ? null : (
               <Figure key={label} label={label} value={value} testId={testId} />
