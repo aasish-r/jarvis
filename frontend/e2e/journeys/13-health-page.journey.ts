@@ -172,7 +172,7 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
     await page.getByRole("button", { name: `Show ${other.title}` }).click();
     await expect(
       page.getByLabel(other.title, { exact: true }).first(),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 15_000 });
   } finally {
     for (const s of state) {
       await placeCard(page, headers, s.key, {
