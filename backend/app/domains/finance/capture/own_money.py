@@ -10,7 +10,10 @@ from whom — first rule wins:
 
 1. **Another own account named** — the payee/narration shows one of the owner's
    other accounts' last-4 in a masked context (``A/c XX1002``) → ``transfer``
-   with ``counter_account_id`` set.
+   with ``counter_account_id`` set. When that account is ``investment`` kind the
+   money is invested instead (a debit ``investment``, a credit a redemption; the
+   counterparty is the account, ``counter_account_id`` still points at it), never
+   moved: the owner sends money there to invest it (tracker #3).
 2. **Wallet load** — a bank or card debit that recharges a FASTag ("FASTAG RECHARGE
    PAYTM") or loads a prepaid wallet ("PAYTM WALLET ADD MONEY", "Amazon Pay balance")
    the owner tracks →
@@ -30,9 +33,9 @@ from whom — first rule wins:
    a **redemption**: ``income`` tagged ``redemption`` (Came in, never Spent).
 6. **The owner's own name** (``User.name``; first name + surname or its initial,
    case/spacing tolerant, a stranger with the same first name does not match) →
-   ``transfer`` when the alert names another own account, else it stages
-   ``self_transfer_unpaired`` ("Moved to your own account?") until its other leg
-   pairs.
+   ``transfer`` (invested, as in 1, for an ``investment`` account) when the alert
+   names another own account, else it stages ``self_transfer_unpaired`` ("Moved to
+   your own account?") until its other leg pairs.
 7. **Loan payment** (#541, checked first on a bank or card debit) — the debit names
    one live ``loan`` account: its last-4 next to "loan"/"EMI", or, for a non-bank
    lender, its institution or newest report's ``lender_name`` (compacted, 6+ chars)
@@ -482,6 +485,27 @@ async def _lower_outstanding(
         )
 
 
+def _to_own_account(other: FinanceAccount, side: str) -> Flow:
+    """Money between this account and another the owner tracks (tracker #3).
+
+    Into one of their ``investment`` accounts it is invested, never moved (and back
+    out of it, a redemption), as with an investment platform; the row still points at
+    that account. Any other account kind: a transfer between their own accounts.
+    """
+    if other.kind != "investment":
+        return Flow("own_account", "transfer", counter_account_id=other.id)
+    platform = pipeline.account_label(other)
+    if side == "debit":
+        return Flow("investment", "investment", counterparty=platform, counter_account_id=other.id)
+    return Flow(
+        "redemption",
+        "income",
+        counterparty=platform,
+        counter_account_id=other.id,
+        tag=REDEMPTION_TAG,
+    )
+
+
 def classify(
     *,
     side: str | None,
@@ -509,7 +533,7 @@ def classify(
     if debit_out and (paid := _loan_payment(payee_text, body, others, lender_names, amount_minor)):
         return paid
     if len(named) == 1:
-        return Flow("own_account", "transfer", counter_account_id=named[0].id)
+        return _to_own_account(named[0], side)
     if side == "debit" and kind in ("bank", "credit_card"):
         if (load := _wallet_load(payee_text, body, others)) is not None:
             return load
@@ -529,7 +553,7 @@ def classify(
     if any(is_own_name(payee, owner_name) for payee in payees):
         destination = [a for a in others if names_last4(body, a.last4)]
         if len(destination) == 1:
-            return Flow("own_account", "transfer", counter_account_id=destination[0].id)
+            return _to_own_account(destination[0], side)
         return Flow("self_name", "transfer", stage_reason=SELF_UNPAIRED)
     if side == "debit" and hygiene.says_moved(*payees):
         # "Transfer to payee Car", "Card payment to ...": money sent to someone we cannot

@@ -152,7 +152,9 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   `place` is a normalised city/locality, set by capture or REST (the Assistant's write tools do not
   take it, ADR-0042 addendum #11).
 - **`counterparty`** is the payee/payer (for an investment, the platform). **`counter_account_id`** is
-  the other own account of a transfer; it must be the owner's and differ from `account_id`.
+  the other own account of a transfer, or the `investment` account an investment went to (or a
+  redemption came from); it must be the owner's and differ from `account_id`. Every read that
+  treats it as money moved into that account also checks the row is a `transfer`.
 - **Inline review.** A `needs_review` row may carry `review_question` and up to three
   `review_options` (`{label, patch}`). A one-tap answer may only reclassify the row: a patch may carry
   `direction`, `head_id`, `head`, `title`, `tags`, `counterparty`, `counter_account_id`, `place` and
@@ -183,6 +185,10 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   (`candidate.transaction_id`, booked or merged) or named by its `external_ref` on the same source;
   `evidence_count` on every row is that set's size. Only headers reach the wire, never bodies.
 - **Accounts** may be `bank`, `credit_card` or `investment` (a platform; never part of Available).
+  Money sent to an `investment` account is **Invested**, never Moved, even when it is a bank
+  account the owner sends money to only to invest (tracker #3: HDFC ••4522): a debit naming it is
+  an `investment` out of the sending account, counterparty "<name> ••<last4>", with
+  `counter_account_id` on it; a credit from it is a redemption (see Own money below).
   `discovered` marks an account Jarvis created from evidence and has not confirmed; any owner PATCH
   other than archiving (or `{discovered: false}`) confirms it — archiving a discovered account is
   not a confirmation. **Archiving is "not mine / not used"**: an owner PATCH `is_archived: true`
@@ -1220,7 +1226,10 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    later debit completes it on the same terms (owner-local dates throughout).
    **Own money** (`own_money.py`, #355) runs on every other proven alert before it books,
    unless the owner's payee rule sets a type; first rule wins: (1) the payee/narration shows
-   another own account's last-4 in a masked context → `transfer` with `counter_account_id`;
+   another own account's last-4 in a masked context → `transfer` with `counter_account_id`
+   — unless that account is `investment` kind: then a debit is `investment` and a credit a
+   redemption (`income` tagged `redemption`), counterparty `pipeline.account_label` ("HDFC Bank
+   ••4522"), `counter_account_id` still set, so it never pairs as a move (tracker #3);
    (2) a **wallet load**: a bank or card debit whose payee recharges a FASTag ("FASTAG
    RECHARGE PAYTM", "ICICI FASTag Top-up") or loads a prepaid wallet ("PAYTM WALLET ADD
    MONEY"; a bare "recharge" is a phone bill), while the owner has a live `wallet` of that
@@ -1242,7 +1251,8 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `income` tagged `redemption` (Came in, never Spent; still needs `credit_proven`); (6) the
    owner's own name (`User.name`: full name in any order or run together, first name + an
    initial of another name, or the first name alone among rail words; "Aasish Kumar" is not
-   "Aasish Rampalli") → `transfer` when the alert names another own account, else it stages
+   "Aasish Rampalli") → `transfer` when the alert names another own account (invested, as in
+   (1), when it is an `investment` account), else it stages
    `self_transfer_unpaired` ("₹X to … — moved to your own account?": Yes, my account / No, a
    payment); (7) **moved wording** (`hygiene.says_moved`: "Transfer to payee Car", "Card
    payment to …") on a debit no rule above placed: the row stays an expense but stages
