@@ -3,6 +3,7 @@ package com.jarvis.wellbeing
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -15,12 +16,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -32,13 +35,15 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 
 private const val PKG = "com.jarvis.wellbeing"
@@ -91,8 +96,33 @@ private class FakePauseApi : FocusPauseApi {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class FocusPauseOverlayTest {
-    @get:Rule
+    /** Outermost, so a failing test is captured before the pause is torn down. */
+    @get:Rule(order = 0)
+    val cleanup = object : ExternalResource() {
+        override fun after() {
+            instrumentation.runOnMainSync { controller?.stop() }
+            scenario?.close()
+            prefs.edit().clear().commit()
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createEmptyComposeRule()
+
+    /**
+     * A failing test leaves a screenshot of the moment it failed
+     * (`files/qa/557/fail-<test>.png`) and logs the semantics trees it saw.
+     */
+    @get:Rule(order = 2)
+    val failureShot = object : TestWatcher() {
+        override fun failed(e: Throwable?, description: Description) {
+            runCatching {
+                compose.onAllNodes(isRoot(), useUnmergedTree = true)
+                    .printToLog("JarvisPauseTest", maxDepth = Int.MAX_VALUE)
+            }
+            runCatching { capture("fail-${description.methodName}") }
+        }
+    }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
@@ -110,13 +140,6 @@ class FocusPauseOverlayTest {
         prefs.edit().clear().commit()
         shell("input keyevent KEYCODE_HOME")
         SystemClock.sleep(800)
-    }
-
-    @After
-    fun tearDown() {
-        instrumentation.runOnMainSync { controller?.stop() }
-        scenario?.close()
-        prefs.edit().clear().commit()
     }
 
     @Test
@@ -242,6 +265,9 @@ class FocusPauseOverlayTest {
         scenario = launched
         var resumedAt = 0L
         launched.onActivity { activity ->
+            // Compose input is injected straight into views, which is not user
+            // activity: keep the screen from timing out while the stand-in is up.
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             activity.setContent {
                 Box(
                     modifier = Modifier
@@ -257,8 +283,13 @@ class FocusPauseOverlayTest {
         return resumedAt
     }
 
+    /** No Compose root at all (the pause left the app for the home screen) also means not shown. */
     private fun pauseShown(): Boolean =
-        compose.onAllNodes(hasTestTag("focus_pause")).fetchSemanticsNodes().isNotEmpty()
+        try {
+            compose.onAllNodes(hasTestTag("focus_pause")).fetchSemanticsNodes().isNotEmpty()
+        } catch (e: IllegalStateException) {
+            false
+        }
 
     private fun waitForPost(outcome: String) {
         val until = SystemClock.elapsedRealtime() + 3_000
@@ -273,7 +304,7 @@ class FocusPauseOverlayTest {
      * report. `-e holdMs <n>` keeps the state on screen for an `adb screencap`.
      */
     private fun capture(name: String) {
-        compose.waitForIdle()
+        runCatching { compose.waitForIdle() }
         SystemClock.sleep(300)
         val shot: Bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
         val dir = File(context.filesDir, "qa/557").apply { mkdirs() }

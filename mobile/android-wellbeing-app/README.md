@@ -213,6 +213,10 @@ a focus window nothing pauses and nothing is asked**; the usage sync records app
 - **Permissions.** Usage access (to see which app is opened) and Display over other apps (to
   draw the pause). `MainActivity` with action `com.jarvis.wellbeing.action.FOCUS_PAUSE_SETUP`
   shows a plain rationale screen with a button for each.
+- **The card.** It sits at the bottom of a full-screen overlay window that Android does not
+  resize for the keyboard, so the card pads for the keyboard itself (`imePadding`) and the
+  question, the answer and Send stay above it. The scrim swallows taps with a gesture, not a
+  click target, so TalkBack (and the UI tests) reach each part of the card on its own.
 - **Android's start rules.** Android 12+ starts a foreground service only at allowed moments.
   The app opening or closing and boot are allowed; a high-priority FCM push is too. On Android
   15+ an inexact alarm is not, so the window alarm may not start the watcher there by itself.
@@ -223,7 +227,9 @@ watch loop, overlay window, voice trampoline) and `ui/FocusPauseOverlay.kt` (the
 session and the rationale screen). Tests: `src/test/.../FocusPauseTest.kt` (JVM) and
 `src/androidTest/.../FocusPauseOverlayTest.kt` (on a device: the real watcher and overlay with a
 fake context and API; it grants this app overlay and usage access with `appops` and uses the
-Jarvis app itself as the stand-in tracked app, so no other app is touched).
+Jarvis app itself as the stand-in tracked app, so no other app is touched). Run it with the phone
+unlocked; a failing test saves `files/qa/557/fail-<test>.png` and logs its semantics trees under
+the `JarvisPauseTest` tag.
 
 ## Today
 

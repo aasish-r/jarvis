@@ -3,7 +3,7 @@ package com.jarvis.wellbeing.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -257,13 +259,14 @@ fun FocusPauseCard(
             .fillMaxSize()
             .background(Scrim)
             // The scrim swallows taps: the pause ends only through its buttons.
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            )
+            // A gesture, not `clickable`: a click target here would merge the
+            // whole card into one node for TalkBack (and for tests).
+            .pointerInput(Unit) { detectTapGestures {} }
             .statusBarsPadding()
             .navigationBarsPadding()
+            // The overlay window is not resized for the keyboard: lift the card
+            // above it, or it hides the question, the answer and Send.
+            .imePadding()
             .testTag("focus_pause"),
         contentAlignment = Alignment.BottomCenter,
     ) {
