@@ -32,11 +32,11 @@ Owns the review queue ("bell") for AI-extracted items: a staged `Suggestion` is 
 
 ## Endpoints (`/api/suggestions`)
 
-- `GET ""`, `GET /count` — pending list and badge count. The list is returned in bell order: `coaching_check_back` → `coaching_offer` → every other suggestion → Money account questions → Money row questions (newest first within a rank; `coaching.suggestion_bell_rank`, mirrored by the web's `coachingBell.suggestionBellRank`); expired coaching items are hidden from both list and count (server-side expiry, no writes on read, except the one-time first-observation evaluation described below).
+- `GET ""`, `GET /count` — pending list and badge count. The list is returned in bell order: `coaching_check_back` → `coaching_offer` → every other suggestion → Money account questions (with `statement_unlock` and `card_name`, #563: "What do you call HDFC Bank Credit Card ••6148?", answered in place by the account update, never opened in a chat) → Money row questions (newest first within a rank; `coaching.suggestion_bell_rank`, mirrored by the web's `coachingBell.suggestionBellRank`); expired coaching items are hidden from both list and count (server-side expiry, no writes on read, except the one-time first-observation evaluation described below).
 - `GET /planning`, `PATCH /{id}/planning` — journal-scoped `task_update` / `tomorrow_candidate` suggestions for day planning.
 - `PATCH /{id}` — reparse free text through the extraction engine; health-issue types are rejected.
 - `PATCH /{id}/fields` — the review Pane's direct edit of a pending `task` suggestion (title, description, priority, estimate, effort, due/scheduled date and time, repeat). Task-only (`422 {"error":"not_editable"}` otherwise) and pending-only (`409 {"error":"already_resolved"}`); it shares the write seam and schema with the Assistant's `suggestions.update`, validates through `TaskCreate` plus the tasks domain's repeat-rule validator, and declares the `suggestions` Effect.
-- `POST /{id}/approve` — materialize into the owning domain (409 if already resolved, 400 on invalid data; a `coaching_check_back`, `finance_review`, `finance_renewal` or `statement_unlock` returns `409 {"error":"opened_not_approved"}`).
+- `POST /{id}/approve` — materialize into the owning domain (409 if already resolved, 400 on invalid data; a `coaching_check_back`, `finance_review`, `finance_renewal`, `statement_unlock` or `card_name` returns `409 {"error":"opened_not_approved"}`).
 - `POST /{id}/dismiss` — mark dismissed.
 - `POST /bulk` — approve/dismiss in one call; invalid entries are skipped.
 

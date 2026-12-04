@@ -28,7 +28,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
-from app.domains.finance.capture.accounts import account_name
+from app.domains.finance.capture.accounts import account_name, institution_key
 from app.domains.finance.capture.models import (
     FinanceCaptureCandidate,
     FinanceCardStatement,
@@ -45,6 +45,27 @@ _CREDIT_CARD = re.compile(r"\bcredit\s+card\b", re.IGNORECASE)
 _NAME_WORD = re.compile(r"^(?:[A-Z][\w&+'.]*|\d+[A-Za-z]\w*)$")
 # Capitalised words that open a sentence, not a product.
 _LEADING_WORDS = frozenset({"Your", "My", "The", "A", "An", "Our", "Dear"})
+# Words that end a product name read backwards from "Credit Card": in a Title Case
+# subject ("Payment Received On Your HDFC Bank Credit Card") they are the sentence.
+_STOP_WORDS = frozenset(
+    {
+        *_LEADING_WORDS,
+        "For",
+        "On",
+        "To",
+        "Of",
+        "In",
+        "Into",
+        "Via",
+        "From",
+        "At",
+        "With",
+        "By",
+        "And",
+        "Using",
+        "Towards",
+    }
+)
 # Words of a bank's name that are not its short name.
 _BANK_WORDS = frozenset({"Bank", "Ltd", "Ltd.", "Limited"})
 
@@ -75,19 +96,23 @@ def name_from_subject(subject: str | None, institution: str | None = None) -> st
         return None
     words: list[str] = []
     for word in reversed(subject[: match.start()].split()):
-        if not _NAME_WORD.match(word):
+        if not _NAME_WORD.match(word) or word in _STOP_WORDS:
             break
         words.insert(0, word)
     while words and words[0] in _LEADING_WORDS:
         words.pop(0)
     words = [w for w in words if w not in _BANK_WORDS]
-    bank = bank_short_name(institution) or _bank_in_subject(subject)
+    named_bank = _bank_in_subject(subject)
+    if institution and named_bank and institution_key(named_bank) != institution_key(institution):
+        return None  # another bank's card mail
+    bank = bank_short_name(institution) or named_bank
     bank_words = bank.split() if bank else []
     product = [w for w in words if w not in bank_words]
     if not product or not any(any(c.isalpha() for c in w) for w in product):
         return None
-    if bank_words and not all(w in words for w in bank_words):
-        words = [*bank_words, *words]
+    if bank_words and bank_words[0] not in words:
+        # Kept once, by its first word: "Kotak Royale", never "Kotak Mahindra Kotak Royale".
+        words = [bank_words[0], *words]
     return " ".join(words)
 
 
@@ -217,17 +242,26 @@ async def card_name_items(db: AsyncSession, user_id: str) -> list[Suggestion]:
     )
 
 
-async def _statements_queued(db: AsyncSession, user_id: str) -> bool:
-    """A card statement still waiting to be read may yet name a card."""
-    found = await db.execute(
-        select(FinanceCardStatement.id)
-        .where(
-            FinanceCardStatement.user_id == user_id,
-            FinanceCardStatement.status == "pending",
+async def _held_cards(db: AsyncSession, user_id: str, cards: list[FinanceAccount]) -> set[str]:
+    """Cards a statement still waiting to be read may yet name: its own card, or, for
+    one not tied to a card yet, every card at its bank. Another bank's queue holds
+    nothing."""
+    queued = (
+        await db.execute(
+            select(FinanceCardStatement.account_id, FinanceCardStatement.issuer).where(
+                FinanceCardStatement.user_id == user_id,
+                FinanceCardStatement.status == "pending",
+            )
         )
-        .limit(1)
-    )
-    return found.first() is not None
+    ).all()
+    held: set[str] = set()
+    for account_id, issuer in queued:
+        if account_id:
+            held.add(account_id)
+            continue
+        bank = institution_key(issuer)
+        held.update(card.id for card in cards if bank and institution_key(card.institution) == bank)
+    return held
 
 
 async def sync_card_name_bell(db: AsyncSession, user_id: str) -> bool:
@@ -235,18 +269,21 @@ async def sync_card_name_bell(db: AsyncSession, user_id: str) -> bool:
 
     One item per live, confirmed card on its default name. An item resolves itself
     (``approved``, ``resolved_by: system``) once its card is named, archived or gone;
-    the owner's dismissal is never overridden. While any card statement waits to be
-    read no new item is raised: that statement may yet name the card, and a question
+    the owner's dismissal is never overridden. No new item is raised for a card a
+    statement still waiting to be read may name (:func:`_held_cards`): a question
     that vanishes a sync later is noise.
     """
-    wants = {card.id: card for card in await _unnamed_cards(db, user_id)}
-    hold_new = await _statements_queued(db, user_id)
+    unnamed = await _unnamed_cards(db, user_id)
+    wants = {card.id: card for card in unnamed}
+    held_back = await _held_cards(db, user_id, unnamed)
     changed = False
     held: dict[str, Suggestion] = {}
     for item in await card_name_items(db, user_id):
         account_id = (item.parsed_data or {}).get("account_id")
         if item.status == "pending":
-            duplicate = account_id in held and held[account_id].status == "pending"
+            duplicate = account_id in held and (
+                held[account_id].status == "pending" or _owner_dismissed(held[account_id])
+            )
             if account_id not in wants or duplicate:
                 item.status = "dismissed" if duplicate else "approved"
                 item.resolved_at = datetime.now(UTC)
@@ -269,7 +306,7 @@ async def sync_card_name_bell(db: AsyncSession, user_id: str) -> bool:
             continue  # the owner's dismissal sticks
         body, parsed = _body(card), _parsed(card)
         if item is None:
-            if hold_new:
+            if account_id in held_back:
                 continue
             item = Suggestion(user_id=user_id, type=CARD_NAME, body_text=body, parsed_data=parsed)
             db.add(item)

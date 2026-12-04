@@ -204,11 +204,15 @@ async def _sync_bell(db: AsyncSession, user_id: str) -> None:
 
 
 async def _sync_card_name_bell(db: AsyncSession, user_id: str) -> None:
-    """Ask about a card still on its default name; resolve the item once it is named (#563)."""
-    # Lazy: card_names builds on the capture package, which builds on this service.
-    from app.domains.finance.card_names import sync_card_name_bell
+    """Name cards from their mail, then ask about the rest and resolve named ones (#563).
 
-    await sync_card_name_bell(db, user_id)
+    Naming first: a card confirmed here whose statement names it is named, never
+    asked about and then un-asked a sync later.
+    """
+    # Lazy: card_names builds on the capture package, which builds on this service.
+    from app.domains.finance.card_names import run_naming_pass
+
+    await run_naming_pass(db, user_id)
 
 
 # --- Accounts -----------------------------------------------------------------

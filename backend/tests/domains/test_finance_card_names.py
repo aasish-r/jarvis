@@ -58,6 +58,13 @@ from app.domains.suggestions.models import Suggestion
             None,
             "HDFC Regalia Gold",
         ),
+        # A multi-word bank the subject names by its first word: never twice.
+        (
+            "Kotak Royale Signature Credit Card Statement",
+            "Kotak Mahindra Bank",
+            "Kotak Royale Signature",
+        ),
+        ("IDFC Millennia Credit Card Statement", "IDFC FIRST Bank", "IDFC Millennia"),
     ],
 )
 def test_a_subject_that_names_the_product_names_the_card(subject, institution, name):
@@ -76,6 +83,12 @@ def test_a_subject_that_names_the_product_names_the_card(subject, institution, n
         ("Rs.120.00 debited via Credit Card **1308", "HDFC Bank"),
         ("Alert : Update on your HDFC Bank Credit Card", "HDFC Bank"),
         ("Payment received on your ICICI Bank Credit Card.", "ICICI Bank"),
+        # Title Case alerts: the words before "Your" are the sentence, not a product.
+        ("Payment Received On Your HDFC Bank Credit Card", "HDFC Bank"),
+        ("Transaction Alert For Your HDFC Bank Credit Card", "HDFC Bank"),
+        ("Statement For Credit Card Ending 1234", "HDFC Bank"),
+        # Another bank's card mail never names this bank's card.
+        ("ICICI Bank Credit Card Statement", "HDFC Bank"),
         ("Your account statement", "HDFC Bank"),
         ("", "HDFC Bank"),
         (None, "HDFC Bank"),
@@ -435,6 +448,56 @@ async def test_no_card_is_asked_about_while_statements_wait_to_be_read(db, sampl
     await _pass(db, uid)
     await db.refresh(card)
     assert card.name == "HDFC Millennia"
+    assert await _items(db, uid) == []
+
+
+async def test_another_banks_queued_statement_holds_no_question(db, sample_user):
+    """Only a card's own (or its bank's unattached) queued statements hold its question."""
+    uid = sample_user.id
+    record = FinanceSourceRecord(
+        user_id=uid,
+        source="gmail",
+        external_message_id=f"msg-{uuid.uuid4()}",
+        sender="credit_cards@icicibank.com",
+        subject="ICICI Bank Credit Card Statement",
+        received_at=datetime(2026, 12, 20, 9),
+        dkim_domain="icicibank.com",
+        parse_state="extracted",
+    )
+    db.add(record)
+    await db.flush()
+    db.add(
+        FinanceCardStatement(
+            user_id=uid,
+            source_record_id=record.id,
+            issuer="icici",
+            status="pending",
+            received_at=datetime(2026, 12, 20, 9),
+        )
+    )
+    await _card(db, uid, "6148")  # HDFC
+    await db.commit()
+    await _pass(db, uid)
+    assert len(await _pending(db, uid)) == 1
+
+
+async def test_confirming_a_card_its_mail_names_names_it_without_asking(db, client, sample_user):
+    uid = sample_user.id
+    card = await _card(db, uid, "9649", discovered=True)
+    await _statement(
+        db,
+        uid,
+        card,
+        "Your HDFC Bank - Regalia Gold Credit Card Statement - November-2026",
+        datetime(2026, 11, 12, 9),
+    )
+    await db.commit()
+    response = await client.patch(
+        f"/api/finance/accounts/{card.id}", json={"discovered": False}, headers=_headers(uid)
+    )
+    assert response.status_code == 200, response.text
+    await db.refresh(card)
+    assert card.name == "HDFC Regalia Gold"
     assert await _items(db, uid) == []
 
 

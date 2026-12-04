@@ -370,9 +370,14 @@ overwritten:
   `update_account`. The item is answered in place by `PATCH /accounts/{id}` `{name}`; it resolves
   itself (`approved`, `resolved_by: "system"`) once the card's name changes (by mail or the owner), or
   the card is archived. The owner's dismissal sticks (never re-raised). Archived and discovered cards
-  are never asked about. **No new item while any card statement is still `pending`**: it may yet name
-  the card (after the #2 requeue a few attach per sync), so the owner is never asked and then has
-  the question taken back. Rank 4 with the Money account questions (`suggestions/card_name.py`); it is
+  are never asked about. **No new item for a card a `pending` card statement may yet name** (its own,
+  or one not tied to a card yet at the same bank; after the #2 requeue a few attach per sync), so the
+  owner is never asked and then has the question taken back; another bank's queue holds nothing.
+  Creating or updating an account runs the whole naming pass (mail first, then the bell), so
+  confirming a card its statement names names it without a question. The subject reader stops at
+  sentence words read backwards from "Credit Card" (Your, On, For, To, …), so a Title Case alert
+  ("Payment Received On Your HDFC Bank Credit Card") names nothing, and keeps a multi-word bank once
+  by its first word ("Kotak Royale Signature"). Rank 4 with the Money account questions (`suggestions/card_name.py`); it is
   never approved (`409 opened_not_approved`) and never opens a chat (`409 answer_in_bell`).
 - **The Assistant.** `finance.rename_account` (see Assistant surface).
 
