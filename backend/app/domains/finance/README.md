@@ -1082,7 +1082,13 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      "your … Credit Card" proves it is the owner's. Never a card that is only the other leg
      ("debited from your A/c XX9556 to HDFC Bank Credit Card XX1308", a bill payment), so
      one card's UPI spends and card alerts share one account and never discover a bank
-     account with the card's digits (tracker #4).
+     account with the card's digits (tracker #4). Before this, they did (production: HDFC Bank
+     ••1308, 280 UPI spends, never a balance, beside the card ••1308). Migration
+     `2026_12_04_finance_upi_card_rows` moved such a bank account's rows and candidates to
+     the owner's live card at the same bank with the same last-4 and archived it — only when
+     it never had a balance, every row on it is a captured Gmail expense from a UPI alert
+     that the owner never edited, and no transfer leg, bill, card statement or loan report
+     names it.
    - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
      toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
      **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no
