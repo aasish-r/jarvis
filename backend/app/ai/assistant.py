@@ -197,6 +197,13 @@ _ACTION_CLAIM_RE = re.compile(
     re.IGNORECASE,
 )
 
+_QUOTED_RE = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
+_CLAUSE_BREAK_RE = re.compile(r"[.!?;:\n]|\bbut\b", re.IGNORECASE)
+_NEGATION_RE = re.compile(
+    r"\b(?:no|not|never|nothing|none|without|already|nor|neither)\b|n't\b|n\u2019t\b",
+    re.IGNORECASE,
+)
+
 UNBACKED_CLAIM_CORRECTION = (
     "You just told the user you logged, saved, or changed something, but no "
     "write tool was called this turn, so nothing was saved. Do not repeat the "
@@ -212,8 +219,18 @@ ASSISTANT_SYSTEM_PROMPT += DAY_NAMING_RULE + HEALTH_TIP_RULE
 
 
 def _claims_data_change(text: str) -> bool:
-    """Whether a reply asserts a write happened (log/save/create/update/…)."""
-    return bool(_ACTION_CLAIM_RE.search(text))
+    """Whether a reply asserts a write happened (log/save/create/update/…).
+
+    Negated ("no salary recorded", "haven't logged"), already-true ("already
+    saved") and quoted ("a task called "Logged a 5k run"") mentions describe
+    data rather than claim a write, so they do not count.
+    """
+    text = _QUOTED_RE.sub(" ", text)
+    for match in _ACTION_CLAIM_RE.finditer(text):
+        lead = _CLAUSE_BREAK_RE.split(text[: match.start()])[-1]
+        if not _NEGATION_RE.search(lead):
+            return True
+    return False
 
 
 def _result_needs_clarification(result: CapabilityResult) -> bool:
