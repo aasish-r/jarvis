@@ -14,7 +14,18 @@ end of the stated owner-local day, unless a newer stated balance exists
 (``accounts.update_balance``). It never creates or confirms an account and never
 touches a ledger row.
 
-Mail read before this reader existed is re-read once (:func:`backfill_once`).
+Salary (#558): HDFC sends no mail for the salary credit; it shows only as a jump in
+this notice. When a notice moves an account, the rise no booked row explains is
+``new balance − (previous stated balance + net posted movements on the account
+dated after the previous stated day through this notice's day)``. When that rise is
+at least ``SALARY_MIN_MINOR`` and the notice's day is within ``SALARY_WINDOW_DAYS``
+of the owner's payday (either side, month boundaries included), it is the salary:
+``salary.record(..., stated=False)``, which decides precedence over a stated salary.
+The previous stated balance must be at most a week older than the notice.
+
+Mail read before this reader existed is re-read once (:func:`backfill_once`), oldest
+first so each notice is measured against the one before it; the newest balance still
+wins.
 """
 
 from __future__ import annotations
@@ -25,21 +36,26 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import user_tz
+from app.domains.finance import salary, service, wallets, windows
 from app.domains.finance.capture import accounts, pipeline
 from app.domains.finance.capture.crypto import decrypt_body
 from app.domains.finance.capture.models import FinanceImportCursor, FinanceSourceRecord
 from app.domains.finance.capture.trust import institution_for_domain, sender_class
-from app.domains.finance.models import FinanceAccount
+from app.domains.finance.models import FinanceAccount, FinanceTransaction
 
 logger = logging.getLogger(__name__)
 
 KIND = "balance_notice"
 BACKFILL_SOURCE = "balance-notices"
-BACKFILL_VERSION = "v1"
+BACKFILL_VERSION = "v2"
+# A rise nothing booked explains is the salary when it is at least this much...
+SALARY_MIN_MINOR = 2_000_000
+# ...and the notice's day is within this many days of payday.
+SALARY_WINDOW_DAYS = 5
 # A notice dated more than this before the mail arrived is not today's balance.
 _MAX_AGE = timedelta(days=7)
 
@@ -143,13 +159,69 @@ async def _account(
     return account
 
 
+def _near_payday(day: date, payday_day: int) -> bool:
+    for offset in (-1, 0, 1):
+        index = day.month - 1 + offset
+        payday = windows.clamp_day(day.year + index // 12, index % 12 + 1, payday_day)
+        if abs((day - payday).days) <= SALARY_WINDOW_DAYS:
+            return True
+    return False
+
+
+async def _learn_salary(
+    db: AsyncSession,
+    user_id: str,
+    account: FinanceAccount,
+    previous: tuple[int, date],
+    notice: BalanceNotice,
+) -> None:
+    """Record the rise no booked row explains as the salary, when it looks like one."""
+    previous_minor, previous_day = previous
+    if not previous_day < notice.as_of <= previous_day + _MAX_AGE:
+        return
+    if notice.balance_minor - previous_minor < SALARY_MIN_MINOR:
+        return
+    settings = await service.get_settings(db, user_id)
+    if not _near_payday(notice.as_of, settings.payday_day):
+        return
+    rows = (
+        (
+            await db.execute(
+                select(FinanceTransaction).where(
+                    FinanceTransaction.user_id == user_id,
+                    FinanceTransaction.deleted_at.is_(None),
+                    FinanceTransaction.status == "posted",
+                    or_(
+                        FinanceTransaction.account_id == account.id,
+                        FinanceTransaction.counter_account_id == account.id,
+                    ),
+                    FinanceTransaction.occurred_on > previous_day,
+                    FinanceTransaction.occurred_on <= notice.as_of,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    net = sum(wallets.movement(row, account.id) for row in rows)
+    rise = notice.balance_minor - (previous_minor + net)
+    if rise >= SALARY_MIN_MINOR:
+        await salary.record(db, user_id, amount_minor=rise, seen_on=notice.as_of, stated=False)
+
+
 async def apply(
     db: AsyncSession,
     user_id: str,
     record: FinanceSourceRecord,
     notice: BalanceNotice,
+    *,
+    previous: tuple[int, date] | None = None,
 ) -> FinanceAccount | None:
-    """Set the account's balance from one notice; the account it moved, else ``None``."""
+    """Set the account's balance from one notice; the account it moved, else ``None``.
+
+    ``previous`` is the (balance, day) stated just before this notice when the caller
+    knows it (the backfill, reading oldest first); otherwise the account's own.
+    """
     institution = institution_of(record.dkim_domain)
     if institution is None:
         return None
@@ -165,6 +237,10 @@ async def apply(
     local = datetime.combine(notice.as_of, dt_time(23, 59, 59), tzinfo=tz)
     stated_at = local.astimezone(UTC).replace(tzinfo=None)
     before = (account.balance_minor, account.balance_as_of)
+    if previous is None and before[0] is not None and before[1] is not None:
+        previous = (before[0], before[1].replace(tzinfo=UTC).astimezone(tz).date())
+    if previous is not None:
+        await _learn_salary(db, user_id, account, previous, notice)
     await accounts.update_balance(db, user_id, account, notice.balance_minor, stated_at)
     return account if (account.balance_minor, account.balance_as_of) != before else None
 
@@ -184,9 +260,10 @@ async def backfill(db: AsyncSession, user_id: str) -> int:
             FinanceSourceRecord.kind == "other",
             FinanceSourceRecord.raw_body_encrypted.is_not(None),
         )
-        .order_by(FinanceSourceRecord.received_at.desc())
+        .order_by(FinanceSourceRecord.received_at.asc())  # oldest first: each rise is measured
     )
     moved = 0
+    last: dict[str, tuple[int, date]] = {}  # the notice before, per account
     for record in result.scalars().all():
         if institution_of(record.dkim_domain) is None:
             continue
@@ -199,8 +276,13 @@ async def backfill(db: AsyncSession, user_id: str) -> int:
         record.kind = KIND
         record.summary = summary(institution_of(record.dkim_domain), notice)
         record.parse_note = "Not read: balance notice."
-        if await apply(db, user_id, record, notice) is not None:
+        institution = institution_of(record.dkim_domain) or ""
+        account = await _account(db, user_id, institution, notice.last4)
+        previous = last.get(account.id) if account is not None else None
+        if await apply(db, user_id, record, notice, previous=previous) is not None:
             moved += 1
+        if account is not None:
+            last[account.id] = (notice.balance_minor, notice.as_of)
     await db.flush()
     return moved
 

@@ -9,6 +9,7 @@ from datetime import date, datetime
 
 from sqlalchemy import select
 
+from app.domains.finance import salary
 from app.domains.finance import service as finance_service
 from app.domains.finance.capture import balance_notice, evidence, gmail_client, processor
 from app.domains.finance.capture.models import FinanceImportCursor, FinanceSourceRecord
@@ -169,3 +170,117 @@ async def test_notices_dropped_before_this_reader_set_the_balance_once(db, sampl
     assert marker.watermark == balance_notice.BACKFILL_VERSION
     kinds = {r.kind for r in (await db.execute(select(FinanceSourceRecord))).scalars()}
     assert kinds == {"balance_notice"}
+
+
+# --- salary (#558 AC6) --------------------------------------------------------------
+
+
+async def _bank(db, user_id, balance_minor, as_of):
+    account = await _account(db, user_id)
+    account.balance_minor = balance_minor
+    account.balance_as_of = as_of
+    await db.commit()
+    return account
+
+
+def _notices(*items):
+    return [
+        _email(f"s{i}", _notice_body(amount, day), received)
+        for i, (amount, day, received) in enumerate(items)
+    ]
+
+
+async def test_an_unexplained_rise_around_payday_is_the_salary(db, sample_user):
+    # Prod: ••9556 ₹28,435.22 on 26 Nov -> ₹2,75,564.22 on 27 Nov; payday is 29.
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
+    await _pass(
+        db,
+        sample_user.id,
+        _email("p", _notice_body("2,75,564.22", "27-NOV-26"), datetime(2026, 11, 28, 3, 0)),
+    )
+    found = await salary.current(db, sample_user.id)
+    assert found == salary.Salary(24_712_900, date(2026, 11, 27), False)
+
+
+async def test_a_rise_a_booked_row_explains_is_not_the_salary(db, sample_user):
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
+    account = (await finance_service.list_accounts(db, sample_user.id))[0]
+    await finance_service.create_transaction(
+        db,
+        sample_user.id,
+        {
+            "occurred_on": date(2026, 11, 27),
+            "amount_minor": 24_712_900,
+            "direction": "income",
+            "account_id": account.id,
+            "title": "Refund",
+        },
+    )
+    await db.commit()
+    await _pass(
+        db,
+        sample_user.id,
+        _email("p", _notice_body("2,75,564.22", "27-NOV-26"), datetime(2026, 11, 28, 3, 0)),
+    )
+    assert await salary.current(db, sample_user.id) is None
+
+
+async def test_a_rise_far_from_payday_or_too_small_is_not_the_salary(db, sample_user):
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 12, 9, 18, 29, 59))
+    await _pass(
+        db,
+        sample_user.id,
+        _email("far", _notice_body("2,75,564.22", "10-DEC-26"), datetime(2026, 12, 11, 3, 0)),
+    )
+    assert await salary.current(db, sample_user.id) is None
+    await _pass(
+        db,
+        sample_user.id,
+        _email("small", _notice_body("2,80,000.00", "27-DEC-26"), datetime(2026, 12, 28, 3, 0)),
+    )
+    assert await salary.current(db, sample_user.id) is None
+
+
+async def test_a_stated_salary_yields_only_to_a_later_payday(db, sample_user):
+    await salary.record(
+        db, sample_user.id, amount_minor=25_000_000, seen_on=date(2026, 11, 30), stated=True
+    )
+    await _bank(db, sample_user.id, 2_843_522, datetime(2026, 11, 26, 18, 29, 59))
+    await _pass(
+        db,
+        sample_user.id,
+        _email("old", _notice_body("2,75,564.22", "27-NOV-26"), datetime(2026, 11, 28, 3, 0)),
+    )
+    assert (await salary.current(db, sample_user.id)).stated is True
+    await _pass(
+        db,
+        sample_user.id,
+        _email("a", _notice_body("2,70,000.00", "28-DEC-26"), datetime(2026, 12, 28, 3, 0)),
+    )
+    await _pass(
+        db,
+        sample_user.id,
+        _email("b", _notice_body("5,20,000.00", "29-DEC-26"), datetime(2026, 12, 30, 3, 0)),
+    )
+    assert await salary.current(db, sample_user.id) == salary.Salary(
+        25_000_000, date(2026, 12, 29), False
+    )
+
+
+async def test_the_backfill_learns_the_salary_even_when_the_balance_is_newer(db, sample_user):
+    account = await _bank(db, sample_user.id, 10_662_162, datetime(2026, 12, 3, 18, 29, 59))
+    for email in _notices(
+        ("28,435.22", "26-NOV-26", datetime(2026, 11, 27, 3, 0)),
+        ("2,75,564.22", "27-NOV-26", datetime(2026, 11, 28, 3, 0)),
+    ):
+        assert await evidence.store_email(db, sample_user.id, email)
+    for record in (await db.execute(select(FinanceSourceRecord))).scalars():
+        record.parse_state = "ignored"
+        record.kind = "other"
+    await db.commit()
+    await balance_notice.backfill_once(db, sample_user.id)
+    await db.refresh(account)
+    assert account.balance_minor == 10_662_162  # the newest still wins
+    assert await salary.current(db, sample_user.id) == salary.Salary(
+        24_712_900, date(2026, 11, 27), False
+    )
