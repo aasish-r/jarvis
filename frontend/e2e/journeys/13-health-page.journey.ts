@@ -51,7 +51,7 @@ async function tell(page: Page, text: string) {
   await expect(page.getByText(text, { exact: true }).last()).toBeVisible();
 }
 
-test("S1: the nav has one Health entry and Focus next to Planner, which shows the Mental page", async ({
+test("S1: the nav has one Health entry and Focus next to Planner, which shows the Focus page", async ({
   page,
 }) => {
   await page.goto("/");
@@ -78,8 +78,10 @@ test("S1: the nav has one Health entry and Focus next to Planner, which shows th
 
   await nav.getByRole("link", { name: "Focus", exact: true }).click();
   await expect(page).toHaveURL(/\/focus$/);
-  // Focus renders what the Mental page showed, unchanged.
-  await expect(page.getByRole("heading", { name: "Mental" })).toBeVisible();
+  // #557 redesigned /focus as the Focus page (journey 14 covers it).
+  await expect(
+    page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
+  ).toBeVisible();
 });
 
 test("S2: the old /fitness and /mental-health links land on /health and /focus", async ({
@@ -118,13 +120,23 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
   page,
 }) => {
   const headers = await authHeaders(page);
+  const before = await healthPageData(page, headers);
+  // Start from no pins and nothing hidden: a run cut short elsewhere can leave
+  // every card pinned, and then "Pin to top" is not on the menu.
+  for (const c of [...before.cards, ...before.hidden]) {
+    await placeCard(page, headers, c.key, { pinned: false, hidden: false });
+  }
   const data = await healthPageData(page, headers);
   test.skip(data.cards.length < 2, "needs at least two Health cards");
   const last = data.cards[data.cards.length - 1];
   const other = data.cards[0];
   const state = [
-    ...data.cards.map((c) => ({ key: c.key, pinned: c.pinned, hidden: false })),
-    ...data.hidden.map((c) => ({ key: c.key, pinned: false, hidden: true })),
+    ...before.cards.map((c) => ({
+      key: c.key,
+      pinned: c.pinned,
+      hidden: false,
+    })),
+    ...before.hidden.map((c) => ({ key: c.key, pinned: false, hidden: true })),
   ];
 
   try {

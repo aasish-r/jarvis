@@ -43,20 +43,22 @@ test("S1: /focus is titled Focus, has no Focus habits, and a Week/Month switch w
   await expect(prev).toBeVisible();
   await expect(next).toBeVisible();
 
-  // Move a week back and forth: the request carries a different start, then
-  // returns to the first.
-  const starts: string[] = [];
-  page.on("request", (req) => {
-    const url = new URL(req.url());
-    if (url.pathname.endsWith("/mental/focus-week")) {
-      starts.push(url.searchParams.toString());
-    }
-  });
+  // Move a week back and forth: the period shown changes, then returns. (The
+  // week already loaded comes back from the cache, so count the URL, not
+  // requests.)
+  const startParam = () => new URL(page.url()).searchParams.get("start");
+  // This week: nothing ahead yet.
+  await expect(next).toBeDisabled();
   await prev.click();
-  await expect.poll(() => starts.length).toBeGreaterThan(0);
+  await expect(next).toBeEnabled();
+  const lastWeek = startParam();
+  expect(lastWeek).not.toBeNull();
+  await expect(
+    page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
+  ).toBeVisible();
   await next.click();
-  await expect.poll(() => starts.length).toBeGreaterThan(1);
-  expect(starts[0]).not.toBe(starts[starts.length - 1]);
+  await expect(next).toBeDisabled();
+  await expect.poll(startParam).not.toBe(lastWeek);
   await expect(
     page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
   ).toBeVisible();
@@ -193,7 +195,8 @@ test("S16: Today lists the seeded focus block with its time and title", async ({
     await openFocus(page);
     const today = main(page).getByRole("region", { name: "Today" });
     await expect(today).toBeVisible();
-    await expect(today.getByText(title)).toBeVisible();
+    // Exact: the day ribbon's tooltip also names the block, with its time.
+    await expect(today.getByText(title, { exact: true })).toBeVisible();
     // The row shows a time range.
     await expect(today.getByText(/\d{1,2}[:.]\d{2}/).first()).toBeVisible();
   } finally {
