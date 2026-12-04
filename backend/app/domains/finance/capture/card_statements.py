@@ -183,8 +183,9 @@ async def discover(db: AsyncSession, user_id: str) -> int:
 # --- Which card -----------------------------------------------------------------
 
 
-def _hint(record: FinanceSourceRecord) -> str | None:
-    """The card's last four from the email's subject, filenames or body (in memory)."""
+def _hint(record: FinanceSourceRecord) -> tuple[str | None, str | None]:
+    """The card's last four from the email's subject, filenames or body (in memory),
+    and, failing that, the last two digits a filename masks the card down to (HDFC)."""
     names = [str(item.get("filename") or "") for item in cas_import.pdf_attachments(record)]
     body = ""
     if record.raw_body_encrypted:
@@ -192,7 +193,8 @@ def _hint(record: FinanceSourceRecord) -> str | None:
             body = decrypt_body(record.raw_body_encrypted)[:4000]
         except Exception:  # noqa: BLE001 - unreadable evidence is just "no hint"
             body = ""
-    return card_reader.card_last4(record.subject, *names, body)
+    last4 = card_reader.card_last4(record.subject, *names, body)
+    return last4, None if last4 else card_reader.card_tail2(record.subject, *names)
 
 
 async def _live_cards(db: AsyncSession, user_id: str, institution: str) -> list[FinanceAccount]:
@@ -209,19 +211,27 @@ async def _live_cards(db: AsyncSession, user_id: str, institution: str) -> list[
 
 
 async def resolve_card(
-    db: AsyncSession, user_id: str, institution: str, last4: str | None
+    db: AsyncSession,
+    user_id: str,
+    institution: str,
+    last4: str | None,
+    *,
+    tail2: str | None = None,
 ) -> FinanceAccount | None:
     """The owner's card for this institution and last four, discovered if new.
 
-    With no digits, the owner's only live card at that issuer; with several, ``None``
-    (the statement then says it cannot tell which card it is for). ``None`` too when
-    the owner archived that card.
+    With only the last two digits (``tail2``), the one live card at that issuer ending
+    in them; two digits never discover a card. With no digits, the owner's only live
+    card at that issuer. With several candidates, ``None`` (the statement then says it
+    cannot tell which card it is for). ``None`` too when the owner archived that card.
     """
     if last4:
         return await accounts.discover_account(
             db, user_id, institution=institution, last4=last4, kind="credit_card"
         )
     cards = await _live_cards(db, user_id, institution)
+    if tail2:
+        cards = [card for card in cards if (card.last4 or "").endswith(tail2)]
     return cards[0] if len(cards) == 1 else None
 
 
@@ -418,7 +428,8 @@ async def pending_jobs(
         if statement.account_id:
             account = await db.get(FinanceAccount, statement.account_id)
         if account is None:
-            account = await resolve_card(db, user_id, institution, _hint(record))
+            last4, tail2 = _hint(record)
+            account = await resolve_card(db, user_id, institution, last4, tail2=tail2)
             if account is not None:
                 statement.account_id = account.id
         # With no card known yet, card-bound formats try each last-4 the owner saved.

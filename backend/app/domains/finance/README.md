@@ -1538,7 +1538,11 @@ each PDF in a thread under a timeout, then write and commit. The bytes and the t
 table has a column for either.
 
 - **Which card.** The last four from the subject, a filename or the email body (in memory), else the
-  card in the PDF's own text, else the owner's only live card at that issuer. A new last four
+  card in the PDF's own text, else the owner's only live card at that issuer. Digits are bounded by
+  digits, not word boundaries, so a filename that runs them into `_` (`4315XXXXXXXX8003_…pdf`) is read.
+  HDFC's filename masks all but the last **two** digits (`5522XXXXXXXXXX49_…pdf`): the statement is
+  the one live card at that issuer ending in them (`card_reader.card_tail2`, `resolve_card(tail2=)`);
+  two digits never discover a card, and two matching cards mean no card. A new last four
   discovers a `discovered` card account (as an alert would); a statement that names no card with
   several cards at the issuer waits on the `card_last4` fact (see "Statement unlock").
 - **Opening it.** The unlock resolver (see "Statement unlock") opens the PDF. Nothing is typed into a
@@ -1564,7 +1568,12 @@ table has a column for either.
   a reversal. The card's last four are read by code, never by the model.
 - **Waiting.** A statement nothing opens is `needs_password` (`wrong_password` when a typed password
   failed) with a `waiting_on` (a missing fact first, a password last). It is not retried by a later pass
-  until an answer requeues it. See "Statement unlock" for the bell item.
+  until an answer requeues it. See "Statement unlock" for the bell item. Statements locked before #543
+  recorded no `waiting_on`; with no card attached they were in no bell item and no requeue, so they
+  never opened (80 in production). Migration `2026_12_04_requeue_pre543_card_statements` put every
+  locked card statement that records nothing to wait on back to `pending` (tracker #2). A statement
+  with no card that no format opens still records nothing to wait on; the card match above makes
+  that rare.
 - **Facts** (`FinanceCardStatement`, per card per cycle; a second `ok` statement for the same
   `period_end` is `duplicate`): period, due date, total and minimum due, `annual_fee_minor` (annual,
   renewal, joining or membership fee), `late_fee_minor`, `gst_minor` (GST/IGST/CGST/SGST lines),

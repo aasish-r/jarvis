@@ -378,13 +378,132 @@ async def test_card_bound_pattern_uses_the_cards_last_digits(db, client, owner):
 
 async def test_a_statement_that_names_no_card_asks_for_the_last_four(db, client, owner):
     await _identity(db, owner.id)
-    await _arrive(db, owner.id, _email("m1", subject="HDFC Bank Credit Card Statement"))
+    await _arrive(
+        db,
+        owner.id,
+        _email("m1", subject="HDFC Bank Credit Card Statement", filename="Statement_Nov2026.pdf"),
+    )
     pdf = _hdfc_pdf(text=fx.HDFC_STATEMENT.replace("4386 76XX XXXX 1234", "No card"))
     report = await card_statements.process_statements(
         db, owner.id, fetcher=Fetcher({"att-m1": pdf})
     )
     assert report.by_status == {"unreadable": 1}
     assert "last 4" in (await _statement(db, owner.id, "m1")).note
+
+
+async def test_hdfcs_two_digit_filename_finds_the_one_card_ending_in_them(db, client, owner):
+    """Tracker #2: HDFC's filename shows only the card's last two digits.
+
+    The only live HDFC card ending in them is the statement's card, so a statement that
+    stays locked waits on that card's password and the bell can ask for it.
+    """
+    from app.domains.finance import statement_bell
+
+    for last4 in ("9649", "0789"):
+        db.add(
+            FinanceAccount(
+                user_id=owner.id,
+                name="HDFC Bank Credit Card",
+                kind="credit_card",
+                institution="HDFC Bank",
+                last4=last4,
+            )
+        )
+    await db.commit()
+    await _identity(db, owner.id)
+    regalia = _email(
+        "m1",
+        subject="Your HDFC Bank - Regalia Gold Credit Card Statement - November-2026",
+        filename="5522XXXXXXXXXX49_12-11-2026_187.pdf",
+    )
+    await _arrive(db, owner.id, regalia)
+    fetcher = Fetcher({"att-m1": _hdfc_pdf(password="unguessable-pw")})
+    report = await card_statements.process_statements(db, owner.id, fetcher=fetcher)
+    assert report.by_status == {"needs_password": 1}
+
+    statement = await _statement(db, owner.id, "m1")
+    card = await _card(db, "9649")
+    assert statement.account_id == card.id
+    assert statement.waiting_on["need"] == "password"
+    assert statement.waiting_on["account_id"] == card.id
+    # The card's digits were known, so the formats built on them were tried too.
+    tried = [item["format_id"] for item in statement.waiting_on["tried"]]
+    assert "hdfc_name4_card4_upper" in tried
+    waiting = await statement_bell.waiting_statements(db, owner.id)
+    assert [w.account_id for w in waiting] == [card.id]
+
+
+async def test_two_digits_shared_by_two_cards_attach_to_neither(db, client, owner):
+    for last4 in ("9649", "1149"):
+        db.add(
+            FinanceAccount(
+                user_id=owner.id,
+                name="HDFC Bank Credit Card",
+                kind="credit_card",
+                institution="HDFC Bank",
+                last4=last4,
+            )
+        )
+    await db.commit()
+    await _arrive(
+        db,
+        owner.id,
+        _email("m1", subject="HDFC Bank Credit Card Statement", filename="5522XXXXXXXXXX49.pdf"),
+    )
+    await card_statements.process_statements(
+        db, owner.id, fetcher=Fetcher({"att-m1": _hdfc_pdf(password="unguessable-pw")})
+    )
+    assert (await _statement(db, owner.id, "m1")).account_id is None
+
+
+async def test_a_statement_locked_before_543_with_no_card_opens_once_requeued(db, client, owner):
+    """Tracker #2: 80 such rows sat locked in production, out of every bell and retry.
+
+    The migration ``2026_12_04_requeue_pre543_card_statements`` puts them back to
+    ``pending``; the pass then opens each with the saved facts and finds its card in
+    the PDF.
+    """
+    from app.domains.finance import statement_bell
+
+    owner_id = owner.id
+
+    await _arrive(db, owner_id, _email("m1"))
+    fetcher = Fetcher({"att-m1": _hdfc_pdf()})
+    await card_statements.process_statements(db, owner_id, fetcher=fetcher)  # no facts yet
+    statement_id = (await _statement(db, owner_id, "m1")).id
+    # The shape a pre-#543 pass left: locked, no card attached (the mail's digits were
+    # not read then), nothing recorded to wait on.
+    await db.execute(
+        text(
+            "UPDATE finance_card_statements SET status = 'needs_password', account_id = NULL, "
+            "waiting_on = NULL, "
+            "note = 'Encrypted: add this card''s password in Money settings.' WHERE id = :id"
+        ),
+        {"id": statement_id},
+    )
+    await db.commit()
+    db.expire_all()
+    await _identity(db, owner_id)
+    calls = len(fetcher.calls)
+
+    # Stuck: no pass reads it and no bell item asks about it.
+    stuck = await card_statements.process_statements(db, owner_id, fetcher=fetcher)
+    assert stuck.by_status == {} and len(fetcher.calls) == calls
+    assert await statement_bell.waiting_statements(db, owner_id) == []
+
+    # What the migration does.
+    await db.execute(
+        text("UPDATE finance_card_statements SET status = 'pending', note = NULL WHERE id = :id"),
+        {"id": statement_id},
+    )
+    await db.commit()
+    db.expire_all()
+    report = await card_statements.process_statements(db, owner_id, fetcher=fetcher)
+    assert report.by_status == {"ok": 1}
+    statement = await db.get(FinanceCardStatement, statement_id)
+    card = await _card(db)
+    assert statement.account_id == card.id
+    assert statement.total_due_minor == 1_234_567
 
 
 # --- Facts, dedupe against alert rows, the fee Bill -----------------------------------

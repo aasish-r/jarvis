@@ -118,10 +118,15 @@ _DATE = (
     r"|\d{4}-\d{2}-\d{2})"
 )
 _DATE_RE = re.compile(r"(?<![\w/-])" + _DATE + r"(?![\w/-])")
+# Digit-bounded, not word-bounded: a filename runs the digits into "_"
+# ("4315XXXXXXXX8003_1168811_Retail.pdf"), where ``\b`` never matches.
 _LAST4_RES = (
-    re.compile(r"\b\d{4}[ -]?[\dXx*•]{2}[Xx*•]{2}[ -]?[Xx*•]{4}[ -]?(\d{4})\b"),
-    re.compile(r"(?:ending(?:\s+with|\s+in)?|[Xx*•]{2,})[ :-]*(\d{4})\b", _FLAGS),
+    re.compile(r"(?<!\d)\d{4}[ -]?[\dXx*•]{2}[Xx*•]{2}[ -]?[Xx*•]{4}[ -]?(\d{4})(?!\d)"),
+    re.compile(r"(?:ending(?:\s+with|\s+in)?|[Xx*•]{2,})[ :-]*(\d{4})(?!\d)", _FLAGS),
 )
+# HDFC's statement filename masks all but the last two digits of a 16-digit card
+# ("5522XXXXXXXXXX49_12-11-2026_187.pdf").
+_TAIL2_RE = re.compile(r"(?<!\d)(?:\d{4}[Xx*•]{10}|\d{6}[Xx*•]{8})(\d{2})(?!\d)")
 # A card number as printed: masked (``4386 76XX XXXX 1234``, ``XXXX1234``), "ending
 # 1234", or in full. All of it is masked before the model reads the text.
 _CARD_NUMBER_RES = (
@@ -165,6 +170,18 @@ def card_last4(*texts: str | None) -> str | None:
             match = pattern.search(text or "")
             if match:
                 return match.group(1)
+    return None
+
+
+def card_tail2(*texts: str | None) -> str | None:
+    """The last two digits of a card number masked down to them, else ``None``.
+
+    Only enough to pick one of the owner's known cards; never a card of its own.
+    """
+    for text in texts:
+        match = _TAIL2_RE.search(text or "")
+        if match:
+            return match.group(1)
     return None
 
 

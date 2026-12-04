@@ -286,6 +286,19 @@ def test_card_last4_from_subject_or_masked_number():
     assert card_reader.card_last4("no digits here", None) is None
 
 
+def test_card_digits_from_real_statement_filenames():
+    """Tracker #2: real filenames run the digits into ``_``, which ``\\b`` never matched."""
+    assert card_reader.card_last4("4315XXXXXXXX8003_1168811_Retail_Amazon_NORM.pdf") == "8003"
+    # HDFC prints only the last two digits; they are no last four.
+    hdfc = "5522XXXXXXXXXX49_12-11-2026_187.pdf"
+    assert card_reader.card_last4(hdfc) is None
+    assert card_reader.card_tail2(hdfc) == "49"
+    assert card_reader.card_tail2("5268XXXXXXXXXX89_12-10-2026_433.pdf") == "89"
+    assert card_reader.card_tail2("Statement_12-11-2026_187.pdf", None) is None
+    # A full masked number is not mistaken for a two-digit tail.
+    assert card_reader.card_tail2("4386XXXXXXXX1234_Nov2026.pdf") is None
+
+
 def test_parse_date_shapes():
     assert card_reader.parse_date("15/11/2026") == date(2026, 11, 15)
     assert card_reader.parse_date("15-Nov-2026") == date(2026, 11, 15)
