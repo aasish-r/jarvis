@@ -64,11 +64,11 @@ describe("TopNav", () => {
       "/health",
     );
     fireEvent.mouseEnter(screen.getByRole("link", { name: /reflect/i }));
-    expect(screen.getByRole("link", { name: "Journal" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: "Journal" })).toHaveAttribute(
       "href",
       "/journal",
     );
-    expect(screen.getByRole("link", { name: "Focus" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: "Focus" })).toHaveAttribute(
       "href",
       "/focus",
     );
@@ -77,16 +77,16 @@ describe("TopNav", () => {
     }
 
     fireEvent.mouseEnter(screen.getByRole("link", { name: /planner/i }));
-    expect(screen.getByRole("link", { name: "Calendar" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: "Calendar" })).toHaveAttribute(
       "href",
       "/planner",
     );
-    expect(screen.getByRole("link", { name: "Goals" })).toHaveAttribute(
+    expect(screen.getByRole("menuitem", { name: "Goals" })).toHaveAttribute(
       "href",
       "/goals",
     );
     expect(
-      screen.queryByRole("link", { name: "Progress" }),
+      screen.queryByRole("menuitem", { name: "Progress" }),
     ).not.toBeInTheDocument();
   });
 });

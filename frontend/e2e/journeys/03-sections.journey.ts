@@ -59,6 +59,23 @@ test("the top navigation moves between the main sections", async ({ page }) => {
   await page.getByRole("link", { name: "Focus", exact: true }).click();
   await expect(page).toHaveURL(/\/focus$/);
 
+  // Keyboard only: open Reflect's menu with ArrowDown and reach Focus.
+  await page.goto("/");
+  const reflect = nav.getByRole("link", { name: /^Reflect/ });
+  await expect(reflect).toHaveAttribute("aria-expanded", "false");
+  await reflect.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(reflect).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("menuitem", { name: "Journal" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Focus" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(reflect).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/focus$/);
+
   // One Health entry; the old labels are gone (#555).
   for (const old of ["Physical", "Mental", "Wholistic Health View"]) {
     await expect(nav.getByRole("link", { name: old, exact: true })).toHaveCount(
