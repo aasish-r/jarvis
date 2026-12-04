@@ -122,10 +122,14 @@ class _DayTotals:
 def _day_totals(facts: FocusFacts, tz: ZoneInfo) -> dict[date, _DayTotals]:
     totals: dict[date, _DayTotals] = defaultdict(_DayTotals)
     for block in facts.blocks:
-        if not block.counts:
+        if block.status == "cancelled":
             continue
         day = totals[to_local(block.start, tz).date()]
+        # Planned counts every block still on the plan, later ones included;
+        # focused and distraction only count blocks that have begun.
         day.planned += block.planned_minutes
+        if not block.counts:
+            continue
         day.focused += block.focused_minutes
         day.in_minutes += _minutes(block.distraction_seconds)
         day.in_opens += len(block.opens)
@@ -272,16 +276,19 @@ def _today_detail(facts: FocusFacts, tz: ZoneInfo, today: date) -> FocusToday:
 
 
 def _offer(
-    rules: list[tuple[Memory, int]], totals: dict[date, _DayTotals], today: date
+    rules: list[tuple[Memory, int]], totals: dict[date, _DayTotals], today: date, tz: ZoneInfo
 ) -> tuple[Memory | None, int | None, FocusTargetOffer | None]:
     """The rule behind the target, its minutes, and a raise or step-down when earned.
 
     Looks at the last five weekdays *before* today (today is not over): hit on 4 of
     them raises by 15 minutes, missed on 4 steps down by 15. Nothing else offers.
+    Only days after the rule was last set count, so an accepted raise is earned
+    afresh rather than judged against days that ran under the old target.
     """
     if not rules:
         return None, None, None
     rule, target = max(rules, key=lambda pair: pair[1])
+    set_on = to_local(rule.updated_at, tz).date() if rule.updated_at else None
     weekdays: list[date] = []
     cursor = today - timedelta(days=1)
     while len(weekdays) < OFFER_WEEKDAYS:
@@ -290,7 +297,7 @@ def _offer(
         cursor -= timedelta(days=1)
     hits = misses = 0
     for day in weekdays:
-        if not _applies(rule, day):
+        if not _applies(rule, day) or (set_on is not None and day <= set_on):
             continue
         focused = totals[day].focused if day in totals else 0
         if focused >= target:
@@ -465,7 +472,7 @@ async def get_focus_week(
     done, dropped = follow(cur_blocks)
     prev_done, prev_dropped = follow(prev_blocks)
 
-    rule, target_minutes, offer = _offer(rules, totals, today)
+    rule, target_minutes, offer = _offer(rules, totals, today, tz)
 
     figures = FocusFigures(
         focused_minutes=_figure(
@@ -578,7 +585,7 @@ async def accept_target(
     today = _now_local(tz, now).date()
     facts = await load_focus_facts(db, user_id, _offer_days(today), today, now=now)
     memories = await list_memories(db, user_id, status="active")
-    rule, _, offer = _offer(focus_rules(memories), _day_totals(facts, tz), today)
+    rule, _, offer = _offer(focus_rules(memories), _day_totals(facts, tz), today, tz)
     if (
         rule is None
         or offer is None

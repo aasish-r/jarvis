@@ -84,6 +84,10 @@ async def _use_app(db, user, device, package: str, start: datetime, minutes: int
     await db.flush()
 
 
+# Rules in these tests were set well before the June weeks they are judged on.
+RULE_SET = datetime(2026, 1, 5, 9, 0)
+
+
 async def _rule(db, user, text: str, **overrides) -> Memory:
     memory = Memory(
         user_id=user.id,
@@ -91,6 +95,8 @@ async def _rule(db, user, text: str, **overrides) -> Memory:
         kind=overrides.pop("kind", "rule"),
         domain=overrides.pop("domain", "planning"),
         category="other",
+        created_at=overrides.pop("created_at", RULE_SET),
+        updated_at=overrides.pop("updated_at", RULE_SET),
         **overrides,
     )
     db.add(memory)
@@ -419,6 +425,26 @@ async def test_accept_edits_the_rule_memory_and_only_then(db, sample_user):
     assert len(memories) == 1  # edited in place, no new rule
 
 
+async def test_an_accepted_raise_is_not_followed_by_a_step_down(db, sample_user):
+    """Days that met the old target are not judged against the new one."""
+    rule = await _rule(db, sample_user, "Focus for 2 hours a day")
+    await _weekdays_hit(db, sample_user, 4)
+    await focus_week.accept_target(
+        db,
+        sample_user.id,
+        FocusTargetAcceptRequest(direction="raise", to_minutes=135),
+        now=MONDAY_NEXT,
+    )
+    rule.updated_at = MONDAY_NEXT.replace(tzinfo=None)  # the edit happened that Monday
+    await db.flush()
+
+    tuesday = MONDAY_NEXT + timedelta(days=1)
+    response = await _week(db, sample_user, date(2026, 6, 22), now=tuesday)
+
+    assert response.target.minutes == 135
+    assert response.target.offer is None
+
+
 async def test_accept_keeps_the_owners_hours_style(db, sample_user):
     rule = await _rule(db, sample_user, "Deep work 2h daily")
     await _weekdays_hit(db, sample_user, 4, minutes=120)
@@ -585,3 +611,23 @@ async def test_a_month_reads_as_many_queries_as_a_week(db, sample_user):
     assert month_queries == week_queries
     assert month_queries <= 10
     assert month.figures.in_focus_opens.value == 28
+
+
+async def test_planned_minutes_include_blocks_later_in_the_week(db, sample_user):
+    """A block not yet begun is on the plan; it adds no focused minutes until it starts."""
+    await _block(db, sample_user, _at(18, 9), 60)  # Thursday morning, done
+    await _block(db, sample_user, _at(18, 15), 90, status="planned")  # Thursday afternoon
+    await _block(db, sample_user, _at(19, 9), 120, status="planned")  # Friday
+    await _block(db, sample_user, _at(19, 14), 60, status="cancelled")  # dropped
+
+    response = await _week(db, sample_user, date(2026, 6, 15), now=THURSDAY_NOON)
+
+    by_day = {day.day: day for day in response.days}
+    assert (by_day[date(2026, 6, 18)].planned_min, by_day[date(2026, 6, 18)].focused_min) == (
+        150,
+        60,
+    )
+    assert (by_day[date(2026, 6, 19)].planned_min, by_day[date(2026, 6, 19)].focused_min) == (
+        120,
+        0,
+    )

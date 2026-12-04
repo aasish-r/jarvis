@@ -64,6 +64,10 @@ async function checkPause(): Promise<void> {
         .sendMessage({ type: "PAUSE_OPEN_PLANNER", task_id: taskId })
         .catch(() => {});
     },
+    // Every way out ("Open … for N min" included) lets this tab pause again later.
+    onClosed: () => {
+      closeCard = null;
+    },
   });
 }
 

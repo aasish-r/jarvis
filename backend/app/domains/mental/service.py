@@ -308,8 +308,9 @@ async def compute_trend(
     ratings: dict[date, tuple[list[int], list[int]]] = {}
     for block in facts.blocks:
         local_day = to_local(block.start, tz).date()
-        if block.counts:
+        if block.status != "cancelled":
             planned[local_day] += block.planned_minutes
+        if block.counts:
             focused[local_day] += block.focused_minutes
             in_block_minutes[local_day] += _minutes(block.distraction_seconds)
             in_block_opens[local_day] += len(block.opens)

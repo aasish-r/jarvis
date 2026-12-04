@@ -10,7 +10,8 @@ import type { PauseContext, PauseReply, PauseWindow } from "./api";
 
 export type PauseView = {
   title: string;
-  minutesLeft: number;
+  /** Minutes to the block's end; null for a focus session, which has no end. */
+  minutesLeft: number | null;
   change: string | null;
   shortcuts: string[];
   openMinutes: number;
@@ -63,10 +64,11 @@ export function decidePause(
   if (!item || !item.pauses) return null;
   if ((openUntil[item.domain] ?? 0) > nowMs) return null;
 
-  const minutesLeft = Math.max(
-    1,
-    Math.ceil((Date.parse(win.ends_at) - nowMs) / 60000),
-  );
+  // A session's ends_at is only the server's refresh horizon, not an end.
+  const minutesLeft =
+    win.source === "session"
+      ? null
+      : Math.max(1, Math.ceil((Date.parse(win.ends_at) - nowMs) / 60000));
   return {
     title: win.title,
     minutesLeft,
@@ -90,6 +92,8 @@ export type PauseHandlers = {
   onBack(answered: boolean): void;
   /** Open Jarvis's planner on the task, in a new tab. */
   onSplit(taskId: string): void;
+  /** The card is gone, whichever way it closed. */
+  onClosed(): void;
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -136,10 +140,17 @@ export function showPauseCard(
     closed = true;
     document.documentElement.style.overflow = prevOverflow;
     host.remove();
+    handlers.onClosed();
   };
 
   const header = (): void => {
-    card.append(el("p", "eyebrow", `In focus · ${view.minutesLeft} min left`));
+    card.append(
+      el(
+        "p",
+        "eyebrow",
+        view.minutesLeft === null ? "In focus" : `In focus · ${view.minutesLeft} min left`,
+      ),
+    );
     card.append(el("h2", "block", view.title));
     if (view.change) card.append(el("p", "change", `This week's change: ${view.change}`));
   };
