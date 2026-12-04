@@ -52,7 +52,7 @@ When you sit down to work, say:
 
 - "Start a focus session, I'm working on the report."
 
-You can also use **Start focus** on the Calendar. When you finish, say "I'm done focusing", or use **End focus**. Jarvis opens a short check-in. If you forgot to start one, say "I just did a one-hour focus session ending now." Jarvis records exactly what you say and never invents a session.
+You can also use **Start focus** on the Calendar. When you finish, say "I'm done focusing", or use **End focus**. Jarvis opens a short check-in. If you forgot to start one, say "I just did a one-hour focus session ending now." Jarvis records exactly what you say and never invents a session. While a focus block is running, your phone and Chrome can ask "What pulled you here?" when a tracked app or site opens; starting or ending a session tells the phone straight away. See [Mental health and focus](/modules/mental-health/). Planned focus blocks also count toward the planned minutes on the Focus page.
 
 Mark a block done by saying "I finished that block," or tick it on the grid. To drop one, use **Cancel block** and give a reason if you like.
 

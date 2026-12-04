@@ -58,7 +58,7 @@ Jarvis can pull suggestions out of what you tell it, such as a possible task. Th
 
 ### Coaching
 
-Beside the board, a coach margin may show one observation, a few suggested moves under **Add to today**, **Add to this week** and **Worth a look**, and a learning card. Accepting a suggestion never creates a task by itself. Jarvis can also review your day, compare planned time with calendar time, and run a weekly review. Your daily summary and reflections are on the Journal page, not here.
+Beside the board, a coach margin may show one observation, a few suggested moves under **Add to today**, **Add to this week** and **Worth a look**, and a learning card. Accepting a suggestion never creates a task by itself. Jarvis can also review your day, compare planned time with calendar time, and run a weekly review. Once your focus blocks have some history, a pattern in how they go (a time of day, an app that keeps breaking them, or a reason you gave at the pause) can be raised here too. These need the "Calendar and timetable" switch in Settings; with it off, no focus pattern appears. See [Mental health and focus](/modules/mental-health/). Your daily summary and reflections are on the Journal page, not here.
 
 ### Undo and confirm
 

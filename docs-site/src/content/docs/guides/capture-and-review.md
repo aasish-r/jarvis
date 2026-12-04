@@ -61,5 +61,6 @@ The bell also holds Money questions, check-backs for overdue tasks, renewal prom
 
 - Writing more than once a day is fine. Jarvis reads only the lines that are new or changed.
 - Reflections are written for you from your day. Ask "What was my reflection for yesterday?"
+- The weekly review can pick up a focus pattern from the [Focus page](/modules/mental-health/) as its one pattern, and offers **Keep it as a lesson** when last week's change held. See [Journal](/modules/journal/).
 
 See [Today](/modules/today/) for the bell and [everything the assistant can do](/assistant/capabilities/).
