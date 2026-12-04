@@ -1,10 +1,16 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { answerMock, startMock, useWeeklyReviewMock } = vi.hoisted(() => ({
-  answerMock: vi.fn(),
-  startMock: vi.fn(),
-  useWeeklyReviewMock: vi.fn(),
+const { answerMock, startMock, useWeeklyReviewMock, createMemoryMock } =
+  vi.hoisted(() => ({
+    answerMock: vi.fn(),
+    startMock: vi.fn(),
+    useWeeklyReviewMock: vi.fn(),
+    createMemoryMock: vi.fn(),
+  }));
+
+vi.mock("../../api/memories", () => ({
+  createMemory: (...args: unknown[]) => createMemoryMock(...args),
 }));
 
 vi.mock("../../hooks/useCoaching", () => ({
@@ -13,7 +19,18 @@ vi.mock("../../hooks/useCoaching", () => ({
   useStartWeeklyReview: () => ({ mutate: startMock, isPending: false }),
 }));
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { WeeklyReviewCoach } from "../../components/WeeklyReviewCoach";
+
+function renderWithClient(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+  );
+}
 
 const base = {
   id: "review-1",
@@ -147,5 +164,62 @@ describe("WeeklyReviewCoach", () => {
     expect(
       screen.getByText("The coach will ask about this next week."),
     ).toBeInTheDocument();
+  });
+
+  it("pre-fills step 3 with the carried pattern's proposed change", () => {
+    useWeeklyReviewMock.mockReturnValue({
+      data: {
+        ...base,
+        step: 3,
+        change: "Before each block, write the first small step on the task.",
+      },
+    });
+    render(<WeeklyReviewCoach weeklyMoment />);
+    expect(screen.getByRole("textbox")).toHaveValue(
+      "Before each block, write the first small step on the task.",
+    );
+  });
+
+  it("offers to keep a change that held as a Planning lesson", async () => {
+    createMemoryMock.mockResolvedValue({ id: "memory-1" });
+    useWeeklyReviewMock.mockReturnValue({
+      data: {
+        ...base,
+        step: 1,
+        lesson_offer: {
+          text: "For focus, this works: Phone in the drawer.",
+          quote: "afternoon blocks clean: 1 of 6 before, 4 of 5 since",
+        },
+      },
+    });
+    renderWithClient(<WeeklyReviewCoach weeklyMoment />);
+    expect(screen.getByText("Last week's change held")).toBeInTheDocument();
+    expect(
+      screen.getByText("afternoon blocks clean: 1 of 6 before, 4 of 5 since"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Keep it as a lesson" }),
+    );
+
+    await waitFor(() =>
+      expect(createMemoryMock).toHaveBeenCalledWith({
+        text: "For focus, this works: Phone in the drawer.",
+        kind: "lesson",
+        domain: "planning",
+        source_quote: "afternoon blocks clean: 1 of 6 before, 4 of 5 since",
+      }),
+    );
+    expect(
+      await screen.findByText("Saved as a lesson under Planning."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no lesson offer when the draft carries none", () => {
+    useWeeklyReviewMock.mockReturnValue({ data: { ...base, step: 1 } });
+    render(<WeeklyReviewCoach weeklyMoment />);
+    expect(
+      screen.queryByRole("button", { name: "Keep it as a lesson" }),
+    ).not.toBeInTheDocument();
   });
 });

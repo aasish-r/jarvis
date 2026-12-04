@@ -1,0 +1,807 @@
+"""Coaching on focus (#557): focus patterns, this week's change, the carry-in and the lesson offer.
+
+Coaching reads mental, never the other way round: this module reads mental's
+batched focus facts (``reality_overlay.load_focus_facts``), its pause themes
+(``pause_themes.read_theme_summary``) and the ``FocusPause`` rows. Nothing under
+``app/domains/mental`` imports coaching.
+
+**Focus patterns** are Coaching Signals: deterministic, each stated with its sample
+size, each with a minimum below which it stays silent, each carrying one proposed
+change and a ``source`` (kind plus measure) so the change made from it can be
+checked later. Three detectors, all over the last ``HISTORY_DAYS`` completed days,
+and all silent before ``MIN_HISTORY_DAYS`` of focus history:
+
+- **timing** — clean blocks by time of day ("Morning blocks clean 9 of 11;
+  afternoon 3 of 9."), measured as ``clean_blocks`` in the weaker slot;
+- **breaker app** — the app that broke the most recent blocks ("Instagram broke 4
+  of your last 6 focus blocks."), measured as ``app_breaks``;
+- **pause theme** — the top "why" theme ("17 of your 51 answers at the pause: …"),
+  measured as ``theme_answers``.
+
+One pattern is picked by the existing one-signal rule (``service.select_signal``).
+
+**This week's change** is the behaviour contract whose ``week_start`` is the
+Monday *before* the current week (a contract's week is the week that was
+reviewed; its behaviour runs the following week — the same reading as mental's
+pause context). "Before" is the reviewed week; "since" runs from the current
+Monday to today. Both are counts over the measure of the pattern the change came
+from, or in-focus opens and minutes when the change was typed freely.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.effects import EffectResource, write_effect
+from app.core.time import local_day_window_utc, user_tz, week_span
+from app.domains.coaching import day_items as day_items_service
+from app.domains.coaching.context import CoachContext, coach_context
+from app.domains.coaching.focus_models import (
+    FocusChangeContract,
+    FocusChangeOut,
+    FocusCount,
+    FocusNextAcceptOut,
+    FocusNextOut,
+    FocusPatternOut,
+    LessonOfferOut,
+    PatternSource,
+)
+from app.domains.coaching.reasons import Reason
+from app.domains.coaching.review_models import (
+    REVIEW_FIRST_STEP,
+    CoachBehaviourContract,
+    CoachWeeklyReview,
+)
+from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
+from app.domains.memory.models import Memory
+from app.domains.mental.models import FocusPause
+from app.domains.mental.pause_themes import MIN_ANSWERS, read_theme_summary
+from app.domains.mental.reality_overlay import FocusBlockFact, FocusFacts, load_focus_facts
+from app.domains.mental.schemas import FocusTheme
+from app.domains.planner.models import TimeBlock
+from app.domains.settings.consent import ConsentFamily
+from app.domains.settings.service import may_read
+
+logger = logging.getLogger(__name__)
+
+#: How far back the detectors look (completed days before today).
+HISTORY_DAYS = 28
+#: "Next to try" stays empty until the first counted focus block is this old.
+MIN_HISTORY_DAYS = 14
+
+#: Timing: each compared slot needs this many blocks, and the clean shares must
+#: differ by at least this much, before the slots are a pattern.
+TIMING_MIN_PER_SLOT = 5
+TIMING_MIN_GAP = 0.3
+#: Breaker app: the last this-many blocks are the sample …
+BREAKER_SAMPLE = 6
+#: … and one app must have broken at least this many of them.
+BREAKER_MIN_BREAKS = 3
+#: Pause theme: the top theme needs this many answers (and the period MIN_ANSWERS).
+THEME_MIN_COUNT = 3
+
+#: A change is judged held at the review only when "since" covers this many days.
+LESSON_MIN_DAYS = 5
+
+TIMING_KIND = "focus_timing"
+BREAKER_KIND = "focus_breaker_app"
+THEME_KIND = "focus_pause_theme"
+
+#: The measures that make a change a focus change; anything else (a planning
+#: pattern, or no pattern) is judged by the default in-focus distraction.
+FOCUS_MEASURES = frozenset({"clean_blocks", "app_breaks", "theme_answers"})
+
+_SLOTS = ("morning", "afternoon", "evening")
+_REF_ID_MAX = 64
+
+
+@dataclass(frozen=True, slots=True)
+class FocusDetection:
+    """One focus pattern: the Signal the framework selects, and its page shape."""
+
+    signal: Signal
+    pattern: FocusPatternOut
+
+
+# --- small helpers ----------------------------------------------------------------
+
+
+def _slot(hour: int) -> str:
+    if hour < 12:
+        return "morning"
+    if hour < 17:
+        return "afternoon"
+    return "evening"
+
+
+def _local_day(instant: datetime, tz: ZoneInfo) -> date:
+    return instant.astimezone(tz).date()
+
+
+def _breaker(block: FocusBlockFact) -> str | None:
+    """The app that broke a block: the in-block open with the most time inside it."""
+    if not block.opens:
+        return None
+    opened = {id(session) for session in block.opens}
+    seconds: Counter[str] = Counter()
+    for session, share in block.slips:
+        if id(session) in opened:
+            seconds[session.label] += share
+    if not seconds:
+        return block.opens[0].label
+    # Most seconds; ties go to the alphabetically first label (deterministic).
+    return min(seconds.items(), key=lambda item: (-item[1], item[0]))[0]
+
+
+def _ratio(count: FocusCount) -> float | None:
+    if count.of:
+        return count.count / count.of
+    return None
+
+
+def _per_day(value: int | None, days: int) -> float:
+    return (value or 0) / max(days, 1)
+
+
+def _detection(
+    *,
+    kind: str,
+    ref_type: str,
+    ref_id: str,
+    statement: str,
+    sample_size: int,
+    minimum: int,
+    proposed_change: str,
+    source: PatternSource,
+    reason: Reason | None = None,
+) -> FocusDetection:
+    signal = Signal(
+        kind=kind,
+        priority=PRIORITY_PATTERN,
+        severity="info",
+        sample_size=sample_size,
+        minimum=minimum,
+        statement=statement,
+        question=f"Want to make this next week's change: {proposed_change}",
+        cooldown=COOLDOWN_PATTERN,
+        ref_type=ref_type,
+        ref_id=ref_id[:_REF_ID_MAX],
+    )
+    pattern = FocusPatternOut(
+        id=signal.id,
+        statement=statement,
+        sample_size=sample_size,
+        proposed_change=proposed_change,
+        source=source,
+        reason=reason,
+    )
+    return FocusDetection(signal=signal, pattern=pattern)
+
+
+# --- the detectors ----------------------------------------------------------------
+
+
+def _timing(blocks: Sequence[FocusBlockFact], tz: ZoneInfo) -> FocusDetection | None:
+    """Clean blocks by time of day: the best slot against the weakest."""
+    tallies = {slot: [0, 0] for slot in _SLOTS}
+    for block in blocks:
+        tally = tallies[_slot(block.start.astimezone(tz).hour)]
+        tally[1] += 1
+        if not block.opens:
+            tally[0] += 1
+    eligible = [
+        (slot, clean, total)
+        for slot, (clean, total) in tallies.items()
+        if total >= TIMING_MIN_PER_SLOT
+    ]
+    if len(eligible) < 2:
+        return None
+    best = max(eligible, key=lambda row: (row[1] / row[2], row[2]))
+    worst = min(eligible, key=lambda row: (row[1] / row[2], -row[2]))
+    if best[1] / best[2] - worst[1] / worst[2] < TIMING_MIN_GAP:
+        return None
+    slot, clean, total = worst
+    return _detection(
+        kind=TIMING_KIND,
+        ref_type="focus_slot",
+        ref_id=slot,
+        statement=(
+            f"{best[0].capitalize()} blocks clean {best[1]} of {best[2]}; "
+            f"{slot} {clean} of {total}."
+        ),
+        sample_size=best[2] + total,
+        minimum=2 * TIMING_MIN_PER_SLOT,
+        proposed_change=(
+            f"Put your hardest focus block in the {best[0]}, and give {slot} blocks "
+            "one small first step written down before they start."
+        ),
+        source=PatternSource(kind="timing", measure="clean_blocks", subject=slot),
+    )
+
+
+def _breaker_app(blocks: Sequence[FocusBlockFact]) -> FocusDetection | None:
+    """The app that broke the most of the last ``BREAKER_SAMPLE`` blocks."""
+    recent = sorted(blocks, key=lambda block: block.start)[-BREAKER_SAMPLE:]
+    if len(recent) < BREAKER_SAMPLE:
+        return None
+    broken = Counter(label for block in recent if (label := _breaker(block)) is not None)
+    if not broken:
+        return None
+    label, count = min(broken.items(), key=lambda item: (-item[1], item[0]))
+    if count < BREAKER_MIN_BREAKS:
+        return None
+    return _detection(
+        kind=BREAKER_KIND,
+        ref_type="focus_app",
+        ref_id=label,
+        statement=f"{label} broke {count} of your last {len(recent)} focus blocks.",
+        sample_size=len(recent),
+        minimum=BREAKER_SAMPLE,
+        proposed_change=(
+            f"Before each focus block, put {label} out of reach: log out, "
+            "or move it off your home screen."
+        ),
+        source=PatternSource(kind="breaker_app", measure="app_breaks", subject=label),
+    )
+
+
+def _theme_change(theme: FocusTheme) -> str:
+    """The one change a theme proposes, in Weekly review terms."""
+    if theme.idea is not None and theme.idea.action == "make_change":
+        return theme.idea.text
+    if theme.reason in {Reason.unclear.value, Reason.too_hard.value}:
+        return "Before each block, write the first small step on the task."
+    if theme.reason == Reason.capacity.value:
+        return "Put a short break before your hardest block, and keep that block short."
+    if theme.reason in {Reason.no_cue.value, Reason.avoidance.value}:
+        return "Put the phone out of reach for the first ten minutes of each block."
+    return (
+        f"When “{theme.label}” pulls you away during focus, write it on a note "
+        "and go back to the block."
+    )
+
+
+def _theme_reason(value: str | None) -> Reason | None:
+    if not value:
+        return None
+    try:
+        return Reason(value)
+    except ValueError:
+        return None
+
+
+def _theme_detection(theme: FocusTheme, answer_count: int) -> FocusDetection:
+    return _detection(
+        kind=THEME_KIND,
+        ref_type="focus_theme",
+        ref_id=theme.label,
+        statement=f"{theme.count} of your {answer_count} answers at the pause: “{theme.label}”.",
+        sample_size=answer_count,
+        minimum=MIN_ANSWERS,
+        proposed_change=_theme_change(theme),
+        source=PatternSource(kind="pause_theme", measure="theme_answers", subject=theme.label),
+        reason=_theme_reason(theme.reason),
+    )
+
+
+def _window(today: date) -> tuple[date, date]:
+    """The detectors' completed days: ``HISTORY_DAYS`` up to yesterday."""
+    return today - timedelta(days=HISTORY_DAYS), today - timedelta(days=1)
+
+
+async def _has_history(db: AsyncSession, user_id: str, today: date, tz: ZoneInfo) -> bool:
+    """True once the first focus block that was not dropped is ``MIN_HISTORY_DAYS`` old."""
+    first = (
+        await db.execute(
+            select(func.min(TimeBlock.starts_at)).where(
+                TimeBlock.user_id == user_id,
+                TimeBlock.block_type == "focus",
+                TimeBlock.status != "cancelled",
+            )
+        )
+    ).scalar_one_or_none()
+    if first is None:
+        return False
+    if first.tzinfo is None:
+        first = first.replace(tzinfo=UTC)
+    return (today - _local_day(first, tz)).days >= MIN_HISTORY_DAYS
+
+
+async def detect_focus_patterns(
+    db: AsyncSession, user_id: str, today: date, *, now: datetime | None = None
+) -> list[FocusDetection]:
+    """Every grounded focus pattern, or none before ``MIN_HISTORY_DAYS`` of history."""
+    tz = await user_tz(db, user_id)
+    if not await _has_history(db, user_id, today, tz):
+        return []
+    first, last = _window(today)
+    facts = await load_focus_facts(db, user_id, first, last, now=now)
+    blocks = [block for block in facts.blocks if block.counts]
+    found: list[FocusDetection] = []
+    for detection in (_timing(blocks, tz), _breaker_app(blocks)):
+        if detection is not None:
+            found.append(detection)
+    why = await read_theme_summary(db, user_id, first, last)
+    if why.themes and why.themes[0].count >= THEME_MIN_COUNT:
+        found.append(_theme_detection(why.themes[0], why.answer_count))
+    return [detection for detection in found if detection.signal.is_grounded]
+
+
+async def focus_pattern_read(ctx: CoachContext) -> Sequence[Signal]:
+    """The focus patterns as a ``SignalRead`` on ``SIGNAL_READS``.
+
+    Consent: focus blocks are day-plan structure, so the read sits under
+    ``calendar_timetable`` like the other planner-derived reads.
+    """
+    if not await may_read(ctx.db, ctx.user_id, ConsentFamily.CALENDAR_TIMETABLE):
+        return ()
+    detections = await detect_focus_patterns(ctx.db, ctx.user_id, ctx.today)
+    return tuple(detection.signal for detection in detections)
+
+
+async def select_focus_pattern(
+    db: AsyncSession, user_id: str, today: date, *, now: datetime | None = None
+) -> FocusPatternOut | None:
+    """The one focus pattern the existing one-signal rule picks, or ``None``."""
+    # Imported here: ``service`` imports ``reads``, which imports this module.
+    from app.domains.coaching.service import select_signal
+
+    detections = await detect_focus_patterns(db, user_id, today, now=now)
+    if not detections:
+        return None
+    by_id = {detection.signal.id: detection.pattern for detection in detections}
+
+    async def _read(_ctx: CoachContext) -> Sequence[Signal]:
+        return [detection.signal for detection in detections]
+
+    ctx = await coach_context(db, user_id, today=today)
+    chosen = await select_signal(ctx, reads=(_read,), now=now)
+    return by_id.get(chosen.id) if chosen is not None else None
+
+
+async def focus_next(
+    db: AsyncSession, user_id: str, today: date, *, now: datetime | None = None
+) -> FocusNextOut:
+    """``GET /focus/next``: one pattern, or none before about two weeks of history."""
+    return FocusNextOut(pattern=await select_focus_pattern(db, user_id, today, now=now))
+
+
+async def theme_pattern(
+    db: AsyncSession, user_id: str, today: date, label: str
+) -> FocusPatternOut | None:
+    """A "why" theme as a pattern, matched case-insensitively among the period's themes."""
+    first, last = _window(today)
+    why = await read_theme_summary(db, user_id, first, last)
+    wanted = " ".join(label.split()).casefold()
+    for theme in why.themes:
+        if " ".join(theme.label.split()).casefold() == wanted:
+            return _theme_detection(theme, why.answer_count).pattern
+    return None
+
+
+async def find_pattern(
+    db: AsyncSession,
+    user_id: str,
+    today: date,
+    *,
+    pattern_id: str | None = None,
+    theme: str | None = None,
+    now: datetime | None = None,
+) -> FocusPatternOut | None:
+    """A pattern by its id (from ``/focus/next``) or a "why" theme by its label."""
+    if pattern_id:
+        for detection in await detect_focus_patterns(db, user_id, today, now=now):
+            if detection.signal.id == pattern_id:
+                return detection.pattern
+        return None
+    if theme and theme.strip():
+        return await theme_pattern(db, user_id, today, theme)
+    return None
+
+
+async def refresh_pattern(
+    db: AsyncSession, user_id: str, today: date, stored: dict
+) -> FocusPatternOut | None:
+    """The carried pattern recomputed now, so its numbers are never frozen early.
+
+    ``None`` when the pattern no longer reaches its minimum; the caller then keeps
+    the statement it carried.
+    """
+    source = stored.get("source") or {}
+    if source.get("kind") == "pause_theme" and source.get("subject"):
+        return await theme_pattern(db, user_id, today, str(source["subject"]))
+    pattern_id = stored.get("pattern_id")
+    if not pattern_id:
+        return None
+    return await find_pattern(db, user_id, today, pattern_id=str(pattern_id))
+
+
+# --- the carry-in -----------------------------------------------------------------
+
+
+def pattern_dict(pattern: FocusPatternOut, *, carried: bool) -> dict:
+    """How a focus pattern is kept on a review row's ``pattern`` column."""
+    data: dict = {
+        "statement": pattern.statement,
+        "sample_size": pattern.sample_size,
+        "source": pattern.source.model_dump(),
+        "pattern_id": pattern.id,
+        "proposed_change": pattern.proposed_change,
+        "reason": pattern.reason.value if pattern.reason is not None else None,
+    }
+    if carried:
+        data["carried"] = True
+    return data
+
+
+async def carry_into_review(
+    db: AsyncSession, user_id: str, today: date, pattern: FocusPatternOut
+) -> date:
+    """Put the pattern on the coming Weekly review's step 2; step 3 is pre-filled from it.
+
+    The coming review is the one held at this week's weekly moment (it reviews the
+    current week). When that review has already passed step 2, the pattern goes to
+    the following week's. Only the pattern is stored: the review's numbers stay
+    unset until the weekly moment, and the pattern's own numbers are recomputed
+    whenever the draft is read before step 2 is confirmed.
+    """
+    week = week_span(today)[0]
+    row = await _review_row(db, user_id, week)
+    if row is not None and row.step > 2:
+        week += timedelta(days=7)
+        row = await _review_row(db, user_id, week)
+    if row is None:
+        row = CoachWeeklyReview(user_id=user_id, week_start=week, step=REVIEW_FIRST_STEP)
+        db.add(row)
+    row.pattern = pattern_dict(pattern, carried=True)
+    await db.flush()
+    write_effect(EffectResource.coaching)
+    logger.info("Focus pattern carried into review user=%s week=%s", user_id, week)
+    return week
+
+
+async def accept_focus_next(
+    db: AsyncSession,
+    user_id: str,
+    today: date,
+    *,
+    pattern_id: str | None = None,
+    theme: str | None = None,
+    now: datetime | None = None,
+) -> FocusNextAcceptOut:
+    """``POST /focus/next/accept``: carry a pattern or a theme into the coming review.
+
+    ``ValueError`` when the pattern is no longer showing or the theme is unknown.
+    """
+    pattern = await find_pattern(db, user_id, today, pattern_id=pattern_id, theme=theme, now=now)
+    if pattern is None:
+        if pattern_id:
+            raise ValueError("That pattern is no longer showing.")
+        raise ValueError("That theme is not among your pause answers.")
+    week = await carry_into_review(db, user_id, today, pattern)
+    return FocusNextAcceptOut(week_start=week, pattern=pattern)
+
+
+async def _review_row(db: AsyncSession, user_id: str, week: date) -> CoachWeeklyReview | None:
+    return (
+        await db.execute(
+            select(CoachWeeklyReview).where(
+                CoachWeeklyReview.user_id == user_id,
+                CoachWeeklyReview.week_start == week,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+# --- this week's change -----------------------------------------------------------
+
+
+async def _contract(
+    db: AsyncSession, user_id: str, reviewed: date
+) -> CoachBehaviourContract | None:
+    """The behaviour set in the review of ``reviewed`` (latest wins, as the pause reads it)."""
+    return (
+        (
+            await db.execute(
+                select(CoachBehaviourContract)
+                .where(
+                    CoachBehaviourContract.user_id == user_id,
+                    CoachBehaviourContract.week_start == reviewed,
+                )
+                .order_by(
+                    CoachBehaviourContract.updated_at.desc(),
+                    CoachBehaviourContract.created_at.desc(),
+                )
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+DEFAULT_SOURCE = PatternSource(kind="planning", measure="in_focus_distraction")
+
+
+async def change_source(db: AsyncSession, user_id: str, reviewed: date) -> PatternSource:
+    """The measure a change is judged by: its review's focus pattern, else the default."""
+    row = await _review_row(db, user_id, reviewed)
+    stored = (row.pattern or {}).get("source") if row is not None else None
+    if isinstance(stored, dict) and stored.get("measure") in FOCUS_MEASURES:
+        try:
+            return PatternSource.model_validate(stored)
+        except ValueError:
+            logger.debug("Unreadable pattern source on review %s", row.id if row else None)
+    return DEFAULT_SOURCE
+
+
+def _blocks_between(
+    facts: FocusFacts, tz: ZoneInfo, first: date, last: date
+) -> list[FocusBlockFact]:
+    return [
+        block
+        for block in facts.blocks
+        if block.counts and first <= _local_day(block.start, tz) <= last
+    ]
+
+
+async def _count(
+    db: AsyncSession,
+    user_id: str,
+    source: PatternSource,
+    facts: FocusFacts | None,
+    tz: ZoneInfo,
+    first: date,
+    last: date,
+) -> FocusCount:
+    """One side of a comparison over local days ``first``..``last``."""
+    days = max(0, (last - first).days + 1)
+    if days == 0:
+        return FocusCount(days=0, of=0 if source.measure != "in_focus_distraction" else None)
+    if source.measure == "clean_blocks":
+        assert facts is not None
+        blocks = [
+            block
+            for block in _blocks_between(facts, tz, first, last)
+            if source.subject is None or _slot(block.start.astimezone(tz).hour) == source.subject
+        ]
+        clean = sum(1 for block in blocks if not block.opens)
+        return FocusCount(count=clean, of=len(blocks), days=days)
+    if source.measure == "app_breaks":
+        assert facts is not None
+        blocks = _blocks_between(facts, tz, first, last)
+        broke = sum(1 for block in blocks if _breaker(block) == source.subject)
+        return FocusCount(count=broke, of=len(blocks), days=days)
+    if source.measure == "theme_answers":
+        start, _ = local_day_window_utc(tz, first)
+        _, end = local_day_window_utc(tz, last)
+        rows = (
+            await db.execute(
+                select(FocusPause.theme).where(
+                    FocusPause.user_id == user_id,
+                    FocusPause.outcome == "answered",
+                    FocusPause.occurred_at >= start,
+                    FocusPause.occurred_at < end,
+                )
+            )
+        ).all()
+        wanted = " ".join((source.subject or "").split()).casefold()
+        in_theme = sum(
+            1 for (theme,) in rows if theme and " ".join(theme.split()).casefold() == wanted
+        )
+        return FocusCount(count=in_theme, of=len(rows), days=days)
+    if source.measure == "done_rate":
+        planned = done = 0
+        for offset in range(days):
+            for item in await day_items_service.list_day_items(
+                db, user_id, first + timedelta(days=offset)
+            ):
+                planned += 1
+                done += item.status == "done"
+        return FocusCount(count=done, of=planned, days=days)
+    # in_focus_distraction: opens that started inside focus, and their minutes there.
+    assert facts is not None
+    sessions = [
+        session for session in facts.sessions if first <= _local_day(session.start, tz) <= last
+    ]
+    opens = sum(1 for session in sessions if session.distracting_open)
+    seconds = sum(session.in_focus_seconds for session in sessions)
+    return FocusCount(count=opens, minutes=int(round(seconds / 60)), days=days)
+
+
+async def compare(
+    db: AsyncSession,
+    user_id: str,
+    source: PatternSource,
+    before: tuple[date, date],
+    since: tuple[date, date],
+    *,
+    now: datetime | None = None,
+) -> tuple[FocusCount, FocusCount]:
+    """Before and since as counts over the source's measure (one facts load for both)."""
+    tz = await user_tz(db, user_id)
+    facts: FocusFacts | None = None
+    if source.measure in {"clean_blocks", "app_breaks", "in_focus_distraction"}:
+        first = min(before[0], since[0])
+        last = max(before[1], since[1])
+        facts = await load_focus_facts(db, user_id, first, last, now=now)
+    return (
+        await _count(db, user_id, source, facts, tz, *before),
+        await _count(db, user_id, source, facts, tz, *since),
+    )
+
+
+def _side(count: FocusCount) -> str:
+    return f"{count.count} of {count.of or 0}"
+
+
+def comparison_statement(source: PatternSource, before: FocusCount, since: FocusCount) -> str:
+    """One line of counts, e.g. "afternoon blocks clean: 1 of 6 before, 2 of 3 since"."""
+    subject = source.subject
+    if source.measure == "clean_blocks":
+        what = f"{subject} blocks clean" if subject else "focus blocks clean"
+        return f"{what}: {_side(before)} before, {_side(since)} since"
+    if source.measure == "app_breaks":
+        return f"blocks {subject} broke: {_side(before)} before, {_side(since)} since"
+    if source.measure == "theme_answers":
+        return f"answers saying “{subject}”: {_side(before)} before, {_side(since)} since"
+    if source.measure == "done_rate":
+        return f"items done: {_side(before)} before, {_side(since)} since"
+
+    def opens(count: FocusCount) -> str:
+        day_word = "day" if count.days == 1 else "days"
+        return f"{count.count} ({count.minutes or 0} min) in {count.days} {day_word}"
+
+    return f"opens during focus: {opens(before)} before, {opens(since)} since"
+
+
+def held(source: PatternSource, before: FocusCount, since: FocusCount) -> bool:
+    """True when the measure improved from before to since (counts, never a score)."""
+    if source.measure == "in_focus_distraction":
+        if before.days == 0 or since.days == 0:
+            return False
+        opens_before = _per_day(before.count, before.days)
+        opens_since = _per_day(since.count, since.days)
+        minutes_before = _per_day(before.minutes, before.days)
+        minutes_since = _per_day(since.minutes, since.days)
+        return opens_since < opens_before and minutes_since <= minutes_before
+    ratio_before, ratio_since = _ratio(before), _ratio(since)
+    if ratio_before is None or ratio_since is None:
+        return False
+    if source.measure in {"clean_blocks", "done_rate"}:
+        return ratio_since > ratio_before
+    return ratio_since < ratio_before  # app_breaks, theme_answers: fewer is better
+
+
+async def focus_change(
+    db: AsyncSession, user_id: str, today: date, *, now: datetime | None = None
+) -> FocusChangeOut:
+    """``GET /focus/change``: this week's change with before-vs-since counts (AC4)."""
+    monday = week_span(today)[0]
+    reviewed = monday - timedelta(days=7)
+    contract = await _contract(db, user_id, reviewed)
+    if contract is None:
+        return FocusChangeOut(week_start=monday)
+    source = await change_source(db, user_id, reviewed)
+    before, since = await compare(
+        db,
+        user_id,
+        source,
+        (reviewed, reviewed + timedelta(days=6)),
+        (monday, today),
+        now=now,
+    )
+    return FocusChangeOut(
+        week_start=monday,
+        change=FocusChangeContract(
+            behaviour=contract.behaviour,
+            anchor=contract.anchor,
+            if_then=contract.if_then,
+            bad_day_minimum=contract.bad_day_minimum,
+        ),
+        started_on=monday,
+        source=source,
+        before=before,
+        since=since,
+        statement=comparison_statement(source, before, since),
+    )
+
+
+# --- the lesson offer -------------------------------------------------------------
+
+
+def lesson_text(behaviour: str) -> str:
+    """The lesson saved from a change that held; it names focus so the page lists it."""
+    text = " ".join(f"For focus, this works: {behaviour.strip().rstrip('.')}.".split())
+    return text[:500]
+
+
+async def _lesson_saved(db: AsyncSession, user_id: str, text: str) -> bool:
+    rows = (
+        await db.execute(
+            select(Memory.text).where(
+                Memory.user_id == user_id,
+                Memory.kind == "lesson",
+                Memory.status == "active",
+            )
+        )
+    ).all()
+    wanted = " ".join(text.split()).casefold()
+    return any(" ".join((row or "").split()).casefold() == wanted for (row,) in rows)
+
+
+async def lesson_offer(
+    db: AsyncSession,
+    user_id: str,
+    week_start: date,
+    today: date,
+    *,
+    now: datetime | None = None,
+) -> LessonOfferOut | None:
+    """On the review of ``week_start``: "Keep it as a lesson" when that week's change held.
+
+    The change that ran during the reviewed week is the contract of the week before
+    it. "Before" is that earlier week, "since" the reviewed week up to today; it
+    must cover ``LESSON_MIN_DAYS``. Once the lesson is saved the offer goes away.
+    """
+    reviewed = week_start - timedelta(days=7)
+    contract = await _contract(db, user_id, reviewed)
+    if contract is None:
+        return None
+    since_last = min(week_start + timedelta(days=6), today)
+    if (since_last - week_start).days + 1 < LESSON_MIN_DAYS:
+        return None
+    source = await change_source(db, user_id, reviewed)
+    before, since = await compare(
+        db,
+        user_id,
+        source,
+        (reviewed, week_start - timedelta(days=1)),
+        (week_start, since_last),
+        now=now,
+    )
+    if not held(source, before, since):
+        return None
+    text = lesson_text(contract.behaviour)
+    if await _lesson_saved(db, user_id, text):
+        return None
+    return LessonOfferOut(text=text, quote=comparison_statement(source, before, since))
+
+
+__all__ = [
+    "BREAKER_MIN_BREAKS",
+    "BREAKER_SAMPLE",
+    "DEFAULT_SOURCE",
+    "HISTORY_DAYS",
+    "LESSON_MIN_DAYS",
+    "MIN_HISTORY_DAYS",
+    "THEME_MIN_COUNT",
+    "TIMING_MIN_GAP",
+    "TIMING_MIN_PER_SLOT",
+    "FocusDetection",
+    "accept_focus_next",
+    "carry_into_review",
+    "change_source",
+    "compare",
+    "comparison_statement",
+    "detect_focus_patterns",
+    "find_pattern",
+    "focus_change",
+    "focus_next",
+    "focus_pattern_read",
+    "held",
+    "lesson_offer",
+    "lesson_text",
+    "pattern_dict",
+    "refresh_pattern",
+    "select_focus_pattern",
+    "theme_pattern",
+]
