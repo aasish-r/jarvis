@@ -138,7 +138,12 @@ async def test_in_progress_focus_sessions_do_not_schedule_notifications(client, 
     headers, _ = auth_and_user
     response = await client.post("/api/planner/focus-sessions/start", headers=headers)
 
-    notifications = (await db.execute(select(Notification))).scalars().all()
+    # The silent ``focus_window`` sync (#557) is not a reminder.
+    notifications = (
+        (await db.execute(select(Notification).where(Notification.kind != "focus_window")))
+        .scalars()
+        .all()
+    )
     assert response.status_code == 200, response.text
     assert notifications == []
 
@@ -173,7 +178,13 @@ async def test_undo_start_focus_deletes_the_session_cancels_reminders_and_emits_
 
     assert undone is True
     assert await get_slot(db, sample_user.id, block.id) is None
-    notifications = (await db.execute(select(Notification.kind, Notification.status))).all()
+    notifications = (
+        await db.execute(
+            select(Notification.kind, Notification.status).where(
+                Notification.kind != "focus_window"
+            )
+        )
+    ).all()
     assert notifications == [("slot_lead", "cancelled")]
     # The forward start declares the day; the inverse declares the same slice and
     # nothing more, so the client cache reconciles after the undo.

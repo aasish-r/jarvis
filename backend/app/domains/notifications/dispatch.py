@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.notifications.channels import fcm, web_push
 from app.domains.notifications.channels.web_push import SubscriptionExpired
 from app.domains.notifications.models import Notification, NotificationChannel
+from app.domains.notifications.service import FOCUS_WINDOW_KIND
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,14 @@ async def dispatch_due(db: AsyncSession) -> None:
                 .scalars()
                 .all()
             )
+            if notification.kind == FOCUS_WINDOW_KIND:
+                # Silent sync: a browser would show it, so only phones get it.
+                channels = [c for c in channels if c.kind == "fcm"]
+                if not channels:
+                    # Nothing to wake; not a delivery failure.
+                    notification.status = "cancelled"
+                    await db.flush()
+                    continue
             results = await asyncio.gather(
                 *[
                     _send_one(
