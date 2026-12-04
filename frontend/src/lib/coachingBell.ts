@@ -16,6 +16,12 @@ export const FINANCE_RENEWAL = "finance_renewal";
  */
 export const STATEMENT_UNLOCK = "statement_unlock";
 
+/**
+ * A credit card asks what the owner calls it (#563). Answered inside the bell
+ * with a name, never by opening the suggestion: the open route answers 409.
+ */
+export const CARD_NAME = "card_name";
+
 const COACHING_TYPES = new Set([COACHING_CHECK_BACK, COACHING_OFFER]);
 
 /**
@@ -57,6 +63,7 @@ export function suggestionBellRank(suggestion: {
 }): number {
   if (suggestion.type === FINANCE_RENEWAL) return RENEWAL_RANK;
   if (suggestion.type === STATEMENT_UNLOCK) return MONEY_ACCOUNT_RANK;
+  if (suggestion.type === CARD_NAME) return MONEY_ACCOUNT_RANK;
   if (suggestion.type === FINANCE_REVIEW) {
     return suggestion.parsed_data["ref_type"] === "account"
       ? MONEY_ACCOUNT_RANK
@@ -93,6 +100,8 @@ export function suggestionTypeLabel(type: string): string {
       return "Renewal";
     case STATEMENT_UNLOCK:
       return "Statement";
+    case CARD_NAME:
+      return "Card";
     default:
       return type;
   }
