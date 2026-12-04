@@ -208,3 +208,61 @@ test("S16: Today lists the seeded focus block with its time and title", async ({
     await page.request.delete(`/api/planner/slots/${id}`, { headers });
   }
 });
+
+test("S18: asking how focus went this week answers with the Focus page's figure", async ({
+  page,
+}) => {
+  test.slow();
+  const headers = await authHeaders(page);
+  const now = Date.now();
+  const created = await page.request.post("/api/planner/slots", {
+    headers,
+    data: {
+      title: `E2E S18 focus ${now}`,
+      block_type: "focus",
+      starts_at: new Date(now - 120 * 60_000).toISOString(),
+      ends_at: new Date(now - 75 * 60_000).toISOString(),
+    },
+  });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { id } = (await created.json()) as { id: string };
+
+  try {
+    // This Monday in the browser's local date.
+    const monday = await page.evaluate(() => {
+      const d = new Date();
+      d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    });
+    const res = await page.request.get(
+      `/api/mental/focus-week?start=${monday}&period=week`,
+      { headers },
+    );
+    expect(res.ok(), await res.text()).toBeTruthy();
+    const week = (await res.json()) as {
+      figures: { focused_minutes: { value: number } };
+    };
+    expect(week.figures.focused_minutes.value).toBe(45);
+
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    const question = "How was my focus this week?";
+    const box = page.getByRole("textbox", { name: "Message Jarvis" });
+    await box.fill(question);
+    await expect(box).toHaveValue(question);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(
+      page.getByText(question, { exact: true }).last(),
+    ).toBeVisible();
+
+    // The reply is prose carrying the Focus page's figure, never the
+    // unbacked-claim retraction.
+    await expect(page.getByText(/\b45\s*(m\b|min)/).first()).toBeVisible({
+      timeout: 90_000,
+    });
+    await expect(page.getByText(/Nothing was saved/)).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/planner/slots/${id}`, { headers });
+  }
+});
