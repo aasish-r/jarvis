@@ -198,7 +198,12 @@ _ACTION_CLAIM_RE = re.compile(
 )
 
 _QUOTED_RE = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d')
-_CLAUSE_BREAK_RE = re.compile(r"[.!?;:\n]|\bbut\b", re.IGNORECASE)
+_CLAUSE_BREAK_RE = re.compile(r"[.!?;:\n\u2013\u2014]|\bbut\b", re.IGNORECASE)
+# Pleasantries that open a claim ("No problem, I've added milk") are not negations.
+_INTERJECTION_RE = re.compile(
+    r"\b(?:no|not a) (?:problem|worries|bother)\b|\bnothing to it\b|\bno\b(?=\s*[,!])",
+    re.IGNORECASE,
+)
 _NEGATION_RE = re.compile(
     r"\b(?:no|not|never|nothing|none|without|already|nor|neither)\b|n't\b|n\u2019t\b",
     re.IGNORECASE,
@@ -225,7 +230,7 @@ def _claims_data_change(text: str) -> bool:
     saved") and quoted ("a task called "Logged a 5k run"") mentions describe
     data rather than claim a write, so they do not count.
     """
-    text = _QUOTED_RE.sub(" ", text)
+    text = _INTERJECTION_RE.sub(" ", _QUOTED_RE.sub(" ", text))
     for match in _ACTION_CLAIM_RE.finditer(text):
         lead = _CLAUSE_BREAK_RE.split(text[: match.start()])[-1]
         if not _NEGATION_RE.search(lead):

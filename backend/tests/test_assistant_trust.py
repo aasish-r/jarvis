@@ -803,6 +803,9 @@ _REAL_CLAIMS = [
     "I've added milk to your shopping list.",
     "Done, I saved that note.",
     "Created the task 'Call Mum'.",
+    # A pleasantry before the claim is not a negation of it.
+    "No problem, I've added milk to your shopping list.",
+    "No worries \u2014 logged your snack.",
 ]
 
 
