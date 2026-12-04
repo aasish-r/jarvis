@@ -88,6 +88,8 @@ DOMAIN_ALLOWANCE_CHARS: dict[str, int] = {
     "progress": 900,  # 1 tool, 625 measured
     # Raised 2026-12-02 (#555 T10, ADR-0062): health.log_episode measures 821, so +900.
     "health": 1_500,  # 2 tools, 1,127 measured
+    # Added 2026-12-04 (#557 T10, ADR-0042 note): focus.week, one read, 437 measured (500 rounded up + 200 headroom).
+    "focus": 700,
 }
 
 _FIX = "trim, or raise the constant with a dated comment and an ADR-0042 note"

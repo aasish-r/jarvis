@@ -1,13 +1,13 @@
 ---
 title: Mental health and focus
-description: See how much of your focus went to distractions, tick off focus habits, and connect your browser and phone for attention data.
+description: See how your focus went, get paused when a tracked app pulls you away during a focus block, and connect your browser and phone.
 sidebar:
   order: 8
 covers:
   - backend/app/domains/mental/**
   - backend/app/domains/wellbeing/**
-  - frontend/src/pages/MentalHealth.tsx
-  - frontend/src/components/MentalFocusDashboard.tsx
+  - frontend/src/pages/Focus.tsx
+  - frontend/src/components/focus/**
   - frontend/src/components/WellbeingBrowserCard.tsx
   - frontend/src/components/WellbeingAndroidCard.tsx
   - frontend/src/components/WellbeingDevicesCard.tsx
@@ -17,7 +17,7 @@ covers:
   - mobile/android-wellbeing-app/**
 ---
 
-This page is a focus dashboard for your day. It shows your focus target, how much attention went to distracting sites and apps, the focus habits you've ticked off, and a progress trend. The distraction numbers come from the Chrome extension and the Android app.
+The Focus page coaches you on how your focus is going. It shows your week, what pulled you away during focus blocks, the one change you set in your Weekly review and one thing to try next. When a tracked app or site opens during a focus block, Jarvis pauses and asks what pulled you there. The attention data comes from the Chrome extension and the Android app.
 
 ## Where to find it
 
@@ -25,12 +25,25 @@ Top nav: **Focus**, next to Planner. The address is `/focus`. Old `/mental-healt
 
 ## What you can do
 
-- **Pick a day.** The "Day" field at the top is capped at today.
-- **Read "Focus today".** It shows "Required focus" (or "Not set" if you have no target), "Today focus" (your planned focus blocks minus the time you were distracted in them) and "Distracted in focus" (it says "Clean" when that is zero). Your target comes from your guidelines, and a "Manage guidelines" link takes you there.
-- **Manage rules.** The focus dashboard's "Manage rules" link opens **Settings › What Jarvis knows**, because your rules are memories. Edit or forget them there.
-- **See "Day-wide distraction".** The sources that took your attention are ranked, using names such as YouTube or Instagram.
-- **Tick "Focus habits".** Each habit is a chip you check off for the day. You start with "Phone away", "10m meditation" and "Site blocker on". Press "Manage" to add your own (type a habit title and press "Add") or hide one you don't want. A journal entry that says you did the thing, such as "meditated", can tick the matching habit for you. Sentences about intentions, like "should" or "tomorrow", don't count.
-- **Watch "Progress".** It plots "Focus against target" and "Distracted in focus" over several weeks.
+- **Switch between a week and a month.** The arrows step back and forward. Every change is against the previous period over the same days, so a week in progress is compared with the same days of the last one.
+- **Read the figures.** Focused time, days on target, opens during focus, follow-through (blocks done and dropped, as counts) and your average check-in focus rating.
+- **Read "This week's change".** The change you set in your Weekly review, with how it is going since, as plain counts.
+- **See "Today".** Each focus block with its focused time, the app that broke it and your check-in.
+- **See "Where your time went".** Tracked-app time *outside* focus blocks. It is neutral: only use during a focus block counts as distraction.
+- **Read "Why you opened them during focus".** Once you have answered ten pauses, your answers group into themes in your own words, each with one of your answers as a quote and one idea: make it next week's change, ask Jarvis, or mark the app as used for work.
+- **Try "Next to try".** After about two weeks of history Jarvis offers one pattern with its sample size. Accepting it carries it into your next Weekly review.
+- **Move your target.** After four of five weekdays on or off target, the Target strip offers a 15-minute raise or step-down. Nothing changes until you accept.
+- **Review "What works for you".** Lessons you kept about focus.
+
+## The pause
+
+While a focus block is running, opening a tracked app on your phone or a tracked site in Chrome shows "What pulled you here?". You can go **Back to work**, **Skip**, tap one of your usual reasons or type your own. Nothing is blocked: every choice lets the app open, and an answer opens it for 5 minutes without asking again. Jarvis replies with one next step.
+
+- Outside a focus block nothing pauses or asks.
+- Meetings never pause.
+- An app or site marked **Used for work** never pauses and is never distraction.
+
+In **Settings › Digital wellbeing** each tracked item has **Pause during focus** and **Used for work** switches.
 
 ## Connect your devices
 
@@ -41,19 +54,20 @@ Some defaults to know:
 - Jarvis tracks a default list of attention-risk sites and apps. You can change that list in the tracked items card under **Settings › Digital wellbeing**.
 - Page titles are captured by default. You can turn that off per site.
 - A paired device holds a credential that works like a key to your account, so only pair devices you own. Removing a device revokes it.
-- "Erase all wellbeing data" deletes all of your events, devices and tracked settings. It can't be undone.
+- "Erase all wellbeing data" deletes all of your events, devices, pauses and tracked settings. It can't be undone.
 
 More in [trust and privacy](/start/trust-and-privacy/).
 
 ## Ask Jarvis
 
-Jarvis doesn't log mood, meditation or other mental sessions, and it has no actions on this page. Your screen-time and attention data have no assistant access either; look at them here. A journal line like "meditated" still ticks the matching focus habit.
+Ask "how was my focus this week?" (or "last week", "this month"). Jarvis answers in words from the same numbers the page shows: focused time against your target, distraction during focus with the top app, the top pause theme and this week's change. It doesn't log mood or meditation, and the old focus habits checklist is gone; a journal entry no longer ticks anything.
 
 See [everything the assistant can do](/assistant/capabilities/).
 
 ## Words you'll see
 
-- **Required focus**: the daily focus target taken from your guidelines.
-- **Distracted in focus**: time on distracting sites or apps during your focus time.
-- **Focus habits**: simple daily checkboxes on this page. They are separate from the habits linked to goals in the planner.
+- **Distraction**: tracked-app or site use during a focus block. Use outside focus is not distraction.
+- **Pause**: the question that appears during focus when a tracked app opens.
+- **Used for work**: a tracked app or site that never pauses and is never distraction.
+- **Next to try**: the one pattern Jarvis offers from your recent focus.
 - **Pairing code**: a one-time code that links the extension or phone app to your account.

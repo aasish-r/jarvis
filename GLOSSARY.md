@@ -113,6 +113,20 @@ _Avoid_: Event, calendar entry (a Google Calendar event is a separate read), blo
 A `focus` time block the user worked through rather than only planned. It can be started and ended live (`planner.start_focus` / `planner.finish_focus`), or logged after the fact with a length and an end time — "a 1 hour focus session ending now" — through `planner.create_focus_session`; a window that has not ended yet is a planned focus block. Logged sessions are recorded `done` with their real start and end. Tasks named when it starts attach to it, and tasks can be linked to a session that is already running (`planner.update_slot` or the Planner's content-only session editor); the session keeps its own title and life area while the timer runs, and only Finish writes its end.
 _Avoid_: Pomodoro, timer, countdown (it is not a timer), focus block (that is the planned kind).
 
+**Distraction**:
+Tracked-app or tracked-site use during a focus block (its planned window, or a focus session the owner started), and nothing else. Tracked use outside every focus block is "where your time went": neutral minutes and opens, never distraction, and it is never paused or asked about. Domain: `backend/app/domains/mental/` (#557).
+_Avoid_: Screen time, doomscrolling, lost time (as the word for use outside focus), slip.
+
+**Pause**:
+The in-focus interruption that asks "What pulled you here?" when a tracked app opens on the phone or a tracked site opens in Chrome while a focus block is running. It never blocks: Back to work, Skip and a typed answer all let the app open, and an answer opens it for 5 minutes without pausing again. Jarvis replies with one next step, and the answers group into **themes** in the owner's own words. Outside focus nothing pauses. Domain: `backend/app/domains/mental/pause.py` (#557).
+_Avoid_: Block, lock, nudge, intervention, insight. The page says "Next to try" for the pattern it proposes, because Suggestion is the bell.
+
+**Used for work**:
+A tracked app or site whose category is `professional`. It never pauses and is never distraction: its time inside a focus block counts as focused time. Set per tracked item in Settings › Digital wellbeing, or from a theme's "Mark as work" idea (#557).
+_Avoid_: Whitelist, allowed, exempt.
+
+**Focus habits** are gone (#557): the checklist (Phone away, 10m meditation, Site blocker on) and its tables were removed with no export. **Habit** now only means a goal-linked recurring task.
+
 **Memory**:
 Something durable the owner told Jarvis in their own words — a person, a
 recurring schedule, a preference, a **rule** ("no meetings before 10") or a
