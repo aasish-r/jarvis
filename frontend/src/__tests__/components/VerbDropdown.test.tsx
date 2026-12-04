@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { VerbDropdown } from "../../components/VerbDropdown";
@@ -21,10 +21,14 @@ function setup() {
   return screen.getByRole("link", { name: /planner/i });
 }
 
+/** The open list of pages: a group named after its entry, holding links. */
+const pages = () => within(screen.getByRole("group", { name: "Planner" }));
+
 describe("VerbDropdown keyboard", () => {
-  it("exposes a menu popup that is collapsed until opened", () => {
+  it("is a link that says its list of pages is collapsed until opened", () => {
     const entry = setup();
-    expect(entry).toHaveAttribute("aria-haspopup", "menu");
+    // Site navigation is a disclosure, not an application menu.
+    expect(entry).not.toHaveAttribute("aria-haspopup");
     expect(entry).toHaveAttribute("aria-expanded", "false");
     expect(entry).toHaveAttribute("href", "/tasks");
   });
@@ -34,13 +38,15 @@ describe("VerbDropdown keyboard", () => {
     entry.focus();
     fireEvent.keyDown(entry, { key: "ArrowDown" });
     expect(entry).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("menuitem", { name: "Tasks" })).toHaveFocus();
+    const list = screen.getByRole("group", { name: "Planner" });
+    expect(entry).toHaveAttribute("aria-controls", list.id);
+    expect(pages().getByRole("link", { name: "Tasks" })).toHaveFocus();
   });
 
   it("arrows move through every item and wrap", () => {
     const entry = setup();
     fireEvent.keyDown(entry, { key: "ArrowDown" });
-    const items = screen.getAllByRole("menuitem");
+    const items = pages().getAllByRole("link");
     expect(items).toHaveLength(3);
     fireEvent.keyDown(items[0], { key: "ArrowDown" });
     expect(items[1]).toHaveFocus();
@@ -57,10 +63,10 @@ describe("VerbDropdown keyboard", () => {
   it("Escape closes the menu and returns focus to the entry", () => {
     const entry = setup();
     fireEvent.keyDown(entry, { key: "ArrowDown" });
-    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Tasks" }), {
+    fireEvent.keyDown(pages().getByRole("link", { name: "Tasks" }), {
       key: "Escape",
     });
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
     expect(entry).toHaveAttribute("aria-expanded", "false");
     expect(entry).toHaveFocus();
   });
@@ -69,7 +75,7 @@ describe("VerbDropdown keyboard", () => {
     const entry = setup();
     fireEvent.mouseEnter(entry);
     expect(entry).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("menuitem", { name: "Goals" })).toHaveAttribute(
+    expect(pages().getByRole("link", { name: "Goals" })).toHaveAttribute(
       "href",
       "/goals",
     );

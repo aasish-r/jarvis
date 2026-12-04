@@ -1,7 +1,9 @@
-// Pattern: WAI-ARIA menu button. The entry stays a link (click goes to its
-// default page; hover opens the menu); ArrowDown opens the menu and moves focus
-// into it, arrows/Home/End move between items, Escape closes and returns focus.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+// Pattern: WAI-ARIA disclosure navigation (not the `menu` role, which is for
+// application menus). The entry stays a link (click goes to its default page;
+// hover opens the list) and says whether its list is open; its pages stay
+// links. ArrowDown opens the list and moves focus into it, arrows/Home/End move
+// between pages, Escape closes it and returns focus to the entry (#560).
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { Popover } from "../ui";
 
@@ -22,6 +24,7 @@ export function VerbDropdown({ label, defaultPath, items, isActive }: Props) {
   const timeout = useRef<ReturnType<typeof setTimeout>>(null);
   const anchorRef = useRef<HTMLAnchorElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
 
   function handleEnter() {
     if (timeout.current) clearTimeout(timeout.current);
@@ -42,8 +45,7 @@ export function VerbDropdown({ label, defaultPath, items, isActive }: Props) {
   });
 
   function focusItem(index: number) {
-    const els =
-      panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+    const els = panelRef.current?.querySelectorAll<HTMLElement>("a");
     if (!els?.length) return;
     els[(index + els.length) % els.length]?.focus();
   }
@@ -72,8 +74,7 @@ export function VerbDropdown({ label, defaultPath, items, isActive }: Props) {
 
   function onMenuKeyDown(e: KeyboardEvent) {
     const els = Array.from(
-      panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ??
-        [],
+      panelRef.current?.querySelectorAll<HTMLElement>("a") ?? [],
     );
     const i = els.indexOf(e.target as HTMLElement);
     if (e.key === "ArrowDown") focusItem(i + 1);
@@ -91,8 +92,8 @@ export function VerbDropdown({ label, defaultPath, items, isActive }: Props) {
       <Link
         ref={anchorRef}
         to={defaultPath}
-        aria-haspopup={items.length > 0 ? "menu" : undefined}
         aria-expanded={items.length > 0 ? open : undefined}
+        aria-controls={open && items.length > 0 ? listId : undefined}
         onKeyDown={onEntryKeyDown}
         className={`text-xs tracking-wide transition-colors ${
           isActive
@@ -107,17 +108,21 @@ export function VerbDropdown({ label, defaultPath, items, isActive }: Props) {
         onClose={() => setOpen(false)}
         anchorRef={anchorRef}
         panelRef={panelRef}
+        role="presentation"
         width={160}
         onMouseEnter={handleEnter}
         onMouseLeave={handleLeave}
       >
-        {/* role=none: key handling wrapper, keeps menu > menuitem structure */}
-        <div role="none" onKeyDown={onMenuKeyDown}>
+        <div
+          id={listId}
+          role="group"
+          aria-label={label}
+          onKeyDown={onMenuKeyDown}
+        >
           {items.map((item) => (
             <Link
               key={item.path}
               to={item.path}
-              role="menuitem"
               onClick={() => setOpen(false)}
               className="block px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-chip"
             >

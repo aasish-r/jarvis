@@ -66,9 +66,12 @@ test("the top navigation moves between the main sections", async ({ page }) => {
   await reflect.focus();
   await page.keyboard.press("ArrowDown");
   await expect(reflect).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("menuitem", { name: "Journal" })).toBeFocused();
+  const reflectPages = page.getByRole("group", { name: "Reflect" });
+  await expect(
+    reflectPages.getByRole("link", { name: "Journal" }),
+  ).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("menuitem", { name: "Focus" })).toBeFocused();
+  await expect(reflectPages.getByRole("link", { name: "Focus" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(reflect).toBeFocused();
   await page.keyboard.press("ArrowDown");
