@@ -3,13 +3,49 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
 from contextlib import asynccontextmanager
 
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-engine = create_async_engine(settings.database_url, echo=False)
+# SQLite connection settings (ADR-0063). WAL lets readers run beside the one
+# writer and keeps a reader from blocking a commit; the busy timeout makes a
+# second writer wait for the lock instead of failing at once with "database is
+# locked"; NORMAL sync is durable across app crashes in WAL mode (a power loss
+# can lose only the last commits, never corrupt the file). `foreign_keys` stays
+# off on purpose: existing orphan rows (#485) would start failing writes.
+SQLITE_BUSY_TIMEOUT_MS = 10_000
+SQLITE_PRAGMAS = (
+    "PRAGMA journal_mode=WAL",
+    f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}",
+    "PRAGMA synchronous=NORMAL",
+)
+
+
+def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+    cursor = dbapi_connection.cursor()
+    try:
+        for pragma in SQLITE_PRAGMAS:
+            cursor.execute(pragma)
+    finally:
+        cursor.close()
+
+
+def make_engine(url: str, **kwargs) -> AsyncEngine:
+    """Create the app's async engine; a SQLite one sets the pragmas on every connection."""
+    created = create_async_engine(url, **kwargs)
+    if created.dialect.name == "sqlite":
+        event.listen(created.sync_engine, "connect", _set_sqlite_pragmas)
+    return created
+
+
+engine = make_engine(settings.database_url, echo=False)
 
 _PRE_COMMIT_HOOKS = "pre_commit_hooks"
 

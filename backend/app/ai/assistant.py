@@ -679,6 +679,7 @@ async def run_loop(
     user_message: Message | None = None,
     limitation_text: str = "",
     purpose: str = telemetry.PURPOSE_ASSISTANT_TURN,
+    commit_steps: bool = False,
 ) -> AsyncIterator[AssistantEvent]:
     """The Assistant's step loop in a given thread, with a given system prompt.
 
@@ -691,6 +692,12 @@ async def run_loop(
     ``handle_call`` sees every non-search call first and may answer it (a dict
     result) or fall through (``None``) to the trust spine. ``correct_claims``
     and the private masking of ``user_message`` are Conversation behaviour.
+
+    ``commit_steps`` commits ``db`` before every model call, so the turn never
+    holds SQLite's write lock across a slow LLM round trip (ADR-0063): what the
+    caller and earlier steps wrote (the user's message, tool writes, telemetry)
+    is durable before the next call starts. A caller that needs the whole loop
+    atomic (the journal read runs inside a savepoint) leaves it off.
     """
     # A turn starts with the always-on core plus the discovery meta-tool
     # (ADR-0043). Every visible Capability stays reachable through
@@ -718,6 +725,8 @@ async def run_loop(
     # journal read); private masking never reaches back past it.
     turn_start = max(len(chat_messages) - 1, 0)
     for _ in range(MAX_CAPABILITY_STEPS):
+        if commit_steps:
+            await db.commit()
         result.steps_used += 1
         chunks: list[str] = []
         tool_calls: list[ToolCall] = []
@@ -986,6 +995,7 @@ async def stream_turn(
             result=result,
             user_message=user_message,
             limitation_text=message,
+            commit_steps=True,
         ):
             yield event
     except Exception:
