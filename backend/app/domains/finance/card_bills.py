@@ -10,12 +10,14 @@ discovered card the owner has not confirmed has no bill (AC10).
 **The cycle** (close day + due offset), per card:
 
 - From the card's own ``ok`` statements (``finance_card_statements``): the newest
-  one's ``period_end`` is the close (its day of month repeats every month, clamped
-  like a Bill's anchor) and ``due_on − period_end`` is the due offset in days.
+  one's ``period_end`` is the anchor, the latest day of month among its newest six
+  closes is the close day (repeated every month, clamped, so a 28 Feb close never
+  drifts a 30th cycle), and ``due_on − period_end`` is the due offset in days.
 - With no ``ok`` statement (HDFC's are locked), from the statement **mail dates**:
   the newest ``received_at`` (owner-local day) of the card's statement rows in any
   status (a row with no card yet counts when the card is its issuer's only live,
-  confirmed card) closes the day before it arrived. The offset is the issuer's
+  confirmed card) closes the day before it arrived; the close day is the most common
+  such day among the newest six mails (the later one on a tie). The offset is the issuer's
   usual gap (``due_on − period_end`` of its newest ``ok`` statement on any card),
   else :data:`DEFAULT_DUE_GAP_DAYS`. Such a due date is a guess: ``due_approx``.
 - No statement and no mail: no cycle is known and the card has no bill.
@@ -27,16 +29,18 @@ close strictly before today (a close day's own spends belong to its cycle); the
 **What counts as a spend on the card** (always ``amount_minor``, the whole charge,
 since the card bills all of it): posted, undeleted rows on the card account —
 ``expense``, ``investment`` and ``family`` sent (``flow == "out"``) add; a
-``transfer`` adds unless its email evidence reads as a credit leg (a payment into
-the card), so a card→wallet load is a spend; ``refund`` rows (cashback included)
-subtract. Income, family received and waiting (``needs_review``) rows are left out.
+``transfer`` adds only when its email evidence reads as a debit (money out of the
+card, e.g. a wallet load): a credit leg is a payment, and a transfer with no
+readable evidence (typed by hand, pruned) may be one, so it never raises the bill;
+``refund`` rows (cashback included) subtract. Income, family received and waiting
+(``needs_review``) rows are left out.
 
 **The bills** (at most two per card):
 
 - **Closed cycle** (last close): when an ``ok`` statement closed within
   :data:`CLOSE_TOLERANCE_DAYS` of it, its ``total_due_minor`` on its ``due_on``
   (AC1). Otherwise (locked or not arrived yet) that cycle's spends minus refunds,
-  due on close + offset. State ``due``.
+  due on close + offset, always ``due_approx`` (a projected date). State ``due``.
 - **Running cycle** (AC2, AC3): spends minus refunds after the last close through
   today; state ``running``, ``closes_on`` = next close, due = next close + offset.
   It rises as alerts book. A cycle with nothing owed (≤ 0) has no bill.
