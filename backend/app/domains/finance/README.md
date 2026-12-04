@@ -63,7 +63,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   prompt), `amounts.py` (paise from strictly grouped amounts; money figures and verb anchoring),
   `trust.py` (the DKIM bank / platform / merchant allowlists), `verify.py` (the pure gate:
   `assess`), `accounts.py` (discovery by institution + last-4, confirmation when the alert proves it, balances), `investments.py`
-  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `cashback.py` (pure: does the alert prove a card credit is cashback, a reward redemption or a fee reversal; #527; its one-time backfill is in `own_money.py`), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `processor.py` (the bounded pass: claim → triage → read →
+  (confirmation ↔ bank-debit pairing and the one `INVESTMENT_PLATFORMS` allowlist), `own_money.py` (self-transfers, card bills, platforms; leg pairing; the one-time backfill, #355; the one-time money-hygiene questions), `hygiene.py` (pure own-money / toll / card-bill wording), `cashback.py` (pure: does the alert prove a card credit is cashback, a reward redemption or a fee reversal; #527; its one-time backfill is in `own_money.py`), `fastag.py` (FASTag tolls read by code: vehicle → wallet, plaza, dedupe key), `requeue.py` (the one-time re-read of rows booked before the real-data fixes), `debit_card_repair.py` (the one-time #566 repair of debit-card alerts booked on a fake credit card), `processor.py` (the bounded pass: claim → triage → read →
   verify → resolve → book → persist), `anonymize.py` and `tools.py` (the owner's reparse /
   export-fixtures CLI). Holdings (#359) add `cas.py` (the CAS DKIM allowlist and scopes),
   `cas_pdf.py` (in-memory PDF decrypt + text), `cas_parser.py` (deterministic CAS text →
@@ -1248,15 +1248,33 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    assessment, never a last-4) narrows those accounts first to the ones whose last-4 ends with
    it; none ending with it means a different, unknown account, so the question stays, and the
    "Which account?" options list the ones ending with it first. Never used
-   for card issuers and lenders (`trust.NON_BANK_INSTITUTIONS`), for a card alert that is not a
-   credit-card charge (a debit card or cash withdrawal), or for a bank alert about a credit-card
-   bill. Zero or several matches keep the question. Masks such as `1234XXXX9947`,
+   for card issuers and lenders (`trust.NON_BANK_INSTITUTIONS`), or for a bank alert about a
+   credit-card bill. Zero or several matches keep the question.
+   **A debit card is its bank account** (#566): when the alert's own wording says the money moved
+   on a debit card ("Debit Card ending 2314", "debited via Debit Card **2314";
+   `verify.debit_card_last4`, never when the body also says credit card), whatever the mail kind
+   the assessment is kind `bank`, and the card's digits are not an account's last-4. The digit-less
+   resolution above then applies: the owner's one confirmed, live **bank** account at that
+   bank (investment accounts are another kind and never count), else the "Which account?"
+   question with those accounts as options. No credit-card account is ever created or reused
+   from a debit card's digits.
+   **Cash is Spent** (#566): a debit on a bank account whose payee or alert says cash left at an
+   ATM ("ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal";
+   `hygiene.says_cash_withdrawal`) is an `expense` (`own_money.classify` rule `cash_withdrawal`)
+   on the day it is withdrawn and never asks "spending or money moved?" (not at booking, not in
+   the hygiene backfill). The owner's payee rule still wins; no Head is added. Masks such as `1234XXXX9947`,
    `XXXXXXXX9947`, `A/c no. XX9947` and "Account XX9947 has been debited" read as last-4; a
    three-digit tail (`XX947`) never does.
 5. **Book** (`pipeline.book_parsed`). Dedupe by reference id **with the same amount**, then
    account + amount + day + payee **by flow** (outflow = expense/transfer/investment, inflow =
    income/refund, so a retyped row still dedupes the bank's second alert) — strong merges as
-   evidence, medium stages as a possible duplicate. **A toll dedupes by its own key only**
+   evidence, medium stages as a possible duplicate. **Two alerts that state different balances
+   are two transactions** (#566): when the incoming alert's verified available / after balance
+   (`balance_minor` with `balance_verified`, carried on the `ParsedCandidate`) and the matched
+   row's own source alert's stored balance (read from its stored assessment,
+   `pipeline.stated_balance`) are both known and differ, that row is not a match, strong or
+   medium, and a new row books. A side with no stated balance proves nothing (they still merge);
+   a reference-id match is unaffected. **A toll dedupes by its own key only**
    (`toll:<txn id>` or `toll:<vehicle>:<date>T<time>`): a return trip paying the same plaza the same
    amount the same day is two tolls, never a possible duplicate; the same alert twice merges. A
    toll with no key (`toll:rec:<record>`) is only ever a *possible* repeat of the same tag, plaza,
@@ -1417,6 +1435,18 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `refund` rows that are live, not `cashback`, not `user_edited`; re-reads the stored evidence
    (proven credit on a card + `says_cashback`) and sets **only** `cashback` on a match. Tests:
    `tests/domains/test_finance_cashback.py`.
+   **Debit-card repair** (`debit_card_repair.run_once`, after the extraction pass in
+   `processor.run_after_sync`, once per owner; marker source `debit-card-repair`, watermark
+   `debit-card-repair-v1`; never raises; each row in its own savepoint, an amount never changes,
+   a failure is logged and skipped). (1) A live credit card whose every captured alert says
+   "Debit Card" (today's `verify.assess` over its stored reading and body) moves its captured,
+   un-edited rows and candidates to the bank account the resolution above picks, then is archived;
+   with none or several such accounts, or when a transfer leg, a bill or an owner-edited row
+   still uses the card, it is left alone. (2) A candidate `merged` into a row whose own alert
+   states a different balance is re-booked as its own row, made from the candidate's fields as
+   `book_parsed` makes one (the 6 Mar case); the same payment reference is never re-booked.
+   (3) A waiting bank row whose only open doubts are about its type and whose alert says cash
+   left at an ATM posts as an expense. Tests: `tests/domains/test_finance_debit_card.py`.
 6. **Persist** on the record: `parse_state`, `kind`, a header `summary` (institution, kind, proven
    amount and the merchant as the model read it — never the counterparty, which may be a person),
    `parse_note`, `extraction_model`, `parser_version` (`email-extract-v2`) and
