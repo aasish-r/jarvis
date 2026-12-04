@@ -222,6 +222,7 @@ async def _run_update(context: CapabilityContext, params: UpdateSettingsInput) -
 
 update_settings_capability = Capability(
     name="settings.update",
+    label="Update settings",
     description=(
         "Update low-risk settings or profile: coach push level, display name, "
         "timezone, widgets, health inputs. Applies immediately; undoable."

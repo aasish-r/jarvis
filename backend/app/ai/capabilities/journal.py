@@ -69,6 +69,7 @@ async def _run_append(context: CapabilityContext, params: AppendJournalInput) ->
 
 journal_append_capability = Capability(
     name="journal.append",
+    label="Add journal entry",
     description=(
         "Append a passage to the user's journal for a day, creating the day's "
         "entry if needed. For a note in a list use notes__add. Applies immediately; "

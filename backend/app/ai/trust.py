@@ -61,6 +61,8 @@ def summarize(capability: Capability, params) -> str:
         summary = capability.summarize(params).strip().rstrip(".")
         if summary:
             return summary
+    if capability.label:
+        return capability.label
     description = capability.description.strip().rstrip(".")
     first_sentence = description.split(".")[0].strip()
     return first_sentence or capability.name.replace(".", " ").capitalize()

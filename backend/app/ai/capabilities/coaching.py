@@ -314,6 +314,7 @@ async def _run_review_week(context: CapabilityContext, params: ReviewWeekInput) 
 
 review_week_capability = Capability(
     name="coaching.review_week",
+    label="Weekly review",
     description=(
         "Run the weekly review in four steps: 1 numbers (planned/done/dropped/open, "
         "never a score), 2 one pattern with sample size, 3 one change, 4 next "
