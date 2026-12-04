@@ -687,3 +687,225 @@ async def test_the_repair_moves_no_balance(db, sample_user):
     accounts = {a.id: a for a in await _all_accounts(db, sample_user.id)}
     assert accounts[bank.id].balance_minor == 5_000_000  # HDFC's own notices set it
     assert accounts[card.id].balance_minor == 123_400  # the fake card's figure is untouched
+
+
+# --- Second review round (T3) ---------------------------------------------------------
+
+ACCOUNT_VIA_CARD = (
+    "Rs.500.00 debited from your account via your Debit Card XX2314 at AMAZON on 06-03-2026."
+)
+
+
+async def test_a_debit_cards_digits_are_never_taken_as_an_accounts_last4(db, sample_user):
+    email = _email(
+        "via-card", "Rs.500 debited", ACCOUNT_VIA_CARD, account_last4=None, amount="Rs.500.00"
+    )
+    assessment = _assess(email)
+    assert assessment.account_kind == "bank"
+    assert assessment.account_last4 is None
+    await _bank(db, sample_user.id)
+    await _run(db, sample_user.id, email, llm=corpus.RecordedLLM([email]), own=False)
+    accounts = await _all_accounts(db, sample_user.id)
+    assert not any(a.last4 == "2314" for a in accounts)
+
+
+NO_DOT_BODY = (
+    "Dear Card Holder, Rs 2800.00 spent using your HDFC Bank Debit Card No. XX2314 for ATM "
+    "withdrawal on 02-01-2026."
+)
+
+
+def test_no_dot_does_not_split_the_card_number_off():
+    assert "XX2314" in hygiene.transaction_text(NO_DOT_BODY)
+    assert verify.debit_card_last4(NO_DOT_BODY) == "2314"
+    assert verify.debit_card_last4("Rs. 500 debited using HDFC Bank Debit Card XX2314.") == "2314"
+
+
+SMS_BODY = (
+    "Rs 500 spent on HDFC Debit Card XX2314 at AMAZON on 06-03 Avl Bal Rs 1000 Not you? "
+    "Call 18002586161"
+)
+SMS_CASH = (
+    "Rs 500 ATM withdrawal on HDFC Debit Card XX2314 on 06-03 Avl Bal Rs 1000 Not you? Call 1800"
+)
+
+
+def test_a_footer_word_cuts_the_footer_not_the_transaction_sentence():
+    assert verify.debit_card_last4(SMS_BODY) == "2314"
+    assert "Call" not in hygiene.transaction_text(SMS_BODY)
+    assert hygiene.says_cash_withdrawal(None, body=SMS_CASH)
+    assert verify.debit_card_last4(SMS_CASH) == "2314"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Rs 100 withdrawn at ATM", "Rs 100 withdrawn from ATM", "Rs 100 cash withdrawn near you"],
+)
+def test_withdrawn_at_atm_and_cash_withdrawn_are_cash(text):
+    assert hygiene.says_cash_withdrawal(text)
+
+
+def test_a_debit_card_payment_is_still_a_debit_card():
+    body = "Debit Card payment of Rs 500 made at AMAZON using Debit Card XX2314."
+    assert verify.debit_card_last4(body) == "2314"
+    assert verify.debit_card_last4("Paid Rs 500 on your Credit Card for Debit Card XX2314") is None
+
+
+async def test_same_one_on_proven_separate_pair_keeps_the_row_on_its_next_question(db, sample_user):
+    await _bank(db, sample_user.id)
+    emails = [ATM_A, ATM_B]
+    await _run(db, sample_user.id, *emails, llm=corpus.RecordedLLM(emails), own=False)
+    _, second = await _rows(db, sample_user.id)
+    second.status = "needs_review"
+    candidate = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.transaction_id == second.id
+            )
+        )
+    ).scalar_one()
+    candidate.status = pipeline.STAGED
+    candidate.review_reasons = ["possible_duplicate", "type_unclear"]
+    await db.commit()
+
+    await finance_service.update_transaction(
+        db, sample_user.id, second, {"duplicate_answer": "same"}
+    )
+
+    await db.refresh(second)
+    await db.refresh(candidate)
+    assert second.status == "needs_review" and second.deleted_at is None
+    assert candidate.status == pipeline.STAGED
+    assert candidate.review_reasons == ["type_unclear"]
+
+
+async def test_the_repair_leaves_an_owner_edited_row_and_its_candidate_on_the_card(db, sample_user):
+    bank = await _bank(db, sample_user.id)
+    card, _ = await _fake_card_state(db, sample_user.id, bank, edited_first=True)
+
+    await debit_card_repair.run_once(db, sample_user.id)
+
+    rows = await _rows(db, sample_user.id)
+    edited = next(row for row in rows if row.user_edited)
+    others = [row for row in rows if not row.user_edited]
+    assert edited.account_id == card.id and all(row.account_id == bank.id for row in others)
+    on_card = (
+        (
+            await db.execute(
+                select(FinanceCaptureCandidate).where(FinanceCaptureCandidate.account_id == card.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {c.transaction_id for c in on_card} == {edited.id}  # the candidate stays with its row
+    assert not (await finance_service.get_account(db, sample_user.id, card.id)).is_archived
+    marker = await _marker(db, sample_user.id)
+    assert marker.watermark != debit_card_repair.VERSION  # not done: retried, then capped
+
+
+BANK_ACCOUNT_ALERT = _email(
+    "hdfc-acct-debit-nb",
+    "Rs.5000.00 debited from A/c XX9556",
+    "Dear Customer, Rs.5000.00 is debited from your HDFC Bank A/c XX9556 at KUKATPALLY ATM on "
+    "07-03-2026 09:00:00.",
+    kind="bank_alert",
+    account_last4="9556",
+    amount="Rs.5000.00",
+    occurred_on="2026-03-07",
+    merchant="KUKATPALLY",
+)
+
+
+async def test_the_repair_merges_a_moved_row_into_the_banks_own_alert_of_the_same_withdrawal(
+    db, sample_user
+):
+    bank = await _bank(db, sample_user.id)
+    await _run(
+        db,
+        sample_user.id,
+        ATM_NO_BALANCE_A,
+        llm=corpus.RecordedLLM([ATM_NO_BALANCE_A]),
+        own=False,
+    )
+    card = await finance_service.create_account(
+        db,
+        sample_user.id,
+        {"name": "HDFC Bank Credit Card", "kind": "credit_card", "institution": "HDFC Bank",
+         "last4": "2314"},
+    )  # fmt: skip
+    (r1,) = await _rows(db, sample_user.id)
+    r1.account_id = card.id
+    for each in (await db.execute(select(FinanceCaptureCandidate))).scalars():
+        each.account_id = card.id
+    await db.commit()
+    await _run(
+        db,
+        sample_user.id,
+        BANK_ACCOUNT_ALERT,
+        llm=corpus.RecordedLLM([BANK_ACCOUNT_ALERT]),
+        own=False,
+    )
+    assert len(await _rows(db, sample_user.id)) == 2  # the same withdrawal, twice
+
+    await debit_card_repair.run_once(db, sample_user.id)
+
+    rows = await _rows(db, sample_user.id)
+    assert [(row.amount_minor, row.account_id) for row in rows] == [(500000, bank.id)]
+    await db.refresh(r1)
+    assert r1.deleted_at is not None
+    merged = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(FinanceCaptureCandidate.status == pipeline.MERGED)
+        )
+    ).scalar_one()
+    assert merged.transaction_id == rows[0].id
+
+
+def test_an_unknown_watermark_counts_as_no_runs():
+    assert debit_card_repair._runs_in("garbage") == 0
+    assert debit_card_repair._runs_in("debit-card-repair-v1:x") == 0
+    assert debit_card_repair._runs_in("other:3") == 0
+    assert debit_card_repair._runs_in(f"{debit_card_repair.VERSION}:3") == 3
+    assert debit_card_repair._runs_in(None) == 0
+
+
+async def test_run_once_survives_an_unknown_watermark(db, sample_user):
+    bank = await _bank(db, sample_user.id)
+    await _fake_card_state(db, sample_user.id, bank)
+    db.add(
+        FinanceImportCursor(
+            user_id=sample_user.id, source=debit_card_repair.SOURCE, watermark="mystery"
+        )
+    )
+    await db.commit()
+    await debit_card_repair.run_once(db, sample_user.id)
+    marker = await _marker(db, sample_user.id)
+    assert marker.watermark == debit_card_repair.VERSION
+
+
+async def test_a_failed_booking_keeps_the_records_earlier_reading(db, sample_user, monkeypatch):
+    from app.domains.finance.capture import processor
+    from tests.domains.test_finance_email_pipeline import _record, _store
+
+    await _bank(db, sample_user.id)
+    await _store(db, sample_user.id, ATM_A)
+    record = await _record(db, sample_user.id, ATM_A.id)
+    before = record.extraction_encrypted
+    context = await processor.owner_context(db, sample_user.id)
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("booking failed")
+
+    monkeypatch.setattr(processor, "_book", boom)
+    with pytest.raises(RuntimeError):
+        await processor.apply_extraction(
+            db,
+            sample_user.id,
+            record,
+            ATM_A.body,
+            EmailExtraction.model_validate(ATM_A.llm),
+            model="m",
+            context=context,
+        )
+    assert record.extraction_encrypted == before

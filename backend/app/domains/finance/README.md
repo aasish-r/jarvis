@@ -1253,15 +1253,20 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    **A debit card is its bank account** (#566): when the alert's own wording says the money moved
    on a debit card ("Debit Card ending 2314", "debited via Debit Card **2314";
    `verify.debit_card_last4`: it reads only the sentence that carries the transaction, never a
-   footer ("Block your debit card 5678", a promo), only a masked or "ending" form, and never when
-   that sentence also says credit card), whatever the mail kind
+   footer ("Block your debit card 5678", a promo; a footer phrase is cut from its marker to the
+   end of its sentence, so a one-line SMS alert keeps its transaction part; sentences never split
+   after "No.", "Rs.", "A/c no."), only a masked or "ending" form, and never when the
+   transaction text says *credit card* ("Debit Card payment of Rs 500 using Debit Card XX2314" is
+   a debit card), whatever the mail kind
    the assessment is kind `bank`, and the card's digits are not an account's last-4. The digit-less
    resolution above then applies: the owner's one confirmed, live **bank** account at that
    bank (investment accounts are another kind and never count), else the "Which account?"
    question with those accounts as options. No credit-card account is ever created or reused
-   from a debit card's digits.
+   from a debit card's digits, and a debit card's digits are never taken as a bank account's
+   last-4 either ("debited from your account via your Debit Card XX2314" resolves to the bank's
+   confirmed account or asks "Which account?", never a bank ••2314).
    **Cash is Spent** (#566): a debit on a bank account whose payee or alert says cash left at an
-   ATM ("ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal"; matched only in the
+   ATM ("ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal", "withdrawn at/from ATM", "cash withdrawn"; matched only in the
    payee / merchant / title or the mail's transaction sentence, `hygiene.says_cash_withdrawal`,
    never a footer like "daily cash withdrawal limit" and never a deposit) is an `expense`
    (`own_money.classify` rule `cash_withdrawal`, placed after the loan, own-account, wallet,
@@ -1279,8 +1284,9 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    verified available / after balance and differ are two transactions, even with the same amount,
    day and payee. The rule lives inside `_find_match` (`pipeline._without_separate_evidence`,
    `evidence_proves_separate`), reading the incoming alert's stored balance and template through
-   its source record, so every caller gets it: booking, `accept_candidate`, the duplicate lookup,
-   "No, same one" (`duplicate_answer: same` on such a pair books the row as its own instead of
+   its source record (`apply_extraction` writes the reading before booking and restores the
+   earlier one if booking raises), so every caller gets it: booking, `accept_candidate`, the duplicate lookup,
+   "No, same one" (`duplicate_answer: same` on such a pair drops `possible_duplicate` from the reasons and, when none remains, books the row as its own, else keeps it staged on its next reason, instead of
    removing it) and the requeue. Two different templates (a card's "balance on your card" against
    an account alert's, rounded against exact) keep today's matching, as does a side with no stated
    balance; a reference-id match is unaffected. **A toll dedupes by its own key only**
@@ -1449,15 +1455,22 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `debit-card-repair-v1`; never raises; each row in its own savepoint, an amount never changes,
    a failure is logged and skipped). (1) A live credit card whose every captured alert says
    "Debit Card" (today's `verify.assess` over its stored reading and body) moves its captured,
-   un-edited rows and candidates to the bank account the resolution above picks, then is archived;
-   with none or several such accounts, or when a transfer leg, a bill or an owner-edited row
-   still uses the card, it is left alone. (2) A candidate `merged` into a row on a `bank` account is re-booked as its own row,
+   un-edited rows to the bank account the resolution above picks, each **together with its
+   candidates** (a candidate never moves without its row), then is archived; with none or several
+   such accounts, or when a transfer leg or a bill still uses the card, it is left alone. An
+   owner-edited row stays on the card with its candidates: the rest move, the card is not
+   archived and the card counts as not done (the marker retries, then caps). Before a row moves
+   the matcher (`pipeline._find_match`, the row excluded, evidence included) looks at the bank
+   account: a strong match (the bank's own alert of the same withdrawal) merges (the row is
+   soft-deleted, its candidate `merged` into the existing row, as `book_parsed` merges); a
+   medium match moves the row and stages it as `possible_duplicate`. (2) A candidate `merged` into a row on a `bank` account is re-booked as its own row,
    made from the candidate's fields as `book_parsed` makes one (the 6 Mar case), when the mail
    evidence proves two transactions (same sender and template, both verified balances, differing).
    The owner's past answers are not the source of truth: a merge the owner accepted is treated
    like an automatic one. The same payment reference is never re-booked. (3) A waiting bank row whose only open doubts are about its type and whose alert says cash
    left at an ATM posts as an expense and its candidate leaves staged. The marker is set only when no item is
-   left not done (a failure, or a card whose bank account is ambiguous or only discovered); else
+   left not done (a failure, or a card whose bank account is ambiguous or only discovered, or that
+   keeps an owner-edited row; an unknown watermark counts as zero runs); else
    the pass runs again next time, up to `MAX_RUNS` (5) runs, then it logs and stops. The pass
    never moves a balance: the fake card's `balance_minor` stays, and the bank account's comes from
    its bank's own notices. Tests: `tests/domains/test_finance_debit_card.py`.

@@ -1997,7 +1997,16 @@ async def update_transaction(
                 )
             ).kind != "none":
                 # The mail evidence proves two payments (#566): "same payment" does not
-                # merge them; the row books as its own transaction.
+                # merge them; the row is its own transaction. Another open question
+                # keeps it staged on that one instead of posting past it.
+                remaining = list(reasons[1:])
+                if remaining:
+                    candidate.review_reasons = remaining
+                    await db.flush()
+                    await _sync_bell(db, user_id)
+                    await db.refresh(transaction)
+                    _effect()
+                    return transaction
                 candidate.status = pipeline.CHOSEN
                 candidate.transaction_id = transaction.id
                 candidate.reviewed_at = _utcnow()

@@ -751,7 +751,9 @@ async def apply_extraction(
     reasons = assessment.reasons
     transaction_id: str | None = None
     # The matcher reads the incoming alert's stated balance and template from its stored
-    # evidence (``pipeline.stated_balance``), so write it before booking (#566).
+    # evidence (``pipeline.stated_balance``), so write it before booking (#566); a failed
+    # booking puts the earlier reading back.
+    earlier_reading = record.extraction_encrypted
     record.extraction_encrypted = encrypt_body(
         json.dumps(
             {
@@ -766,7 +768,11 @@ async def apply_extraction(
     if extraction.kind == "statement":
         await handle_statement(db, user_id, record, extraction)
     if book and assessment.action in (verify.BOOK, verify.STAGE):
-        outcome, reasons = await _book(db, user_id, record, extraction, assessment, context)
+        try:
+            outcome, reasons = await _book(db, user_id, record, extraction, assessment, context)
+        except BaseException:
+            record.extraction_encrypted = earlier_reading
+            raise
         transaction_id = outcome.transaction_id
         status = {
             pipeline.AUTO_POSTED: "posted",

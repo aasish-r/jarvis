@@ -33,32 +33,44 @@ _TOLL_RE = re.compile(r"\btoll\b|\bplaza\b|\bfastag\b|\bnhai\b", re.IGNORECASE)
 # ("cash deposit") never matches.
 _CASH_RE = re.compile(
     r"\batm\s*(?:withdrawal|wdl|cash)\b|\bnfs\b[\s*]*cash\b|\bcash\s*(?:withdrawal|wdl)\b"
-    r"|\bwithdrawal\s+(?:at|from)\s+atm\b",
+    r"|\bwithdrawal\s+(?:at|from)\s+atm\b|\bwithdrawn\s+(?:at|from)\s+(?:an?\s+)?atm\b"
+    r"|\bcash\s+withdrawn\b",
     re.IGNORECASE,
 )
 
 # The sentence of a mail that carries the transaction: it says the money moved. A
 # footer (a limit, "Not you? ... BLOCK DEBIT CARD ...", a promo) never does.
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z])|\n+")
+# Never split after an abbreviation ("Debit Card No. XX2314", "Rs. 500", "A/c no. 1234").
+_SENTENCE_SPLIT_RE = re.compile(
+    r"(?<!\bNo)(?<!\bno)(?<!\bNO)(?<!\bRs)(?<!\bINR)(?<!\bRs)(?<!\bAvl)(?<!\bBal)"
+    r"(?<!\bAcc)(?<!\bAcct)(?<!\bA/c)(?<!\ba/c)(?<!\bDr)(?<!\bCr)(?<=[.!?])\s+(?=[A-Z][a-z])|\n+"
+)
 _TRANSACTION_VERB_RE = re.compile(
     r"\b(?:used|using|debited|spent|withdrawal|withdrawn|wdl|paid|purchase)\b", re.IGNORECASE
 )
-_FOOTER_RE = re.compile(
-    r"\blimits?\b|\bblock\b|\bnot\s+you\b|\bdid\s+not\b|\bsms\b|\bcall\b|\bapply\b"
+# A footer phrase ends the transaction part: cut from it to the end of the sentence.
+_FOOTER_CUT_RE = re.compile(
+    r"\bblock\b|\bnot\s+you\b|\bdid\s+not\b|\bsms\b|\bcall\b|\bapply\b"
     r"|\boffers?\b|\bearn\b|\brewards?\b|\bcashback\b|\bvisit\b|\breport\b",
     re.IGNORECASE,
 )
+# A limit sentence ("daily cash withdrawal limit is ...") is wholly a footer.
+_FOOTER_DROP_RE = re.compile(r"\blimits?\b", re.IGNORECASE)
 
 
 def transaction_text(body: str | None) -> str:
-    """Only the sentence(s) of a mail that carry the transaction, never a footer."""
+    """Only the part(s) of a mail that carry the transaction, never a footer."""
     if not body:
         return ""
-    return " ".join(
-        sentence
-        for sentence in _SENTENCE_SPLIT_RE.split(body)
-        if _TRANSACTION_VERB_RE.search(sentence) and not _FOOTER_RE.search(sentence)
-    )
+    parts = []
+    for sentence in _SENTENCE_SPLIT_RE.split(body):
+        if _FOOTER_DROP_RE.search(sentence):
+            continue
+        cut = _FOOTER_CUT_RE.search(sentence)
+        kept = sentence[: cut.start()] if cut else sentence
+        if _TRANSACTION_VERB_RE.search(kept):
+            parts.append(kept.strip())
+    return " ".join(parts)
 
 
 TOLL_TAG = "toll"

@@ -162,20 +162,91 @@ async def _repair_card(db: AsyncSession, user_id: str, card: FinanceAccount) -> 
             user_id,
         )
         return PENDING
-    for row in rows:
-        if not row.user_edited:
-            row.account_id = bank.id
+    # A candidate moves only together with its row: an owner-edited row stays on the card
+    # with its candidates, and the card stays (it is not done, so the marker retries).
+    kept = {row.id for row in rows if row.user_edited}
+    by_row: dict[str, list[FinanceCaptureCandidate]] = {}
+    loose: list[FinanceCaptureCandidate] = []
     for candidate in candidates:
-        candidate.account_id = bank.id
-        candidate.account_last4 = bank.last4
+        if candidate.transaction_id in kept:
+            continue
+        if candidate.transaction_id in {row.id for row in rows}:
+            by_row.setdefault(candidate.transaction_id, []).append(candidate)
+        else:
+            loose.append(candidate)
+    for candidate in loose:
+        _point_at(candidate, bank)
+    for row in rows:
+        if row.id not in kept:
+            await _move_row(db, user_id, row, by_row.get(row.id, []), bank)
     await db.flush()
-    still_there = [row for row in rows if row.user_edited]
-    if not still_there:
-        await finance_service.update_account(
-            db, user_id, card, {"is_archived": True}, owner_edit=False
-        )
     write_effect(EffectResource.finance)
+    if kept:
+        return PENDING
+    await finance_service.update_account(db, user_id, card, {"is_archived": True}, owner_edit=False)
     return FIXED
+
+
+def _point_at(candidate: FinanceCaptureCandidate, bank: FinanceAccount) -> None:
+    candidate.account_id = bank.id
+    candidate.account_last4 = bank.last4
+
+
+async def _move_row(
+    db: AsyncSession,
+    user_id: str,
+    row: FinanceTransaction,
+    candidates: list[FinanceCaptureCandidate],
+    bank: FinanceAccount,
+) -> None:
+    """Move a row and its candidates to the bank account, unless the bank already holds
+    the same payment (the account alert of one withdrawal): a strong match merges (the
+    row is soft-deleted, its candidate MERGED into the existing row), a medium match
+    moves it and asks "possible duplicate". The mail evidence still wins."""
+    for candidate in candidates:
+        _point_at(candidate, bank)
+    primary = next((c for c in candidates if c.status != pipeline.MERGED), None)
+    match = pipeline.MatchResult(kind="none")
+    if primary is not None and primary.amount_minor is not None:
+        match = await pipeline._find_match(  # noqa: SLF001
+            db,
+            user_id,
+            primary,
+            exclude_candidate_id=primary.id,
+            exclude_transaction_id=row.id,
+            direction=row.direction,
+        )
+    if match.kind == "strong" and match.transaction_id:
+        for candidate in candidates:
+            candidate.transaction_id = match.transaction_id
+            candidate.status = pipeline.MERGED
+            candidate.note = "Merged on repair: the bank account already holds this payment."
+            candidate.reviewed_at = pipeline.utcnow()
+        row.deleted_at = pipeline.utcnow()
+        return
+    row.account_id = bank.id
+    if match.kind == "medium" and primary is not None:
+        record = await db.get(FinanceSourceRecord, primary.source_record_id)
+        parsed = _parsed_of(primary, record)
+        question, options = pipeline.review_prompt(
+            pipeline.REASON_DUPLICATE,
+            amount_minor=primary.amount_minor,
+            payee=primary.merchant,
+            direction=row.direction,
+            day=primary.occurred_on,
+        )
+        question = await pipeline.duplicate_question(
+            db,
+            user_id,
+            question,
+            this=pipeline.facts_of_candidate(primary, parsed, primary.merchant),
+            earlier=match.transaction_id,
+        )
+        primary.status = pipeline.STAGED
+        primary.review_reasons = [pipeline.REASON_DUPLICATE]
+        row.status = "needs_review"
+        row.review_question = question[: pipeline.QUESTION_LIMIT]
+        row.review_options = options
 
 
 async def _otherwise_used(db: AsyncSession, user_id: str, card: FinanceAccount) -> bool:
@@ -230,6 +301,29 @@ async def _fix_fake_cards(db: AsyncSession, user_id: str) -> tuple[int, int]:
 # --- 2. A withdrawal merged into another one ------------------------------------
 
 
+def _parsed_of(
+    candidate: FinanceCaptureCandidate, record: FinanceSourceRecord | None
+) -> ParsedCandidate:
+    reading = _stored(record)
+    extraction = reading[0] if reading is not None else None
+    return ParsedCandidate(
+        parser_id="gmail-llm",
+        parser_version=candidate.parser_version or VERSION,
+        kind=candidate.direction or "expense",
+        amount_minor=candidate.amount_minor,
+        merchant=extraction.merchant if extraction else candidate.merchant,
+        occurred_on=candidate.occurred_on,
+        account_last4=candidate.account_last4,
+        account_kind=None,
+        reference_id=candidate.reference_id,
+        trusted=candidate.trusted,
+        title=extraction.title if extraction else None,
+        tags=tuple(extraction.tags) if extraction else (),
+        counterparty=extraction.counterparty if extraction else None,
+        place=extraction.place if extraction else None,
+    )
+
+
 async def _rebook(db: AsyncSession, user_id: str, candidate: FinanceCaptureCandidate) -> bool:
     record = await db.get(FinanceSourceRecord, candidate.source_record_id)
     row = (
@@ -260,24 +354,7 @@ async def _rebook(db: AsyncSession, user_id: str, candidate: FinanceCaptureCandi
     )
     if candidate.reference_id and candidate.reference_id in {ref for (ref,) in other_refs.all()}:
         return False  # the same payment reference is the same payment
-    reading = _stored(record)
-    extraction = reading[0] if reading is not None else None
-    parsed = ParsedCandidate(
-        parser_id="gmail-llm",
-        parser_version=candidate.parser_version or VERSION,
-        kind=candidate.direction or "expense",
-        amount_minor=candidate.amount_minor,
-        merchant=extraction.merchant if extraction else candidate.merchant,
-        occurred_on=candidate.occurred_on,
-        account_last4=candidate.account_last4,
-        account_kind=None,
-        reference_id=candidate.reference_id,
-        trusted=candidate.trusted,
-        title=extraction.title if extraction else None,
-        tags=tuple(extraction.tags) if extraction else (),
-        counterparty=extraction.counterparty if extraction else None,
-        place=extraction.place if extraction else None,
-    )
+    parsed = _parsed_of(candidate, record)
     transaction = await pipeline._create_from_candidate(  # noqa: SLF001 - as book_parsed does
         db,
         user_id,
@@ -410,6 +487,12 @@ async def run(db: AsyncSession, user_id: str) -> tuple[int, int, int, int]:
     return cards, rebooked, cash, cards_open + rebook_failed + cash_failed
 
 
+def _runs_in(watermark: str | None) -> int:
+    """The run count in ``VERSION:<runs>``; any other watermark counts as no runs."""
+    head, _, tail = (watermark or "").partition(":")
+    return int(tail) if head == VERSION and tail.isdigit() else 0
+
+
 async def run_once(db: AsyncSession, user_id: str) -> None:
     """Repair once per owner (marker: source :data:`SOURCE`, watermark :data:`VERSION`).
 
@@ -426,7 +509,7 @@ async def run_once(db: AsyncSession, user_id: str) -> None:
         marker = result.scalar_one_or_none()
         if marker is not None and marker.watermark == VERSION:
             return
-        runs = int(marker.watermark.rsplit(":", 1)[1]) if marker and marker.watermark else 0
+        runs = _runs_in(marker.watermark if marker else None)
         cards, rebooked, cash, not_done = await run(db, user_id)
         runs += 1
         if marker is None:

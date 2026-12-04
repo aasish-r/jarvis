@@ -109,6 +109,9 @@ _DEBIT_CARD_RE = re.compile(
 )
 
 
+_CREDIT_CARD_RE = re.compile(r"\bcredit\s*card\b", re.IGNORECASE)
+
+
 def debit_card_last4(body: str) -> str | None:
     """The one debit card the bank says the money moved on, else ``None`` (#566).
 
@@ -119,7 +122,7 @@ def debit_card_last4(body: str) -> str | None:
     sentence also names a credit card (a card bill paid from the account).
     """
     text = hygiene.transaction_text(body)
-    if _CARD_BILL_RE.search(text):
+    if _CREDIT_CARD_RE.search(text):
         return None
     found = {match.group("last4") for match in _DEBIT_CARD_RE.finditer(text)}
     return found.pop() if len(found) == 1 else None
@@ -715,6 +718,8 @@ def assess(
         account_kind = "bank"
         if last4 == debit_card:
             last4 = own_last4(body, direction=direction)
+            if last4 == debit_card:
+                last4 = None  # "debit card XX2314" also reads as an own-account context
     elif account_kind == "bank":
         # The mail kind says bank, but the account kind is what the bank says the
         # money moved on: a UPI payment with a RuPay credit card is on the card.
