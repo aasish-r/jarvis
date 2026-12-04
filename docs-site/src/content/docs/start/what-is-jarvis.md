@@ -27,7 +27,7 @@ Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and i
 
 ## It is honest about limits
 
-Jarvis cannot act on everything. A few areas have no assistant access on purpose; see [What it deliberately doesn't do](/assistant/capabilities/#what-it-deliberately-doesnt-do). When you ask for something it has no action for, it says so plainly instead of pretending. It also records the request, so you can see what you have asked for that it could not do. That list is called Limitations, and you open it from your name menu in the top bar.
+Jarvis cannot act on everything. A few areas have no assistant access on purpose; see [What it deliberately doesn't do](/assistant/capabilities/#what-it-deliberately-doesnt-do). When you ask for something it has no action for, it says so plainly instead of pretending. It also records the request, so what you asked for and it could not do is kept for review.
 
 Changes are not silent. Ordinary changes can be undone, and deletes ask first. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
