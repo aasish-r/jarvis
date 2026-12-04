@@ -926,6 +926,11 @@ async def stream_turn(
     yield AssistantEvent("thinking")
 
     history = await list_messages(db, conversation.id)
+    # A concurrent turn on this conversation may have saved messages after ours
+    # (#562): the model must see history ending with this turn's own user message.
+    own_index = next((i for i, saved in enumerate(history) if saved.id == user_message.id), None)
+    if own_index is not None:
+        history = history[: own_index + 1]
     chat_messages = _to_chat_messages(history)
     now_local = await local_now(db, user_id)
     # What Jarvis knows goes before the clock and changes only with a memory (AC7).

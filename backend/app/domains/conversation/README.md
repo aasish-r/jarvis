@@ -15,6 +15,7 @@ Owns the Conversation: the persistent thread of user and assistant turns that is
 - `Conversation.status` defaults to `active`; the partial unique index `uq_conversations_active_user` enforces at most one active Conversation per user.
 - `Message` stores `role`, `content`, `view_references` (opaque JSON persisted so View References survive a reload), and `attachments` (opaque JSON rows `{"media_type", "data"}` for images sent on a user turn, #147), and uses a Python microsecond `created_at` default because ordering is part of the contract.
 - `list_messages` orders by `created_at, id`. `get_or_create_active` handles the create race by rolling back and taking the winner's row.
+- Concurrent turns on one Conversation each build model history up to and including their own user message (by identity in `list_messages` order), so a later turn's saved messages never follow it (#562).
 - A read must not create a Conversation: `GET ""` uses `get_active` only, so creation happens on the first turn or invoke.
 - `clear_conversation` archives every active Conversation and starts a fresh one. A duplicate clear that loses the fresh-row insert race rolls back and returns the winner's Conversation (same pattern as `get_or_create_active`), so concurrent clears both succeed with exactly one active row; the rollback expires loaded instances, so `POST /clear` resolves `current_user.id` before clearing.
 
