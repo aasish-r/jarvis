@@ -1074,6 +1074,15 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      XX8003"); a toll's tag is the issuer's charge to its holder. Never an add-on / secondary /
      supplementary card, never digits that are only the other leg's ("sent to A/c XX4321",
      "from A/c XX9556 to A/c XX4321" when the model named 4321).
+   - **which kind of account**: a card alert is on a credit card; a bank or UPI alert is on a
+     bank account **unless the bank says the money moved on the owner's credit card**
+     (`verify.own_card_last4`): a UPI payment made with a RuPay credit card ("debited from
+     your HDFC Bank RuPay Credit Card XX1308", a refund "credited to your … Credit Card
+     XX1308") is on the card ••1308, its digits read by code when the model gave none, and
+     "your … Credit Card" proves it is the owner's. Never a card that is only the other leg
+     ("debited from your A/c XX9556 to HDFC Bank Credit Card XX1308", a bill payment), so
+     one card's UPI spends and card alerts share one account and never discover a bank
+     account with the card's digits (tracker #4).
    - **FASTag tolls** (`fastag.read`): toll wording **by the amount** (toll plaza / `TollPlaza` /
      toll transaction; a bare plaza / parking only in FASTag mail; never "toll plazas" marketing)
      **and** an Indian registration number (`TG08BG5569`: a 1–3 letter series, spaces allowed; no

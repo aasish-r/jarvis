@@ -42,6 +42,9 @@ and truncated), so nothing past the cut can prove anything.
   tag a toll was charged to. Never an add-on / secondary card, never digits that
   are only the other leg's ("to A/c XX4321"). The account is then confirmed
   without a question.
+* **Which kind.** A card alert is on a credit card. A bank or UPI alert is on a
+  bank account unless the bank says the money moved on the owner's credit card (a
+  UPI payment with a RuPay credit card, ``own_card_last4``): then it is on the card.
 * **Wallet mail** (#544, ``trust.wallet_signer``: Amazon Pay). The wallet's own
   "payment … successful" mail is a debit on the wallet, and its "refund / cashback
   … to your Amazon Pay balance" mail a credit, both on the wallet account only
@@ -194,6 +197,21 @@ _OWN_CREDIT_RE = re.compile(
     r"\b(?:to|your|in)\b(?:\s+(?!(?:from|by|of)\b)[A-Za-z]+){0,3}?\s*" + _OWN_CONTEXT,
     re.IGNORECASE,
 )
+# The owner's credit card as the instrument money moved on, in the bank's words: a
+# UPI payment made with a RuPay credit card ("debited from your HDFC Bank RuPay
+# Credit Card XX1308"; a refund "credited to your … Credit Card XX1308"). The words
+# between never say where money went ("to", "towards", "for"), so a card that is
+# only a bill payment's other leg ("from A/c XX9556 to HDFC Bank Credit Card
+# XX1308") is never read here: "A/c XX9556" breaks the run of words.
+_CARD_WORDS = r"(?:\s+(?!(?:to|towards|for|at|by|of|via)\b)[A-Za-z]+){0,5}?\s+credit\s*card\b"
+_CARD_DIGITS = (
+    rf"{_LAST4_TAIL}(?:ending(?:\s+with)?\s*)?(?:[x*•][\s\-]*)*"
+    r"(?<!\d)(?P<last4>\d{4})(?!\d)(?![x*•])"
+)
+_OWN_CARD_RE = {
+    "debit": re.compile(rf"\b(?:from|on)\b{_CARD_WORDS}{_CARD_DIGITS}", re.IGNORECASE),
+    "credit": re.compile(rf"\b(?:to|towards|in|into)\b{_CARD_WORDS}{_CARD_DIGITS}", re.IGNORECASE),
+}
 _ACCOUNT_BEFORE_RE = re.compile(
     r"(?:[x*•]{2,}[\s\-]*|(?:a/c|acct|account|card|ending)\W*(?:no\.?)?\W*)$", re.IGNORECASE
 )
@@ -318,6 +336,22 @@ def own_last4(body: str, *, direction: str | None = None) -> str | None:
     subject = _OWN_SUBJECT_RE["credited" if direction == "credit" else "debited"]
     found = {match.group("last4") for rx in (pattern, subject) for match in rx.finditer(body)}
     return found.pop() if len(found) == 1 else None
+
+
+def own_card_last4(body: str, *, direction: str | None = None) -> str | None:
+    """The one credit card the bank says money moved on, else ``None`` (tracker #4).
+
+    "debited from your HDFC Bank RuPay Credit Card XX1308" (a UPI payment made with
+    the card); on a credit, the card money went "to" / "towards" / "in". Never when
+    the body also names a different own account ("from your A/c XX9556"): the card
+    is then the other leg (a bill payment).
+    """
+    pattern = _OWN_CARD_RE["credit" if direction == "credit" else "debit"]
+    found = {match.group("last4") for match in pattern.finditer(body)}
+    if len(found) != 1:
+        return None
+    card = found.pop()
+    return card if own_last4(body, direction=direction) in (None, card) else None
 
 
 def owns_last4(
@@ -642,6 +676,12 @@ def assess(
     last4 = last4_in_body(extraction.account_last4, body)
     if last4 is None and anchored_kind:
         last4 = own_last4(body, direction=direction)  # digits the model missed
+    if account_kind == "bank":
+        # The mail kind says bank, but the account kind is what the bank says the
+        # money moved on: a UPI payment with a RuPay credit card is on the card.
+        card = own_card_last4(body, direction=direction)
+        if card is not None and last4 in (None, card):
+            last4, account_kind = card, "credit_card"
     reference = reference_in_body(extraction.reference_id, body)
     if reference and last4 and reference.endswith(last4):
         reference = None  # an account number posing as a reference
@@ -718,7 +758,7 @@ def assess(
                 last4,
                 body,
                 direction=direction,
-                card=kind == "card_alert" and account_kind == "credit_card",
+                card=account_kind == "credit_card",
                 card_charge=card_charge,
             )
         )
