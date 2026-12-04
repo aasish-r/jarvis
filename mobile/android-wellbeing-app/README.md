@@ -179,6 +179,10 @@ While a focus block is running (a planned focus block's window, or a focus sessi
 started), opening a tracked app shows a pause over it within about a second (#557). **Outside
 a focus window nothing pauses and nothing is asked**; the usage sync records app time as before.
 
+- **Which block.** Where windows overlap the phone follows the server's rule: a live focus
+  session wins, else the latest-started planned block. So the card and the posted
+  `time_block_id` name the block the server records. A session shows no minutes left (it has
+  no end yet; the server sends `minutes_left: null`).
 - **What it shows.** The block's title, the minutes left, this week's change (the Weekly
   review behaviour), "What pulled you here?" with a free-text field and voice input (the system
   speech recognizer), up to three one-tap shortcuts made from the owner's own recent answers,
@@ -186,7 +190,8 @@ a focus window nothing pauses and nothing is asked**; the usage sync records app
 - **After an answer.** Jarvis's one next step (a headline and one sentence), `Back to it`
   (goes home), `Split '<task>' into steps` when the reply offers it (opens the web planner) and
   `Open <app> for 5 min`. If the reply fails or is slow there is no reply line, and the app still
-  opens. A shortcut tap answers in one tap.
+  opens. A shortcut tap answers in one tap. A pause still up when its window ends closes
+  without recording anything.
 - **It never blocks.** Skip and "Open for 5 min" let the app open for the server's
   `open_minutes` (5) without pausing again; after that it can pause again. Leaving the app while
   asked counts as back to work. Every outcome is posted to `POST /api/mental/pause`
@@ -195,8 +200,11 @@ a focus window nothing pauses and nothing is asked**; the usage sync records app
   work). That is set in Jarvis Settings on the web; the phone has no list of its own.
 - **Deciding offline.** The phone caches `GET /api/mental/pause/context` (today's focus windows,
   the change, the shortcuts and the tracked apps) in its prefs and decides from the cache, so
-  the pause never waits on the network. Opening and leaving the app, boot, app updates and an
-  alarm shortly before the next cached window refresh the cache and start the watcher.
+  the pause never waits on the network. Opening and leaving the app, every FCM push (including
+  the silent `focus_window` push), the 15-minute sync, boot, app updates and an alarm refresh
+  the cache and start the watcher. The alarm is set 15 minutes before the next cached window
+  (or at its start once that lead has begun), and not at all while the pause can't run on the
+  phone.
 - **The watcher is cheap.** `FocusPauseService` is a foreground service (type `specialUse`,
   with a quiet "Focus until …" notification) that runs only from up to 15 minutes before a cached
   window until it ends. During a window it reads the foreground app from Usage Access every half
