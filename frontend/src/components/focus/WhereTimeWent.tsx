@@ -14,8 +14,12 @@ export function WhereTimeWent({ week }: { week: FocusWeek }) {
     signed(now - prev, f) ?? "no change";
   const empty = totals.minutes === 0 && week.outside_apps.length === 0;
   return (
-    <Card data-testid="focus-outside">
-      <SectionLabel>Where your time went</SectionLabel>
+    <Card
+      as="section"
+      aria-label="Where your time went"
+      data-testid="focus-outside"
+    >
+      <SectionLabel as="h2">Where your time went</SectionLabel>
       <Text variant="muted" className="mt-1 block">
         Tracked apps and sites outside focus blocks. Just measured.
       </Text>

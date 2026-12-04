@@ -8,8 +8,12 @@ function savedOn(iso: string): string {
 /** Focus Lessons with when and where they were saved (AC17). */
 export function LessonsCard({ lessons }: { lessons: FocusLesson[] }) {
   return (
-    <Card data-testid="focus-lessons">
-      <SectionLabel>What works for you</SectionLabel>
+    <Card
+      as="section"
+      aria-label="What works for you"
+      data-testid="focus-lessons"
+    >
+      <SectionLabel as="h2">What works for you</SectionLabel>
       {lessons.length === 0 ? (
         <EmptyState className="mt-2">
           Nothing kept yet. When a week&apos;s change holds, you can keep it

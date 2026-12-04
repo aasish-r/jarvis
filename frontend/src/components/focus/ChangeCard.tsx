@@ -6,8 +6,13 @@ import { dayMonth } from "./format";
 export function ChangeCard({ data }: { data: FocusChange | null | undefined }) {
   const change = data?.change ?? null;
   return (
-    <Card variant="ai" data-testid="focus-change">
-      <SectionLabel>This week&apos;s change</SectionLabel>
+    <Card
+      as="section"
+      aria-label="This week's change"
+      variant="ai"
+      data-testid="focus-change"
+    >
+      <SectionLabel as="h2">This week&apos;s change</SectionLabel>
       {!change || !data ? (
         <EmptyState className="mt-2">
           No change set yet. Pick one in your Weekly review.

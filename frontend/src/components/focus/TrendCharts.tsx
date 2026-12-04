@@ -15,8 +15,8 @@ export function TrendCharts({
   const common = { days: week.days, today: week.today, changeStart };
   return (
     <div className="space-y-3" data-testid="focus-trends">
-      <Card>
-        <SectionLabel>Focused time</SectionLabel>
+      <Card as="section" aria-label="Focused time">
+        <SectionLabel as="h2">Focused time</SectionLabel>
         <DayBars
           {...common}
           testId="chart-focused"
@@ -37,8 +37,8 @@ export function TrendCharts({
           ariaLabel="Focused time a day"
         />
       </Card>
-      <Card>
-        <SectionLabel>Distraction during focus</SectionLabel>
+      <Card as="section" aria-label="Distraction during focus">
+        <SectionLabel as="h2">Distraction during focus</SectionLabel>
         <Text variant="muted" className="mt-1 block">
           Tracked apps and sites opened inside a focus block.
         </Text>

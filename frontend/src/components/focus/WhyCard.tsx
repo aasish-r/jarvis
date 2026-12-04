@@ -16,8 +16,12 @@ export function WhyCard({
   onMarkAsWork,
 }: Props) {
   return (
-    <Card data-testid="focus-why">
-      <SectionLabel>Why you opened them during focus</SectionLabel>
+    <Card
+      as="section"
+      aria-label="Why you opened them during focus"
+      data-testid="focus-why"
+    >
+      <SectionLabel as="h2">Why you opened them during focus</SectionLabel>
       {why.themes.length === 0 ? (
         <EmptyState className="mt-2">
           {why.answer_count} of {why.min_answers} answers so far. Themes appear

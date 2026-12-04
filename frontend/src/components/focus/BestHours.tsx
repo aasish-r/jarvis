@@ -26,8 +26,8 @@ export function BestHours({ data }: { data: FocusBestHours }) {
     data.cells.map((c) => [`${c.weekday}-${c.hour}`, c.focused_min]),
   );
   return (
-    <Card data-testid="focus-best-hours">
-      <SectionLabel>Best hours</SectionLabel>
+    <Card as="section" aria-label="Best hours" data-testid="focus-best-hours">
+      <SectionLabel as="h2">Best hours</SectionLabel>
       {data.cells.length === 0 ? (
         <EmptyState className="mt-2">
           No focused hours this week yet.

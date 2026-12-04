@@ -23,8 +23,8 @@ export function TodayCard({ today }: { today: FocusToday }) {
     hours.push(h);
   }
   return (
-    <Card data-testid="focus-today">
-      <SectionLabel>Today</SectionLabel>
+    <Card as="section" aria-label="Today" data-testid="focus-today">
+      <SectionLabel as="h2">Today</SectionLabel>
       {today.blocks.length === 0 ? (
         <EmptyState className="mt-2">No focus blocks today.</EmptyState>
       ) : (

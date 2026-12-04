@@ -67,7 +67,7 @@ export function FiguresRow({
       />
       <Figure
         testId="figure-days-hit"
-        label="Days target hit"
+        label="Days on target"
         value={
           figures.target_days
             ? `${num(figures.target_days_hit.value)} of ${figures.target_days}`

@@ -14,10 +14,15 @@ export function TargetStrip({
 }) {
   const offer = target.offer;
   return (
-    <Card padding="sm" data-testid="focus-target">
+    <Card
+      as="section"
+      aria-label="Target"
+      padding="sm"
+      data-testid="focus-target"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <SectionLabel>Target</SectionLabel>
+          <SectionLabel as="h2">Target</SectionLabel>
           <Text variant="body" className="block tabular-nums">
             {target.minutes
               ? `${minutesLabel(target.minutes)} of focus a day`

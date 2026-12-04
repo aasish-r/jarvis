@@ -78,7 +78,7 @@ test("S3: five figures, each with a change line; follow-through never says undef
     "Days on target",
     "Opens during focus",
     "Follow-through",
-    "Focus rating",
+    "Check-in focus",
   ]) {
     await expect(
       main(page).getByText(name, { exact: true }).first(),

@@ -12,8 +12,13 @@ interface Props {
 export function NextToTry({ data, busy, onMakeChange, onAskJarvis }: Props) {
   const pattern = data?.pattern ?? null;
   return (
-    <Card variant="ai" data-testid="focus-next">
-      <SectionLabel>Next to try</SectionLabel>
+    <Card
+      as="section"
+      aria-label="Next to try"
+      variant="ai"
+      data-testid="focus-next"
+    >
+      <SectionLabel as="h2">Next to try</SectionLabel>
       {!pattern ? (
         <EmptyState className="mt-2">
           No pattern yet. It takes about two weeks of focus to see one.
