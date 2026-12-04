@@ -414,6 +414,11 @@ parameters, `period` and `when`; 437 chars), so the Assistant answers "how was m
 from the same read as the Focus page. It is not core. It gets its own `focus` allowance of 700
 (437 rounded up to 500, plus 200 headroom).
 
+**Re-measure, #563 (2026-12-04):** one new visible tool, `finance.rename_account` (`account`, the
+last four digits or the current name, and `name`), so the owner can say "call ••6148 my Millennia
+card"; its undo is the hidden `finance.restore_account_name`. Finance measures 8,557 chars across 8
+tools, so its allowance is raised from 8,300 to 8,800 (8,557 plus ~250 headroom).
+
 The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
 titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
 amendments; owner decision.

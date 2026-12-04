@@ -217,14 +217,30 @@ async def card_name_items(db: AsyncSession, user_id: str) -> list[Suggestion]:
     )
 
 
+async def _statements_queued(db: AsyncSession, user_id: str) -> bool:
+    """A card statement still waiting to be read may yet name a card."""
+    found = await db.execute(
+        select(FinanceCardStatement.id)
+        .where(
+            FinanceCardStatement.user_id == user_id,
+            FinanceCardStatement.status == "pending",
+        )
+        .limit(1)
+    )
+    return found.first() is not None
+
+
 async def sync_card_name_bell(db: AsyncSession, user_id: str) -> bool:
     """Reconcile the owner's ``card_name`` items with the cards still on a default name.
 
     One item per live, confirmed card on its default name. An item resolves itself
     (``approved``, ``resolved_by: system``) once its card is named, archived or gone;
-    the owner's dismissal is never overridden.
+    the owner's dismissal is never overridden. While any card statement waits to be
+    read no new item is raised: that statement may yet name the card, and a question
+    that vanishes a sync later is noise.
     """
     wants = {card.id: card for card in await _unnamed_cards(db, user_id)}
+    hold_new = await _statements_queued(db, user_id)
     changed = False
     held: dict[str, Suggestion] = {}
     for item in await card_name_items(db, user_id):
@@ -253,6 +269,8 @@ async def sync_card_name_bell(db: AsyncSession, user_id: str) -> bool:
             continue  # the owner's dismissal sticks
         body, parsed = _body(card), _parsed(card)
         if item is None:
+            if hold_new:
+                continue
             item = Suggestion(user_id=user_id, type=CARD_NAME, body_text=body, parsed_data=parsed)
             db.add(item)
             changed = True

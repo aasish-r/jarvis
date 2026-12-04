@@ -404,6 +404,40 @@ async def test_later_mail_that_names_the_card_resolves_its_item_without_an_answe
     assert item.parsed_data["resolved_by"] == "system"
 
 
+async def test_no_card_is_asked_about_while_statements_wait_to_be_read(db, sample_user):
+    """A queued statement may still name the card (the 80 the #2 fix requeued
+    attach a few per sync): ask only once the queue is read, never ask and then
+    take the question back."""
+    uid = sample_user.id
+    record = await _mail(
+        db,
+        uid,
+        "Your HDFC Bank - Millennia Credit Card Statement - December-2026",
+        datetime(2026, 12, 20, 9),
+    )
+    statement = FinanceCardStatement(
+        user_id=uid,
+        source_record_id=record.id,
+        issuer="hdfc",
+        status="pending",
+        received_at=datetime(2026, 12, 20, 9),
+    )
+    db.add(statement)
+    card = await _card(db, uid, "6148")
+    await db.commit()
+    await _pass(db, uid)
+    assert await _items(db, uid) == []
+
+    # The statement is read and attached: it names the card, nothing was asked.
+    statement.status = "ok"
+    statement.account_id = card.id
+    await db.commit()
+    await _pass(db, uid)
+    await db.refresh(card)
+    assert card.name == "HDFC Millennia"
+    assert await _items(db, uid) == []
+
+
 # --- AC6: archived and discovered cards are never asked about --------------------
 
 
