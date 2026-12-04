@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.jarvis.wellbeing.ui.FocusPauseSetupScreen
 import com.jarvis.wellbeing.ui.JarvisApp
 import com.jarvis.wellbeing.ui.checkin.FocusCheckinScreen
 import com.jarvis.wellbeing.ui.nav.JarvisTab
@@ -22,6 +23,11 @@ import com.jarvis.wellbeing.ui.theme.JarvisTheme
  * - `slot_lead` / `slot_start` open the Today tab (planner slots).
  * - `task_due` / `task_reminder` open the Today tab (tasks).
  * - everything else falls through to the shell's default tab.
+ *
+ * [ACTION_FOCUS_PAUSE_SETUP] opens the pause's plain rationale screen (#557),
+ * which asks for Usage access and Display over other apps. Opening and leaving
+ * the app wake [FocusPauseScheduler], so the pause context is fresh and the
+ * watcher starts when a focus window is running.
  *
  * Pairing, usage-access and Health Connect UI arrive in #126/#128/#129; the
  * background sync engine lives in [WellbeingSync] and is preserved across the
@@ -41,6 +47,11 @@ class MainActivity : ComponentActivity() {
      */
     private var seedCheckBackId by mutableStateOf<String?>(null)
 
+    /** The pause rationale screen is up (#557). */
+    private var pauseSetup by mutableStateOf(false)
+    private var usageGranted by mutableStateOf(false)
+    private var overlayGranted by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -54,7 +65,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             JarvisTheme {
                 val slot = focusSlot
-                if (slot != null) {
+                if (pauseSetup) {
+                    FocusPauseSetupScreen(
+                        usageGranted = usageGranted,
+                        overlayGranted = overlayGranted,
+                        onAllowUsage = {
+                            runCatching { startActivity(FocusPauseScheduler.usageSettingsIntent()) }
+                        },
+                        onAllowOverlay = {
+                            runCatching {
+                                startActivity(FocusPauseScheduler.overlaySettingsIntent(this))
+                            }
+                        },
+                        onClose = { pauseSetup = false },
+                    )
+                } else if (slot != null) {
                     FocusCheckinScreen(
                         slotId = slot,
                         onClose = { focusSlot = null },
@@ -70,6 +95,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        usageGranted = WellbeingSync.hasUsageAccess(this)
+        overlayGranted = FocusPauseScheduler.overlayGranted(this)
+        FocusPauseScheduler.wake(this)
+    }
+
+    override fun onStop() {
+        // Leaving the app is one of the moments Android lets the watcher start.
+        FocusPauseScheduler.wake(this)
+        super.onStop()
+    }
+
     /**
      * A warm notification tap with `FLAG_ACTIVITY_SINGLE_TOP` reuses this
      * instance; re-route to the new destination rather than leaving the shell up.
@@ -81,6 +119,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyRoute(intent: Intent?) {
+        if (intent?.action == ACTION_FOCUS_PAUSE_SETUP) {
+            focusSlot = null
+            pauseSetup = true
+            return
+        }
+        if (intent?.getStringExtra(JarvisMessagingService.EXTRA_DESTINATION) != null) {
+            pauseSetup = false
+        }
         when (routeDestination(intent)) {
             NotificationAction.Destination.FOCUS_CHECKIN ->
                 focusCheckinSlot(intent)?.let { focusSlot = it }
@@ -134,5 +180,8 @@ class MainActivity : ComponentActivity() {
 
         /** The check-back suggestion id a coaching tap should seed (#190). */
         const val EXTRA_CHECK_BACK_ID = "check_back_id"
+
+        /** Opens the pause-during-focus rationale screen (#557). */
+        const val ACTION_FOCUS_PAUSE_SETUP = "com.jarvis.wellbeing.action.FOCUS_PAUSE_SETUP"
     }
 }
