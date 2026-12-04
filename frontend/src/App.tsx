@@ -42,9 +42,9 @@ const Money = lazy(() =>
   import("./pages/Money").then((module) => ({ default: module.Money })),
 );
 const Settings = lazy(() => import("./pages/Settings"));
-const MentalHealth = lazy(() =>
-  import("./pages/MentalHealth").then((module) => ({
-    default: module.MentalHealth,
+const Focus = lazy(() =>
+  import("./pages/Focus").then((module) => ({
+    default: module.Focus,
   })),
 );
 const Health = lazy(() =>
@@ -196,7 +196,7 @@ function App() {
                       path="/mental-health"
                       element={<RedirectKeepingQuery to="/focus" />}
                     />
-                    <Route path="/focus" element={<MentalHealth />} />
+                    <Route path="/focus" element={<Focus />} />
                     <Route path="/health" element={<Health />} />
                     <Route path="/health/access" element={<HealthAccess />} />
                     <Route
