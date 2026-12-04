@@ -197,8 +197,13 @@ test("S16: Today lists the seeded focus block with its time and title", async ({
     await expect(today).toBeVisible();
     // Exact: the day ribbon's tooltip also names the block, with its time.
     await expect(today.getByText(title, { exact: true })).toBeVisible();
-    // The row shows a time range.
-    await expect(today.getByText(/\d{1,2}[:.]\d{2}/).first()).toBeVisible();
+    // This block's own row shows its time range. Scoped to the row: the ribbon's
+    // hidden tooltips, and blocks earlier runs cancelled (shown as dropped),
+    // also carry times.
+    const row = today.getByRole("listitem").filter({ hasText: title });
+    await expect(
+      row.getByText(/^\d{1,2}[:.]\d{2}–\d{1,2}[:.]\d{2}$/),
+    ).toBeVisible();
   } finally {
     await page.request.delete(`/api/planner/slots/${id}`, { headers });
   }
