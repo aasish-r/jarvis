@@ -635,6 +635,46 @@ describe("Available", () => {
     expect(screen.getByText("Card dues")).toBeInTheDocument();
     expect(screen.getByText("Buffer")).toBeInTheDocument();
   });
+
+  it("explains only the accounts Available is made of, with when each was stated", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue(
+      overview({
+        accounts: [
+          account({ balance_as_of: "2026-11-03T06:00:00" }),
+          account({
+            id: "a-new",
+            name: "HDFC ••1308",
+            balance_minor: 0,
+            balance_as_of: null,
+          }),
+          account({
+            id: "a-pay",
+            name: "Amazon Pay",
+            kind: "wallet",
+            balance_minor: 0,
+          }),
+          account({
+            id: "a-loan",
+            name: "Bajaj Finserv",
+            kind: "loan",
+            balance_minor: 44500000,
+          }),
+        ],
+      }),
+    );
+    renderMoney();
+    const line = await screen.findByTestId("money-available");
+    fireEvent.click(within(line).getByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Why this number" }));
+
+    const why = screen.getByTestId("finance-why");
+    expect(why).toHaveTextContent(
+      "HDFC · money in bank ₹1,62,300 · as of 3 Nov",
+    );
+    expect(why).toHaveTextContent("HDFC ••1308 · money in bank not stated yet");
+    expect(why).not.toHaveTextContent("Amazon Pay");
+    expect(why).not.toHaveTextContent("Bajaj Finserv");
+  });
 });
 
 describe("Where it went", () => {

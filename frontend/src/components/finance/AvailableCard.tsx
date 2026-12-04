@@ -1,7 +1,16 @@
 import { useState } from "react";
 import { Button, Card, Chip, Divider, SectionLabel, Text } from "../../ui";
-import { formatInr, formatShortDate, windowLabel } from "../../lib/money";
-import type { FinanceAccountKind, FinanceOverview } from "../../types/finance";
+import {
+  balanceDay,
+  formatInr,
+  formatShortDate,
+  windowLabel,
+} from "../../lib/money";
+import type {
+  FinanceAccount,
+  FinanceAccountKind,
+  FinanceOverview,
+} from "../../types/finance";
 
 interface Props {
   overview: FinanceOverview;
@@ -15,6 +24,20 @@ const ACCOUNT_ROLE: Record<FinanceAccountKind, string> = {
   wallet: "wallet",
   loan: "loan outstanding",
 };
+
+/**
+ * One account's line under "Why this number": its part of Available and when
+ * the bank last stated it. A balance nobody stated is said so, never "₹0".
+ */
+function accountWhy(account: FinanceAccount): string {
+  const role = ACCOUNT_ROLE[account.kind];
+  const day = balanceDay(account.balance_as_of);
+  if (account.kind === "bank" && day === null && account.balance_minor === 0) {
+    return `${account.name} · ${role} not stated yet`;
+  }
+  const asOf = day ? ` · as of ${formatShortDate(day)}` : "";
+  return `${account.name} · ${role} ${formatInr(account.balance_minor)}${asOf}`;
+}
 
 /** True when a (possibly older, persisted) payload carries enough to render. */
 function canRenderAvailable(overview: FinanceOverview): boolean {
@@ -163,10 +186,11 @@ export function AvailableBreakdown({
 
       {showWhy ? (
         <div data-testid="finance-why" className="mt-3 space-y-2">
-          {accounts.map((account) => (
+          {/* Only the accounts Available is made of: a wallet, a loan or an
+              investment platform is never part of it. */}
+          {[...bankAccounts, ...cards].map((account) => (
             <Text key={account.id} variant="muted" className="block">
-              {account.name} · {ACCOUNT_ROLE[account.kind]}{" "}
-              {formatInr(account.balance_minor)}
+              {accountWhy(account)}
             </Text>
           ))}
           {bills.map((bill) => (

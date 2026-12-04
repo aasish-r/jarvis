@@ -21,6 +21,12 @@ rules run first, in order; the first that fires settles the email with no call:
    has no transaction verb pointing at a money figure.
 5. ``no_amount`` — the body states no money figure at all.
 
+Before the statement rule, a bank's own balance notice ("The available balance in
+your account ending XX9556 is Rs. INR 1,06,621.62 as of 03-DEC-26") with no
+transaction verb is ``kind = balance_notice`` (reason ``balance_notice``): it books
+nothing, and ``processor.apply_triage`` moves the account's balance
+(``balance_notice``).
+
 Anything else goes to the model, with the body shrunk first
 (``extraction.prepare_body``).
 """
@@ -42,6 +48,7 @@ STATEMENT = "statement"
 PROMO_SENDER = "promo_sender"
 NO_AMOUNT = "no_amount"
 LOAN_REPORT = "loan_report"
+BALANCE_NOTICE = "balance_notice"
 
 TRIAGE_VERSION = "triage-v1"
 
@@ -115,6 +122,8 @@ class Triage:
     reason: str
     kind: str
     parse_state: str = "ignored"
+    # The balance a bank's balance notice states (``balance_notice.BalanceNotice``).
+    balance: object | None = None
 
 
 def _domain(address: str | None) -> str:
@@ -167,6 +176,13 @@ def triage(
         return Triage(STATEMENT, "statement")
     if has_pdf and looks_like_loan_report(dkim_domain, subject, pdf_names):
         return Triage(LOAN_REPORT, "statement")
+    if klass == "bank" and not anchoring.verbs:
+        # Lazy: balance_notice reaches the accounts service; triage stays import-light.
+        from app.domains.finance.capture import balance_notice
+
+        notice = balance_notice.read(text)
+        if notice is not None:
+            return Triage(BALANCE_NOTICE, balance_notice.KIND, balance=notice)
     if klass == "bank" and (
         _STATEMENT_NOTICE_RE.search(subject or "")
         or (_STATEMENT_NOTICE_RE.search(text) and not anchoring.verbs)

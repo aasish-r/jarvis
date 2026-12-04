@@ -214,6 +214,7 @@ KIND_LABELS = {
     "promo": "promo",
     "failed_or_declined": "failed or declined",
     "other": "other mail",
+    "balance_notice": "balance notice",
 }
 
 

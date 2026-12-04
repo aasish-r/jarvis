@@ -57,6 +57,7 @@ from app.domains.finance import service as finance_service
 from app.domains.finance.capture import (
     accounts,
     amazon_pay,
+    balance_notice,
     card_statements,
     cas_import,
     cashback,
@@ -276,6 +277,10 @@ async def apply_triage(
     record.parsed_at = pipeline.utcnow()
     if settled.kind == "statement":
         await handle_statement(db, user_id, record, None)
+    if settled.balance is not None:
+        # A bank's balance notice books nothing but moves the account's balance.
+        record.summary = balance_notice.summary(institution, settled.balance)
+        await balance_notice.apply(db, user_id, record, settled.balance)
     await db.flush()
     return EmailOutcome(
         record_id=record.id,
@@ -1043,6 +1048,8 @@ async def _process_pending(
     await own_money.hygiene_once(db, user_id)
     # Card refunds whose email proves cashback are flagged once.
     await own_money.cashback_once(db, user_id)
+    # Bank balance notices settled as "other" before they were read set balances once.
+    await balance_notice.backfill_once(db, user_id)
     # Rows booked before the real-data fixes are re-read once (no model call).
     from app.domains.finance.capture import requeue  # lazy: requeue builds on this module
 

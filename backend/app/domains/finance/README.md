@@ -16,6 +16,7 @@ and [ADR-0055](../../../../docs/adr/0055-money-capture-is-evidence-first-and-hum
   owner holds per the last CAS statement, #359). Constants for the allowed vocabularies, the spending directions, the
   tag limits and the fifteen default Heads live here too.
 - `wallets.py` — the wallet read side (#544): derived balance, month spend, `wallet_label` / `wallets_summary` for the Assistant (see "Wallets").
+- `capture/balance_notice.py` — reads a bank's daily balance notice and sets the confirmed bank account's balance (no model call; see "Bank balance notices").
 - `capture/amazon_pay.py` — pairs an Amazon Pay wallet payment with the bank or card charge of the same payment (`find_pair` / `fold`, #544).
 - `places.py` — the curated city gazetteer, FASTag plaza table and the evidence check (#361).
 - `trips.py` — home-city inference and derived trip tags (#361).
@@ -1310,6 +1311,29 @@ UTR/RRN, order, invoice) and every remaining run of ≥ 6 digits become consiste
 dates, merchants, bank addresses and 1800/1860 helplines stay. The file is **refused** if the
 owner's name, email or any of their account last-4s survive (`anonymize.leaks`). Copy it out of
 `/data`, review it, and add it to the test corpus.
+
+### Bank balance notices (`capture/balance_notice.py`)
+
+A bank account's balance is the last one a bank stated. A transaction alert that prints an
+available balance sets it (`accounts.update_balance`, from the alert's own time), but HDFC's UPI
+alerts print none, so the balance comes from HDFC's **daily balance notice** ("The available
+balance in your account ending XX9556 is Rs. INR 1,06,621.62 as of 03-DEC-26."; 2025 mail says
+"was", or "As of yesterday, 03-SEP-25 available balance is INR … in your A/c XX9556"). Before
+this reader the model called that mail `other` and dropped it, so Money in bank (and Available)
+stayed at a balance months old.
+
+- **Code reads it, never the model.** Triage (`triage.BALANCE_NOTICE`, before the statement rule)
+  settles a bank-signed mail with no transaction verb whose body states exactly one
+  last-four / balance / date (`balance_notice.read`): `kind = balance_notice`, note "Not read:
+  balance notice.", no model call, never a row. A balance followed by `Dr` is not read.
+- **What it moves.** Only the owner's **confirmed, live bank account** with those last four at the
+  signing bank (`accounts.find_account`): never a discovered, archived or other-kind account, and
+  it never creates or confirms one. The balance is as of the **end of the stated owner-local day**
+  and a newer stated balance is never overwritten. A notice dated after the day the mail arrived,
+  or more than seven days before it, is ignored.
+- **Backfill.** Bank mail already settled as `ignored` / `other` is re-read once per owner after
+  an extraction pass (`backfill_once`, marker `finance_import_cursors` source `balance-notices`,
+  watermark `v1`): each notice found is re-labelled `balance_notice` and the newest sets the balance.
 
 ### Payee history answers small doubts (`capture/history.py`)
 

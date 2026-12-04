@@ -68,6 +68,20 @@ export function minorToRupeeInput(minor: number): string {
 }
 
 /** "2026-11-29" → "29 Nov"; tolerant of a null date. */
+/**
+ * The owner-local day of a stored instant ("2026-12-03T18:29:59" is naive UTC):
+ * when an account's balance was stated. `null` when it never was.
+ */
+export function balanceDay(asOf: string | null): string | null {
+  if (!asOf) return null;
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(asOf);
+  const instant = new Date(hasZone ? asOf : `${asOf}Z`);
+  if (Number.isNaN(instant.getTime())) return null;
+  const month = String(instant.getMonth() + 1).padStart(2, "0");
+  const day = String(instant.getDate()).padStart(2, "0");
+  return `${instant.getFullYear()}-${month}-${day}`;
+}
+
 export function formatShortDate(iso: string | null): string {
   if (!iso) return "—";
   const [, month, day] = iso.split("-").map(Number);
