@@ -122,6 +122,8 @@ export interface WeeklyReviewNumbers {
 export interface WeeklyReviewPattern {
   statement: string;
   sample_size: number;
+  /** The pattern's kind and measure (#557); null for patterns that predate it. */
+  source?: PatternSource | null;
 }
 
 export interface WeeklyReviewBehaviour {
@@ -143,4 +145,106 @@ export interface WeeklyReviewDraft {
   change: string | null;
   behaviour: WeeklyReviewBehaviour | null;
   as_of: string;
+  /** Set when the review closes a week whose change held: "Keep it as a lesson". */
+  lesson_offer?: LessonOffer | null;
+}
+
+// --- Focus coaching (#557) — mirrors backend/app/domains/coaching/focus_models.py
+
+/** Where a pattern came from. */
+export type PatternKind =
+  | "timing"
+  | "breaker_app"
+  | "pause_theme"
+  | "reason"
+  | "planning";
+
+/**
+ * The measure a pattern (and the change made from it) is judged by.
+ * `clean_blocks`: focus blocks with no in-block opens, of all blocks in the slot.
+ * `app_breaks`: blocks the app broke, of blocks it could have.
+ * `theme_answers`: pause answers in the theme, of all answers.
+ * `in_focus_distraction`: in-focus opens and minutes (default for a typed change).
+ * `done_rate`: done of planned items (the existing planning patterns).
+ */
+export type PatternMeasure =
+  | "clean_blocks"
+  | "app_breaks"
+  | "theme_answers"
+  | "in_focus_distraction"
+  | "done_rate";
+
+export interface PatternSource {
+  kind: PatternKind;
+  measure: PatternMeasure;
+  /** What the measure is narrowed to ("afternoon", "Instagram", a theme label). */
+  subject?: string | null;
+}
+
+/** One side of a before-vs-since comparison, as counts (never a score). */
+export interface FocusCount {
+  count: number;
+  /** Denominator where the measure has one ("1 of 6"). */
+  of?: number | null;
+  /** In-focus distraction minutes, for `in_focus_distraction`. */
+  minutes?: number | null;
+  /** Days the side covers. */
+  days: number;
+}
+
+/** This week's change as set in the Weekly review. */
+export interface FocusChangeContract {
+  behaviour: string;
+  anchor: string;
+  if_then: string;
+  bad_day_minimum: string;
+}
+
+/** `GET /coaching/focus/change` — the "This week's change" card (AC4). */
+export interface FocusChange {
+  /** Monday of the week the change belongs to. */
+  week_start: string;
+  /** Null when no change was set this week (quiet empty state). */
+  change: FocusChangeContract | null;
+  /** The day "since" starts: the first day of the change's week. */
+  started_on: string | null;
+  source: PatternSource | null;
+  before: FocusCount | null;
+  since: FocusCount | null;
+  /** e.g. "afternoon blocks clean: 1 of 6 before, 2 of 3 since". */
+  statement: string | null;
+}
+
+/** One focus Coaching Signal with its proposed change (AC13). */
+export interface FocusPattern {
+  id: string;
+  /** Stated with its sample size. */
+  statement: string;
+  sample_size: number;
+  proposed_change: string;
+  source: PatternSource;
+  reason?: CoachingReason | null;
+}
+
+/** `GET /coaching/focus/next` — null pattern before ~2 weeks of history. */
+export interface FocusNext {
+  pattern: FocusPattern | null;
+}
+
+/** `POST /coaching/focus/next/accept` body: a pattern id, or a "why" theme label. */
+export interface FocusNextAccept {
+  pattern_id?: string | null;
+  theme?: string | null;
+}
+
+export interface FocusNextAccepted {
+  /** Monday of the review week whose step 2 will show it. */
+  week_start: string;
+  pattern: FocusPattern;
+}
+
+/** "Keep it as a lesson" offer on a review whose change held (AC17). */
+export interface LessonOffer {
+  text: string;
+  quote: string;
 }

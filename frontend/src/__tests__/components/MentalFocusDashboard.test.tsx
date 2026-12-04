@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -32,31 +32,16 @@ vi.mock("../../api/mental", () => ({
         detail: "40m remaining",
       },
     ],
-    habits: [
-      {
-        id: "habit-1",
-        title: "10m meditation",
-        done: false,
-        source: null,
-        evidence: null,
-      },
-    ],
     progress: {
       days: [],
-      follow_through: { done: 0, missed: 0, rate: 0 },
+      follow_through: { done: 3, dropped: 1, rate: 0.75 },
       top_ruptures: [],
       plan_vs_reality: { planned_min: 240, focused_min: 200, note: null },
       has_history: false,
     },
   })),
-  completeFocusHabit: vi.fn(async () => undefined),
-  deleteFocusHabitCompletion: vi.fn(async () => undefined),
-  createFocusHabit: vi.fn(async () => undefined),
-  patchFocusHabit: vi.fn(async () => undefined),
-  deleteFocusHabit: vi.fn(async () => undefined),
 }));
 
-import { completeFocusHabit, createFocusHabit } from "../../api/mental";
 import { MentalFocusDashboard } from "../../components/MentalFocusDashboard";
 
 function wrap() {
@@ -71,7 +56,7 @@ function wrap() {
 }
 
 describe("MentalFocusDashboard", () => {
-  it("renders focus evidence and toggles habits", async () => {
+  it("renders focus evidence with no focus habits", async () => {
     render(wrap());
 
     expect(await screen.findByText("Focus today")).toBeInTheDocument();
@@ -85,23 +70,17 @@ describe("MentalFocusDashboard", () => {
       "href",
       "/settings/memory",
     );
+    expect(screen.queryByText(/focus habits/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /10m meditation/i }));
+  it("reads follow-through as done and dropped counts", async () => {
+    render(wrap());
 
-    await waitFor(() => {
-      expect(completeFocusHabit).toHaveBeenCalledWith("habit-1", "2026-06-27");
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /manage/i }));
-    fireEvent.change(screen.getByPlaceholderText(/habit title/i), {
-      target: { value: "Phone away" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /^add$/i }));
-
-    await waitFor(() => {
-      expect(createFocusHabit).toHaveBeenCalledWith({
-        title: "Phone away",
-      });
-    });
+    expect(
+      await screen.findByText(/Follow-through: 3 done · 1 dropped/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/missed/)).not.toBeInTheDocument();
   });
 });

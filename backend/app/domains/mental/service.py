@@ -5,11 +5,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import YOUTUBE_ANDROID, YOUTUBE_WEB, source_label
-from app.core.effects import EffectResource, write_effect
-from app.core.models import InputSource
 from app.core.time import day_bounds, to_local, user_tz
 from app.domains.memory.service import list_memories
-from app.domains.mental.models import MentalFocusHabit, MentalFocusHabitCompletion
 from app.domains.mental.schemas import (
     FocusFollowThrough,
     FocusPlanVsReality,
@@ -24,33 +21,11 @@ from app.domains.wellbeing.service import summary as wellbeing_summary
 
 TREND_BLOCK_TYPES = {"focus"}
 
-DEFAULT_FOCUS_HABITS = [
-    ("Phone away", ["phone away", "kept my phone away"]),
-    ("10m meditation", ["meditated", "meditation"]),
-    ("Site blocker on", ["site blocker", "blocker on"]),
-]
-
-_INTENT_MARKERS = (
-    "should ",
-    "need to ",
-    "tomorrow",
-    "will ",
-    "want to ",
-    "planning to ",
-)
-
 _FOCUS_TARGET_RE = re.compile(
     r"(?=.*\b(?:focus(?:ed)?|deep work)\b)"
     r".*?\b(?P<amount>\d+)\s*(?P<unit>h(?:ours?)?|m(?:in(?:ute)?s?)?)\b",
     re.IGNORECASE,
 )
-
-
-def _clean_keywords(value: list[str] | None) -> list[str] | None:
-    if value is None:
-        return None
-    cleaned = [v.strip().lower() for v in value if v and v.strip()]
-    return cleaned or None
 
 
 def _minutes(seconds: int) -> int:
@@ -75,202 +50,6 @@ def _source_bucket_key(item: dict) -> str:
     if package:
         return f"app:{package}"
     return "unknown"
-
-
-def _sentences(text: str) -> list[str]:
-    return [s.strip(" .!?") for s in re.split(r"[.!?\n]+", text) if s.strip()]
-
-
-def _evidence_snippet(sentence: str) -> str:
-    lowered = sentence.lower()
-    for marker in (" and ", " but ", " then ", " so "):
-        idx = lowered.find(marker)
-        if idx > 0:
-            return sentence[:idx].strip()
-    return sentence[:200]
-
-
-def _completed_evidence(text: str, keyword: str) -> str | None:
-    key = keyword.lower().strip()
-    for sentence in _sentences(text):
-        lowered = sentence.lower()
-        if key not in lowered:
-            continue
-        if any(marker in lowered for marker in _INTENT_MARKERS):
-            continue
-        if re.search(r"\b(i|we)\s+\w*ed\b", lowered) or "kept " in lowered or "used " in lowered:
-            return _evidence_snippet(sentence)
-    return None
-
-
-async def ensure_default_focus_habits(db: AsyncSession, user_id: str) -> None:
-    result = await db.execute(
-        select(MentalFocusHabit.id).where(MentalFocusHabit.user_id == user_id).limit(1)
-    )
-    if result.scalar_one_or_none():
-        return
-    for rank, (title, keywords) in enumerate(DEFAULT_FOCUS_HABITS):
-        db.add(
-            MentalFocusHabit(
-                user_id=user_id,
-                title=title,
-                match_keywords=keywords,
-                active=True,
-                sort_rank=rank,
-            )
-        )
-    await db.flush()
-
-
-async def list_focus_habits(db: AsyncSession, user_id: str) -> list[MentalFocusHabit]:
-    await ensure_default_focus_habits(db, user_id)
-    result = await db.execute(
-        select(MentalFocusHabit)
-        .where(MentalFocusHabit.user_id == user_id)
-        .order_by(MentalFocusHabit.sort_rank, MentalFocusHabit.created_at)
-    )
-    return list(result.scalars().all())
-
-
-async def get_focus_habit(db: AsyncSession, user_id: str, habit_id: str) -> MentalFocusHabit | None:
-    result = await db.execute(
-        select(MentalFocusHabit).where(
-            MentalFocusHabit.id == habit_id,
-            MentalFocusHabit.user_id == user_id,
-        )
-    )
-    return result.scalar_one_or_none()
-
-
-async def create_focus_habit(db: AsyncSession, user_id: str, data: dict) -> MentalFocusHabit:
-    sort_rank = data.get("sort_rank")
-    if sort_rank is None:
-        result = await db.execute(
-            select(func.coalesce(func.max(MentalFocusHabit.sort_rank), -1) + 1).where(
-                MentalFocusHabit.user_id == user_id
-            )
-        )
-        sort_rank = int(result.scalar_one())
-    habit = MentalFocusHabit(
-        user_id=user_id,
-        title=data["title"].strip(),
-        match_keywords=_clean_keywords(data.get("match_keywords")),
-        active=data.get("active", True),
-        sort_rank=sort_rank,
-    )
-    db.add(habit)
-    await db.flush()
-    await db.refresh(habit)
-    write_effect(EffectResource.mental)
-    return habit
-
-
-async def update_focus_habit(
-    db: AsyncSession, habit: MentalFocusHabit, data: dict
-) -> MentalFocusHabit:
-    if "title" in data and data["title"] is not None:
-        habit.title = data["title"].strip()
-    if "match_keywords" in data:
-        habit.match_keywords = _clean_keywords(data.get("match_keywords"))
-    if "active" in data and data["active"] is not None:
-        habit.active = data["active"]
-    if "sort_rank" in data and data["sort_rank"] is not None:
-        habit.sort_rank = data["sort_rank"]
-    await db.flush()
-    await db.refresh(habit)
-    write_effect(EffectResource.mental)
-    return habit
-
-
-async def delete_focus_habit(db: AsyncSession, habit: MentalFocusHabit) -> MentalFocusHabit:
-    habit.active = False
-    await db.flush()
-    await db.refresh(habit)
-    write_effect(EffectResource.mental)
-    return habit
-
-
-async def complete_focus_habit(
-    db: AsyncSession,
-    user_id: str,
-    habit_id: str,
-    day: date,
-    *,
-    source: str = "manual",
-    source_id: str | None = None,
-    evidence: str | None = None,
-) -> MentalFocusHabitCompletion | None:
-    habit = await get_focus_habit(db, user_id, habit_id)
-    if habit is None:
-        return None
-    result = await db.execute(
-        select(MentalFocusHabitCompletion).where(
-            MentalFocusHabitCompletion.user_id == user_id,
-            MentalFocusHabitCompletion.habit_id == habit_id,
-            MentalFocusHabitCompletion.date == day,
-        )
-    )
-    completion = result.scalar_one_or_none()
-    if completion is None:
-        completion = MentalFocusHabitCompletion(
-            user_id=user_id,
-            habit_id=habit_id,
-            date=day,
-            source=source,
-            source_id=source_id,
-            evidence=evidence,
-        )
-        db.add(completion)
-    else:
-        completion.status = "done"
-        completion.source = source
-        completion.source_id = source_id
-        completion.evidence = evidence
-    await db.flush()
-    write_effect(EffectResource.mental)
-    return completion
-
-
-async def delete_focus_habit_completion(
-    db: AsyncSession, user_id: str, habit_id: str, day: date
-) -> bool:
-    result = await db.execute(
-        select(MentalFocusHabitCompletion).where(
-            MentalFocusHabitCompletion.user_id == user_id,
-            MentalFocusHabitCompletion.habit_id == habit_id,
-            MentalFocusHabitCompletion.date == day,
-        )
-    )
-    completion = result.scalar_one_or_none()
-    if completion is None:
-        return False
-    await db.delete(completion)
-    await db.flush()
-    write_effect(EffectResource.mental)
-    return True
-
-
-async def list_focus_habit_completion_state(
-    db: AsyncSession, user_id: str, day: date
-) -> list[dict]:
-    habits = [h for h in await list_focus_habits(db, user_id) if h.active]
-    result = await db.execute(
-        select(MentalFocusHabitCompletion).where(
-            MentalFocusHabitCompletion.user_id == user_id,
-            MentalFocusHabitCompletion.date == day,
-        )
-    )
-    by_habit = {c.habit_id: c for c in result.scalars().all()}
-    return [
-        {
-            "id": habit.id,
-            "title": habit.title,
-            "done": habit.id in by_habit,
-            "source": by_habit[habit.id].source if habit.id in by_habit else None,
-            "evidence": by_habit[habit.id].evidence if habit.id in by_habit else None,
-        }
-        for habit in habits
-    ]
 
 
 async def _focus_day_data(db: AsyncSession, user_id: str, day: date) -> tuple[list, dict]:
@@ -432,7 +211,6 @@ async def get_focus_dashboard(db: AsyncSession, user_id: str, day: date) -> dict
         },
         "blocks": blocks,
         "top_distractions": top_distractions,
-        "habits": await list_focus_habit_completion_state(db, user_id, day),
     }
 
 
@@ -608,30 +386,5 @@ async def get_focus_overview(db: AsyncSession, user_id: str, day: date, *, weeks
             "by_hour": day_wellbeing.get("by_hour", []),
         },
         "rules": rules,
-        "habits": await list_focus_habit_completion_state(db, user_id, day),
         "progress": trend.model_dump(),
     }
-
-
-async def complete_focus_habits_from_journal(
-    db: AsyncSession, user_id: str, entry: InputSource
-) -> int:
-    habits = [h for h in await list_focus_habits(db, user_id) if h.active]
-    count = 0
-    for habit in habits:
-        for keyword in habit.match_keywords or []:
-            evidence = _completed_evidence(entry.content, keyword)
-            if evidence is None:
-                continue
-            await complete_focus_habit(
-                db,
-                user_id,
-                habit.id,
-                entry.date,
-                source="journal",
-                source_id=entry.id,
-                evidence=evidence,
-            )
-            count += 1
-            break
-    return count

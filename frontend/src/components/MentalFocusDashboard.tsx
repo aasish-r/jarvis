@@ -1,13 +1,6 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { settingsPath } from "../lib/settingsSections";
-import {
-  useCreateMentalFocusHabit,
-  useDeleteMentalFocusHabit,
-  useMentalFocusOverview,
-  usePatchMentalFocusHabit,
-  useToggleMentalFocusHabit,
-} from "../hooks/useMentalFocusDashboard";
+import { useMentalFocusOverview } from "../hooks/useMentalFocusDashboard";
 
 const minutesLabel = (minutes: number) => {
   if (minutes < 60) return `${minutes}m`;
@@ -19,12 +12,6 @@ const minutesLabel = (minutes: number) => {
 export function MentalFocusDashboard({ date }: { date: string }) {
   const query = useMentalFocusOverview(date, 2);
   const data = query.data;
-  const toggle = useToggleMentalFocusHabit(date);
-  const create = useCreateMentalFocusHabit(date);
-  const patch = usePatchMentalFocusHabit(date);
-  const remove = useDeleteMentalFocusHabit(date);
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState("");
 
   if (query.isLoading)
     return <p className="text-sm text-text-muted">Loading focus overview...</p>;
@@ -132,71 +119,6 @@ export function MentalFocusDashboard({ date }: { date: string }) {
             Manage rules
           </Link>
         </div>
-        <div className="mt-4 border-t border-border-subtle pt-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-medium">Focus habits</h3>
-            <button
-              className="text-xs text-accent-gold"
-              onClick={() => setEditing((value) => !value)}
-              type="button"
-            >
-              Manage
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {data.habits.map((habit) => (
-              <label
-                className="flex items-center gap-2 rounded-full border border-border-subtle px-3 py-2 text-sm"
-                key={habit.id}
-              >
-                <input
-                  checked={habit.done}
-                  onChange={(event) =>
-                    toggle.mutate({
-                      id: habit.id,
-                      done: event.currentTarget.checked,
-                    })
-                  }
-                  type="checkbox"
-                />
-                {habit.title}
-              </label>
-            ))}
-          </div>
-          {editing && (
-            <div className="mt-3 flex gap-2">
-              <input
-                className="min-w-0 flex-1 rounded-lg border border-border-subtle px-3 py-2 text-sm"
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Habit title"
-                value={title}
-              />
-              <button
-                className="rounded-lg bg-accent-gold px-3 py-2 text-sm"
-                onClick={() => {
-                  if (title.trim()) create.mutate({ title: title.trim() });
-                  setTitle("");
-                }}
-                type="button"
-              >
-                Add
-              </button>
-              {data.habits.map((habit) => (
-                <button
-                  className="text-xs text-text-muted"
-                  key={`delete-${habit.id}`}
-                  onClick={() => {
-                    patch.mutate({ id: habit.id, body: { active: false } });
-                    remove.mutate(habit.id);
-                  }}
-                  type="button"
-                >
-                  Hide {habit.title}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </section>
 
       <section className="rounded-lg border border-border-subtle bg-bg-card p-4">
@@ -217,7 +139,7 @@ export function MentalFocusDashboard({ date }: { date: string }) {
           />
           <div>
             Follow-through: {data.progress.follow_through.done} done ·{" "}
-            {data.progress.follow_through.missed} missed
+            {data.progress.follow_through.dropped} dropped
           </div>
           <div>
             Plan vs reality:{" "}

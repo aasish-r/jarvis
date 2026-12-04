@@ -3,6 +3,10 @@ import type {
   DailyDigest,
   DayLine,
   DeviceToday,
+  FocusChange,
+  FocusNext,
+  FocusNextAccept,
+  FocusNextAccepted,
   PlanVsActual,
   WeeklyReviewDraft,
 } from "../types/coaching";
@@ -85,6 +89,29 @@ export async function startWeeklyReview(
   const res = await api.post<WeeklyReviewDraft>("/coaching/review/start", {
     week_start: weekStart,
   });
+  return res.data;
+}
+
+/** This week's change and before-vs-since counts (#557). 501 until it lands. */
+export async function getFocusChange(): Promise<FocusChange> {
+  const res = await api.get<FocusChange>("/coaching/focus/change");
+  return res.data;
+}
+
+/** The one focus pattern to try next, or `{ pattern: null }` (#557). */
+export async function getFocusNext(): Promise<FocusNext> {
+  const res = await api.get<FocusNext>("/coaching/focus/next");
+  return res.data;
+}
+
+/** "Make this next week's change": carry a pattern or theme into the review. */
+export async function acceptFocusNext(
+  body: FocusNextAccept,
+): Promise<FocusNextAccepted> {
+  const res = await api.post<FocusNextAccepted>(
+    "/coaching/focus/next/accept",
+    body,
+  );
   return res.data;
 }
 

@@ -39,10 +39,12 @@ Owns digital-attention telemetry from the Chrome extension and Android app: devi
 - `POST /events` devices also enroll for FCM through notifications' `/device/enroll`, which reuses `get_device_from_token`.
 - Device tokens now also authenticate **all** Conversation routes (`/api/conversation/*`) via the shared `authenticate_device` verifier (ADR-0029). This is a deliberately accepted blast radius: a device token (including the Chrome extension's) is a full-user bearer credential with no expiry or platform scope, so a revoked device immediately loses Conversation access. Device-scoping/audience is a follow-up, not part of this change.
 - Emits the `wellbeing` effect on ingest, tracked-domain upsert/delete, device revoke, link generation/exchange, and wipe.
+- **Pause switch (#557).** Each tracked item carries `pause_enabled` (default true), set through the same `POST /domains` upsert and returned on every tracked-item response. It only decides whether mental's focus pause shows for that app or site during a focus block; it never affects ingest. "Used for work" is the existing category `professional`, which never pauses whatever `pause_enabled` says: there is no separate column.
+- **Wipe reaches pauses without importing mental.** `wipe_user_data` deletes devices through `app.core.purge.delete_with_dependents`, which deletes every row that FKs a device first. Mental's focus pauses (`mental_focus_pauses.device_id`, `ON DELETE CASCADE` for databases that enforce it) go with their device; SQLite here does not enforce cascades, so the purge seam is what actually removes them.
 
 ## Frontend
 
-- `frontend/src/components/WellbeingPanel.tsx` (Settings), `widgets/WellbeingToday.tsx`, `api/wellbeing.ts`. The day plan still carries `digital_wellbeing` (segments + focus summary), but the web Planner no longer renders it: the distraction overlay and Focus today rail card were removed pending a better distraction view.
+- `frontend/src/components/WellbeingPanel.tsx` (Settings), `widgets/WellbeingToday.tsx`, `api/wellbeing.ts`. The day plan still carries `digital_wellbeing` (segments + focus summary), but the web Planner no longer renders it: the distraction overlay and Focus today rail card were removed; the Focus page (`/focus`, #557) is that distraction view.
 - Client apps: `mobile/android-wellbeing-app/`, `extension/`.
 
 ## Tests

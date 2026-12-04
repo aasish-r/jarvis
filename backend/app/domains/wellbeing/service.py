@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import source_label as canonical_source_label
 from app.core.effects import EffectResource, write_effect
+from app.core.purge import delete_with_dependents
 from app.core.time import day_bounds, to_local, user_tz
 from app.domains.wellbeing.classifier import categorize, classify
 from app.domains.wellbeing.models import (
@@ -441,7 +442,8 @@ async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
     Order is dependency-safe: events and rollups have no FK dependents inside
     the wellbeing graph, so they go first; tracked_domains and link_tokens are
     user-scoped only; devices are deleted last so any FK from events to devices
-    is already gone.
+    is already gone. Devices are purged with their dependents in other domains
+    (focus pauses), so the wipe also removes those.
 
     Returns counts per table for the response body.
     """
@@ -457,8 +459,16 @@ async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
     link_tokens_result = await db.execute(
         delete(WellbeingLinkToken).where(WellbeingLinkToken.user_id == user_id)
     )
-    devices_result = await db.execute(
-        delete(WellbeingDevice).where(WellbeingDevice.user_id == user_id)
+    # Devices go through core's FK-ordered purge: rows other domains hang off a
+    # device (the mental domain's focus pauses, #557) are deleted with it, without
+    # wellbeing importing those domains. SQLite does not enforce ON DELETE CASCADE.
+    device_ids = list(
+        (
+            await db.execute(select(WellbeingDevice.id).where(WellbeingDevice.user_id == user_id))
+        ).scalars()
+    )
+    devices_deleted = await delete_with_dependents(
+        db, table=WellbeingDevice.__table__, ids=device_ids
     )
     await db.flush()
     write_effect(EffectResource.wellbeing)
@@ -468,7 +478,7 @@ async def wipe_user_data(db: AsyncSession, user_id: str) -> dict:
         "rollups": int(rollups_result.rowcount or 0),
         "tracked_domains": int(tracked_result.rowcount or 0),
         "link_tokens": int(link_tokens_result.rowcount or 0),
-        "devices": int(devices_result.rowcount or 0),
+        "devices": devices_deleted,
     }
     logger.info("Wellbeing wipe user=%s counts=%s", user_id, counts)
     return counts
@@ -544,6 +554,7 @@ async def upsert_tracked_domain(
                 capture_titles=(
                     payload.capture_titles if payload.capture_titles is not None else False
                 ),
+                pause_enabled=payload.pause_enabled if payload.pause_enabled is not None else True,
             )
             db.add(row)
         else:
@@ -553,6 +564,8 @@ async def upsert_tracked_domain(
                 row.enabled = payload.enabled
             if payload.capture_titles is not None:
                 row.capture_titles = payload.capture_titles
+            if payload.pause_enabled is not None:
+                row.pause_enabled = payload.pause_enabled
     else:
         domain = (payload.domain or "").strip().lower()
         if not domain:
@@ -575,6 +588,7 @@ async def upsert_tracked_domain(
                 capture_titles=(
                     payload.capture_titles if payload.capture_titles is not None else True
                 ),
+                pause_enabled=payload.pause_enabled if payload.pause_enabled is not None else True,
             )
             db.add(row)
         else:
@@ -584,6 +598,8 @@ async def upsert_tracked_domain(
                 row.enabled = payload.enabled
             if payload.capture_titles is not None:
                 row.capture_titles = payload.capture_titles
+            if payload.pause_enabled is not None:
+                row.pause_enabled = payload.pause_enabled
     await db.flush()
     await db.refresh(row)
     write_effect(EffectResource.wellbeing)

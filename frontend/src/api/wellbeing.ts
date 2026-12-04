@@ -9,12 +9,21 @@ export interface WellbeingDevice {
 }
 
 export interface WellbeingTrackedDomain {
+  /** Always sent by the server; optional only for fixtures that predate #557. */
+  id?: string;
   domain: string | null;
   kind: string;
   app_package: string | null;
+  /** `professional` means "used for work": it never pauses during focus. */
   category: string;
   enabled: boolean;
   capture_titles: boolean;
+  /**
+   * Pause during focus (#557). Category `professional` never pauses regardless.
+   * Always sent by the server; absent (older fixtures) reads as true.
+   */
+  pause_enabled?: boolean;
+  created_at?: string;
 }
 
 export interface WellbeingLinkResponse {
@@ -88,6 +97,8 @@ export interface UpsertDomainPayload {
   category?: string;
   enabled?: boolean;
   capture_titles?: boolean;
+  /** Turn the focus pause on or off for this app or site (#557). */
+  pause_enabled?: boolean;
 }
 
 export async function upsertDomain(

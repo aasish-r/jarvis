@@ -46,6 +46,8 @@ class TrackedDomainResponse(BaseModel):
     category: str
     enabled: bool
     capture_titles: bool
+    #: Pause during focus (#557); category ``professional`` never pauses regardless.
+    pause_enabled: bool = True
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -58,6 +60,8 @@ class TrackedDomainUpsert(BaseModel):
     category: str | None = None
     enabled: bool | None = None
     capture_titles: bool | None = None
+    #: Turn the focus pause on or off for this item (#557).
+    pause_enabled: bool | None = None
 
     @model_validator(mode="after")
     def require_domain_or_app_package(self) -> "TrackedDomainUpsert":

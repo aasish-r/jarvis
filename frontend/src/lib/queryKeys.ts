@@ -244,6 +244,8 @@ export const queryKeys = {
       ["mental", "focus-dashboard", date] as const,
     focusOverview: (date: IsoDate, weeks = 2): QueryKey =>
       ["mental", "focus-overview", date, weeks] as const,
+    focusWeek: (start: IsoDate, period: "week" | "month"): QueryKey =>
+      ["mental", "focus-week", start, period] as const,
   },
 
   // Coaching reads (#182, #186, #188, #199). Every key carries the day or week
@@ -265,6 +267,8 @@ export const queryKeys = {
       weekStart
         ? (["coaching", "review", weekStart] as const)
         : (["coaching", "review"] as const),
+    focusChange: (): QueryKey => ["coaching", "focus", "change"] as const,
+    focusNext: (): QueryKey => ["coaching", "focus", "next"] as const,
     deviceToday: (): QueryKey => ["coaching", "device-today"] as const,
     preferences: (): QueryKey => ["coaching", "preferences"] as const,
   },

@@ -32,64 +32,27 @@ async def test_mental_log_crud_is_gone(client, auth_headers):
     assert res.status_code in {404, 405}
 
 
-async def test_focus_habits_seed_defaults_on_first_read(client, auth_headers):
-    res = await client.get("/api/mental/focus-habits", headers=auth_headers)
+async def test_focus_habits_are_gone(client, auth_headers):
+    """#557 removed focus habits: no endpoints, no seeding, no habits on the read models."""
+    for method, path in (
+        ("get", "/api/mental/focus-habits"),
+        ("post", "/api/mental/focus-habits"),
+        ("patch", "/api/mental/focus-habits/any"),
+        ("delete", "/api/mental/focus-habits/any"),
+        ("put", "/api/mental/focus-habits/any/completion?date=2026-06-27"),
+        ("delete", "/api/mental/focus-habits/any/completion?date=2026-06-27"),
+    ):
+        res = await client.request(method.upper(), path, headers=auth_headers)
+        assert res.status_code in {404, 405}, (method, path)
 
-    assert res.status_code == 200
-    assert [h["title"] for h in res.json()] == [
-        "Phone away",
-        "10m meditation",
-        "Site blocker on",
-    ]
-    assert all(h["active"] for h in res.json())
-
-
-async def test_focus_habit_completion_upserts_one_row_per_day(client, auth_headers):
-    habits = (await client.get("/api/mental/focus-habits", headers=auth_headers)).json()
-    habit_id = habits[0]["id"]
-
-    first = await client.put(
-        f"/api/mental/focus-habits/{habit_id}/completion?date=2026-06-27",
-        headers=auth_headers,
-    )
-    second = await client.put(
-        f"/api/mental/focus-habits/{habit_id}/completion?date=2026-06-27",
-        headers=auth_headers,
-    )
-
-    assert first.status_code == 200
-    assert second.status_code == 200
     dashboard = await client.get(
-        "/api/mental/focus-dashboard?date=2026-06-27",
-        headers=auth_headers,
+        "/api/mental/focus-dashboard?date=2026-06-27", headers=auth_headers
     )
-    done = [h for h in dashboard.json()["habits"] if h["id"] == habit_id]
-    assert len(done) == 1
-    assert done[0]["done"] is True
-    assert done[0]["source"] == "manual"
-
-
-async def test_focus_habit_delete_completion_unticks_auto_or_manual(client, auth_headers):
-    habits = (await client.get("/api/mental/focus-habits", headers=auth_headers)).json()
-    habit_id = habits[0]["id"]
-    await client.put(
-        f"/api/mental/focus-habits/{habit_id}/completion?date=2026-06-27",
-        headers=auth_headers,
-    )
-
-    res = await client.delete(
-        f"/api/mental/focus-habits/{habit_id}/completion?date=2026-06-27",
-        headers=auth_headers,
-    )
-
-    assert res.status_code == 200
-    dashboard = await client.get(
-        "/api/mental/focus-dashboard?date=2026-06-27",
-        headers=auth_headers,
-    )
-    habit = next(h for h in dashboard.json()["habits"] if h["id"] == habit_id)
-    assert habit["done"] is False
-    assert habit["source"] is None
+    overview = await client.get("/api/mental/focus-overview?date=2026-06-27", headers=auth_headers)
+    assert "habits" not in dashboard.json()
+    assert "habits" not in overview.json()
+    assert not hasattr(mental_service, "complete_focus_habits_from_journal")
+    assert not hasattr(mental_service, "ensure_default_focus_habits")
 
 
 @pytest.mark.parametrize(
@@ -395,33 +358,6 @@ async def test_focus_dashboard_merges_youtube_web_and_android(client, auth_heade
     assert top[0]["opens"] == 5
     assert top[0]["active_minutes"] == 17
     assert top[0]["context"] == "outside planned focus"
-
-
-async def test_focus_habit_crud(client, auth_headers):
-    created = await client.post(
-        "/api/mental/focus-habits",
-        headers=auth_headers,
-        json={"title": "Walk outside", "match_keywords": ["walked outside"]},
-    )
-    assert created.status_code == 200
-    habit_id = created.json()["id"]
-
-    patched = await client.patch(
-        f"/api/mental/focus-habits/{habit_id}",
-        headers=auth_headers,
-        json={"title": "Walk outdoors", "active": False},
-    )
-    assert patched.status_code == 200
-    assert patched.json()["title"] == "Walk outdoors"
-    assert patched.json()["active"] is False
-
-    deleted = await client.delete(f"/api/mental/focus-habits/{habit_id}", headers=auth_headers)
-    assert deleted.status_code == 200
-    dashboard = await client.get(
-        "/api/mental/focus-dashboard?date=2026-06-27",
-        headers=auth_headers,
-    )
-    assert all(h["id"] != habit_id for h in dashboard.json()["habits"])
 
 
 async def test_focus_target_follows_the_rule_weekdays(client, auth_headers, db):

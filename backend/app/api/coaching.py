@@ -40,6 +40,14 @@ from app.domains.coaching.day_items import (
 )
 from app.domains.coaching.day_line import day_line
 from app.domains.coaching.digest import coach_digest, pending_digest
+from app.domains.coaching.focus_models import (
+    FocusChangeOut,
+    FocusNextAcceptIn,
+    FocusNextAcceptOut,
+    FocusNextOut,
+    LessonOfferOut,
+    PatternSource,
+)
 from app.domains.coaching.methods import COACH_METHODS, method_is_enabled
 from app.domains.coaching.reasons import REASON_QUESTIONS, Reason
 from app.domains.coaching.resolve import resolve_item
@@ -242,6 +250,8 @@ class WeeklyReviewNumbersOut(BaseModel):
 class WeeklyReviewPatternOut(BaseModel):
     statement: str
     sample_size: int
+    #: The pattern's kind and measure (#557); ``None`` for patterns that predate it.
+    source: PatternSource | None = None
 
 
 class WeeklyReviewBehaviourOut(BaseModel):
@@ -268,6 +278,9 @@ class WeeklyReviewDraftOut(BaseModel):
     change: str | None = None
     behaviour: WeeklyReviewBehaviourOut | None = None
     as_of: str
+    #: Set when the review closes a week whose change held: "Keep it as a lesson".
+    #: Left off the wire when there is no offer (optional in the TS type).
+    lesson_offer: LessonOfferOut | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class StartWeeklyReviewIn(BaseModel):
@@ -300,6 +313,7 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
             WeeklyReviewPatternOut(
                 statement=draft.pattern.statement,
                 sample_size=draft.pattern.sample_size,
+                source=_pattern_source(getattr(draft.pattern, "source", None)),
             )
             if draft.pattern is not None
             else None
@@ -317,7 +331,21 @@ def _weekly_review_out(draft: WeeklyReviewDraft) -> WeeklyReviewDraftOut:
             else None
         ),
         as_of=draft.as_of.isoformat(),
+        lesson_offer=_lesson_offer(getattr(draft, "lesson_offer", None)),
     )
+
+
+def _pattern_source(value: object) -> PatternSource | None:
+    """A draft pattern's source, whichever form the domain holds it in."""
+    if value is None:
+        return None
+    return PatternSource.model_validate(value, from_attributes=True)
+
+
+def _lesson_offer(value: object) -> LessonOfferOut | None:
+    if value is None:
+        return None
+    return LessonOfferOut.model_validate(value, from_attributes=True)
 
 
 NEXT_STEP: dict[str, str] = {
@@ -701,3 +729,74 @@ async def rank_board_route(
 
 
 __all__ = ["router"]
+
+
+# --- focus coaching (#557) ---------------------------------------------------
+#
+# Contract routes for the Focus page. The reads land in ``coaching/focus.py``
+# (#557 T6); until then these stubs raise and the routes answer 501. Coaching
+# reads mental here, never the other way round.
+
+
+async def _focus_change(db: AsyncSession, user_id: str, today: date) -> FocusChangeOut:
+    raise NotImplementedError("focus change lands in #557 T6")
+
+
+async def _focus_next(db: AsyncSession, user_id: str, today: date) -> FocusNextOut:
+    raise NotImplementedError("focus next pattern lands in #557 T6")
+
+
+async def _accept_focus_next(
+    db: AsyncSession, user_id: str, today: date, payload: FocusNextAcceptIn
+) -> FocusNextAcceptOut:
+    raise NotImplementedError("focus pattern carry-in lands in #557 T6")
+
+
+def _focus_not_implemented(what: str) -> HTTPException:
+    logger.info("Coaching focus route not implemented yet: %s", what)
+    return HTTPException(status_code=501, detail=f"{what} is not available yet")
+
+
+@router.get("/focus/change", response_model=FocusChangeOut)
+async def get_focus_change_route(
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> FocusChangeOut:
+    """This week's change and whether it is working, as before-vs-since counts."""
+    try:
+        return await _focus_change(db, current_user.id, await user_today(db, current_user.id))
+    except NotImplementedError:
+        raise _focus_not_implemented("This week's change") from None
+
+
+@router.get("/focus/next", response_model=FocusNextOut)
+async def get_focus_next_route(
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> FocusNextOut:
+    """The one focus pattern to try next, or none before about two weeks of history."""
+    try:
+        return await _focus_next(db, current_user.id, await user_today(db, current_user.id))
+    except NotImplementedError:
+        raise _focus_not_implemented("Next to try") from None
+
+
+@router.post("/focus/next/accept", response_model=FocusNextAcceptOut)
+async def accept_focus_next_route(
+    payload: FocusNextAcceptIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> FocusNextAcceptOut:
+    """Carry the pattern (or a "why" theme) into the coming Weekly review."""
+    if payload.pattern_id is None and not (payload.theme or "").strip():
+        raise HTTPException(status_code=422, detail="Name a pattern_id or a theme")
+    try:
+        result = await _accept_focus_next(
+            db, current_user.id, await user_today(db, current_user.id), payload
+        )
+    except NotImplementedError:
+        raise _focus_not_implemented("Make this next week's change") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await db.commit()
+    return result

@@ -94,6 +94,9 @@ class WellbeingTrackedDomain(Base):
     category: Mapped[str] = mapped_column(String(50), nullable=False, default="other")
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     capture_titles: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: Whether opening this app or site during a focus block shows the pause (#557).
+    #: Category ``professional`` ("used for work") never pauses, whatever this says.
+    pause_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     __table_args__ = (

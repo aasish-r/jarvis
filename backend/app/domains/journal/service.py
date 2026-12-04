@@ -303,33 +303,11 @@ async def _finish_read(
     entry: InputSource,
     content_at_start: str,
     result: "JournalReadResult",
-    *,
-    past_day: bool,
 ) -> int:
-    """Record the snapshot and status, run the live-day side effects, and declare effects."""
+    """Record the snapshot and status, and declare effects."""
     entry.extraction_status = "extracted"
     entry.extracted_content = content_at_start
     await db.flush()
-
-    # A past day's entry must not complete today's focus habits.
-    if not past_day:
-        try:
-            from app.domains.mental.service import complete_focus_habits_from_journal
-
-            completed = await complete_focus_habits_from_journal(db, user_id, entry)
-            logger.info(
-                "Journal focus habit auto-completion entry=%s user=%s count=%d",
-                entry.id,
-                user_id,
-                completed,
-            )
-        except Exception:
-            logger.warning(
-                "Journal focus habit auto-completion failed entry=%s user=%s",
-                entry.id,
-                user_id,
-                exc_info=True,
-            )
 
     logger.info(
         "Journal read complete entry=%s user=%s call=%s notes=%d settled=%d corrected=%d "
@@ -407,7 +385,7 @@ async def trigger_extraction(
     past_day = await _is_past_day(db, user_id, entry, today)
     content_at_start = entry.content
     result = await _read(db, user_id, entry, targets, past_day=past_day)
-    return await _finish_read(db, user_id, entry, content_at_start, result, past_day=past_day)
+    return await _finish_read(db, user_id, entry, content_at_start, result)
 
 
 async def _recover_stuck_extractions(
@@ -559,7 +537,7 @@ async def read_past_entry(db: AsyncSession, user_id: str, entry: InputSource) ->
         return 0
     past_day = entry.date != await user_today(db, user_id)
     result = await _read(db, user_id, entry, targets, past_day=past_day)
-    return await _finish_read(db, user_id, entry, content_at_start, result, past_day=past_day)
+    return await _finish_read(db, user_id, entry, content_at_start, result)
 
 
 async def rebuild_extraction(db: AsyncSession, user_id: str, entry: InputSource) -> int:
