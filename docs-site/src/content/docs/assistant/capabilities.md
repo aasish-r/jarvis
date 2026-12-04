@@ -28,11 +28,11 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Calendar and focus](/modules/calendar/) | `planner.show_day` | `planner.create_slot` — Create a planner slot (focus or meeting) with start/end and optional tasks or goal. |
 | [Coaching](/modules/today/) | `coaching.board_context`, `coaching.methods`, `coaching.plan_vs_actual`, `coaching.review_day` | `coaching.review_week` — Run the weekly review in four steps. |
 | [Fitness](/modules/fitness/) | `fitness.deficit`, `fitness.weight_trend` | `fitness.log_workout` — Log a workout or activity (run, walk, gym, cycling, steps). |
+| [Focus](/modules/mental-health/) | `focus.week` | Read-only. The Focus page is a read model over planner blocks, tracked-app use and pause answers (#557); the Assistant reads it through focus.week, and the owner acts on it from the page and the Weekly review. Focus habits are gone: no /api/mental/focus-habits, no habit or completion tables, no seeded habits. |
 | [Goals](/modules/goals/) | `goals.list` | `goals.create` — Create a goal. |
 | [Health](/modules/whole-health/) | `health.summary` | `health.log_episode` — Log a symptom episode on the user's own health condition (created if new). |
 | [Journal](/modules/journal/) | `journal.read`, `journal.search` | `journal.append` — Append a passage to the user's journal for a day, creating the day's entry if needed. |
 | [Meals](/modules/fitness/) | `nutrition.log` | `nutrition.log_meal` — Log food or drink the user ate. |
-| Mental health logs | `focus.week` | Read-only. The Focus page is a read model over planner blocks, tracked-app use and pause answers (#557); the Assistant reads it through focus.week, and the owner acts on it from the page and the Weekly review. Focus habits are gone: no /api/mental/focus-habits, no habit or completion tables, no seeded habits. |
 | [Money](/modules/money/) | `finance.list_transactions`, `finance.summary` | `finance.log_expense` — Record a new expense or investment. |
 | [Notes](/modules/notes/) | `notes.comments`, `notes.lists`, `notes.search` | `notes.add` — Save one note — a candidate item the user is considering, or reference material — to a list, creating it if needed. |
 | [Notes — comments](/modules/notes/) | `notes.comments` | `notes.comment` — Add a comment (a thought, a thing to try, progress) to a note. |
@@ -197,6 +197,14 @@ More about this area: [Sleep](/modules/fitness/).
 | `sleep.summary` | Show the user's recent sleep as a summary. | Answers |
 | `sleep.delete_log` | Delete a sleep log. | Asks you first |
 
+### Focus
+
+More about this area: [Focus](/modules/mental-health/).
+
+| Action | What it does | Kind |
+| --- | --- | --- |
+| `focus.week` | Read how focus went this week, last week or a month. | Answers |
+
 ### Health
 
 More about this area: [Health](/modules/whole-health/).
@@ -254,12 +262,6 @@ More about this area: [Things Jarvis couldn't do](/modules/settings/).
 | Action | What it does | Kind |
 | --- | --- | --- |
 | `assistant.report_limitation` | Record an unmet request when no other tool can do it, then tell the user plainly you cannot help yet. | Answers |
-
-### Focus
-
-| Action | What it does | Kind |
-| --- | --- | --- |
-| `focus.week` | Read how focus went this week, last week or a month. | Answers |
 
 ## What it deliberately doesn't do
 
