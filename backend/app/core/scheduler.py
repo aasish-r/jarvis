@@ -7,7 +7,8 @@ separate thread and async DB calls would fail with "no running event loop."
 Jobs are registered in :func:`register_jobs`; each one is a thin wrapper that
 lazy-imports its domain service inside the function body (so module load order
 cannot create a cycle) and swallows/logs its own exceptions (Pitfall 10).
-``gcal_busy_sync`` refreshes the cached calendar busy rollup (#169). Journal
+``gcal_busy_sync`` refreshes the cached calendar busy rollup (#169).
+``focus_pause_themes`` folds near-duplicate focus pause theme labels (#557). Journal
 reads are not in ``register_jobs``: every journal write debounces its own
 one-shot run through :func:`schedule_journal_extraction` (#214), and the run is
 the Assistant reading the entry's new lines (#549, ADR-0059).
@@ -429,6 +430,31 @@ async def _purge_ai_llm_calls_job() -> None:
         logger.exception("AI LLM call telemetry purge job failed")
 
 
+async def _focus_pause_themes_job(now: datetime | None = None) -> None:
+    """Daily: fold near-duplicate focus pause theme labels, keeping the owner's words (#557).
+
+    One session and commit per owner, so one owner's failure (logged, swallowed)
+    cannot roll back another's relabelling.
+    """
+    from app.core.db import async_session
+    from app.domains.mental.pause_themes import consolidate_user_themes, users_with_themes
+
+    instant = now or datetime.now(UTC)
+    try:
+        async with async_session() as db:
+            user_ids = await users_with_themes(db, now=instant)
+    except Exception:
+        logger.exception("Focus pause themes job could not list owners")
+        return
+    for user_id in user_ids:
+        try:
+            async with async_session() as db:
+                await consolidate_user_themes(db, user_id, now=instant)
+                await db.commit()
+        except Exception:
+            logger.exception("Focus pause themes job failed user=%s", user_id)
+
+
 def register_jobs() -> None:
     """Idempotently register all in-process cron jobs.
 
@@ -520,6 +546,14 @@ def register_jobs() -> None:
         _purge_ai_llm_calls_job,
         trigger=CronTrigger.from_crontab("25 4 * * *"),
         id="purge_ai_llm_calls",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        _focus_pause_themes_job,
+        trigger=CronTrigger.from_crontab("40 3 * * *"),
+        id="focus_pause_themes",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

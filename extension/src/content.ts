@@ -6,6 +6,76 @@
 // and posts SCROLL_BURST messages to the background SW with the total
 // distance scrolled in pixels for the window.
 
+import pauseCss from "./pause.css?inline";
+import { showPauseCard, type PauseView } from "./pause";
+import type { PauseReply } from "./api";
+
+// ─── the pause card (#557) ─────────────────────────────────────────────────
+// The background SW decides from its cached focus windows (no network wait);
+// we only draw the card and relay the owner's choice back.
+
+let closeCard: (() => void) | null = null;
+
+type CheckResp = { ok: boolean; view?: PauseView | null };
+type SubmitResp = { ok: boolean; reply?: PauseReply | null };
+
+async function checkPause(): Promise<void> {
+  if (closeCard) return;
+  if (location.protocol !== "http:" && location.protocol !== "https:") return;
+  let resp: CheckResp | undefined;
+  try {
+    resp = (await chrome.runtime.sendMessage({
+      type: "PAUSE_CHECK",
+      host: location.hostname,
+    })) as CheckResp | undefined;
+  } catch {
+    return; // SW unavailable: never block the page
+  }
+  const view = resp?.view;
+  if (!view || closeCard) return;
+  const shownAt = new Date().toISOString();
+  const submit = (
+    outcome: "back" | "skip" | "answered",
+    extra: { answer?: string; shortcut?: string } = {},
+  ): Promise<SubmitResp | undefined> =>
+    chrome.runtime
+      .sendMessage({
+        type: "PAUSE_SUBMIT",
+        outcome,
+        view,
+        occurred_at: shownAt,
+        ...extra,
+      })
+      .catch(() => undefined) as Promise<SubmitResp | undefined>;
+
+  closeCard = showPauseCard(view, pauseCss, {
+    onAnswer: async (input) => (await submit("answered", input))?.reply ?? null,
+    onSkip: () => {
+      closeCard = null;
+      void submit("skip");
+    },
+    onBack: (answered) => {
+      closeCard = null;
+      if (!answered) void submit("back");
+      void chrome.runtime.sendMessage({ type: "PAUSE_CLOSE_TAB" }).catch(() => {});
+    },
+    onSplit: (taskId) => {
+      void chrome.runtime
+        .sendMessage({ type: "PAUSE_OPEN_PLANNER", task_id: taskId })
+        .catch(() => {});
+    },
+    // Every way out ("Open … for N min" included) lets this tab pause again later.
+    onClosed: () => {
+      closeCard = null;
+    },
+  });
+}
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "PAUSE_CHECK") void checkPause();
+});
+void checkPause();
+
 (() => {
   // Cheap allowlist check — we ask the background SW once for the allowlist
   // and bail if the current domain doesn't match. We deliberately avoid

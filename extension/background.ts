@@ -12,10 +12,15 @@
 
 import {
   getConfig,
+  getPauseContext,
   postEvents,
+  postPause,
+  type PauseOutcome,
+  type PauseReply,
   type WellbeingEvent,
 } from "./src/api";
 import { extractDomain, isAllowed } from "./src/classifier";
+import { decidePause, type PauseView } from "./src/pause";
 import {
   count,
   enqueue,
@@ -23,6 +28,11 @@ import {
   removeIds,
 } from "./src/queue";
 import {
+  getJarvisUrl,
+  getOpenUntil,
+  getPauseCache,
+  setOpenUntil,
+  setPauseCache,
   getStoredConfig,
   setLastFlushAt,
   setQueuedCount,
@@ -175,8 +185,16 @@ async function evaluateActiveTab(reason: string): Promise<void> {
 
 // ─── chrome.* listeners ────────────────────────────────────────────────────
 
-chrome.tabs.onActivated.addListener(async () => {
+chrome.tabs.onActivated.addListener(async (info) => {
   await evaluateActiveTab("tab_activated");
+  // Refresh focus windows, then ask the tab to re-check: a block that started
+  // while the tab sat open pauses it on the next visit.
+  await refreshPauseContext(PAUSE_ACTIVATION_MIN_AGE_MS);
+  try {
+    await chrome.tabs.sendMessage(info.tabId, { type: "PAUSE_CHECK" });
+  } catch {
+    // No content script on this page (chrome://, store, etc.).
+  }
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
@@ -307,6 +325,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: true });
         return;
       }
+      if (message?.type === "PAUSE_CHECK") {
+        const view = await pauseViewFor(sender.tab, message.host as string);
+        sendResponse({ ok: true, view });
+        return;
+      }
+      if (message?.type === "PAUSE_SUBMIT") {
+        sendResponse(await submitPause(sender.tab, message));
+        return;
+      }
+      if (message?.type === "PAUSE_CLOSE_TAB") {
+        if (sender.tab?.id !== undefined) await chrome.tabs.remove(sender.tab.id);
+        sendResponse({ ok: true });
+        return;
+      }
+      if (message?.type === "PAUSE_OPEN_PLANNER") {
+        await openPlanner(message.task_id as string);
+        sendResponse({ ok: true });
+        return;
+      }
       if (message?.type === "SCROLL_BURST") {
         await handleScrollBurst(
           sender.tab,
@@ -336,6 +373,109 @@ async function handleScrollBurst(
     title: tab.title ?? undefined,
     data: { distance_px: Math.round(distancePx) },
   });
+}
+
+// ─── the pause (#557) ──────────────────────────────────────────────────────
+// Decide from the cached focus windows so the card never waits on the network
+// when a block is running. The cache is refreshed on the alarm cadence and on
+// tab activation. Outside focus nothing pauses and nothing is asked.
+
+const PAUSE_ACTIVATION_MIN_AGE_MS = 10_000;
+const PAUSE_STALE_MS = 60_000;
+const PAUSE_REFRESH_TIMEOUT_MS = 1_500;
+
+async function refreshPauseContext(minAgeMs = 0): Promise<void> {
+  if (!(await isConnected())) return;
+  const cached = await getPauseCache();
+  if (cached && Date.now() - cached.fetchedAt < minAgeMs) return;
+  try {
+    const ctx = await getPauseContext();
+    await setPauseCache(ctx, Date.now());
+  } catch (e) {
+    console.warn("pause context refresh failed", e);
+  }
+}
+
+async function pauseViewFor(
+  tab: chrome.tabs.Tab | undefined,
+  host: string,
+): Promise<PauseView | null> {
+  if (!tab || tab.incognito || !host || !(await isConnected())) return null;
+  const h = host.toLowerCase().replace(/^www\./, "");
+  let cached = await getPauseCache();
+  let view = decidePause(
+    cached?.context ?? null,
+    h,
+    Date.now(),
+    await getOpenUntil(),
+  );
+  // The cache says nothing is running; if it is stale a block may have
+  // started since. One quick look, bounded so the page is never held up.
+  if (!view && (!cached || Date.now() - cached.fetchedAt > PAUSE_STALE_MS)) {
+    await Promise.race([
+      refreshPauseContext(),
+      new Promise((r) => setTimeout(r, PAUSE_REFRESH_TIMEOUT_MS)),
+    ]);
+    cached = await getPauseCache();
+    view = decidePause(
+      cached?.context ?? null,
+      h,
+      Date.now(),
+      await getOpenUntil(),
+    );
+  }
+  return view;
+}
+
+async function submitPause(
+  tab: chrome.tabs.Tab | undefined,
+  message: {
+    outcome: PauseOutcome;
+    view: PauseView;
+    occurred_at?: string;
+    answer?: string;
+    shortcut?: string;
+  },
+): Promise<{ ok: boolean; reply: PauseReply | null }> {
+  const { outcome, view } = message;
+  const host =
+    extractDomain(tab?.url ?? undefined) ?? view.domainKey;
+  let reply: PauseReply | null = null;
+  let openMinutes = view.openMinutes;
+  try {
+    const res = await postPause({
+      outcome,
+      platform: "web",
+      domain: host,
+      time_block_id: view.timeBlockId,
+      occurred_at: message.occurred_at,
+      ...(outcome === "answered"
+        ? { answer: message.answer, shortcut: message.shortcut }
+        : {}),
+    });
+    reply = res.reply;
+    openMinutes = res.open_minutes;
+  } catch (e) {
+    // The pause never blocks: if Jarvis is unreachable the site still opens.
+    console.warn("pause post failed", e);
+  }
+  // Skip and answer let the site open for a while without pausing again.
+  if (outcome !== "back") {
+    const now = Date.now();
+    await setOpenUntil(view.domainKey, now + openMinutes * 60_000, now);
+  }
+  return { ok: true, reply };
+}
+
+// The frontend lives on the API origin in production; locally it is Vite's 5173.
+async function openPlanner(taskId: string): Promise<void> {
+  const api = await getJarvisUrl();
+  if (!api) return;
+  const u = new URL(api);
+  if (u.hostname === "localhost" || u.hostname === "127.0.0.1") u.port = "5173";
+  u.pathname = "/planner";
+  u.search = `?split_task=${encodeURIComponent(taskId)}`;
+  await chrome.tabs.create({ url: u.toString() });
 }
 
 // ─── flush ─────────────────────────────────────────────────────────────────
@@ -407,6 +547,7 @@ async function registerFlushAlarm(seconds: number): Promise<void> {
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== FLUSH_ALARM) return;
+  await refreshPauseContext();
   await flush();
 });
 
@@ -426,6 +567,7 @@ chrome.runtime.onStartup.addListener(async () => {
     cfg.flushIntervalSeconds || DEFAULT_FLUSH_INTERVAL_SECONDS,
   );
   // Drain anything that was queued before we shut down.
+  await refreshPauseContext();
   await flush();
   await evaluateActiveTab("startup");
 });
@@ -446,6 +588,7 @@ chrome.runtime.onSuspend.addListener(() => {
       cfg.flushIntervalSeconds || DEFAULT_FLUSH_INTERVAL_SECONDS,
     );
     if (cfg.deviceToken && cfg.jarvisUrl) {
+      void refreshPauseContext(PAUSE_ACTIVATION_MIN_AGE_MS);
       await evaluateActiveTab("sw_cold_start");
     }
     await logQueueDepth();

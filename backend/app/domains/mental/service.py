@@ -1,12 +1,15 @@
 import re
-from datetime import date, timedelta
+from collections import defaultdict
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cross_domain_reads import YOUTUBE_ANDROID, YOUTUBE_WEB, source_label
 from app.core.time import day_bounds, to_local, user_tz
+from app.domains.memory.models import Memory
 from app.domains.memory.service import list_memories
+from app.domains.mental.reality_overlay import load_focus_facts
 from app.domains.mental.schemas import (
     FocusFollowThrough,
     FocusPlanVsReality,
@@ -14,8 +17,9 @@ from app.domains.mental.schemas import (
     FocusTrend,
     FocusTrendDay,
 )
-from app.domains.planner.models import SessionFeedback, TimeBlock
+from app.domains.planner.models import TimeBlock
 from app.domains.planner.service import list_slots_for_day
+from app.domains.wellbeing.models import WellbeingDailyRollup
 from app.domains.wellbeing.service import planner_day_wellbeing
 from app.domains.wellbeing.service import summary as wellbeing_summary
 
@@ -110,6 +114,30 @@ def _rule_applies_on(schedule: dict | None, weekday: int) -> bool:
         return weekday in {int(day) for day in weekdays}
     except (TypeError, ValueError):
         return True
+
+
+def focus_rules(memories: list[Memory]) -> list[tuple[Memory, int]]:
+    """Active rule memories about how the owner plans that state a daily focus target.
+
+    Only Planning rules (or ones the owner put Everywhere) count; a Money or Health
+    rule never sets a focus target. Each is paired with its target in minutes.
+    """
+    return [
+        (memory, target)
+        for memory in memories
+        if memory.status == "active"
+        and memory.kind == "rule"
+        and memory.domain in ("planning", "everywhere")
+        and (target := parse_daily_focus_target(memory.text)) is not None
+    ]
+
+
+def focus_target_on(rules: list[tuple[Memory, int]], day: date) -> int | None:
+    """The day's target: the highest among the rules that apply that weekday."""
+    return max(
+        (target for memory, target in rules if _rule_applies_on(memory.schedule, day.weekday())),
+        default=None,
+    )
 
 
 async def list_focus_rule_evidence(
@@ -238,101 +266,91 @@ async def compute_follow_through(
     return FocusFollowThrough(done=done, dropped=dropped, rate=(done / total) if total else 0.0)
 
 
-async def _day_ratings(
-    db: AsyncSession, user_id: str, start: date, end: date
-) -> dict[date, tuple[float | None, float | None]]:
-    start_utc, _ = await day_bounds(db, user_id, start)
-    _, end_utc = await day_bounds(db, user_id, end)
+async def compute_trend(
+    db: AsyncSession, user_id: str, start: date, end: date, *, now: datetime | None = None
+) -> FocusTrend:
+    """The focus trend over the local days ``start``..``end``.
+
+    One batched read for the whole run (blocks and check-ins, wellbeing events,
+    daily rollups, rule memories): the cost does not grow with the number of days.
+    Distraction is tracked-app use *inside a focus block*; ``day_distraction_minutes``
+    is the day's whole tracked time and is reported beside it, not called distraction.
+    """
+    facts = await load_focus_facts(db, user_id, start, end, now=now)
     tz = await user_tz(db, user_id)
-    rows = await db.execute(
-        select(
-            TimeBlock.starts_at,
-            SessionFeedback.focus_rating,
-            SessionFeedback.work_rating,
-        )
-        .join(TimeBlock, TimeBlock.id == SessionFeedback.time_block_id)
-        .where(
-            SessionFeedback.user_id == user_id,
-            TimeBlock.starts_at >= start_utc,
-            TimeBlock.starts_at < end_utc,
+    rules = focus_rules(await list_memories(db, user_id, status="active"))
+    follow_through = await compute_follow_through(db, user_id, start, end)
+
+    rollup_rows = await db.execute(
+        select(WellbeingDailyRollup).where(
+            WellbeingDailyRollup.user_id == user_id,
+            WellbeingDailyRollup.date >= start,
+            WellbeingDailyRollup.date <= end,
         )
     )
-    buckets: dict[date, dict[str, list[int]]] = {}
-    for starts_at, focus_rating, work_rating in rows.all():
-        if focus_rating is None or work_rating is None:
-            continue
-        # A stored block start is UTC; the trend is a local-day chart.
-        key = to_local(starts_at, tz).date()
-        bucket = buckets.setdefault(key, {"focus": [], "work": []})
-        bucket["focus"].append(int(focus_rating))
-        bucket["work"].append(int(work_rating))
-
-    out: dict[date, tuple[float | None, float | None]] = {}
-    for key, ratings in buckets.items():
-        focus = ratings["focus"]
-        work = ratings["work"]
-        out[key] = (
-            (sum(focus) / len(focus)) if focus else None,
-            (sum(work) / len(work)) if work else None,
-        )
-    return out
-
-
-async def compute_trend(db: AsyncSession, user_id: str, start: date, end: date) -> FocusTrend:
-    ratings_by_day = await _day_ratings(db, user_id, start, end)
-    follow_through = await compute_follow_through(db, user_id, start, end)
-    wellbeing = await wellbeing_summary(db, user_id, start, end)
-
+    day_seconds: dict[date, int] = defaultdict(int)
+    opens_by_source: dict[tuple, int] = defaultdict(int)
+    for rollup in rollup_rows.scalars().all():
+        day_seconds[rollup.date] += rollup.active_seconds
+        opens_by_source[(rollup.platform, rollup.domain, rollup.app_package)] += rollup.opens_count
     top_ruptures = [
-        FocusRupture(
-            label=item.get("domain") or item.get("app_package") or "Unknown",
-            opens=int(item.get("opens", 0)),
-        )
-        for item in sorted(
-            wellbeing.get("by_domain", []),
-            key=lambda item: int(item.get("opens", 0)),
-            reverse=True,
+        FocusRupture(label=domain or package or "Unknown", opens=opens)
+        for (_, domain, package), opens in sorted(
+            opens_by_source.items(), key=lambda item: item[1], reverse=True
         )[:3]
-        if int(item.get("opens", 0)) > 0
+        if opens > 0
     ]
 
-    days: list[FocusTrendDay] = []
-    quality_values = [
-        focus_quality for focus_quality, _ in ratings_by_day.values() if focus_quality is not None
-    ]
+    planned: dict[date, int] = defaultdict(int)
+    focused: dict[date, int] = defaultdict(int)
+    in_block_minutes: dict[date, int] = defaultdict(int)
+    in_block_opens: dict[date, int] = defaultdict(int)
+    ratings: dict[date, tuple[list[int], list[int]]] = {}
+    for block in facts.blocks:
+        local_day = to_local(block.start, tz).date()
+        if block.status != "cancelled":
+            planned[local_day] += block.planned_minutes
+        if block.counts:
+            focused[local_day] += block.focused_minutes
+            in_block_minutes[local_day] += _minutes(block.distraction_seconds)
+            in_block_opens[local_day] += len(block.opens)
+        if block.focus_rating is not None and block.work_rating is not None:
+            focus_list, work_list = ratings.setdefault(local_day, ([], []))
+            focus_list.append(block.focus_rating)
+            work_list.append(block.work_rating)
+    day_ratings = {
+        day: (sum(focus) / len(focus), sum(work) / len(work))
+        for day, (focus, work) in ratings.items()
+    }
+    quality_values = [quality for quality, _ in day_ratings.values()]
     baseline = (sum(quality_values) / len(quality_values)) if quality_values else None
 
-    current = start
+    days: list[FocusTrendDay] = []
     planned_total = 0
     focused_total = 0
     tracked_days = 0
+    current = start
     while current <= end:
-        dashboard = await get_focus_dashboard(db, user_id, current)
-        summary = await get_focus_summary(db, user_id, current)
-        day_wellbeing = await wellbeing_summary(db, user_id, current, current)
-        day_ratings = ratings_by_day.get(current, (None, None))
-        focus_quality = day_ratings[0]
-        planned = int(dashboard["stats"]["planned_focus_minutes"])
-        focused = int(dashboard["stats"]["actual_focus_minutes"])
-        planned_total += planned
-        focused_total += focused
-        day_distraction_minutes = int(day_wellbeing.get("totals", {}).get("active_seconds", 0) / 60)
-        if planned or focused or day_distraction_minutes or summary["in_block_distraction_minutes"]:
+        focus_quality, work_quality = day_ratings.get(current, (None, None))
+        day_minutes = int(day_seconds.get(current, 0) / 60)
+        planned_total += planned[current]
+        focused_total += focused[current]
+        if planned[current] or focused[current] or day_minutes or in_block_minutes[current]:
             tracked_days += 1
         days.append(
             FocusTrendDay(
                 day=current.isoformat(),
                 focus_quality=focus_quality,
-                work_quality=day_ratings[1],
-                planned_min=planned,
-                focused_min=focused,
-                opens=int(dashboard["stats"]["distraction_opens"]),
+                work_quality=work_quality,
+                planned_min=planned[current],
+                focused_min=focused[current],
+                opens=in_block_opens[current],
                 below_baseline=bool(
                     baseline is not None and focus_quality is not None and focus_quality < baseline
                 ),
-                required_focus_minutes=summary["required_focus_minutes"],
-                in_block_distraction_minutes=summary["in_block_distraction_minutes"],
-                day_distraction_minutes=day_distraction_minutes,
+                required_focus_minutes=focus_target_on(rules, current),
+                in_block_distraction_minutes=in_block_minutes[current],
+                day_distraction_minutes=day_minutes,
             )
         )
         current += timedelta(days=1)

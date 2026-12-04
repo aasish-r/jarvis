@@ -125,3 +125,94 @@ export async function getConfig(): Promise<ConfigResponse> {
   }
   return (await res.json()) as ConfigResponse;
 }
+
+// ─── the pause (#557) ──────────────────────────────────────────────────────
+
+export type PauseWindow = {
+  time_block_id: string;
+  title: string;
+  starts_at: string; // ISO UTC
+  ends_at: string; // ISO UTC
+  source: "planned" | "session";
+};
+
+export type PauseTrackedItem = {
+  id: string;
+  kind: "web" | "android";
+  domain: string | null;
+  app_package: string | null;
+  label: string;
+  pauses: boolean;
+};
+
+export type PauseContext = {
+  now: string;
+  running: PauseWindow | null;
+  minutes_left: number | null;
+  windows: PauseWindow[];
+  change: string | null;
+  shortcuts: string[];
+  tracked: PauseTrackedItem[];
+  open_minutes: number;
+};
+
+export type PauseOutcome = "back" | "skip" | "answered";
+
+export type PauseRequest = {
+  outcome: PauseOutcome;
+  platform: "web";
+  domain: string;
+  time_block_id?: string | null;
+  occurred_at?: string;
+  answer?: string;
+  shortcut?: string;
+};
+
+export type PauseReply = {
+  headline: string;
+  body: string;
+  action: { kind: "split_task"; task_id: string; task_title: string } | null;
+};
+
+export type PauseResponse = {
+  id: string;
+  outcome: PauseOutcome;
+  reply: PauseReply | null;
+  theme: string | null;
+  open_minutes: number;
+};
+
+async function authed(): Promise<{ url: string; token: string }> {
+  const url = await getJarvisUrl();
+  const token = await getDeviceToken();
+  if (!url || !token) {
+    throw new ApiError(0, "Not connected — missing jarvis_url or device_token");
+  }
+  return { url, token };
+}
+
+/** GET /api/mental/pause/context — device-token auth. */
+export async function getPauseContext(): Promise<PauseContext> {
+  const { url, token } = await authed();
+  const res = await fetch(joinUrl(url, "/api/mental/pause/context"), {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new ApiError(res.status, await readBody(res));
+  return (await res.json()) as PauseContext;
+}
+
+/** POST /api/mental/pause — device-token auth. Records the owner's choice. */
+export async function postPause(body: PauseRequest): Promise<PauseResponse> {
+  const { url, token } = await authed();
+  const res = await fetch(joinUrl(url, "/api/mental/pause"), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new ApiError(res.status, await readBody(res));
+  return (await res.json()) as PauseResponse;
+}
