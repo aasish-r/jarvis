@@ -46,12 +46,21 @@ push and no prompt are wired here.
 - `context.py` — `CoachContext` (`db`, `user_id`, `today`, `tz`) and
   `coach_context(...)`, built through the ADR-0008 clock seam.
 - `reads.py` — `SignalRead` type alias, `SIGNAL_READS: tuple[SignalRead, ...]`
-  (the explicit extension point, no registry), and the six registered
+  (the explicit extension point, no registry), and the seven registered
   detectors: #195's `timetable_gap_read`, #178's `read_missed_reason_mix`
   (now fed by cancel/skip reasons), #197's `free_block_read`, the domain's own
   `health_context_read` (#187), #198's `sleep_deviation_read` (which injects the
   declared sleep windows from `timetable.service` so the sleep domain never
-  imports the timetable domain) and #222's `task_stale_read`.
+  imports the timetable domain), #222's `task_stale_read` and #557's
+  `focus_pattern_read` (detectors in `focus.py`).
+- `focus.py` — coaching on focus (#557): the focus pattern detectors, `focus_next`
+  (the one pattern for "Next to try"), `accept_focus_next` / `carry_into_review`
+  (the carry-in), `focus_change` (this week's change, before vs since) and
+  `lesson_offer`. Reads mental (`reality_overlay.load_focus_facts`,
+  `pause_themes.read_theme_summary`, `FocusPause`); mental never imports it. See
+  *Focus coaching*.
+- `focus_models.py` — the #557 response shapes (`FocusChangeOut`, `FocusNextOut`,
+  `FocusPatternOut`, `PatternSource`, `FocusCount`, `LessonOfferOut`, …).
 - `task_stale.py` — the board's stale-card detector (#222): an open task parked
   (unscheduled or carried) at least 14 days or explicitly moved at least three
   times, stated with the real number, at priority 250 and a seven-day cooldown.
@@ -504,8 +513,8 @@ no fifth WOOP turn (Ruling 2).
 | Step | What the user sees | What the server does |
 | --- | --- | --- |
 | 1 | planned / done / dropped / open | counts only — never a score, rate or target |
-| 2 | one pattern, stated with its sample size | computed once from the week's own records |
-| 3 | one change | requires a non-empty sentence |
+| 2 | one pattern, stated with its sample size | computed once from the week's own records, or a focus pattern (#557) |
+| 3 | one change | requires a non-empty sentence; a focus pattern pre-fills it |
 | 4 | behaviour + anchor + bad-day minimum + if–then | creates one series and one contract |
 
 - **Draft and resume, never a read-time side effect.** `CoachWeeklyReview` is
@@ -530,7 +539,13 @@ no fifth WOOP turn (Ruling 2).
   (≥2 items with a reason, dominant ≥2), then the weekday the unfinished items
   fell on (≥2), then the plain done-of-planned count. Every branch states its
   occurrence count; an empty week says "nothing was planned" with sample size 0.
-  No calendar window and no percentage (Ruling 3).
+  No calendar window and no percentage (Ruling 3). Since #557 a reason pattern
+  still wins, but otherwise the review may pick a **focus pattern** on its own:
+  the one the one-signal rule selects as of the end of the reviewed week. A
+  pattern the owner carried in from the Focus page always takes step 2. The
+  stored `pattern` keeps its `source` (kind + measure; planning patterns are
+  `reason`/`planning` with `done_rate`), and a focus pattern its
+  `proposed_change` and `pattern_id`.
 - **Behaviour is a series.** Step 4 creates an ordinary `SlotSeries` through
   `planner.create_series` — no second behaviour object — with a weekly Monday
   09:00 placeholder (the anchor text is the real cue; the user can retime the
@@ -556,6 +571,64 @@ no fifth WOOP turn (Ruling 2).
   that surface it keeps only a started, unfinished review so that review can be
   resumed, and hides an untouched or finished one.
 - **Writes** declare `coaching`, and the series writes also declare `dayPlan`.
+
+## Focus coaching (#557)
+
+Coaching reads mental, never the other way round. Everything below lives in
+`focus.py` and is served by `GET /api/coaching/focus/change`,
+`GET /api/coaching/focus/next` and `POST /api/coaching/focus/next/accept`
+(`app/api/coaching.py`, JWT or device token).
+
+- **Focus patterns** are Coaching Signals (`PRIORITY_PATTERN`, 14-day cooldown),
+  read over the last 28 completed days and silent until the first focus block
+  that was not dropped is 14 days old. Each states its sample size, has a
+  minimum, proposes one change and carries a `source`:
+  - *timing* (`focus_timing:focus_slot:<slot>`) — clean blocks (no in-block
+    distracting open) by local start: morning < 12:00, afternoon < 17:00,
+    evening. Two slots with ≥ 5 blocks each whose clean shares differ by ≥ 0.3:
+    "Morning blocks clean 9 of 11; afternoon 3 of 9." Measure `clean_blocks` in
+    the weaker slot.
+  - *breaker app* (`focus_breaker_app:focus_app:<label>`) — of the last 6
+    counted blocks, the app that broke ≥ 3 (a block's breaker is its in-block open
+    with the most time inside it; work items never break a block): "Instagram
+    broke 4 of your last 6 focus blocks." Measure `app_breaks`.
+  - *pause theme* (`focus_pause_theme:focus_theme:<label>`) — the top "why"
+    theme once the period has ≥ 10 answers and the theme ≥ 3: "17 of your 51
+    answers at the pause: “not sure how to start”." Measure `theme_answers`; the
+    theme's coaching `reason` travels with it, and its proposed change is the
+    theme's `make_change` idea or the reason's.
+  `focus_pattern_read` puts them on `SIGNAL_READS` (gated on
+  `calendar_timetable`); `/focus/next` returns the one `select_signal` picks
+  among them (it writes state rows like any selection, never a raise).
+- **Carry-in.** `/focus/next/accept` takes a `pattern_id` (from "Next to try")
+  or a `theme` label ("Make this next week's change" on a "why" theme; matched
+  case-insensitively). It stores the pattern, marked `carried`, on the coming
+  review's row — the review held at this week's weekly moment (the current
+  week), or the next week's when that review is already past step 2 — and
+  nothing else: `numbers` stay unset until the review starts (`current_review`
+  then stores them; a read computes them without storing). Until step 2 is
+  confirmed the carried pattern is recomputed on every read, so its numbers
+  are the weekly moment's, never the accept's; confirming step 2 stores them.
+  Step 3 is pre-filled (`draft.change`) with the proposed change until answered.
+  404 when the pattern is no longer showing or the theme is unknown.
+- **This week's change.** The contract whose `week_start` is the Monday before
+  the current week (a contract's week is the reviewed week; mental's pause
+  context reads it the same way). "Before" is that reviewed week; "since" runs
+  from the current Monday to today. The measure is the review's focus pattern
+  (`clean_blocks`, `app_breaks`, `theme_answers`) or, for a freely typed change
+  (or one made from a planning pattern), `in_focus_distraction`: opens that
+  started inside focus and their in-focus minutes. Counts only, e.g.
+  "afternoon blocks clean: 1 of 6 before, 2 of 3 since" or "opens during focus:
+  14 (95 min) in 7 days before, 3 (12 min) in 4 days since".
+- **Lesson offer.** The draft for week W carries `lesson_offer` when the change
+  that ran in W (the contract of W − 7) held: before is W − 7, since is W up to
+  today (≥ 5 days), and the measure improved (a higher clean or done share,
+  fewer breaks or theme answers, fewer opens a day with no more minutes a day).
+  The offer is `For focus, this works: <behaviour>.` with the comparison as its
+  quote, and it disappears once an active lesson with that text exists.
+  `WeeklyReviewCoach` shows "Keep it as a lesson", which saves it through the
+  ordinary `POST /api/memories` as a Planning lesson (the text names focus, so
+  the Focus page's "What works for you" lists it).
 
 ## Health and period context (#187)
 
@@ -727,7 +800,13 @@ mutation.
   free window, hide at zero, no question).
 - `backend/tests/domains/test_coaching_weekly_review.py` (#188: counts not a
   score, pattern sample size, step order, exactly one series and contract, retry
-  idempotence, owner scoping, empty week).
+  idempotence, owner scoping, empty week; #557: step 2 picks a focus pattern
+  and pre-fills step 3, a reason pattern keeps its source, the lesson offer on
+  the draft and on the wire).
+- `backend/tests/domains/test_coaching_focus.py` (#557: each detector with its
+  minimum, the two-week gate, carry-in by pattern and by theme with numbers
+  recomputed until step 2, 404/422, this week's change from a pattern and typed
+  freely, the lesson offer held / not held / already saved).
 - `backend/tests/test_capabilities_coaching_day.py` (`coaching.review_day`,
   `coaching.plan_vs_actual`, the view entry, `context.today`).
 - `backend/tests/test_capabilities_coaching_review.py` (`coaching.review_week`
