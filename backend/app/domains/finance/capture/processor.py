@@ -61,6 +61,7 @@ from app.domains.finance.capture import (
     card_statements,
     cas_import,
     cashback,
+    debit_card_repair,
     fastag,
     history,
     investments,
@@ -580,6 +581,7 @@ def build_candidate(
         account_id=account.id if account is not None else None,
         account_institution=assessment.institution,
         account_tail=assessment.account_tail,
+        balance_minor=assessment.balance_minor if assessment.balance_verified else None,
         stage_reason=stage_reason,
         stage_reasons=tuple(open_reasons),
         review_question=question,
@@ -1179,6 +1181,7 @@ async def run_after_sync(db: AsyncSession, user_id: str) -> None:
         await process_pending(db, user_id)
     except Exception:  # noqa: BLE001
         logger.exception("finance email extraction after sync failed user=%s", user_id)
+    await debit_card_repair.run_once(db, user_id)  # #566: once per owner, never raises
     try:
         await cas_import.process_statements(db, user_id)
     except Exception:  # noqa: BLE001

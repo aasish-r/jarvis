@@ -21,6 +21,7 @@ a report.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -41,7 +42,7 @@ from app.domains.finance.capture.candidate import (
     normalize_merchant,
     suggest_head_name,
 )
-from app.domains.finance.capture.crypto import encrypt_body
+from app.domains.finance.capture.crypto import decrypt_body, encrypt_body
 from app.domains.finance.capture.models import (
     CANDIDATE_KINDS,
     FinanceCaptureCandidate,
@@ -712,6 +713,53 @@ async def _without_distinct_reference(
     return [row for row in rows if not theirs.get(row.id) or mine in theirs[row.id]]
 
 
+def stated_balance(record: FinanceSourceRecord | None) -> int | None:
+    """The available / after balance a stored alert states and code verified, else ``None``.
+
+    Read from the record's stored extraction (its assessment); never the model's say-so.
+    """
+    if record is None or not record.extraction_encrypted:
+        return None
+    try:
+        assessment = json.loads(decrypt_body(record.extraction_encrypted)).get("assessment") or {}
+    except Exception:  # noqa: BLE001 - unreadable evidence states nothing
+        return None
+    value = assessment.get("balance_minor")
+    return value if assessment.get("balance_verified") and isinstance(value, int) else None
+
+
+async def _without_different_balance(
+    db: AsyncSession,
+    user_id: str,
+    balance_minor: int | None,
+    rows: list[FinanceTransaction],
+) -> list[FinanceTransaction]:
+    """Drop the rows whose own alert states a different balance than the candidate's.
+
+    Two alerts on one account that each state the balance after the money moved, and
+    differ, are two transactions even with the same amount, day and payee (#566). Only
+    when both sides state one; a side without proves nothing.
+    """
+    if balance_minor is None or not rows:
+        return rows
+    kept = []
+    for row in rows:
+        record = None
+        if row.external_ref:
+            result = await db.execute(
+                select(FinanceSourceRecord).where(
+                    FinanceSourceRecord.user_id == user_id,
+                    FinanceSourceRecord.source == row.source,
+                    FinanceSourceRecord.external_message_id == row.external_ref,
+                )
+            )
+            record = result.scalar_one_or_none()
+        theirs = stated_balance(record)
+        if theirs is None or theirs == balance_minor:
+            kept.append(row)
+    return kept
+
+
 async def _find_exact_match(
     db: AsyncSession,
     user_id: str,
@@ -721,6 +769,7 @@ async def _find_exact_match(
     exclude_transaction_id: str | None = None,
     direction: str | None = None,
     flow: str | None = None,
+    balance_minor: int | None = None,
 ) -> MatchResult:
     """Strong = same real payment; medium = possible duplicate (must be reviewed).
 
@@ -780,6 +829,7 @@ async def _find_exact_match(
     if exclude_transaction_id:
         statement = statement.where(FinanceTransaction.id != exclude_transaction_id)
     rows = list((await db.execute(statement.order_by(FinanceTransaction.created_at))).scalars())
+    rows = await _without_different_balance(db, user_id, balance_minor, rows)
     if not rows:
         return MatchResult(kind="none")
 
@@ -822,6 +872,7 @@ async def _find_match(
     exclude_transaction_id: str | None = None,
     direction: str | None = None,
     flow: str | None = None,
+    balance_minor: int | None = None,
 ) -> MatchResult:
     """The exact match (:func:`_find_exact_match`), else a *related* repeat (a medium
     match, so the owner is asked): the same toll seen by FASTag and by UPI, or the
@@ -834,6 +885,7 @@ async def _find_match(
         exclude_transaction_id=exclude_transaction_id,
         direction=direction,
         flow=flow,
+        balance_minor=balance_minor,
     )
     if exact.kind != "none":
         return exact
@@ -1165,7 +1217,13 @@ async def book_parsed(
             imported_history=imported_history,
         )
 
-    match = await _find_match(db, user_id, candidate, exclude_candidate_id=candidate.id)
+    match = await _find_match(
+        db,
+        user_id,
+        candidate,
+        exclude_candidate_id=candidate.id,
+        balance_minor=parsed.balance_minor,
+    )
     if match.kind == "strong":
         candidate.status = MERGED
         candidate.transaction_id = match.transaction_id
