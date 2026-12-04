@@ -1,16 +1,16 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { answerMock, startMock, useWeeklyReviewMock, createMemoryMock } =
+const { answerMock, startMock, useWeeklyReviewMock, keepLessonMock } =
   vi.hoisted(() => ({
     answerMock: vi.fn(),
     startMock: vi.fn(),
     useWeeklyReviewMock: vi.fn(),
-    createMemoryMock: vi.fn(),
+    keepLessonMock: vi.fn(),
   }));
 
-vi.mock("../../api/memories", () => ({
-  createMemory: (...args: unknown[]) => createMemoryMock(...args),
+vi.mock("../../api/coaching", () => ({
+  keepWeeklyLesson: (...args: unknown[]) => keepLessonMock(...args),
 }));
 
 vi.mock("../../hooks/useCoaching", () => ({
@@ -181,7 +181,7 @@ describe("WeeklyReviewCoach", () => {
   });
 
   it("offers to keep a change that held as a Planning lesson", async () => {
-    createMemoryMock.mockResolvedValue({ id: "memory-1" });
+    keepLessonMock.mockResolvedValue({ id: "memory-1", text: "x" });
     useWeeklyReviewMock.mockReturnValue({
       data: {
         ...base,
@@ -202,13 +202,9 @@ describe("WeeklyReviewCoach", () => {
       screen.getByRole("button", { name: "Keep it as a lesson" }),
     );
 
+    // The server recomputes the offer and ties the lesson to this review.
     await waitFor(() =>
-      expect(createMemoryMock).toHaveBeenCalledWith({
-        text: "For focus, this works: Phone in the drawer.",
-        kind: "lesson",
-        domain: "planning",
-        source_quote: "afternoon blocks clean: 1 of 6 before, 4 of 5 since",
-      }),
+      expect(keepLessonMock).toHaveBeenCalledWith(base.week_start),
     );
     expect(
       await screen.findByText("Saved as a lesson under Planning."),

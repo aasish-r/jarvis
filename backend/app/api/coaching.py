@@ -632,6 +632,32 @@ async def answer_review_route(
     return _weekly_review_out(draft)
 
 
+class KeepLessonIn(BaseModel):
+    week_start: date
+
+
+class KeptLessonOut(BaseModel):
+    id: str
+    text: str
+
+
+@router.post("/review/lesson", response_model=KeptLessonOut)
+async def keep_review_lesson_route(
+    payload: KeepLessonIn,
+    current_user: User = Depends(get_user_from_jwt_or_device),
+    db: AsyncSession = Depends(get_db),
+) -> KeptLessonOut:
+    """Keep it as a lesson: save the review's lesson offer, tied to the review (AC17)."""
+    try:
+        memory = await focus_service.keep_lesson(
+            db, current_user.id, payload.week_start, await user_today(db, current_user.id)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return KeptLessonOut(id=memory.id, text=memory.text)
+
+
 # --- board coach surface (#222) ----------------------------------------------
 
 

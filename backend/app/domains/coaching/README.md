@@ -626,9 +626,12 @@ Coaching reads mental, never the other way round. Everything below lives in
   fewer breaks or theme answers, fewer opens a day with no more minutes a day).
   The offer is `For focus, this works: <behaviour>.` with the comparison as its
   quote, and it disappears once an active lesson with that text exists.
-  `WeeklyReviewCoach` shows "Keep it as a lesson", which saves it through the
-  ordinary `POST /api/memories` as a Planning lesson (the text names focus, so
-  the Focus page's "What works for you" lists it).
+  `WeeklyReviewCoach` shows "Keep it as a lesson", which calls
+  `POST /api/coaching/review/lesson` with the review's `week_start`. The server
+  recomputes the offer (409 when none is on offer) and saves it through
+  `memory.remember` as a Planning lesson with `source_ref` =
+  `("coach_weekly_review", <review id>)`, so the Focus page's "What works for you"
+  lists it as saved from the Weekly review.
 
 ## Health and period context (#187)
 

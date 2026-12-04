@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createMemory } from "../api/memories";
+import { keepWeeklyLesson } from "../api/coaching";
 import { queryKeys } from "../lib/queryKeys";
 import type { LessonOffer, WeeklyReviewDraft } from "../types/coaching";
 import {
@@ -97,7 +97,10 @@ export function WeeklyReviewCoach({
       </Text>
       <Divider className="my-3" />
       {draft.lesson_offer ? (
-        <LessonOfferBlock offer={draft.lesson_offer} />
+        <LessonOfferBlock
+          offer={draft.lesson_offer}
+          weekStart={draft.week_start}
+        />
       ) : null}
       {draft.step === 1 ? (
         <StepNumbers
@@ -134,16 +137,16 @@ export function WeeklyReviewCoach({
 
 type AnswerFn = ReturnType<typeof useWeeklyReviewAnswer>["mutate"];
 
-function LessonOfferBlock({ offer }: { offer: LessonOffer }) {
+function LessonOfferBlock({
+  offer,
+  weekStart,
+}: {
+  offer: LessonOffer;
+  weekStart: string;
+}) {
   const queryClient = useQueryClient();
   const save = useMutation({
-    mutationFn: () =>
-      createMemory({
-        text: offer.text,
-        kind: "lesson",
-        domain: "planning",
-        source_quote: offer.quote,
-      }),
+    mutationFn: () => keepWeeklyLesson(weekStart),
     onSuccess: () =>
       Promise.all(
         [

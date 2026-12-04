@@ -62,6 +62,7 @@ from app.domains.coaching.review_models import (
 )
 from app.domains.coaching.signals import COOLDOWN_PATTERN, PRIORITY_PATTERN, Signal
 from app.domains.memory.models import Memory
+from app.domains.memory.service import remember
 from app.domains.mental.models import FocusPause
 from app.domains.mental.pause_themes import MIN_ANSWERS, read_theme_summary
 from app.domains.mental.reality_overlay import FocusBlockFact, FocusFacts, load_focus_facts
@@ -776,6 +777,34 @@ async def lesson_offer(
     return LessonOfferOut(text=text, quote=comparison_statement(source, before, since))
 
 
+async def keep_lesson(
+    db: AsyncSession,
+    user_id: str,
+    week_start: date,
+    today: date,
+    *,
+    now: datetime | None = None,
+) -> Memory:
+    """Save the review's lesson offer as a Planning lesson, tied to that review (AC17).
+
+    The offer is recomputed here, never taken from the client, and the Memory points
+    back at the weekly review, so "What works for you" can say where it was saved.
+    Raises ``ValueError`` when no lesson is on offer for that week.
+    """
+    offer = await lesson_offer(db, user_id, week_start, today, now=now)
+    if offer is None:
+        raise ValueError("There is no lesson on offer for that week.")
+    review = await _review_row(db, user_id, week_start)
+    if review is None:
+        raise ValueError("There is no weekly review for that week.")
+    return await remember(
+        db,
+        user_id,
+        {"text": offer.text, "kind": "lesson", "domain": "planning", "source_quote": offer.quote},
+        source_ref=("coach_weekly_review", str(review.id)),
+    )
+
+
 __all__ = [
     "BREAKER_MIN_BREAKS",
     "BREAKER_SAMPLE",
@@ -798,6 +827,7 @@ __all__ = [
     "focus_next",
     "focus_pattern_read",
     "held",
+    "keep_lesson",
     "lesson_offer",
     "lesson_text",
     "pattern_dict",

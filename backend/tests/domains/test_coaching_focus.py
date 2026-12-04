@@ -521,3 +521,23 @@ async def test_no_lesson_offer_without_a_change(db, sample_user):
         await focus.lesson_offer(db, sample_user.id, THIS_MONDAY, SUNDAY, now=SUNDAY_EVENING)
         is None
     )
+
+
+async def test_keeping_the_lesson_ties_it_to_the_review(db, sample_user):
+    """The server recomputes the offer and records where the lesson was saved."""
+    await _held_week(db, sample_user)
+    review = CoachWeeklyReview(user_id=sample_user.id, week_start=THIS_MONDAY, step=1)
+    db.add(review)
+    await db.flush()
+
+    memory = await focus.keep_lesson(db, sample_user.id, THIS_MONDAY, SUNDAY, now=SUNDAY_EVENING)
+
+    assert (memory.text, memory.kind, memory.domain) == (
+        "For focus, this works: Phone in the drawer.",
+        "lesson",
+        "planning",
+    )
+    assert (memory.source_ref_type, memory.source_ref_id) == ("coach_weekly_review", review.id)
+    # Once saved, the offer is gone and keeping it again is refused.
+    with pytest.raises(ValueError):
+        await focus.keep_lesson(db, sample_user.id, THIS_MONDAY, SUNDAY, now=SUNDAY_EVENING)

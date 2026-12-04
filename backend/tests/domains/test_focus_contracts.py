@@ -255,7 +255,7 @@ async def test_pause_request_is_validated(client, sample_user, body):
     assert res.status_code == 422
 
 
-async def test_coaching_focus_routes_answer_501_until_implemented(client, sample_user):
+async def test_coaching_focus_routes_use_the_user_plane(client, sample_user):
     headers = _headers(sample_user.id)
 
     change = await client.get("/api/coaching/focus/change", headers=headers)
@@ -265,9 +265,10 @@ async def test_coaching_focus_routes_answer_501_until_implemented(client, sample
     )
     empty_accept = await client.post("/api/coaching/focus/next/accept", headers=headers, json={})
 
-    assert change.status_code == 501
-    assert next_pattern.status_code == 501
-    assert accept.status_code == 501
+    assert change.status_code == 200
+    assert next_pattern.status_code == 200
+    # No such pattern is on offer for a fresh account.
+    assert accept.status_code == 404
     assert empty_accept.status_code == 422
 
 
