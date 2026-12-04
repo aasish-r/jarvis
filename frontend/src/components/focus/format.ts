@@ -52,3 +52,16 @@ export function clock(minute: number): string {
   const m = minute % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
+
+/**
+ * The axis top. The midline is labelled too, so the top stays even: both labels
+ * are distinct whole numbers (an empty week reads 1 and 2, never 1 and 1).
+ */
+export function niceMax(value: number): number {
+  if (value <= 2) return 2;
+  if (value <= 4) return 4;
+  const pow = 10 ** Math.floor(Math.log10(value));
+  const step = value / pow <= 2 ? pow / 2 : value / pow <= 5 ? pow : pow * 2;
+  const top = Math.ceil(value / step) * step;
+  return top % 2 === 0 ? top : top + step;
+}

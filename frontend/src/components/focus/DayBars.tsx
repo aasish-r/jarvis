@@ -1,5 +1,5 @@
 import type { FocusWeekDay } from "../../types/mental";
-import { dayMonth, WEEKDAYS, weekdayIndex } from "./format";
+import { dayMonth, niceMax, WEEKDAYS, weekdayIndex } from "./format";
 
 const W = 640;
 const PL = 36;
@@ -14,13 +14,6 @@ const TONE_FILL: Record<BarTone, string> = {
   red: "fill-accent-red-dark",
   neutral: "fill-text-dim",
 };
-
-function niceMax(value: number): number {
-  if (value <= 4) return Math.max(value, 1);
-  const pow = 10 ** Math.floor(Math.log10(value));
-  const step = value / pow <= 2 ? pow / 2 : value / pow <= 5 ? pow : pow * 2;
-  return Math.ceil(value / step) * step;
-}
 
 interface Props {
   /** One measure; every chart gets the same day columns. */
