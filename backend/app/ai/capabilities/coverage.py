@@ -177,12 +177,15 @@ DOMAIN_COVERAGE: Mapping[str, Coverage] = {
         ),
         follow_up="internal diagnostic capture; revisit if limitation review becomes a surface",
     ),
-    "mental": Exempt(
-        reason=(
-            "Focus habits and the focus dashboard only; #550 removed mood logging "
-            "(the log table and its write surface), so there is no Assistant surface."
+    "mental": Covered(
+        primary_write=None,
+        read_only_reason=(
+            "The Focus page is a read model over planner blocks, tracked-app use and pause "
+            "answers (#557); the Assistant reads it through focus.week, and the owner acts "
+            "on it from the page and the Weekly review. Focus habits are gone: no "
+            "/api/mental/focus-habits, no habit or completion tables, no seeded habits."
         ),
-        follow_up="#550 (done) — focus habits pending a separate decision",
+        reads=("focus.week",),
     ),
     "notifications": Exempt(
         reason="Delivery infrastructure plus the inbox UI; no Assistant read has been requested.",

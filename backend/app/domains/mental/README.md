@@ -8,7 +8,10 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 - `schemas.py` — focus dashboard/overview/trend models; the #557 contracts: the focus week (`FocusWeekResponse` and its parts), the target accept, and the device-token pause context and record.
 - `service.py` — focus summary/dashboard/overview, focus trend (`compute_trend`, batched, `compute_follow_through`), the Memory-rule focus target (`parse_daily_focus_target`, `focus_rules`, `focus_target_on`, `list_focus_rule_evidence`).
 - `focus_week.py` — the Focus page's week/month read (`get_focus_week`) and the target offer accept (`accept_target`); `period_bounds`. See *Focus week read model*.
-- `pause.py` — the pause on the server: `pause_context`, `record_pause`, `theme_summary` (themes and pause counts for the page). **Stubs until #557 T3** (routes answer 501).
+- `pause.py` — the pause on the server: `pause_context` / `build_pause_context(db, user_id, now)`, `record_pause`, `theme_summary` (delegates to `pause_themes`).
+- `pause_themes.py` — `read_theme_summary` (counts, themes, ideas), `recent_theme_labels`, and `consolidate_user_themes` / `users_with_themes` for the daily job.
+- `app/ai/focus_pause.py` (outside the domain) — the reply composer `compose_pause_reply` and the label consolidation `consolidate_theme_labels`, both through `LLMTask`/`Prompt` with a deterministic audit. It imports no domain and holds the coaching `Reason` values as plain text (`PAUSE_REASONS`); a test pins them to `coaching.reasons.REASONS`.
+- `app/ai/capabilities/focus.py` — the Assistant's `focus.week` read over `get_focus_week` plus coaching's change and "Next to try". See *Assistant*.
 - `reality_overlay.py` — per-block opens and lost-time overlay for planner focus blocks, and `load_focus_facts`, the batched read (focus blocks with check-ins, attention sessions classified in or outside focus) behind the focus week and the trend. Reads wellbeing's public `sessions` seam (`group_sessions`, `session_seconds`) instead of importing rollup internals.
 - `router.py` — HTTP surface, mounted at `/api/mental`.
 
@@ -35,7 +38,7 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 - `GET /focus-dashboard?date=`, `GET /focus-overview?date=&weeks=` — the current day read models. `focus-overview` carries `progress` (the focus trend over the `weeks` window); its follow-through is done and dropped counts.
 - `GET /focus-week?start=&period=week|month` — everything the Focus page draws (figures with the previous-period change, day columns, per-app in-focus and outside tables, best hours, today's detail, the target strip and offer, focus lessons, the "why" themes).
 - `POST /target/accept` — accept the offered 15-minute raise or step-down; edits the Memory rule (declares `memory` and `mental`). 409 when the request no longer matches the offer.
-- Device-token: `GET /pause/context` (the running focus window, today's windows, this week's change, up to 3 shortcuts, tracked items with whether they pause) and `POST /pause` (record the outcome; the reply and theme for an answer; declares `mental`). 501 until T3.
+- Device-token: `GET /pause/context` (the running focus window, today's windows, this week's change, up to 3 shortcuts, tracked items with whether they pause) and `POST /pause` (record the outcome; the reply and theme for an answer; declares `mental`).
 
 ## Focus week read model (#557)
 
@@ -49,7 +52,36 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 - **Best hours.** Focused seconds by weekday × local hour across the selected period (block time minus in-block slips, cut at local hour boundaries); only non-empty cells are listed.
 - **Target offer.** The rule is the active Planning/Everywhere rule with the highest stated target. Over the last five weekdays *before today* (today is unfinished): hit on 4 → raise 15 min; missed on 4 → step down 15 min (never to zero, never past 24 h); otherwise none. Weekdays the rule's schedule skips count as neither, and so do days on or before the rule was last set (its `updated_at`, local date): an accepted raise is earned afresh, never judged against days that ran under the old target. `POST /target/accept` re-computes the offer and only edits when `direction` and `to_minutes` match it (`ValueError` → 409), rewriting the amount in the rule's text through `memory.update_memory` and keeping the owner's style (`2 hours` → `3 hours`, `2h` → `135m` when not a whole hour). A read never edits the rule.
 - **Lessons.** Active Memory lessons in the Planning group that mention focus or whose provenance is a focus block's check-in (`session_feedback`), newest first, with where they were saved.
-- **Pauses.** The "why" card is `pause.theme_summary` (T3); until it lands the page shows it empty. A pause whose `time_block_id` points at a deleted block is unattributed, never an error.
+- **Pauses.** The "why" card is `pause.theme_summary`. A pause whose `time_block_id` points at a deleted block is unattributed, never an error.
+
+## The pause (#557)
+
+**Windows.**
+- A planned focus block (`block_type="focus"`, `status="planned"`) pauses from its `starts_at` to its `ends_at`. A block ticked done or dropped stops pausing, and meetings never pause.
+- A focus session (`in_progress`, no end) pauses until it is finished. Its end is unknown, so the context gives it a rolling `ends_at` 60 minutes ahead (`SESSION_HORIZON_MINUTES`) and `minutes_left: null`; devices refresh on their own cadence.
+- When a session and a planned block overlap, the session counts as running. When planned blocks overlap, the one that started latest counts.
+- `windows` lists today's focus windows that haven't ended (the session first, then planned blocks in start order) so a device can decide offline. With nothing running, `running` is `null` and devices show nothing.
+
+**Context.**
+- *This week's change* is the `behaviour` on `coach_behaviour_contracts` whose `week_start` is the Monday before this week (a contract's week is the reviewed week; its behaviour runs the following week), read with a plain `sqlalchemy.table()` read so mental never imports coaching.
+- *Shortcuts* are the owner's 3 most-used theme labels from answers in the last 14 days, ties broken by most recent, verbatim.
+- *Tracked items* are enabled items only; `pauses` is `pause_enabled and category != "professional"`.
+
+**Recording.**
+- Every outcome writes one `FocusPause`. The server works out the interrupted block from what was running at `occurred_at` (a future `occurred_at` is clamped to now). If nothing was running it uses the device's `time_block_id`, but only when that block still exists and is the owner's focus block; otherwise the pause is unattributed: no block is invented, and no call fails on a deleted block.
+- *Typed answer:* one model call (`settings.simple_model`, 8 s timeout) with the answer, block title, the block's open tasks, the opened app's label and up to 30 recent theme labels. It returns a headline and one-sentence body; a theme (the exact existing label when it matches ignoring case, spacing and end punctuation, otherwise a new label cleaned to at most 60 chars); a reason, dropped unless it is one of the closed values; and `split_task`, only for a task really attached to the block.
+- *Model fails or times out:* no reply, the record is still written and the device still gets `open_minutes: 5`. The answer joins an exactly matching label, or a short answer (≤ 40 chars) becomes its own label for the job to tidy.
+- *Shortcut tap:* joins that theme with no model call; `answer` is the label and `reason` is inherited from the theme's latest reasoned answer.
+
+**Themes.**
+- `theme_summary` counts every outcome (`total`/`back`/`skip`/`answered`) in the period's local days. Below 10 answers `themes` is empty.
+- At 10 or more answers themes are ordered by count, each with a verbatim `example_quote` (the latest typed answer rather than a shortcut label) and its most common `reason`.
+- The top 3 themes with at least 2 answers carry one idea: `mark_as_work` (with `tracked_item_id`) when the answers say the app was needed for work and most hit one tracked item that isn't already work; `make_change` for `unclear`/`too-hard`, `capacity`, or `no-cue`/`avoidance`; `ask_jarvis` otherwise.
+- **Consolidation job** `focus_pause_themes`, daily 03:40 UTC in `core/scheduler.py`, one session and commit per owner: first an exact merge (case, spacing, punctuation) into the most-used spelling with no model; then, only when a themed answer arrived in the last 26 h, one model call over up to 60 labels from the last 90 days. A merge may keep only one of the owner's own labels; invented labels are dropped by the audit, and absorbed labels are rewritten on every row of that owner. A model failure keeps the exact merges.
+
+## Assistant (#557)
+
+`focus.week` (visible, read, not core; `period` week or month, `when` this or last) answers "how was my focus this week?" in prose, with no View Component, from `get_focus_week`, the same read as the page: focused time against the daily target, distraction during focus with its top app, the top pause theme and the change since last period. For the current week it adds coaching's change (`focus_change`) and the "Next to try" pattern (`focus_next`). `coverage.py` lists mental as covered and read-only: it has no Assistant write, and it serves no `/api/mental/focus-habits`, seeds no habits and ticks nothing from a journal read.
 
 ## Behavior and gotchas
 
@@ -65,8 +97,8 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 
 ## Frontend
 
-- `frontend/src/pages/MentalHealth.tsx` (route `/focus`, its own top-nav entry next to Planner since #555; `/mental-health` redirects there keeping the query), `api/mental.ts` (`getFocusWeek`, `acceptFocusTarget` beside the day reads), `types/mental.ts` (the #557 contract types), `components/MentalFocusDashboard.tsx` (no habit section; follow-through reads done and dropped), `hooks/useMentalFocusDashboard.ts`.
+- `frontend/src/pages/Focus.tsx` (route `/focus`, its own top-nav entry next to Planner; `/mental-health` redirects there keeping the query) with its cards in `components/focus/`, `api/mental.ts` (`getFocusWeek`, `acceptFocusTarget`), `types/mental.ts` (the #557 contract types).
 
 ## Tests
 
-- `backend/tests/domains/test_mental.py` (focus habits gone, focus dashboard/overview; the dashboard test pins block-only minutes and no `quality_score`), `test_focus_contracts.py` (the migration up and down, the wipe deleting pauses, `pause_enabled`, the auth planes, the published shapes, the import boundaries), `test_focus_week.py` (the week/month read, figures, neutral outside use, best hours, today, the target offer and accept, lessons, query count), `test_focus_trend.py` (batched trend), `test_reality_overlay.py`.
+- `backend/tests/domains/test_mental.py` (focus habits gone, focus dashboard/overview; the dashboard test pins block-only minutes and no `quality_score`), `test_focus_contracts.py` (the migration up and down, the wipe deleting pauses, `pause_enabled`, the auth planes, the published shapes, the import boundaries), `test_focus_pause.py` (context, recording, re-resolution, a deleted block, themes and ideas, consolidation and the job), `test_focus_pause_composer.py` (the prompt, parsing and audit, the reason vocabulary), `backend/tests/test_capabilities_focus.py` (`focus.week`), `test_focus_week.py` (the week/month read, figures, neutral outside use, best hours, today, the target offer and accept, lessons, query count), `test_focus_trend.py` (batched trend), `test_reality_overlay.py`.

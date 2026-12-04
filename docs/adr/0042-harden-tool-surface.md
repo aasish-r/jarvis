@@ -409,6 +409,11 @@ the bank balance notices; its undo is the hidden `finance.restore_salary`. Card 
 they are rows in `finance.summary`'s overview. Finance measures 8,068 chars across 7 tools, so its
 allowance is raised from 7,900 to 8,300 (8,068 plus ~250 headroom).
 
+**Re-measure, #557 (2026-12-04):** one new visible tool, `focus.week` (two optional enum
+parameters, `period` and `when`; 437 chars), so the Assistant answers "how was my focus this week?"
+from the same read as the Focus page. It is not core. It gets its own `focus` allowance of 700
+(437 rounded up to 500, plus 200 headroom).
+
 The whole-catalog number is no longer guarded. This ADR's per-tool trimming conventions (no pydantic
 titles, terse descriptions) still apply, and the title-annotation regression test stays. Spec #513
 amendments; owner decision.

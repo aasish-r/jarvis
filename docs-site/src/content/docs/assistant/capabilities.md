@@ -32,6 +32,7 @@ See [How Jarvis asks before acting](/start/trust-and-privacy/) for the details.
 | [Health](/modules/whole-health/) | `health.summary` | `health.log_episode` — Log a symptom episode on the user's own health condition (created if new). |
 | [Journal](/modules/journal/) | `journal.read`, `journal.search` | `journal.append` — Append a passage to the user's journal for a day, creating the day's entry if needed. |
 | [Meals](/modules/fitness/) | `nutrition.log` | `nutrition.log_meal` — Log food or drink the user ate. |
+| Mental health logs | `focus.week` | Read-only. The Focus page is a read model over planner blocks, tracked-app use and pause answers (#557); the Assistant reads it through focus.week, and the owner acts on it from the page and the Weekly review. Focus habits are gone: no /api/mental/focus-habits, no habit or completion tables, no seeded habits. |
 | [Money](/modules/money/) | `finance.list_transactions`, `finance.summary` | `finance.log_expense` — Record a new expense or investment. |
 | [Notes](/modules/notes/) | `notes.comments`, `notes.lists`, `notes.search` | `notes.add` — Save one note — a candidate item the user is considering, or reference material — to a list, creating it if needed. |
 | [Notes — comments](/modules/notes/) | `notes.comments` | `notes.comment` — Add a comment (a thought, a thing to try, progress) to a note. |
@@ -160,6 +161,7 @@ More about this area: [Money](/modules/money/).
 | `finance.update_expense` | Fix an expense or answer one that needs a look (answer=, or fields + status 'posted'; no id: the open one). | Does it right away |
 | `finance.set_task_cost` | Set or clear a task's Planned cost and read Actual from linked expenses at My share. | Does it right away |
 | `finance.set_bill` | Create, change or stop a Bill. | Does it right away |
+| `finance.set_salary` | Set the owner's monthly salary when they state it. | Does it right away |
 
 ### Fitness
 
@@ -253,6 +255,12 @@ More about this area: [Things Jarvis couldn't do](/modules/settings/).
 | --- | --- | --- |
 | `assistant.report_limitation` | Record an unmet request when no other tool can do it, then tell the user plainly you cannot help yet. | Answers |
 
+### Focus
+
+| Action | What it does | Kind |
+| --- | --- | --- |
+| `focus.week` | Read how focus went this week, last week or a month. | Answers |
+
 ## What it deliberately doesn't do
 
 Some parts of Jarvis have no assistant access on purpose. You can still use them on their own screens.
@@ -261,7 +269,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 | --- | --- |
 | One-off events | Generic one-off records exist for reflections; no product surface reads them today. |
 | Google Calendar | Calendar reads are deliberately deferred: the busy/free rollup already feeds the day plan, and a calendar read capability is a separate product decision. |
-| Mental health logs | Focus habits and the focus dashboard only; #550 removed mood logging (the log table and its write surface), so there is no Assistant surface. |
 | Notifications | Delivery infrastructure plus the inbox UI; no Assistant read has been requested. |
 | Body profile | Body facts are inputs to fitness targets, not a record the Assistant reads. |
 | Weekly timetable | No Assistant capability until the sleep/timetable analysis (#314) decides the model. |
@@ -269,6 +276,6 @@ Some parts of Jarvis have no assistant access on purpose. You can still use them
 
 ## Numbers
 
-- 87 actions the assistant can choose from.
-- 25 more are hidden helpers it uses only to undo a change.
-- 19 areas covered, 13 left out on purpose (most of those are internal plumbing).
+- 89 actions the assistant can choose from.
+- 26 more are hidden helpers it uses only to undo a change.
+- 20 areas covered, 12 left out on purpose (most of those are internal plumbing).

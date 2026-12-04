@@ -42,6 +42,7 @@ from app.ai.capabilities.fitness import (
     restore_weight_capability,
     weight_trend_capability,
 )
+from app.ai.capabilities.focus import focus_week_capability
 from app.ai.capabilities.goals import (
     create_goal_capability,
     delete_goal_capability,
@@ -290,6 +291,7 @@ def build_default_registry() -> CapabilityRegistry:
         dismiss_suggestion_capability,
         restore_suggestion_capability,
         progress_summary_capability,
+        focus_week_capability,
         health_summary_capability,
         log_episode_capability,
         undo_episode_capability,
