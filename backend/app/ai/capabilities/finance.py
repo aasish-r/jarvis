@@ -128,6 +128,11 @@ class SummaryOutput(OverviewResponse):
     """Indian-grouped Available, e.g. "₹1,29,561" (negative shown honestly)."""
     window_label: str
     """The payday window in prose, e.g. "30 Oct → 29 Nov"."""
+    after_salary_label: str
+    """Available's second answer (#558), e.g. "₹2,93,080 left after salary on 29 Dec,
+    once ₹1,20,000 of Bills due by 29 Jan are set aside" or "after salary: waiting for
+    the first payday". Answer "can I afford next month's bills?" from this; the
+    `after_salary` rows list the Bills (declared and card bills) it sets aside."""
     month_spend_label: str
     """Indian-grouped Spent for the current local month (the cash flow's Spent)."""
     invested_label: str
@@ -165,6 +170,20 @@ class SummaryOutput(OverviewResponse):
     A wallet is never part of Available or money on hand."""
     usual_prices: list[UsualPrice] = Field(default_factory=list)
     """The usual price (median My share) of the biggest Heads, to judge a purchase by."""
+
+
+def after_salary_label(overview: OverviewResponse) -> str:
+    """The after-salary figure in prose, the sum the Money page and the Pane show."""
+    after = overview.after_salary
+    if after is None or after.available_minor is None:
+        return "after salary: waiting for the first payday"
+    label = f"{_money(after.available_minor)} left after salary on {after.window.start:%d %b}"
+    if after.bills_due_minor:
+        label += (
+            f", once {_money(after.bills_due_minor)} of Bills due by "
+            f"{after.window.end:%d %b} are set aside"
+        )
+    return label
 
 
 @typed_runner(SummaryInput)
@@ -241,6 +260,7 @@ async def _run_summary(context: CapabilityContext, params: SummaryInput) -> Capa
             ],
             "available_label": _money(overview.available_minor),
             "window_label": (f"{overview.window.start:%d %b} → {overview.window.end:%d %b}"),
+            "after_salary_label": after_salary_label(overview),
             "month_spend_label": _money(overview.month.total_minor),
             "probably_spending_label": (
                 f"probably {_money(cash_flow.probably_spending_minor)} more across "
@@ -298,7 +318,7 @@ finance_summary_capability = Capability(
     name="finance.summary",
     memory_domain="money",
     description=(
-        "Money available before payday (salary not added), this month's "
+        "Money available until payday and after salary, this month's "
         "spent, invested, income, moved and family, CAS holdings, loans owed (pledge "
         "cover, EMI), wallet balances and spend, and spending by month and Head; "
         "head/tag/direction/months filter the trends like the Money page."
