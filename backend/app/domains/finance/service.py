@@ -3233,14 +3233,25 @@ async def get_overview(
     next_rows = _sorted_bills([*declared_next, *next_cards])
     next_due = _unpaid_total(next_rows)
     pay = await salary.current(db, user_id)
+    if pay is not None and pay.seen_on > day:
+        pay = None  # a backdated read never uses a salary first seen later
+    # Paid a few days early (the last working day): it is already money on hand.
+    landed = (
+        pay is not None
+        and not pay.stated
+        and window_end - timedelta(days=salary.PAYDAY_WINDOW_DAYS) <= pay.seen_on <= day
+    )
     after_salary = AfterSalaryResponse(
         window=WindowResponse(start=window_end, end=next_end),
         salary_minor=pay.amount_minor if pay else None,
         salary_seen_on=pay.seen_on if pay else None,
         salary_stated=pay.stated if pay else False,
+        salary_landed=landed,
         bills=next_rows,
         bills_due_minor=next_due,
-        available_minor=available + pay.amount_minor - next_due if pay else None,
+        available_minor=(
+            available + (0 if landed else pay.amount_minor) - next_due if pay else None
+        ),
     )
     return OverviewResponse(
         available_minor=available,

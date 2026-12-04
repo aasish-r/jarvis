@@ -309,12 +309,13 @@ _Avoid_: Finance app, budget, wallet, money mode, net worth.
 
 **Money on hand**:
 The sum of the owner's tracked bank-account balances — the positive starting
-figure of Available. Credit-card outstanding is tracked separately as card dues;
+figure of Available. Credit-card outstanding is never part of it: Available
+subtracts card bills (see Bill);
 cash, savings and investments are not part of it, nor is a wallet (any prepaid
 balance the owner spends from: a FASTag, named "ICICI FASTag TG08BG5569" and keyed by
 the vehicle number, or the Amazon Pay balance; account kind `wallet`), and a manual cash spend is recorded without
 moving it.
-_Avoid_: Balance (every account row has one, and a card's is its dues), net
+_Avoid_: Balance (every account row has one, and a card's is what it owes), net
 worth, total cash.
 
 **Expense**:

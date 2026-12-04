@@ -190,6 +190,30 @@ async def test_with_no_salary_after_salary_has_no_figure_but_still_lists_its_bil
     assert [row.name for row in after.bills] == ["Rent", "ICICI Card ••8003", "Insurance"]
 
 
+async def test_a_salary_that_landed_before_payday_is_shown_not_added_twice(db, sample_user):
+    uid = sample_user.id
+    await _the_month(db, uid)
+    # Paid on the last working day, 26 Dec: on 27 Dec it is already money on hand.
+    await salary.record(db, uid, amount_minor=SALARY, seen_on=date(2026, 12, 26), stated=False)
+
+    overview = await service.get_overview(db, uid, as_of=date(2026, 12, 27))
+
+    after = overview.after_salary
+    assert after.salary_landed is True
+    assert after.salary_minor == SALARY
+    assert after.available_minor == overview.available_minor - after.bills_due_minor
+
+
+async def test_a_backdated_read_never_uses_a_salary_first_seen_later(db, sample_user):
+    uid = sample_user.id
+    await _the_month(db, uid)
+    await salary.record(db, uid, amount_minor=SALARY, seen_on=date(2026, 11, 27), stated=False)
+
+    after = (await service.get_overview(db, uid, as_of=date(2026, 10, 15))).after_salary
+
+    assert (after.salary_minor, after.available_minor, after.salary_landed) == (None, None, False)
+
+
 async def test_a_card_balance_alone_never_lowers_available(db, sample_user):
     uid = sample_user.id
     await _account(db, uid, name="HDFC Bank", kind="bank", balance=10_000_000)

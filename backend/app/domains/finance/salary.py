@@ -28,6 +28,10 @@ from app.domains.finance.models import (
     FinanceSettings,
 )
 
+# A salary lands within this many days of the payday day, either side: balance
+# notices learn it only then, and one seen this close before payday has landed.
+PAYDAY_WINDOW_DAYS = 5
+
 
 @dataclass(frozen=True)
 class Salary:

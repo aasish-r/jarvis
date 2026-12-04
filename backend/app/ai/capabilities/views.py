@@ -489,7 +489,8 @@ VIEW_COMPONENTS: tuple[ViewComponentSpec, ...] = (
         title="Available",
         description=(
             "The itemised amount left to spend before payday, with money on hand, "
-            "card dues, bills due, planned task costs and the buffer."
+            "bills due (declared and card bills), planned task costs and the buffer, "
+            "then after salary."
         ),
         form="pane",
         params_schema=FinanceOverviewParams,

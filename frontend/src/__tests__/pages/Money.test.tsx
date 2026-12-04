@@ -755,6 +755,24 @@ describe("Available", () => {
     expect(line).toHaveTextContent("you told me");
   });
 
+  it("shows a salary that already landed without adding it again", async () => {
+    vi.mocked(fetchOverview).mockResolvedValue(
+      overview({
+        after_salary: {
+          ...AFTER_SALARY,
+          salary_landed: true,
+          salary_seen_on: "2026-12-26",
+        },
+      }),
+    );
+    renderMoney();
+    const line = await screen.findByTestId("money-available");
+    fireEvent.click(within(line).getByRole("button", { expanded: false }));
+    expect(screen.getByTestId("finance-salary-landed")).toHaveTextContent(
+      "landed 26 Dec · already in Money in bank",
+    );
+  });
+
   it("explains only the accounts Available is made of, with when each was stated", async () => {
     vi.mocked(fetchOverview).mockResolvedValue(
       overview({
@@ -771,6 +789,12 @@ describe("Available", () => {
             name: "Amazon Pay",
             kind: "wallet",
             balance_minor: 0,
+          }),
+          account({
+            id: "a-card",
+            name: "ICICI ••8003",
+            kind: "credit_card",
+            balance_minor: 4500000,
           }),
           account({
             id: "a-loan",
@@ -793,6 +817,8 @@ describe("Available", () => {
     expect(why).toHaveTextContent("HDFC ••1308 · money in bank not stated yet");
     expect(why).not.toHaveTextContent("Amazon Pay");
     expect(why).not.toHaveTextContent("Bajaj Finserv");
+    // A card counts through its bills, never its balance.
+    expect(why).not.toHaveTextContent("ICICI ••8003");
   });
 });
 

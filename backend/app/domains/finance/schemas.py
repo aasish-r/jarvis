@@ -863,6 +863,9 @@ class AfterSalaryResponse(BaseModel):
     salary_minor: int | None = None
     salary_seen_on: date | None = None
     salary_stated: bool = False
+    salary_landed: bool = False
+    """This payday's salary already landed (learned within the payday window before
+    payday, on or before today): it is inside Money on hand, so it is shown, not added."""
     bills: list[BillDueResponse] = Field(default_factory=list)
     bills_due_minor: int = 0
     available_minor: int | None = None

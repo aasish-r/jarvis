@@ -61,7 +61,7 @@ BACKFILL_VERSION = "v2"
 # A rise nothing booked explains is the salary when it is at least this much...
 SALARY_MIN_MINOR = 2_000_000
 # ...and the notice's day is within this many days of payday.
-SALARY_WINDOW_DAYS = 5
+SALARY_WINDOW_DAYS = salary.PAYDAY_WINDOW_DAYS
 # A notice dated more than this before the mail arrived is not today's balance.
 _MAX_AGE = timedelta(days=7)
 
