@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("a wallet shows in the Wallets block, takes a balance, and never moves Available", async ({
+test("a wallet shows in the Today section, takes a balance, and never moves Available", async ({
   page,
 }) => {
   // The name carries a unique token, so parallel runs never collide.
@@ -43,17 +43,20 @@ test("a wallet shows in the Wallets block, takes a balance, and never moves Avai
     await expect(modal).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // AC7: the Wallets block lists it with "Set balance" and the footnote.
-    const wallets = page.getByTestId("money-wallets");
+    // AC7: the Today section lists it with "Set balance" and the footnote.
+    const today = page.getByTestId("money-today");
+    await expect(today).toBeVisible();
+    const wallets = today.getByTestId("money-wallets");
     await expect(wallets).toBeVisible();
     await expect(wallets.getByText(name)).toBeVisible();
     await expect(wallets.getByText("Not part of Available")).toBeVisible();
+    await expect(today.getByText(/spent this month/)).toHaveCount(0);
     const setBalance = wallets.getByRole("button", {
       name: `Set balance for ${name}`,
     });
     await expect(setBalance).toBeVisible();
 
-    // AC8: stating a balance shows it in the block.
+    // AC8: stating a balance shows it on the wallet line.
     await setBalance.click();
     const editor = page.getByRole("dialog", { name: `${name} balance` });
     await editor.getByLabel("Balance").fill("1240");
