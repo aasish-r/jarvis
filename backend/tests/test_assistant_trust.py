@@ -709,3 +709,76 @@ async def test_view_component_bulk_update_takes_flat_values_from_the_selection(
         updated = await get_task(db, sample_user.id, task_id)
         assert updated.priority == 1
         assert updated.life_area == "work"
+
+
+# --- A prose report is an answer, not an unbacked claim (#557) ----------------
+
+
+class _ReportInput(BaseModel):
+    pass
+
+
+@typed_runner(_ReportInput)
+async def _run_report(context: CapabilityContext, params: _ReportInput) -> CapabilityResult:
+    return CapabilityResult(output={"text": "Focused 45m of 2h. 3 of 4 blocks completed."})
+
+
+_report = Capability(
+    name="test.report",
+    description="Test-only prose report.",
+    input_schema=_ReportInput,
+    permission_scope=PermissionScope.read,
+    run=_run_report,
+    reports=True,
+)
+
+
+@pytest.mark.asyncio
+async def test_relaying_a_report_is_not_taken_for_an_unbacked_write(db, sample_user):
+    registry = CapabilityRegistry([_report])
+    answer = "You focused 45m of your 2h target, and completed 3 of 4 blocks; 5 pauses recorded."
+    llm = ScriptedLLM(
+        [ChatChunk(tool_call=ToolCall(id="call_1", name="test__report", arguments={}))],
+        [ChatChunk(text=answer)],
+    )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "how was my focus this week?", llm, registry
+        )
+    ]
+
+    assert not any(event.type == "reset" for event in events)
+    assert len(llm.calls) == 2
+    message = next(event.message for event in events if event.type == "done")
+    assert message.content == answer
+
+
+@pytest.mark.asyncio
+async def test_a_report_does_not_cover_a_made_up_write_after_another_call(db, sample_user):
+    """Any non-report call in the turn restores the check."""
+    registry = CapabilityRegistry([_report, _clarifying_write])
+    llm = ScriptedLLM(
+        [ChatChunk(tool_call=ToolCall(id="call_1", name="test__report", arguments={}))],
+        [
+            ChatChunk(
+                tool_call=ToolCall(
+                    id="call_2", name="test__write", arguments={"description": "coffee"}
+                )
+            )
+        ],
+        [ChatChunk(text="Logged your coffee.")],
+        [ChatChunk(text="I need a size before I can save that coffee.")],
+    )
+
+    events = [
+        event
+        async for event in stream_turn(
+            db, sample_user.id, "how was my focus, and log a coffee", llm, registry
+        )
+    ]
+
+    assert any(event.type == "reset" for event in events)
+    message = next(event.message for event in events if event.type == "done")
+    assert "Logged your coffee" not in message.content

@@ -272,6 +272,14 @@ class Capability:
     later than, or for another day than, the words it came from (a journal note's
     choice, #549) fills it with that day instead of leaving it to today.
     """
+    reports: bool = False
+    """A read whose result is the answer itself, relayed as prose with no View Component.
+
+    Its figures read as past-tense facts ("3 blocks completed", "5 pauses
+    recorded"), which the turn's unbacked-claim check would take for a write the
+    model made up. A turn whose only Capability calls are reports is answering,
+    not claiming, so that check stands down for it; any other call restores it.
+    """
     memory_domain: MemoryDomain | MemoryDomainResolver | None = None
     """Which memories ride on this Capability's result (#552, ADR-0060).
 

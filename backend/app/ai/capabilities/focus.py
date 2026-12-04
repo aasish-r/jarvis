@@ -136,6 +136,8 @@ async def _run_focus_week(context: CapabilityContext, params: FocusWeekInput) ->
 focus_week_capability = Capability(
     name="focus.week",
     memory_domain="planning",
+    # The answer is this read's prose ("2 of 3 blocks completed"), not a write.
+    reports=True,
     description=(
         "Read how focus went this week, last week or a month: focused time against "
         "target, distraction during focus with the top app, the top pause theme and "

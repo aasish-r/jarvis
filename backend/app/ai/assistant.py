@@ -488,15 +488,24 @@ class ClaimCorrection:
     max_corrections: int = MAX_CLAIM_CORRECTIONS
     corrections: int = 0
     mutation_recorded: bool = False
+    #: ``None`` until the turn calls a Capability; then whether every call was a report.
+    reports_only: bool | None = None
 
     def record_mutation(self) -> None:
         """Mark that the turn actually applied or staged a write."""
         self.mutation_recorded = True
 
+    def record_call(self, *, reports: bool) -> None:
+        """Note a Capability call; only ``Capability.reports`` reads keep ``reports_only``."""
+        self.reports_only = reports if self.reports_only is None else self.reports_only and reports
+
     def should_retract(self, text: str) -> bool:
+        # A turn that only ran prose reports relays their figures ("3 blocks
+        # completed"): that is an answer, not an unbacked write.
         return (
             self.corrections < self.max_corrections
             and not self.mutation_recorded
+            and not self.reports_only
             and _claims_data_change(text)
         )
 
@@ -764,6 +773,8 @@ async def run_loop(
                 )
                 tools = current_tools()
                 continue
+            called = registry.resolve_tool(call.name)
+            claim_correction.record_call(reports=called is not None and called.reports)
             if handle_call is not None:
                 handled = await handle_call(call)
                 if handled is not None:
