@@ -196,6 +196,9 @@ interface TrackedRowProps {
 function TrackedRow({ item, busy, onUpsert, onDelete }: TrackedRowProps) {
   const isAndroid = item.kind === "android";
   const identifier = (isAndroid ? item.app_package : item.domain) ?? "";
+  const isWork = item.category === "professional";
+  // The category to restore when "Used for work" is switched back off.
+  const [previousCategory, setPreviousCategory] = useState("other");
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border-subtle px-3 py-2">
@@ -230,6 +233,42 @@ function TrackedRow({ item, busy, onUpsert, onDelete }: TrackedRowProps) {
             Titles
           </Text>
         </span>
+      ) : null}
+
+      <span className="flex items-center gap-1.5">
+        <Toggle
+          checked={item.pause_enabled !== false && !isWork}
+          disabled={busy || isWork}
+          label={`Pause during focus for ${identifier}`}
+          onChange={(next) => onUpsert({ ...item, pause_enabled: next })}
+        />
+        <Text as="span" variant="label">
+          Pause during focus
+        </Text>
+      </span>
+
+      <span className="flex items-center gap-1.5">
+        <Toggle
+          checked={isWork}
+          disabled={busy}
+          label={`Used for work: ${identifier}`}
+          onChange={(next) => {
+            if (next) setPreviousCategory(item.category);
+            onUpsert({
+              ...item,
+              category: next ? "professional" : previousCategory,
+            });
+          }}
+        />
+        <Text as="span" variant="label">
+          Used for work
+        </Text>
+      </span>
+
+      {isWork ? (
+        <Text as="p" variant="label" className="basis-full">
+          Work apps never pause.
+        </Text>
       ) : null}
 
       <div className="w-32">
