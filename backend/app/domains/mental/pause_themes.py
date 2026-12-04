@@ -28,7 +28,7 @@ from app.ai.focus_pause import consolidate_theme_labels, normalise_label
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.cross_domain_reads import source_label
-from app.core.time import day_bounds
+from app.core.time import local_day_window_utc, user_tz
 from app.domains.mental.models import FocusPause
 from app.domains.mental.schemas import FocusPauseCounts, FocusTheme, FocusThemeIdea, FocusWhy
 from app.domains.wellbeing.models import WellbeingTrackedDomain
@@ -78,9 +78,10 @@ def _naive_utc(instant: datetime) -> datetime:
 async def _period_bounds(
     db: AsyncSession, user_id: str, start: date, end: date
 ) -> tuple[datetime, datetime]:
-    first, _ = await day_bounds(db, user_id, start)
-    _, last = await day_bounds(db, user_id, end)
-    return _naive_utc(first), _naive_utc(last)
+    tz = await user_tz(db, user_id)
+    first, _ = local_day_window_utc(tz, start)
+    _, last = local_day_window_utc(tz, end)
+    return first, last
 
 
 async def recent_theme_labels(

@@ -210,24 +210,20 @@ async def test_focus_week_and_target_routes_use_the_user_plane(client, sample_us
     assert (await client.get("/api/mental/focus-week")).status_code in {401, 403}
 
 
-async def test_pause_routes_use_the_device_token_and_answer_501(client, sample_user):
+async def test_pause_routes_use_the_device_token(client, sample_user):
     token = await _pair_device(client, sample_user.id)
     device = {"Authorization": f"Bearer {token}"}
 
     context = await client.get("/api/mental/pause/context", headers=device)
+    # "back" needs no model call; answered pauses are covered in test_focus_pause.py.
     recorded = await client.post(
         "/api/mental/pause",
         headers=device,
-        json={
-            "outcome": "answered",
-            "platform": "android",
-            "app_package": "com.instagram.android",
-            "answer": "not sure how to start",
-        },
+        json={"outcome": "back", "platform": "android", "app_package": "com.instagram.android"},
     )
 
-    assert context.status_code == 501
-    assert recorded.status_code == 501
+    assert context.status_code == 200
+    assert recorded.status_code == 200
     # A user JWT is not a device token.
     assert (
         await client.get("/api/mental/pause/context", headers=_headers(sample_user.id))
