@@ -266,6 +266,10 @@ bills (next)      = declared Bill occurrences after payday through the following
 after_salary      = available + salary − Σ unpaid next-window bills    (null with no salary)
 ```
 
+A learned salary seen within the payday window before payday, on or before today, has **landed**: it
+is already in money on hand, so it is shown (`salary_landed`) and not added again. A backdated read
+(`as_of`) never uses a salary first seen after that day.
+
 An overdue one-off Bill counts only in the current window, never again after salary. A card can have
 a bill in each window (its closed cycle before payday, its running cycle after). Money coming back is
 never added; a negative number is reported honestly. The

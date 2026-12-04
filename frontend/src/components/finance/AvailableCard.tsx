@@ -269,7 +269,7 @@ export function AvailableBreakdown({
               <li>
                 <Text variant="body">Salary</Text>
                 <Text variant="dim" className="mt-0.5 block">
-                  waiting for your first payday
+                  not seen yet · tell Jarvis your salary
                 </Text>
               </li>
             )}
@@ -292,7 +292,14 @@ export function AvailableBreakdown({
                 sign="="
                 strong
               />
-            ) : null}
+            ) : (
+              <li data-testid="finance-after-salary-waiting">
+                <Text variant="body-strong">After salary</Text>
+                <Text variant="dim" className="mt-0.5 block">
+                  waiting for your first payday
+                </Text>
+              </li>
+            )}
           </>
         ) : null}
       </ul>

@@ -52,7 +52,11 @@ Turn on "Ask before it renews" for a Bill and Jarvis asks "Worth renewing?" ahea
 
 ### Available
 
-The Available line shows what you can spend from today to the next payday. Expand "Why this number" to see the parts: money in bank, card dues, Bills due, planned task costs and your buffer. You set the payday day and buffer in Money settings. Available can be negative.
+Money opens with one line: "Until payday <date> ₹X → After salary ₹Y". **Until payday** is what you can spend from today to the next payday. Open the line to see one running sum: money in bank, less Bills due before payday (your declared Bills and your cards' bills in one list), planned task costs and your buffer, which gives Until payday; then plus your Salary, less the Bills due in the following window, which gives After salary. A salary that already landed a few days before payday is in money in bank, so it is shown ("landed <date> · already in Money in bank") and not added again. Card balances are never subtracted: a card's next bill is a Bill, counted once, and paying it from the bank lowers the number only by the bank's own drop. "Why this number" lists your bank accounts. You set the payday day and buffer in Money settings. Either number can be negative.
+
+**Card bills.** A credit card's bill is a Bill on that card, counted in the window its due date falls in. Once the statement for its cycle is read, it is the statement's total due. Before the cycle closes, it is the card's spends minus refunds so far, shown as "so far · closes <date>". A closed cycle whose statement isn't read (locked, or not arrived yet) is billed for that cycle's spends minus refunds, and its due date is a guess that reads "about <date>". A bill shows as paid, and stops counting, once a payment covers it; with no payment seen by its due date it stops counting after that date. An archived card or one you haven't confirmed has no bill.
+
+**Salary.** Jarvis learns your Salary from the bank balance notices: the rise around payday that no booked entry explains. It shows as the Salary line, "seen <date>" (or "you told me"). Tell the Assistant your salary to correct it; a later payday's rise replaces that. With no salary seen yet, After salary says it is waiting for your first payday.
 
 ### Needs a look
 
@@ -98,6 +102,8 @@ The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual fund
 ## Ask Jarvis
 
 - "How much can I spend before payday?"
+- "Can I afford next month's bills once my salary lands?"
+- "My salary is ₹2,47,000."
 - "What did I spend on dining this month, and what is waiting on me?"
 - "Log ₹450 for lunch at Blue Tokai, Dining."
 - "Track Netflix as a monthly bill of ₹499, due on the 5th."
@@ -119,3 +125,4 @@ See [everything the assistant can do](/assistant/capabilities/).
 - **Wallet**: a prepaid balance you spend from, such as a FASTag or Amazon Pay. Never part of Available.
 - **Owed**: what a loan account still costs you to clear. Never part of Available.
 - **Money on hand**: the sum of your bank balances only.
+- **Salary**: your monthly take-home pay, learned from the bank balance notices or told to the Assistant, which "after salary" adds on payday.
