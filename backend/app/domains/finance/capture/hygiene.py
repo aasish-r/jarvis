@@ -38,23 +38,31 @@ _CASH_RE = re.compile(
     re.IGNORECASE,
 )
 
+# "...debited ... at ATM": the transaction sentence itself says an ATM paid it out.
+# Matched against ``transaction_text`` only, never a payee (a bare "ATM" in a footer or
+# an address is nothing).
+_AT_ATM_RE = re.compile(r"\b(?:at|from)\s+(?:an?\s+)?atm\b", re.IGNORECASE)
+
 # The sentence of a mail that carries the transaction: it says the money moved. A
 # footer (a limit, "Not you? ... BLOCK DEBIT CARD ...", a promo) never does.
 # Never split after an abbreviation ("Debit Card No. XX2314", "Rs. 500", "A/c no. 1234").
 _SENTENCE_SPLIT_RE = re.compile(
     r"(?<!\bNo)(?<!\bno)(?<!\bNO)(?<!\bRs)(?<!\bINR)(?<!\bRs)(?<!\bAvl)(?<!\bBal)"
-    r"(?<!\bAcc)(?<!\bAcct)(?<!\bA/c)(?<!\ba/c)(?<!\bDr)(?<!\bCr)(?<=[.!?])\s+(?=[A-Z][a-z])|\n+"
+    r"(?<!\bAcc)(?<!\bAcct)(?<!\bA/c)(?<!\ba/c)(?<!\bDr)(?<!\bCr)(?<=[.!?])\s+(?=[A-Z][a-z])|\n+|;\s*"
 )
 _TRANSACTION_VERB_RE = re.compile(
     r"\b(?:used|using|debited|spent|withdrawal|withdrawn|wdl|paid|purchase)\b", re.IGNORECASE
 )
+_PAID_VERB_RE = re.compile(r"\b(?:used|using|debited|spent|paid|purchase)\b", re.IGNORECASE)
 # A footer phrase ends the transaction part: cut from it to the end of the sentence.
 _FOOTER_CUT_RE = re.compile(
     r"\bblock\b|\bnot\s+you\b|\bdid\s+not\b|\bsms\b|\bcall\b|\bapply\b"
     r"|\boffers?\b|\bearn\b|\brewards?\b|\bcashback\b|\bvisit\b|\breport\b",
     re.IGNORECASE,
 )
-# A limit sentence ("daily cash withdrawal limit is ...") is wholly a footer.
+# A limit phrase ("daily limit Rs 50,000", "daily cash withdrawal limit is ...") ends the
+# transaction part too; ``;`` is a sentence boundary, so "...on 14-11-26; daily limit ..."
+# keeps what came before it.
 _FOOTER_DROP_RE = re.compile(r"\blimits?\b", re.IGNORECASE)
 
 
@@ -64,10 +72,15 @@ def transaction_text(body: str | None) -> str:
         return ""
     parts = []
     for sentence in _SENTENCE_SPLIT_RE.split(body):
-        if _FOOTER_DROP_RE.search(sentence):
-            continue
         cut = _FOOTER_CUT_RE.search(sentence)
         kept = sentence[: cut.start()] if cut else sentence
+        limit = _FOOTER_DROP_RE.search(kept)
+        if limit:
+            # "...at SWIGGY; daily limit Rs 50,000": keep what came before the limit, but
+            # only when it was a transaction ("daily cash withdrawal" before "limit" is not).
+            kept = kept[: limit.start()]
+            if not _PAID_VERB_RE.search(kept):
+                continue
         if _TRANSACTION_VERB_RE.search(kept):
             parts.append(kept.strip())
     return " ".join(parts)
@@ -96,4 +109,7 @@ def has_own_money_tag(tags: Iterable[str] | None) -> bool:
 def says_cash_withdrawal(*texts: str | None, body: str | None = None) -> bool:
     """The payee, merchant or title, or the mail's transaction sentence, says cash left
     at an ATM. Never a footer ("daily cash withdrawal limit") and never a deposit."""
-    return any(_CASH_RE.search(text) for text in (*texts, transaction_text(body)) if text)
+    sentence = transaction_text(body)
+    if sentence and _AT_ATM_RE.search(sentence) and re.search(r"\bdebit(?:ed)?\b", sentence, re.I):
+        return True
+    return any(_CASH_RE.search(text) for text in (*texts, sentence) if text)

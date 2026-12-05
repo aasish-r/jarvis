@@ -1254,7 +1254,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    on a debit card ("Debit Card ending 2314", "debited via Debit Card **2314";
    `verify.debit_card_last4`: it reads only the sentence that carries the transaction, never a
    footer ("Block your debit card 5678", a promo; a footer phrase is cut from its marker to the
-   end of its sentence, so a one-line SMS alert keeps its transaction part; sentences never split
+   end of its sentence, and so is a "limit" phrase; `;` also ends a sentence, so "debited via Debit Card XX2314 at SWIGGY on 14-11-26; daily limit Rs 50,000" keeps its transaction part; sentences never split
    after "No.", "Rs.", "A/c no."), only a masked or "ending" form, and never when the
    transaction text says *credit card* ("Debit Card payment of Rs 500 using Debit Card XX2314" is
    a debit card), whatever the mail kind
@@ -1266,7 +1266,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    last-4 either ("debited from your account via your Debit Card XX2314" resolves to the bank's
    confirmed account or asks "Which account?", never a bank ••2314).
    **Cash is Spent** (#566): a debit on a bank account whose payee or alert says cash left at an
-   ATM ("ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal", "withdrawn at/from ATM", "cash withdrawn"; matched only in the
+   ATM ("ATM withdrawal", "CASH WDL", "NFS*CASH WDL*43", "cash withdrawal", "withdrawn at/from ATM", "cash withdrawn", and "at ATM" in a debit transaction sentence; matched only in the
    payee / merchant / title or the mail's transaction sentence, `hygiene.says_cash_withdrawal`,
    never a footer like "daily cash withdrawal limit" and never a deposit) is an `expense`
    (`own_money.classify` rule `cash_withdrawal`, placed after the loan, own-account, wallet,
@@ -1286,7 +1286,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `evidence_proves_separate`), reading the incoming alert's stored balance and template through
    its source record (`apply_extraction` writes the reading before booking and restores the
    earlier one if booking raises), so every caller gets it: booking, `accept_candidate`, the duplicate lookup,
-   "No, same one" (`duplicate_answer: same` on such a pair drops `possible_duplicate` from the reasons and, when none remains, books the row as its own, else keeps it staged on its next reason, instead of
+   "No, same one" (`duplicate_answer: same` on such a pair drops `possible_duplicate` from the reasons and, when none remains, books the row as its own, else keeps it staged and asks its next reason's question (the row's question and options move on, as for every resolved reason), instead of
    removing it) and the requeue. Two different templates (a card's "balance on your card" against
    an account alert's, rounded against exact) keep today's matching, as does a side with no stated
    balance; a reference-id match is unaffected. **A toll dedupes by its own key only**
@@ -1467,7 +1467,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    made from the candidate's fields as `book_parsed` makes one (the 6 Mar case), when the mail
    evidence proves two transactions (same sender and template, both verified balances, differing).
    The owner's past answers are not the source of truth: a merge the owner accepted is treated
-   like an automatic one. The same payment reference is never re-booked. (3) A waiting bank row whose only open doubts are about its type and whose alert says cash
+   like an automatic one. The same payment reference is never re-booked. The re-booked row keeps the original's open reasons (minus the repeat question): it posts only when none is left, else it is staged on that question. (3) A waiting bank row whose only open doubts are about its type and whose alert says cash
    left at an ATM posts as an expense and its candidate leaves staged. The marker is set only when no item is
    left not done (a failure, or a card whose bank account is ambiguous or only discovered, or that
    keeps an owner-edited row; an unknown watermark counts as zero runs); else

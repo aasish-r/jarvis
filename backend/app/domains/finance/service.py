@@ -1913,6 +1913,29 @@ def _claim_snapshot(transaction: FinanceTransaction) -> tuple:
     )
 
 
+async def _ask_next_reason(
+    db: AsyncSession, user_id: str, transaction: FinanceTransaction, reason: str
+) -> None:
+    """Put the row's question and options on the reason it now waits on."""
+    from app.domains.finance.capture import own_money  # lazy: capture builds on this
+
+    question, options = own_money.question_for(
+        reason,
+        side="credit" if transaction.direction in ("income", "refund") else "debit",
+        amount_minor=transaction.amount_minor,
+        payee=transaction.merchant or transaction.counterparty,
+        booking_type=transaction.direction,
+        day=transaction.occurred_on,
+        account=await get_account(db, user_id, transaction.account_id),
+    )
+    if reason == "possible_duplicate":
+        from app.domains.finance.capture import pipeline  # lazy: capture builds on this
+
+        question = await pipeline.row_duplicate_question(db, user_id, question, transaction)
+    transaction.review_question = question
+    transaction.review_options = await _review_options(db, user_id, options)
+
+
 async def update_transaction(
     db: AsyncSession,
     user_id: str,
@@ -2002,6 +2025,7 @@ async def update_transaction(
                 remaining = list(reasons[1:])
                 if remaining:
                     candidate.review_reasons = remaining
+                    await _ask_next_reason(db, user_id, transaction, remaining[0])
                     await db.flush()
                     await _sync_bell(db, user_id)
                     await db.refresh(transaction)
@@ -2172,23 +2196,7 @@ async def update_transaction(
         # that account) says the account is theirs.
         await _confirm_account(db, user_id, account)
     if next_reasons:
-        from app.domains.finance.capture import own_money  # lazy: capture builds on this
-
-        question, options = own_money.question_for(
-            next_reasons[0],
-            side="credit" if transaction.direction in ("income", "refund") else "debit",
-            amount_minor=transaction.amount_minor,
-            payee=transaction.merchant or transaction.counterparty,
-            booking_type=transaction.direction,
-            day=transaction.occurred_on,
-            account=await get_account(db, user_id, transaction.account_id),
-        )
-        if next_reasons[0] == "possible_duplicate":
-            from app.domains.finance.capture import pipeline  # lazy: capture builds on this
-
-            question = await pipeline.row_duplicate_question(db, user_id, question, transaction)
-        transaction.review_question = question
-        transaction.review_options = await _review_options(db, user_id, options)
+        await _ask_next_reason(db, user_id, transaction, next_reasons[0])
     await _sync_candidates(
         db, user_id, transaction, before_status=before_status, owner_edit=owner_edit
     )

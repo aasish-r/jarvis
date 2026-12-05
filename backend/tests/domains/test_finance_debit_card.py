@@ -766,6 +766,7 @@ async def test_same_one_on_proven_separate_pair_keeps_the_row_on_its_next_questi
     ).scalar_one()
     candidate.status = pipeline.STAGED
     candidate.review_reasons = ["possible_duplicate", "type_unclear"]
+    second.review_question = "Is this a repeat of the earlier withdrawal?"
     await db.commit()
 
     await finance_service.update_transaction(
@@ -777,6 +778,14 @@ async def test_same_one_on_proven_separate_pair_keeps_the_row_on_its_next_questi
     assert second.status == "needs_review" and second.deleted_at is None
     assert candidate.status == pipeline.STAGED
     assert candidate.review_reasons == ["type_unclear"]
+    type_question, _ = pipeline.review_prompt(
+        "type_unclear",
+        amount_minor=second.amount_minor,
+        payee=second.merchant or second.counterparty,
+        direction=second.direction,
+        day=second.occurred_on,
+    )
+    assert second.review_question == type_question  # no longer the repeat question
 
 
 async def test_the_repair_leaves_an_owner_edited_row_and_its_candidate_on_the_card(db, sample_user):
@@ -907,5 +916,90 @@ async def test_a_failed_booking_keeps_the_records_earlier_reading(db, sample_use
             EmailExtraction.model_validate(ATM_A.llm),
             model="m",
             context=context,
+        )
+    assert record.extraction_encrypted == before
+
+
+# #566 T4 -------------------------------------------------------------------------
+
+LIMIT_BODY = (
+    "Rs.500.00 debited via your Debit Card XX2314 at SWIGGY on 14-11-26; daily limit Rs 50,000"
+)
+
+
+def test_a_limit_phrase_inside_the_transaction_sentence_keeps_the_debit_card():
+    assert "XX2314" in hygiene.transaction_text(LIMIT_BODY)
+    assert verify.debit_card_last4(LIMIT_BODY) == "2314"
+    assessment = _assess(_email("limit-1", "Debit card alert", LIMIT_BODY, amount="Rs.500.00"))
+    assert assessment.account_kind == "bank"
+    assert assessment.account_kind != "credit_card"
+
+
+def test_a_limit_sentence_alone_is_still_a_footer():
+    body = "Your daily cash withdrawal limit is Rs 50,000."
+    assert hygiene.transaction_text(body) == ""
+    assert not hygiene.says_cash_withdrawal(None, body=body)
+
+
+def test_at_atm_alone_is_cash_in_a_debit_sentence():
+    body = "Rs.2000 debited via Debit Card XX2314 at ATM on 14-11-26."
+    assert hygiene.says_cash_withdrawal(None, body=body)
+    footer = (
+        "Rs.500 debited via Debit Card XX2314 at SWIGGY. Daily cash withdrawal limit Rs 50,000."
+    )
+    assert not hygiene.says_cash_withdrawal(None, body=footer)
+    deposit = "Rs.2000 deposited via Cash Deposit Machine at ATM on 14-11-26."
+    assert not hygiene.says_cash_withdrawal(None, body=deposit)
+
+
+async def test_a_rebooked_row_keeps_the_originals_open_type_question(db, sample_user):
+    bank = await _bank(db, sample_user.id)
+    _, merged = await _fake_card_state(db, sample_user.id, bank)
+    kept = await finance_service.get_transaction(db, sample_user.id, merged.transaction_id)
+    original = (
+        await db.execute(
+            select(FinanceCaptureCandidate).where(
+                FinanceCaptureCandidate.transaction_id == kept.id,
+                FinanceCaptureCandidate.status != pipeline.MERGED,
+            )
+        )
+    ).scalar_one()
+    original.status = pipeline.STAGED
+    original.review_reasons = ["type_unclear"]
+    kept.status = "needs_review"
+    await db.commit()
+
+    await debit_card_repair._fix_fake_cards(db, sample_user.id)
+    # The re-book step alone: the cash pass after it posts a cash row that waits only on
+    # its type (a separate rule).
+    assert await debit_card_repair._fix_lost_withdrawals(db, sample_user.id) == (1, 0)
+
+    await db.refresh(merged)
+    assert merged.status == pipeline.STAGED
+    assert merged.review_reasons == ["type_unclear"]
+    row = await finance_service.get_transaction(db, sample_user.id, merged.transaction_id)
+    assert row.id != kept.id and row.status == "needs_review" and row.review_question
+
+
+async def test_a_failing_statement_handler_keeps_the_records_earlier_reading(
+    db, sample_user, monkeypatch
+):
+    from app.domains.finance.capture import processor
+    from tests.domains.test_finance_email_pipeline import _record, _store
+
+    await _bank(db, sample_user.id)
+    await _store(db, sample_user.id, ATM_A)
+    record = await _record(db, sample_user.id, ATM_A.id)
+    before = record.extraction_encrypted
+    context = await processor.owner_context(db, sample_user.id)
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("statement failed")
+
+    monkeypatch.setattr(processor, "handle_statement", boom)
+    extraction = EmailExtraction.model_validate({**ATM_A.llm, "kind": "statement"})
+    with pytest.raises(RuntimeError):
+        await processor.apply_extraction(
+            db, sample_user.id, record, ATM_A.body, extraction, model="m", context=context
         )
     assert record.extraction_encrypted == before

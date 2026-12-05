@@ -355,16 +355,44 @@ async def _rebook(db: AsyncSession, user_id: str, candidate: FinanceCaptureCandi
     if candidate.reference_id and candidate.reference_id in {ref for (ref,) in other_refs.all()}:
         return False  # the same payment reference is the same payment
     parsed = _parsed_of(candidate, record)
+    # The original's open questions stay open (the type question, say); only the "is it a
+    # repeat" one is answered by the evidence. A re-booked row posts only when none is left.
+    source_candidate = await finance_service._staged_candidate_of(  # noqa: SLF001
+        db, user_id, row.id
+    )
+    reasons = [
+        reason
+        for reason in (
+            (source_candidate.review_reasons if source_candidate is not None else None)
+            or candidate.review_reasons
+            or []
+        )
+        if reason != pipeline.REASON_DUPLICATE
+    ]
+    direction = candidate.direction or "expense"
+    question = options = None
+    if reasons:
+        question, options = pipeline.review_prompt(
+            reasons[0],
+            amount_minor=candidate.amount_minor,
+            payee=parsed.merchant or parsed.counterparty,
+            direction=direction,
+            day=candidate.occurred_on,
+        )
     transaction = await pipeline._create_from_candidate(  # noqa: SLF001 - as book_parsed does
         db,
         user_id,
         candidate,
         record,
         head_id=candidate.suggested_head_id,
-        direction=candidate.direction or "expense",
+        direction=direction,
+        status="needs_review" if reasons else "posted",
         parsed=parsed,
+        review_question=question,
+        review_options=options,
     )
-    candidate.status = pipeline.AUTO_POSTED
+    candidate.status = pipeline.STAGED if reasons else pipeline.AUTO_POSTED
+    candidate.review_reasons = reasons
     candidate.transaction_id = transaction.id
     candidate.note = "Re-booked: the mail proves it is another transaction (a different balance)."
     candidate.reviewed_at = pipeline.utcnow()

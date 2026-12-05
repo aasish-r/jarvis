@@ -765,8 +765,12 @@ async def apply_extraction(
             }
         )
     )
-    if extraction.kind == "statement":
-        await handle_statement(db, user_id, record, extraction)
+    try:
+        if extraction.kind == "statement":
+            await handle_statement(db, user_id, record, extraction)
+    except BaseException:
+        record.extraction_encrypted = earlier_reading
+        raise
     if book and assessment.action in (verify.BOOK, verify.STAGE):
         try:
             outcome, reasons = await _book(db, user_id, record, extraction, assessment, context)
