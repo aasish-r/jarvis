@@ -353,6 +353,7 @@ async def _run_create(context: CapabilityContext, params: CreateTaskInput) -> Ca
 
 create_task_capability = Capability(
     name="tasks.create",
+    label="Add task",
     # Scheduling (a date or a time) is planning; a plain list add carries no rules.
     memory_domain=lambda params: (
         "planning"
@@ -444,6 +445,7 @@ async def _preview_delete(context: CapabilityContext, params: DeleteTaskInput) -
 
 delete_task_capability = Capability(
     name="tasks.delete",
+    label="Delete task",
     description=(
         "Delete a task. For one day of a repeating task removes only that day and "
         "the repeat continues; to stop the series search for 'update task' and set "
@@ -516,6 +518,7 @@ async def _run_update(context: CapabilityContext, params: UpdateTaskInput) -> Ca
 
 update_task_capability = Capability(
     name="tasks.update",
+    label="Edit task",
     description=(
         "Update a task's title, description, priority, life area, due date, or "
         "estimate. repeat changes the rule from now; null stops it. For a planner "
@@ -551,6 +554,7 @@ async def _run_reschedule(
 
 reschedule_task_capability = Capability(
     name="tasks.reschedule",
+    label="Reschedule task",
     memory_domain="planning",
     description=(
         "Reschedule a task to a specific date and optional time. For a later date "
@@ -574,6 +578,7 @@ async def _run_complete(context: CapabilityContext, params: CompleteTaskInput) -
 
 complete_task_capability = Capability(
     name="tasks.complete",
+    label="Complete task",
     description=(
         "Mark a task complete. For a planner slot use planner__complete_slot "
         "instead. Applies immediately; undoable."
@@ -603,6 +608,7 @@ async def _run_skip(context: CapabilityContext, params: SkipTaskInput) -> Capabi
 
 skip_task_capability = Capability(
     name="tasks.skip",
+    label="Skip task",
     description=("Skip a task without completing it. Applies immediately; undoable."),
     input_schema=SkipTaskInput,
     output_schema=TaskMutationOutput,
@@ -622,6 +628,7 @@ async def _run_start(context: CapabilityContext, params: StartTaskInput) -> Capa
 
 start_task_capability = Capability(
     name="tasks.start",
+    label="Start task",
     description=(
         "Move a task to in progress. For a focus session use planner__start_focus "
         "instead. Applies immediately; undoable."
@@ -654,6 +661,7 @@ async def _run_defer(context: CapabilityContext, params: DeferTaskInput) -> Capa
 
 defer_task_capability = Capability(
     name="tasks.defer",
+    label="Defer task",
     description=(
         "Defer a task to a later date, or back to the backlog when no date is "
         "given. For an exact date search for 'reschedule task'. Applies "
@@ -691,6 +699,7 @@ async def _run_reorder(context: CapabilityContext, params: ReorderTaskInput) -> 
 
 reorder_task_capability = Capability(
     name="tasks.reorder",
+    label="Reorder task",
     description=(
         "Reorder a task just before or after another task: pass exactly one of "
         "before_task_id or after_task_id. Applies immediately; undoable."
@@ -920,6 +929,7 @@ async def _run_log_occurrence(
 
 log_quota_occurrence_capability = Capability(
     name="tasks.log_quota",
+    label="Log quota",
     day_param="day",
     description=(
         "Log a quota completion ('3 times a week, any day') — the user says "
@@ -967,6 +977,7 @@ async def _run_update_series(
 
 update_series_capability = Capability(
     name="tasks.update_series",
+    label="Edit repeating task",
     description=(
         "Change a quota's target/cadence ('make it 4 times', 'instead Mon/Wed/Fri') "
         "or stop it (repeat null). A quota has no day to edit, so this addresses "
@@ -1170,6 +1181,7 @@ async def _preview_bulk_delete(
 
 bulk_delete_capability = Capability(
     name="tasks.bulk_delete",
+    label="Delete tasks",
     description=(
         "Delete every task matching a filter ('clear the backlog'). For one task "
         "by id search for 'delete task'. Destructive: requires confirmation; "
@@ -1209,6 +1221,7 @@ async def _run_bulk_complete(
 
 bulk_complete_capability = Capability(
     name="tasks.bulk_complete",
+    label="Complete tasks",
     description=(
         "Mark every task matching a filter complete ('mark everything from today "
         "done'). For one task use tasks__complete. Applies immediately; undoable as "
@@ -1295,6 +1308,7 @@ async def _run_bulk_update(context: CapabilityContext, params: BulkUpdateInput) 
 
 bulk_update_capability = Capability(
     name="tasks.bulk_update",
+    label="Edit tasks",
     description=(
         "Set fields on every task matching a filter: set_* are new values, "
         "clear_fields clears, other fields only filter. Applies immediately; "
@@ -1338,6 +1352,7 @@ async def _run_bulk_reschedule(
 
 bulk_reschedule_capability = Capability(
     name="tasks.bulk_reschedule",
+    label="Reschedule tasks",
     memory_domain="planning",
     description=(
         "Reschedule all tasks matching a filter to one date and time. For later "
@@ -1385,6 +1400,7 @@ async def _run_bulk_defer(context: CapabilityContext, params: BulkDeferInput) ->
 
 bulk_defer_capability = Capability(
     name="tasks.bulk_defer",
+    label="Defer tasks",
     description=(
         "Defer every task matching a filter to a later date, or to the backlog "
         "when no date is given. Applies immediately; undoable."

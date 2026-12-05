@@ -7,10 +7,7 @@ import { useRevealConversation } from "../components/conversationReveal";
 import { useConversationSpine } from "../components/useConversationSpine";
 import { CashFlowSummary } from "../components/finance/CashFlowSummary";
 import { TransactionModal } from "../components/finance/TransactionModal";
-import { AvailableLine } from "../components/finance/AvailableLine";
 import { GmailStatusChip } from "../components/finance/GmailStatusChip";
-import { LoanCard } from "../components/finance/LoanCard";
-import { WalletsCard } from "../components/finance/WalletsCard";
 import { HoldingsDrawer } from "../components/finance/HoldingsDrawer";
 import {
   flattenFeed,
@@ -24,6 +21,7 @@ import {
 } from "../components/finance/SpendingTrendsCard";
 import { MoneyFeed, type FeedFilter } from "../components/finance/MoneyFeed";
 import { MoneySettingsDrawer } from "../components/finance/MoneySettingsDrawer";
+import { TodaySection } from "../components/finance/TodaySection";
 import { ReadErrorCard } from "../components/finance/ReadErrorCard";
 import { TransactionDrawer } from "../components/finance/TransactionDrawer";
 import { WhereItWent } from "../components/finance/WhereItWent";
@@ -454,30 +452,6 @@ export function Money() {
           <Heading variant="hero" as="h1" className="font-normal">
             Money
           </Heading>
-          <div className="flex items-center gap-1">
-            <IconButton
-              label="Previous month"
-              size="md"
-              onClick={() => selectMonth(shiftMonth(month, -1))}
-            >
-              ‹
-            </IconButton>
-            <Text
-              variant="body-strong"
-              data-testid="money-month-label"
-              className="min-w-32 text-center"
-            >
-              {formatMonthLong(month)}
-            </Text>
-            <IconButton
-              label="Next month"
-              size="md"
-              disabled={month >= currentMonth}
-              onClick={() => selectMonth(shiftMonth(month, 1))}
-            >
-              ›
-            </IconButton>
-          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <GmailStatusChip
@@ -498,17 +472,54 @@ export function Money() {
         </div>
       </header>
 
-      <div className="mt-5 space-y-3">
-        {overviewQuery.isError ? (
-          <ReadErrorCard
-            testId="finance-available-error"
-            label="Available"
-            message="Available didn't load."
-            onRetry={() => void overviewQuery.refetch()}
-          />
-        ) : overviewQuery.data ? (
-          <AvailableLine overview={overviewQuery.data} />
-        ) : null}
+      <div className="mt-5">
+        <TodaySection
+          overview={overviewQuery.data}
+          availableError={
+            overviewQuery.isError ? (
+              <ReadErrorCard
+                testId="finance-available-error"
+                label="Available"
+                message="Available didn't load."
+                onRetry={() => void overviewQuery.refetch()}
+              />
+            ) : undefined
+          }
+          loans={loansQuery.data}
+          wallets={walletsQuery.data}
+          holdings={holdingsQuery.data}
+          onSetBalance={async (id, balanceMinor) => {
+            await setWalletBalance.mutateAsync({ id, balanceMinor });
+          }}
+          onShowHoldings={() => setHoldingsOpen(true)}
+        />
+      </div>
+
+      <section data-testid="money-month-section" className="mt-6 space-y-3">
+        <div className="flex items-center gap-1">
+          <IconButton
+            label="Previous month"
+            size="md"
+            onClick={() => selectMonth(shiftMonth(month, -1))}
+          >
+            ‹
+          </IconButton>
+          <Text
+            variant="body-strong"
+            data-testid="money-month-label"
+            className="min-w-32 text-center"
+          >
+            {formatMonthLong(month)}
+          </Text>
+          <IconButton
+            label="Next month"
+            size="md"
+            disabled={month >= currentMonth}
+            onClick={() => selectMonth(shiftMonth(month, 1))}
+          >
+            ›
+          </IconButton>
+        </div>
 
         {monthQuery.isPending ? (
           <LoadingText>Loading the month…</LoadingText>
@@ -520,90 +531,76 @@ export function Money() {
             onRetry={() => void monthQuery.refetch()}
           />
         ) : (
-          <CashFlowSummary
-            month={monthData}
-            onShowWaiting={showWaiting}
-            holdings={holdingsQuery.data}
-            onShowHoldings={() => setHoldingsOpen(true)}
-          />
+          <CashFlowSummary month={monthData} onShowWaiting={showWaiting} />
         )}
 
-        <LoanCard loans={loansQuery.data} />
-
-        <WalletsCard
-          wallets={walletsQuery.data}
-          onSetBalance={async (id, balanceMinor) => {
-            await setWalletBalance.mutateAsync({ id, balanceMinor });
-          }}
-        />
-      </div>
-
-      {/* `grid-cols-1` is `minmax(0,1fr)`: an implicit track would grow to
+        {/* `grid-cols-1` is `minmax(0,1fr)`: an implicit track would grow to
           its widest row and push the page past a phone's viewport. */}
-      <div
-        data-testid="money-columns"
-        className="mt-5 grid grid-cols-1 gap-5 @4xl:grid-cols-[280px_minmax(0,1fr)] @5xl:grid-cols-[320px_minmax(0,1fr)]"
-      >
         <div
-          data-testid="money-where-column"
-          className="min-w-0 @4xl:sticky @4xl:top-4 @4xl:self-start"
+          data-testid="money-columns"
+          className="grid grid-cols-1 gap-5 @4xl:grid-cols-[280px_minmax(0,1fr)] @5xl:grid-cols-[320px_minmax(0,1fr)]"
         >
-          {monthData ? (
-            <WhereItWent
-              month={monthData}
-              selectedHeadId={headId}
-              selectedTag={tag}
-              onSelectHead={setHeadId}
-              onSelectTag={setTag}
-            />
-          ) : null}
-        </div>
+          <div
+            data-testid="money-where-column"
+            className="min-w-0 @4xl:sticky @4xl:top-4 @4xl:self-start"
+          >
+            {monthData ? (
+              <WhereItWent
+                month={monthData}
+                selectedHeadId={headId}
+                selectedTag={tag}
+                onSelectHead={setHeadId}
+                onSelectTag={setTag}
+              />
+            ) : null}
+          </div>
 
-        <div className="min-w-0 space-y-5">
-          {showChart ? (
-            <SpendingTrendsCard
-              trends={trendsQuery.data}
-              loading={trendsQuery.isPending}
-              error={trendsQuery.isError}
-              onRetry={() => void trendsQuery.refetch()}
-              testId="money-trends"
-              selectedMonth={month}
-              onSelectMonth={setMonth}
-              months={chartMonths}
-              onMonthsChange={setChartMonths}
-              showHeads={false}
+          <div className="min-w-0 space-y-5">
+            {showChart ? (
+              <SpendingTrendsCard
+                trends={trendsQuery.data}
+                loading={trendsQuery.isPending}
+                error={trendsQuery.isError}
+                onRetry={() => void trendsQuery.refetch()}
+                testId="money-trends"
+                selectedMonth={month}
+                onSelectMonth={setMonth}
+                months={chartMonths}
+                onMonthsChange={setChartMonths}
+                showHeads={false}
+              />
+            ) : null}
+            <MoneyFeed
+              rows={rows}
+              accounts={accounts}
+              today={today}
+              filter={filter}
+              onFilterChange={setFilter}
+              needsReviewCount={
+                waitingQuery.data?.total_count ??
+                monthData?.needs_review_count ??
+                0
+              }
+              headFilter={
+                headId && headName ? { id: headId, name: headName } : null
+              }
+              tagFilter={tag}
+              onClearHead={() => setHeadId(null)}
+              onClearTag={() => setTag(null)}
+              loading={feedQuery.isPending}
+              error={feedQuery.isError}
+              onRetry={() => void feedQuery.refetch()}
+              hasMore={Boolean(feedQuery.hasNextPage)}
+              loadingMore={feedQuery.isFetchingNextPage}
+              onLoadMore={() => void feedQuery.fetchNextPage()}
+              onOpen={setOpened}
+              onReview={(transaction) => void handleReview(transaction)}
+              busyId={busyId}
+              empty={empty}
             />
-          ) : null}
-          <MoneyFeed
-            rows={rows}
-            accounts={accounts}
-            today={today}
-            filter={filter}
-            onFilterChange={setFilter}
-            needsReviewCount={
-              waitingQuery.data?.total_count ??
-              monthData?.needs_review_count ??
-              0
-            }
-            headFilter={
-              headId && headName ? { id: headId, name: headName } : null
-            }
-            tagFilter={tag}
-            onClearHead={() => setHeadId(null)}
-            onClearTag={() => setTag(null)}
-            loading={feedQuery.isPending}
-            error={feedQuery.isError}
-            onRetry={() => void feedQuery.refetch()}
-            hasMore={Boolean(feedQuery.hasNextPage)}
-            loadingMore={feedQuery.isFetchingNextPage}
-            onLoadMore={() => void feedQuery.fetchNextPage()}
-            onOpen={setOpened}
-            onReview={(transaction) => void handleReview(transaction)}
-            busyId={busyId}
-            empty={empty}
-          />
+          </div>
         </div>
-      </div>
+      </section>
 
       <TransactionDrawer
         transaction={openTransaction}

@@ -331,6 +331,7 @@ async def _run_create_slot(context: CapabilityContext, params: CreateSlotInput) 
 
 create_slot_capability = Capability(
     name="planner.create_slot",
+    label="Add slot",
     memory_domain="planning",
     description=(
         "Create a planner slot (focus or meeting) with "
@@ -400,6 +401,7 @@ async def _run_update_slot(context: CapabilityContext, params: UpdateSlotInput) 
 
 update_slot_capability = Capability(
     name="planner.update_slot",
+    label="Edit slot",
     memory_domain="planning",
     description=(
         "Update a slot — attach, add, or remove tasks on a running focus session "
@@ -457,6 +459,7 @@ async def _run_delete_slot(context: CapabilityContext, params: DeleteSlotInput) 
 
 delete_slot_capability = Capability(
     name="planner.delete_slot",
+    label="Delete slot",
     description=(
         "Cancel/delete a planner slot (one occurrence by default; scope selects "
         "the series). Destructive: requires confirmation; undoable."
@@ -668,6 +671,7 @@ async def _run_complete_slot(
 
 complete_slot_capability = Capability(
     name="planner.complete_slot",
+    label="Complete slot",
     description=(
         "Mark any planned slot done ('I finished that block'). For a task use "
         "tasks__complete. Applies immediately; undoable."
@@ -703,6 +707,7 @@ async def _run_uncomplete_slot(
 
 uncomplete_slot_capability = Capability(
     name="planner.uncomplete_slot",
+    label="Reopen slot",
     description=(
         "Reopen a done slot, returning it to planned; only done slots can be "
         "reopened. Applies immediately; undoable."
@@ -771,6 +776,7 @@ async def _run_start_focus(context: CapabilityContext, params: StartFocusInput) 
 
 start_focus_capability = Capability(
     name="planner.start_focus",
+    label="Start focus session",
     description=(
         "Start an open-ended focus session now, or add tasks to the running "
         "one. For a named length/window search 'focus session'; for a task "
@@ -851,6 +857,7 @@ async def _run_finish_focus(
 
 finish_focus_capability = Capability(
     name="planner.finish_focus",
+    label="Finish focus session",
     description=(
         "Finish the running focus session and open its check-in; report the "
         "output's summary. Applies immediately; undoable."
@@ -903,6 +910,7 @@ async def _run_create_focus_session(
 
 create_focus_session_capability = Capability(
     name="planner.create_focus_session",
+    label="Log focus session",
     memory_domain="planning",
     description=(
         "Create a focus session of a known length: duration_minutes and start/end; "

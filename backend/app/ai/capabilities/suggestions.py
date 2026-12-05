@@ -258,6 +258,7 @@ async def _run_update(
 
 update_suggestion_capability = Capability(
     name="suggestions.update",
+    label="Edit suggestion",
     description=(
         "Change a staged bell suggestion the user is reviewing before they approve "
         "it ('make it repeat daily', 'set priority to 2', 'schedule it tomorrow', "
@@ -372,6 +373,7 @@ async def _run_approve(
 
 approve_suggestion_capability = Capability(
     name="suggestions.approve",
+    label="Approve suggestion",
     description=(
         "Approve the staged bell suggestion the user is reviewing ('approve it', "
         "'looks right', 'yes'). Materializes it into its owning domain — a "
@@ -422,6 +424,7 @@ async def _run_dismiss(
 
 dismiss_suggestion_capability = Capability(
     name="suggestions.dismiss",
+    label="Dismiss suggestion",
     description=(
         "Dismiss the staged bell suggestion the user is reviewing ('dismiss it', "
         "'not now', 'skip it') so it leaves the bell without being applied. Omit "

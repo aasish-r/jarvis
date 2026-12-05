@@ -82,6 +82,7 @@ async def _run_log_workout(context: CapabilityContext, params: LogWorkoutInput) 
 
 log_workout_capability = Capability(
     name="fitness.log_workout",
+    label="Log workout",
     day_param="date",
     description=(
         "Log a workout or activity (run, walk, gym, cycling, steps). Use when the "
@@ -254,6 +255,7 @@ async def _run_log_weight(context: CapabilityContext, params: LogWeightInput) ->
 
 log_weight_capability = Capability(
     name="fitness.log_weight",
+    label="Log weight",
     day_param="date",
     description=(
         "Log the user's body weight (a weigh-in) for a day and refresh the weight "
@@ -289,6 +291,7 @@ async def _run_delete_fitness_log(
 
 delete_fitness_log_capability = Capability(
     name="fitness.delete_log",
+    label="Delete workout",
     description=(
         "Delete a workout log. Destructive: requires confirmation; cannot be "
         "undone. It is the undo of a workout log."

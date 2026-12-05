@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { WalletsCard } from "../../components/finance/WalletsCard";
+import { WalletLines } from "../../components/finance/WalletsCard";
 import type { FinanceWallet, FinanceWallets } from "../../types/finance";
 
 function wallet(over: Partial<FinanceWallet> = {}): FinanceWallet {
@@ -26,20 +26,20 @@ function data(...wallets: FinanceWallet[]): FinanceWallets {
   };
 }
 
-describe("WalletsCard", () => {
+describe("WalletLines", () => {
   it("renders nothing without wallets", () => {
     const onSet = vi.fn();
     const { container, rerender } = render(
-      <WalletsCard wallets={data()} onSetBalance={onSet} />,
+      <WalletLines wallets={data()} onSetBalance={onSet} />,
     );
     expect(container).toBeEmptyDOMElement();
-    rerender(<WalletsCard wallets={null} onSetBalance={onSet} />);
+    rerender(<WalletLines wallets={null} onSetBalance={onSet} />);
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("lists wallets with spend, balance or Set balance, and the footnote", () => {
+  it("lists wallets with balance or Set balance, no spend, and the footnote", () => {
     render(
-      <WalletsCard
+      <WalletLines
         wallets={data(
           wallet(),
           wallet({
@@ -54,9 +54,9 @@ describe("WalletsCard", () => {
       />,
     );
     const card = screen.getByTestId("money-wallets");
-    expect(card).toHaveTextContent("Wallets");
     expect(card).toHaveTextContent("Amazon Pay");
-    expect(card).toHaveTextContent("₹488.31 spent this month");
+    expect(card).not.toHaveTextContent("spent this month");
+    expect(screen.queryByTestId("wallet-spent")).not.toBeInTheDocument();
     expect(card).toHaveTextContent("FASTag ••4821");
     expect(screen.getByTestId("wallet-balance")).toHaveTextContent("₹1,200");
     expect(screen.getAllByRole("button", { name: /Set balance/ })).toHaveLength(
@@ -70,7 +70,7 @@ describe("WalletsCard", () => {
     function Harness() {
       const [w, setW] = useState(data(wallet()));
       return (
-        <WalletsCard
+        <WalletLines
           wallets={w}
           onSetBalance={async (id, minor) => {
             await onSet(id, minor);
@@ -98,7 +98,7 @@ describe("WalletsCard", () => {
 
   it("rejects an invalid balance without saving", async () => {
     const onSet = vi.fn();
-    render(<WalletsCard wallets={data(wallet())} onSetBalance={onSet} />);
+    render(<WalletLines wallets={data(wallet())} onSetBalance={onSet} />);
     fireEvent.click(screen.getByRole("button", { name: /Set balance/ }));
     fireEvent.change(screen.getByLabelText("Balance"), {
       target: { value: "abc" },

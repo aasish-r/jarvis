@@ -109,10 +109,22 @@ def _remembered_id(action: AssistantAction) -> str | None:
     return memory_id if isinstance(memory_id, str) else None
 
 
+def _capability_label(capability_name: str) -> str:
+    """The owner-facing name of an action: the capability's label.
+
+    A stored action can name a capability that no longer exists; only then is the
+    label derived from its name.
+    """
+    capability = get_capability_registry().get(capability_name)
+    if capability is not None and capability.label:
+        return capability.label
+    return capability_name.replace(".", " ").replace("_", " ").capitalize()
+
+
 def _action_out(
     action: AssistantAction, today: date, memories: dict[str, Memory] | None = None
 ) -> ActionOut:
-    label = action.capability_name.replace(".", " ").replace("_", " ").capitalize()
+    label = _capability_label(action.capability_name)
     condition = (action.undo_params or {}).get("condition")
     if action.capability_name == "health.log_episode" and isinstance(condition, str):
         # The receipt names the condition the episode landed on (#555 T10).
@@ -1107,7 +1119,7 @@ async def undo_action_route(
         # already reviewed elsewhere) reports ``restored: False``. Say that instead
         # of claiming an undo that did not happen.
         wrote = not (isinstance(result.output, dict) and result.output.get("restored") is False)
-        label = action.capability_name.replace(".", " ")
+        label = _capability_label(action.capability_name).lower()
         content = (
             f"Undone — {label}."
             if wrote

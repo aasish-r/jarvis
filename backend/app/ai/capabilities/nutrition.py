@@ -236,6 +236,7 @@ async def _run_log_meal(context: CapabilityContext, params: LogMealInput) -> Cap
 
 log_meal_capability = Capability(
     name="nutrition.log_meal",
+    label="Log meal",
     day_param="date",
     description=(
         "Log food or drink the user ate. Use whenever the user describes what they "
@@ -298,6 +299,7 @@ async def _run_update_log(
 
 update_nutrition_log_capability = Capability(
     name="nutrition.update_log",
+    label="Edit meal",
     description=(
         "Update a logged meal (description, type, time, macros, notes, status). "
         "Resolve the meal id with the nutrition log (search for 'nutrition log') "
@@ -330,6 +332,7 @@ async def _run_skip_meal(context: CapabilityContext, params: SkipMealInput) -> C
 
 skip_meal_capability = Capability(
     name="nutrition.skip_meal",
+    label="Skip meal",
     description=(
         "Mark a meal slot skipped for a day (e.g. skipped breakfast). Applies "
         "immediately; undoable."
@@ -386,6 +389,7 @@ async def _run_delete_nutrition_log(
 
 delete_nutrition_log_capability = Capability(
     name="nutrition.delete_log",
+    label="Delete meal",
     description=(
         "Delete a logged meal. Destructive: requires confirmation; cannot be "
         "undone. It is the undo of a meal log."

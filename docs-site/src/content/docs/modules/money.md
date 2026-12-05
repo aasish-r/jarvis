@@ -19,7 +19,7 @@ Money is your personal ledger. It keeps your bank and card accounts, your expens
 
 ## Where to find it
 
-**Money** in the top nav, at `/money`. The conversation stays on the left on desktop, or behind the conversation bar on mobile. Use the "Previous month" and "Next month" buttons beside the title to change month. Money settings opens from the gear in the page header.
+**Money** in the top nav, at `/money`. The conversation stays on the left on desktop, or behind the conversation bar on mobile. The page opens with a **Today** section: Available, a line for each loan and wallet, and your holdings. These are always as of today. Below it, the month section starts with the "Previous month" and "Next month" buttons; they change only the month (the tiles, Where it went and the feed), never Today. Money settings opens from the gear in the page header.
 
 ## What you can do
 
@@ -76,10 +76,8 @@ A **loan account** is money you owe, such as a loan against shares, a home loan 
 
 **Payments count as moved, not spent.** A payment from your bank to the lender is money **moved** to the loan, not spending. It also lowers what you owe if it was made after the report's date. A small payment to the same lender that Jarvis can't tie to one loan stays as it was.
 
-**The Loan card.** Money shows a **Loan** card with, for each loan, the lender and "as of" date, and these rows when the report states them:
+**The loan line.** Today shows one line for each loan: "Loan · <lender> · ₹X owed · cover N%". Tap the line to open the other figures, as of the report's date, when the report states them:
 
-- **Owed**: what you still owe.
-- **Limit**: the most the lender will lend against your collateral.
 - **Can still draw**: how much more you can take.
 - **Collateral**: the value of what you pledged.
 - **Cover**: the limit as a percent of what you owe.
@@ -87,7 +85,7 @@ A **loan account** is money you owe, such as a loan against shares, a home loan 
 - **Next due**: when it is due.
 - **Rate**: the interest rate.
 
-Interest and charges due show only when they are above zero. A row the report doesn't state is left out. If your cover is short, a warning shows "Short by ₹X: the lender may ask you to add collateral or repay". Payments made since the report are taken off what you owe, and the shortfall is worked out again.
+Interest and charges due show only when they are above zero. A figure the report doesn't state is left out. If your cover is short, the line itself says "short by ₹X" in red (or "cover below 100%"), with no tap needed. Payments made since the report are taken off what you owe, and the shortfall is worked out again.
 
 ### Wallets
 
@@ -97,11 +95,11 @@ A **wallet** is any prepaid balance you spend from, such as a FASTag or your Ama
 
 **Top-ups are moved, not spent.** Adding money to your Amazon Pay balance from a bank or card is **Moved between yours**. The spending is counted when the wallet pays for something.
 
-**The Wallets block.** Money shows a **Wallets** block under the Loan card, once you have a wallet. Each wallet lists what you spent from it this month and its balance. Until you tell Jarvis the balance, tap **Set balance** and type it. After that, payments, refunds and top-ups move it for you. The block says "Not part of Available".
+**Wallet lines.** Once you have a wallet, Today shows a line for it with its balance. Until you tell Jarvis the balance, tap **Set balance** and type it; tap the balance later to correct it. After that, payments, refunds and top-ups move it for you. A quiet line says "Not part of Available".
 
 ### Investments and family
 
-The "Invested" tile links to your holdings, grouped as shares, ETFs, mutual funds and bonds. They come from your latest statement and are "Not live prices." Money sent to or received from family appears on its own "Family" line and is never counted as spending or income.
+Today's "Holdings" line opens your holdings, grouped as shares, ETFs, mutual funds and bonds. They come from your latest statement and are "Not live prices." Money sent to or received from family appears on its own "Family" line and is never counted as spending or income.
 
 ## Ask Jarvis
 

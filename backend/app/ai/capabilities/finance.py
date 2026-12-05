@@ -528,6 +528,7 @@ async def _run_log_expense(context: CapabilityContext, params: LogExpenseInput) 
 
 finance_log_expense_capability = Capability(
     name="finance.log_expense",
+    label="Log expense",
     day_param="occurred_on",
     description=(
         "Record a new expense or investment; never guess the amount. Paid for someone "
@@ -1528,6 +1529,7 @@ async def _update_undo(
 
 finance_update_expense_capability = Capability(
     name="finance.update_expense",
+    label="Edit expense",
     description=(
         "Fix an expense or answer one that needs a look (answer=, or fields + "
         "status 'posted'; no id: the open one). Bought for someone who repays: my_share "
@@ -1628,6 +1630,7 @@ async def _run_set_task_cost(
 
 finance_set_task_cost_capability = Capability(
     name="finance.set_task_cost",
+    label="Set task cost",
     description=(
         "Set or clear a task's Planned cost and read Actual from linked expenses "
         "at My share. Applies now; undoable."
@@ -1803,6 +1806,7 @@ async def _run_set_bill(context: CapabilityContext, params: SetBillInput) -> Cap
 
 finance_set_bill_capability = Capability(
     name="finance.set_bill",
+    label="Set bill",
     description=(
         "Create, change or stop a Bill: a known charge Available sets aside "
         "(subscription, EMI, insurance, a card's annual fee). Applies now; undoable."
@@ -1913,6 +1917,7 @@ async def _run_set_salary(context: CapabilityContext, params: SetSalaryInput) ->
 
 finance_set_salary_capability = Capability(
     name="finance.set_salary",
+    label="Set salary",
     description=(
         "Set the owner's monthly salary when they state it; Available's 'after salary' "
         "adds it on payday. Applies now; undoable."
@@ -2037,6 +2042,7 @@ async def _run_rename_account(
 
 finance_rename_account_capability = Capability(
     name="finance.rename_account",
+    label="Rename account",
     description=(
         "Rename one of the owner's accounts or cards ('call ••6148 my Millennia card'). "
         "Applies now; undoable."
