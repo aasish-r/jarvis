@@ -529,6 +529,33 @@ HDFC_CREDIT_NOT_RECHARGE = _email(
 )
 
 
+HDFC_GROUPED_RECHARGE_DEBIT = _email(
+    "hdfc-grouped-recharge-debit",
+    "Dear Customer, INR 1,500.00 has been debited from your A/c XX9947 on 14-11-26 towards "
+    "FASTAG RECHARGE. Your UPI transaction reference number is 631712340011.",
+    kind="bank_alert",
+    amount="INR 1,500.00",
+    account_last4="9947",
+    merchant="Paytm",
+    transaction_type="expense",
+    fastag="toll",
+    vehicle=None,
+)
+
+
+def test_a_toll_claim_on_a_comma_grouped_recharge_debit_is_not_a_toll():
+    assessment = _assess(HDFC_GROUPED_RECHARGE_DEBIT)
+    assert "toll_key" not in assessment.extras
+    assert assessment.account_kind == "bank"
+
+
+@pytest.mark.parametrize("amount", ["Rs. 500", "₹140", "Rs.140", "INR 1,500.00", "1 500"])
+def test_pays_for_load_ignores_grouping_and_currency_marks(amount):
+    digits = "".join(ch for ch in amount if ch.isdigit())
+    body = f"{amount} has been debited towards FASTAG RECHARGE."
+    assert fastag.pays_for_load(amount, body, ["Paytm"]) is (digits != "")
+
+
 @pytest.mark.parametrize("email", [HDFC_RECHARGE_DEBIT, GROCERY_DEBIT])
 def test_a_toll_claim_on_a_bank_debit_that_is_not_a_fastag_toll_is_ignored(email):
     assessment = _assess(email)
@@ -882,3 +909,77 @@ async def test_requeue_v2_gives_tolls_their_tag_travel_and_title_posted_or_waiti
     assert await requeue.fix_tolls(db, user_id) == 0
     assert await requeue.drop_not_mine(db, user_id) == 0
     assert await requeue.requeue_v2(db, user_id) == 0  # idempotent
+
+
+# --- a toll key stored before the 24-hour fix (#565 T4) ------------------------------
+
+
+async def _legacy_time_keys(db, user_id):
+    """Rewrite every toll key to the pre-fix form: the body's clock digits, no meridiem."""
+    candidates = (
+        (
+            await db.execute(
+                select(FinanceCaptureCandidate).where(FinanceCaptureCandidate.user_id == user_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    keys = {}
+    for candidate in candidates:
+        if fastag.is_toll_key(candidate.reference_id):
+            head, _, clock = candidate.reference_id.rpartition("T")
+            hour = int(clock[:2])
+            if hour > 12:  # a p.m. toll was keyed by its 12-hour digits
+                candidate.reference_id = f"{head}T{hour - 12:02d}{clock[2:]}"
+            keys[candidate.source_record_id] = candidate.reference_id
+    await db.commit()
+    return keys
+
+
+def _timed(id, stated):
+    email = _icici_2026(id, occurred_at_text=f"Dec 03, 2026 {stated}")
+    return replace(email, body=email.body.replace("10:06:00 a.m", stated))
+
+
+async def _toll_keys(db, user_id):
+    return sorted(
+        candidate.reference_id
+        for candidate in (
+            await db.execute(
+                select(FinanceCaptureCandidate).where(FinanceCaptureCandidate.user_id == user_id)
+            )
+        ).scalars()
+        if fastag.is_toll_key(candidate.reference_id)
+    )
+
+
+async def test_a_repeat_alert_of_a_pm_toll_stored_before_the_fix_is_one_row(db, sample_user):
+    user_id = sample_user.id
+    first = _timed("t-first", "05:05:00 p.m")
+    await _run(db, user_id, first, llm=corpus.RecordedLLM([first]), own=False)
+    await _legacy_time_keys(db, user_id)
+    assert await _toll_keys(db, user_id) == ["toll:TG08BG5569:2026-12-03T05:05:00"]
+
+    assert await requeue.rekey_tolls(db, user_id) == 1
+    await db.commit()
+    assert await _toll_keys(db, user_id) == ["toll:TG08BG5569:2026-12-03T17:05:00"]
+
+    repeat = _timed("t-repeat", "05:05:00 p.m")
+    await _run(db, user_id, repeat, llm=corpus.RecordedLLM([repeat]), own=False)
+    assert len(await _rows(db, user_id)) == 1
+
+
+async def test_an_am_tolls_key_is_unchanged_and_a_second_pass_changes_nothing(db, sample_user):
+    user_id = sample_user.id
+    am, pm = _timed("t-am", "05:05:00 a.m"), _timed("t-pm", "05:05:00 p.m")
+    await _run(db, user_id, am, pm, llm=corpus.RecordedLLM([am, pm]), own=False)
+    await _legacy_time_keys(db, user_id)
+    assert await requeue.rekey_tolls(db, user_id) == 1
+    await db.commit()
+    assert await _toll_keys(db, user_id) == [
+        "toll:TG08BG5569:2026-12-03T05:05:00",
+        "toll:TG08BG5569:2026-12-03T17:05:00",
+    ]
+    assert await requeue.rekey_tolls(db, user_id) == 0
+    assert await requeue.requeue_v2(db, user_id) == 0

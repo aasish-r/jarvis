@@ -43,6 +43,9 @@ owner says otherwise (people and personal VPAs included): a debit waiting only o
 as an expense, unless a payee rule, history or an own-money rule decides otherwise.
 ``requeue-v6`` runs it once more so an Amazon Pay payment waiting on "a separate
 payment?" against a same-amount charge at another named payee posts.
+``requeue-v7`` runs it once more and first rewrites every stored toll key to the 24-hour
+clock (:func:`rekey_tolls`; a 17:05 toll was keyed ``T05:05:00``), so a repeat alert of
+it matches instead of booking a second row. No model call.
 
 Never a ``user_edited`` or manual row, never a new row, never an amount change.
 Each row runs in its own savepoint: a row it leaves alone leaves nothing behind
@@ -55,6 +58,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import replace
 
 from sqlalchemy import select
@@ -90,8 +94,9 @@ REQUEUE_SOURCE = "capture-requeue"
 # same payee (``card_unknown`` is now re-assessed). v5: a proven debit whose only
 # doubt is its type is spending, people included (``processor.resolve``). v6: an
 # Amazon Pay payment and a same-amount charge that each name a different payee are
-# two payments, not a possible repeat (``amazon_pay.tells_apart``).
-REQUEUE_VERSION = "requeue-v6"
+# two payments, not a possible repeat (``amazon_pay.tells_apart``). v7: stored toll keys
+# take the 24-hour clock (``fastag.time_in``).
+REQUEUE_VERSION = "requeue-v7"
 # A row waiting only on these is re-verified and re-resolved from its reading.
 REASSESSED = frozenset(
     {
@@ -737,11 +742,44 @@ async def drop_not_mine(db: AsyncSession, user_id: str) -> int:
     return changed
 
 
+_TOLL_CLOCK_KEY_RE = re.compile(r"^(?P<head>.+T)(?P<clock>\d{1,2}:\d{2}(?::\d{2})?)$")
+
+
+async def rekey_tolls(db: AsyncSession, user_id: str) -> int:
+    """Rewrite each stored toll key to the 24-hour clock, from its source record's body.
+
+    A key ends in the clock time the body states; a p.m. toll stored before
+    ``fastag.time_in`` read the meridiem carries the 12-hour digits. The time is
+    read again from the body (no model); a key whose body states no such time, or
+    that already matches, is left alone. Returns the keys changed.
+    """
+    result = await db.execute(
+        select(FinanceCaptureCandidate).where(
+            FinanceCaptureCandidate.user_id == user_id,
+            FinanceCaptureCandidate.reference_id.like(f"{fastag.KEY_PREFIX}%"),
+        )
+    )
+    changed = 0
+    for candidate in result.scalars().all():
+        match = _TOLL_CLOCK_KEY_RE.match(candidate.reference_id or "")
+        if match is None or fastag.is_keyless(candidate.reference_id):
+            continue
+        record = await db.get(FinanceSourceRecord, candidate.source_record_id)
+        body = own_money._body(record) if record is not None else None
+        clock = fastag.time_in(body or "", match.group("clock"))
+        if clock is not None and clock != match.group("clock"):
+            candidate.reference_id = f"{match.group('head')}{clock}"
+            changed += 1
+    await db.flush()
+    return changed
+
+
 async def requeue_v2(db: AsyncSession, user_id: str) -> int:
     """``requeue-v2``: accounts the stored evidence proves, then the waiting rows
     re-applied (``requeue-v1``'s pass, now confirming proven accounts and reading
     subject-cued tolls), then every captured toll; returns rows/accounts changed."""
-    changed = await confirm_proven_accounts(db, user_id)
+    changed = await rekey_tolls(db, user_id)
+    changed += await confirm_proven_accounts(db, user_id)
     changed += await requeue_existing(db, user_id)
     tolls = await fix_tolls(db, user_id)
     changed += tolls + await drop_not_mine(db, user_id)

@@ -204,11 +204,17 @@ def pays_for_load(amount: str | None, body: str, payees: list[str | None]) -> bo
     """
     if any(says_load(payee) for payee in payees):
         return True
-    digits = "".join(ch for ch in (amount or "") if ch.isdigit() or ch == ".")
-    digits = digits.removesuffix(".00").strip(".")
+    digits = _amount_digits(amount)
     return bool(digits) and any(
-        digits in sentence and says_load(sentence) for sentence in news_sentences(body)
+        digits in _amount_digits(sentence) and says_load(sentence)
+        for sentence in news_sentences(body)
     )
+
+
+def _amount_digits(text: str | None) -> str:
+    """Digits only, so grouping commas and spaces inside a number never matter."""
+    text = re.sub(r"\.00(?!\d)", "", text or "")
+    return "".join(ch for ch in text if ch.isdigit())
 
 
 # --- Wording other modules read: money put into a tag ---------------------------

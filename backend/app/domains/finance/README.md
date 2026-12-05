@@ -1167,7 +1167,7 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
      clock time morning and evening are two tolls (keys stored before keep the 12-hour form and
      stay valid toll keys). The claim must be **grounded in the mail**: any FASTag claim needs
      FASTag wording in the subject or body (`says_fastag`), else it is ignored; a **toll** claim is
-     ignored when the payee / merchant / counterparty, or the sentence stating the amount, says
+     ignored when the payee / merchant / counterparty, or the sentence stating the amount (compared by digits only: "INR 1,500.00" matches "1500"), says
      load or recharge (a payment *for* a recharge, which `own_money` makes a transfer into the
      tag); a **recharge** claim needs load wording outside the holder's advice sentences ("To
      recharge your FASTag, click here", "By clicking on the raise dispute/recharge links …"; kept
@@ -1335,12 +1335,14 @@ is unchanged and shows no Comment. The Pane's review card uses the same amount r
    `own-money-v1` runs once more; a failure rolls back and retries next pass);
    `user_edited` rows and rows whose type question the owner answered are never touched.
    **Requeue** (`requeue.py`, once per owner at the end of the next pass; marker source
-   `capture-requeue`, watermark `requeue-v6`; an owner already on `requeue-v1` runs v2 once,
+   `capture-requeue`, watermark `requeue-v7`; an owner already on `requeue-v1` runs v2 once,
    `requeue-v3` runs the same pass again for tolls the footer advice had ruled out, and
    `requeue-v4` runs it again after the review-queue audit — card tag, owner surname, payee
    history, shop-QR debits, differing references, a card bill already answered for its payee, and `requeue-v5` once every plain debit is
    spending, so rows waiting on "spending, family or money moved?" for a debit post as expense,
-   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking; a
+   and `requeue-v6` once an Amazon Pay payment and a charge at another named payee stop asking, and `requeue-v7` first rewrites every stored toll key to the
+   24-hour clock from its source body (`rekey_tolls`, no model; a key with no stated time or
+   already matching is left alone) so a repeat alert of an old p.m. toll is one row; a
    waiting row already booked as a toll — a toll key or a FASTag wallet — whose stored reading
    predates `email-extract-v3` (no `fastag` claim) keeps its account and type, and still confirms its
    unconfirmed FASTag wallet):
