@@ -54,7 +54,7 @@ _DEFAULT_TITLES = {
     "meeting": "Meeting",
 }
 _FEEDBACK_BLOCK_TYPES = ("focus",)
-_FEEDBACK_STATUSES = ("done",)
+_FEEDBACK_STATUSES = ("planned", "done")
 #: Minutes after ``ends_at`` before the end-of-slot check-in push (#209). The
 #: grace keeps the ask out of the moment the block is still winding down.
 CHECKIN_GRACE_MINUTES = 10
@@ -1387,17 +1387,6 @@ def _assert_planned(block: TimeBlock, target: str) -> None:
         )
 
 
-async def mark_session_done(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
-    _assert_planned(block, "done")
-    block.status = "done"
-    await db.flush()
-    await sync_slot_notifications(db, block)
-    await db.refresh(block)
-    logger.info("Session marked done id=%s user=%s", block.id, user_id)
-    await _emit_day_effects(db, user_id, block, momentum=True)
-    return block
-
-
 async def uncomplete_slot(db: AsyncSession, user_id: str, block: TimeBlock) -> TimeBlock:
     """Reopen a done slot, returning it to planned."""
     if block.status != "done":
@@ -1533,7 +1522,7 @@ def assert_block_accepts_feedback(block: TimeBlock) -> None:
     if block.block_type not in _FEEDBACK_BLOCK_TYPES:
         raise ValueError(f"Feedback is only available on focus blocks, not {block.block_type}.")
     if block.status not in _FEEDBACK_STATUSES:
-        raise ValueError(f"Feedback requires the session to be done, not {block.status}.")
+        raise ValueError(f"Feedback is no longer available on a {block.status} block.")
 
 
 async def get_session_feedback(
@@ -1555,11 +1544,9 @@ async def create_session_feedback(
     *,
     focus_rating: int | None = None,
     work_rating: int | None = None,
-    note: str | None,
+    note: str | None = None,
 ) -> SessionFeedback:
     assert_block_accepts_feedback(block)
-    if focus_rating is None or work_rating is None:
-        raise ValueError("Done sessions require focus and work ratings.")
     feedback = SessionFeedback(
         id=str(uuid.uuid4()),
         user_id=user_id,
@@ -1573,32 +1560,6 @@ async def create_session_feedback(
     await db.refresh(feedback)
     block.feedback = feedback
     logger.info("Session feedback created block=%s user=%s", block.id, user_id)
-    return feedback
-
-
-async def create_focus_checkin_feedback(
-    db: AsyncSession,
-    user_id: str,
-    block: TimeBlock,
-    *,
-    focus_rating: int | None = None,
-    work_rating: int | None = None,
-    note: str | None = None,
-) -> SessionFeedback:
-    if block.block_type != "focus" or block.status not in ("planned", "done"):
-        raise ValueError("Focus check-in is no longer actionable.")
-    feedback = SessionFeedback(
-        id=str(uuid.uuid4()),
-        user_id=user_id,
-        time_block_id=block.id,
-        focus_rating=focus_rating,
-        work_rating=work_rating,
-        note=note,
-    )
-    db.add(feedback)
-    await db.flush()
-    await db.refresh(feedback)
-    block.feedback = feedback
     return feedback
 
 

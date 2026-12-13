@@ -47,7 +47,6 @@ from app.domains.planner.service import (
     get_session_feedback,
     get_slot,
     list_slots_for_day,
-    mark_session_done,
     restore_session,
     restore_slot,
     start_focus_session,
@@ -185,7 +184,7 @@ async def _run_resolve_session(
     )
 
     if block.status == "planned":
-        await mark_session_done(context.db, context.user_id, block)
+        await complete_slot(context.db, context.user_id, block)
 
     existing = prior
     if existing is not None:

@@ -28,9 +28,15 @@ from app.ai.focus_pause import consolidate_theme_labels, normalise_label
 from app.ai.llm import LLMClient, get_llm_client
 from app.config import settings
 from app.core.cross_domain_reads import source_label
-from app.core.time import local_day_window_utc, user_tz
+from app.core.time import local_day_window_utc, to_local, user_tz
 from app.domains.mental.models import FocusPause
-from app.domains.mental.schemas import FocusPauseCounts, FocusTheme, FocusThemeIdea, FocusWhy
+from app.domains.mental.schemas import (
+    FocusDayPause,
+    FocusPauseCounts,
+    FocusTheme,
+    FocusThemeIdea,
+    FocusWhy,
+)
 from app.domains.wellbeing.models import WellbeingTrackedDomain
 
 logger = logging.getLogger(__name__)
@@ -175,6 +181,47 @@ def _idea(
         text=f"Talk through “{theme}” with Jarvis and find one thing to try.",
         action="ask_jarvis",
     )
+
+
+async def read_day_pauses(
+    db: AsyncSession, user_id: str, day: date
+) -> tuple[list[FocusDayPause], FocusPauseCounts]:
+    """The pauses shown on one local day, earliest first, with how they ended."""
+    tz = await user_tz(db, user_id)
+    first, last = await _period_bounds(db, user_id, day, day)
+    rows = (
+        (
+            await db.execute(
+                select(FocusPause)
+                .where(
+                    FocusPause.user_id == user_id,
+                    FocusPause.occurred_at >= first,
+                    FocusPause.occurred_at < last,
+                )
+                .order_by(FocusPause.occurred_at.asc(), FocusPause.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    pauses = [
+        FocusDayPause(
+            id=row.id,
+            time=to_local(row.occurred_at.replace(tzinfo=UTC), tz).strftime("%H:%M"),
+            label=source_label({"domain": row.domain, "app_package": row.app_package}),
+            outcome=row.outcome,  # type: ignore[arg-type]
+            answer=row.answer,
+        )
+        for row in rows
+    ]
+    outcomes = Counter(row.outcome for row in rows)
+    counts = FocusPauseCounts(
+        total=len(rows),
+        back=outcomes.get("back", 0),
+        skip=outcomes.get("skip", 0),
+        answered=outcomes.get("answered", 0),
+    )
+    return pauses, counts
 
 
 async def read_theme_summary(db: AsyncSession, user_id: str, start: date, end: date) -> FocusWhy:

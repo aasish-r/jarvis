@@ -192,24 +192,6 @@ class FocusOutsideTotals(BaseModel):
     previous_opens: int = 0
 
 
-class FocusBestHourCell(BaseModel):
-    """Focused minutes in one weekday × hour cell (AC15)."""
-
-    #: Monday = 0 … Sunday = 6.
-    weekday: int = Field(ge=0, le=6)
-    #: Local hour of day, 0–23.
-    hour: int = Field(ge=0, le=23)
-    focused_min: int = 0
-
-
-class FocusBestHours(BaseModel):
-    """The Best hours grid over the selected period; only non-empty cells are listed."""
-
-    cells: list[FocusBestHourCell] = Field(default_factory=list)
-    #: The largest cell value, the top of the single-hue legend.
-    max_minutes: int = 0
-
-
 class FocusCheckIn(BaseModel):
     """The block's check-in (session feedback), when the owner gave one."""
 
@@ -251,7 +233,7 @@ class FocusRibbonMark(BaseModel):
 
 
 class FocusToday(BaseModel):
-    """Today's detail, at the bottom of the page."""
+    """One day's blocks and marks: the Day view's timeline."""
 
     date: Date
     #: The ribbon's local hour range.
@@ -355,11 +337,49 @@ class FocusWeekResponse(BaseModel):
     in_focus_apps: list[FocusAppRow] = Field(default_factory=list)
     outside_apps: list[FocusAppRow] = Field(default_factory=list)
     outside_totals: FocusOutsideTotals = Field(default_factory=FocusOutsideTotals)
-    best_hours: FocusBestHours = Field(default_factory=FocusBestHours)
-    today_detail: FocusToday
     target: FocusTarget = Field(default_factory=FocusTarget)
     lessons: list[FocusLesson] = Field(default_factory=list)
     why: FocusWhy = Field(default_factory=FocusWhy)
+
+
+class FocusDayPause(BaseModel):
+    """One pause during focus on the chosen day, with the owner's answer."""
+
+    id: str
+    #: Local clock time the pause was shown, ``HH:MM``.
+    time: str
+    #: The app or site that opened (canonical label, "YouTube").
+    label: str
+    outcome: Literal["back", "skip", "answered"]
+    #: The owner's own words when they answered; ``None`` otherwise.
+    answer: str | None = None
+
+
+class FocusDayResponse(BaseModel):
+    """One day of focus (``GET /api/mental/focus-day?date=``): the Day view.
+
+    Built from the same facts as the week read, so it works for any day, not
+    just today. A running block appears in ``detail.blocks`` with status
+    ``in_progress``; it carries no action (Finish is the top bar's).
+    """
+
+    date: Date
+    #: The owner's local today.
+    today: Date
+    #: Focused minutes (planned minus in-block distraction) and the planned total.
+    focused_minutes: int = 0
+    planned_minutes: int = 0
+    #: The day's target from the Memory rule; ``None`` when there is no rule.
+    target_minutes: int | None = None
+    #: Focus blocks that count (begun, not dropped).
+    block_count: int = 0
+    #: Tracked-app opens during focus blocks.
+    in_focus_opens: int = 0
+    #: Neutral tracked-app minutes outside every block.
+    outside_minutes: int = 0
+    detail: FocusToday
+    pauses: list[FocusDayPause] = Field(default_factory=list)
+    pause_counts: FocusPauseCounts = Field(default_factory=FocusPauseCounts)
 
 
 class FocusTargetAcceptRequest(BaseModel):

@@ -45,6 +45,7 @@ from app.core.time import day_bounds, user_tz, week_span
 from app.domains.mental.models import FocusPause
 from app.domains.mental.pause_themes import (
     MIN_ANSWERS,
+    read_day_pauses,
     read_theme_summary,
     recent_theme_labels,
 )
@@ -441,7 +442,13 @@ async def theme_summary(db: AsyncSession, user_id: str, start: date, end: date) 
     return await read_theme_summary(db, user_id, start, end)
 
 
+async def day_pauses(db: AsyncSession, user_id: str, day: date):
+    """The pauses shown on one local day, with how they ended (the Day view)."""
+    return await read_day_pauses(db, user_id, day)
+
+
 __all__ = [
+    "day_pauses",
     "MIN_ANSWERS",
     "OPEN_MINUTES",
     "build_pause_context",

@@ -129,7 +129,7 @@ async def test_ticking_a_running_planned_block_done_wakes_the_phone(db, sample_u
     db.add(block)
     await db.flush()
 
-    await planner.mark_session_done(db, sample_user.id, block)
+    await planner.complete_slot(db, sample_user.id, block)
     fcm_send, web_send = await _dispatch(db)
 
     assert [call.kwargs["kind"] for call in fcm_send.await_args_list] == ["focus_window"]

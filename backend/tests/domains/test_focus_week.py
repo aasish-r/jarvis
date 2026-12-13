@@ -104,6 +104,10 @@ async def _rule(db, user, text: str, **overrides) -> Memory:
     return memory
 
 
+async def _day(db, user, day: date, now=THURSDAY_NOON):
+    return await focus_week.get_focus_day(db, user.id, day, now=now)
+
+
 async def _week(db, user, start: date, period="week", now=THURSDAY_NOON):
     return await focus_week.get_focus_week(db, user.id, start, period, now=now)
 
@@ -246,37 +250,7 @@ async def test_days_after_today_are_marked_future(db, sample_user):
     assert response.today == date(2026, 6, 18)
 
 
-# --- AC15: best hours -------------------------------------------------------------
-
-
-async def test_best_hours_are_focused_minutes_by_weekday_and_hour(db, sample_user):
-    device = await _device(db, sample_user)
-    # Monday 09:30-11:00 with 10 minutes lost at 09:40, and Tuesday 09:00-10:00.
-    await _block(db, sample_user, _at(15, 9, 30), 90)
-    await _use_site(db, sample_user, device, "reddit.com", _at(15, 9, 40), 10)
-    await _block(db, sample_user, _at(16, 9), 60)
-    # Last week's block is not in the selected week's grid.
-    await _block(db, sample_user, _at(9, 9), 60)
-
-    grid = (await _week(db, sample_user, date(2026, 6, 15))).best_hours
-
-    cells = {(c.weekday, c.hour): c.focused_min for c in grid.cells}
-    assert cells == {(0, 9): 20, (0, 10): 60, (1, 9): 60}
-    assert grid.max_minutes == 60
-
-
-async def test_best_hours_follow_the_owners_timezone(db, sample_user):
-    sample_user.timezone = "Asia/Kolkata"
-    await db.flush()
-    # 04:30 UTC is 10:00 IST on Monday.
-    await _block(db, sample_user, _at(15, 4, 30), 60)
-
-    grid = (await _week(db, sample_user, date(2026, 6, 15))).best_hours
-
-    assert [(c.weekday, c.hour, c.focused_min) for c in grid.cells] == [(0, 10, 60)]
-
-
-# --- AC16: today ---------------------------------------------------------------------
+# --- The Day view (focus-day) ---------------------------------------------------------------------
 
 
 async def test_today_rows_carry_breaker_first_slip_check_in_and_ribbon(db, sample_user):
@@ -298,7 +272,7 @@ async def test_today_rows_carry_breaker_first_slip_check_in_and_ribbon(db, sampl
     )
     await db.flush()
 
-    today = (await _week(db, sample_user, date(2026, 6, 15))).today_detail
+    today = (await _day(db, sample_user, date(2026, 6, 18))).detail
 
     assert today.date == date(2026, 6, 18)
     assert [block.title for block in today.blocks] == ["Plan the week", "Write report", "Read"]
@@ -339,7 +313,7 @@ async def test_a_running_session_is_a_focus_block_until_now(db, sample_user):
     await db.flush()
     await _use_site(db, sample_user, device, "reddit.com", _at(18, 11, 20), 10)
 
-    today = (await _week(db, sample_user, date(2026, 6, 15))).today_detail
+    today = (await _day(db, sample_user, date(2026, 6, 18))).detail
 
     row = today.blocks[0]
     assert (row.status, row.planned_minutes, row.focused_minutes) == ("in_progress", 60, 50)
@@ -580,7 +554,6 @@ async def test_an_empty_period_is_all_zeros_not_an_error(db, sample_user):
 
     assert response.figures.focused_minutes.value == 0
     assert response.figures.follow_through.done == 0
-    assert response.best_hours.cells == []
     assert response.in_focus_apps == [] and response.outside_apps == []
     assert response.lessons == []
     assert len(response.days) == 31
@@ -654,3 +627,58 @@ async def test_a_site_marked_as_work_is_never_distraction(db, sample_user):
     assert day.outside_opens == 0  # the work open happened inside the block
     assert day.outside_minutes == 10
     assert [row.label for row in response.in_focus_apps] == ["reddit.com"]
+
+
+async def test_the_day_read_works_for_a_past_day_with_figures_and_pauses(db, sample_user):
+    device = await _device(db, sample_user)
+    await _rule(db, sample_user, "Focus for 2 hours a day")
+    await _block(db, sample_user, _at(16, 9), 90, title="Write")
+    await _block(db, sample_user, _at(16, 14), 30, title="Plan", status="cancelled")
+    await _use_site(db, sample_user, device, "reddit.com", _at(16, 9, 30), 10)
+    await _use_site(db, sample_user, device, "news.com", _at(16, 18), 20)
+    for minute, outcome, answer in ((31, "answered", "needed a break"), (40, "back", None)):
+        db.add(
+            FocusPause(
+                user_id=sample_user.id,
+                device_id=device.id,
+                occurred_at=_at(16, 9, minute).replace(tzinfo=None),
+                platform="web",
+                domain="reddit.com",
+                outcome=outcome,
+                answer=answer,
+            )
+        )
+    await db.flush()
+
+    day = await _day(db, sample_user, date(2026, 6, 16))
+
+    assert day.date == date(2026, 6, 16) and day.today == date(2026, 6, 18)
+    assert (day.focused_minutes, day.block_count, day.in_focus_opens) == (80, 1, 1)
+    assert day.target_minutes == 120
+    assert day.outside_minutes == 20
+    assert [b.status for b in day.detail.blocks] == ["done", "cancelled"]
+    assert [(p.time, p.label, p.outcome, p.answer) for p in day.pauses] == [
+        ("09:31", "reddit.com", "answered", "needed a break"),
+        ("09:40", "reddit.com", "back", None),
+    ]
+    assert (day.pause_counts.total, day.pause_counts.answered) == (2, 1)
+
+
+async def test_a_past_day_with_no_focus_is_empty_not_an_error(db, sample_user):
+    day = await _day(db, sample_user, date(2026, 6, 10))
+
+    assert day.focused_minutes == 0 and day.block_count == 0
+    assert day.detail.blocks == [] and day.pauses == []
+
+
+async def test_the_focus_day_route_returns_the_day(client, db, sample_user):
+    await _block(db, sample_user, _at(16, 9), 60)
+    await db.commit()
+    headers = {"Authorization": f"Bearer {create_token(sample_user.id)}"}
+
+    res = await client.get("/api/mental/focus-day?date=2026-06-16", headers=headers)
+
+    assert res.status_code == 200, res.text
+    assert res.json()["focused_minutes"] == 60
+    week = await client.get("/api/mental/focus-week?start=2026-06-15", headers=headers)
+    assert "best_hours" not in week.json() and "today_detail" not in week.json()

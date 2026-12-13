@@ -8,10 +8,10 @@ from app.domains.memory.models import Memory
 from app.domains.planner.models import TimeBlock
 from app.domains.planner.service import (
     assert_block_accepts_feedback,
+    complete_slot,
     create_session_feedback,
     delete_session_feedback,
     get_session_feedback,
-    mark_session_done,
     save_feedback_lesson,
     update_session_feedback,
 )
@@ -33,9 +33,9 @@ async def _block(db, user, *, status="planned", block_type="focus"):
 
 
 @pytest.mark.asyncio
-async def test_mark_session_done_sets_status(db, sample_user):
+async def test_complete_slot_sets_status(db, sample_user):
     block = await _block(db, sample_user)
-    out = await mark_session_done(db, sample_user.id, block)
+    out = (await complete_slot(db, sample_user.id, block)).slot
     assert out.status == "done"
 
 
@@ -43,14 +43,14 @@ async def test_mark_session_done_sets_status(db, sample_user):
 async def test_mark_done_rejects_non_planned(db, sample_user):
     block = await _block(db, sample_user, status="done")
     with pytest.raises(ValueError):
-        await mark_session_done(db, sample_user.id, block)
+        await complete_slot(db, sample_user.id, block)
 
 
 @pytest.mark.asyncio
 async def test_mark_done_rejects_cancelled(db, sample_user):
     block = await _block(db, sample_user, status="cancelled")
     with pytest.raises(ValueError):
-        await mark_session_done(db, sample_user.id, block)
+        await complete_slot(db, sample_user.id, block)
 
 
 @pytest.mark.asyncio
@@ -73,10 +73,11 @@ async def test_create_feedback_persists_ratings(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_create_feedback_requires_both_ratings(db, sample_user):
+async def test_create_feedback_allows_a_note_without_ratings(db, sample_user):
+    """The check-in may be skipped to a note alone; ratings are optional."""
     block = await _block(db, sample_user, status="done")
-    with pytest.raises(ValueError, match="focus and work ratings"):
-        await create_session_feedback(db, sample_user.id, block, note="no ratings")
+    feedback = await create_session_feedback(db, sample_user.id, block, note="no ratings")
+    assert feedback.focus_rating is None and feedback.note == "no ratings"
 
 
 @pytest.mark.asyncio
@@ -94,10 +95,16 @@ async def test_create_feedback_updates_block_relationship(db, sample_user):
 
 
 @pytest.mark.asyncio
-async def test_create_feedback_rejects_planned_block(db, sample_user):
-    block = await _block(db, sample_user, status="planned")
+async def test_create_feedback_rejects_cancelled_block(db, sample_user):
+    block = await _block(db, sample_user, status="cancelled")
     with pytest.raises(ValueError):
         assert_block_accepts_feedback(block)
+
+
+@pytest.mark.asyncio
+async def test_create_feedback_accepts_a_planned_focus_block(db, sample_user):
+    block = await _block(db, sample_user, status="planned")
+    assert_block_accepts_feedback(block)
 
 
 @pytest.mark.asyncio

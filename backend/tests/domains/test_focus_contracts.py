@@ -283,6 +283,7 @@ def test_openapi_publishes_the_focus_contracts():
     paths = app.openapi()["paths"]
     for path, method in (
         ("/api/mental/focus-week", "get"),
+        ("/api/mental/focus-day", "get"),
         ("/api/mental/target/accept", "post"),
         ("/api/mental/pause/context", "get"),
         ("/api/mental/pause", "post"),
@@ -299,8 +300,6 @@ def test_openapi_publishes_the_focus_contracts():
         "in_focus_apps",
         "outside_apps",
         "outside_totals",
-        "best_hours",
-        "today_detail",
         "target",
         "lessons",
         "why",

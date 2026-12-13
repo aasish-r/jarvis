@@ -4,11 +4,10 @@ Owns the daily journal entry, the debounced **read** that hands an entry's new l
 
 ## Files
 
-- `schemas.py` — entry payloads, the receipt-undo payloads, and the notes / prompts API shapes.
+- `schemas.py` — entry payloads, the notes / prompts API shapes.
 - `models.py` — `ExtractionReceipt` (history) and `JournalNote` (the margin; state machine documented there).
 - `service.py` — entry CRUD over `InputSource`, the read helpers (`get_entry`, `list_recent`, `list_entry_dates`, `list_entries`, `search_entries`), `trigger_extraction` (the delta read), `read_past_entry` (the explicit "Read this entry"; `rebuild_extraction` is its old name), the durable `extract_journal_backlog_for_user` pass, the per-entry `extraction_lock`, and the debounced-scheduling hook on every write. The names keep "extraction" because they are status/snapshot vocabulary (`extraction_status`, `extracted_content`) on the entry.
 - `notes.py` — `list_notes` (the margin read) and `choose` (a tapped one-tap choice).
-- `receipts.py` — `get_active_receipt` / `receipt_payload` / `undo_receipt`: **history only**. Nothing writes a receipt any more; existing rows stay readable and undoable.
 - `diff.py` — `compute_extraction_targets`, the pure seam that decides which lines a read may act on.
 - `asked_lines.py` — the plain-text "Jarvis asked" line format (the reader never treats one as a target).
 - `router.py` — HTTP surface mounted at `/api/journal`.
@@ -58,19 +57,22 @@ A note settled by later writing records that writing on `settled_line` (nullable
 
 A later read that corrects a `done` note (its line was edited) rewrites the note in place but keeps its **original** `assistant_action_id`, so Undo reverses what the note first did: a corrected new task is removed, not moved back to its first date. A read that settles an open note with its "leave it" choice moves it to `declined` and counts as a change (the `journal` Effect fires).
 
-## Receipts (history)
+## Settling a note from the rail (`journal.settle_note`)
 
-`ExtractionReceipt` rows written before #549 keep working: `GET /api/journal/{date}` includes `auto_added: {receipt_id, count, items, suggestion_count}` for the newest active receipt, and `POST /api/journal/receipts/{id}/undo` reverses the created rows through their owning domain services (a task the user completed or a record they edited since is **kept** and reported; owner-scoped, idempotent). No read writes a new receipt. A receipt item of the removed `mental` kind (mood logging, #550) has no undo handler: undo reports it `unsupported`, and its row is already gone with the dropped table.
+The Journal's Discuss button puts a reference to a note (number, label, source line and `note id …`) into the rail's composer. The owner then tells Jarvis what to do, and Jarvis calls the write Capability `journal.settle_note` (`ai/capabilities/journal.py`, logic in `notes.settle`): **accept** runs the note's choice (the only one, or `choice_id`) with any `changes` merged over its params (edit-then-accept), **dismiss** leaves the note alone. It reuses the choose rules (open note, known choice, valid params) but records one `AssistantAction` for the whole settle: the inner write's own undo is carried in the hidden `journal.restore_note`, which reverses that write and puts the note back as it was (state, choices, refs). So the rail reply carries exactly one Undo. A missing note, an already settled one, a note waiting on Approve/Reject (staged destructive), a destructive choice, or an accept with several choices and no `choice_id` changes nothing and says why in plain words. The one undo-ref helper is `notes.ref_from_output` (also used by the reader).
+
+## Receipts (removed)
+
+The receipt routes, the `auto_added` field and `receipts.py` are gone (nothing has written a receipt since #549). The `extraction_receipts` table and its model stay as inert history; no code reads them and no migration drops them.
 
 ## Endpoints (`/api/journal`)
 
 - `PUT /{entry_date}` — upsert the entry; accepts a user JWT **or** a paired wellbeing device token (ADR-0029), the route the #138 Android no-loss fallback calls.
-- `GET /{entry_date}` — one entry (`404` if none), with `auto_added` for a legacy active receipt.
+- `GET /{entry_date}` — one entry (`404` if none).
 - `GET /{entry_date}/notes` — the day's margin notes, oldest first (`JournalNotesResponse`).
 - `POST /notes/{note_id}/choose` — tap a `needs_ok` note's choice (`JournalNoteChooseRequest`) → the updated note.
 - `POST /{entry_date}/extract` — **"Read this entry"**, for a *past* day only: the Assistant reads the entry as a past day and only proposes `needs_ok` notes; returns `suggestion_count` = notes created. Lines that already carry a note (any state) are not sent again, so asking twice never duplicates a note or offers a second "Do it"; with every line noted it makes no call. `404` if there is no entry; `409` for today's entry (the read is automatic).
-- `POST /receipts/{receipt_id}/undo` — undo a legacy receipt.
-- `GET /recent?days=1..90`, `GET /dates?from_date=&to_date=`.
+- `GET /dates?from_date=&to_date=` — the days that have an entry (the week strip's dots).
 
 ## Assistant reads (T2/#301)
 
@@ -88,6 +90,6 @@ A later read that corrects a `done` note (its line was edited) rewrites the note
 - `backend/tests/domains/test_journal_notes.py` — the notes API (list, live label, choose, destructive staging, approve/reject read from the pending row, capability errors as 4xx, undo), "Read this entry" (no duplicate notes on a second ask; a past-day "Do it" logs on the entry's day) and the no-bell/no-receipt guarantee.
 - `backend/tests/test_journal_read_e2e.py` — the whole read path end to end (journal `PUT` → captured debounced job → real service and reader with a scripted model → `GET …/notes` and `GET /api/coaching/digest/prompts`): a stated run is done with Undo, an unclear call waits with choices, a delete is staged and approved from the margin, an unchanged entry makes no call, later writing settles the open note and retires the answered prompt, and nothing reaches the Conversation (AC4, AC7, AC10, AC13).
 - `backend/tests/test_journal_pending_quiet.py` — approve/reject of a journal-staged action through the Conversation's routes posts nothing and creates no Conversation; a Conversation-staged one still gets its reply.
-- `backend/tests/domains/test_journal_receipts.py` — legacy receipt read and undo.
+- `backend/tests/domains/test_journal_settle_note.py` — `journal.settle_note`: accept, edit-then-accept, dismiss, one Undo restoring the note, settled/missing/ambiguous say so, the one undo-ref helper.
 - `backend/tests/test_extraction.py` — a mood mention extracts nothing (the prompt no longer offers `mood`/`mental`, and an invented one is dropped at the typed boundary) while meals and workouts still extract (#550).
-- `backend/tests/domains/test_journal_diff.py`, `test_journal_asked_lines.py`, `test_journal_snapshot_migration.py`, `test_journal_notes_migration.py`, `test_journal_receipts_migration.py`, `test_journal_settled_line_migration.py`.
+- `backend/tests/domains/test_journal_diff.py`, `test_journal_asked_lines.py`, `test_journal_snapshot_migration.py`, `test_journal_notes_migration.py`, `test_journal_receipts_migration.py` (history), `test_journal_settled_line_migration.py`.
