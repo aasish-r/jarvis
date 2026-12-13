@@ -2,14 +2,12 @@ import type {
   BoardTasks,
   ParsedTaskFilter,
   ParsedTaskResponse,
-  PlanWeekResponse,
   QuotaCard,
   SimilarTaskSummary,
   TaskCreate,
   TaskCreateResponse,
   TaskEvent,
   TaskFilter,
-  TaskInsight,
   TaskListResult,
   TaskQuotaCreatedResponse,
   TaskResponse,
@@ -35,15 +33,6 @@ export async function listWeekTasks(
 ): Promise<TaskListResult<TaskResponse[]>> {
   const res = await api.get<TaskResponse[]>("/tasks/week", {
     params: { date, ...filter },
-  });
-  return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
-}
-
-export async function listBacklog(
-  filter: TaskFilter = {},
-): Promise<TaskListResult<TaskResponse[]>> {
-  const res = await api.get<TaskResponse[]>("/tasks/backlog", {
-    params: filter,
   });
   return { data: res.data, total: readTotal(res.headers["x-total-count"]) };
 }
@@ -220,13 +209,6 @@ export async function updateTaskSeries(
   return res.data;
 }
 
-export async function planWeek(date: string): Promise<PlanWeekResponse> {
-  const res = await api.post<PlanWeekResponse>("/tasks/plan-week", null, {
-    params: { date },
-  });
-  return res.data;
-}
-
 /**
  * Log one quota completion on the local day it happened (default: the user's
  * today). The completion is an ordinary done task carrying the target snapshot;
@@ -252,13 +234,6 @@ export async function logQuota(
 export async function listQuotas(date?: string): Promise<QuotaCard[]> {
   const res = await api.get<QuotaCard[]>("/tasks/quotas", {
     params: date ? { date } : undefined,
-  });
-  return res.data;
-}
-
-export async function getInsights(weekStart: string): Promise<TaskInsight[]> {
-  const res = await api.get<TaskInsight[]>("/tasks/insights", {
-    params: { week_start: weekStart },
   });
   return res.data;
 }

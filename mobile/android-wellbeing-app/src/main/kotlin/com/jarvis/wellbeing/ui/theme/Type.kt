@@ -23,90 +23,89 @@ val Inter = FontFamily(
 )
 
 /**
- * Type scale mirroring `frontend/src/index.css` (`--text-*`) and
- * `docs/design-system.md` §2.2. Sizes are px == sp at the design baseline.
+ * Type scale for look A (revamp #570 G1, #577 AC16): Fraunces for page titles
+ * only, Inter everywhere else; body text is 16sp or larger and meta never goes
+ * below 12sp. No uppercase micro-labels and no letter-spacing on small text.
  */
 val JarvisTypography = Typography(
-    // display 32 / 1.15 / 400 / -0.02em
+    // Page title on Chat ("Jarvis"): Fraunces 32.
     displayLarge = TextStyle(
         fontFamily = Fraunces,
         fontWeight = FontWeight.Normal,
         fontSize = 32.sp,
-        lineHeight = 36.8.sp,
-        letterSpacing = (-0.64).sp,
+        lineHeight = 37.sp,
+        letterSpacing = (-0.32).sp,
     ),
-    // hero 22 / 1.2 / 400 / -0.015em
+    // Page title on Home ("Today · Sun 13 Dec"): Fraunces 22.
     headlineLarge = TextStyle(
         fontFamily = Fraunces,
         fontWeight = FontWeight.Normal,
         fontSize = 22.sp,
-        lineHeight = 26.4.sp,
-        letterSpacing = (-0.33).sp,
+        lineHeight = 29.sp,
+        letterSpacing = (-0.22).sp,
     ),
-    // page sub 24 / 1.2 / 400 / -0.015em
+    // Full-screen titles (focus check-in, pause): Fraunces 24.
     headlineMedium = TextStyle(
         fontFamily = Fraunces,
         fontWeight = FontWeight.Normal,
         fontSize = 24.sp,
-        lineHeight = 28.8.sp,
-        letterSpacing = (-0.36).sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.24).sp,
     ),
-    // body.serif 15 / 1.7 / 400
+    // Section heading: Inter 18 medium.
     headlineSmall = TextStyle(
-        fontFamily = Fraunces,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 25.5.sp,
+        fontFamily = Inter,
+        fontWeight = FontWeight.Medium,
+        fontSize = 18.sp,
+        lineHeight = 26.sp,
     ),
-    // heading.rail 14 / 1.3 / 500 / -0.01em
+    // Row title / sheet heading: Inter 17 medium.
     titleMedium = TextStyle(
         fontFamily = Inter,
         fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 18.2.sp,
-        letterSpacing = (-0.14).sp,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
     ),
-    // body.serif 15 / 1.7 / 400
+    // Body: Inter 16.
     bodyLarge = TextStyle(
-        fontFamily = Fraunces,
+        fontFamily = Inter,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 25.5.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
-    // body.sans 13 / 1.5 / 400
+    // Body: Inter 16.
     bodyMedium = TextStyle(
         fontFamily = Inter,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.5.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
     ),
-    // label.small 11 / 1.5 / 400
+    // Meta: Inter 14.
     bodySmall = TextStyle(
         fontFamily = Inter,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 16.5.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
-    // button 12 / 500
+    // Button: Inter 16 medium.
     labelLarge = TextStyle(
         fontFamily = Inter,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
     ),
-    // tiny 10 / 1.4 / 500
+    // Small label (tab labels, card captions): Inter 14 semibold.
     labelMedium = TextStyle(
         fontFamily = Inter,
-        fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
-    // micro 9 / 1.3 / 500 / 0.1em
+    // The floor: Inter 12, no tracking.
     labelSmall = TextStyle(
         fontFamily = Inter,
         fontWeight = FontWeight.Medium,
-        fontSize = 9.sp,
-        lineHeight = 11.7.sp,
-        letterSpacing = 0.9.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
 )

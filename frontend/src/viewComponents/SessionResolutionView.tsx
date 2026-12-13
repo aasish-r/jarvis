@@ -98,12 +98,8 @@ export function SessionResolutionView({
   return (
     <div className="space-y-4" data-testid="session-resolution-view">
       <div>
-        <div className="text-micro uppercase tracking-label text-text-dim">
-          Post-session check-in
-        </div>
-        <h3 className="mt-1 font-serif text-xl text-text-primary">
-          {block.title}
-        </h3>
+        <div className="text-xs text-text-dim">Post-session check-in</div>
+        <h3 className="mt-1 text-xl text-text-primary">{block.title}</h3>
         <p className="mt-1 text-xs text-text-muted">
           {timeRangeOf(block)} · {meta(block)}
         </p>

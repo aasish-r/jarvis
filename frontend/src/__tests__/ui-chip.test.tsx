@@ -13,9 +13,9 @@ describe("Chip", () => {
   it("applies micro typography when requested", () => {
     render(<Chip micro>Task · 2m ago</Chip>);
     const chip = screen.getByText("Task · 2m ago");
-    expect(chip.className).toContain("text-micro");
-    expect(chip.className).toContain("uppercase");
-    expect(chip.className).toContain("tracking-label");
+    expect(chip.className).toContain("text-xs");
+    expect(chip.className).toContain("");
+    expect(chip.className).toContain("");
   });
 
   it("renders life-area chips with semantic tokens", () => {

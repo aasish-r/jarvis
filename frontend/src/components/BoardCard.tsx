@@ -63,7 +63,7 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       {...attributes}
       {...listeners}
       data-task-id={task.id}
-      className={`group relative bg-bg-card border border-border-default rounded-lg p-2.5 pr-7 mb-2 transition-colors hover:border-border-focus cursor-grab active:cursor-grabbing ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
+      className={`group relative bg-bg-card border border-border-default rounded-lg p-2.5 pr-7 mb-2 transition-colors hover:border-border-focus cursor-grab active:cursor-grabbing ${selected ? "ring-1 ring-accent-umber" : ""} ${borderClass} ${completing ? "motion-safe:opacity-0 motion-safe:transition-opacity motion-safe:duration-200" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
@@ -95,16 +95,14 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
         }}
         className={`absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full border-[1.5px] transition-colors ${
           selected
-            ? "bg-accent-gold border-accent-gold opacity-100"
-            : "border-border-default bg-bg-card opacity-50 group-hover:opacity-100 hover:border-accent-gold"
+            ? "bg-accent-gold border-accent-umber opacity-100"
+            : "border-border-default bg-bg-card opacity-50 group-hover:opacity-100 hover:border-accent-umber"
         }`}
       >
-        {selected && <span className="text-white text-micro">&#10003;</span>}
+        {selected && <span className="text-white text-xs">&#10003;</span>}
       </button>
       <div>
-        <p className="text-tiny tracking-wide text-text-dim">
-          #{task.reference_number}
-        </p>
+        <p className="text-xs text-text-dim">#{task.reference_number}</p>
         <p className="text-body-sm leading-snug text-text-primary">
           {task.title}
         </p>
@@ -112,23 +110,23 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
 
       <div className="flex flex-wrap gap-1.5 mt-1.5">
         {badgeFor("priority") && (
-          <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+          <span className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
             {badgeFor("priority")?.label}
           </span>
         )}
         {badgeFor("estimate") && (
-          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+          <span className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
             {badgeFor("estimate")?.label}
           </span>
         )}
         {badgeFor("goal") && (
-          <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
+          <span className="text-xs px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-umber">
             {badgeFor("goal")?.label}
           </span>
         )}
         {badgeFor("repeat") && (
           <span
-            className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted"
+            className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted"
             aria-label={badgeFor("repeat")?.ariaLabel}
           >
             {badgeFor("repeat")?.label}
@@ -139,7 +137,7 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
 
       {column === "scheduled" && task.scheduled_date && (
         <p
-          className={`text-tiny mt-1.5 ${
+          className={`text-xs mt-1.5 ${
             overdue ? "text-accent-red font-medium" : "text-text-dim"
           }`}
         >
@@ -149,7 +147,7 @@ export function BoardCard({ task, column, onOpen, completing = false }: Props) {
       )}
 
       {task.due_date && column !== "scheduled" && (
-        <p className="text-tiny text-text-dim mt-1.5">
+        <p className="text-xs text-text-dim mt-1.5">
           due {formatDate(task.due_date)}
         </p>
       )}

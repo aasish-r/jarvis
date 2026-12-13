@@ -47,10 +47,10 @@ export function BellCard({ suggestion, onOpen }: Props) {
           </SectionLabel>
         )}
         {provenance && (
-          <span className="text-micro text-text-dim">· {provenance}</span>
+          <span className="text-xs text-text-dim">· {provenance}</span>
         )}
-        <span className="text-micro text-text-dim">· {timeAgo}</span>
-        <span aria-hidden="true" className="ml-auto text-tiny text-text-dim">
+        <span className="text-xs text-text-dim">· {timeAgo}</span>
+        <span aria-hidden="true" className="ml-auto text-xs text-text-dim">
           ›
         </span>
       </div>
@@ -58,7 +58,7 @@ export function BellCard({ suggestion, onOpen }: Props) {
       <p className="mt-1 text-sm text-text-primary">{suggestion.body_text}</p>
 
       {suggestion.goal_name && (
-        <p className="text-label text-accent-gold mb-2">
+        <p className="text-body-sm text-accent-umber mb-2">
           ↳ linked to {suggestion.goal_name}
         </p>
       )}
@@ -162,7 +162,7 @@ function MealDetails({ suggestion }: { suggestion: Suggestion }) {
       </ul>
       <Link
         to={`/?suggestion=${suggestion.id}`}
-        className="inline-block text-accent-gold hover:underline"
+        className="inline-block text-accent-umber hover:underline"
       >
         Review →
       </Link>
@@ -272,7 +272,7 @@ export function TaskProvenance({
   return (
     <>
       {similarTask && (
-        <p className="mt-3 text-tiny text-text-dim">
+        <p className="mt-3 text-xs text-text-dim">
           Similar to existing task {similarTask}
         </p>
       )}

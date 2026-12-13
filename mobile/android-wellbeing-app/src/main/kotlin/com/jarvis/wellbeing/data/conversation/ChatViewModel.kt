@@ -41,7 +41,6 @@ fun interface DaySource {
  */
 class ChatViewModel(
     private val client: ConversationTurnSource,
-    private val pendingSource: PendingSuggestionsSource? = client as? PendingSuggestionsSource,
     private val threadSource: ConversationThreadSource? = client as? ConversationThreadSource,
     private val actionsSource: ConversationActionsSource? = client as? ConversationActionsSource,
     private val journalSource: JournalCaptureSource? = client as? JournalCaptureSource,
@@ -97,7 +96,6 @@ class ChatViewModel(
     private var seedJob: Job? = null
 
     init {
-        refreshPending()
         loadThread()
         loadOpening()
         observeConnectivity()
@@ -118,7 +116,6 @@ class ChatViewModel(
                 if (online && wasOffline) {
                     // Reconnected: revalidate the cached slices.
                     loadThread()
-                    refreshPending()
                     loadOpening()
                 }
                 wasOffline = !online
@@ -154,12 +151,6 @@ class ChatViewModel(
     /**
      * Load the persisted transcript (mockup A1): the thread returns messages
      * with their recorded actions, so undo chips survive a reload.
-     *
-     * A `planner.dayPlan` card found here is a legacy artifact — the server no
-     * longer emits that component. Its per-block accept state was never
-     * persisted, so after process death it cannot be known whether a block was
-     * already applied. Seed [PlanBlockState.Applied] so the card renders
-     * read-only instead of offering an Accept that would create a second slot.
      */
     fun loadThread() {
         val source = threadSource ?: return
@@ -167,12 +158,7 @@ class ChatViewModel(
             try {
                 val messages = source.loadThread()
                 _state.update {
-                    it.copy(
-                        messages = messages,
-                        // An explicit in-process state (accepted/rejected) wins
-                        // over the restored default.
-                        planBlocks = restoredPlanBlocks(messages) + it.planBlocks,
-                    )
+                    it.copy(messages = messages)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -200,63 +186,6 @@ class ChatViewModel(
                 throw cancelled
             } catch (_: Throwable) {
                 // No day to witness: keep the greeting-only empty state (B1).
-            }
-        }
-    }
-
-    /** Refresh the bell count from the pending store (mockup C3). */
-    fun refreshPending() {
-        val source = pendingSource ?: return
-        viewModelScope.launch {
-            try {
-                val pending = source.loadPending()
-                _state.update { it.copy(pendingSuggestions = pending) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                // A failed feed must not blank the chat: keep whatever we had.
-                _state.update { it.copy(error = t.message ?: "Couldn't load suggestions") }
-            }
-        }
-    }
-
-    fun openBell() {
-        _state.update { it.copy(bellOpen = true) }
-        refreshPending()
-    }
-
-    fun closeBell() {
-        _state.update { it.copy(bellOpen = false) }
-    }
-
-    /** Approve a suggestion; the card leaves the list once the store confirms. */
-    fun approveSuggestion(id: String) = resolveSuggestion(id, approve = true)
-
-    /** Dismiss a suggestion without applying it. */
-    fun dismissSuggestion(id: String) = resolveSuggestion(id, approve = false)
-
-    private fun resolveSuggestion(id: String, approve: Boolean) {
-        val source = pendingSource ?: return
-        if (id in _state.value.resolving) return
-        _state.update { it.copy(resolving = it.resolving + id) }
-        viewModelScope.launch {
-            try {
-                if (approve) source.approve(id) else source.reject(id)
-                _state.update { current ->
-                    current.copy(
-                        pendingSuggestions = current.pendingSuggestions.filterNot { it.id == id },
-                        resolving = current.resolving - id,
-                    )
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                _state.update {
-                    it.copy(
-                        resolving = it.resolving - id,
-                        error = t.message ?: "Couldn't update that suggestion",
-                    )
-                }
             }
         }
     }
@@ -780,56 +709,6 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * Accept a proposed planner block (ADR-0030): create the slot through the
-     * Planner component's `create_slot` action, then mark the block accepted.
-     * Rejecting a block is a local decision (the server logs feedback only), so
-     * [rejectPlanBlock] needs no network.
-     *
-     * Only a block this process still holds as [PlanBlockState.Pending] may be
-     * accepted. A legacy `planner.dayPlan` card restored from the persisted
-     * thread is [PlanBlockState.Applied] (read-only): its accept state cannot be
-     * proven, so a re-tap must never write a second slot.
-     */
-    fun acceptPlanBlock(componentId: String, messageId: String, index: Int, params: JSONObject) {
-        val source = actionsSource ?: return
-        val key = planKey(messageId, index)
-        if (_state.value.planBlock(key) != PlanBlockState.Pending) return
-        _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Accepting)) }
-        viewModelScope.launch {
-            try {
-                val outcome = source.invokeViewAction(
-                    componentId = componentId,
-                    actionId = "create_slot",
-                    params = params,
-                )
-                if (outcome.needsConfirmation) {
-                    applyActionOutcome(outcome, null)
-                    _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Pending)) }
-                } else {
-                    _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Accepted)) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (t: Throwable) {
-                _state.update {
-                    it.copy(
-                        planBlocks = it.planBlocks + (key to PlanBlockState.Pending),
-                        error = t.message ?: "Couldn't accept that block",
-                    )
-                }
-            }
-        }
-    }
-
-    /** Reject a proposed planner block locally; nothing is written server-side. */
-    fun rejectPlanBlock(messageId: String, index: Int) {
-        val key = planKey(messageId, index)
-        // A restored legacy card is read-only, so it cannot be re-decided either.
-        if (_state.value.planBlock(key) != PlanBlockState.Pending) return
-        _state.update { it.copy(planBlocks = it.planBlocks + (key to PlanBlockState.Rejected)) }
-    }
-
     /** Approve a staged confirmation inline (mockup B4). */
     fun approveConfirmation(pendingActionId: String) =
         resolveConfirmation(pendingActionId, approve = true)
@@ -900,29 +779,6 @@ class ChatViewModel(
             // real status and any refreshed views are authoritative.
             loadThread()
         }
-    }
-
-    private fun planKey(messageId: String, index: Int): String = "$messageId:$index"
-
-    /**
-     * The block keys of every restored legacy `planner.dayPlan` card, seeded as
-     * [PlanBlockState.Applied]. The card is a persisted artifact whose accept
-     * state is unprovable in a fresh process, so it renders read-only rather
-     * than offering a second Accept/Reject for a block that may already be a
-     * real slot. The live Planner screen uses different components and is not
-     * affected.
-     */
-    private fun restoredPlanBlocks(messages: List<ChatMessage>): Map<String, PlanBlockState> {
-        val applied = LinkedHashMap<String, PlanBlockState>()
-        for (message in messages) {
-            for (component in message.viewComponents) {
-                if (component.componentId != ViewComponentRouting.PLANNER_ID) continue
-                for (index in DayPlan.from(component.params).blocks.indices) {
-                    applied[planKey(message.id, index)] = PlanBlockState.Applied
-                }
-            }
-        }
-        return applied
     }
 
     private fun newId(): String = UUID.randomUUID().toString()

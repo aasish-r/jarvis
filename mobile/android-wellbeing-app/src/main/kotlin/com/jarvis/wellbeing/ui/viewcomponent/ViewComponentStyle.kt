@@ -45,8 +45,8 @@ internal object ViewComponentStyle {
 internal fun ViewComponentEyebrow(text: String, color: Color? = null) {
     val tokens = LocalJarvisTokens.current
     Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
         color = color ?: tokens.textDim,
     )
 }

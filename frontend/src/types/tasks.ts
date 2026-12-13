@@ -260,27 +260,6 @@ export interface ParsedTaskResponse {
   repeat?: ParsedTaskRepeat | null;
 }
 
-export interface ArrangementItem {
-  task_id: string;
-  suggested_date: string;
-  suggested_time: string | null;
-  reasoning: string;
-}
-
-export interface PlanWeekResponse {
-  week_summary: string;
-  arrangements: ArrangementItem[];
-}
-
-export interface TaskInsight {
-  type: string;
-  severity: string;
-  message: string;
-  detail: string | null;
-  task_id: string | null;
-  date: string | null;
-}
-
 export type BoardStatus =
   | "pending_review"
   | "confirmed"

@@ -73,23 +73,6 @@ export async function invokeAction(
 }
 
 /**
- * Seed an assistant turn that renders the session-resolution Pane for a slot.
- * The focus-check-in notification deep-links to `/` with `slot_id`; this starts
- * the check-in as a conversation instead of a route.
- */
-export async function seedSessionResolution(
-  slotId: string,
-): Promise<InvokeActionResult> {
-  const res = await api.post<InvokeActionResult>(
-    "/conversation/session-resolution",
-    {
-      slot_id: slotId,
-    },
-  );
-  return res.data;
-}
-
-/**
  * Open a coaching check-back (#179): the server appends the coach's persisted
  * question to the active conversation. User-initiated by definition — the bell
  * only pulls — and idempotent per check-back.

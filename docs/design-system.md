@@ -1,4 +1,4 @@
-> **Historical (2026-04-29).** Superseded by `frontend/src/ui/README.md` and `frontend/src/index.css`, which are the live source of truth.
+> **Look A (2026-12).** Sections 2 and 13 describe the look A tokens and primitives. The live source of truth is `frontend/src/ui/README.md` and `frontend/src/index.css`; the rest of this file is historical (2026-04-29).
 
 # Jarvis UI Design System
 
@@ -40,54 +40,48 @@ Implementation: every AI copy call includes `push_level` + the user's stated pla
 
 ## 2. Design Tokens
 
+Look A, "Warm paper, sharper". Gold is a fill colour only; umber is the one accent.
+
 ### 2.1 Color
 
 | Token | Hex | Use |
 |---|---|---|
-| `bg.page` | `#faf7f2` | Page background (warm off-white) |
-| `bg.rail` | `#f6f2ea` | Companion rail background (slightly cooler) |
-| `bg.card` | `#ffffff` | Cards, inputs, elevated surfaces |
-| `bg.chip` | `#f0ebe2` | Tag chips, muted pills |
-| `border.default` | `#e4ddd1` | Card borders, dividers |
-| `border.subtle` | `#f0ebe2` | Header/rail dividers |
-| `border.focus` | `#c89b63` | Active field, editing state |
-| `text.primary` | `#2d2a26` | Body text, headings |
-| `text.secondary` | `#4a453d` | Body prose, quotes |
-| `text.muted` | `#6b655c` | Nav, secondary labels |
-| `text.dim` | `#8a8379` | Timestamps, placeholders, microcopy |
-| `text.disabled` | `#c4beb4` | Drag handles, dormant icons |
-| `accent.gold` | `#c89b63` | Primary accent (progress, links, edit affordance) |
-| `accent.gold.soft` | `#d9b889` | Softer accent |
-| `accent.gold.pale` | `#ece0cc` | Bar backgrounds |
-| `accent.red` | `#c25a3e` | High-priority left bar, destructive action |
-| `text.oncard.dark` | `#faf7f2` | Text on dark buttons |
-| `bg.button.primary` | `#2d2a26` | Primary button background |
+| `bg.page` (also `bg.card`) | `#f7f4ee` | Ground: page and top bar. No white cards. |
+| `bg.rail` | `#f1ece2` | Conversation rail |
+| `bg.hover` | `#efe9dd` | Row hover and selected |
+| `bg.chip` | `#ece3d2` | Chips, running chip |
+| `bg.menu` | `#fdfbf7` | Menus, dialogs, toasts only |
+| `text.primary` (ink) | `#1f1c18` | Text, primary button, done strike |
+| `text.secondary` | `#4a443b` | Supporting text, nav |
+| `text.muted` (also `text.dim`) | `#62594d` | Meta, labels, secondary-button border |
+| `accent.umber` | `#8a5a1f` | The one accent: links, ghost buttons, timers, focus ring, chart line (hover `#5e3c1b`) |
+| `accent.gold` | `#c89b63` | Fill only: running dot, chart fill at 25%. Never text. |
+| `accent.red` | `#a8452c` | Delete text only |
+| `text.nontext` | `#8c8270` | Empty circles, page dots, axis lines |
+| `border.default` | `#ddd5c6` | The single hairline between groups |
+| `border.menu` | `#cfc6b6` | Menu surface border |
 
-No blues, no purples, no cool grays. No green for "success" (witness framing — nothing needs celebrating). No amber warnings (absences are gentle).
+Menu surface: `#fdfbf7`, 1px `#cfc6b6`, shadow `0 8px 24px rgba(31,28,24,.14)`. Every text and background pair on the main pages is at least 4.5:1. No blues, purples, cool grays, green success, gradients, emoji, uppercase or letter-spacing.
 
 ### 2.2 Typography
 
 | Token | Family | Use |
 |---|---|---|
-| `font.serif` | Fraunces (variable) | Headings, affirmations, reflective prompts, rail prose |
-| `font.sans` | Inter | UI text, labels, buttons, metadata |
-| `font.mono` | JetBrains Mono | Numeric data *only if* needed (sparingly) |
+| `font.serif` | Fraunces (variable) | Page title and Journal entry text only |
+| `font.sans` | Inter | Everything else |
 
-Type scale (baseline 14px body):
+Type roles (body is 15px / 1.5; 12px is the floor):
 
-| Token | Size / LH / Weight / Tracking | Use |
+| Role | Size / weight | Use |
 |---|---|---|
-| `heading.display` | 32 / 1.15 / 400 / -0.02em | Page hero ("Good evening, Aasish") |
-| `heading.section` | 22–26 / 1.2 / 400 / -0.015em | Journal prompt, section titles |
-| `heading.rail` | 14 / 1.3 / 500 / -0.01em | Rail edit mode "Your widgets" |
-| `body.serif` | 14–15 / 1.7 / 400 | Narration prose, affirmations |
-| `body.serif.quote` | 11–13 / 1.55 / italic | Rail quotes from past entries |
-| `body.sans` | 12–13 / 1.5 / 400 | Card text, task bodies |
-| `label.small` | 11 / 1.4 / 400 | Secondary UI labels |
-| `label.micro` | 9–10 / uppercase / 0.1em tracking | Section labels, timestamps |
-| `button` | 12 / 500 | Buttons |
-
-Fraunces is used for anything emotionally weighted. Inter for anything operational. The boundary is intentional — mixing them up erodes the calm feel.
+| Page title | Fraunces 36 / 1.15 / 400 / -0.01em | One per page |
+| Journal entry | Fraunces 18 / 1.65 | Entry text |
+| Figure | 32 / 500 | Key numbers |
+| Section heading | 20 / 600 | Section titles |
+| Row title | 16 / 500 | List rows |
+| Body, secondary | 15 / 1.5 | Default text |
+| Label | 13 / 600 muted, sentence case | Field and block labels |
+| Small / meta | 13 muted (12 is the floor) | Meta lines |
 
 ### 2.3 Spacing
 
@@ -102,16 +96,15 @@ Base unit: 4px. Used sizes: 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56,
 
 | Token | px | Use |
 |---|---|---|
-| `radius.sm` | 4 | Inline edit input |
-| `radius.md` | 5–6 | Buttons, bell cards, small cards |
-| `radius.lg` | 8 | Main containers, rail edit panel |
+| `radius.sm` | 4 | Inputs |
+| `radius.md`, `radius.lg` | 8 | Buttons, menus |
 | `radius.pill` | 14 | Chips |
+
+Controls are at least 44px tall; list rows at least 56px.
 
 ### 2.5 Elevation
 
-No drop shadows by default. Separation comes from color (rail vs page vs card) and 1px borders. A single soft shadow is reserved for the bell dropdown to float above content.
-
-- `shadow.floating`: `0 6px 20px rgba(45, 42, 38, 0.08)` — bell dropdown only.
+No drop shadows by default. Separation comes from space (24-32px between groups) and at most one hairline. One shadow, `0 8px 24px rgba(31,28,24,.14)`, is for menu surfaces: menus, dialogs, drawers, toasts.
 
 ### 2.6 Motion
 
@@ -652,76 +645,43 @@ This section is the implementation contract for Phase 2.
 ### 13.1 Button
 
 ```
-Primary
-  bg: text.primary (#2d2a26)
-  color: bg.page (#faf7f2)
-  padding: 9–11px 18–22px
-  radius: 5–6px
-  font: Inter 12px weight 500
-  hover: bg lightens to #3d3a34
-  active: bg darkens to #1f1d1a
-
-Ghost
-  bg: transparent
-  color: text.muted
-  border: 1px solid border.default
-  padding: 9–11px 14–18px
-  radius: 5–6px
-  hover: bg → bg.chip
+min-height 44px, radius 8px, Inter 14px
+Primary    bg ink #1f1c18, text ground #f7f4ee, weight 500
+Secondary  1px solid #62594d, transparent, ink text
+Ghost      no border, umber #8a5a1f text, weight 500
+Delete     ghost with red #a8452c text (never confirm; toast with Undo)
+Icon       44 x 44, no border, secondary text
 ```
 
-### 13.2 Input (inline edit)
+### 13.2 Input
 
 ```
-Resting
-  (not rendered — click body text enters edit)
-
-Editing
-  bg: #fffdf9
-  border: 1px dashed border.focus
-  radius: 4px
-  padding: 6px 8px
-  caret: gold, blinking
-  hint below: label.small italic, text.dim — "Enter to save · Esc to cancel"
+Always with a label (13px / 600 / muted)
+min-height 44px, 1px solid #62594d, radius 4px, transparent
+focus: global 2px umber ring, offset 2px
 ```
 
-### 13.3 Card (bell, goal, suggestion)
+### 13.3 Block (replaces Card)
 
 ```
-bg: bg.card
-border: 1px solid border.default
-radius: 8px
-padding: 14px 16px
-internal gap: 10px
-
-Variants
-  high-priority: border-left 3px solid accent.red
-  selected/editing: border 1px solid border.focus
+No white box. Transparent on the ground.
+At most a 1px top hairline (#ddd5c6) and 12px padding-top.
+Stack blocks with 24-32px gap. Never a background or border all round.
 ```
 
 ### 13.4 Chip / pill
 
 ```
-Tag pill (metadata)
-  bg: bg.chip
-  color: text.muted
-  padding: 1–2px 6–8px
-  radius: 8–14px
-  font: Inter 9–10px
-
-Prompt chip (future — journal prompts)
-  bg: bg.card
-  border: 1px solid border.default
-  radius: 14px
-  padding: 4px 10px
-  hover: border → border.focus
+Neutral  bg #ece3d2, 13px, padding 4px 12px, pill radius
+Accent   1px umber border, umber text, weight 500
+Skipped  1px dashed #62594d
 ```
 
 ### 13.5 Rail section
 
 ```
 label
-  label.micro, text.dim
+  label (13px, 600, muted, sentence case)
   margin-bottom: 8px
 
 body
@@ -735,8 +695,8 @@ gap between sections: 18–22px
 
 ```
 height: 2–3px
-track: accent.gold.pale
-fill: accent.gold
+track: bg.chip
+fill: accent.umber
 radius: 1–2px
 ```
 
@@ -745,10 +705,10 @@ radius: 1–2px
 ```
 width: 380px
 max-height: 560px (scroll beyond)
-bg: bg.card
-border: 1px solid border.default
+bg: bg.menu (#fdfbf7)
+border: 1px solid border.menu
 radius: 8px
-shadow: shadow.floating
+shadow: menu surface shadow
 padding: 0 (items handle their own)
 
 item separator: 1px solid border.subtle

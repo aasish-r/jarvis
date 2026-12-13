@@ -77,9 +77,7 @@ export function DayMealsList({
   return (
     <section data-testid="day-meals-list">
       <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
-        <h2 className="text-xs uppercase tracking-wide text-text-dim">
-          {heading}
-        </h2>
+        <h2 className="text-xs text-text-dim">{heading}</h2>
         {headerControl}
       </div>
       <div className="space-y-4">
@@ -143,9 +141,7 @@ function MealSection({
   return (
     <section role="region" aria-label={label} data-section={sectionKey}>
       <div className="flex items-baseline justify-between mb-1">
-        <h3 className="text-xs uppercase tracking-wide text-text-dim">
-          {label}
-        </h3>
+        <h3 className="text-xs text-text-dim">{label}</h3>
         {subtotal !== null && (
           <span className="text-xs text-text-muted">{subtotal} kcal</span>
         )}
@@ -425,7 +421,7 @@ function MealIngredientEditForm({
           type="button"
           onClick={submit}
           disabled={isSaving}
-          className="text-text-primary hover:text-accent-gold disabled:opacity-50"
+          className="text-text-primary hover:text-accent-umber disabled:opacity-50"
         >
           {isSaving ? "Saving…" : "Save"}
         </button>

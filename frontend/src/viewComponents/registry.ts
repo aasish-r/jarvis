@@ -86,24 +86,6 @@ export function getViewComponent(id: string): ViewComponentDef | undefined {
   return registry.get(id);
 }
 
-export function getViewComponentForm(
-  id: string,
-): ViewComponentForm | undefined {
-  return registry.get(id)?.form;
-}
-
-/** Every component that may render in the given form; `both` always matches. */
-export function viewsByForm(form: RenderableForm): ViewComponentDef[] {
-  return [...registry.values()].filter(
-    (def) => def.form === form || def.form === "both",
-  );
-}
-
-export function canRenderInForm(id: string, form: RenderableForm): boolean {
-  const def = registry.get(id);
-  return def !== undefined && (def.form === form || def.form === "both");
-}
-
 export function registeredViewComponentIds(): string[] {
   return [...registry.keys()];
 }

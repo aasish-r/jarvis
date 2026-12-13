@@ -65,9 +65,7 @@ export function HealthAccessPanel({ isOwner = true }: { isOwner?: boolean }) {
   };
   return (
     <section className="rounded-lg border border-border-subtle bg-bg-card p-5">
-      <p className="text-xs font-medium uppercase tracking-label text-text-muted">
-        People with access
-      </p>
+      <p className="text-xs font-medium text-text-muted">People with access</p>
       <h1 className="mt-1 font-serif text-2xl text-text-primary">
         Manage health access
       </h1>

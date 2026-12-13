@@ -14,7 +14,7 @@ export function ExternalLink({
       target="_blank"
       rel="noopener noreferrer"
       className={cn(
-        "inline-flex items-center text-xs font-medium text-accent-gold hover:underline",
+        "inline-flex items-center text-xs font-medium text-accent-umber hover:underline",
         className,
       )}
       {...rest}

@@ -73,7 +73,7 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
       style={style}
       {...listeners}
       {...attributes}
-      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-gold" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isMissed ? "opacity-60" : ""} ${isDragging ? "opacity-50" : ""}`}
+      className={`group bg-bg-card border border-border-default rounded-lg p-3 flex items-start gap-3 transition-colors cursor-grab active:cursor-grabbing hover:border-border-focus ${selected ? "ring-1 ring-accent-umber" : ""} ${borderClass} ${isDone ? "opacity-50 motion-safe:transition-all motion-safe:duration-300 motion-safe:ease-out" : ""} ${isMissed ? "opacity-60" : ""} ${isDragging ? "opacity-50" : ""}`}
       onClick={(e) => {
         // Only open detail on plain clicks — dnd-kit filters out drags before
         // firing click, but guard against accidental clicks during drag.
@@ -103,18 +103,16 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
           }}
           className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
             isDone
-              ? "bg-accent-gold border-accent-gold"
-              : "border-border-default hover:border-accent-gold"
+              ? "bg-accent-gold border-accent-umber"
+              : "border-border-default hover:border-accent-umber"
           }`}
         >
-          {isDone && <span className="text-white text-tiny">&#10003;</span>}
+          {isDone && <span className="text-white text-xs">&#10003;</span>}
         </button>
       )}
 
       <div className="flex-1 min-w-0">
-        <p className="text-tiny tracking-wide text-text-dim">
-          #{task.reference_number}
-        </p>
+        <p className="text-xs text-text-dim">#{task.reference_number}</p>
         <p
           className={`text-body-sm leading-snug ${isDone ? "line-through text-text-dim" : isMissed ? "text-text-dim" : "text-text-primary"}`}
         >
@@ -123,18 +121,18 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
 
         <div className="flex flex-wrap gap-1.5 mt-1">
           {badgeFor("priority") && (
-            <span className="text-micro uppercase tracking-wide px-1.5 py-0.5 rounded-lg bg-danger-bg text-accent-red">
+            <span className="text-xs px-1.5 py-0.5 rounded-lg bg-danger-bg text-accent-red">
               {badgeFor("priority")?.label}
             </span>
           )}
           {badgeFor("goal") && (
-            <span className="text-micro px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-gold">
+            <span className="text-xs px-1.5 py-0.5 rounded-lg bg-accent-gold-pale text-accent-umber">
               {badgeFor("goal")?.label}
             </span>
           )}
           {badgeFor("repeat") && (
             <span
-              className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted"
+              className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted"
               aria-label={badgeFor("repeat")?.ariaLabel}
             >
               {badgeFor("repeat")?.label}
@@ -146,13 +144,13 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
             </Text>
           )}
           {badgeFor("missed") && (
-            <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-dim">
+            <span className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-dim">
               {badgeFor("missed")?.label}
             </span>
           )}
           <LifeAreaChip lifeArea={lifeArea} />
           {badgeFor("effort") && (
-            <span className="text-micro px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
+            <span className="text-xs px-1.5 py-0.5 rounded-lg bg-bg-chip text-text-muted">
               {badgeFor("effort")?.label}
             </span>
           )}
@@ -167,14 +165,14 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         </div>
 
         {isAiSuggested && task.ai_reasoning && (
-          <p className="text-label text-text-dim italic mt-1">
+          <p className="text-body-sm text-text-dim italic mt-1">
             &ldquo;{task.ai_reasoning}&rdquo;
           </p>
         )}
       </div>
 
       {badgeFor("estimate") && (
-        <span className="text-label text-text-dim shrink-0 mt-0.5">
+        <span className="text-body-sm text-text-dim shrink-0 mt-0.5">
           {badgeFor("estimate")?.label}
         </span>
       )}
@@ -193,11 +191,11 @@ export function TaskCard({ task, onUpdate, onOpenDetail }: Props) {
         }}
         className={`w-[18px] h-[18px] rounded-full border-[1.5px] shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
           selected
-            ? "bg-accent-gold border-accent-gold opacity-100"
-            : "border-border-default opacity-50 group-hover:opacity-100 hover:border-accent-gold"
+            ? "bg-accent-gold border-accent-umber opacity-100"
+            : "border-border-default opacity-50 group-hover:opacity-100 hover:border-accent-umber"
         }`}
       >
-        {selected && <span className="text-white text-tiny">&#10003;</span>}
+        {selected && <span className="text-white text-xs">&#10003;</span>}
       </button>
     </div>
   );

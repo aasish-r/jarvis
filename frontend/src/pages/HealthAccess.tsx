@@ -23,10 +23,8 @@ export function HealthAccess() {
     <div className="max-w-3xl space-y-5">
       <HealthAccessPanel isOwner={role === "owner"} />
       <section className="rounded-lg border border-border-subtle bg-bg-card p-5">
-        <p className="text-xs font-medium uppercase tracking-label text-text-muted">
-          Invitations
-        </p>
-        <h2 className="mt-1 font-serif text-xl text-text-primary">
+        <p className="text-xs font-medium text-text-muted">Invitations</p>
+        <h2 className="mt-1 text-xl text-text-primary">
           Shared health profiles
         </h2>
         {invitations.length ? (

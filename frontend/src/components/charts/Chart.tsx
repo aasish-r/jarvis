@@ -66,7 +66,7 @@ export function YAxisGrid({
             x={left - 6}
             y={t.y + 3}
             textAnchor="end"
-            className="fill-text-dim text-tiny"
+            className="fill-text-dim text-xs"
           >
             {t.label}
           </text>
@@ -99,7 +99,7 @@ export function XAxisLabels({
           x={l.x}
           y={y}
           textAnchor="middle"
-          className="fill-text-dim text-tiny"
+          className="fill-text-dim text-xs"
         >
           {l.text}
         </text>

@@ -82,7 +82,7 @@ export function TodayCard({ today }: { today: FocusToday }) {
                 x={x(h * 60)}
                 y={50}
                 textAnchor="middle"
-                className="fill-text-dim text-tiny tabular-nums"
+                className="fill-text-dim text-xs tabular-nums"
               >
                 {String(h).padStart(2, "0")}
               </text>

@@ -56,7 +56,7 @@ function RatingRow({
             onClick={() => onChange(rating)}
             className={`h-7 w-7 rounded text-xs transition-colors ${
               value === rating
-                ? "bg-accent-gold text-bg-card"
+                ? "bg-accent-umber text-text-oncard-dark"
                 : "bg-bg-chip text-text-muted hover:text-text-primary"
             }`}
           >
@@ -157,7 +157,7 @@ export function SessionFeedbackForm({
           <RatingRow label="Work done" value={work} onChange={setWork} />
         </div>
         <textarea
-          className="min-h-[92px] w-full rounded-lg border border-border-default bg-bg-page p-3 text-sm text-text-primary outline-none focus:border-accent-gold"
+          className="min-h-[92px] w-full rounded-lg border border-border-default bg-bg-page p-3 text-sm text-text-primary outline-none focus:border-accent-umber"
           placeholder={
             isFocusCheckin
               ? "What helped or blocked you?"

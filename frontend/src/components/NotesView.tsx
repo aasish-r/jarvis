@@ -70,7 +70,7 @@ export function NotesView<T extends NoteViewItem>({
             padding="sm"
             className={cn(
               "flex items-start gap-3",
-              note.is_favourite && "border-l-[3px] border-l-accent-gold",
+              note.is_favourite && "border-l-[3px] border-l-accent-umber",
             )}
           >
             {onToggleFavourite ? (
@@ -82,7 +82,7 @@ export function NotesView<T extends NoteViewItem>({
                     : `Add “${note.title}” to favourites`
                 }
                 onClick={() => onToggleFavourite(note)}
-                className={note.is_favourite ? "text-accent-gold" : undefined}
+                className={note.is_favourite ? "text-accent-umber" : undefined}
               >
                 <span aria-hidden="true">{note.is_favourite ? "★" : "☆"}</span>
               </IconButton>
@@ -91,7 +91,7 @@ export function NotesView<T extends NoteViewItem>({
                 role="img"
                 aria-label="Favourite"
                 data-testid={`note-star-${note.id}`}
-                className="text-accent-gold"
+                className="text-accent-umber"
               >
                 ★
               </span>
@@ -193,7 +193,7 @@ function NoteBody({
           target="_blank"
           rel="noopener noreferrer"
           variant="label"
-          className="mt-1 block break-all text-accent-gold-dark hover:underline"
+          className="mt-1 block break-all text-accent-umber hover:underline"
           data-testid={`note-url-${note.id}`}
         >
           {note.url}

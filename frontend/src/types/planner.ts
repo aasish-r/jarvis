@@ -77,28 +77,6 @@ export interface CompletionOut {
   milestone: string | null;
 }
 
-export interface MomentumDay {
-  date: string;
-  showed_up: boolean;
-}
-
-export interface MomentumSeriesEffort {
-  series_id: string;
-  title: string;
-  cadence: string;
-  done: number;
-  planned: number;
-}
-
-export interface MomentumOut {
-  date: string;
-  window_days: number;
-  days_shown_up: number;
-  days: MomentumDay[];
-  series_effort: MomentumSeriesEffort[];
-  quiet_week: boolean;
-}
-
 export interface RealityOpen {
   at: string;
   label: string;

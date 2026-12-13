@@ -74,6 +74,51 @@ object TodayApi {
     /** The log body: the day is always the server's local today, never sent. */
     internal const val QUOTA_LOG_BODY: String = "{}"
 
+    // --- Home rows (#577): one task each, device token, no Conversation message ---
+
+    /** The device path for one task write, factored so a unit test can pin the wire. */
+    internal fun taskPath(taskId: String, verb: String? = null): String =
+        "/api/tasks/${java.net.URLEncoder.encode(taskId, "UTF-8")}" + (verb?.let { "/$it" } ?: "")
+
+    @Throws(IOException::class)
+    fun completeTask(prefs: SharedPreferences, taskId: String): String =
+        request(prefs, "POST", taskPath(taskId, "complete"), "{}")
+
+    /** Skip from the row's ⋯ menu; [restoreTask] undoes it. */
+    @Throws(IOException::class)
+    fun skipTask(prefs: SharedPreferences, taskId: String): String =
+        request(prefs, "POST", taskPath(taskId, "skip"), "{}")
+
+    /** Move later: the server's own default defer (no date sent). */
+    @Throws(IOException::class)
+    fun deferTask(prefs: SharedPreferences, taskId: String): String =
+        request(prefs, "POST", taskPath(taskId, "defer"), "{}")
+
+    /** Soft delete; the toast's Undo calls [restoreTask]. */
+    @Throws(IOException::class)
+    fun deleteTask(prefs: SharedPreferences, taskId: String): String =
+        request(prefs, "DELETE", taskPath(taskId), null)
+
+    /** Undo the phone's Delete or Skip: the task is open again. */
+    @Throws(IOException::class)
+    fun restoreTask(prefs: SharedPreferences, taskId: String): String =
+        request(prefs, "POST", taskPath(taskId, "restore"), "{}")
+
+    /** The running Focus session's one Finish (G5), from the header chip. */
+    @Throws(IOException::class)
+    fun finishFocus(prefs: SharedPreferences, slotId: String): String =
+        request(
+            prefs,
+            "POST",
+            "/api/planner/focus-sessions/${java.net.URLEncoder.encode(slotId, "UTF-8")}/finish",
+            "{}",
+        )
+
+    /** The focus context the pause reads; its `running` drives the header chip. */
+    @Throws(IOException::class)
+    fun pauseContext(prefs: SharedPreferences): String =
+        request(prefs, "GET", "/api/mental/pause/context", null)
+
     @Throws(IOException::class)
     fun feedback(prefs: SharedPreferences, slotId: String?, body: String): String =
         request(prefs, "POST", "/api/planner/device/slots/$slotId/feedback", body)

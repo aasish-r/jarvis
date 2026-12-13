@@ -19,7 +19,7 @@ describe("OptionRow", () => {
     );
     const row = screen.getByRole("button", { name: "Row" });
     expect(row.className).not.toContain("border");
-    expect(row.className).toContain("bg-accent-gold-pale");
+    expect(row.className).toContain("bg-bg-hover");
     fireEvent.click(row);
     expect(onClick).toHaveBeenCalled();
   });

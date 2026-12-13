@@ -6,10 +6,7 @@ import {
   type NoteListViewPayload,
 } from "../viewComponents/NoteListView";
 import { ViewComponentHost } from "../viewComponents/ViewComponentHost";
-import {
-  getViewComponent,
-  getViewComponentForm,
-} from "../viewComponents/registry";
+import { getViewComponent } from "../viewComponents/registry";
 import "../viewComponents";
 
 const NOTES: NoteListViewItem[] = [
@@ -135,7 +132,7 @@ describe("notes.list View Component", () => {
 
   it("registers as a both-form component with no capability actions", () => {
     expect(getViewComponent("notes.list")).toBeDefined();
-    expect(getViewComponentForm("notes.list")).toBe("both");
+    expect(getViewComponent("notes.list")?.form).toBe("both");
     // The Pane's contract stops at reading: no action may be invoked from it.
     expect(getViewComponent("notes.list")?.actions).toBeUndefined();
   });

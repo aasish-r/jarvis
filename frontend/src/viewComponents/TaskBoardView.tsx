@@ -128,10 +128,8 @@ function BoardColumns({
         return (
           <section key={column.status}>
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-label uppercase tracking-label text-text-dim">
-                {column.label}
-              </h3>
-              <span className="text-label text-text-dim">
+              <h3 className="text-body-sm text-text-dim">{column.label}</h3>
+              <span className="text-body-sm text-text-dim">
                 {column.count}
                 {column.overdueCount > 0
                   ? ` (${column.overdueCount} overdue)`

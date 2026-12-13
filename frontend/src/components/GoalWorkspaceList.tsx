@@ -68,7 +68,7 @@ export function GoalWorkspaceList({
             </Chip>
           )}
           {summary && (
-            <span className="mt-0.5 block truncate text-label text-text-dim">
+            <span className="mt-0.5 block truncate text-body-sm text-text-dim">
               {summary}
             </span>
           )}

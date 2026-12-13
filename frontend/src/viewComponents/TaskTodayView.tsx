@@ -24,9 +24,7 @@ export function TaskTodayView({
   return (
     <div data-testid="tasks-today-view">
       {payload.date && (
-        <p className="mb-3 text-label uppercase tracking-label text-text-dim">
-          {payload.date}
-        </p>
+        <p className="mb-3 text-body-sm text-text-dim">{payload.date}</p>
       )}
       <TaskSummaryList
         tasks={payload.tasks ?? []}

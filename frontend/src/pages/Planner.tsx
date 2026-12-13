@@ -75,7 +75,7 @@ function renderPlannerOverlay(
   return (
     <div className="rotate-2 shadow-floating">
       <div className="rounded-md border border-accent-gold-pale bg-bg-card px-3 py-2">
-        <span className="text-label text-text-primary">{block.title}</span>
+        <span className="text-body-sm text-text-primary">{block.title}</span>
       </div>
     </div>
   );
@@ -362,7 +362,7 @@ export function Planner() {
   if (loading || !dayPlan) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center">
-        <p className="text-label text-text-muted">Loading planner...</p>
+        <p className="text-body-sm text-text-muted">Loading planner...</p>
       </div>
     );
   }
@@ -416,7 +416,7 @@ export function Planner() {
             {/* Loading state */}
             {loading && (
               <div className="flex-1 flex items-center justify-center">
-                <p className="text-label text-text-muted">Loading...</p>
+                <p className="text-body-sm text-text-muted">Loading...</p>
               </div>
             )}
 
@@ -433,7 +433,7 @@ export function Planner() {
                   <button
                     type="button"
                     onClick={() => refetch()}
-                    className="text-xs text-accent-gold hover:underline mt-2"
+                    className="text-xs text-accent-umber hover:underline mt-2"
                   >
                     Retry
                   </button>
@@ -454,7 +454,7 @@ export function Planner() {
                 <button
                   type="button"
                   onClick={() => suggest(handoffTaskIds ?? undefined)}
-                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-label text-accent-gold hover:bg-bg-page"
+                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-body-sm text-accent-umber hover:bg-bg-page"
                 >
                   Try again
                 </button>
@@ -484,7 +484,7 @@ export function Planner() {
                 <button
                   type="button"
                   onClick={clearAcceptError}
-                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-label text-text-muted hover:bg-bg-page"
+                  className="shrink-0 rounded-md border border-border-default px-2 py-1 text-body-sm text-text-muted hover:bg-bg-page"
                 >
                   Dismiss
                 </button>
@@ -574,9 +574,7 @@ export function Planner() {
       {notificationBlock && !notificationAction && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/20 p-4">
           <div className="w-full max-w-sm rounded-lg border border-border-default bg-bg-card p-4 shadow-floating">
-            <p className="text-tiny uppercase tracking-wider text-text-dim">
-              Scheduled slot
-            </p>
+            <p className="text-xs text-text-dim">Scheduled slot</p>
             <p className="mt-1 text-base font-medium text-text-primary">
               {notificationBlock.title}
             </p>

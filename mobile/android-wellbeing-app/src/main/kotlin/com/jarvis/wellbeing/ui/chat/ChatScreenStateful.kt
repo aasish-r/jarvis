@@ -19,7 +19,7 @@ import com.jarvis.wellbeing.TodayApi
 import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.data.cache.AndroidConnectivityMonitor
 import com.jarvis.wellbeing.data.cache.CachingConversationThreadSource
-import com.jarvis.wellbeing.data.cache.CachingDaySource
+import com.jarvis.wellbeing.data.cache.todaySourceFor
 import com.jarvis.wellbeing.data.cache.OfflineCacheProvider
 import com.jarvis.wellbeing.data.coaching.CoachingApiClient
 import com.jarvis.wellbeing.data.coaching.CoachingSeedRequest
@@ -54,8 +54,6 @@ import kotlinx.coroutines.withContext
 fun ChatScreen(
     modifier: Modifier = Modifier,
     onOpenToday: () -> Unit = {},
-    badge: String? = null,
-    onOpenBell: () -> Unit = {},
     seed: CoachingSeedRequest? = null,
     onSeedConsumed: () -> Unit = {},
     onSeedRejected: (String) -> Unit = {},
@@ -72,24 +70,19 @@ fun ChatScreen(
     val threadSource = remember(client, cache, connectivity) {
         CachingConversationThreadSource(client, cache, connectivity)
     }
-    val daySource = remember(prefs, cache, connectivity) {
-        CachingDaySource(
-            fetchSlots = { fetchSlots(prefs) },
-            cache = cache,
-            connectivity = connectivity,
-        )
-    }
+    // One day cache shared with Home (#577): Chat reads it, never overwrites it.
+    val daySource = remember(context) { todaySourceFor(context) }
     val serverUrl = remember(prefs) {
         prefs.getString("server_url", "https://jarvis-assist.help").orEmpty()
     }
-    val openWebApp = remember(context, serverUrl) {
-        { openInBrowser(context, serverUrl) }
+    val openWeb = remember(context, serverUrl) {
+        { path: String -> openInBrowser(context, serverUrl.trimEnd('/') + "/" + path.trimStart('/')) }
     }
     val viewModel: ChatViewModel = viewModel(
         factory = ChatViewModel.factory(
             client = client,
             threadSource = threadSource,
-            daySource = { daySource.load() },
+            daySource = { runCatching { daySource.loadToday().day }.getOrNull() },
             connectivity = connectivity,
             coachingSource = coaching,
         ),
@@ -149,19 +142,15 @@ fun ChatScreen(
         onSend = viewModel::send,
         onStop = viewModel::stop,
         onRetry = viewModel::retry,
-        badge = badge,
-        onOpenBell = onOpenBell,
         onUndoAction = viewModel::undoAction,
         onSendPrompt = viewModel::sendPrompt,
         onCompleteTask = viewModel::completeTask,
         onOpenToday = onOpenToday,
-        onAcceptPlanBlock = viewModel::acceptPlanBlock,
-        onRejectPlanBlock = viewModel::rejectPlanBlock,
         onApproveConfirmation = viewModel::approveConfirmation,
         onCancelConfirmation = viewModel::rejectConfirmation,
         onAcceptJournalFallback = viewModel::acceptJournalFallback,
         onDismissJournalFallback = viewModel::dismissJournalFallback,
-        onOpenWebApp = openWebApp,
+        onOpenWeb = openWeb,
         onAttachmentSource = { source ->
             when (source) {
                 AttachmentSource.Camera -> cameraLauncher.launch(null)
@@ -293,10 +282,3 @@ private fun buildConversationClient(context: Context): ConversationClient {
     val token = prefs.getString("device_token", "").orEmpty()
     return ConversationClient(baseUrl = serverUrl, deviceToken = token)
 }
-
-/**
- * Fetch today's raw slots from the device-today endpoint (mockup A1/B1, ADR-0031).
- * The caching day source owns the fallback, so this only carries bytes.
- */
-private suspend fun fetchSlots(prefs: android.content.SharedPreferences): List<TodaySchedule.Slot> =
-    withContext(Dispatchers.IO) { TodaySchedule.parse(TodayApi.getToday(prefs)) }

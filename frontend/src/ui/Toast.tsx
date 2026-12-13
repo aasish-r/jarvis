@@ -50,7 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               role={toast.tone === "danger" ? "alert" : "status"}
               aria-live={toast.tone === "danger" ? "assertive" : "polite"}
-              className="fixed right-4 top-4 z-50 flex max-w-[360px] items-center gap-3 rounded-md border border-border-default bg-bg-card px-4 py-3 shadow-floating"
+              className="fixed bottom-4 left-4 z-50 flex min-h-12 max-w-[360px] items-center gap-2 rounded-lg bg-text-primary pl-4 pr-2 text-text-oncard-dark shadow-floating"
             >
               <span
                 className={cn(
@@ -58,13 +58,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   toast.tone === "danger" ? "bg-accent-red" : "bg-accent-gold",
                 )}
               />
-              <div className="min-w-0 flex-1 text-body-sm text-text-primary">
-                {toast.message}
-              </div>
+              <div className="min-w-0 flex-1 py-2 text-sm">{toast.message}</div>
               {toast.actionLabel && toast.onAction ? (
                 <button
                   type="button"
-                  className="text-xs text-accent-gold hover:underline"
+                  className="min-h-11 px-3 text-sm font-semibold text-accent-gold-soft hover:underline"
                   onClick={() => {
                     clearTimer();
                     setToast(null);
@@ -77,7 +75,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 aria-label="Dismiss"
-                className="text-text-dim transition-colors hover:text-text-primary"
+                className="h-11 w-11 text-accent-gold-soft transition-colors hover:text-text-oncard-dark"
                 onClick={() => {
                   clearTimer();
                   setToast(null);

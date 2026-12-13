@@ -48,7 +48,7 @@ export function CommentBubble({ comment, onChange }: Props) {
         <span>·</span>
         <span>{SOURCE_LABEL[comment.source]}</span>
         {comment.ai_confidence !== null && (
-          <span className="ml-1 px-1 rounded bg-accent-gold-pale text-accent-gold">
+          <span className="ml-1 px-1 rounded bg-accent-gold-pale text-accent-umber">
             ai {Math.round(comment.ai_confidence * 100)}%
           </span>
         )}

@@ -121,11 +121,11 @@ export function SuggestedPlanDragOverlay({
   if (!suggested) return null;
   return (
     <div className="rotate-2 shadow-floating">
-      <div className="rounded-md border border-dashed border-accent-gold bg-bg-card px-3 py-2">
-        <span className="text-label text-text-primary">
+      <div className="rounded-md border border-dashed border-accent-umber bg-bg-card px-3 py-2">
+        <span className="text-body-sm text-text-primary">
           {resolveBlockTitle(suggested, taskMap)}
         </span>
-        <span className="ml-2 text-tiny text-text-dim">
+        <span className="ml-2 text-xs text-text-dim">
           {formatTimeRange(suggested.starts_at, suggested.ends_at)}
         </span>
       </div>

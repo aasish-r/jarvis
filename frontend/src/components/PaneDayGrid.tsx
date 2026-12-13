@@ -162,7 +162,7 @@ function PaneGridBlock({
       : isCancelled
         ? "border-border-subtle bg-transparent opacity-60"
         : isRunning
-          ? "border-accent-gold bg-bg-card shadow-sm"
+          ? "border-accent-umber bg-bg-card shadow-sm"
           : "border-accent-gold-pale bg-bg-card";
 
   const titleClasses = isUnansweredBlock
@@ -206,7 +206,7 @@ function PaneGridBlock({
       <div className="flex h-full flex-col justify-center gap-0.5 px-2 py-1">
         <div className="flex min-w-0 items-start gap-1.5">
           <span
-            className={`min-w-0 flex-1 truncate text-label leading-tight ${titleClasses}`}
+            className={`min-w-0 flex-1 truncate text-body-sm leading-tight ${titleClasses}`}
           >
             {block.title}
           </span>
@@ -229,8 +229,8 @@ function PaneGridBlock({
             )}
             {block.life_area && <LifeAreaChip lifeArea={block.life_area} />}
             <span
-              className={`shrink-0 text-tiny ${
-                isRunning ? "font-mono text-accent-gold-dark" : "text-text-dim"
+              className={`shrink-0 text-xs ${
+                isRunning ? "font-mono text-accent-umber" : "text-text-dim"
               }`}
             >
               {isRunning
@@ -293,12 +293,12 @@ function CompleteCircle({
           onComplete();
         }
       }}
-      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
+      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-xs ${
         isDone
-          ? "border-accent-gold bg-accent-gold text-text-oncard-dark hover:border-accent-gold-dark hover:bg-accent-gold-soft"
+          ? "border-accent-umber bg-accent-umber text-text-oncard-dark hover:border-accent-umber hover:bg-accent-gold-soft"
           : isUnanswered
-            ? "border-border-default bg-transparent text-text-dim hover:border-accent-gold"
-            : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
+            ? "border-border-default bg-transparent text-text-dim hover:border-accent-umber"
+            : "border-border-default bg-bg-card text-transparent hover:border-accent-umber"
       }`}
     >
       ✓
@@ -385,7 +385,7 @@ export function PaneDayGrid({
               style={{ top: hour * 96, height: 96 }}
             >
               <div
-                className="absolute text-tiny text-text-dim"
+                className="absolute text-xs text-text-dim"
                 style={{
                   width: GUTTER - 8,
                   top: -6,

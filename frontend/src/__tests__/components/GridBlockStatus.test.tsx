@@ -438,7 +438,7 @@ describe("GridBlock deep-link highlight", () => {
     );
 
     const block = screen.getByRole("gridcell");
-    expect(block.className).toMatch(/ring-accent-gold/);
+    expect(block.className).toMatch(/ring-accent-umber/);
     expect(block).toHaveAttribute("data-highlighted", "true");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
@@ -454,7 +454,7 @@ describe("GridBlock deep-link highlight", () => {
     );
 
     expect(screen.getByRole("gridcell").className).not.toMatch(
-      /ring-accent-gold/,
+      /ring-accent-umber/,
     );
   });
 });

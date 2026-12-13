@@ -19,8 +19,6 @@ import com.jarvis.wellbeing.SleepEvidenceSettings
 import com.jarvis.wellbeing.SleepEvidenceStatus
 import com.jarvis.wellbeing.SleepEvidenceStore
 import com.jarvis.wellbeing.WellbeingSync
-import com.jarvis.wellbeing.data.coaching.CoachingApiClient
-import com.jarvis.wellbeing.data.coaching.CoachingPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,21 +92,12 @@ class MoreState internal constructor(
 
     val notifications = mutableStateMapOf<MoreSettings.Notification, Boolean>()
 
-    // --- Coaching (#191) ----------------------------------------------------
-
-    /** The server's read-only coaching summary; null until it has been read. */
-    var coachingPreferences by mutableStateOf<CoachingPreferences?>(null)
-        private set
-    var coachingMessage by mutableStateOf("")
-        private set
-
     var versionName by mutableStateOf("")
         private set
 
     init {
         versionName = readVersionName()
         syncFromPrefs()
-        refreshCoaching()
     }
 
     private fun readVersionName(): String = try {
@@ -163,53 +152,13 @@ class MoreState internal constructor(
             }
             syncFromPrefs()
             message = outcome.message
-            if (outcome.paired) refreshCoaching()
         }
     }
 
     fun unpair() {
         PairingApi.unpair(context)
         message = ""
-        coachingPreferences = null
-        coachingMessage = ""
         syncFromPrefs()
-    }
-
-    /**
-     * Read the coaching preferences (#191). The phone never writes consent: this
-     * is a summary, and "Manage on the web" opens the account settings page.
-     */
-    fun refreshCoaching() {
-        if (!paired) {
-            coachingPreferences = null
-            coachingMessage = ""
-            return
-        }
-        val token = PairingApi.storedToken(prefs)
-        if (token.isEmpty()) {
-            coachingPreferences = null
-            coachingMessage = ""
-            return
-        }
-        scope.launch {
-            // Build from the current token: pairing can happen after this state
-            // was created, and a stale blank-token client would always 401.
-            val client = CoachingApiClient.fromPrefs(prefs)
-            val result = withContext(Dispatchers.IO) {
-                runCatching { client.loadPreferences() }
-            }
-            result.fold(
-                onSuccess = {
-                    coachingPreferences = it
-                    coachingMessage = ""
-                },
-                onFailure = {
-                    // Keep the last known summary; say nothing loudly. An unknown
-                    // family is never shown as on.
-                    coachingMessage = "Coaching settings aren't available right now."
-                },
-            )
-        }
     }
 
     fun setNotification(setting: MoreSettings.Notification, enabled: Boolean) {

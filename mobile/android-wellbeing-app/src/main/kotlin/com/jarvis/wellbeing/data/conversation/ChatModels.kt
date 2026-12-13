@@ -93,12 +93,6 @@ data class ChatUiState(
     val retryAttachment: PendingAttachment? = null,
     /** The attachment state of the composer (#137). */
     val attachment: AttachmentSlot = AttachmentSlot.Empty,
-    /** Pending suggestions shown by the bell (mockup C3). */
-    val pendingSuggestions: List<PendingSuggestion> = emptyList(),
-    /** True while the bottom sheet is over the dimmed thread. */
-    val bellOpen: Boolean = false,
-    /** Ids currently being approved/dismissed, so their cards can dim. */
-    val resolving: Set<String> = emptySet(),
     /** The opening witness block, sourced from today's data (mockup A1/B1). */
     val opening: TranscriptFormat.OpeningWitness? = null,
     /** Quick-action prompt chips above the composer (mockup C2). */
@@ -110,12 +104,6 @@ data class ChatUiState(
      * task id. A completed row renders struck-through; an in-flight row dims.
      */
     val taskRows: Map<String, TaskRowState> = emptyMap(),
-    /**
-     * Per-block state for the native Planner card, keyed by the owning message
-     * id plus block index (`"$messageId:$index"`) so two plans in one thread do
-     * not collide.
-     */
-    val planBlocks: Map<String, PlanBlockState> = emptyMap(),
     /**
      * Per-confirmation state, keyed by pending-action id: whether approve/
      * reject is in flight and, once resolved, that it was handled.
@@ -157,13 +145,7 @@ data class ChatUiState(
     /** True when a picked photo is waiting to be sent (#137). */
     val hasAttachment: Boolean get() = attachment is AttachmentSlot.Selected
 
-    val pendingCount: Int get() = pendingSuggestions.size
-
-    val badge: String? get() = badgeLabel(pendingCount)
-
     fun taskRow(id: String): TaskRowState = taskRows[id] ?: TaskRowState.Idle
-
-    fun planBlock(key: String): PlanBlockState = planBlocks[key] ?: PlanBlockState.Pending
 
     fun confirmation(id: String): ConfirmationState =
         confirmations[id] ?: ConfirmationState.Idle
@@ -171,17 +153,6 @@ data class ChatUiState(
 
 /** The render state of one TaskList row (ADR-0030). */
 enum class TaskRowState { Idle, Completing, Completed, Failed }
-
-/**
- * The render state of one Planner block (ADR-0030).
- *
- * [Applied] belongs to the legacy `planner.dayPlan` chat card only: the server
- * no longer emits it, so a card restored from the persisted thread cannot prove
- * whether its blocks were already accepted. It renders read-only ("Already
- * applied") instead of offering a second Accept that would create a duplicate
- * slot. The live Planner screen is separate and unaffected.
- */
-enum class PlanBlockState { Pending, Accepting, Accepted, Rejected, Applied }
 
 /** The render state of one inline confirmation (ADR-0030). */
 enum class ConfirmationState { Idle, Resolving, Handled, Failed }

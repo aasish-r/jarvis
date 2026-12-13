@@ -64,9 +64,7 @@ export function TodayLine({
       aria-label="Today"
       className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body-sm text-text-secondary"
     >
-      <span className="text-micro font-medium uppercase tracking-label text-text-dim">
-        Today
-      </span>
+      <span className="text-xs font-medium text-text-dim">Today</span>
       {figures.slice(0, 4).map((figure, index) => (
         <span key={`${figure.text}-${index}`} className="flex items-baseline">
           {index > 0 ? (
@@ -101,7 +99,7 @@ export function HiddenLine({
 }) {
   if (hidden.length === 0) return null;
   return (
-    <p className="flex flex-wrap items-baseline gap-x-2 text-label text-text-muted">
+    <p className="flex flex-wrap items-baseline gap-x-2 text-body-sm text-text-muted">
       <span>Hidden: {hidden.map((card) => card.title).join(", ")}</span>
       {hidden.map((card) => (
         <Button
@@ -157,7 +155,7 @@ export function DayOneCard({ isOwner }: { isOwner: boolean }) {
             Or bring steps, sleep and workouts in from{" "}
             <Link
               to="/settings/connections"
-              className="text-accent-gold-dark underline underline-offset-2"
+              className="text-accent-umber underline underline-offset-2"
             >
               Health Connect
             </Link>

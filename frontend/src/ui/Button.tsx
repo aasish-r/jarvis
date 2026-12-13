@@ -4,6 +4,7 @@ import { Spinner } from "./Spinner";
 
 export type ButtonVariant =
   | "primary"
+  | "secondary"
   | "gold"
   | "gold-outline"
   | "ghost"
@@ -14,27 +15,33 @@ export type ButtonVariant =
   | "on-dark-danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
+/**
+ * Look A: primary is ink on ground, secondary a 1px muted border, ghost and
+ * text are umber words, danger is red text only. `gold` and `gold-outline`
+ * are kept so callers compile; they render as primary and an umber outline.
+ */
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     "bg-bg-button-primary text-text-oncard-dark hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active",
-  gold: "bg-accent-gold text-text-oncard-dark hover:bg-accent-gold-dark",
+  secondary:
+    "border border-border-strong bg-transparent text-text-primary hover:bg-bg-hover",
+  gold: "bg-bg-button-primary text-text-oncard-dark hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active",
   "gold-outline":
-    "border border-accent-gold bg-accent-gold-pale text-accent-gold-dark hover:bg-accent-gold-soft",
-  ghost:
-    "border border-border-default text-text-muted hover:bg-bg-chip hover:text-text-primary",
-  danger: "bg-accent-red text-text-oncard-dark hover:bg-accent-red-dark",
-  "danger-text": "px-0 py-0 text-accent-red hover:underline",
-  text: "text-accent-gold hover:underline px-0 py-0",
+    "border border-accent-umber bg-transparent text-accent-umber hover:bg-bg-hover",
+  ghost: "text-accent-umber hover:bg-bg-hover hover:text-accent-umber-hover",
+  danger: "text-accent-red hover:bg-bg-hover",
+  "danger-text": "text-accent-red hover:underline",
+  text: "text-accent-umber hover:text-accent-umber-hover hover:underline",
   "on-dark":
     "text-text-oncard-dark hover:bg-bg-button-primary-hover active:bg-bg-button-primary-active",
   "on-dark-danger":
-    "text-accent-gold-soft hover:bg-accent-red/20 hover:text-text-oncard-dark",
+    "text-accent-gold-soft hover:bg-bg-button-primary-hover hover:text-text-oncard-dark",
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "px-3 py-1.5 text-xs rounded-md",
-  md: "px-4 py-2 text-sm rounded-md",
-  lg: "px-4 py-2.5 text-sm rounded-md",
+  sm: "min-h-11 px-3 text-sm rounded-lg",
+  md: "min-h-11 px-4 text-sm rounded-lg",
+  lg: "min-h-11 px-5 text-sm rounded-lg",
 };
 
 interface Props extends ComponentPropsWithRef<"button"> {

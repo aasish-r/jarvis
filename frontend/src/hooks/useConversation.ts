@@ -7,7 +7,6 @@ import {
   invokeAction as invokeActionRequest,
   rejectPendingAction,
   seedMoneyReview,
-  seedSessionResolution,
   seedSuggestionReview,
   streamTurn,
   undoAction as undoActionRequest,
@@ -54,9 +53,6 @@ export function useConversation() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [livePanelSet, setLivePanelSet] = useState<ViewReference[] | null>(
     null,
-  );
-  const [liveConfirmations, setLiveConfirmations] = useState<ViewReference[]>(
-    [],
   );
 
   // Reload rebuilds the Panel Set from the most recent assistant turn that
@@ -139,7 +135,6 @@ export function useConversation() {
       setPendingUser(message);
       setThinking(true);
       setStreamingText("");
-      setLiveConfirmations([]);
       setIsStreaming(true);
       // The Panel Set is replaced once the first view of this turn arrives;
       // a turn that emits none leaves the current set untouched.
@@ -159,7 +154,6 @@ export function useConversation() {
             turnViews.push(event.view);
             setLivePanelSet(dedupeByComponent(turnViews));
           } else if (event.type === "confirmation") {
-            setLiveConfirmations((prev) => [...prev, event.view]);
             setLivePanelSet([event.view]);
           } else if (event.type === "data_changed") {
             turnEffects.push(...event.effects);
@@ -179,7 +173,6 @@ export function useConversation() {
         setPendingUser(null);
         setStreamingText("");
         setThinking(false);
-        setLiveConfirmations([]);
         setIsStreaming(false);
       }
     },
@@ -191,20 +184,6 @@ export function useConversation() {
     setLivePanelSet(null);
     queryClient.setQueryData(queryKeys.conversation(), fresh);
   }, [queryClient]);
-
-  // A session notification is a conversation starter: seed the assistant turn
-  // that renders the session-resolution Pane, then surface it immediately.
-  const startSessionResolution = useCallback(
-    async (slotId: string) => {
-      const result = await seedSessionResolution(slotId);
-      if (result.views?.length) {
-        setLivePanelSet(dedupeByComponent(result.views));
-      }
-      await refreshConversation();
-      return result;
-    },
-    [refreshConversation],
-  );
 
   // A bell suggestion is a conversation starter: seed the assistant turn that
   // renders the suggestions.review Pane, then surface it immediately. The pane
@@ -250,12 +229,10 @@ export function useConversation() {
     thinking,
     error,
     isStreaming,
-    liveConfirmations,
     panelSet,
     idleViews: IDLE_VIEWS,
     send,
     clear,
-    startSessionResolution,
     startSuggestionReview,
     startMoneyReview,
     openInPane,

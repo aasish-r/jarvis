@@ -60,7 +60,7 @@ export function JournalEditor({
             className={cn(
               "min-h-[1.5em]",
               isAskedLine(line) &&
-                "-ml-3 border-l-2 border-accent-gold pl-2.5 italic text-text-muted",
+                "-ml-3 border-l-2 border-accent-umber pl-2.5 italic text-text-muted",
             )}
           >
             {line || "\u200b"}
@@ -74,7 +74,7 @@ export function JournalEditor({
         placeholder="Start writing…"
         className={cn(
           SHARED,
-          "absolute inset-0 h-full resize-none overflow-hidden bg-transparent text-transparent caret-accent-gold placeholder:text-text-dim placeholder:italic focus:outline-none",
+          "absolute inset-0 h-full resize-none overflow-hidden bg-transparent text-transparent caret-accent-umber placeholder:text-text-dim placeholder:italic focus:outline-none",
         )}
       />
     </div>

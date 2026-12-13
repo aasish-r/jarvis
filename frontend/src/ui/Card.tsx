@@ -8,14 +8,14 @@ const VARIANTS: Record<CardVariant, string> = {
   default: "border-border-default",
   subtle: "border-border-subtle",
   high: "border-border-default border-l-[3px] border-l-accent-red",
-  ai: "border-border-default border-l-[3px] border-l-accent-gold bg-bg-edit",
+  ai: "border-border-default border-l-[3px] border-l-accent-umber bg-bg-edit",
 };
 
 const PADDINGS: Record<CardPadding, string> = {
   none: "",
-  sm: "p-3",
-  md: "p-4",
-  lg: "p-5",
+  sm: "pt-3",
+  md: "pt-3",
+  lg: "pt-4",
 };
 
 type CardOwnProps<T extends ElementType> = {
@@ -41,7 +41,7 @@ export function Card<T extends ElementType = "div">({
   return (
     <Component
       className={cn(
-        "bg-bg-card border rounded-lg",
+        "bg-transparent",
         VARIANTS[variant],
         PADDINGS[padding],
         className,

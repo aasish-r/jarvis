@@ -18,13 +18,13 @@ class JarvisTabTest {
     }
 
     @Test
-    fun missingIndexFallsBackToChat() {
-        assertEquals(JarvisTab.Chat, jarvisTabAt(null))
+    fun missingIndexFallsBackToJarvis() {
+        assertEquals(JarvisTab.Jarvis, jarvisTabAt(null))
     }
 
     @Test
-    fun outOfRangeIndexFallsBackToChat() {
-        assertEquals(JarvisTab.Chat, jarvisTabAt(-1))
-        assertEquals(JarvisTab.Chat, jarvisTabAt(JarvisTab.entries.size))
+    fun outOfRangeIndexFallsBackToJarvis() {
+        assertEquals(JarvisTab.Jarvis, jarvisTabAt(-1))
+        assertEquals(JarvisTab.Jarvis, jarvisTabAt(JarvisTab.entries.size))
     }
 }

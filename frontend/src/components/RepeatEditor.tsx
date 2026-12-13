@@ -92,9 +92,9 @@ function SegmentedRow<T extends string>({
           type="button"
           aria-pressed={selected === option.value}
           onClick={() => onSelect(option.value)}
-          className={`flex-1 border-r border-border-default px-2 py-1.5 text-tiny last:border-r-0 transition-colors ${
+          className={`flex-1 border-r border-border-default px-2 py-1.5 text-xs last:border-r-0 transition-colors ${
             selected === option.value
-              ? "bg-accent-gold-pale font-medium text-accent-gold-dark"
+              ? "bg-accent-gold-pale font-medium text-accent-umber"
               : "bg-bg-card text-text-muted hover:bg-bg-chip"
           }`}
         >
@@ -169,7 +169,7 @@ export function RepeatEditor({
       }
     >
       {presentation !== "modal" && (
-        <p className="mb-2 text-tiny font-medium text-text-primary">Repeat</p>
+        <p className="mb-2 text-xs font-medium text-text-primary">Repeat</p>
       )}
 
       <div className="mb-2">
@@ -183,9 +183,7 @@ export function RepeatEditor({
 
       {quota && (
         <div className="mb-2">
-          <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
-            Count within
-          </p>
+          <p className="mb-1 text-xs text-text-dim">Count within</p>
           <div className="mb-2">
             <SegmentedRow
               label="Quota period"
@@ -194,9 +192,7 @@ export function RepeatEditor({
               onSelect={(next) => onChange(withQuotaPeriod(value, next))}
             />
           </div>
-          <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
-            Target
-          </p>
+          <p className="mb-1 text-xs text-text-dim">Target</p>
           <div className="flex items-center gap-2">
             <Button
               variant="ghost"
@@ -211,7 +207,7 @@ export function RepeatEditor({
             <span
               aria-label="Quota target"
               aria-live="polite"
-              className="text-tiny font-medium text-text-primary"
+              className="text-xs font-medium text-text-primary"
             >
               {cadenceLabel(value)}
             </span>
@@ -226,7 +222,7 @@ export function RepeatEditor({
               +
             </Button>
           </div>
-          <p className="mt-1 text-tiny text-text-dim">
+          <p className="mt-1 text-xs text-text-dim">
             any day counts — nothing is planned for a specific day
           </p>
         </div>
@@ -234,9 +230,7 @@ export function RepeatEditor({
 
       {value.freq === "weekly" && !quota && (
         <div className="mb-2">
-          <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
-            Repeat on
-          </p>
+          <p className="mb-1 text-xs text-text-dim">Repeat on</p>
           <div className="flex gap-1">
             {WEEKDAY_LETTER.map((letter, day) => {
               const on = value.weekdays.includes(day);
@@ -254,9 +248,9 @@ export function RepeatEditor({
                         : [...value.weekdays, day],
                     })
                   }
-                  className={`h-7 w-7 rounded-sm border text-tiny transition-colors ${
+                  className={`h-7 w-7 rounded-sm border text-xs transition-colors ${
                     on
-                      ? "border-accent-gold-soft bg-accent-gold-pale font-medium text-accent-gold-dark"
+                      ? "border-accent-gold-soft bg-accent-gold-pale font-medium text-accent-umber"
                       : "border-border-default bg-bg-card text-text-muted hover:border-accent-gold-pale"
                   }`}
                 >
@@ -270,9 +264,7 @@ export function RepeatEditor({
 
       {value.freq === "monthly" && !quota && (
         <div className="mb-2 flex items-center gap-2">
-          <p className="text-micro uppercase tracking-label text-text-dim">
-            On day
-          </p>
+          <p className="text-xs text-text-dim">On day</p>
           <Input
             className="w-16"
             type="number"
@@ -293,7 +285,7 @@ export function RepeatEditor({
 
       {!quota && (
         <div className="mb-2 flex items-end gap-2">
-          <label className="block text-micro uppercase tracking-label text-text-dim">
+          <label className="block text-xs text-text-dim">
             Every
             <Input
               className="mt-1 w-16"
@@ -305,20 +297,18 @@ export function RepeatEditor({
               onChange={(event) => setInterval(event.target.value)}
             />
           </label>
-          <span className="pb-2 text-tiny text-text-muted">
+          <span className="pb-2 text-xs text-text-muted">
             {unit}
             {value.interval === 1 ? "" : "s"}
           </span>
-          <span className="ml-auto pb-2 text-tiny text-text-dim">
+          <span className="ml-auto pb-2 text-xs text-text-dim">
             {cadenceLabel(value)}
           </span>
         </div>
       )}
 
       <div className="mb-2">
-        <p className="mb-1 text-micro uppercase tracking-label text-text-dim">
-          Ends
-        </p>
+        <p className="mb-1 text-xs text-text-dim">Ends</p>
         <SegmentedRow
           label="Ends"
           options={END_MODES}
@@ -355,11 +345,11 @@ export function RepeatEditor({
               });
             }}
           />
-          <span className="text-tiny text-text-muted">times</span>
+          <span className="text-xs text-text-muted">times</span>
         </div>
       )}
 
-      {error && <p className="mb-2 text-tiny text-accent-red">{error}</p>}
+      {error && <p className="mb-2 text-xs text-accent-red">{error}</p>}
 
       <div className="flex items-center justify-between gap-2">
         <Button variant="text" size="sm" type="button" onClick={onRemove}>
@@ -382,7 +372,7 @@ export function RepeatEditor({
       </div>
 
       {removeHint && (
-        <p className="mt-2 text-tiny italic text-text-dim">{removeHint}</p>
+        <p className="mt-2 text-xs italic text-text-dim">{removeHint}</p>
       )}
     </div>
   );

@@ -124,8 +124,8 @@ export function taskBorder(
   }
   if (task.ai_reasoning != null) {
     return weight === "thick"
-      ? `${edge} border-l-accent-gold bg-bg-edit`
-      : `${edge} border-l-accent-gold`;
+      ? `${edge} border-l-accent-umber bg-bg-edit`
+      : `${edge} border-l-accent-umber`;
   }
   return "";
 }

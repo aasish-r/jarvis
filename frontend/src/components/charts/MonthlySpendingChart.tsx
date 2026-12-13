@@ -24,7 +24,7 @@ const MODE_FILL: Record<TrendMode, string> = {
   all: "fill-accent-gold-soft",
   everyday: "fill-accent-gold-soft",
   recurring: "fill-text-secondary",
-  oneoff: "fill-accent-gold-dark",
+  oneoff: "fill-accent-umber",
 };
 
 const W = 640;
@@ -164,7 +164,7 @@ export function MonthlySpendingChart({
                     x={center}
                     y={labelY}
                     textAnchor="middle"
-                    className="fill-text-dim text-tiny"
+                    className="fill-text-dim text-xs"
                   >
                     {formatInr(value)}
                   </text>
@@ -187,7 +187,7 @@ export function MonthlySpendingChart({
               {
                 key: "one-off",
                 value: oneOff,
-                className: "fill-accent-gold-dark",
+                className: "fill-accent-umber",
               },
             ];
             let top = zeroY;
@@ -233,8 +233,8 @@ export function MonthlySpendingChart({
                   textAnchor="middle"
                   className={
                     isCurrent
-                      ? "fill-text-primary text-tiny"
-                      : "fill-text-dim text-tiny"
+                      ? "fill-text-primary text-xs"
+                      : "fill-text-dim text-xs"
                   }
                 >
                   {formatInr(value)}
@@ -264,8 +264,8 @@ export function MonthlySpendingChart({
                   textAnchor="middle"
                   className={
                     isCurrent
-                      ? "fill-text-primary text-tiny"
-                      : "fill-text-dim text-tiny"
+                      ? "fill-text-primary text-xs"
+                      : "fill-text-dim text-xs"
                   }
                 >
                   {formatInr(value)}
@@ -350,7 +350,7 @@ export function MonthlySpendingChart({
           </span>
           {months.some((month) => ghostOf(month) > 0) ? (
             <span className="inline-flex items-center gap-1.5">
-              <span className="inline-block h-2 w-2 rounded-sm border border-dashed border-accent-gold bg-accent-gold-pale" />
+              <span className="inline-block h-2 w-2 rounded-sm border border-dashed border-accent-umber bg-accent-gold-pale" />
               <Text variant="dim">probably</Text>
             </span>
           ) : null}

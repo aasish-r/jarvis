@@ -323,12 +323,12 @@ export function Journal() {
         </div>
 
         <div className="max-w-[640px] border-t border-border-default mt-4 pt-4 flex items-center justify-between">
-          <p className="text-label text-text-dim">{statusText()}</p>
+          <p className="text-body-sm text-text-dim">{statusText()}</p>
           {canManuallyExtract && (
             <button
               onClick={() => void readEntry()}
               disabled={extracting}
-              className="text-xs text-accent-gold hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+              className="text-xs text-accent-umber hover:underline disabled:cursor-not-allowed disabled:opacity-50"
             >
               {extracting ? "Thinking…" : "Read this entry"}
             </button>
@@ -336,7 +336,7 @@ export function Journal() {
         </div>
 
         {!isToday && (
-          <p className="mt-3 text-label text-text-dim">{extractionLabel()}</p>
+          <p className="mt-3 text-body-sm text-text-dim">{extractionLabel()}</p>
         )}
 
         {entryEmpty ? null : <div className="mt-4">{promptList}</div>}

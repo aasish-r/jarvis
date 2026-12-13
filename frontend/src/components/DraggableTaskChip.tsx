@@ -56,7 +56,7 @@ export function DraggableTaskChip({
       {...attributes}
       className={`bg-bg-card border rounded cursor-grab active:cursor-grabbing transition-colors ${
         isSuggestion
-          ? "border-accent-gold-pale border-l-2 border-l-accent-gold"
+          ? "border-accent-gold-pale border-l-2 border-l-accent-umber"
           : isOverdue
             ? "border-border-default border-l-2 border-l-accent-red"
             : "border-border-default"
@@ -81,35 +81,33 @@ export function DraggableTaskChip({
       <div className="p-2 flex items-start gap-2">
         <div className="flex-1 min-w-0">
           <div className="flex justify-between items-center">
-            <span className="text-label text-text-primary truncate">
+            <span className="text-body-sm text-text-primary truncate">
               {task.title}
             </span>
             <LifeAreaChip lifeArea={lifeArea} />
             {suggestedTime && (
-              <span className="text-tiny text-accent-gold shrink-0 ml-2">
+              <span className="text-xs text-accent-umber shrink-0 ml-2">
                 {suggestedTime.slice(0, 5)}
               </span>
             )}
           </div>
           {reasoning && (
-            <p className="text-tiny text-text-dim italic mt-0.5 line-clamp-2">
+            <p className="text-xs text-text-dim italic mt-0.5 line-clamp-2">
               &ldquo;{reasoning}&rdquo;
             </p>
           )}
           {!isSuggestion && (
             <div className="flex gap-1.5 mt-0.5">
               {isOverdue && (
-                <span className="text-micro text-accent-red">
+                <span className="text-xs text-accent-red">
                   {overdueDays}d late
                 </span>
               )}
               {!isOverdue && (
-                <span className="text-micro text-text-dim">
-                  P{task.priority}
-                </span>
+                <span className="text-xs text-text-dim">P{task.priority}</span>
               )}
               {task.effort_category && (
-                <span className="text-micro text-text-dim">
+                <span className="text-xs text-text-dim">
                   &middot; {task.effort_category}
                 </span>
               )}
@@ -122,7 +120,7 @@ export function DraggableTaskChip({
               e.stopPropagation();
               onAccept();
             }}
-            className="shrink-0 w-6 h-6 rounded bg-accent-gold text-white text-label flex items-center justify-center hover:opacity-80"
+            className="shrink-0 w-6 h-6 rounded bg-accent-umber text-text-oncard-dark text-body-sm flex items-center justify-center hover:opacity-80"
           >
             &#10003;
           </button>

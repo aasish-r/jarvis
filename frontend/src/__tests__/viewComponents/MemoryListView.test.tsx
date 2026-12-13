@@ -1,10 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { MemoryListViewPayload } from "../../viewComponents/MemoryListView";
-import {
-  getViewComponent,
-  getViewComponentForm,
-} from "../../viewComponents/registry";
+import { getViewComponent } from "../../viewComponents/registry";
 import {
   ViewActionsProvider,
   type ViewActions,
@@ -174,7 +171,7 @@ describe("memory.list View Component", () => {
   it("declares its capability allowlist and renders in both forms", () => {
     const def = getViewComponent("memory.list");
 
-    expect(getViewComponentForm("memory.list")).toBe("both");
+    expect(def?.form).toBe("both");
     expect(def?.actions?.edit.capability).toBe("memory.update");
     expect(def?.actions?.forget.capability).toBe("memory.forget");
   });

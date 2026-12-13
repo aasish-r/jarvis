@@ -1,11 +1,16 @@
 @import "tailwindcss";
 
-/* === Font loading === */
+/* === Font loading ===
+   Self-hosted variable fonts (OFL, from @fontsource-variable 5.3.2; licences
+   beside the files). Fraunces is for page titles and Journal entry text only;
+   Inter is everything else. Inter-ext carries the rupee sign and Latin
+   Extended and only downloads when such a glyph is on the page. */
 @font-face {
   font-family: "Fraunces";
   src: url("/fonts/Fraunces.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 @font-face {
@@ -13,46 +18,63 @@
   src: url("/fonts/Inter.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 /* === Design tokens via Tailwind v4 @theme === */
 @theme {
-  /* Colors — §2.1 */
-  --color-bg-page: #faf7f2;
-  --color-bg-rail: #f6f2ea;
-  --color-bg-card: #ffffff;
-  --color-bg-chip: #f0ebe2;
-  --color-bg-button-primary: #2d2a26;
-  --color-bg-button-primary-hover: #3d3a34;
-  --color-bg-button-primary-active: #1f1d1a;
-  --color-bg-edit: #fffdf9;
+  /* Colors — look A "Warm paper, sharper" (docs/design-system.md). Names are
+     stable; values follow A-KIT. Gold is a FILL colour only, never text. */
+  --color-bg-page: #f7f4ee;
+  --color-bg-rail: #f1ece2;
+  --color-bg-card: #f7f4ee;
+  --color-bg-chip: #ece3d2;
+  --color-bg-hover: #efe9dd;
+  --color-bg-menu: #fdfbf7;
+  --color-bg-button-primary: #1f1c18;
+  --color-bg-button-primary-hover: #3a352e;
+  --color-bg-button-primary-active: #000000;
+  --color-bg-edit: #fdfbf7;
 
-  --color-border-default: #e4ddd1;
-  --color-border-subtle: #f0ebe2;
-  --color-border-focus: #c89b63;
+  --color-border-default: #ddd5c6;
+  --color-border-subtle: #ddd5c6;
+  --color-border-menu: #cfc6b6;
+  --color-border-focus: #8a5a1f;
+  --color-border-strong: #62594d;
 
-  --color-text-primary: #2d2a26;
-  --color-text-secondary: #4a453d;
-  --color-text-muted: #6b655c;
-  --color-text-dim: #8a8379;
-  --color-text-disabled: #c4beb4;
-  --color-text-oncard-dark: #faf7f2;
+  --color-text-primary: #1f1c18;
+  --color-text-secondary: #4a443b;
+  --color-text-muted: #62594d;
+  --color-text-dim: #62594d;
+  --color-text-disabled: #8c8270;
+  --color-text-oncard-dark: #f7f4ee;
+  --color-text-nontext: #8c8270;
 
+  --color-accent-umber: #8a5a1f;
+  --color-accent-umber-hover: #5e3c1b;
   --color-accent-gold: #c89b63;
-  --color-accent-gold-soft: #d9b889;
-  --color-accent-gold-pale: #ece0cc;
-  --color-accent-gold-dark: #b3874f;
-  --color-accent-red: #c25a3e;
-  --color-accent-red-dark: #a94b33;
-  --color-danger-bg: #fdf0ec;
-  --color-scrim: rgba(45, 42, 38, 0.35);
+  --color-accent-gold-soft: #e5d6bc;
+  --color-accent-gold-pale: #ece3d2;
+  --color-accent-gold-dark: #8a5a1f;
+  --color-accent-red: #a8452c;
+  --color-accent-red-dark: #8a361f;
+  --color-danger-bg: #f7f4ee;
+  --color-scrim: rgba(31, 28, 24, 0.35);
 
-  --color-life-work-bg: #ece0cc;
-  --color-life-work-border: #ece0cc;
-  --color-life-work-text: #c89b63;
+  --color-life-work-bg: #ece3d2;
+  --color-life-work-border: #ddd5c6;
+  --color-life-work-text: #8a5a1f;
   --color-life-personal-bg: #eef3ea;
   --color-life-personal-border: #d9e3d2;
-  --color-life-personal-text: #5e7056;
+  --color-life-personal-text: #4f6148;
 
   /* Board card tints — warm only (#218 card colours). Automatic zone tints use
      sand/butter/cream; the four-swatch override picks one of the named tints;
@@ -68,37 +90,28 @@
   --font-family-sans: "Inter", system-ui, sans-serif;
   --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  /* Type scale — the small + display sizes actually in use */
-  --text-micro: 9px;
-  --text-micro--line-height: 1.3;
-  --text-tiny: 10px;
-  --text-tiny--line-height: 1.4;
-  --text-label: 11px;
-  --text-label--line-height: 1.5;
+  /* Type scale — 12px is the floor. Body is 15px (set on body). */
   --text-body-sm: 13px;
   --text-body-sm--line-height: 1.5;
   --text-prose: 15px;
-  --text-prose--line-height: 1.7;
-  --text-hero: 22px;
-  --text-hero--line-height: 1.2;
-  --text-display: 32px;
+  --text-prose--line-height: 1.5;
+  --text-hero: 20px;
+  --text-hero--line-height: 1.3;
+  --text-display: 36px;
   --text-display--line-height: 1.15;
 
-  --tracking-label: 0.1em;
-  --tracking-display: -0.02em;
-  --tracking-heading: -0.015em;
-  --tracking-tight: -0.01em;
+  --tracking-display: -0.01em;
 
-  /* Radius — §2.4 */
+  /* Radius — 4 inputs, 8 buttons/menus, pill chips */
   --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-md: 8px;
   --radius-lg: 8px;
   --radius-pill: 14px;
 
-  /* Shadows — §2.5 */
-  --shadow-sm: 0 1px 3px rgba(45, 42, 38, 0.06);
-  --shadow-floating: 0 6px 20px rgba(45, 42, 38, 0.08);
-  --shadow-lg: 0 8px 24px rgba(45, 42, 38, 0.12);
+  /* Shadows — menu surfaces only (menus, dialogs, toasts) */
+  --shadow-sm: 0 8px 24px rgba(31, 28, 24, 0.14);
+  --shadow-floating: 0 8px 24px rgba(31, 28, 24, 0.14);
+  --shadow-lg: 0 8px 24px rgba(31, 28, 24, 0.14);
 
   /* Transitions — §2.6 */
   --transition-fast: 120ms ease-out;
@@ -112,14 +125,14 @@ body {
   font-family: var(--font-family-sans);
   background-color: var(--color-bg-page);
   color: var(--color-text-primary);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 /* Focus ring for accessibility — §14 */
 *:focus-visible {
-  outline: 2px solid var(--color-accent-gold);
+  outline: 2px solid var(--color-accent-umber);
   outline-offset: 2px;
 }
 

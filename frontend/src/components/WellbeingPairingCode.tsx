@@ -18,7 +18,7 @@ export function WellbeingPairingCode({
   return (
     <div className="flex items-center justify-between gap-3 rounded-md bg-bg-chip px-3 py-2.5">
       <div>
-        <Text as="p" variant="body-strong" className="font-mono tracking-wider">
+        <Text as="p" variant="body-strong" className="font-mono ">
           {code}
         </Text>
         {expiresAt ? (

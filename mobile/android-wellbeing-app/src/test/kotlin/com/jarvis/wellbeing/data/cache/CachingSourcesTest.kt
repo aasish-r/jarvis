@@ -92,25 +92,6 @@ class CachingSourcesTest {
     }
 
     @Test
-    fun dayFallsBackToCachedTodayWhenOffline() = runTest {
-        val today = LocalDate.parse("2026-10-03")
-        val cached = TodaySchedule.buildView(
-            listOf(TodaySchedule.Slot("s1", "2026-10-03T09:00:00+00:00", null, "Deep work", "focus", "planned")),
-            OffsetDateTime.parse("2026-10-03T10:00:00+00:00"),
-        )
-        val cache = FakeCache(today = cached, todayDate = today)
-        val source = CachingDaySource(
-            fetchSlots = { throw ConversationException("no network") },
-            cache = cache,
-            connectivity = FakeConnectivity(online = false),
-            today = { today },
-            now = { OffsetDateTime.parse("2026-10-03T10:00:00+00:00") },
-        )
-
-        assertEquals("Deep work", source.load()?.now?.title)
-    }
-
-    @Test
     fun todayTabOfflineServesCachedDayAndFlagsIt() = runTest {
         val today = LocalDate.parse("2026-10-03")
         val cached = TodaySchedule.buildView(
@@ -131,14 +112,56 @@ class CachingSourcesTest {
     }
 
     @Test
-    fun todayTabOnlineFailureIsRethrown() = runTest {
+    fun todayTabOnlineFailureWithNothingCachedIsRethrown() = runTest {
         val source = CachingTodaySource(
-            fetchOnline = { throw ConversationException("401") },
+            fetchOnline = { throw ConversationException("500") },
             cache = FakeCache(),
             connectivity = FakeConnectivity(online = true),
         )
 
         assertTrue(runCatching { source.loadToday() }.exceptionOrNull() is ConversationException)
+    }
+
+    @Test
+    fun todayTabOnlineFailureServesTheCachedDayAndNeverWritesAnEmptyOne() = runTest {
+        // #577 AC13: a 5xx while online is not an empty day.
+        val today = LocalDate.parse("2026-10-03")
+        val cached = TodaySchedule.buildView(
+            listOf(TodaySchedule.Slot("s1", "2026-10-03T09:00:00+00:00", null, "Deep work", "focus", "planned")),
+            OffsetDateTime.parse("2026-10-03T10:00:00+00:00"),
+        )
+        val cache = FakeCache(today = cached, todayDate = today)
+        val source = CachingTodaySource(
+            fetchOnline = { throw com.jarvis.wellbeing.TodayApi.HttpStatusException(503, "down") },
+            cache = cache,
+            connectivity = FakeConnectivity(online = true),
+            today = { today },
+            now = { OffsetDateTime.parse("2026-10-03T10:00:00+00:00") },
+        )
+
+        val load = source.loadToday()
+
+        assertTrue(load.fromCache)
+        assertEquals("Deep work", load.day?.now?.title)
+        assertTrue(cache.slots.isEmpty())
+    }
+
+    @Test
+    fun todayTabUnpairedIsRethrownEvenWithACachedDay() = runTest {
+        val today = LocalDate.parse("2026-10-03")
+        val cached = TodaySchedule.buildView(
+            listOf(TodaySchedule.Slot("s1", "2026-10-03T09:00:00+00:00", null, "Deep work", "focus", "planned")),
+            OffsetDateTime.parse("2026-10-03T10:00:00+00:00"),
+        )
+        val source = CachingTodaySource(
+            fetchOnline = { throw com.jarvis.wellbeing.TodayApi.HttpStatusException(401, "unpaired") },
+            cache = FakeCache(today = cached, todayDate = today),
+            connectivity = FakeConnectivity(online = true),
+            today = { today },
+        )
+
+        val error = runCatching { source.loadToday() }.exceptionOrNull()
+        assertTrue(error is com.jarvis.wellbeing.TodayApi.HttpStatusException)
     }
 
     @Test

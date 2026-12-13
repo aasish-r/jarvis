@@ -45,9 +45,7 @@ export function ConfirmationCard({
       data-testid="confirmation-card"
       className="rounded-md border border-border-default bg-bg-card px-3 py-3 shadow-sm"
     >
-      <p className="text-label uppercase tracking-label text-accent-gold">
-        Confirm
-      </p>
+      <p className="text-body-sm text-accent-umber">Confirm</p>
       <p className="mt-1 text-sm text-text-primary">
         {payload.summary ?? "The Assistant needs your confirmation."}
       </p>
@@ -60,7 +58,7 @@ export function ConfirmationCard({
             data-testid="confirm-approve"
             onClick={() => void respond("approve")}
             disabled={busy}
-            className="rounded bg-accent-gold px-3 py-1.5 text-xs text-black transition-opacity disabled:opacity-50"
+            className="rounded bg-accent-umber px-3 py-1.5 text-xs text-text-oncard-dark transition-opacity disabled:opacity-50"
           >
             Approve
           </button>

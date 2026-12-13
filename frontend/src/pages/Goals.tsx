@@ -208,7 +208,7 @@ export function Goals() {
 
       {editingHabit && (
         <div>
-          <p className="mb-2 text-tiny font-medium uppercase tracking-label text-text-dim">
+          <p className="mb-2 text-xs font-medium text-text-dim">
             Edit habit · {editingHabit.title}
           </p>
           <RepeatEditor
@@ -222,7 +222,7 @@ export function Goals() {
             removeHint="Stopping keeps the days you already logged and ends the future ones."
           />
           {habitError && (
-            <p role="alert" className="mt-2 text-tiny text-accent-red">
+            <p role="alert" className="mt-2 text-xs text-accent-red">
               {habitError}
             </p>
           )}
@@ -242,7 +242,7 @@ export function Goals() {
           </Button>
         </div>
         {habitGroups.length === 0 ? (
-          <p className="mt-1 text-label italic text-text-dim">
+          <p className="mt-1 text-body-sm italic text-text-dim">
             No habits yet — add a repeating practice and it will count toward
             this goal.
           </p>
@@ -250,7 +250,7 @@ export function Goals() {
           habitGroups.map(({ goal, own }) => (
             <div key={goal.id} data-testid={`habit-group-${goal.id}`}>
               {!own && (
-                <p className="mt-2 text-label font-medium text-text-muted">
+                <p className="mt-2 text-body-sm font-medium text-text-muted">
                   {goal.name}
                 </p>
               )}

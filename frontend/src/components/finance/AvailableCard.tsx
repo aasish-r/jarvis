@@ -60,12 +60,12 @@ export function AvailableCard({
 
   return (
     <Card data-testid={testId} padding="lg">
-      <SectionLabel className="text-accent-gold">
+      <SectionLabel className="text-accent-umber">
         {untilPaydayLabel(overview.window)}
       </SectionLabel>
       <div
         data-testid="finance-available-value"
-        className={`mt-1 font-serif text-display tracking-display tabular-nums ${
+        className={`mt-1 text-display tracking-display tabular-nums ${
           negative ? "text-accent-red" : "text-text-primary"
         }`}
       >

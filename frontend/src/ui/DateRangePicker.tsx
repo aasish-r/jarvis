@@ -230,7 +230,7 @@ export function DateRangePicker({
           : cell.inMonth
             ? "text-text-secondary hover:bg-bg-chip"
             : "text-text-disabled hover:bg-bg-chip",
-      isToday && !isEdge && !inRange && "border border-accent-gold",
+      isToday && !isEdge && !inRange && "border border-accent-umber",
     );
   }
 
@@ -291,7 +291,7 @@ export function DateRangePicker({
           <span
             key={`${weekday}-${index}`}
             aria-hidden="true"
-            className="text-center text-micro font-medium uppercase tracking-label text-text-dim"
+            className="text-center text-xs font-medium text-text-dim"
           >
             {weekday}
           </span>

@@ -1,5 +1,6 @@
 package com.jarvis.wellbeing.data.cache
 
+import com.jarvis.wellbeing.TodayApi
 import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.data.conversation.ChatMessage
 import com.jarvis.wellbeing.data.conversation.ConversationThreadSource
@@ -38,39 +39,6 @@ class CachingConversationThreadSource(
 }
 
 /**
- * Read-through day source for the chat opening witness (ADR-0031): fetch today's
- * raw slots from the device-today route, cache them on success, and fall back to
- * the cached day when offline. The view is then built locally, so the witness
- * always matches what was fetched. A missing day still yields null.
- *
- * [fetchSlots] returns the same bare list the screen parses, so the cache holds
- * every slot the server sent rather than the subset a built view renders.
- */
-class CachingDaySource(
-    private val fetchSlots: suspend () -> List<TodaySchedule.Slot>,
-    private val cache: OfflineCache,
-    private val connectivity: ConnectivityMonitor,
-    private val clock: () -> Long = System::currentTimeMillis,
-    private val today: () -> LocalDate = LocalDate::now,
-    private val now: () -> OffsetDateTime = OffsetDateTime::now,
-) {
-    /** Today's slots + built view for the witness, or null when none. */
-    suspend fun load(): TodaySchedule.Today? {
-        return try {
-            val slots = fetchSlots()
-            cache.writeToday(slots, deriveTasks(slots), today(), clock())
-            TodaySchedule.buildView(slots, now())
-        } catch (t: Throwable) {
-            if (!connectivity.isOnline()) cache.readToday(today(), now()) else throw t
-        }
-    }
-
-    private fun deriveTasks(slots: List<TodaySchedule.Slot>): List<TodaySchedule.Task> =
-        slots.filter { it.type == "task" && it.status != "done" && it.status != "cancelled" }
-            .map { TodaySchedule.Task(id = it.id, title = it.title, lifeArea = "personal") }
-}
-
-/**
  * The result of loading today for the Today tab: the rendered day (or null when
  * there is nothing to show) and whether it was served from the cache, so the
  * screen can show a quiet offline note rather than an empty day.
@@ -97,8 +65,9 @@ interface TodaySource {
 }
 
 /**
- * Read-through today source for the Today tab. The online fetch is written to
- * the cache; offline, the cached day for today's date is served. [fetchOnline]
+ * Read-through today source for Home and Chat (one day cache, #577). The online
+ * fetch is written to the cache only when it succeeded; any failed fetch other
+ * than a `401` serves the cached day for today's date. [fetchOnline]
  * returns the raw slot + task + quota lists (so the screen keeps its per-route
  * degradation and `401` handling); this wrapper owns the caching. Quotas are
  * never cached — the offline day carries cached slots/tasks only.
@@ -121,10 +90,38 @@ class CachingTodaySource(
                 fromCache = false,
             )
         } catch (t: Throwable) {
-            if (!connectivity.isOnline()) {
-                return TodayLoad(day = cache.readToday(today(), now()), fromCache = true)
+            // An unpaired phone must not keep showing a day (#577 AC13).
+            if (t is TodayApi.HttpStatusException && t.statusCode == 401) throw t
+            // Any other failure (offline, a 5xx, a timeout) serves the cached day,
+            // and never writes: a failed read is not an empty day.
+            val cached = cache.readToday(today(), now())
+            if (cached != null || !connectivity.isOnline()) {
+                return TodayLoad(day = cached, fromCache = true)
             }
             throw t
         }
     }
+}
+
+/**
+ * Fetch today's slots, tasks due and quota cards with the device token. Both
+ * reads must succeed: a failure (including a `401`) propagates, so
+ * [CachingTodaySource] serves the cached day instead of caching a half-empty
+ * one (#577 AC13). Blocking; call off the main thread.
+ */
+fun fetchTodayOnline(prefs: android.content.SharedPreferences): TodayFetch {
+    val slots = TodaySchedule.parse(TodayApi.getToday(prefs))
+    val board = TodaySchedule.parseTaskBoard(TodayApi.getTasks(prefs))
+    return TodayFetch(slots = slots, tasks = board.tasks, quotas = board.quotas)
+}
+
+/** The one day source Home and Chat share (Chat's old day source is gone). */
+fun todaySourceFor(context: android.content.Context): CachingTodaySource {
+    val app = context.applicationContext
+    val prefs = app.getSharedPreferences(com.jarvis.wellbeing.WellbeingSync.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+    return CachingTodaySource(
+        fetchOnline = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fetchTodayOnline(prefs) } },
+        cache = OfflineCacheProvider.get(app),
+        connectivity = AndroidConnectivityMonitor(app),
+    )
 }

@@ -2,7 +2,17 @@
 
 Native Android client for Jarvis wellbeing sync. It pairs with Jarvis, requests Usage Access, reads foreground app events, and posts them to the existing wellbeing API.
 
-The UI is built as a **Kotlin + Jetpack Compose** app (ADR-0028). The current shell is the 3-tab foundation (`Chat | Today | More`) with placeholder screens; the richer designs land in #126/#128/#129. All app code is Kotlin — the wellbeing sync/Health Connect/FCM integrations were ported in #135.
+The UI is built as a **Kotlin + Jetpack Compose** app (ADR-0028). All app code is Kotlin — the wellbeing sync/Health Connect/FCM integrations were ported in #135.
+
+## Shell (#577)
+
+- **Two bottom tabs:** **Jarvis** (the conversation, first and the home tab) and **Home** (house icon). There is no More tab and no bell.
+- **Header:** the page title (Fraunces), the device-settings avatar and, while a Focus session runs, the one chip "● Focusing mm:ss · Finish" on both tabs (read from `GET /api/mental/pause/context`; Finish posts `POST /api/planner/focus-sessions/{id}/finish`). No other Finish exists on the phone.
+- **Device settings sheet** behind the avatar: pairing, Health Connect, sleep evidence, notifications (focus check-in reminders included), pause during focus, Open Settings on web, Log out.
+- **Home screen 1 = Today:** "Today · Sun 13 Dec", a "Next" line from the calendar, and one list of today's tasks. A row's circle completes it in place; its ⋯ menu has Open details · Skip · Move later · Delete (a skipped row offers Restore). Delete removes the row at once with an Undo toast, no confirmation. Writes go to `/api/tasks/{id}/complete|skip|defer|restore` and `DELETE /api/tasks/{id}` with the device token. Further Home screens (views added on the web) arrive once the web's `surfaces.home` setting exists.
+- **Chat cards:** native cards for task lists and confirmations; every other View Component renders as one summary card built from the server's `summary` (title, figure, line, sparkline, up to 3 actions). `planner.dayPlan` is gone.
+- **Day cache:** Home and Chat share one `CachingTodaySource`; a failed read (not a `401`) serves the cached day and never writes an empty one.
+- **Look A** colours (`ui/theme/Color.kt`), Fraunces for page titles only, Inter elsewhere, 16sp body text with a 12sp floor, 48dp touch targets, no dark theme.
 
 ## Project layout
 
@@ -17,7 +27,7 @@ src/test/kotlin/                   # JVM unit tests
 src/androidTest/kotlin/            # Compose UI tests
 ```
 
-Theme tokens mirror the web system (`frontend/src/index.css`, `docs/design-system.md`): warm off-white `bg.page`, gold `accent.gold`, Fraunces for emotionally weighted text and Inter for operational text, radius 4/6/8/14, and the single reserved floating shadow. Fraunces and Inter are bundled as OFL TTFs under `src/main/res/font/` — see [`FONT_LICENSES.md`](FONT_LICENSES.md).
+Theme tokens follow look A (revamp #570, G1): ground `#f7f4ee`, cards on the rail colour `#f1ece2`, ink `#1f1c18`, one umber accent `#8a5a1f`, gold `#c89b63` as a fill only. Fraunces and Inter are bundled as OFL TTFs under `src/main/res/font/` — see [`FONT_LICENSES.md`](FONT_LICENSES.md).
 
 ## Build & test
 

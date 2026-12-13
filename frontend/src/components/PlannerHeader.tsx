@@ -74,7 +74,7 @@ export function PlannerHeader({
   return (
     <div className="sticky top-0 z-10 bg-bg-page px-4 py-3 border-b border-border-subtle">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h1 className="font-serif text-hero font-normal text-text-primary tracking-tight">
+        <h1 className="font-serif text-hero font-normal text-text-primary ">
           Planner
         </h1>
 
@@ -98,7 +98,7 @@ export function PlannerHeader({
                   aria-pressed={selected}
                   onClick={() => onLifeAreaChange(option.value)}
                   className={cn(
-                    "rounded-pill px-3 py-1 text-label transition-colors",
+                    "rounded-pill px-3 py-1 text-body-sm transition-colors",
                     selected
                       ? "bg-bg-button-primary text-text-oncard-dark"
                       : "text-text-muted hover:text-text-primary",
@@ -116,7 +116,7 @@ export function PlannerHeader({
             type="button"
             onClick={onStartFocus}
             disabled={isStartingFocus}
-            className="rounded-md bg-bg-button-primary px-3 py-1.5 text-label font-medium text-text-oncard-dark transition-colors hover:bg-accent-gold disabled:cursor-wait disabled:opacity-60"
+            className="rounded-md bg-bg-button-primary px-3 py-1.5 text-body-sm font-medium text-text-oncard-dark transition-colors hover:bg-accent-umber disabled:cursor-wait disabled:opacity-60"
           >
             {isStartingFocus ? "Starting focus..." : "Start focus"}
           </button>
@@ -127,7 +127,7 @@ export function PlannerHeader({
             type="button"
             onClick={() => onFinishFocus(runningFocusId)}
             disabled={isFinishingFocus}
-            className="inline-flex items-center gap-2 rounded-md border border-accent-gold bg-bg-card px-3 py-1.5 text-label font-medium text-text-primary transition-colors hover:bg-bg-chip disabled:cursor-wait disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-md border border-accent-umber bg-bg-card px-3 py-1.5 text-body-sm font-medium text-text-primary transition-colors hover:bg-bg-chip disabled:cursor-wait disabled:opacity-60"
           >
             <span
               aria-hidden="true"
@@ -145,7 +145,7 @@ export function PlannerHeader({
       {/* "Back to today" lives in the DateStrip itself, so only the focus
           error needs a line under the row. */}
       {showError && (
-        <p className="mt-2 text-label text-accent-red">
+        <p className="mt-2 text-body-sm text-accent-red">
           {showStart && startFocusError
             ? "Couldn't start focus. Try again."
             : "Couldn't end focus. Try again."}

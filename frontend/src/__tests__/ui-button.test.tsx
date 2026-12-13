@@ -19,13 +19,15 @@ describe("Button", () => {
 
   it("applies the variant token classes", () => {
     render(<Button variant="gold">Gold</Button>);
-    expect(screen.getByRole("button").className).toContain("bg-accent-gold");
+    expect(screen.getByRole("button").className).toContain(
+      "bg-bg-button-primary",
+    );
   });
 
   it("applies the gold-outline variant token classes", () => {
     render(<Button variant="gold-outline">Outline</Button>);
     expect(screen.getByRole("button").className).toContain(
-      "border-accent-gold",
+      "border-accent-umber",
     );
   });
 });

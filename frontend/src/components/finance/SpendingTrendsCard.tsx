@@ -125,7 +125,7 @@ export function SpendingTrendsCard({
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <SectionLabel>Spending</SectionLabel>
-          <div className="mt-1 font-serif text-hero tracking-heading tabular-nums">
+          <div className="mt-1 text-hero tabular-nums">
             {formatInr(headlineValue)}
           </div>
           <Text variant="dim">

@@ -33,7 +33,7 @@ export function HealthOccurrenceEditor({
     value: string | number | null,
   ) => setValues((all) => ({ ...all, [key]: value }));
   const inputClass =
-    "mt-1 block w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold";
+    "mt-1 block w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-umber";
   const save = async () => {
     setError(undefined);
     try {

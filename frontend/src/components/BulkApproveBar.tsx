@@ -21,8 +21,7 @@ export function BulkApproveBar({
     <div
       className="sticky top-0 z-10 rounded-md h-[44px] flex items-center px-3 mx-2 mt-1 backdrop-blur-sm"
       style={{
-        background:
-          "linear-gradient(to right, rgba(200,155,99,0.08), rgba(200,155,99,0.03))",
+        background: "rgba(200,155,99,0.08)",
         border: "1px solid var(--color-accent-gold-pale)",
         animation: "slideInFromTop 200ms ease-out",
       }}
@@ -53,7 +52,7 @@ export function BulkApproveBar({
 
       {/* Center: counter pill */}
       <span
-        className="ml-auto mr-3 text-label font-medium bg-accent-gold/10 text-accent-gold rounded-full px-2 py-0.5"
+        className="ml-auto mr-3 text-body-sm font-medium bg-accent-gold/10 text-accent-umber rounded-full px-2 py-0.5"
         aria-live="polite"
       >
         {acceptedCount}/{totalBlocks} accepted
@@ -65,7 +64,7 @@ export function BulkApproveBar({
         onClick={onApproveAll}
         disabled={isApproving}
         aria-busy={isApproving || undefined}
-        className="bg-accent-gold text-white text-xs font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+        className="bg-accent-umber text-text-oncard-dark text-xs font-medium px-3 py-1 rounded hover:opacity-90 transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
       >
         Approve All
       </button>

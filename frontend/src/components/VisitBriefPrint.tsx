@@ -19,13 +19,11 @@ export function VisitBriefPrint({
   return (
     <section className="space-y-4 rounded-lg border border-border-subtle bg-bg-card p-4 shadow-sm print:border-0 print:bg-transparent print:p-0 print:shadow-none sm:p-5">
       <div>
-        <p className="text-xs font-medium uppercase tracking-label text-text-muted">
+        <p className="text-xs font-medium text-text-muted">
           Patient-reported visit brief
         </p>
         {brief.title && (
-          <h2 className="mt-2 font-serif text-2xl text-text-primary">
-            {brief.title}
-          </h2>
+          <h2 className="mt-2 text-2xl text-text-primary">{brief.title}</h2>
         )}
         <p className="mt-2 text-sm text-text-secondary">
           {brief.appointment_date && (
@@ -39,7 +37,7 @@ export function VisitBriefPrint({
         value={content}
         onChange={(e) => onContentChange(e.target.value)}
         onBlur={onContentBlur}
-        className="min-h-64 w-full resize-y rounded-md border border-border-default bg-bg-page p-3 text-sm leading-relaxed text-text-primary outline-none focus:border-accent-gold print:border-0 print:bg-transparent print:p-0"
+        className="min-h-64 w-full resize-y rounded-md border border-border-default bg-bg-page p-3 text-sm leading-relaxed text-text-primary outline-none focus:border-accent-umber print:border-0 print:bg-transparent print:p-0"
       />
       {brief.image_attachment_ids.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -63,7 +61,7 @@ export function VisitBriefPrint({
       <button
         type="button"
         onClick={() => window.print()}
-        className="rounded-md border border-border-default px-3 py-2 text-xs font-medium text-text-primary hover:border-accent-gold print:hidden"
+        className="rounded-md border border-border-default px-3 py-2 text-xs font-medium text-text-primary hover:border-accent-umber print:hidden"
       >
         Print
       </button>

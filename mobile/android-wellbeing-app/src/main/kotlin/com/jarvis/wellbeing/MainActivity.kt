@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import com.jarvis.wellbeing.ui.FocusPauseSetupScreen
 import com.jarvis.wellbeing.ui.JarvisApp
 import com.jarvis.wellbeing.ui.checkin.FocusCheckinScreen
+import com.jarvis.wellbeing.ui.SeedRequest
 import com.jarvis.wellbeing.ui.nav.JarvisTab
+import com.jarvis.wellbeing.ui.nav.TabRequest
 import com.jarvis.wellbeing.ui.theme.JarvisTheme
 
 /**
@@ -20,8 +22,9 @@ import com.jarvis.wellbeing.ui.theme.JarvisTheme
  *
  * Notification taps deep-link through here (#139):
  * - `focus_checkin` opens the full-screen check-in (#131) instead of the shell.
- * - `slot_lead` / `slot_start` open the Today tab (planner slots).
- * - `task_due` / `task_reminder` open the Today tab (tasks).
+ * - `slot_lead` / `slot_start` open the Home tab (planner slots).
+ * - `task_due` / `task_reminder` open the Home tab (tasks).
+ * - a tap while the app is open switches tab too (#577 AC14).
  * - everything else falls through to the shell's default tab.
  *
  * [ACTION_FOCUS_PAUSE_SETUP] opens the pause's plain rationale screen (#557),
@@ -38,14 +41,20 @@ class MainActivity : ComponentActivity() {
     /** The slot a focus check-in should show, or null for the shell. */
     private var focusSlot by mutableStateOf<String?>(null)
 
-    /** The tab the shell should open on, seeded by a notification deep-link. */
-    private var initialTab by mutableStateOf<JarvisTab?>(null)
+    /** The tab a notification tap asked for; a new value per tap (AC14). */
+    private var tabRequest by mutableStateOf<TabRequest?>(null)
 
     /**
-     * The check-back a notification tap should open (#190). The seed route takes
-     * the bell suggestion's id, so that is what the extra carries.
+     * The check-back or Money suggestion a notification tap should open in Chat
+     * (#190, #536). The seed route takes the suggestion's id.
      */
-    private var seedCheckBackId by mutableStateOf<String?>(null)
+    private var seed by mutableStateOf<SeedRequest?>(null)
+
+    private var routeSerial = 0L
+
+    private fun requestTab(tab: JarvisTab) {
+        tabRequest = TabRequest(tab, ++routeSerial)
+    }
 
     /** The pause rationale screen is up (#557). */
     private var pauseSetup by mutableStateOf(false)
@@ -86,9 +95,9 @@ class MainActivity : ComponentActivity() {
                     )
                 } else {
                     JarvisApp(
-                        initialTab = initialTab,
-                        seedCheckBackId = seedCheckBackId,
-                        onSeedHandled = { seedCheckBackId = null },
+                        tabRequest = tabRequest,
+                        seed = seed,
+                        onSeedHandled = { seed = null },
                     )
                 }
             }
@@ -133,30 +142,31 @@ class MainActivity : ComponentActivity() {
 
             NotificationAction.Destination.TODAY -> {
                 focusSlot = null
-                initialTab = JarvisTab.Today
+                requestTab(JarvisTab.Home)
             }
 
             NotificationAction.Destination.CHAT -> {
                 focusSlot = null
-                initialTab = JarvisTab.Chat
+                requestTab(JarvisTab.Jarvis)
             }
 
             NotificationAction.Destination.COACHING_CHECK_BACK -> {
                 // One destination only: Chat with the seeded question (#190).
                 focusSlot = null
-                initialTab = JarvisTab.Chat
-                seedCheckBackId = intent
+                requestTab(JarvisTab.Jarvis)
+                seed = intent
                     ?.getStringExtra(EXTRA_CHECK_BACK_ID)
                     ?.takeIf { it.isNotEmpty() }
+                    ?.let { SeedRequest(it, opensSuggestion = false, serial = routeSerial) }
             }
 
             NotificationAction.Destination.OPEN_SUGGESTION -> {
                 // Chat with the suggestion opened via the open route (#536).
                 focusSlot = null
-                initialTab = JarvisTab.Chat
-                seedCheckBackId = NotificationAction.suggestionIdFromUrl(
+                requestTab(JarvisTab.Jarvis)
+                seed = NotificationAction.suggestionIdFromUrl(
                     intent?.getStringExtra(JarvisMessagingService.EXTRA_DEEP_LINK),
-                )
+                )?.let { SeedRequest(it, opensSuggestion = true, serial = routeSerial) }
             }
         }
     }

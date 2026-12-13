@@ -32,7 +32,7 @@ export function WellbeingAndroidCard() {
         </Text>
         <a
           href="/static/mobile/android-wellbeing-app/README.md"
-          className="text-label text-text-primary underline hover:text-text-secondary"
+          className="text-body-sm text-text-primary underline hover:text-text-secondary"
         >
           android-wellbeing-app README
         </a>
@@ -52,7 +52,7 @@ export function WellbeingAndroidCard() {
             <a
               href="/static/mobile/jarvis-android-wellbeing.flo"
               download
-              className="text-label text-text-primary underline hover:text-text-secondary"
+              className="text-body-sm text-text-primary underline hover:text-text-secondary"
             >
               jarvis-android-wellbeing.flo
             </a>

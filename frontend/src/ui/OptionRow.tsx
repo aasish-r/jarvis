@@ -31,15 +31,14 @@ export function OptionRow({
     <button
       type={type}
       className={cn(
-        "flex w-full flex-col items-start gap-0.5 rounded-md text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "flex w-full flex-col items-start gap-0.5 min-h-14 rounded-lg text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         variant === "boxed" && "border px-3 py-2",
-        variant === "flush" && "px-2 py-1.5",
+        variant === "flush" && "px-3 py-1.5",
         variant === "boxed" &&
           (selected
-            ? "border-accent-gold bg-accent-gold-pale"
-            : "border-border-subtle bg-bg-card hover:bg-bg-chip"),
-        variant === "flush" &&
-          (selected ? "bg-accent-gold-pale" : "hover:bg-bg-chip"),
+            ? "border-accent-umber bg-bg-hover"
+            : "border-border-default hover:bg-bg-hover"),
+        variant === "flush" && (selected ? "bg-bg-hover" : "hover:bg-bg-hover"),
         className,
       )}
       {...rest}

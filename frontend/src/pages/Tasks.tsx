@@ -310,7 +310,7 @@ export function Tasks() {
                       clearSelection();
                       setView(option);
                     }}
-                    className={`px-1 font-serif text-hero font-normal tracking-tight transition-colors ${view === option ? "text-text-primary" : "text-text-disabled hover:text-text-muted"}`}
+                    className={`px-1 font-serif text-hero font-normal transition-colors ${view === option ? "text-text-primary" : "text-text-disabled hover:text-text-muted"}`}
                   >
                     {option === "week" ? "Week" : "Board"}
                   </button>
@@ -353,7 +353,7 @@ export function Tasks() {
                 key={area ?? "all"}
                 type="button"
                 onClick={() => setArea(area)}
-                className={`rounded-full border px-3 py-1.5 text-label transition-colors ${lifeAreaFilter === area ? "border-accent-gold bg-accent-gold-pale text-text-primary" : "border-transparent bg-bg-chip text-text-muted hover:bg-border-subtle"}`}
+                className={`rounded-full border px-3 py-1.5 text-body-sm transition-colors ${lifeAreaFilter === area ? "border-accent-umber bg-accent-gold-pale text-text-primary" : "border-transparent bg-bg-chip text-text-muted hover:bg-border-subtle"}`}
               >
                 {area === null ? "All" : area === "work" ? "Work" : "Personal"}
               </button>
@@ -390,7 +390,7 @@ export function Tasks() {
                     {quotas.map((quota) => (
                       <li
                         key={quota.series_id}
-                        className="text-tiny text-text-muted"
+                        className="text-xs text-text-muted"
                       >
                         <span className="text-text-primary">{quota.title}</span>
                         {" · "}
@@ -442,7 +442,7 @@ export function Tasks() {
           {showBulkBar && bulkNotice && (
             <p
               role="status"
-              className="fixed bottom-20 left-1/2 z-40 -translate-x-1/2 rounded-md bg-bg-card px-3 py-1.5 text-label text-text-secondary shadow-floating"
+              className="fixed bottom-20 left-1/2 z-40 -translate-x-1/2 rounded-md bg-bg-card px-3 py-1.5 text-body-sm text-text-secondary shadow-floating"
             >
               {bulkNotice}
             </p>

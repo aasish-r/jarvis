@@ -20,7 +20,7 @@ function Figure({
   return (
     <Card padding="sm" data-testid={testId}>
       <SectionLabel>{label}</SectionLabel>
-      <div className="mt-1 font-serif text-hero tabular-nums text-text-primary">
+      <div className="mt-1 text-hero tabular-nums text-text-primary">
         {value}
       </div>
       <Text variant="muted" className="block tabular-nums">
