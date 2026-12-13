@@ -17,7 +17,7 @@ import org.junit.Test
 
 /**
  * Drives [FocusCheckinViewModel] with a fake [FocusCheckinApi] to prove the
- * load, mood selection, start/snooze posting, and failure paths.
+ * load, start/snooze posting, and failure paths.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FocusCheckinViewModelTest {
@@ -65,14 +65,13 @@ class FocusCheckinViewModelTest {
     }
 
     @Test
-    fun loadsSlotAndDefaultsToSteady() = runTest(dispatcher) {
+    fun loadsSlot() = runTest(dispatcher) {
         val vm = FocusCheckinViewModel("slot-1", FakeApi(slot))
         dispatcher.scheduler.advanceUntilIdle()
 
         val state = vm.state.value
         assertFalse(state.loading)
         assertEquals("Deep work", state.slot?.title)
-        assertEquals(FocusCheckin.Mood.Steady, state.mood)
         assertNull(state.error)
     }
 
@@ -88,26 +87,16 @@ class FocusCheckinViewModelTest {
     }
 
     @Test
-    fun selectMoodUpdatesState() = runTest(dispatcher) {
-        val vm = FocusCheckinViewModel("slot-1", FakeApi(slot))
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.selectMood(FocusCheckin.Mood.Energized)
-        assertEquals(FocusCheckin.Mood.Energized, vm.state.value.mood)
-    }
-
-    @Test
-    fun startFocusPostsMoodTurnAndCloses() = runTest(dispatcher) {
+    fun startFocusPostsTurnWithoutFeelingsAndCloses() = runTest(dispatcher) {
         val api = FakeApi(slot)
         val vm = FocusCheckinViewModel("slot-1", api)
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.selectMood(FocusCheckin.Mood.Tired)
         vm.startFocus()
         dispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(1, api.turns.size)
-        assertTrue(api.turns[0].contains("tired"))
+        assertFalse(api.turns[0].contains("feeling"))
         assertTrue(api.turns[0].contains("Deep work"))
         assertTrue(vm.state.value.done)
         assertFalse(vm.state.value.submitting)

@@ -13,7 +13,6 @@ import kotlinx.coroutines.launch
 data class FocusCheckinUiState(
     val loading: Boolean = true,
     val slot: FocusCheckin.Slot? = null,
-    val mood: FocusCheckin.Mood = FocusCheckin.defaultMood,
     val submitting: Boolean = false,
     val done: Boolean = false,
     val error: String? = null,
@@ -23,8 +22,8 @@ data class FocusCheckinUiState(
 }
 
 /**
- * Drives the focus check-in from a [FocusCheckinApi]. Owns the mood selection
- * and the start/snooze actions; closing the screen is the caller's job once
+ * Drives the focus check-in from a [FocusCheckinApi]. Owns the start/snooze
+ * actions; closing the screen is the caller's job once
  * [FocusCheckinUiState.done] flips true.
  */
 class FocusCheckinViewModel(
@@ -48,10 +47,6 @@ class FocusCheckinViewModel(
         }
     }
 
-    fun selectMood(mood: FocusCheckin.Mood) {
-        _state.update { it.copy(mood = mood) }
-    }
-
     /** Start focus: post the answer as a Conversation turn, then close. */
     fun startFocus() {
         val current = _state.value
@@ -60,7 +55,7 @@ class FocusCheckinViewModel(
         _state.update { it.copy(submitting = true, error = null) }
         viewModelScope.launch {
             try {
-                api.postTurn(FocusCheckin.startTurnText(slot, current.mood))
+                api.postTurn(FocusCheckin.startTurnText(slot))
                 _state.update { it.copy(submitting = false, done = true) }
             } catch (t: Throwable) {
                 _state.update {

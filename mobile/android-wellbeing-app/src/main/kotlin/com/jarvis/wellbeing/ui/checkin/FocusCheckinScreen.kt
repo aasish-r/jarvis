@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,8 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jarvis.wellbeing.ui.theme.BgButtonPrimary
@@ -45,7 +42,7 @@ import java.time.ZoneId
 /**
  * Full-screen focus check-in (mockup C1, #131), reached from the focus
  * notification deep-link. No tab chrome: eyebrow + Fraunces title + the slot's
- * tasks, a Fraunces-italic mood selector, then Start focus / Snooze 10 min.
+ * tasks, then Start focus / Snooze 10 min.
  * Both actions post the answer into the Conversation and close.
  */
 @Composable
@@ -67,7 +64,6 @@ fun FocusCheckinScreen(
 
     FocusCheckinContent(
         state = state,
-        onSelectMood = viewModel::selectMood,
         onStartFocus = viewModel::startFocus,
         onSnooze = viewModel::snooze,
         onClose = viewModel::dismiss,
@@ -79,7 +75,6 @@ fun FocusCheckinScreen(
 @Composable
 fun FocusCheckinContent(
     state: FocusCheckinUiState,
-    onSelectMood: (FocusCheckin.Mood) -> Unit,
     onStartFocus: () -> Unit,
     onSnooze: () -> Unit,
     onClose: () -> Unit,
@@ -132,23 +127,6 @@ fun FocusCheckinContent(
                 Column {
                     tasks.forEach { title -> TaskRow(title) }
                 }
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-        Text(
-            text = "How are you starting?",
-            style = MaterialTheme.typography.headlineSmall,
-            color = tokens.textPrimary,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FocusCheckin.Mood.entries.forEach { mood ->
-                MoodChip(
-                    mood = mood,
-                    selected = state.mood == mood,
-                    onClick = { onSelectMood(mood) },
-                )
             }
         }
 
@@ -215,39 +193,6 @@ private fun TaskRow(title: String) {
             text = title,
             style = MaterialTheme.typography.bodyMedium,
             color = tokens.textSecondary,
-        )
-    }
-}
-
-@Composable
-private fun MoodChip(
-    mood: FocusCheckin.Mood,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val tokens = LocalJarvisTokens.current
-    Box(
-        modifier = Modifier
-            .clip(JarvisPill)
-            .background(if (selected) tokens.goldPale else tokens.bgCard)
-            .border(
-                1.dp,
-                if (selected) tokens.borderFocus else tokens.borderDefault,
-                JarvisPill,
-            )
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 7.dp)
-            .testTag("mood_${mood.name.lowercase()}"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = mood.label,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = MaterialTheme.typography.headlineSmall.fontFamily,
-                fontStyle = FontStyle.Italic,
-                fontWeight = FontWeight.Normal,
-            ),
-            color = if (selected) tokens.gold else tokens.textMuted,
         )
     }
 }

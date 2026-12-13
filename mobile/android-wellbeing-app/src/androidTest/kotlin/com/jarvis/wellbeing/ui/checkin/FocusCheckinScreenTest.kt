@@ -1,8 +1,9 @@
 package com.jarvis.wellbeing.ui.checkin
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,7 +35,6 @@ class FocusCheckinScreenTest {
             JarvisTheme {
                 FocusCheckinContent(
                     state = FocusCheckinUiState(loading = false, slot = slot),
-                    onSelectMood = {},
                     onStartFocus = onStart,
                     onSnooze = {},
                     onClose = onClose,
@@ -44,13 +44,13 @@ class FocusCheckinScreenTest {
     }
 
     @Test
-    fun showsTitleTasksAndMoodChips() {
+    fun showsTitleAndTasksWithoutMoodChips() {
         render()
         composeRule.onNodeWithTag("screen_focus_checkin").assertIsDisplayed()
         composeRule.onNodeWithText("Deep work — API redesign").assertIsDisplayed()
         composeRule.onNodeWithText("Review existing API endpoints").assertIsDisplayed()
-        composeRule.onNodeWithText("How are you starting?").assertIsDisplayed()
-        composeRule.onNodeWithTag("mood_steady").assertIsSelected()
+        composeRule.onNodeWithText("How are you starting?").assertDoesNotExist()
+        composeRule.onAllNodesWithTag("mood_steady").assertCountEquals(0)
         composeRule.onNodeWithTag("focus_start").assertIsDisplayed()
         composeRule.onNodeWithTag("focus_snooze").assertIsDisplayed()
     }

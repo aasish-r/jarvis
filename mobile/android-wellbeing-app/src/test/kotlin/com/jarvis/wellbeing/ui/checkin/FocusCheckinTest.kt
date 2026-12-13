@@ -2,6 +2,7 @@ package com.jarvis.wellbeing.ui.checkin
 
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,28 +65,15 @@ class FocusCheckinTest {
     }
 
     @Test
-    fun startTurnTextNamesSlotAndMood() {
-        val text = FocusCheckin.startTurnText(slot(), FocusCheckin.Mood.Energized)
-        assertTrue(text.contains("Deep work — API redesign"))
-        assertTrue(text.contains("energized"))
+    fun startTurnTextNamesSlotAndSaysNothingAboutFeelings() {
+        val text = FocusCheckin.startTurnText(slot())
+        assertEquals("Starting focus on \"Deep work — API redesign\".", text)
+        assertFalse(text.contains("feeling"))
     }
 
     @Test
     fun snoozeTurnTextNamesSlot() {
         assertTrue(FocusCheckin.snoozeTurnText(slot()).contains("Deep work — API redesign"))
-    }
-
-    @Test
-    fun defaultMoodIsSteady() {
-        assertEquals(FocusCheckin.Mood.Steady, FocusCheckin.defaultMood)
-    }
-
-    @Test
-    fun moodsMatchMockupChipOrder() {
-        assertEquals(
-            listOf("Tired", "Steady", "Energized"),
-            FocusCheckin.Mood.entries.map { it.label },
-        )
     }
 
     @Test

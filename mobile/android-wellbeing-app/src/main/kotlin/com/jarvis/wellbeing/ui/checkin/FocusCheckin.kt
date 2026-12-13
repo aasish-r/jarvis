@@ -5,22 +5,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Android-free logic for the focus check-in (mockup C1, #131): the mood
- * selector, the slot's time range, and the turn text an answer posts back into
+ * Android-free logic for the focus check-in (mockup C1, #131): the slot's
+ * time range, and the turn text an answer posts back into
  * the Conversation. Keeping it here makes the copy and formatting unit-testable
  * without an emulator.
  */
 object FocusCheckin {
-
-    /** The three Fraunces-italic mood chips; order matches the mockup. */
-    enum class Mood(val label: String) {
-        Tired("Tired"),
-        Steady("Steady"),
-        Energized("Energized"),
-    }
-
-    /** Steady is pre-selected in C1. */
-    val defaultMood: Mood = Mood.Steady
 
     private val LOCAL_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
 
@@ -95,8 +85,8 @@ object FocusCheckin {
      * The turn text posted into the Conversation when Start focus is tapped.
      * Phrased as the user speaking, so the transcript reads as their own reply.
      */
-    fun startTurnText(slot: Slot, mood: Mood): String =
-        "Starting focus on \"${slot.title}\" \u2014 I'm feeling ${mood.label.lowercase()}."
+    fun startTurnText(slot: Slot): String =
+        "Starting focus on \"${slot.title}\"."
 
     /** The turn text for Snooze 10 min. */
     fun snoozeTurnText(slot: Slot): String =
