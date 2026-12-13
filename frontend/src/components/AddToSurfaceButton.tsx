@@ -16,10 +16,20 @@ export function AddToSurfaceButton({
   surface: SurfaceName;
   view: ViewReference;
 }) {
+  // Other views have no button, and need none of the settings machinery.
+  if (!isAddableView(view.component_id)) return null;
+  return <AddButton surface={surface} view={view} />;
+}
+
+function AddButton({
+  surface,
+  view,
+}: {
+  surface: SurfaceName;
+  view: ViewReference;
+}) {
   const { add, has, loading } = useSurface(surface);
-  if (!isAddableView(view.component_id) || loading || has(view.component_id)) {
-    return null;
-  }
+  if (loading || has(view.component_id)) return null;
   return (
     <Button
       variant="ghost"

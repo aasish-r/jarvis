@@ -259,9 +259,7 @@ describe("AssistantConversation", () => {
 
     fireEvent.click(chip);
 
-    expect(screen.getByTestId("pane-ids")).toHaveTextContent(
-      /^tasks\.list,assistant\.confirmation$/,
-    );
+    expect(screen.getByTestId("pane-ids")).toHaveTextContent(/^tasks\.list$/);
     expect(screen.getByTestId("location")).toHaveTextContent("/");
     expect(screen.queryByText("Ship ticket 24")).not.toBeInTheDocument();
   });
