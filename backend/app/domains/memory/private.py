@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
 from app.core.secrets import decrypt_secret, encrypt_secret
+from app.core.time import today as user_today
 from app.domains.memory.models import PRIVATE_FIELDS, Memory
 
 PRIVATE_CATEGORY = "private"
@@ -218,12 +219,14 @@ def _parse_dob(value: str) -> date:
     return date(int(year), int(month), int(day))
 
 
-def _clean_dob(value: str) -> str:
+def _clean_dob(value: str, today: date | None = None) -> str:
+    """Canonical ISO date of birth. ``today`` is the owner's local date; without one
+    (masking only needs the shape) the not-in-the-future check is skipped."""
     try:
         dob = _parse_dob(value)
     except ValueError:
         raise InvalidPrivateFact("date_of_birth") from None
-    if dob >= date.today() or dob.year < 1900:
+    if (today is not None and dob >= today) or dob.year < 1900:
         raise InvalidPrivateFact("date_of_birth")
     return dob.isoformat()
 
@@ -273,7 +276,7 @@ def _clean_password(value: str) -> str:
 _CLEANERS = {
     "first_name": lambda value: _clean_name("first_name", value),
     "last_name": lambda value: _clean_name("last_name", value),
-    "date_of_birth": _clean_dob,
+    "date_of_birth": _clean_dob,  # takes ``today`` too; see clean_value
     "pan": _clean_pan,
     "mobile": _clean_mobile,
     "card_last4": _clean_last4,
@@ -282,12 +285,17 @@ _CLEANERS = {
 }
 
 
-def clean_value(field_name: str, value: Any) -> str:
-    """The canonical stored form of ``value`` for ``field_name``; refuses naming the field."""
+def clean_value(field_name: str, value: Any, *, today: date | None = None) -> str:
+    """The canonical stored form of ``value`` for ``field_name``; refuses naming the field.
+
+    ``today`` is the owner's local date (``app.core.time.today``); a date of birth is
+    refused when it is not before it."""
     if field_name not in _CLEANERS:
         raise InvalidPrivateFact("field")
     if not isinstance(value, str):
         raise InvalidPrivateFact(field_name)
+    if field_name == "date_of_birth":
+        return _clean_dob(value, today)
     return _CLEANERS[field_name](value)
 
 
@@ -362,7 +370,7 @@ async def set_private(
     unless a new one is given. Flushes; the caller commits.
     """
     scope = clean_scope(field, scope)
-    stored = clean_value(field, value)
+    stored = clean_value(field, value, today=await user_today(db, user_id))
     if label is not None:
         label = " ".join(label.split())[:LABEL_MAX] or None
     previous = await _active_row(db, user_id, field, scope)
