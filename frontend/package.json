@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test": "vitest",
     "typecheck": "tsc -b",
+    "lint:baseline": "node eslint-rules/update-raw-interactive-baseline.mjs",
     "lint": "eslint src/ && npm run format:check",
     "format": "prettier --write 'src/**/*.{ts,tsx}'",
     "format:check": "prettier --check 'src/**/*.{ts,tsx}'",

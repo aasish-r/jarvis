@@ -8,10 +8,10 @@
  *
  * `no-raw-interactive` flags intrinsic `<button>`, `<input>`, `<select>`,
  * `<textarea>` and `<a>` elements plus `window.alert`/`window.confirm` so
- * surfaces build from the src/ui primitives. It is enforced only on the files
- * migrated so far (see the targeted block in `eslint.config.js`); expanding it
- * app-wide would flag the whole legacy tree. Add each surface there as it is
- * migrated.
+ *  * surfaces build from the src/ui primitives. It runs app-wide (outside
+ * `src/ui` and tests). Files listed in `raw-interactive-baseline.json` still
+ * use raw elements and get `warn`; every other file gets `error`. Regenerate
+ * the baseline with `npm run lint:baseline` as files migrate.
  *
  * See docs/design-system.md and src/ui/README.md.
  */

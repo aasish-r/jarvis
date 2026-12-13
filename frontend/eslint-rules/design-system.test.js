@@ -118,3 +118,33 @@ ruleTester.run("no-raw-interactive", plugin.rules["no-raw-interactive"], {
     },
   ],
 });
+
+// App-wide wiring: raw elements are an error outside the baseline, a warning
+// inside it.
+import { ESLint } from "eslint";
+import { describe, expect, it } from "vitest";
+import baseline from "./raw-interactive-baseline.json" with { type: "json" };
+
+describe("no-raw-interactive config", () => {
+  const eslint = new ESLint({ cwd: process.cwd() });
+  const code = "export const A = () => <button>x</button>;\n";
+  const severity = async (filePath) => {
+    const [r] = await eslint.lintText(code, { filePath });
+    return r.messages.find(
+      (m) => m.ruleId === "design-system/no-raw-interactive",
+    )?.severity;
+  };
+
+  it("errors for a file outside the baseline", async () => {
+    expect(await severity("src/components/NotInBaseline.tsx")).toBe(2);
+  });
+  it("warns for a baseline file", async () => {
+    expect(baseline.files.length).toBeGreaterThan(0);
+    expect(await severity(baseline.files.find((f) => f.endsWith(".tsx")))).toBe(
+      1,
+    );
+  });
+  it("is off inside src/ui", async () => {
+    expect(await severity("src/ui/Foo.tsx")).toBeUndefined();
+  });
+});
