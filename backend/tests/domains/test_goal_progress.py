@@ -1,108 +1,55 @@
-import pytest
+"""Goal progress notes: written by suggestion approval, read by the progress and
+weekly-summary services. There is no REST route for them (#578)."""
+
+from datetime import date
+
+from app.core.effects import begin_effects, current_effects
+from app.domains.goals.progress_service import create_progress, list_progress
+from app.domains.goals.schemas import GoalProgressCreate
+from app.domains.goals.service import create_goal
 
 
-@pytest.fixture
-async def auth_and_goal(client):
-    res = await client.post(
-        "/api/auth/register",
-        json={"email": "test@example.com", "password": "secret123", "name": "Test"},
-    )
-    headers = {"Authorization": f"Bearer {res.json()['token']}"}
-    goal_res = await client.post(
-        "/api/goals",
-        headers=headers,
-        json={"name": "Build Jarvis", "category": "projects"},
-    )
-    return headers, goal_res.json()["id"]
+async def _goal(db, user, name="Build Jarvis"):
+    return await create_goal(db, user.id, {"name": name, "category": "projects"})
 
 
-async def test_list_progress_empty(client, auth_and_goal):
-    headers, goal_id = auth_and_goal
-    res = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
-    assert res.status_code == 200
-    assert res.json() == []
-
-
-async def test_create_progress(client, auth_and_goal):
-    headers, goal_id = auth_and_goal
-    res = await client.post(
-        f"/api/goals/{goal_id}/progress",
-        headers=headers,
-        json={"note": "Made lovely progress today", "date": "2026-05-02"},
-    )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["note"] == "Made lovely progress today"
-    assert "sentiment" not in data
-    assert data["goal_id"] == goal_id
-
-
-async def test_create_progress_ignores_an_old_clients_sentiment(client, auth_and_goal):
+def test_progress_payload_ignores_an_old_clients_sentiment():
     """A progress note carries no mood; an old client still sending one is not refused."""
-    headers, goal_id = auth_and_goal
-    res = await client.post(
-        f"/api/goals/{goal_id}/progress",
-        headers=headers,
-        json={"note": "Old app note", "date": "2026-05-02"},
+    payload = GoalProgressCreate.model_validate(
+        {"note": "Old app note", "date": "2026-05-02", "sentiment": 5}
     )
-    assert res.status_code == 200, res.text
-    assert res.json()["note"] == "Old app note"
-    assert "sentiment" not in res.json()
+    assert payload.note == "Old app note"
+    assert "sentiment" not in payload.model_dump()
 
 
-async def test_list_progress_returns_entries(client, auth_and_goal):
-    headers, goal_id = auth_and_goal
-    await client.post(
-        f"/api/goals/{goal_id}/progress",
-        headers=headers,
-        json={"note": "Good day", "date": "2026-05-01"},
+async def test_list_progress_empty(db, sample_user):
+    goal = await _goal(db, sample_user)
+    assert await list_progress(db, sample_user.id, goal.id) == []
+
+
+async def test_list_progress_returns_entries_newest_first(db, sample_user):
+    goal = await _goal(db, sample_user)
+    await create_progress(
+        db, sample_user.id, goal.id, {"note": "Good day", "date": date(2026, 5, 1)}
     )
-    await client.post(
-        f"/api/goals/{goal_id}/progress",
-        headers=headers,
-        json={"note": "Great day", "date": "2026-05-02"},
-    )
-    res = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
-    assert res.status_code == 200
-    assert len(res.json()) == 2
-
-
-async def test_progress_user_scoped(client):
-    r1 = await client.post(
-        "/api/auth/register",
-        json={"email": "u1@example.com", "password": "secret", "name": "U1"},
-    )
-    r2 = await client.post(
-        "/api/auth/register",
-        json={"email": "u2@example.com", "password": "secret", "name": "U2"},
-    )
-    h1 = {"Authorization": f"Bearer {r1.json()['token']}"}
-    h2 = {"Authorization": f"Bearer {r2.json()['token']}"}
-
-    g1 = await client.post("/api/goals", headers=h1, json={"name": "G1", "category": "c"})
-    goal_id = g1.json()["id"]
-
-    await client.post(
-        f"/api/goals/{goal_id}/progress",
-        headers=h1,
-        json={"note": "Progress", "date": "2026-05-02"},
+    await create_progress(
+        db, sample_user.id, goal.id, {"note": "Great day", "date": date(2026, 5, 2)}
     )
 
-    res = await client.get(f"/api/goals/{goal_id}/progress", headers=h2)
-    assert res.status_code == 404
+    entries = await list_progress(db, sample_user.id, goal.id)
+    assert [e.note for e in entries] == ["Great day", "Good day"]
 
 
-# ---- Declared effects ----
+async def test_progress_is_user_scoped(db, sample_user):
+    goal = await _goal(db, sample_user)
+    await create_progress(db, sample_user.id, goal.id, {"note": "Mine", "date": date(2026, 5, 2)})
+    assert await list_progress(db, "someone-else", goal.id) == []
 
 
-async def test_create_progress_declares_goals_and_progress_effects(client, auth_and_goal):
-    headers, goal_id = auth_and_goal
-    res = await client.post(
-        f"/api/goals/{goal_id}/progress",
-        headers=headers,
-        json={"note": "Made lovely progress today", "date": "2026-05-02"},
-    )
-    assert res.status_code == 200, res.text
-    effects = res.headers.get("x-data-effects", "").split(",")
+async def test_create_progress_declares_goals_and_progress_effects(db, sample_user):
+    goal = await _goal(db, sample_user)
+    begin_effects()
+    await create_progress(db, sample_user.id, goal.id, {"note": "Note", "date": date(2026, 5, 2)})
+    effects = current_effects()
     assert "goals" in effects
     assert "progress" in effects

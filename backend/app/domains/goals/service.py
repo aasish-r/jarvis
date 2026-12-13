@@ -11,6 +11,8 @@ from app.domains.goals.models import Goal
 
 logger = logging.getLogger(__name__)
 
+GOAL_STATUSES = ("active", "inactive", "completed")
+
 
 async def _get_goal_owned_by_user(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
     result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
@@ -96,11 +98,15 @@ async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
         parent = await _ensure_goal_parent_is_valid(db, goal, goal.user_id, parent_goal_id)
     if ("life_area" not in data or data.get("life_area") is None) and parent is not None:
         data["life_area"] = parent.life_area
+    new_status = data.pop("status", None)
+    if new_status is not None and new_status not in GOAL_STATUSES:
+        raise ValueError(f"unknown status '{new_status}'")
     for key, value in data.items():
-        if key == "status" and value == "completed" and goal.status != "completed":
-            goal.finished_at = datetime.now(UTC)
         setattr(goal, key, value)
     await db.flush()
+    if new_status is not None:
+        # The one status path owns `finished_at`.
+        await update_goal_status(db, goal, new_status)
     await db.refresh(goal)
     await apply_measured_values(db, goal.user_id, [goal])
     write_effect(EffectResource.goals)
@@ -109,10 +115,14 @@ async def update_goal(db: AsyncSession, goal: Goal, data: dict) -> Goal:
 
 
 async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> Goal:
+    if new_status not in GOAL_STATUSES:
+        raise ValueError(f"unknown status '{new_status}'")
+    was_completed = goal.status == "completed"
     goal.status = new_status
     if new_status == "completed":
-        goal.finished_at = datetime.now(UTC)
-    elif goal.finished_at and new_status != "completed":
+        if not was_completed or goal.finished_at is None:
+            goal.finished_at = datetime.now(UTC)
+    else:
         goal.finished_at = None
     await db.flush()
     await db.refresh(goal)

@@ -82,3 +82,21 @@ async def test_list_goals_includes_inactive(client, auth_and_user):
     statuses = {g["status"] for g in res.json()}
     assert "active" in statuses
     assert "inactive" in statuses
+
+
+async def test_generic_patch_cannot_change_status(client, auth_and_user):
+    """Status has one path (the status endpoint); PATCH /goals/{id} ignores it."""
+    headers, _ = auth_and_user
+    goal = await client.post("/api/goals", headers=headers, json={"name": "T", "category": "t"})
+    goal_id = goal.json()["id"]
+    await client.patch(
+        f"/api/goals/{goal_id}/status", headers=headers, json={"status": "completed"}
+    )
+
+    res = await client.patch(
+        f"/api/goals/{goal_id}", headers=headers, json={"status": "active", "name": "T2"}
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["name"] == "T2"
+    assert res.json()["status"] == "completed"
+    assert res.json()["finished_at"] is not None
