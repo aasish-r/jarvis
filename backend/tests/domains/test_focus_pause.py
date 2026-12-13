@@ -17,6 +17,7 @@ from sqlalchemy import delete, select
 from app.ai.focus_pause import PauseReplyDraft, ThemeMerge, ThemeMerges
 from app.core import scheduler as scheduler_module
 from app.core.auth.service import create_token
+from app.core.time import now as user_now
 from app.core.time import today as user_today
 from app.core.time import week_span
 from app.domains.coaching.review_models import CoachBehaviourContract
@@ -126,8 +127,12 @@ async def test_context_with_no_block_running_says_so(client, db, sample_user):
     body = res.json()
     assert body["running"] is None
     assert body["minutes_left"] is None
-    # The later window is still listed so a device can decide offline.
-    assert [w["title"] for w in body["windows"]] == ["Later block"]
+    # The later window is still listed so a device can decide offline (unless,
+    # late in the owner's evening, it starts after local midnight).
+    local_now = await user_now(db, sample_user.id)
+    later_is_today = (local_now + timedelta(minutes=60)).date() == local_now.date()
+    expected = ["Later block"] if later_is_today else []
+    assert [w["title"] for w in body["windows"]] == expected
     assert body["open_minutes"] == 5
 
 
@@ -143,7 +148,12 @@ async def test_context_names_the_running_planned_block_and_minutes_left(client, 
     assert body["running"]["title"] == "Write the Q4 plan"
     assert body["running"]["source"] == "planned"
     assert body["minutes_left"] in {25, 26}
-    assert [w["time_block_id"] for w in body["windows"]] == [running.id, later.id]
+    # The context lists today's windows only: late in the owner's evening the
+    # later block starts after local midnight and is tomorrow's.
+    local_now = await user_now(db, sample_user.id)
+    later_is_today = (local_now + timedelta(minutes=90)).date() == local_now.date()
+    expected = [running.id, later.id] if later_is_today else [running.id]
+    assert [w["time_block_id"] for w in body["windows"]] == expected
 
 
 async def test_context_treats_a_started_focus_session_as_running(client, db, sample_user):
