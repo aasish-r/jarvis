@@ -21,7 +21,7 @@ Notes holds reference material and ideas you might act on, such as recipes, book
 
 ## Where to find it
 
-Planner, then **Notes**, at `/notes`. On desktop the conversation opens on the left with the page beside it, and the **Jarvis** button in the top bar collapses it to a slim rail. On mobile it sits behind the conversation bar.
+Planner, then **Notes**, at `/notes`. On desktop the conversation opens on the left with the page beside it. The chevron in its header folds it into a slim strip, and Ctrl+. toggles it. On mobile, open the conversation from the menu in the top bar.
 
 ## What you can do
 
@@ -29,7 +29,9 @@ Planner, then **Notes**, at `/notes`. On desktop the conversation opens on the l
 - **Add a note** with **+ New note**. Fields are Title, Body, Link (optional), List and Tags.
 - **Filter** by favorites only (the star) and by tags.
 - **Star a note** with its favorite control.
-- **Open a note** to read it, edit it, delete it or add comments.
+- **Open a note** to read it, edit it, delete it or add comments. **Delete note** removes it at once and shows an **Undo** toast that brings it back, with its comments.
+- **Unsaved edits.** Press Escape, or click outside, and the draft stays open with a message to save or choose Cancel. Nothing is thrown away.
+- **Tags.** A tag can be up to 50 characters. A longer one is stopped, with a message that says the limit.
 - **Link a list to a task.** The selected list's linked task shows next to the subtitle. Under "Linked to", search for a task and pick it. You can unlink it later.
 - **Comment on a note.** Use comments for a thought, something to try or progress. Notes can carry photo comments.
 
@@ -41,7 +43,7 @@ Planner, then **Notes**, at `/notes`. On desktop the conversation opens on the l
 - "Link my Japan trip list to the Japan planning task."
 - "I tried the sourdough today, it was too dense."
 
-The last example adds a comment to the note. Saving, tagging and commenting apply straight away with an **Undo** button. Deleting a note or a whole list shows a **Confirm** card, and it can't be undone. Removing a task link can't be undone either. See [How Jarvis asks before acting](/start/trust-and-privacy/).
+The last example adds a comment to the note. Saving, tagging and commenting apply straight away with an **Undo** button. Deleting a note or a whole list through Jarvis shows a **Confirm** card first, and it cannot be undone. A note you delete on its own screen can be brought back with **Undo**; a deleted list cannot. Removing a task link can't be undone either. See [How Jarvis asks before acting](/start/trust-and-privacy/).
 
 See [everything the assistant can do](/assistant/capabilities/).
 

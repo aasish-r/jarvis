@@ -18,16 +18,17 @@ Jarvis remembers lasting facts you tell it, in your own words: a person, a recur
 
 ## Where to find it
 
-In **Settings**, in the **What Jarvis knows** section, at `/settings/memory`. There is also a door from the conversation: when Jarvis saves a memory, the line under its reply reads "Saved under <group>", for example "Saved under Planning", with an **Undo** beside it. Tap "Saved under …" to open What Jarvis knows beside the conversation, with that memory marked. You can edit it, move it to another group or forget it there. A private detail's line reads "Saved privately" and can't be tapped. Once a memory is forgotten, its line is plain text.
+In **Settings**, in the **What Jarvis knows** section, at `/settings/memory`. There is also a door from the conversation: when Jarvis saves a memory, the line under its reply reads "Saved under <group>", for example "Saved under Planning", with an **Undo** beside it. Tap "Saved under …" to open What Jarvis knows in the Pane on the right, with that memory marked. You can edit it, move it to another group or forget it there. A private detail's line reads "Saved privately" and can't be tapped. Once a memory is forgotten, its line is plain text.
 
 There is no form for adding a fact; you add facts by telling the assistant. Private details (below) are the one thing the section can also change: you can replace or forget them there.
 
 ## What you can do
 
-- **Review.** Facts are grouped as "People & home", "Rhythms & schedules", "Preferences", "Money" and "Other". Each shows where it came from, such as "You told me" or "Learned from your journal", and a schedule shows its next occurrence. The "Money" group holds spending values distilled from purchase comments.
+- **Review.** Facts are grouped by where Jarvis uses them: **Everywhere** (used in every conversation, up to eight), **Planning**, **Money**, **Health**, **Food** and **Looked up** (used only when Jarvis searches). Each group has a line saying when it is used. Each fact shows where it came from, such as "You told me" or "Learned from your journal", and a schedule shows its next occurrence. The "Money" group holds spending values distilled from purchase comments.
+- **Rules.** A rule you tell Jarvis, such as "no screens after 10pm on weekdays", is kept as a rule and can apply to set weekdays. A rule that names a daily focus time, such as "focus 4 hours a day", sets your daily focus target.
 - **Private.** Details Jarvis uses only to open your locked statements (see below) are listed apart as "<label> · hidden", for example "Date of birth · hidden". Tap **Show** to see a value, and **Hide** to put it away again. It shows until you tap Hide, show another, switch tabs or leave, or 30 seconds pass. You can also **Replace** one (a masked box) or **Forget** it. The box shows how to type the detail, such as DD/MM/YYYY for a date of birth; a date also works as "7 Apr 1990". If Jarvis can't read what you typed, it says how to type it.
-- **Edit.** Change a fact's text, category or schedule in place.
-- **Forget one.** Remove a single fact. This can't be undone.
+- **Edit.** Change a fact's text, or move it to another group, in place.
+- **Forget one.** Remove a single fact. This can't be undone. Forgetting a private detail shows an **Undo** toast instead.
 - **Pause learning.** Switch off "Let Jarvis remember things from our conversations" and no new facts are saved. What it already knows stays until you forget it.
 - **Forget everything.** The **Forget everything** button asks you to confirm, then removes all facts. This can't be undone. The assistant can't do this for you.
 

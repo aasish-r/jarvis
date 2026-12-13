@@ -20,6 +20,8 @@ Jarvis can change things in your account, so every action it can take has a risk
 - **Ordinary changes apply straight away, with Undo.** Adding a task, moving a block or logging an expense happens immediately. An **Undo** button, worded for the action, appears under the assistant's message. Use it and the change is reversed. A few changes, such as adding to your journal, cannot be undone, so they show no button.
 - **Deletes and hard-to-reverse changes wait for you.** Jarvis never does these straight away. It shows a card titled **Confirm** that summarizes what will happen, with **Approve** and **Reject** buttons. Nothing happens until you press **Approve**. **Reject** discards the request. If you do not answer, the request expires after an hour.
 
+Deleting something with the buttons on its own screen works differently. A task row or a note is removed at once, with no card, and an **Undo** toast brings it back. Asking Jarvis to delete something still waits for a **Confirm** card.
+
 There is no global "let it do anything" switch. The Confirm card is the guardrail, and it applies every time.
 
 ## Checks on what Jarvis says

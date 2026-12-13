@@ -1,42 +1,44 @@
 ---
-title: Guidelines
-description: Set short standing rules that shape how Jarvis plans your days and gives advice.
+title: Rules
+description: Standing rules you tell Jarvis, kept in What Jarvis knows, that shape how it plans your days.
 sidebar:
   order: 13
 covers:
-  - frontend/src/pages/Guidelines.tsx
-  - frontend/src/components/GuidelineCard.tsx
-  - frontend/src/components/GuidelineModal.tsx
-  - frontend/src/components/DowChipPicker.tsx
-  - backend/app/domains/guidelines/**
-  - backend/app/ai/capabilities/guidelines.py
+  - backend/app/domains/memory/**
+  - backend/app/ai/capabilities/memory.py
+  - frontend/src/components/MemoryPanel.tsx
+  - frontend/src/viewComponents/MemoryListView.tsx
+  - frontend/src/types/memories.ts
 ---
 
-A guideline is a short rule you set for yourself, like "sleep by midnight". Jarvis checks how your day actually went against the guidelines that apply that day, and marks each one kept or broken. A guideline can also set your daily focus target. You can mark one as a hard rule, and limit it to certain days of the week.
+A rule is a short standing rule you give Jarvis, like "sleep by midnight" or "no screens after 10pm on weekdays". Jarvis keeps it as a **rule** memory, in the **Planning** group of What Jarvis knows. Rules used to be Guidelines, with their own page. That page is gone, and its rules moved here.
 
 ## Where to find it
 
-`/guidelines`. It isn't in the top nav. You reach it from the Planner setup card, or from the link on the Mental focus dashboard. You can also ask the assistant to show your guidelines.
+There is no Guidelines page. Rules are in **Settings › What Jarvis knows**, at `/settings/memory`, under **Planning**. See [What Jarvis knows](/modules/memory/).
 
 ## What you can do
 
-- **Add one.** Type it in the "Add a guideline" field and press Enter or **+ Add guideline**.
-- **Edit one.** Change the text, pick the days it applies to, or turn on the hard-rule switch, then **Save changes**.
-- **Make it hard or soft.** A hard rule is one you mean to keep without exception; Jarvis flags it as hard when it checks your day. A soft one is a preference.
-- **Archive one.** It stops applying but its history stays.
+- **Add one.** Tell Jarvis, in the conversation. There is no form for it.
+- **Give it days.** A rule can apply only on set weekdays, such as Monday to Friday. A rule with no days applies every day.
+- **Change it.** Edit the text, or move it to another group, in What Jarvis knows.
+- **Remove it.** Forget it there. This can't be undone.
+- **Set a focus target.** A rule that names a daily focus time, such as "focus 4 hours a day", sets your daily focus target for the days it applies to.
+
+Hard and soft rules are no longer separate. A rule is a rule.
 
 ## Ask Jarvis
 
-- "Add a guideline: no screens after 10pm on weekdays."
-- "What guidelines do I have?"
-- "Make the no-caffeine rule a hard rule."
-- "Archive my old gym guideline."
+- "Remember a rule: no screens after 10pm on weekdays."
+- "What rules do I have?"
+- "Correct that: the no-caffeine rule starts at noon."
+- "Forget my old gym rule."
 
-Changes apply straight away with an "Undo". See [trust and privacy](/start/trust-and-privacy/).
+Saving, changing and forgetting a rule apply straight away with an "Undo". See [trust and privacy](/start/trust-and-privacy/).
 
 See [everything the assistant can do](/assistant/capabilities/).
 
 ## Words you'll see
 
-- **Hard rule**: a guideline you mean to keep without exception.
-- **Archive**: retire a guideline and keep its history.
+- **Rule**: a standing rule you stated, kept as a memory of kind rule.
+- **Planning**: the group of memories Jarvis uses when it plans or schedules.

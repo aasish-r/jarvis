@@ -33,7 +33,7 @@ Nothing from the journal lands in the bell or in the conversation.
 
 ## 3. Review the bell
 
-The bell in the top bar shows how many items are waiting. Open it and pick an item. It opens beside the conversation as a review.
+The bell in the top bar shows how many items are waiting. Open it and pick an item. It opens as a review in the **Pane** on the right.
 
 - **Approve** creates the real record, such as a task.
 - **Dismiss** removes it without applying it.
@@ -55,7 +55,7 @@ Then say "Approve it" or "Dismiss it." Jarvis acts on the item you are looking a
 
 ## Other things you might find in the bell
 
-The bell also holds Money questions, check-backs for overdue tasks, renewal prompts and statement unlocks. A check-back opens a conversation when you tap it. Money questions open in a review. A statement unlock is answered right in the bell: when a locked statement needs a detail such as your date of birth, type it in the masked box. It never goes through the conversation, and only you can see it again, by tapping Show in Settings › Memory. See [Today](/modules/today/). See [Track spending](/guides/track-spending/).
+The bell also holds Money questions, check-backs for overdue tasks, renewal prompts and statement unlocks. A check-back opens a conversation when you tap it. Money questions open in a review. A statement unlock is answered right in the bell: when a locked statement needs a detail such as your date of birth, type it in the masked box. It never goes through the conversation, and only you can see it again, by tapping Show in Settings › What Jarvis knows. See [Today](/modules/today/). See [Track spending](/guides/track-spending/).
 
 ## Tips
 

@@ -17,13 +17,13 @@ Jarvis is built for one person running their own life: their days, tasks, money,
 
 You talk to one assistant. It answers questions ("How much can I spend before payday?") and it acts ("Add a task to renew my passport on Friday"). It can do this across every module, so you do not need to learn where each feature lives.
 
-The screens still matter. They are for looking at things and making quick adjustments by hand. On desktop, the conversation stays open on the left of every screen, with the page beside it. The **Jarvis** button in the top bar collapses it to a slim rail, and the "J" on the rail brings it back. On mobile, it sits behind a conversation bar, and you tap the bar to open it.
+The screens still matter. They are for looking at things and making quick adjustments by hand. On desktop, the conversation stays open on the left of every screen, with the page beside it. The chevron in its header folds it into a slim strip, and the chevron on the strip opens it again. **Ctrl+.** does the same from any page, and Jarvis remembers whether you left it open or closed. On a phone, the Home screen has a conversation bar that opens the conversation. On other screens, open it from the menu in the top bar.
 
-When you ask about something visual, the assistant opens a view in the side panel next to the conversation. That might be a task list, the day calendar or a money overview. You can keep talking while you look at it.
+When you ask about something visual, the assistant opens a view in the **Pane** on the right, never inside the conversation. That might be a task list, the day calendar or a money overview. A reply that came with a view also carries a small chip, and tapping it opens the view again. You can keep talking while you look at it.
 
 ## It remembers what you tell it
 
-Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. When it saves one, the line under its reply reads "Saved under <group>" with an Undo; tap it to see the memory beside the conversation. You can see, edit or forget everything it remembers in Settings › What Jarvis knows. Sensitive details it needs to open your locked statements, such as your date of birth or PAN, are kept encrypted and listed with their values hidden. Only you can see one, by tapping Show on its row, and none is ever sent to the AI model. Jarvis works out statement passwords itself and asks only for what it is missing. See [Memory](/modules/memory/).
+Tell Jarvis a lasting fact, such as "the maid comes Tuesdays and Fridays", and it saves it and recalls it in later conversations. When it saves one, the line under its reply reads "Saved under <group>" with an Undo; tap it to open that memory in the Pane. You can see, edit or forget everything it remembers in Settings › What Jarvis knows. Sensitive details it needs to open your locked statements, such as your date of birth or PAN, are kept encrypted and listed with their values hidden. Only you can see one, by tapping Show on its row, and none is ever sent to the AI model. Jarvis works out statement passwords itself and asks only for what it is missing. See [Memory](/modules/memory/).
 
 ## It is honest about limits
 
@@ -33,9 +33,9 @@ Changes are not silent. Ordinary changes can be undone, and deletes ask first. S
 
 ## A tour of the modules
 
-The top navigation is Reflect, Health, Planner and Money, with Settings under the gear. They group like this.
+The top bar starts with a house icon for **Home**, then Reflect, Health, Planner and Money. Your name opens a menu with **Settings** and **Log out**. The modules group like this.
 
-- **Today**: your home screen. The conversation plus your whiteboard of today's tasks. See [Today](/modules/today/).
+- **Home**: the house icon. Screen 1 is Today, one list of today's tasks. Pages you add to Home from the Pane sit on later screens. See [Today](/modules/today/).
 - **Planner**
   - [Tasks](/modules/tasks/): things you have decided to do.
   - [Calendar](/modules/calendar/): your day on a time grid, with focus blocks.
@@ -45,11 +45,10 @@ The top navigation is Reflect, Health, Planner and Money, with Settings under th
 - **Reflect**
   - [Journal](/modules/journal/): daily writing that Jarvis reads and acts on, with notes in the margin and reflections beneath it.
   - [Focus](/modules/mental-health/): how your focus blocks went, what pulled you away, and one change to try next week.
-  - [Learnings](/modules/learnings/): lessons worth keeping.
 - **Money**: accounts, spending, bills and what is [available](/modules/money/).
-- **Settings**: what Jarvis knows, your profile, coaching, notifications, connections and digital wellbeing, one section at a time. See [Settings](/modules/settings/).
+- **Settings**: from your name menu. What Jarvis knows, your profile, coaching, notifications, connections and digital wellbeing, one section at a time. See [Settings](/modules/settings/).
 
-[Guidelines](/modules/guidelines/) (rules the planner should respect) are not in the top bar.
+Lessons and rules you tell Jarvis are kept in What Jarvis knows, not on a page of their own. See [Rules](/modules/guidelines/).
 
 ## Next
 

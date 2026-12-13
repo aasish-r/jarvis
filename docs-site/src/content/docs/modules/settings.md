@@ -23,7 +23,7 @@ Settings is where you set your preferences and connections: your body profile, w
 
 ## Where to find it
 
-The gear in the top nav, at `/settings`. A rail on the left lists six sections, in this order: **You**, **What Jarvis knows**, **Coach**, **Notifications**, **Connections** and **Digital wellbeing**. Each entry has a one-line state under its name, such as "4 things · Learning on", "3 of 5 methods · Balanced", "Push on · 2 devices", your connected Google account or "Not connected", and "Tracking 6".
+Your name in the top bar opens a menu with **Settings** (at `/settings`) and **Log out**. On a phone, Settings is in the menu button's list. A rail on the left lists six sections, in this order: **You**, **What Jarvis knows**, **Coach**, **Notifications**, **Connections** and **Digital wellbeing**. Each entry has a one-line state under its name, such as "4 things · Learning on", "3 of 5 methods · Balanced", "Push on · 2 devices", your connected Google account or "Not connected", and "Tracking 6".
 
 One section shows at a time, each at its own address: `/settings/you`, `/settings/memory`, `/settings/coach`, `/settings/notifications`, `/settings/connections` and `/settings/wellbeing`. `/settings` opens You. On a phone the rail is a list, and a section has an **All settings** control to go back to it. Moving between sections keeps the conversation open or collapsed, as you left it.
 
@@ -35,7 +35,7 @@ One section shows at a time, each at its own address: `/settings/you`, `/setting
   - "What the coach may read" has switches for Journal, "Calendar and timetable", "Activity and health" and "Cycle". The last two are off until you allow them.
   - **Directness** sets how hard Jarvis pushes: Witness, Gentle, Balanced, Direct or Rigorous.
   - **Method** toggles let you switch off coaching styles: "Anchor it", "Shrink the step", "Name the obstacle", "Plan for the bad day" and "Start fresh". A few rules, such as "No shame mechanics.", are always on.
-- **Notifications.** "Enable notifications" turns on push on this device. Channels are listed and you can remove one. The quiet signal that tells your phone a focus block started or ended is not a notification you see, and your push level does not affect it.
+- **Notifications.** "Enable notifications" turns on push on this device. Channels are listed and you can remove one. A reminder that is more than 15 minutes late is dropped, not sent. The quiet signal that tells your phone a focus block started or ended is not a notification you see, and your push level does not affect it.
 - **Connections.** Connect Google Calendar. Pair the Chrome extension or the Android app by choosing "Generate pairing code"; the code works once and expires after 10 minutes. "Linked devices" lists paired devices and lets you **Revoke** one.
 - **Digital wellbeing.** Choose which sites and apps are tracked. Each has a **Pause during focus** switch and a **Used for work** switch; a work item never pauses and is never counted as distraction. See [Mental health and focus](/modules/mental-health/). "Erase all wellbeing data" wipes what paired devices sent, after a confirmation.
 

@@ -19,12 +19,12 @@ This guide takes you from "what is on today?" to "how did it go?" You can do eve
 
 ## 1. See today
 
-Open Jarvis. When nothing else is open, the right side shows your whiteboard with four zones: TODAY, THIS WEEK, SOMEDAY and CROSSED OFF. Or ask:
+Open Home. Screen 1 is **Today**: one list of today's tasks. Press a task's circle to cross it off in place. Each row's **⋯** menu has Open details, Skip, Move earlier, Move later and Delete. Delete has an **Undo** and no confirmation. To see your whole board, ask:
 
 - "What's on my board today?"
 - "What does my day look like?"
 
-The second prompt opens the day's time grid in the side panel. See [Today](/modules/today/).
+The board opens in the Pane with its four zones: TODAY, THIS WEEK, SOMEDAY and CROSSED OFF. The second prompt opens the day's time grid in the Pane. See [Today](/modules/today/).
 
 ## 2. Move and add tasks
 
@@ -35,7 +35,7 @@ Adjust the list with plain requests.
 - "Defer the dentist task to Friday."
 - "Mark the report task done."
 
-Each change shows an **Undo** button. Bulk moves apply to every matching task, so check the wording. Deleting a batch always asks you to confirm first. More in [Tasks](/modules/tasks/).
+Each change shows an **Undo** button. Bulk moves apply to every matching task, so check the wording. Deleting a batch always asks you to confirm first. The Tasks page has no search box and no bulk selection, so tell Jarvis what to change instead. More in [Tasks](/modules/tasks/).
 
 ## 3. Put blocks on the calendar
 
@@ -44,7 +44,7 @@ Give your tasks time.
 - "Block 2 to 4 for deep work on the grant."
 - "Move that meeting to 3pm."
 
-On the whiteboard, **Put today on the calendar** hands today's cards to the [Calendar](/modules/calendar/). It shows suggested times as ghost blocks, and nothing is booked until you accept them. Choose **Approve All** to take the lot, or drag blocks to change them. If you connected Google Calendar, your events show as busy time.
+On your board in the Pane, **Put today on the calendar** hands today's cards to the [Calendar](/modules/calendar/). It shows suggested times as ghost blocks, and nothing is booked until you accept them. Choose **Approve All** to take the lot, or drag blocks to change them. If you connected Google Calendar, your events show as busy time.
 
 ## 4. Do the work, with a focus session
 
@@ -52,7 +52,7 @@ When you sit down to work, say:
 
 - "Start a focus session, I'm working on the report."
 
-You can also use **Start focus** on the Calendar. When you finish, say "I'm done focusing", or use **End focus**. Jarvis opens a short check-in. If you forgot to start one, say "I just did a one-hour focus session ending now." Jarvis records exactly what you say and never invents a session. While a focus block is running, your phone and Chrome can ask "What pulled you here?" when a tracked app or site opens; starting or ending a session tells the phone straight away. See [Mental health and focus](/modules/mental-health/). Planned focus blocks also count toward the planned minutes on the Focus page.
+You can also use **Start focus** on the Calendar. While a session runs, the top bar shows "Focusing" with the elapsed time and a **Finish** button. When you finish, say "I'm done focusing", or press **Finish** in the top bar. Jarvis opens a short check-in. If you forgot to start one, say "I just did a one-hour focus session ending now." Jarvis records exactly what you say and never invents a session. While a focus block is running, your phone and Chrome can ask "What pulled you here?" when a tracked app or site opens; starting or ending a session tells the phone straight away. See [Mental health and focus](/modules/mental-health/). Planned focus blocks also count toward the planned minutes on the Focus page.
 
 Mark a block done by saying "I finished that block," or tick it on the grid. To drop one, use **Cancel block** and give a reason if you like.
 

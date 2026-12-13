@@ -23,7 +23,17 @@ Tell Jarvis what you spent.
 
 Jarvis records it and shows an **Undo** button. You can also use **Add** on the [Money](/modules/money/) page and choose Expense, Refund, Income, Transfer, Investment or Family.
 
-## 2. Split a bill with My share
+## 2. Name a day's payments
+
+Money has no bulk selection. To tag, head or comment many rows at once, tell Jarvis which day and what it was:
+
+- "Saturday evening was a party."
+
+Jarvis matches the payments by date, not time of day, and changes the matching rows together with one **Undo**. If it picked the wrong rows, choose **Not these**. Jarvis puts them back and asks which ones you meant.
+
+When five or more untagged payments fall on one day, Money shows a **one occasion?** card for that day. **Name it** puts the day's reference into the conversation box, so you can say what it was. **Not together** hides the card for that day, with an **Undo**. Rows that Jarvis or the transaction drawer changed since the page loaded show "Tagged just now" or "Updated just now" until you reload.
+
+## 3. Split a bill with My share
 
 If you paid for others, only your part should count as spending. Say so:
 
@@ -45,7 +55,7 @@ Jarvis sets My share to 0 and writes "for dad" in the row's comment, so it never
 
 Jarvis doesn't keep a list of who owes you. The comment is the record.
 
-## 3. Check the month
+## 4. Check the month
 
 Ask:
 
@@ -58,15 +68,15 @@ Paying back a loan is not spending. A payment from your bank to your lender is c
 
 If you spend from a prepaid balance, such as a FASTag or your Amazon Pay balance, it has a wallet line in Today with its balance. If Jarvis has not seen the balance yet, tap **Set balance** and type it; after that, payments and top-ups move it for you. A wallet is **not part of Available**. When Amazon Pay emails you a payment, Jarvis books it on your Amazon Pay wallet; if your bank or card also reports the same payment, you still see one row. Topping up your Amazon Pay balance from your bank is **Moved between yours**, not spending.
 
-## 4. Answer "Needs a look"
+## 5. Answer "Needs a look"
 
 Sometimes Jarvis cannot settle a row, such as which Head a payment belongs to. Those rows wait for you. You see them in the bell, and on Money as a "+ waiting on you" button on the Spent tile, which opens **Needs a look**.
 
-1. Choose **Answer ›** on a row. The question opens beside the conversation.
+1. Choose **Answer ›** on a row. The question opens in the Pane on the right.
 2. Tap a one-tap answer. For a repeat payee, choose **Always for** that payee so Jarvis learns the rule.
 3. Or answer in conversation: "That Swiggy one is Dining, and always do that for Swiggy."
 
-## 5. Set up a Bill
+## 6. Set up a Bill
 
 A **Bill** is an upcoming charge Jarvis can set aside from Available. A credit card's next bill is a Bill too: Jarvis works it out for you (the statement's total due once read, otherwise the card's spends minus refunds for that cycle) and you never type it.
 

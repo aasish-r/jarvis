@@ -22,17 +22,17 @@ The Calendar is your day plan. It shows focus blocks and meetings on a time grid
 
 ## Where to find it
 
-Planner, then **Calendar**, at `/planner`. On desktop the conversation opens on the left with the page beside it; the **Jarvis** button in the top bar collapses it to a slim rail. On mobile it sits behind the conversation bar.
+Planner, then **Calendar**, at `/planner`. On desktop the conversation opens on the left with the page beside it; the chevron in its header folds it into a slim strip, and Ctrl+. toggles it. On mobile, open the conversation from the menu in the top bar.
 
 ## What you can do
 
 - **Read the day** in the daily time grid, in 30-minute rows.
 - **Create a slot** with **New slot**. Choose a type, a life area and whether it repeats ("Does not repeat" or a rule). Open a slot to edit it. Drag and resize blocks to change their time.
-- **Run a focus session.** **Start focus** begins an open-ended session, and **End focus · Nm** (minutes elapsed) closes it. About ten minutes after a planned focus block ends, you get one prompt to check in. Tapping it highlights the block so you can tick it or cancel it. While a focus block is running, opening a tracked app on your phone or a tracked site in Chrome asks what pulled you there; starting, finishing or changing the block tells your paired phone straight away, silently, so the pause starts and stops at once. Planned focus blocks count toward the planned minutes on the Focus page. Meetings never pause. See [Mental health and focus](/modules/mental-health/).
+- **Run a focus session.** **Start focus** begins an open-ended session. While it runs, the top bar shows "Focusing mm:ss" with a **Finish** button, and that button ends it. About ten minutes after a planned focus block ends, you get one prompt to check in. Tapping it highlights the block so you can tick it or cancel it. While a focus block is running, opening a tracked app on your phone or a tracked site in Chrome asks what pulled you there; starting, finishing or changing the block tells your paired phone straight away, silently, so the pause starts and stops at once. Planned focus blocks count toward the planned minutes on the Focus page. Meetings never pause. See [Mental health and focus](/modules/mental-health/).
 - **Resolve a block.** Mark it done, mark a missed past block as done, or **Cancel block**. Cancelling a repeating block lets you pick "This slot", "This and following" or "All slots", with an optional reason.
 - **Switch the view.** The header's **All / Work / Personal** switch filters the day by life area.
 - **Bring tasks onto the calendar.** Ask Jarvis, or use **Put today on the calendar** (below). Suggested tasks that don't fit say they're "still on your board".
-- **Get suggested times.** Use **Put today on the calendar** from the Whiteboard on [home](/modules/today/). Suggested blocks appear as ghosts. Nothing is booked until you accept them, one by one or with **Approve All**.
+- **Get suggested times.** Use **Put today on the calendar** from your board in the Pane (ask "What's on my board today?"). See [home](/modules/today/). Suggested blocks appear as ghosts. Nothing is booked until you accept them, one by one or with **Approve All**.
 - **Connect Google Calendar.** If it isn't connected, a setup card offers **Connect Google Calendar**, which takes you to **Settings › Connections**. Connected events appear as "Calendar event" blocks.
 
 Jarvis also keeps a weekly timetable (sleep, work, focus windows) that it uses behind the scenes. There is no screen for it yet, so you can't view or edit it here.
