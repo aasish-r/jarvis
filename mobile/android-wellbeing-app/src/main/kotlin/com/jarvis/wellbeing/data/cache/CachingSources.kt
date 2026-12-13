@@ -111,7 +111,7 @@ class CachingTodaySource(
  */
 fun fetchTodayOnline(prefs: android.content.SharedPreferences): TodayFetch {
     val slots = TodaySchedule.parse(TodayApi.getToday(prefs))
-    val board = TodaySchedule.parseTaskBoard(TodayApi.getTasks(prefs))
+    val board = TodaySchedule.parseTaskBoard(TodayApi.getHomeTasks(prefs))
     return TodayFetch(slots = slots, tasks = board.tasks, quotas = board.quotas)
 }
 

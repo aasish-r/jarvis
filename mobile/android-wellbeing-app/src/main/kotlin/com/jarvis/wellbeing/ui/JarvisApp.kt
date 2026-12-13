@@ -45,7 +45,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 /** A notification asked Chat to open one suggestion or check-back (#190, #536). */
 data class SeedRequest(val suggestionId: String, val opensSuggestion: Boolean, val serial: Long)
@@ -158,7 +157,7 @@ fun JarvisApp(
             JarvisHeader(
                 title = when (selected) {
                     JarvisTab.Jarvis -> "Jarvis"
-                    JarvisTab.Home -> HomeRows.heading(LocalDate.now())
+                    JarvisTab.Home -> JarvisTab.Home.label
                 },
                 large = selected == JarvisTab.Jarvis,
                 avatarLetter = "J",

@@ -148,8 +148,6 @@ fun ChatScreen(
         onOpenToday = onOpenToday,
         onApproveConfirmation = viewModel::approveConfirmation,
         onCancelConfirmation = viewModel::rejectConfirmation,
-        onAcceptJournalFallback = viewModel::acceptJournalFallback,
-        onDismissJournalFallback = viewModel::dismissJournalFallback,
         onOpenWeb = openWeb,
         onAttachmentSource = { source ->
             when (source) {

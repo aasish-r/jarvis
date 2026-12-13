@@ -89,20 +89,6 @@ interface ConversationActionsSource {
 }
 
 /**
- * The journal write behind the no-loss fallback (#138): when a Conversation turn
- * matches no Capability, its text is offered as a journal entry and accepting
- * writes a real `input_sources` record through the notes/journal domain.
- *
- * `PUT /api/journal/{date}` accepts a user JWT or a paired device token
- * (`get_user_from_jwt_or_device`, ADR-0029), so the phone saves with its device
- * token. A failure is surfaced and the text stays preserved.
- */
-interface JournalCaptureSource {
-    /** Upsert a journal entry for [date] holding [text]. */
-    suspend fun saveJournalEntry(date: LocalDate, text: String)
-}
-
-/**
  * The seeded coaching check-back (#190): opening a bell card appends the coach's
  * persisted question to the Conversation. The seed is user-initiated by
  * definition — the bell only pulls — and idempotent per staged check-back, so a
@@ -158,7 +144,7 @@ class ConversationClient(
     httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ConversationTurnSource, PendingSuggestionsSource, ConversationThreadSource,
-    ConversationActionsSource, JournalCaptureSource, CoachingSeedSource {
+    ConversationActionsSource, CoachingSeedSource {
     private val client = httpClient
 
     /**
@@ -400,35 +386,6 @@ class ConversationClient(
 
     /** Reject a staged destructive action (`POST /pending-actions/{id}/reject`). */
     override suspend fun rejectPending(id: String) = resolvePending(id, "reject")
-
-    /**
-     * Write the no-loss journal fallback (#138).
-     *
-     * Targets the journal domain's upsert route, `PUT /api/journal/{date}`, which
-     * admits the device token. A failed write surfaces the response detail.
-     *
-     * @throws ConversationException when the device is unpaired or the write fails.
-     */
-    override suspend fun saveJournalEntry(date: LocalDate, text: String) {
-        requireDeviceToken()
-        val body = JSONObject().put("text", text).toString()
-        val request = Request.Builder()
-            .url("$baseUrl/api/journal/$date")
-            .header("Authorization", "Bearer $deviceToken")
-            .header("Accept", "application/json")
-            .put(body.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-        withContext(ioDispatcher) {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val detail = response.body?.string().orEmpty()
-                    throw ConversationException(
-                        "Could not save to your journal (${response.code}): $detail",
-                    )
-                }
-            }
-        }
-    }
 
     /**
      * Open a coaching check-back (`POST
