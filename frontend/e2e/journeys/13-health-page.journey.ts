@@ -130,10 +130,10 @@ test("S7: Archive moves a card to the Hidden line and Show restores it; the menu
   const data = await healthPageData(page, headers);
   test.skip(data.cards.length < 1, "needs at least one Health card");
   const other = data.cards[0];
-  const state = [
-    ...before.cards.map((c) => ({ key: c.key, hidden: false })),
-    ...before.hidden.map((c) => ({ key: c.key, hidden: true })),
-  ];
+  // Leave nothing hidden, not the state found: putting a leftover back kept a
+  // stray hidden Weight card hidden for every later run, and S11's weigh-in
+  // then landed on the Hidden line (13 Dec 2026).
+  const keys = new Set([...data.cards, ...before.hidden].map((c) => c.key));
 
   try {
     await page.goto("/health");
@@ -154,11 +154,8 @@ test("S7: Archive moves a card to the Hidden line and Show restores it; the menu
       page.getByLabel(other.title, { exact: true }).first(),
     ).toBeVisible({ timeout: 15_000 });
   } finally {
-    for (const s of state) {
-      await placeCard(page, headers, s.key, {
-        pinned: false,
-        hidden: s.hidden,
-      });
+    for (const key of keys) {
+      await placeCard(page, headers, key, { pinned: false, hidden: false });
     }
   }
 });
@@ -188,6 +185,8 @@ test("S11: a first weigh-in told to Jarvis shows the Weight card without a reloa
 }) => {
   test.slow();
   const headers = await authHeaders(page);
+  // A Weight card hidden earlier would take the weigh-in to the Hidden line.
+  await placeCard(page, headers, "weight", { pinned: false, hidden: false });
   const before = await healthPageData(page, headers);
   test.skip(
     before.cards.some((c) => c.key === "weight"),
