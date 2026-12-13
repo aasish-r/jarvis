@@ -562,130 +562,23 @@ class ChatViewModelTest {
         assertTrue(thread.loads > loadsBefore)
     }
 
-    /**
-     * A turn source that also accepts journal writes, standing in for the paired
-     * device client's `JournalCaptureSource` (#138). Because it implements both
-     * interfaces, `ChatViewModel`'s `client as? JournalCaptureSource` cast
-     * resolves to it.
-     */
-    private class JournalSource(
-        private val fail: Boolean = false,
-    ) : ConversationTurnSource, JournalCaptureSource {
-        val saved = mutableListOf<Pair<java.time.LocalDate, String>>()
-
-        override suspend fun streamTurn(
-            message: String,
-            attachment: PendingAttachment?,
-            onEvent: (ConversationEvent) -> Unit,
-        ) {
-            onEvent(ConversationEvent.Token("Noted."))
-            onEvent(ConversationEvent.Done("m1"))
-        }
-
-        override suspend fun saveJournalEntry(date: java.time.LocalDate, text: String) {
-            if (fail) throw ConversationException("Could not save to your journal (401)")
-            saved += date to text
-        }
-    }
-
-    private fun journalViewModel(
-        source: JournalSource,
-    ) = ChatViewModel(
-        client = source,
-        threadSource = null,
-        clock = { now },
-        now = { OffsetDateTime.parse("2026-10-03T18:42:00+00:00") },
-        today = { java.time.LocalDate.of(2026, 10, 3) },
-    )
-
     @Test
-    fun anUnactionableTurnOffersTheJournalFallbackWithThePreservedText() = runTest(dispatcher) {
-        val vm = journalViewModel(JournalSource())
-
-        vm.onDraftChange("I keep circling the same worry about work.")
-        vm.send()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        val fallback = vm.state.value.journalFallback
-        assertNotNull(fallback)
-        assertEquals("I keep circling the same worry about work.", fallback!!.message)
-        assertEquals(java.time.LocalDate.of(2026, 10, 3), fallback.date)
-        assertEquals(JournalFallback.State.Offered, fallback.state)
-    }
-
-    @Test
-    fun aTurnThatRenderedAViewIsNotOffered() = runTest(dispatcher) {
+    fun aPlainAnswerTurnLeavesNoExtraCard() = runTest(dispatcher) {
+        // #577: a read-only answer must not grow a "save to journal" offer.
         val vm = ChatViewModel(
             client = ScriptedSource(
-                listOf(
-                    ConversationEvent.Token("Five due."),
-                    ConversationEvent.View(ViewComponent("tasks.list", "Task list", emptyMap())),
-                    ConversationEvent.Done("m1"),
-                ),
+                listOf(ConversationEvent.Token("You have five due."), ConversationEvent.Done("m1")),
             ),
             threadSource = null,
             clock = { now },
-            today = { java.time.LocalDate.of(2026, 10, 3) },
         )
 
         vm.onDraftChange("What's on my plate?")
         vm.send()
         dispatcher.scheduler.advanceUntilIdle()
 
-        assertNull(vm.state.value.journalFallback)
-    }
-
-    @Test
-    fun acceptingTheFallbackWritesTheJournalEntry() = runTest(dispatcher) {
-        val source = JournalSource()
-        val vm = journalViewModel(source)
-
-        vm.onDraftChange("A private thought.")
-        vm.send()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.acceptJournalFallback()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(listOf(java.time.LocalDate.of(2026, 10, 3) to "A private thought."), source.saved)
-        assertEquals(JournalFallback.State.Saved, vm.state.value.journalFallback?.state)
-    }
-
-    @Test
-    fun dismissingTheFallbackWritesNothingAndStaysQuiet() = runTest(dispatcher) {
-        val source = JournalSource()
-        val vm = journalViewModel(source)
-
-        vm.onDraftChange("Just thinking out loud.")
-        vm.send()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.dismissJournalFallback()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        assertTrue(source.saved.isEmpty())
-        assertEquals(JournalFallback.State.Dismissed, vm.state.value.journalFallback?.state)
-        // Dismissed offers are closed, so the card leaves the composer area.
-        assertFalse(vm.state.value.journalFallback!!.isOpen)
-    }
-
-    @Test
-    fun aFailedWriteKeepsTheTextAndAllowsRetry() = runTest(dispatcher) {
-        val source = JournalSource(fail = true)
-        val vm = journalViewModel(source)
-
-        vm.onDraftChange("A thought worth keeping.")
-        vm.send()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        vm.acceptJournalFallback()
-        dispatcher.scheduler.advanceUntilIdle()
-
-        val fallback = vm.state.value.journalFallback
-        assertEquals(JournalFallback.State.Failed, fallback?.state)
-        assertEquals("A thought worth keeping.", fallback?.message)
-        assertTrue(fallback!!.canRetry)
-        assertNotNull(vm.state.value.error)
+        assertTrue(vm.state.value.streamingViews.isEmpty())
+        assertNull(vm.state.value.error)
     }
 
     /** Records invocations and serves a scripted action outcome. */

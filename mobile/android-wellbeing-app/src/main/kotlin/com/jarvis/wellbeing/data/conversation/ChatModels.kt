@@ -110,12 +110,6 @@ data class ChatUiState(
      */
     val confirmations: Map<String, ConfirmationState> = emptyMap(),
     /**
-     * The no-loss journal fallback for a turn that applied no Capability (#138):
-     * the preserved user text plus its offer/dismiss/save state. Null when the
-     * last turn was actionable or has not completed.
-     */
-    val journalFallback: JournalFallback? = null,
-    /**
      * True when the device has no validated network (ADR-0031). The transcript
      * shown is then the read-only cache, and sending is disabled with a quiet
      * inline notice rather than a hard error — every new action needs network.

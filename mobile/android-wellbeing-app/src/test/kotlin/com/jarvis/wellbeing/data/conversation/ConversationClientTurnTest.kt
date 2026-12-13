@@ -56,22 +56,6 @@ class ConversationClientTurnTest {
     }
 
     @Test
-    fun journalFallbackSavesWithTheDeviceToken() = runTest {
-        // #577 AC15: PUT /api/journal/{date} admits device tokens
-        // (get_user_from_jwt_or_device), so Save to journal goes there directly.
-        val capture = CapturingHttpClient()
-        val client = capture.newClient()
-
-        client.saveJournalEntry(java.time.LocalDate.parse("2026-12-13"), "a thought")
-
-        val request = capture.lastRequest!!
-        assertEquals("PUT", request.method)
-        assertEquals("https://example.test/api/journal/2026-12-13", request.url.toString())
-        assertEquals("Bearer tok", request.header("Authorization"))
-        assertEquals("a thought", JSONObject(request.bodyText()).getString("text"))
-    }
-
-    @Test
     fun missingContentTypeDefaultsToJpeg() = runTest {
         val file = File.createTempFile("jarvis-attachment", ".jpg")
         file.writeBytes(byteArrayOf(7, 8, 9))

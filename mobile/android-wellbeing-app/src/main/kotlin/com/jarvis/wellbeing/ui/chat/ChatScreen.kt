@@ -100,8 +100,6 @@ fun ChatScreen(
     onOpenToday: () -> Unit = {},
     onApproveConfirmation: (String) -> Unit = {},
     onCancelConfirmation: (String) -> Unit = {},
-    onAcceptJournalFallback: () -> Unit = {},
-    onDismissJournalFallback: () -> Unit = {},
     onOpenWeb: (path: String) -> Unit = {},
     onAttachmentSource: (AttachmentSource) -> Unit = {},
     onAttachmentCleared: () -> Unit = {},
@@ -223,16 +221,6 @@ fun ChatScreen(
         // — the transcript and day are still readable, but sending needs network.
         if (uiState.offline) {
             OfflineRow()
-        }
-
-        // The no-loss fallback (#138): after a turn that matched no Capability,
-        // preserve the input and offer to save it as a journal entry.
-        uiState.journalFallback?.takeIf { it.isVisible }?.let { fallback ->
-            JournalFallbackCard(
-                fallback = fallback,
-                onAccept = onAcceptJournalFallback,
-                onDismiss = onDismissJournalFallback,
-            )
         }
 
         if (uiState.prompts.isNotEmpty()) {
