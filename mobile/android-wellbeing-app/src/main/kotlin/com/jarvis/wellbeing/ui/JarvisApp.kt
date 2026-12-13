@@ -2,6 +2,10 @@ package com.jarvis.wellbeing.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -56,6 +60,7 @@ data class SeedRequest(val suggestionId: String, val opensSuggestion: Boolean, v
  * tab, including a warm tap while the app is open (AC14). [seed] asks Chat to
  * open a suggestion or check-back.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun JarvisApp(
     tabRequest: TabRequest? = null,
@@ -163,17 +168,23 @@ fun JarvisApp(
             )
         },
         bottomBar = {
-            JarvisBottomBar(
-                selected = selected,
-                onSelect = { selectedIndex = it.ordinal },
-            )
+            // Like a messaging app: the tab bar steps aside while the keyboard is up, so the
+            // composer sits directly on the keyboard.
+            if (!WindowInsets.isImeVisible) {
+                JarvisBottomBar(
+                    selected = selected,
+                    onSelect = { selectedIndex = it.ordinal },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                // Screens add imePadding(); only the keyboard height not already in innerPadding.
+                .consumeWindowInsets(innerPadding),
         ) {
             when (selected) {
                 JarvisTab.Jarvis -> ChatScreen(
