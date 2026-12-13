@@ -155,7 +155,7 @@ More about this area: [Money](/modules/money/).
 
 | Action | What it does | Kind |
 | --- | --- | --- |
-| `finance.summary` | Money available until payday and after salary, this month's spent, invested, income, moved and family, CAS holdings, loans owed (pledge cover, EMI), wallet balances and spend, and spending by month and Head. | Answers |
+| `finance.summary` | Money available until payday and after salary, with the upcoming bills it sets aside (can I afford my bills?), this month's spent, invested, income, moved and family, CAS holdings, loans owed (pledge cover, EMI), wallet balances and spend, and spending by month and Head. | Answers |
 | `finance.list_transactions` | List/search expenses by date, Head, tag, type, account, one-off or text (also Comments: 'for dad'), with the net total. | Answers |
 | `finance.log_expense` | Record a new expense or investment. | Does it right away |
 | `finance.update_expense` | Fix an expense or answer one that needs a look (answer=, or fields + status 'posted'; no id: the open one). | Does it right away |

@@ -726,3 +726,26 @@ def test_attach_tasks_to_a_running_focus_session_surfaces_the_slot_update():
         assert payload["status"] == "loaded", query
         assert "planner__update_slot" in [match["tool"] for match in payload["matches"]], query
         assert "planner__update_slot" in _tool_names(discovery.tool_definitions()), query
+
+
+def test_a_bills_question_finds_the_read_that_sets_bills_aside():
+    """Staging 2026-12-13 (e2e Money S8): "can I afford next month's bills?" got
+    "I don't see any upcoming bills".
+
+    The model searched ``bills budget upcoming payments``; finance.summary, whose
+    after-salary answer sets the bills due aside, was described without the word
+    "bills", so only finance.annotate_transactions matched and the model answered
+    from transactions. The description now carries the user's words.
+    """
+    registry = build_default_registry()
+
+    for query in (
+        "bills budget upcoming payments",
+        "can I afford next month's bills",
+        "upcoming bills",
+    ):
+        discovery = ToolDiscovery(registry)
+        payload = discovery.search({"query": query})
+
+        assert payload["status"] == "loaded", query
+        assert "finance__summary" in [match["tool"] for match in payload["matches"]], query

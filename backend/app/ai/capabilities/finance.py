@@ -320,7 +320,8 @@ finance_summary_capability = Capability(
     # The answer is this read's prose, not a write: its figures are not claims.
     reports=True,
     description=(
-        "Money available until payday and after salary, this month's "
+        "Money available until payday and after salary, with the upcoming bills it sets "
+        "aside (can I afford my bills?), this month's "
         "spent, invested, income, moved and family, CAS holdings, loans owed (pledge "
         "cover, EMI), wallet balances and spend, and spending by month and Head; "
         "head/tag/direction/months filter the trends like the Money page."
