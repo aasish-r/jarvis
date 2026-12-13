@@ -817,6 +817,8 @@ async def _run_finish_focus(
         block = await get_running_focus(context.db, context.user_id)
         if block is None or block.block_type != "focus":
             raise ValueError("No focus session is running.")
+    # A session started with a length keeps that planned end; undo restores it.
+    planned_end = block.ends_at
     finished = await finish_focus_session(context.db, context.user_id, block)
     started_at = _as_utc(finished.starts_at)
     ended_at = _as_utc(finished.ends_at) if finished.ends_at is not None else started_at
@@ -846,7 +848,11 @@ async def _run_finish_focus(
         views=[session_resolution_view(finished, None, tz)],
         undo=UndoSpec(
             capability="planner.restore_slot",
-            params={"block_id": finished.id, "status": "in_progress", "ends_at": None},
+            params={
+                "block_id": finished.id,
+                "status": "in_progress",
+                "ends_at": jsonable(planned_end),
+            },
         ),
     )
 
@@ -855,8 +861,8 @@ finish_focus_capability = Capability(
     name="planner.finish_focus",
     label="Finish focus session",
     description=(
-        "Finish the running focus session and open its check-in; report the "
-        "output's summary. Applies immediately; undoable."
+        "Finish (end, stop or cancel) the running focus session and open its "
+        "check-in; report the output's summary. Applies immediately; undoable."
     ),
     input_schema=FinishFocusInput,
     output_schema=FinishFocusOutput,

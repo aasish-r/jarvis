@@ -60,6 +60,17 @@ async def _block(db, user_id: str, *, start_min: int, end_min: int | None, **fie
     return block
 
 
+async def _midday(db, user) -> None:
+    """Put the owner's clock near local noon so blocks an hour or two away stay
+    on today (the context lists today's windows; the default IST day ends at
+    18:30 UTC, which made these tests fail in the evening)."""
+    offset = (12 - datetime.now(UTC).hour) % 24
+    if offset > 14:
+        offset -= 24
+    user.timezone = f"Etc/GMT{-offset:+d}" if offset else "UTC"
+    await db.flush()
+
+
 async def _track(db, user_id: str, **fields) -> WellbeingTrackedDomain:
     item = WellbeingTrackedDomain(user_id=user_id, **fields)
     db.add(item)
@@ -116,6 +127,7 @@ async def _pauses(db, user_id: str) -> list[FocusPause]:
 
 async def test_context_with_no_block_running_says_so(client, db, sample_user):
     device = await _pair_device(client, sample_user.id)
+    await _midday(db, sample_user)
     await _block(db, sample_user.id, start_min=60, end_min=120, title="Later block")
     await _block(db, sample_user.id, start_min=-10, end_min=30, block_type="meeting")
     await _block(db, sample_user.id, start_min=-10, end_min=30, status="done")
@@ -138,6 +150,7 @@ async def test_context_with_no_block_running_says_so(client, db, sample_user):
 
 async def test_context_names_the_running_planned_block_and_minutes_left(client, db, sample_user):
     device = await _pair_device(client, sample_user.id)
+    await _midday(db, sample_user)
     running = await _block(db, sample_user.id, start_min=-20, end_min=25)
     later = await _block(db, sample_user.id, start_min=90, end_min=150, title="Reply to Arun")
     await _block(db, sample_user.id, start_min=-120, end_min=-60, title="Already over")
@@ -171,6 +184,21 @@ async def test_context_treats_a_started_focus_session_as_running(client, db, sam
     now = datetime.fromisoformat(body["now"])
     assert timedelta(minutes=59) <= ends - now <= timedelta(minutes=61)
     assert body["minutes_left"] is None
+
+
+async def test_a_session_past_its_planned_length_still_runs_until_finished(client, db, sample_user):
+    """#577: a session started with a length stays the running one until Finish."""
+    device = await _pair_device(client, sample_user.id)
+    session = await _block(
+        db, sample_user.id, start_min=-40, end_min=-15, status="in_progress", title="Focus session"
+    )
+
+    body = (await client.get("/api/mental/pause/context", headers=device)).json()
+
+    assert body["running"]["time_block_id"] == session.id
+    assert body["running"]["source"] == "session"
+    ends = datetime.fromisoformat(body["running"]["ends_at"])
+    assert ends > datetime.fromisoformat(body["now"])
 
 
 async def test_context_carries_this_weeks_change_from_last_weeks_review(client, db, sample_user):

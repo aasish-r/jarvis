@@ -58,7 +58,7 @@ Owns the focus system: the Focus page's read models (the day dashboard/overview 
 
 **Windows.**
 - A planned focus block (`block_type="focus"`, `status="planned"`) pauses from its `starts_at` to its `ends_at`. A block ticked done or dropped stops pausing, and meetings never pause.
-- A focus session (`in_progress`, no end) pauses until it is finished. Its end is unknown, so the context gives it a rolling `ends_at` 60 minutes ahead (`SESSION_HORIZON_MINUTES`) and `minutes_left: null`; devices refresh on their own cadence.
+- A focus session (`in_progress`) pauses until it is finished. Its `ends_at` in the context is its planned end while that is ahead (a session started with a length, #577), else a rolling end 60 minutes ahead (`SESSION_HORIZON_MINUTES`), so it stays `running` past its planned length until Finish; `minutes_left` is always `null`; devices refresh on their own cadence. The phone header chip shows `running` only when its `source` is `session` (the one block Finish ends).
 - When a session and a planned block overlap, the session counts as running. When planned blocks overlap, the one that started latest counts.
 - `windows` lists today's focus windows that haven't ended (the session first, then planned blocks in start order) so a device can decide offline. With nothing running, `running` is `null` and devices show nothing.
 

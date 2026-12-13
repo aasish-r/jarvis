@@ -11,10 +11,22 @@ class RunningFocusTest {
     fun parsesTheRunningWindow() {
         val focus = RunningFocus.parse(
             """{"now":"2026-12-13T10:42:00Z","running":{"time_block_id":"slot-1","title":"Jarvis UX revamp",""" +
-                """"starts_at":"2026-12-13T10:00:00+00:00","ends_at":"2026-12-13T11:30:00+00:00"}}""",
+                """"starts_at":"2026-12-13T10:00:00+00:00","ends_at":"2026-12-13T11:30:00+00:00","source":"session"}}""",
         )
         assertEquals("slot-1", focus?.slotId)
         assertEquals("Jarvis UX revamp", focus?.title)
+    }
+
+    @Test
+    fun aPlannedBlockThatIsPausingIsNotTheRunningSession() {
+        // #577 P10: the chip shows only the running session (the one Finish
+        // ends); a planned focus block covering now pauses apps but has no chip.
+        assertNull(
+            RunningFocus.parse(
+                """{"running":{"time_block_id":"slot-2","title":"Deep work",""" +
+                    """"starts_at":"2026-12-13T10:00:00+00:00","ends_at":"2026-12-13T11:30:00+00:00","source":"planned"}}""",
+            ),
+        )
     }
 
     @Test

@@ -1045,7 +1045,34 @@ async def create_focus_session(
         await db.refresh(block)
         logger.info("Focus session logged id=%s user=%s", block.id, user_id)
         await _emit_day_effects(db, user_id, block, momentum=True)
+    elif _as_utc(starts_at) <= resolved_now + _FOCUS_SESSION_END_TOLERANCE:
+        await _start_created_session(db, user_id, block)
     return block
+
+
+async def _start_created_session(db: AsyncSession, user_id: str, block: TimeBlock) -> None:
+    """Make a session whose window has begun the one running session (#577).
+
+    "Start a 25 minute focus session" is a running Focus session everywhere:
+    the chips, Finish and ``planner.finish_focus`` all read the one
+    ``in_progress`` block (``get_running_focus``). It keeps its planned end as
+    the intended length; Finish stamps the real one. When another session is
+    already running the new one stays ``planned`` (one running session).
+    """
+    if await get_running_focus(db, user_id) is not None:
+        return
+    try:
+        async with db.begin_nested():
+            block.status = "in_progress"
+            await db.flush()
+    except IntegrityError:
+        block.status = "planned"
+        return
+    await sync_slot_notifications(db, block)
+    await send_focus_window(db, user_id, block.id)
+    await db.refresh(block)
+    logger.info("Focus session started from a length id=%s user=%s", block.id, user_id)
+    await _emit_day_effects(db, user_id, block)
 
 
 async def _normalize_slot_datetimes(db: AsyncSession, user_id: str, data: dict) -> None:

@@ -14,9 +14,10 @@
 
 Windows. A planned focus block pauses between its ``starts_at`` and ``ends_at``
 while it is still ``planned``; a block ticked done or dropped stops pausing. A
-focus session (``in_progress``, no end) pauses until it is finished; because its
-end is unknown, the context gives it a rolling end ``SESSION_HORIZON_MINUTES``
-ahead and no ``minutes_left``, and devices refresh the context on their own
+focus session (``in_progress``) pauses until it is finished; it ends at its
+planned end while that is ahead (a session started with a length), else the
+context gives it a rolling end ``SESSION_HORIZON_MINUTES`` ahead, and never a
+``minutes_left``, and devices refresh the context on their own
 cadence. Nothing outside these windows ever pauses.
 """
 
@@ -143,9 +144,11 @@ async def _focus_windows(db: AsyncSession, user_id: str, now: datetime) -> list[
     if session is not None:
         starts = _utc(session.starts_at)
         horizon = now + timedelta(minutes=SESSION_HORIZON_MINUTES)
-        ends = _utc(session.ends_at) if session.ends_at is not None else horizon
-        if ends > now:
-            windows.append(_Window(session, starts, ends, "session"))
+        # A session runs until Finish: its planned end while that is ahead,
+        # then the rolling horizon (#577; one running session everywhere).
+        planned_end = _utc(session.ends_at) if session.ends_at is not None else None
+        ends = planned_end if planned_end is not None and planned_end > now else horizon
+        windows.append(_Window(session, starts, ends, "session"))
     planned = (
         (
             await db.execute(

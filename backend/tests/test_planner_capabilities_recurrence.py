@@ -385,6 +385,33 @@ async def test_finish_focus_resolves_and_undo_restores_running(db, sample_user):
     assert restored.ends_at is None
 
 
+async def test_a_focus_session_with_a_length_is_the_one_jarvis_finishes(db, sample_user):
+    """Phone P10 (#577): "start a 25 minute focus session", then "finish my
+    focus session" ends that session; undo brings it back running."""
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_focus_session",
+        CreateFocusSessionInput(duration_minutes=25),
+    )
+    block_id = created.output["block_id"]
+    planned_end = (await get_slot(db, sample_user.id, block_id)).ends_at
+    assert (await get_slot(db, sample_user.id, block_id)).status == "in_progress"
+
+    result = await _run(db, sample_user, "planner.finish_focus", FinishFocusInput())
+
+    assert result.output["block_id"] == block_id
+    assert (await get_slot(db, sample_user.id, block_id)).status == "done"
+
+    restore = _registry().get("planner.restore_slot")
+    await restore.run(
+        _context(db, sample_user), restore.input_schema.model_validate(result.undo.params)
+    )
+    restored = await get_slot(db, sample_user.id, block_id)
+    assert restored.status == "in_progress"
+    assert restored.ends_at == planned_end
+
+
 async def test_finish_focus_without_a_running_session_is_rejected(db, sample_user):
     with pytest.raises(ValueError, match="No focus session"):
         await _run(db, sample_user, "planner.finish_focus", FinishFocusInput())

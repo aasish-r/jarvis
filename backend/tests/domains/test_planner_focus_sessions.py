@@ -203,7 +203,9 @@ async def test_undo_start_focus_is_a_noop_for_unknown_finished_and_planned_block
     done = await create_focus_session(
         db, sample_user.id, {"duration_minutes": 60, "ends_at": now}, now=now
     )
-    planned = await create_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=now)
+    planned = await create_focus_session(
+        db, sample_user.id, {"duration_minutes": 30, "starts_at": now + timedelta(hours=1)}, now=now
+    )
     assert (done.status, planned.status) == ("done", "planned")
 
     begin_effects()
@@ -272,9 +274,42 @@ async def test_create_focus_session_with_only_a_duration_starts_now(db, sample_u
     now = datetime(2026, 10, 20, 15, 0, tzinfo=UTC)
     block = await create_focus_session(db, sample_user.id, {"duration_minutes": 30}, now=now)
 
-    assert block.status == "planned"
+    # "Start a 30 minute focus session" is the running session (#577): Finish,
+    # the chips and Jarvis all read the one in_progress block.
+    assert block.status == "in_progress"
     assert block.starts_at.replace(tzinfo=UTC) == now
     assert block.ends_at - block.starts_at == timedelta(minutes=30)
+
+
+async def test_a_focus_session_started_from_chat_is_the_running_one_and_finishes(
+    client, db, auth_and_user
+):
+    """Phone P10 (#577): a session made with a length starts now, reads as the
+    running session, and the device Finish route ends it."""
+    from app.domains.planner.service import get_running_focus
+
+    headers, user_id = auth_and_user
+    block = await create_focus_session(db, user_id, {"duration_minutes": 25})
+    await db.commit()
+
+    running = await get_running_focus(db, user_id)
+    assert running is not None and running.id == block.id
+
+    finished = await client.post(f"/api/planner/focus-sessions/{block.id}/finish", headers=headers)
+    assert finished.status_code == 200, finished.text
+    assert finished.json()["status"] == "done"
+    db.expire_all()
+    assert await get_running_focus(db, user_id) is None
+
+
+async def test_create_focus_session_now_keeps_an_already_running_session_alone(db, sample_user):
+    from app.domains.planner.service import get_running_focus, start_focus_session
+
+    running, _ = await start_focus_session(db, sample_user.id)
+    block = await create_focus_session(db, sample_user.id, {"duration_minutes": 25})
+
+    assert block.status == "planned"
+    assert (await get_running_focus(db, sample_user.id)).id == running.id
 
 
 async def test_create_focus_session_rejects_a_window_shorter_than_its_duration(db, sample_user):

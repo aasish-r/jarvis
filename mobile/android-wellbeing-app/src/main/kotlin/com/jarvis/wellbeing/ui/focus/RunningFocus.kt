@@ -7,7 +7,8 @@ import java.time.OffsetDateTime
  * The Focus session running now, as the header chip shows it (#577 AC7, G5):
  * "● Focusing mm:ss · Finish". Read from `running` in
  * `GET /api/mental/pause/context` (the device-token focus read the pause
- * already uses); Finish posts `POST /api/planner/focus-sessions/{slotId}/finish`.
+ * already uses) when its source is `session`, the same `in_progress` block the
+ * web chip and Jarvis call running; the clock counts up (elapsed). Finish posts `POST /api/planner/focus-sessions/{slotId}/finish`.
  */
 data class RunningFocus(
     val slotId: String,
@@ -19,6 +20,9 @@ data class RunningFocus(
         fun parse(json: String): RunningFocus? {
             val root = runCatching { JSONObject(json) }.getOrNull() ?: return null
             val running = root.optJSONObject("running") ?: return null
+            // Only the running session (`in_progress`) is the one Finish ends;
+            // a planned block covering now pauses apps but shows no chip.
+            if (running.optString("source") != "session") return null
             val id = running.optString("time_block_id").takeIf { it.isNotBlank() } ?: return null
             val startsAt = running.optString("starts_at").takeIf { it.isNotBlank() } ?: return null
             val startedAtMs = runCatching {
