@@ -180,9 +180,9 @@ async def test_list_backlog(client, auth_and_user, db):
     db.add_all([t1, t2, t3, t4])
     await db.flush()
 
-    res = await client.get("/api/tasks/backlog", headers=headers)
-    assert res.status_code == 200
-    titles = [t["title"] for t in res.json()]
+    from app.domains.tasks.service import list_backlog
+
+    titles = [t.title for t in await list_backlog(db, user_id)]
     assert "Backlog item" in titles
     assert "Overdue" in titles
     assert "Scheduled future" not in titles

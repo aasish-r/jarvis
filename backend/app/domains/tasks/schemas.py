@@ -336,11 +336,6 @@ class ParsedTaskResponse(BaseModel):
         return cleaned if cleaned.get("freq") else None
 
 
-class PlanWeekResponse(BaseModel):
-    week_summary: str
-    arrangements: list[dict]
-
-
 class BoardResponse(BaseModel):
     pending_review: list[TaskResponse]
     confirmed: list[TaskResponse]
@@ -467,12 +462,3 @@ class WhiteboardRead(BaseModel):
     #: Recent Missed/owed evidence for recurring series, so a closed day does not
     #: vanish without a trace (additive; the board renders one quiet line each).
     evidence: list[BoardEvidence] = Field(default_factory=list)
-
-
-class InsightResponse(BaseModel):
-    type: str
-    severity: str
-    message: str
-    detail: str | None = None
-    task_id: str | None = None
-    date: str | None = None

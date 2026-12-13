@@ -165,7 +165,6 @@ The refactor froze every cross-cutting interface behind one named seam. Contract
 | View payload schemas | `ai/capabilities/views.py` — `ViewComponentSpec.params_schema` validated in `render()` for every emission and `view.show` | 0012 amendment |
 | Structured LLM calls | `ai/runner.py` — `LLMTask[Input, Output]` | 0014 |
 | Turn policies | `ai/assistant.py` — `ClaimCorrection`, `LimitationCapture`, `ViewDedup`, `confirmation_view`, `persist_turn` | 0015 |
-| Widget routes | `widgets/registry.py` — `WidgetDef`; the router mounts one route per registration | 0016 |
 | Cross-domain reads | `core/cross_domain_reads.py` | 0020 |
 | Owned-resource routers | `core/resource_router.py::owned_resource_router` over `core/owner_scoped.py` | 0021 |
 | Pending actions | `core/pending.py::PendingStore` (Conversation) | 0022 |
@@ -224,5 +223,5 @@ service (`domains/tasks/creation.py::creation_undo`), not a second mapping.
 
 ## Historical notes
 
-- The **Companion Rail** (`frontend/src/widgets/`, `components/CompanionRail.tsx`) was deleted in the refactor (ADR-0017); the Conversation and Side Panel replaced it. Read-only aggregations survive as backend Widgets (`app/widgets/registry.py`, ADR-0016) and as View Components.
+- The **Companion Rail** (`frontend/src/widgets/`, `components/CompanionRail.tsx`) was deleted in the refactor (ADR-0017); the Conversation and Side Panel replaced it. Read-only aggregations survive as View Components; the backend Widgets (ADR-0016) were deleted in #578.
 - The **legacy `ExtractionEngine` + second dedupe judge** were deleted in phase B of #311 (ADR-0051 addendum). What remains is the typed capture-and-review pipeline described above; historical data in `input_sources` is retained and readable.

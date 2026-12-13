@@ -16,7 +16,7 @@ from app.domains.comments.models import TaskComment
 from app.domains.goals.models import Goal
 from app.domains.notifications.service import cancel_by_ref, schedule
 from app.domains.tasks.events_service import log_event
-from app.domains.tasks.models import Task, TaskSeries
+from app.domains.tasks.models import CLOSED_STATUSES, Task, TaskSeries
 from app.domains.tasks.quota import (
     CADENCE_DATE_SET,
     CADENCE_QUOTA,
@@ -75,7 +75,7 @@ class DuplicateQuotaLogError(ValueError):
 #: Statuses a task can still carry while unscheduled and owed by a day.
 PLANNABLE_STATUSES = ("pending_review", "confirmed")
 #: Statuses that close an occurrence's day: the row is evidence, not editable plan.
-OCCURRENCE_RESOLVED_STATUSES = ("done", "skipped")
+OCCURRENCE_RESOLVED_STATUSES = CLOSED_STATUSES
 
 
 def is_open_occurrence(task: Task) -> bool:
@@ -164,7 +164,7 @@ def _apply_task_filter(query, filters: TaskFilter | None):
     if filters is None:
         return query
     if filters.status == "open":
-        query = query.where(Task.status != "done")
+        query = query.where(Task.status.not_in(CLOSED_STATUSES))
     elif filters.status is not None:
         query = query.where(Task.status == filters.status)
     if filters.priority is not None:
@@ -198,8 +198,12 @@ def _apply_task_filter(query, filters: TaskFilter | None):
     elif filters.recurring is False:
         query = query.where(Task.series_id.is_(None))
     if filters.query:
-        pattern = f"%{filters.query}%"
-        query = query.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+        query = query.where(
+            or_(
+                Task.title.icontains(filters.query, autoescape=True),
+                Task.description.icontains(filters.query, autoescape=True),
+            )
+        )
     if filters.ids is not None:
         # An explicit selection: an empty list is a real "match nothing" value,
         # not an absent predicate, so composed filters cannot widen it.
@@ -636,6 +640,18 @@ async def update_task_series(
     return series
 
 
+async def _quota_completions_spent(
+    db: AsyncSession, series: TaskSeries, *, excluding: Task | None = None
+) -> int:
+    """Completions already counted against a series total (sum of ``quota_count``)."""
+    stmt = select(sa_func.coalesce(sa_func.sum(sa_func.coalesce(Task.quota_count, 1)), 0)).where(
+        Task.series_id == series.id, Task.status == "done", Task.deleted_at.is_(None)
+    )
+    if excluding is not None:
+        stmt = stmt.where(Task.id != excluding.id)
+    return int((await db.execute(stmt)).scalar_one())
+
+
 async def log_quota_occurrence(
     db: AsyncSession, user_id: str, series: TaskSeries, day: date, count: int = 1
 ) -> Task:
@@ -666,47 +682,40 @@ async def log_quota_occurrence(
         select(Task).where(Task.series_id == series.id, Task.scheduled_date == day)
     )
     existing = existing_result.scalar_one_or_none()
+    # The series total caps the *sum* of counted completions, so a two-session
+    # day cannot run past it (and a day's row replaced by this log is not
+    # counted twice).
+    was_done = existing is not None and existing.status == "done" and existing.deleted_at is None
+    # A revived (skipped or soft-deleted) day starts its count afresh.
+    base = (existing.quota_count or 1) if existing is not None and was_done else 0
+    spent = await _quota_completions_spent(db, series, excluding=existing) + base
+    if series.count is not None:
+        remaining = series.count - spent
+        if remaining < 1:
+            raise ValueError("this quota has reached its total number of completions")
+        count = min(count, remaining)
     if existing is not None:
-        if existing.deleted_at is None:
-            # Two sessions in one day: one row, counted. The log is still the
-            # ordinary done row, so reads sum ``quota_count`` rather than rows.
-            existing.quota_count = (existing.quota_count or 1) + count
-            if existing.quota_target is None:
-                existing.quota_target = series.target_count
-            if existing.status != "done" or existing.completed_at is None:
-                existing.status = "done"
-                existing.completed_at = datetime.now(UTC)
-                existing.auto_skipped_at = None
-            await db.flush()
-            await db.refresh(existing)
-            write_effect(EffectResource.tasks)
-            logger.info(
-                "Quota completion counted id=%s series=%s count=%d",
-                existing.id,
-                series.id,
-                existing.quota_count,
-            )
-            return existing
-        # Undo then log again: the unique index keeps the soft-deleted row's
-        # slot, so re-logging restores that row instead of colliding with it.
         existing.deleted_at = None
-        existing.status = "done"
-        existing.completed_at = datetime.now(UTC)
-        existing.quota_target = series.target_count
-        existing.quota_count = count
+        existing.quota_count = base + count
+        existing.quota_target = (
+            existing.quota_target
+            if was_done and existing.quota_target is not None
+            else series.target_count
+        )
+        # The one status rule: stamps completed_at and clears auto_skipped_at.
+        await apply_status_transition(db, existing, "done")
+        if existing.completed_at is None or not was_done:
+            existing.completed_at = datetime.now(UTC)
         await db.flush()
         await db.refresh(existing)
         write_effect(EffectResource.tasks)
-        logger.info("Quota completion restored id=%s series=%s", existing.id, series.id)
-        return existing
-    if series.count is not None:
-        spent_result = await db.execute(
-            select(sa_func.count())
-            .select_from(Task)
-            .where(Task.series_id == series.id, Task.status == "done", Task.deleted_at.is_(None))
+        logger.info(
+            "Quota completion counted id=%s series=%s count=%d",
+            existing.id,
+            series.id,
+            existing.quota_count,
         )
-        if int(spent_result.scalar_one()) >= series.count:
-            raise ValueError("this quota has reached its total number of completions")
+        return existing
     data = _occurrence_data(series, day)
     data["status"] = "done"
     data["completed_at"] = datetime.now(UTC)

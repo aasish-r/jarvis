@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.ai.schemas import ExtractedItem
 from app.core.models import InputSource
 from app.domains.fitness.weight_models import WeightLog
+from app.domains.goals.models import GoalProgress
 from app.domains.suggestions import service
 from app.domains.suggestions.models import Suggestion
 from app.domains.tasks.models import Task
@@ -980,10 +981,14 @@ async def test_approve_goal_progress_creates_progress_record(client, db):
     assert res.status_code == 200
     assert res.json()["created_record"]["table"] == "goal_progress"
 
-    progress = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
-    assert len(progress.json()) == 1
+    progress = (
+        (await db.execute(select(GoalProgress).where(GoalProgress.goal_id == goal_id)))
+        .scalars()
+        .all()
+    )
+    assert len(progress) == 1
     # A legacy suggestion still carrying a mood rating accepts; the note has none.
-    assert "sentiment" not in progress.json()[0]
+    assert not hasattr(progress[0], "sentiment")
 
 
 @pytest.mark.asyncio
@@ -1020,8 +1025,16 @@ async def test_approve_goal_progress_uses_journal_date(client, db):
     response = await client.post(f"/api/suggestions/{suggestion.id}/approve", headers=headers)
 
     assert response.status_code == 200
-    progress = await client.get(f"/api/goals/{goal_res.json()['id']}/progress", headers=headers)
-    assert progress.json()[0]["date"] == "2026-09-02"
+    progress = (
+        (
+            await db.execute(
+                select(GoalProgress).where(GoalProgress.goal_id == goal_res.json()["id"])
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert progress[0].date == date(2026, 9, 2)
 
 
 @pytest.mark.asyncio

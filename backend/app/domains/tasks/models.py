@@ -21,6 +21,16 @@ from app.core.models import OwnedBase, TimestampMixin
 
 LifeArea = Literal["work", "personal"]
 
+#: The one meaning of "closed": a task that has left the open plan. A task is
+#: *open* exactly when its status is not in this tuple (so a skipped task is not
+#: open). Every open/closed filter, board zone and coaching read imports this.
+CLOSED_STATUSES = ("done", "skipped")
+
+
+def is_open_status(status: str | None) -> bool:
+    """True when ``status`` is still part of the open plan."""
+    return status not in CLOSED_STATUSES
+
 
 class TaskSeries(OwnedBase, TimestampMixin):
     """The internal anchor of a repeating task (never a user-visible noun).

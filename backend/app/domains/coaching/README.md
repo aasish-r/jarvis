@@ -77,7 +77,7 @@ push and no prompt are wired here.
 - `board_rank.py` — the model-ranked Coach order for the SOMEDAY drawer (#6,
   round 2): grounded facts for every owned SOMEDAY card, one validated LLM call,
   strict exact-id coverage, and the deterministic whiteboard coach order as the
-  fallback. Read-only: no writes at all.
+  fallback. A markdown-fenced JSON answer is accepted (shared `strip_json_fences`); a rejected answer is logged at warning with its traceback. Read-only: no writes at all.
 - `board.py` — the board's deterministic observe read (#222/#229): at most one
   digest/quiet-tier observation (reusing the selection contract), one ambient
   line for the overcommitted day shape, up to two suggestions per destination
