@@ -245,6 +245,8 @@ export const queryKeys = {
       ["mental", "focus-dashboard", date] as const,
     focusOverview: (date: IsoDate, weeks = 2): QueryKey =>
       ["mental", "focus-overview", date, weeks] as const,
+    focusDay: (date: IsoDate): QueryKey =>
+      ["mental", "focus-day", date] as const,
     focusWeek: (start: IsoDate, period: "week" | "month"): QueryKey =>
       ["mental", "focus-week", start, period] as const,
   },

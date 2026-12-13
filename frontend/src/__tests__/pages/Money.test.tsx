@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { takeComposerSeed } from "../../lib/composerSeed";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -2117,10 +2118,6 @@ describe("Money: tell Jarvis instead of selecting", () => {
 
   it("asks the grouped question and Name it puts the reference in the Jarvis box", async () => {
     vi.mocked(listOccasions).mockResolvedValue([OCCASION]);
-    const seeded = vi.fn();
-    window.addEventListener("jarvis:rail-draft", (event) =>
-      seeded((event as CustomEvent<string>).detail),
-    );
     renderMoney();
 
     expect(
@@ -2130,7 +2127,7 @@ describe("Money: tell Jarvis instead of selecting", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Name it" }));
 
-    expect(seeded).toHaveBeenCalledWith("5 payments · Sat 12 Dec evening");
+    expect(takeComposerSeed()).toBe("5 payments · Sat 12 Dec evening ");
     expect(revealConversation).toHaveBeenCalled();
   });
 

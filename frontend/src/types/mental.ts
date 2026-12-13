@@ -111,6 +111,9 @@ export interface FocusTrend {
 
 export type FocusPeriod = "week" | "month";
 
+/** The page's three views: Day (one day) and the two periods. */
+export type FocusView = "day" | FocusPeriod;
+
 /** One headline number with its change against the previous period. */
 export interface FocusFigure {
   /** Minutes, days, opens or a rating, per figure; null when nothing to measure. */
@@ -179,28 +182,13 @@ export interface FocusOutsideTotals {
   previous_opens: number;
 }
 
-export interface FocusBestHourCell {
-  /** Monday = 0 … Sunday = 6. */
-  weekday: number;
-  /** Local hour, 0–23. */
-  hour: number;
-  focused_min: number;
-}
-
-/** Best hours (AC15): only non-empty cells are listed. */
-export interface FocusBestHours {
-  cells: FocusBestHourCell[];
-  /** Top of the single-hue legend. */
-  max_minutes: number;
-}
-
 export interface FocusCheckIn {
   focus_rating: number | null;
   work_rating: number | null;
   note: string | null;
 }
 
-/** One focus block row under Today (AC16). */
+/** One focus block on the Day view. */
 export interface FocusTodayBlock {
   id: string;
   /** Local HH:MM. */
@@ -319,8 +307,6 @@ export interface FocusWeek {
   in_focus_apps: FocusAppRow[];
   outside_apps: FocusAppRow[];
   outside_totals: FocusOutsideTotals;
-  best_hours: FocusBestHours;
-  today_detail: FocusToday;
   target: FocusTarget;
   lessons: FocusLesson[];
   why: FocusWhy;
@@ -401,4 +387,31 @@ export interface PauseResponse {
   reply: PauseReply | null;
   theme: string | null;
   open_minutes: number;
+}
+
+/** One pause during focus on the chosen day, with the owner's answer. */
+export interface FocusDayPause {
+  id: string;
+  /** Local HH:MM the pause was shown. */
+  time: string;
+  /** The app or site that opened. */
+  label: string;
+  outcome: "back" | "skip" | "answered";
+  answer: string | null;
+}
+
+/** One day of focus: the Day view (`GET /mental/focus-day`). */
+export interface FocusDay {
+  date: string;
+  today: string;
+  focused_minutes: number;
+  planned_minutes: number;
+  target_minutes: number | null;
+  block_count: number;
+  in_focus_opens: number;
+  outside_minutes: number;
+  /** The day's blocks (a running one is `in_progress`) and marks. */
+  detail: FocusToday;
+  pauses: FocusDayPause[];
+  pause_counts: FocusPauseCounts;
 }

@@ -19,6 +19,7 @@ from app.core.time import today as user_today
 from app.domains.mental import focus_week, pause
 from app.domains.mental.schemas import (
     FocusDashboardResponse,
+    FocusDayResponse,
     FocusOverviewResponse,
     FocusPeriod,
     FocusTargetAcceptRequest,
@@ -76,6 +77,17 @@ async def focus_week_route(
         return await focus_week.get_focus_week(db, current_user.id, day, period)
     except NotImplementedError:
         raise _not_implemented("Focus week") from None
+
+
+@router.get("/focus-day", response_model=FocusDayResponse)
+async def focus_day_route(
+    date: Date | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FocusDayResponse:
+    """The Focus Day view for one local day (default: today); any past day works."""
+    day = date or await user_today(db, current_user.id)
+    return await focus_week.get_focus_day(db, current_user.id, day)
 
 
 @router.post("/target/accept", response_model=FocusTargetAcceptResponse)

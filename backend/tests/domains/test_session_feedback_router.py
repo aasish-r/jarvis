@@ -57,25 +57,35 @@ async def _auth_and_block(client, db, *, status="planned", block_type="focus"):
 
 
 @pytest.mark.asyncio
-async def test_post_done_marks_block(client, db):
+async def test_the_old_session_done_and_feedback_post_routes_are_gone(client, db):
     headers, block_id = await _auth_and_block(client, db)
-    response = await client.post(f"/api/planner/sessions/{block_id}/done", headers=headers)
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "done"
+    done = await client.post(f"/api/planner/sessions/{block_id}/done", headers=headers)
+    feedback = await client.post(
+        f"/api/planner/sessions/{block_id}/feedback", headers=headers, json={}
+    )
+    assert done.status_code == 404
+    assert feedback.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_post_done_rejects_already_done(client, db):
-    headers, block_id = await _auth_and_block(client, db, status="done")
-    response = await client.post(f"/api/planner/sessions/{block_id}/done", headers=headers)
-    assert response.status_code == 400
+async def test_complete_then_feedback_is_the_one_resolution_path(client, db):
+    headers, block_id = await _auth_and_block(client, db)
+    completed = await client.post(f"/api/planner/slots/{block_id}/complete", headers=headers)
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["slot"]["status"] == "done"
+    saved = await client.post(
+        f"/api/planner/slots/{block_id}/feedback",
+        headers=headers,
+        json={"focus_rating": 4, "work_rating": 5},
+    )
+    assert saved.status_code == 200, saved.text
 
 
 @pytest.mark.asyncio
 async def test_post_feedback_creates(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     response = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 4, "work_rating": 5, "note": "good"},
     )
@@ -102,7 +112,7 @@ async def test_feedback_stating_a_lesson_saves_a_planning_lesson_memory(
     headers, block_id = await _auth_and_block(client, db, status="done")
     note = "I focus better before lunch"
     response = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 5, "work_rating": 5, "note": note},
     )
@@ -129,7 +139,7 @@ async def test_editing_the_note_rewrites_its_lesson_instead_of_adding_one(
 
     monkeypatch.setattr(learning_llm, "complete", complete)
     headers, block_id = await _auth_and_block(client, db, status="done")
-    url = f"/api/planner/sessions/{block_id}/feedback"
+    url = f"/api/planner/slots/{block_id}/feedback"
     await client.post(
         url, headers=headers, json={"focus_rating": 5, "work_rating": 5, "note": "before lunch"}
     )
@@ -144,10 +154,10 @@ async def test_editing_the_note_rewrites_its_lesson_instead_of_adding_one(
 
 
 @pytest.mark.asyncio
-async def test_post_feedback_rejects_planned_block(client, db):
-    headers, block_id = await _auth_and_block(client, db, status="planned")
+async def test_post_feedback_rejects_a_cancelled_block(client, db):
+    headers, block_id = await _auth_and_block(client, db, status="cancelled")
     response = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 4, "work_rating": 5},
     )
@@ -159,11 +169,11 @@ async def test_post_feedback_twice_is_409(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     payload = {"focus_rating": 4, "work_rating": 5}
     first = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback", headers=headers, json=payload
+        f"/api/planner/slots/{block_id}/feedback", headers=headers, json=payload
     )
     assert first.status_code == 200
     second = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback", headers=headers, json=payload
+        f"/api/planner/slots/{block_id}/feedback", headers=headers, json=payload
     )
     assert second.status_code == 409
 
@@ -172,11 +182,11 @@ async def test_post_feedback_twice_is_409(client, db):
 async def test_get_feedback_returns_existing(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 3, "work_rating": 4, "note": "phone call"},
     )
-    response = await client.get(f"/api/planner/sessions/{block_id}/feedback", headers=headers)
+    response = await client.get(f"/api/planner/slots/{block_id}/feedback", headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert body["focus_rating"] == 3
@@ -186,7 +196,7 @@ async def test_get_feedback_returns_existing(client, db):
 @pytest.mark.asyncio
 async def test_get_feedback_404_when_absent(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
-    response = await client.get(f"/api/planner/sessions/{block_id}/feedback", headers=headers)
+    response = await client.get(f"/api/planner/slots/{block_id}/feedback", headers=headers)
     assert response.status_code == 404
 
 
@@ -194,12 +204,12 @@ async def test_get_feedback_404_when_absent(client, db):
 async def test_patch_feedback_updates(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 3, "work_rating": 3},
     )
     response = await client.patch(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 5},
     )
@@ -211,13 +221,13 @@ async def test_patch_feedback_updates(client, db):
 async def test_delete_feedback_removes(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 5, "work_rating": 5},
     )
-    deleted = await client.delete(f"/api/planner/sessions/{block_id}/feedback", headers=headers)
+    deleted = await client.delete(f"/api/planner/slots/{block_id}/feedback", headers=headers)
     assert deleted.status_code == 200
-    fetched = await client.get(f"/api/planner/sessions/{block_id}/feedback", headers=headers)
+    fetched = await client.get(f"/api/planner/slots/{block_id}/feedback", headers=headers)
     assert fetched.status_code == 404
 
 
@@ -225,7 +235,7 @@ async def test_delete_feedback_removes(client, db):
 async def test_post_feedback_invalid_rating(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     response = await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 9, "work_rating": 5},
     )
@@ -236,7 +246,7 @@ async def test_post_feedback_invalid_rating(client, db):
 async def test_day_read_includes_resolved_block_and_feedback(client, db):
     headers, block_id = await _auth_and_block(client, db, status="done")
     await client.post(
-        f"/api/planner/sessions/{block_id}/feedback",
+        f"/api/planner/slots/{block_id}/feedback",
         headers=headers,
         json={"focus_rating": 4, "work_rating": 4, "note": "x"},
     )

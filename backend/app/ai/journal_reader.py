@@ -95,6 +95,7 @@ from app.domains.journal.models import (
     NOTE_STATE_RESOLVED,
     JournalNote,
 )
+from app.domains.journal.notes import ref_from_output
 from app.domains.journal.schemas import JournalNoteChoice
 
 if TYPE_CHECKING:
@@ -340,10 +341,12 @@ async def journal_thread(db: AsyncSession, user_id: str, day: date) -> Conversat
 def _target_lines(targets: list[str]) -> list[str]:
     """Every owner line inside the target segments, stripped, asked lines removed."""
     lines: list[str] = []
+    seen: set[str] = set()
     for segment in targets:
         for line in segment.splitlines():
             stripped = line.strip()
-            if stripped and not is_asked_line(stripped) and stripped not in lines:
+            if stripped and not is_asked_line(stripped) and stripped not in seen:
+                seen.add(stripped)
                 lines.append(stripped)
     return lines
 
@@ -363,30 +366,6 @@ def _resolve_line(candidate: str, lines: list[str]) -> str | None:
 def _prompt_key(question: str) -> str:
     folded = " ".join(question.lower().split())
     return hashlib.sha256(folded.encode()).hexdigest()[:16]
-
-
-# Output ids that link to something else, never the record a write produced.
-_LINK_IDS = ("goal_id", "series_id", "list_id", "conversation_id", "message_id")
-
-
-def _ref_from_output(capability: Capability, output: Any) -> tuple[str | None, str | None]:
-    """The record a write produced: ``task_id`` first, else its first own ``*_id``.
-
-    A ``log_id`` is named for the Capability's namespace (``fitness``), since a
-    bare "log" says nothing about what the margin note is about.
-    """
-    if not isinstance(output, dict):
-        return None, None
-    task_id = output.get("task_id")
-    if isinstance(task_id, str) and task_id:
-        return "task", task_id
-    for key, value in output.items():
-        if key in _LINK_IDS or not key.endswith("_id"):
-            continue
-        if isinstance(value, str) and value:
-            ref_type = capability.name.split(".")[0] if key == "log_id" else key[: -len("_id")]
-            return ref_type, value
-    return None, None
 
 
 def _label(text: str) -> str:
@@ -596,7 +575,7 @@ class _Read:
         if action is not None:
             self.applied.append(action.id)
             self.actions.append(action)
-        ref_type, ref_id = _ref_from_output(capability, output)
+        ref_type, ref_id = ref_from_output(capability.name, output)
         summary = label or (
             output.get("summary") if isinstance(output, dict) and output.get("summary") else None
         )
@@ -729,7 +708,7 @@ class _Read:
             note.chosen_choice_id = None
             note.settled_line = None
             return outcome.result.output
-        ref_type, ref_id = _ref_from_output(capability, outcome.result.output)
+        ref_type, ref_id = ref_from_output(capability.name, outcome.result.output)
         if outcome.action is not None:
             self.applied.append(outcome.action.id)
             self.actions.append(outcome.action)
@@ -861,7 +840,8 @@ async def read_entry(
     Conversation's (``assistant.get_assistant_llm``, ``build_default_registry``);
     tests pass a scripted fake.
     """
-    lines = [line for line in _target_lines(targets) if line in owner_lines_set(entry.content)]
+    owned = owner_lines_set(entry.content)
+    lines = [line for line in _target_lines(targets) if line in owned]
     if not lines:
         return JournalReadResult(made_call=False)
     llm = llm or assistant.get_assistant_llm()

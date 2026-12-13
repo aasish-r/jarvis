@@ -50,6 +50,7 @@ const EXPECTED: Record<EffectResourceToken, QueryKey[]> = {
     ["weekly-summary", "history"],
     ["monthly-reflections", "history"],
     ["entryDates"],
+    ["journal-margin"],
   ],
   conversation: [["conversation"]],
   health: [["health"], ["health-connect"]],

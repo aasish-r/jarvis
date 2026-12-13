@@ -1,5 +1,12 @@
+import { seedComposer } from "../../lib/composerSeed";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -270,11 +277,7 @@ describe("AssistantConversation", () => {
     renderConversation();
     const box = screen.getByLabelText("Message Jarvis");
 
-    window.dispatchEvent(
-      new CustomEvent("jarvis:rail-draft", {
-        detail: "5 payments · Sat 12 Dec evening",
-      }),
-    );
+    act(() => seedComposer("5 payments · Sat 12 Dec evening "));
 
     await waitFor(() =>
       expect(box).toHaveValue("5 payments · Sat 12 Dec evening "),

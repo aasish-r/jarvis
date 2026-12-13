@@ -22,21 +22,25 @@ function main(page: Page) {
   return page.getByRole("main");
 }
 
-async function openFocus(page: Page) {
-  await page.goto("/focus");
+// The page opens on Day; the figures, charts and Week journeys below read Week.
+async function openFocus(page: Page, view = "week") {
+  await page.goto(`/focus?period=${view}`);
   await expect(
     page.getByRole("heading", { name: "Focus", exact: true, level: 1 }),
   ).toBeVisible();
   await page.waitForLoadState("networkidle");
 }
 
-test("S1: /focus is titled Focus, has no Focus habits, and a Week/Month switch with arrows", async ({
+test("S1: /focus is titled Focus, has no Focus habits, and a Day/Week/Month switch with arrows", async ({
   page,
 }) => {
   await openFocus(page);
   await expect(page.getByRole("heading", { name: "Mental" })).toHaveCount(0);
   await expect(page.getByText(/Focus habits/i)).toHaveCount(0);
 
+  await expect(
+    page.getByRole("button", { name: "Day", exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Week", exact: true }),
   ).toBeVisible();
@@ -177,7 +181,7 @@ test("S12: Why you opened them during focus shows a quiet empty state on a fresh
   await expect(why.getByRole("button")).toHaveCount(0);
 });
 
-test("S16: Today lists the seeded focus block with its time and title", async ({
+test("S16: the Day view lists the seeded focus block with its time and title", async ({
   page,
 }) => {
   const headers = await authHeaders(page);
@@ -197,18 +201,23 @@ test("S16: Today lists the seeded focus block with its time and title", async ({
   const { id } = (await created.json()) as { id: string };
 
   try {
-    await openFocus(page);
-    const today = main(page).getByRole("region", { name: "Today" });
-    await expect(today).toBeVisible();
-    // Exact: the day ribbon's tooltip also names the block, with its time.
-    await expect(today.getByText(title, { exact: true })).toBeVisible();
-    // This block's own row shows its time range. Scoped to the row: the ribbon's
-    // hidden tooltips, and blocks earlier runs cancelled (shown as dropped),
-    // also carry times.
-    const row = today.getByRole("listitem").filter({ hasText: title });
+    await openFocus(page, "day");
+    const day = main(page).getByRole("region", { name: "Plan and worked" });
+    await expect(day).toBeVisible();
+    // Exact: the timeline's tooltip also names the block, with its time.
+    await expect(day.getByText(title, { exact: true })).toBeVisible();
+    // This block's own row shows its time range. Scoped to the row: blocks
+    // earlier runs cancelled (shown as dropped) also carry times.
+    const row = day.getByRole("listitem").filter({ hasText: title });
     await expect(
-      row.getByText(/^\d{1,2}[:.]\d{2}–\d{1,2}[:.]\d{2}$/),
+      row
+        .getByText(/^\d{1,2}[:.]\d{2}–(\d{1,2}[:.]\d{2})?$/)
+        .or(row.getByText(/^\d{1,2}[:.]\d{2}–\d{1,2}[:.]\d{2}$/)),
     ).toBeVisible();
+    // A block that is running is a marker: no Finish in the page body.
+    await expect(
+      main(page).getByRole("button", { name: /finish/i }),
+    ).toHaveCount(0);
   } finally {
     await page.request.delete(`/api/planner/slots/${id}`, { headers });
   }

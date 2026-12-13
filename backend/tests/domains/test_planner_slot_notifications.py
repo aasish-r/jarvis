@@ -164,7 +164,7 @@ async def test_terminal_block_states_cancel_pending_checkins(db, sample_user):
     from app.domains.planner.models import TimeBlock
     from app.domains.planner.service import (
         cancel_slot,
-        mark_session_done,
+        complete_slot,
         sync_slot_notifications,
     )
 
@@ -192,7 +192,7 @@ async def test_terminal_block_states_cancel_pending_checkins(db, sample_user):
 
     for block in (done, cancelled, in_progress):
         await sync_slot_notifications(db, block, now=now)
-    await mark_session_done(db, sample_user.id, done)
+    await complete_slot(db, sample_user.id, done)
     await cancel_slot(db, sample_user.id, cancelled, reason="Need to replan")
 
     pending = {
@@ -242,7 +242,7 @@ async def test_snooze_then_cancel_reschedules_and_suppresses_slot_notifications(
 async def test_resolving_a_slot_suppresses_its_pending_notifications(db, sample_user):
     from app.domains.notifications.models import Notification
     from app.domains.planner.models import TimeBlock
-    from app.domains.planner.service import mark_session_done, sync_slot_notifications
+    from app.domains.planner.service import complete_slot, sync_slot_notifications
 
     now = datetime.now(UTC)
     block = TimeBlock(
@@ -257,7 +257,7 @@ async def test_resolving_a_slot_suppresses_its_pending_notifications(db, sample_
     await db.flush()
     await sync_slot_notifications(db, block, now=now)
 
-    await mark_session_done(db, sample_user.id, block)
+    await complete_slot(db, sample_user.id, block)
 
     assert {row.status for row in (await db.execute(select(Notification))).scalars().all()} == {
         "cancelled"

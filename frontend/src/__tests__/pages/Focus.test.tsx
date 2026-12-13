@@ -19,7 +19,7 @@ import {
   getFocusNext,
   acceptFocusNext,
 } from "../../api/coaching";
-import { acceptFocusTarget, getFocusWeek } from "../../api/mental";
+import { acceptFocusTarget, getFocusDay, getFocusWeek } from "../../api/mental";
 import { listDomains, upsertDomain } from "../../api/wellbeing";
 import { ConversationRevealContext } from "../../components/conversationReveal";
 import {
@@ -28,7 +28,7 @@ import {
 } from "../../components/useConversationSpine";
 import { Focus } from "../../pages/Focus";
 import { ToastProvider } from "../../ui";
-import type { FocusWeek } from "../../types/mental";
+import type { FocusDay, FocusWeek } from "../../types/mental";
 
 function dayRow(day: string, over: Record<string, unknown> = {}) {
   return {
@@ -93,11 +93,34 @@ function makeWeek(over: Partial<FocusWeek> = {}): FocusWeek {
       previous_minutes: 180,
       previous_opens: 20,
     },
-    best_hours: {
-      cells: [{ weekday: 0, hour: 9, focused_min: 45 }],
-      max_minutes: 45,
+    target: {
+      rule_id: "r1",
+      rule_text: "Focus 2h a day",
+      minutes: 120,
+      offer: null,
     },
-    today_detail: {
+    lessons: [],
+    why: {
+      answer_count: 3,
+      min_answers: 10,
+      themes: [],
+      pauses: { total: 3, back: 1, skip: 1, answered: 3 },
+    },
+    ...over,
+  } as FocusWeek;
+}
+
+function makeDay(over: Partial<FocusDay> = {}): FocusDay {
+  return {
+    date: "2026-12-04",
+    today: "2026-12-04",
+    focused_minutes: 124,
+    planned_minutes: 150,
+    target_minutes: 120,
+    block_count: 2,
+    in_focus_opens: 3,
+    outside_minutes: 48,
+    detail: {
       date: "2026-12-04",
       ribbon_start_hour: 7,
       ribbon_end_hour: 23,
@@ -134,21 +157,25 @@ function makeWeek(over: Partial<FocusWeek> = {}): FocusWeek {
         { minute: 1200, label: "YouTube", minutes: 20, in_focus: false },
       ],
     },
-    target: {
-      rule_id: "r1",
-      rule_text: "Focus 2h a day",
-      minutes: 120,
-      offer: null,
-    },
-    lessons: [],
-    why: {
-      answer_count: 3,
-      min_answers: 10,
-      themes: [],
-      pauses: { total: 3, back: 1, skip: 1, answered: 3 },
-    },
+    pauses: [
+      {
+        id: "p1",
+        time: "10:20",
+        label: "YouTube",
+        outcome: "answered",
+        answer: "needed a break",
+      },
+      {
+        id: "p2",
+        time: "10:40",
+        label: "WhatsApp",
+        outcome: "back",
+        answer: null,
+      },
+    ],
+    pause_counts: { total: 2, back: 1, skip: 0, answered: 1 },
     ...over,
-  } as FocusWeek;
+  };
 }
 
 const send = vi.fn();
@@ -195,6 +222,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.setSystemTime(new Date("2026-12-04T10:00:00"));
   vi.mocked(getFocusWeek).mockResolvedValue(makeWeek());
+  vi.mocked(getFocusDay).mockResolvedValue(makeDay());
   vi.mocked(getFocusChange).mockRejectedValue(notImplemented());
   vi.mocked(getFocusNext).mockRejectedValue(notImplemented());
 });
@@ -217,9 +245,7 @@ describe("Focus page", () => {
       "focus-outside",
       "focus-why",
       "focus-next",
-      "focus-best-hours",
       "focus-target",
-      "focus-today",
       "focus-lessons",
     ].map((id) => screen.getByTestId(id));
     for (let i = 1; i < order.length; i += 1) {
@@ -520,33 +546,141 @@ describe("Focus page", () => {
     await waitFor(() => expect(getFocusWeek).toHaveBeenCalledTimes(2));
   });
 
-  it("shows Best hours for a week with a legend, but not for a month", async () => {
+  it("shows no Best hours graph and no Today card in Week or Month, with the named sections", async () => {
     renderPage();
-    const hours = await screen.findByTestId("focus-best-hours");
-    expect(within(hours).getByLabelText("Legend")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Month" }));
-    await waitFor(() =>
-      expect(screen.queryByTestId("focus-best-hours")).not.toBeInTheDocument(),
-    );
+    await screen.findByTestId("focus-figures");
+    for (const name of [
+      "Focused time",
+      "Distraction during focus",
+      "Where your time went",
+      "Why you opened them during focus",
+      "Next to try",
+      "Target",
+      "What works for you",
+    ]) {
+      expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    }
+    for (const view of ["Week", "Month"]) {
+      fireEvent.click(screen.getByRole("button", { name: view }));
+      await screen.findByTestId("focus-figures");
+      expect(screen.queryByTestId("focus-best-hours")).toBeNull();
+      expect(screen.queryByTestId("focus-today")).toBeNull();
+      expect(screen.queryByText("Best hours")).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
+    }
   });
 
-  it("shows today's ribbon with dropped blocks dashed and a row per block", async () => {
-    renderPage();
-    const today = await screen.findByTestId("focus-today");
-    expect(screen.getByTestId("ribbon-block-b2")).toHaveAttribute(
-      "stroke-dasharray",
-    );
-    expect(screen.getByTestId("ribbon-block-b1")).not.toHaveAttribute(
-      "stroke-dasharray",
-    );
-    expect(screen.getAllByTestId("ribbon-distraction")).toHaveLength(1);
-    const row = within(today).getByTestId("today-block-b1");
-    expect(row).toHaveTextContent("09:00–10:00");
-    expect(row).toHaveTextContent("45m of 1h");
-    expect(row).toHaveTextContent("Broken by Instagram");
-    expect(row).toHaveTextContent("first slip at minute 12");
-    expect(row).toHaveTextContent("focus 4/5");
-    expect(row).toHaveTextContent("Phone nearby");
+  describe("the Day view", () => {
+    it("opens on Day with the day's figures, timeline, pauses and Next to try", async () => {
+      renderPage("/focus");
+      expect(
+        await screen.findByRole("button", { name: "Day", pressed: true }),
+      ).toBeVisible();
+      expect(getFocusDay).toHaveBeenCalledWith("2026-12-04");
+      expect(getFocusWeek).not.toHaveBeenCalled();
+      const figures = await screen.findByTestId("focus-figures");
+      expect(within(figures).getByText("2h 4m")).toBeVisible();
+      expect(figures).toHaveTextContent("target 2h, reached");
+      expect(figures).toHaveTextContent("Opens during focus");
+      expect(figures).toHaveTextContent("48 min");
+      expect(screen.getByTestId("focus-timeline")).toBeVisible();
+      expect(screen.getByTestId("timeline-block-b2")).toBeInTheDocument();
+      const row = screen.getByTestId("day-block-b1");
+      expect(row).toHaveTextContent("09:00–10:00");
+      expect(row).toHaveTextContent("worked 45m of 1h");
+      expect(row).toHaveTextContent("Broken by Instagram");
+      const pauses = screen.getByTestId("focus-pauses");
+      expect(pauses).toHaveTextContent("You answered 1 of 2.");
+      expect(pauses).toHaveTextContent("YouTube");
+      expect(pauses).toHaveTextContent("“needed a break”");
+      expect(screen.getByTestId("focus-next")).toBeVisible();
+    });
+
+    it("moves one day at a time and cannot pass today", async () => {
+      renderPage("/focus");
+      await screen.findByTestId("focus-figures");
+      expect(screen.getByRole("button", { name: "Next day" })).toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+      expect(probe.search).toContain("start=2026-12-03");
+      await waitFor(() =>
+        expect(getFocusDay).toHaveBeenLastCalledWith("2026-12-03"),
+      );
+      expect(screen.getByRole("button", { name: "Next day" })).toBeEnabled();
+      renderPage("/focus?period=day&start=2026-12-25");
+      await waitFor(() =>
+        expect(getFocusDay).toHaveBeenLastCalledWith("2026-12-04"),
+      );
+    });
+
+    it("shows a running block as a marker with no Finish or any button of its own", async () => {
+      vi.mocked(getFocusDay).mockResolvedValue(
+        makeDay({
+          detail: {
+            date: "2026-12-04",
+            ribbon_start_hour: 7,
+            ribbon_end_hour: 23,
+            blocks: [
+              {
+                id: "run",
+                start_time: "09:30",
+                end_time: "10:12",
+                title: "Jarvis UX revamp",
+                status: "in_progress",
+                planned_minutes: 42,
+                focused_minutes: 42,
+                opens: 0,
+                breaker_app: null,
+                first_slip_minute: null,
+                check_in: null,
+              },
+            ],
+            marks: [],
+          },
+        }),
+      );
+      renderPage("/focus");
+      const row = await screen.findByTestId("day-block-run");
+      expect(row).toHaveTextContent("09:30–");
+      expect(row).toHaveTextContent("42m so far");
+      expect(row).toHaveTextContent("Running");
+      expect(screen.getByTestId("timeline-running-marker")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /finish/i })).toBeNull();
+      expect(within(row).queryByRole("button")).toBeNull();
+    });
+
+    it("shows an empty state for a past day with no focus", async () => {
+      vi.mocked(getFocusDay).mockResolvedValue(
+        makeDay({
+          date: "2026-12-01",
+          focused_minutes: 0,
+          planned_minutes: 0,
+          block_count: 0,
+          in_focus_opens: 0,
+          outside_minutes: 0,
+          detail: {
+            date: "2026-12-01",
+            ribbon_start_hour: 7,
+            ribbon_end_hour: 23,
+            blocks: [],
+            marks: [],
+          },
+          pauses: [],
+          pause_counts: { total: 0, back: 0, skip: 0, answered: 0 },
+        }),
+      );
+      renderPage("/focus?period=day&start=2026-12-01");
+      expect(await screen.findByText("No focus on this day.")).toBeVisible();
+    });
+
+    it("carries the day into Week and back", async () => {
+      renderPage("/focus?period=day&start=2026-12-02");
+      await screen.findByTestId("focus-figures");
+      fireEvent.click(screen.getByRole("button", { name: "Week" }));
+      expect(probe.search).toContain("period=week");
+      expect(probe.search).toContain("start=2026-11-30");
+      fireEvent.click(screen.getByRole("button", { name: "Day" }));
+      expect(probe.search).toContain("period=day");
+    });
   });
 
   it("lists lessons with when and where they were saved", async () => {

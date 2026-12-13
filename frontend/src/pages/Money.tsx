@@ -52,7 +52,7 @@ import {
 } from "../hooks/useFinance";
 import { useGmailConnectAction, useUndoToast } from "../hooks/useMoneyActions";
 import { todayLocalIso } from "../lib/dates";
-import { seedRailDraft } from "../lib/railDraft";
+import { seedComposer } from "../lib/composerSeed";
 import {
   formatInr,
   formatMonthLong,
@@ -296,7 +296,7 @@ export function Money() {
   /** "Name it": the reference goes into the Jarvis box and the rail opens. */
   function handleNameIt(occasion: FinanceOccasion) {
     revealConversation();
-    seedRailDraft(occasion.reference);
+    seedComposer(`${occasion.reference} `);
   }
 
   /** "Not together": hide that day's card, with an Undo toast. */

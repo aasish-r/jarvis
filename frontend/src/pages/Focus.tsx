@@ -3,13 +3,12 @@ import { isAxiosError } from "axios";
 import { useSearchParams } from "react-router-dom";
 import { useRevealConversation } from "../components/conversationReveal";
 import { useConversationSpine } from "../components/useConversationSpine";
-import { BestHours } from "../components/focus/BestHours";
 import { ChangeCard } from "../components/focus/ChangeCard";
+import { DayView } from "../components/focus/DayView";
 import { FiguresRow } from "../components/focus/FiguresRow";
 import { LessonsCard } from "../components/focus/LessonsCard";
 import { NextToTry } from "../components/focus/NextToTry";
 import { TargetStrip } from "../components/focus/TargetStrip";
-import { TodayCard } from "../components/focus/TodayCard";
 import { TrendCharts } from "../components/focus/TrendCharts";
 import { WhereTimeWent } from "../components/focus/WhereTimeWent";
 import { WhyCard } from "../components/focus/WhyCard";
@@ -18,13 +17,14 @@ import {
   useAcceptFocusNext,
   useAcceptFocusTarget,
   useFocusChange,
+  useFocusDay,
   useFocusNext,
   useFocusWeek,
   useMarkAsWork,
 } from "../hooks/useFocusWeek";
 import { addDays, isValidIsoDate, mondayOf, todayLocalIso } from "../lib/dates";
 import type { FocusNextAccept } from "../types/coaching";
-import type { FocusPeriod, FocusTheme } from "../types/mental";
+import type { FocusPeriod, FocusTheme, FocusView } from "../types/mental";
 import {
   Banner,
   Button,
@@ -46,11 +46,46 @@ function shiftMonth(iso: string, by: number): string {
   return `${y}-${m}-01`;
 }
 
-function periodStart(iso: string, period: FocusPeriod): string {
+function periodStart(iso: string, period: FocusView): string {
+  if (period === "day") return iso;
   return period === "week" ? mondayOf(iso) : monthStart(iso);
 }
 
-function periodLabel(start: string, end: string, period: FocusPeriod) {
+const VIEWS: { view: FocusView; label: string }[] = [
+  { view: "day", label: "Day" },
+  { view: "week", label: "Week" },
+  { view: "month", label: "Month" },
+];
+
+/** The day to land on when the view changes: today if the new view holds it. */
+function carryStart(
+  start: string,
+  from: FocusView,
+  to: FocusView,
+  today: string,
+): string {
+  if (to === "day") {
+    const first = periodStart(start, from);
+    const last =
+      from === "week"
+        ? addDays(first, 6)
+        : from === "month"
+          ? addDays(shiftMonth(first, 1), -1)
+          : first;
+    if (today >= first && today <= last) return today;
+    return first > today ? today : first;
+  }
+  return periodStart(start, to);
+}
+
+function periodLabel(start: string, end: string, period: FocusView) {
+  if (period === "day") {
+    return new Date(`${start}T12:00:00`).toLocaleDateString(undefined, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+  }
   if (period === "month") {
     return new Date(`${start}T12:00:00`).toLocaleDateString(undefined, {
       month: "long",
@@ -63,18 +98,23 @@ function periodLabel(start: string, end: string, period: FocusPeriod) {
 export function Focus() {
   const today = todayLocalIso();
   const [params, setParams] = useSearchParams();
-  const period: FocusPeriod =
-    params.get("period") === "month" ? "month" : "week";
+  const rawPeriod = params.get("period");
+  const period: FocusView =
+    rawPeriod === "week" || rawPeriod === "month" ? rawPeriod : "day";
   const rawStart = params.get("start");
+  const requested = rawStart && isValidIsoDate(rawStart) ? rawStart : today;
+  // The Day view cannot pass today.
   const start = periodStart(
-    rawStart && isValidIsoDate(rawStart) ? rawStart : today,
+    period === "day" && requested > today ? today : requested,
     period,
   );
 
   const toast = useToast();
   const { send } = useConversationSpine();
   const reveal = useRevealConversation();
-  const weekQuery = useFocusWeek(start, period);
+  const isDay = period === "day";
+  const weekQuery = useFocusWeek(start, isDay ? "week" : period, !isDay);
+  const dayQuery = useFocusDay(start, isDay);
   const change = useFocusChange();
   const next = useFocusNext();
   const acceptNext = useAcceptFocusNext();
@@ -82,14 +122,18 @@ export function Focus() {
   const markAsWork = useMarkAsWork();
 
   const go = useCallback(
-    (nextStart: string, nextPeriod: FocusPeriod) => {
+    (nextStart: string, nextPeriod: FocusView) => {
       setParams({ period: nextPeriod, start: nextStart }, { replace: false });
     },
     [setParams],
   );
   const step = (dir: 1 | -1) =>
     go(
-      period === "week" ? addDays(start, 7 * dir) : shiftMonth(start, dir),
+      period === "day"
+        ? addDays(start, dir)
+        : period === "week"
+          ? addDays(start, 7 * dir)
+          : shiftMonth(start, dir),
       period,
     );
 
@@ -122,7 +166,19 @@ export function Focus() {
       `People pull me away in focus with: "${theme.label}" (${theme.count} times, e.g. "${theme.example_quote}"). What should I try?`,
     );
 
-  const week = weekQuery.data;
+  const week = isDay ? undefined : weekQuery.data;
+  const active = isDay ? dayQuery : weekQuery;
+  const nextToTry = (
+    <NextToTry
+      data={next.data}
+      busy={acceptNext.isPending}
+      onMakeChange={(id) => void makeChange({ pattern_id: id })}
+      onAskJarvis={(statement) =>
+        askJarvis(`About my focus: ${statement} What should I try?`)
+      }
+    />
+  );
+
   const changeStart = change.data?.started_on ?? null;
 
   return (
@@ -132,34 +188,36 @@ export function Focus() {
           Focus
         </Heading>
         <div className="flex items-center gap-3">
-          <div className="flex gap-1" role="group" aria-label="Period">
-            {(["week", "month"] as const).map((p) => (
+          <div className="flex gap-1" role="group" aria-label="View">
+            {VIEWS.map(({ view, label }) => (
               <Button
-                key={p}
+                key={view}
                 size="sm"
-                variant={p === period ? "gold-outline" : "ghost"}
-                aria-pressed={p === period}
-                onClick={() => go(periodStart(start, p), p)}
+                variant={view === period ? "gold-outline" : "ghost"}
+                aria-pressed={view === period}
+                onClick={() => go(carryStart(start, period, view, today), view)}
               >
-                {p === "week" ? "Week" : "Month"}
+                {label}
               </Button>
             ))}
           </div>
           <div className="flex items-center gap-1">
             <IconButton
-              label={period === "week" ? "Previous week" : "Previous month"}
+              label={`Previous ${period}`}
               size="md"
               onClick={() => step(-1)}
             >
               ‹
             </IconButton>
             <span className="min-w-28 text-center text-body-sm tabular-nums text-text-secondary">
-              {week
-                ? periodLabel(week.start, week.end, period)
-                : periodLabel(start, start, period)}
+              {isDay
+                ? periodLabel(start, start, period)
+                : week
+                  ? periodLabel(week.start, week.end, period)
+                  : periodLabel(start, start, period)}
             </span>
             <IconButton
-              label={period === "week" ? "Next week" : "Next month"}
+              label={`Next ${period}`}
               size="md"
               disabled={addDays(start, 0) >= periodStart(today, period)}
               onClick={() => step(1)}
@@ -170,26 +228,37 @@ export function Focus() {
         </div>
       </header>
 
-      {weekQuery.isLoading && <LoadingText>Loading focus…</LoadingText>}
-      {weekQuery.isError && (
+      {active.isLoading && <LoadingText>Loading focus…</LoadingText>}
+      {active.isError && (
         <Banner tone="danger">
           Couldn&apos;t load your focus.{" "}
-          <Button variant="text" onClick={() => void weekQuery.refetch()}>
+          <Button variant="text" onClick={() => void active.refetch()}>
             Retry
           </Button>
         </Banner>
       )}
 
+      {isDay && dayQuery.data && (
+        <>
+          <DayView day={dayQuery.data} />
+          {nextToTry}
+        </>
+      )}
+
       {week && (
         <>
           <ChangeCard data={change.data} />
-          <FiguresRow figures={week.figures} period={period} />
+          <FiguresRow figures={week.figures} period={period as FocusPeriod} />
           <TrendCharts week={week} changeStart={changeStart} />
           <WhereTimeWent week={week} />
           <WhyCard
             why={week.why}
             onMakeChange={(t) =>
-              void makeChange({ theme: t.label, start, period })
+              void makeChange({
+                theme: t.label,
+                start,
+                period: period as FocusPeriod,
+              })
             }
             onAskJarvis={themeAsk}
             onMarkAsWork={(id) =>
@@ -202,15 +271,7 @@ export function Focus() {
               })
             }
           />
-          <NextToTry
-            data={next.data}
-            busy={acceptNext.isPending}
-            onMakeChange={(id) => void makeChange({ pattern_id: id })}
-            onAskJarvis={(statement) =>
-              askJarvis(`About my focus: ${statement} What should I try?`)
-            }
-          />
-          {period === "week" && <BestHours data={week.best_hours} />}
+          {nextToTry}
           <TargetStrip
             target={week.target}
             busy={acceptTarget.isPending}
@@ -233,9 +294,6 @@ export function Focus() {
               );
             }}
           />
-          {week.today >= week.start && week.today <= week.end && (
-            <TodayCard today={week.today_detail} />
-          )}
           <LessonsCard lessons={week.lessons} />
         </>
       )}

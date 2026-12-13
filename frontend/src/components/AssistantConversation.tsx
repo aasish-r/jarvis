@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { listMemories } from "../api/memories";
+import { onComposerSeed, takeComposerSeed } from "../lib/composerSeed";
 import { buildMemoryGroups } from "../lib/memoryGroups";
-import { listenForRailDraft } from "../lib/railDraft";
 import type { ConversationAction, ViewReference } from "../types/conversation";
 import {
   Button,
@@ -40,6 +40,7 @@ export function AssistantConversation({ onCollapse }: Props) {
   const { pendingUser, streamingText, thinking, error, isStreaming } =
     useConversationStream();
   const [draft, setDraft] = useState("");
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
@@ -48,15 +49,19 @@ export function AssistantConversation({ onCollapse }: Props) {
   const toast = useToast();
   const revealPane = useRevealPane();
 
-  // Words another part of the page seeds into the box (Money's "Name it").
-  useEffect(
-    () =>
-      listenForRailDraft((text) => {
-        setDraft(text.endsWith(" ") ? text : `${text} `);
-        document.querySelector<HTMLTextAreaElement>("#jarvis-box")?.focus();
-      }),
-    [],
-  );
+  // A page can put text in the composer (the Journal's Discuss, Money's
+  // "Name it"). Nothing is
+  // sent: the owner reads it, adds what to do, and sends.
+  useEffect(() => {
+    const apply = () => {
+      const seed = takeComposerSeed();
+      if (seed === null) return;
+      setDraft(seed);
+      composerRef.current?.focus();
+    };
+    apply();
+    return onComposerSeed(apply);
+  }, []);
 
   // Follow the reply only while the reader is near the bottom, and without
   // smooth animation per token (each token would restart the animation).
@@ -236,6 +241,7 @@ export function AssistantConversation({ onCollapse }: Props) {
 
       <div className={`${onHealth ? "mt-2" : "mt-6"} flex items-end gap-2`}>
         <Textarea
+          ref={composerRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

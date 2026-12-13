@@ -34,9 +34,8 @@ from app.domains.mental import pause
 from app.domains.mental.reality_overlay import FocusBlockFact, FocusFacts, load_focus_facts
 from app.domains.mental.schemas import (
     FocusAppRow,
-    FocusBestHourCell,
-    FocusBestHours,
     FocusCheckIn,
+    FocusDayResponse,
     FocusFigure,
     FocusFigures,
     FocusFollowThroughFigure,
@@ -189,34 +188,7 @@ def _app_rows(
     return rows(inside), rows(outside)
 
 
-def _best_hours(facts: FocusFacts, tz: ZoneInfo, first: date, last: date) -> FocusBestHours:
-    """Focused seconds by weekday × local hour: block time minus its in-block slips."""
-    cells: dict[tuple[int, int], float] = defaultdict(float)
-    for block in facts.blocks:
-        if not block.counts or not (first <= to_local(block.start, tz).date() <= last):
-            continue
-        cursor = block.start
-        while cursor < block.end:
-            local = to_local(cursor, tz)
-            boundary = (
-                local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-            ).astimezone(UTC)
-            piece_end = min(block.end, boundary)
-            seconds = (piece_end - cursor).total_seconds()
-            for session, _ in block.slips:
-                lo, hi = max(cursor, session.start), min(piece_end, session.end)
-                seconds -= max(0.0, (hi - lo).total_seconds())
-            cells[(local.weekday(), local.hour)] += max(0.0, seconds)
-            cursor = piece_end
-    listed = [
-        FocusBestHourCell(weekday=weekday, hour=hour, focused_min=_minutes(seconds))
-        for (weekday, hour), seconds in sorted(cells.items())
-        if _minutes(seconds) > 0
-    ]
-    return FocusBestHours(cells=listed, max_minutes=max((c.focused_min for c in listed), default=0))
-
-
-def _today_detail(facts: FocusFacts, tz: ZoneInfo, today: date) -> FocusToday:
+def _day_detail(facts: FocusFacts, tz: ZoneInfo, today: date) -> FocusToday:
     blocks: list[FocusTodayBlock] = []
     for block in facts.blocks:
         if to_local(block.start, tz).date() != today:
@@ -270,6 +242,39 @@ def _today_detail(facts: FocusFacts, tz: ZoneInfo, today: date) -> FocusToday:
             )
         )
     return FocusToday(date=today, blocks=blocks, marks=marks)
+
+
+async def get_focus_day(
+    db: AsyncSession,
+    user_id: str,
+    day: date,
+    *,
+    now: datetime | None = None,
+) -> FocusDayResponse:
+    """One local day of focus for the Day view; any day, not just today."""
+    tz = await user_tz(db, user_id)
+    today = _now_local(tz, now).date()
+    facts = await load_focus_facts(db, user_id, day, day, now=now)
+    totals = _day_totals(facts, tz)
+    this = totals[day] if day in totals else _DayTotals()
+    memories = await list_memories(db, user_id, status="active")
+    pauses, pause_counts = await pause.day_pauses(db, user_id, day)
+    detail = _day_detail(facts, tz, day)
+    return FocusDayResponse(
+        date=day,
+        today=today,
+        focused_minutes=this.focused,
+        planned_minutes=this.planned,
+        target_minutes=focus_target_on(focus_rules(memories), day),
+        block_count=sum(
+            1 for block in facts.blocks if block.counts and to_local(block.start, tz).date() == day
+        ),
+        in_focus_opens=this.in_opens,
+        outside_minutes=this.out_minutes,
+        detail=detail,
+        pauses=pauses,
+        pause_counts=pause_counts,
+    )
 
 
 # --- Target offer (AC14) -----------------------------------------------------------
@@ -537,8 +542,6 @@ async def get_focus_week(
         in_focus_apps=in_focus_apps,
         outside_apps=outside_apps,
         outside_totals=outside_totals,
-        best_hours=_best_hours(facts, tz, first, last),
-        today_detail=_today_detail(facts, tz, today),
         target=FocusTarget(
             rule_id=rule.id if rule else None,
             rule_text=rule.text if rule else None,

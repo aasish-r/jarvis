@@ -1,5 +1,6 @@
 import api from "./client";
 import type {
+  FocusDay,
   FocusPeriod,
   FocusTargetAccept,
   FocusTargetAccepted,
@@ -34,6 +35,14 @@ export async function getFocusWeek(
 ): Promise<FocusWeek> {
   const res = await api.get<FocusWeek>("/mental/focus-week", {
     params: { start, period },
+  });
+  return res.data;
+}
+
+/** The Focus Day view for one local day (any day, not just today). */
+export async function getFocusDay(date: string): Promise<FocusDay> {
+  const res = await api.get<FocusDay>("/mental/focus-day", {
+    params: { date },
   });
   return res.data;
 }

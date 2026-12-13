@@ -63,6 +63,8 @@ export const EFFECT_RESOURCES = {
     queryKeys.journal.weeklySummaries(),
     queryKeys.journal.monthlyReflections(),
     queryKeys.journal.entryDates(),
+    // The margin's notes: Jarvis settling a note from the rail updates them.
+    ["journal-margin"],
   ],
   conversation: () => [queryKeys.conversation()],
   health: () => [queryKeys.health.all(), queryKeys.health.connect()],

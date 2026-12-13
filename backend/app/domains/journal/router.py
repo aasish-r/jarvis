@@ -10,15 +10,7 @@ from app.core.db import get_db
 from app.core.models import User
 from app.core.time import today as user_today
 from app.domains.journal import notes as notes_service
-from app.domains.journal.receipts import (
-    KEPT,
-    REMOVED,
-    get_active_receipt,
-    receipt_payload,
-    undo_receipt,
-)
 from app.domains.journal.schemas import (
-    AutoAddedReceipt,
     ExtractResponse,
     JournalDatesResponse,
     JournalEntryResponse,
@@ -27,14 +19,11 @@ from app.domains.journal.schemas import (
     JournalNotesResponse,
     JournalSave,
     JournalSaveResponse,
-    ReceiptUndoItem,
-    ReceiptUndoResponse,
 )
 from app.domains.journal.service import (
     extraction_lock,
     get_entry,
     list_entry_dates,
-    list_recent,
     read_past_entry,
     upsert_entry,
 )
@@ -136,65 +125,6 @@ async def choose_note_route(
     return note
 
 
-@router.post("/receipts/{receipt_id}/undo", response_model=ReceiptUndoResponse)
-async def undo_receipt_route(
-    receipt_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Undo one extraction receipt's auto-created records.
-
-    Owner-scoped (another user's id reads as 404) and idempotent: a second undo
-    reports ``already_undone`` instead of guessing again. Each item's outcome is
-    reported honestly — a task the user completed or a meal they corrected is
-    kept, not force-deleted.
-    """
-    user_id = current_user.id
-    outcome = await undo_receipt(db, user_id, receipt_id)
-    if outcome is None:
-        logger.info("Extraction receipt not found id=%s user=%s", receipt_id, user_id)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found")
-    await db.commit()
-    removed = sum(1 for item in outcome.items if item.status == REMOVED)
-    kept = sum(1 for item in outcome.items if item.status == KEPT)
-    return ReceiptUndoResponse(
-        receipt_id=outcome.receipt_id,
-        status="already_undone" if outcome.already_undone else "undone",
-        removed=removed,
-        kept=kept,
-        failed=len(outcome.items) - removed - kept,
-        items=[
-            ReceiptUndoItem(
-                entity_type=item.entity_type,
-                entity_id=item.entity_id,
-                label=item.label,
-                status=item.status,
-                detail=item.detail,
-            )
-            for item in outcome.items
-        ],
-    )
-
-
-@router.get("/recent", response_model=list[JournalEntryResponse])
-async def list_recent_route(
-    days: int = Query(default=7, ge=1, le=90),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    entries = await list_recent(db, current_user.id, days)
-    return [
-        JournalEntryResponse(
-            input_source_id=e.id,
-            text=e.content,
-            date=e.date,
-            extraction_status=e.extraction_status,
-            saved_at=e.updated_at,
-        )
-        for e in entries
-    ]
-
-
 @router.get("/dates", response_model=JournalDatesResponse)
 async def list_entry_dates_route(
     from_date: Date = Query(...),
@@ -217,12 +147,10 @@ async def get_entry_route(
     if not entry:
         logger.info("Journal entry not found date=%s user=%s", entry_date, user_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entry not found")
-    receipt = await get_active_receipt(db, user_id, entry.id)
     return JournalEntryResponse(
         input_source_id=entry.id,
         text=entry.content,
         date=entry.date,
         extraction_status=entry.extraction_status,
         saved_at=entry.updated_at,
-        auto_added=AutoAddedReceipt(**receipt_payload(receipt)) if receipt else None,
     )

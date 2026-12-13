@@ -225,6 +225,7 @@ More about this area: [Journal](/modules/journal/).
 | `journal.append` | Append a passage to the user's journal for a day, creating the day's entry if needed. | Does it right away *(no undo)* |
 | `journal.read` | Read the user's journal entries for one local date or a window of at most 31 days (defaults to today). | Answers |
 | `journal.search` | Search the user's journal for a case-insensitive text match, newest first, with a date and snippet per result (max 20). | Answers |
+| `journal.settle_note` | Accept (optionally with changes) or dismiss a Journal note that needs the owner's OK. | Does it right away |
 
 ### Reflections
 
@@ -254,7 +255,7 @@ More about this area: [Settings](/modules/settings/).
 
 | Action | What it does | Kind |
 | --- | --- | --- |
-| `settings.read` | Read settings, preferences, and profile details (push level, name, timezone, widgets, health inputs). | Answers |
+| `settings.read` | Read settings, preferences, and profile details (push level, name, timezone, health inputs). | Answers |
 | `settings.update` | Update low-risk settings or profile. | Does it right away |
 
 ### Things Jarvis couldn't do

@@ -9,7 +9,6 @@ import type {
   JournalSaveResponse,
   MonthlyReflection,
   MonthlyReflectionPreview,
-  ReceiptUndoResponse,
   WeeklySummary,
 } from "../types/journal";
 import api from "./client";
@@ -28,26 +27,8 @@ export async function getEntry(date: string): Promise<JournalEntry> {
   return res.data;
 }
 
-export async function listRecent(days: number = 7): Promise<JournalEntry[]> {
-  const res = await api.get<JournalEntry[]>(`/journal/recent?days=${days}`);
-  return res.data;
-}
-
 export async function extractEntry(date: string): Promise<ExtractResponse> {
   const res = await api.post<ExtractResponse>(`/journal/${date}/extract`);
-  return res.data;
-}
-
-/**
- * Undo one extraction receipt's auto-created records. The route is idempotent:
- * a second call answers `already_undone` instead of undoing twice.
- */
-export async function undoReceipt(
-  receiptId: string,
-): Promise<ReceiptUndoResponse> {
-  const res = await api.post<ReceiptUndoResponse>(
-    `/journal/receipts/${receiptId}/undo`,
-  );
   return res.data;
 }
 
