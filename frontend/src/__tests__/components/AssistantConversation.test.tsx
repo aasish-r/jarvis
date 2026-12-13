@@ -276,4 +276,67 @@ describe("AssistantConversation", () => {
     await waitFor(() => expect(clearConversation).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
   });
+
+  describe("sending", () => {
+    async function ready() {
+      renderConversation("/");
+      await screen.findByText("Here are your tasks.");
+      return screen.getByLabelText("Message Jarvis") as HTMLTextAreaElement;
+    }
+
+    it("restores the typed message and shows the error when the stream fails, and does not stay streaming", async () => {
+      vi.mocked(streamTurn).mockRejectedValueOnce(new Error("Network down"));
+      const box = await ready();
+
+      fireEvent.change(box, { target: { value: "plan my week" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+
+      expect(await screen.findByText("Network down")).toBeInTheDocument();
+      await waitFor(() => expect(box).toHaveValue("plan my week"));
+      // Not stuck streaming: Clear is enabled again and the draft can resend.
+      expect(screen.getByRole("button", { name: "Clear" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    });
+
+    it("restores the draft when the server streams an error event", async () => {
+      vi.mocked(streamTurn).mockImplementationOnce(
+        async (_message, onEvent) => {
+          onEvent({ type: "error", message: "Model unavailable" });
+        },
+      );
+      const box = await ready();
+
+      fireEvent.change(box, { target: { value: "hello" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      expect(await screen.findByText("Model unavailable")).toBeInTheDocument();
+      await waitFor(() => expect(box).toHaveValue("hello"));
+    });
+
+    it("clears the box after a successful send", async () => {
+      vi.mocked(streamTurn).mockResolvedValueOnce(undefined);
+      const box = await ready();
+
+      fireEvent.change(box, { target: { value: "hello" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+
+      await waitFor(() => expect(streamTurn).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(box).toHaveValue(""));
+    });
+
+    it("does not send on Enter while an IME composition is active, or on Shift+Enter", async () => {
+      const box = await ready();
+      fireEvent.change(box, { target: { value: "konnichiwa" } });
+
+      fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+      fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+
+      expect(streamTurn).not.toHaveBeenCalled();
+      expect(box).toHaveValue("konnichiwa");
+
+      // Plain Enter after the composition ended still sends.
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(streamTurn).toHaveBeenCalledTimes(1));
+    });
+  });
 });

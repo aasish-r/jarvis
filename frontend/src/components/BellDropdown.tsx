@@ -99,7 +99,6 @@ export function BellDropdown({ onOpenConversation }: Props) {
       'button, [href], input, [tabindex]:not([tabindex="-1"])',
     );
     if (focusable.length > 0) focusable[0].focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- open transitions only
   }, [open]);
 
   /**

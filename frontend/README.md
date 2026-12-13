@@ -24,6 +24,35 @@ Also present: `stores/` (small client stores, e.g. `proposalStore.ts`),
 `__tests__/` (shared test suites), `assets/`, and the entry points `main.tsx`
 and `App.tsx`.
 
+## The shell: top bar, rail, running-focus chip
+
+`components/AppShell.tsx` composes the page. Three pieces own the chrome:
+
+- **`TopNav`**: the Home icon first (`aria-label="Home"`, `aria-current="page"`
+  on `/`), the `VERBS` nav (a verb with `items: []` has no caret), the
+  running-focus chip, the bell and the one account menu
+  (`components/AccountMenu.tsx`: Settings, separator, Log out; the mobile
+  hamburger reuses `AccountMenuItems`). Settings and the Conversation toggle are
+  not top-bar buttons.
+- **The Conversation rail**: one boolean, `railOpen`, owned by `hooks/useRail.ts`
+  and remembered in `localStorage` on the desktop layout. The chevron in the
+  Conversation header collapses it to the 56px slim rail; Ctrl+. toggles it
+  anywhere (`useRailShortcut`). Below `md` it is a Drawer opened from the
+  hamburger's "Jarvis" item (not remembered). The Conversation stays mounted
+  while collapsed, so the draft survives.
+- **`RunningFocusChip`**: on every route, reads today's running focus block from
+  the `GET /planner/day` query (`useDayPlan`). Finish runs the one
+  `finish_focus` action on `planner.dayCalendar`, then sets the shared
+  `SlotFollowUpContext` and goes to `/planner`, where the finished-slot editor
+  and check-in (`useSlotCompletion`) pick it up. No page body carries a second
+  Finish.
+
+The Conversation context is split: `useConversationSpine()` is the stable slice
+(transcript, Panel Set, writes) and `useConversationStream()` carries the
+per-token fields (`streamingText`, `pendingUser`, `thinking`, `error`,
+`isStreaming`), so a streamed token re-renders the transcript, not the shell.
+`send` resolves `true`/`false`; the composer restores the draft on `false`.
+
 ## Notes render once
 
 `/notes` and the `notes.list` Pane draw note cards from the **one** renderer,

@@ -12,6 +12,10 @@ test("Today loads the board and the conversation", async ({ page }) => {
   await expect(
     page.getByRole("textbox", { name: "Message Jarvis" }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  // The top bar's first item is the Home icon, marked as the current page.
+  await expect(page.getByRole("link", { name: "Home" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   expect(errors).toEqual([]);
 });

@@ -196,6 +196,35 @@ describe("BellCard new suggestion types", () => {
 });
 
 describe("BellDropdown", () => {
+  it("focuses the first item when the bell opens, but not when the list refetches", () => {
+    hooks.suggestions = [make({ id: "s1" }), make({ id: "s2" })];
+    const view = render(wrap(<BellDropdown />));
+
+    openBell();
+    const panel = screen.getByText("Notifications", {
+      selector: "span",
+    }).parentElement?.parentElement as HTMLElement;
+    const first = panel.querySelector<HTMLElement>(
+      'button, [href], input, [tabindex]:not([tabindex="-1"])',
+    );
+    expect(first).not.toBeNull();
+    expect(first).toHaveFocus();
+
+    // The owner moves on to a later control; a refetch with new data must not
+    // pull focus back to the first item.
+    const second = panel.querySelectorAll<HTMLElement>("button, [href]")[1];
+    second?.focus();
+    hooks.suggestions = [
+      make({ id: "s1" }),
+      make({ id: "s2" }),
+      make({ id: "s3" }),
+    ];
+    view.rerender(wrap(<BellDropdown />));
+
+    expect(first).not.toHaveFocus();
+    expect(second).toHaveFocus();
+  });
+
   it("mixes a weekly item with suggestions by newest timestamp", () => {
     hooks.inbox = [
       {

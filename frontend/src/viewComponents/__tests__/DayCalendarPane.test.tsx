@@ -343,24 +343,14 @@ describe("planner.dayCalendar Pane", () => {
     );
   });
 
-  it("shows the running focus pill and ends focus", async () => {
-    const invokeAction = renderPane(
-      vi.fn(async () => ({ status: "executed", views: [] })),
-    );
+  it("carries no running-focus pill or second Finish for a running session", () => {
+    renderPane(vi.fn(async () => ({ status: "executed", views: [] })));
 
-    const pill = screen.getByTestId("focus-pill");
-    expect(pill).toHaveTextContent("Focusing");
-    expect(pill.textContent).toMatch(/\d{2}:\d{2}/);
-
-    fireEvent.click(screen.getByTestId("finish-focus"));
-
-    await waitFor(() =>
-      expect(invokeAction).toHaveBeenCalledWith(
-        "planner.dayCalendar",
-        "finish_focus",
-        { block_id: "b3" },
-      ),
-    );
+    expect(screen.queryByTestId("focus-pill")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("finish-focus")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /end|finish/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("opens the block popover, then the cancel popover, and writes one planner cancel", async () => {

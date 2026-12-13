@@ -25,7 +25,7 @@ for (const path of ROUTES) {
     const errors = watchErrors(page);
     await page.goto(path);
 
-    await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Home" })).toBeVisible();
     await expect(page.getByRole("main")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     // React Router's default error page and generic failure copy.
@@ -86,6 +86,6 @@ test("the top navigation moves between the main sections", async ({ page }) => {
     );
   }
 
-  await page.getByRole("link", { name: "Today" }).first().click();
+  await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/$/);
 });
