@@ -117,3 +117,17 @@ export function formatMonthDay(value: string): string {
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
+
+/** "Thursday, 23 October" in the reader's locale, for the board header. */
+export function formatBoardDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return null;
+  const weekday = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+  }).format(date);
+  const month = new Intl.DateTimeFormat("en-GB", { month: "long" }).format(
+    date,
+  );
+  return `${weekday}, ${date.getDate()} ${month}`.toUpperCase();
+}
