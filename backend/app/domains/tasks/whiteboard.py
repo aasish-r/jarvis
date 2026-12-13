@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import day_bounds, to_local, user_tz
 from app.core.time import today as today_helper
 from app.domains.tasks.auto_skip import missed_evidence
-from app.domains.tasks.models import CLOSED_STATUSES, OPEN_STATUSES, Task
+from app.domains.tasks.models import CLOSED_STATUSES, Task, is_open_status
 from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import (
     AddedBy,
@@ -39,9 +39,9 @@ from app.domains.tasks.schemas import (
     WhiteboardRead,
 )
 
-# "Open" is ``models.OPEN_STATUSES``. SOMEDAY reuses the existing backlog
-# predicate (``confirmed | pending_review``), so the board and the backlog read
-# agree on what is parked.
+# "Open" is every status except the two that leave the board. SOMEDAY reuses the
+# existing backlog predicate (``confirmed | pending_review``), so the board and
+# the backlog read agree on what is parked.
 SOMEDAY_STATUSES = ("confirmed", "pending_review")
 
 THIS_WEEK_DAYS = 7
@@ -57,16 +57,15 @@ COACH_QUICK_WIN_MINUTES = 30
 # --- Pure helpers ------------------------------------------------------------
 
 
-def bucket_of(task: Task, day: date) -> Literal["today", "this_week", "someday"] | None:
-    """The one zone rule for an open card, shared by the read and the write.
+def bucket_open_task(task: Task, day: date) -> Literal["today", "this_week", "someday"] | None:
+    """The one zone rule for an open card: the read and the board write share it.
 
-    A card scheduled today or earlier is TODAY (carried), one inside the next
-    seven days is THIS WEEK, and one scheduled further ahead is SOMEDAY: it
-    keeps its date but is not on this week's board. An unscheduled card is
-    SOMEDAY only while parked (``confirmed | pending_review``). Closed cards
-    belong to no zone.
+    Scheduled up to today (carried included) is TODAY, up to ``day + 7`` is
+    THIS WEEK, and anything scheduled further out is SOMEDAY (the card keeps
+    its ``scheduled_date`` so the client can badge it). An unscheduled card is
+    SOMEDAY only while it is a parked status. Closed cards sit in no zone.
     """
-    if task.status in CLOSED_STATUSES:
+    if not is_open_status(task.status):
         return None
     if task.scheduled_date is not None:
         if task.scheduled_date <= day:
@@ -235,7 +234,7 @@ async def read_whiteboard(
                 select(Task).where(
                     Task.user_id == user_id,
                     Task.deleted_at.is_(None),
-                    Task.status.in_(OPEN_STATUSES),
+                    Task.status.not_in(CLOSED_STATUSES),
                 )
             )
         )
@@ -282,14 +281,11 @@ async def read_whiteboard(
     today_tasks: list[Task] = list(skipped_today)
     this_week_tasks: list[Task] = []
     someday_tasks: list[Task] = []
+    buckets = {"today": today_tasks, "this_week": this_week_tasks, "someday": someday_tasks}
     for task in open_tasks:
-        bucket = bucket_of(task, day)
-        if bucket == "today":
-            today_tasks.append(task)
-        elif bucket == "this_week":
-            this_week_tasks.append(task)
-        elif bucket == "someday":
-            someday_tasks.append(task)
+        zone = bucket_open_task(task, day)
+        if zone is not None:
+            buckets[zone].append(task)
 
     if order is not None:
         order_mode: OrderMode = order

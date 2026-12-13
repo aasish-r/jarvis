@@ -113,3 +113,46 @@ async def test_dispatch_job_swallows_errors(monkeypatch):
 
     monkeypatch.setattr(dispatch, "dispatch_due", _boom)
     await _dispatch_notifications_job()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_cancels_reminder_more_than_15_minutes_overdue(db, sample_user):
+    from app.domains.notifications import dispatch
+
+    stale = await _seed_pending(db, sample_user, send_at=datetime.now(UTC) - timedelta(minutes=20))
+    send = AsyncMock()
+    with patch.object(dispatch.web_push, "send", send):
+        await dispatch.dispatch_due(db)
+    await db.refresh(stale)
+    assert stale.status == "cancelled"
+    assert stale.sent_at is None
+    send.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_sends_reminder_5_minutes_overdue(db, sample_user):
+    from app.domains.notifications import dispatch
+
+    late = await _seed_pending(db, sample_user, send_at=datetime.now(UTC) - timedelta(minutes=5))
+    send = AsyncMock()
+    with patch.object(dispatch.web_push, "send", send):
+        await dispatch.dispatch_due(db)
+    await db.refresh(late)
+    assert late.status == "sent"
+    send.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_rescheduling_a_dismissed_notification_clears_dismissed_at(db, sample_user):
+    from app.domains.notifications.service import dismiss, schedule
+
+    kwargs = dict(
+        kind="next_day_plan", title="t", body="b", deep_link="/planner", ref_id="2026-01-01"
+    )
+    first = await schedule(db, sample_user.id, send_at=datetime.now(UTC), **kwargs)
+    assert await dismiss(db, sample_user.id, first.id) is not None
+    assert first.dismissed_at is not None
+
+    again = await schedule(db, sample_user.id, send_at=datetime.now(UTC), **kwargs)
+    assert again.id == first.id
+    assert again.dismissed_at is None

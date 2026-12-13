@@ -20,11 +20,12 @@ Owns meal logs (`NutritionLog`) and their ingredients: what was eaten, its macro
 
 ## Endpoints
 
-- `/api/nutrition`: `GET/POST /logs`, `GET/PATCH/DELETE /logs/{id}`, `POST /skips`.
+- `/api/nutrition`: `POST /logs`, `GET/PATCH/DELETE /logs/{id}` (no list route since #578), `POST /skips`.
 - `/api/fitness` (legacy prefix, kept for wire compatibility): `GET /meals?date=`, `PATCH /meals/{id}`.
 
 ## Behavior and gotchas
 
+- `PATCH /meals/{id}` always declares the `fitness` Effect, including plain renames and cheat-meal/time edits.
 - The nutrition-log resource declares the `fitness` Effect itself (`OwnerScopedResource(..., effect=EffectResource.fitness)`), so log CRUD never restates it; skip, meal-extraction, and portion/ingredient writes declare it directly with `write_effect(EffectResource.fitness)` — nutrition has no Effect of its own.
 - `update_meal_ingredients` has four cases: (A) replace ingredients verbatim, (B) replace + scale by `consumed_g / prepared_total_g`, (C) rescale only — un-scale existing rows by the old ratio then re-scale by the new, (D) both absent — no-op.
 - `_ingredient_kwargs` coerces LLM-omitted NOT NULL fields (`raw_text`, `kcal`, `confidence`, `source`) to defaults rather than 500-ing.
@@ -40,4 +41,4 @@ Owns meal logs (`NutritionLog`) and their ingredients: what was eaten, its macro
 
 ## Tests
 
-- `backend/tests/domains/test_nutrition.py`, `test_nutrition_meals.py`, `test_nutrition_portion_schema.py`, `test_nutrition_portion_service.py`, `test_meal_patch_portion.py`.
+- `backend/tests/domains/test_nutrition.py`, `test_nutrition_meals.py`, `test_nutrition_portion_schema.py`, `test_nutrition_portion_service.py`, `test_meal_patch_portion.py`, `test_issue_578_backend_fixes.py`.

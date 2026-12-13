@@ -108,13 +108,14 @@ async def test_read_buckets_open_tasks_into_the_four_zones(client, db, sample_us
     assert set(body["zones"]) == ZONE_NAMES
     assert set(_ids(body, "today")) == {carried.id, today.id}
     assert set(_ids(body, "this_week")) == {tomorrow.id, day_seven.id}
-    # A task scheduled further than a week ahead is still on the board: SOMEDAY,
-    # keeping its date (#573).
+    # Scheduled beyond the week is SOMEDAY and keeps its date for a client badge.
     assert set(_ids(body, "someday")) == {
         unscheduled_confirmed.id,
         unscheduled_pending.id,
         day_eight.id,
     }
+    far_card = next(card for card in _cards(body, "someday") if card["task_id"] == day_eight.id)
+    assert far_card["scheduled_date"] == (DAY + timedelta(days=8)).isoformat()
     assert set(_ids(body, "crossed_off")) == {done_today.id}
     for absent in (unscheduled_scheduled, skipped, done_yesterday, deleted):
         assert absent.id not in {

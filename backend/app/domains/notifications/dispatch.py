@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,9 @@ from app.domains.notifications.models import Notification, NotificationChannel
 from app.domains.notifications.service import FOCUS_WINDOW_KIND
 
 logger = logging.getLogger(__name__)
+
+#: A reminder older than this when the dispatcher finally sees it is dropped, not sent.
+STALE_GRACE = timedelta(minutes=15)
 
 
 async def _send_one(
@@ -50,6 +53,10 @@ async def _send_one(
     return False
 
 
+def _naive_utc(value: datetime) -> datetime:
+    return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
+
+
 async def dispatch_due(db: AsyncSession) -> None:
     now = datetime.now(UTC)
     rows = (
@@ -66,6 +73,10 @@ async def dispatch_due(db: AsyncSession) -> None:
     )
 
     for notification in rows:
+        if _naive_utc(notification.send_at) < _naive_utc(now) - STALE_GRACE:
+            notification.status = "cancelled"
+            await db.flush()
+            continue
         try:
             channels = (
                 (

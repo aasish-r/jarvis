@@ -17,11 +17,6 @@ class UserSettings(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True, nullable=False)
     push_level: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
-    enabled_widgets: Mapped[list] = mapped_column(
-        JSON,
-        nullable=False,
-        default=lambda: ["yesterday", "open_loops", "body_today", "week_question"],
-    )
     rail_collapsed_by_page: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     show_planner_setup: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # "Let Jarvis remember things" (#290). Pausing stops new saves only: stored

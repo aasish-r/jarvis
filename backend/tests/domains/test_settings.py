@@ -15,8 +15,7 @@ async def test_get_settings_creates_defaults(client, auth_headers):
     assert res.status_code == 200
     data = res.json()
     assert data["push_level"] == 3
-    assert isinstance(data["enabled_widgets"], list)
-    assert "yesterday" in data["enabled_widgets"]
+    assert "enabled_widgets" not in data
     assert isinstance(data["rail_collapsed_by_page"], dict)
 
 
@@ -46,14 +45,15 @@ async def test_update_settings_declares_settings_effect(client, auth_headers):
     assert res.headers.get("x-data-effects") == "settings"
 
 
-async def test_update_enabled_widgets(client, auth_headers):
+async def test_widgets_are_gone(client, auth_headers):
+    """The backend Widgets and their settings field are removed (#578)."""
+    assert (await client.get("/api/widgets", headers=auth_headers)).status_code == 404
+    assert (await client.get("/api/widgets/yesterday", headers=auth_headers)).status_code == 404
     res = await client.patch(
-        "/api/settings",
-        headers=auth_headers,
-        json={"enabled_widgets": ["patterns", "momentum"]},
+        "/api/settings", headers=auth_headers, json={"enabled_widgets": ["patterns"]}
     )
     assert res.status_code == 200
-    assert res.json()["enabled_widgets"] == ["patterns", "momentum"]
+    assert "enabled_widgets" not in res.json()
 
 
 async def test_update_rail_collapsed(client, auth_headers):
@@ -75,10 +75,10 @@ async def test_partial_update_preserves_other_fields(client, auth_headers):
     res = await client.patch(
         "/api/settings",
         headers=auth_headers,
-        json={"enabled_widgets": ["patterns"]},
+        json={"show_planner_setup": False},
     )
     assert res.json()["push_level"] == 1
-    assert res.json()["enabled_widgets"] == ["patterns"]
+    assert res.json()["show_planner_setup"] is False
 
 
 async def test_push_level_validation(client, auth_headers):
