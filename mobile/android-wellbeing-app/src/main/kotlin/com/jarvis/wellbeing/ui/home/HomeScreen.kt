@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -56,7 +58,9 @@ import com.jarvis.wellbeing.TodaySchedule
 import com.jarvis.wellbeing.WellbeingSync
 import com.jarvis.wellbeing.data.cache.todaySourceFor
 import com.jarvis.wellbeing.ui.openInBrowser
+import com.jarvis.wellbeing.ui.viewcomponent.SummaryCard
 import com.jarvis.wellbeing.ui.theme.LocalJarvisTokens
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,18 +78,89 @@ private sealed interface HomeUiState {
 }
 
 /**
+ * Home: screen 1 is Today; views added on the web (`surfaces.home`) are screens 2+.
+ * With more than one screen, dots sit under the header and a horizontal pager
+ * moves between them; with one, Home is just Today. Each added view is the
+ * generic [SummaryCard] from chat. A failed or empty read leaves Today alone.
+ */
+@Composable
+fun HomeScreen(modifier: Modifier = Modifier, onMessage: () -> Unit = {}) {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences(WellbeingSync.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var extra by remember { mutableStateOf<List<List<HomeView>>>(emptyList()) }
+    LifecycleResumeEffect(Unit) {
+        val job = CoroutineScope(Dispatchers.Main).launch {
+            val body = withContext(Dispatchers.IO) { runCatching { TodayApi.getHomeScreens(prefs) }.getOrNull() }
+            if (body != null) extra = HomeScreens.parse(body)
+        }
+        onPauseOrDispose { job.cancel() }
+    }
+    if (extra.isEmpty()) {
+        TodayScreen(modifier)
+        return
+    }
+    val pager = rememberPagerState { extra.size + 1 }
+    val server = prefs.getString(WellbeingSync.PREF_SERVER_URL, WellbeingSync.DEFAULT_SERVER_URL).orEmpty()
+    Column(modifier = modifier.fillMaxSize().testTag("home_pager")) {
+        PageDots(count = pager.pageCount, selected = pager.currentPage)
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+            if (page == 0) {
+                TodayScreen(Modifier)
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(extra[page - 1]) { view ->
+                        SummaryCard(
+                            summary = view.summary,
+                            onMessage = { onMessage() },
+                            onOpen = { path ->
+                                openInBrowser(
+                                    context,
+                                    WellbeingSync.normalizeServerUrl(server) + "/" + path.trimStart('/'),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageDots(count: Int, selected: Int) {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("home_dots"),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        repeat(count) { index ->
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (index == selected) tokens.textPrimary else tokens.textMuted.copy(alpha = 0.35f)),
+            )
+        }
+    }
+}
+
+/**
  * Home screen 1, Today (#577 AC2–AC5, mock `final-PhoneToday.dc.html`). The
  * heading "Today · <date>" is the shell header's title; this body is the "Next"
  * line and one list of today's tasks. A row's circle completes it in place; its
  * ⋯ menu holds Open details, Skip (or Restore), Move later and Delete. Delete
  * removes the row at once with an Undo toast and no confirmation.
  *
- * Further Home screens (views added on the web, `surfaces.home`) arrive when
- * that setting exists; until then Home is this one screen and shows no dots.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
+private fun TodayScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember(context) {
         context.getSharedPreferences(WellbeingSync.PREFS_NAME, Context.MODE_PRIVATE)

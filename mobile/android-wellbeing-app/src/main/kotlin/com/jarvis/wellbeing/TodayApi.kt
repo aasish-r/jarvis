@@ -27,6 +27,11 @@ object TodayApi {
     fun getTasks(prefs: SharedPreferences): String =
         request(prefs, "GET", "/api/planner/device/tasks", null)
 
+    /** Views added to Home on the web (screens 2+), each with its summary card (#577 AC6). */
+    @Throws(IOException::class)
+    fun getHomeScreens(prefs: SharedPreferences): String =
+        request(prefs, "GET", "/api/settings/home-screens", null)
+
     @Throws(IOException::class)
     fun snooze(prefs: SharedPreferences, slotId: String?): String =
         request(prefs, "POST", "/api/planner/device/slots/$slotId/snooze", "{}")

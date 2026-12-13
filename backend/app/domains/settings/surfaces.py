@@ -16,6 +16,13 @@ SURFACE_NAMES = ("home", "health")
 #: same three ``addableToHome``; keep the two lists in step.
 SURFACE_VIEW_IDS = ("tasks.whiteboard", "planner.dayCalendar", "fitness.weight_trend")
 
+#: The title the phone's summary card shows for each addable view.
+SURFACE_VIEW_TITLES = {
+    "tasks.whiteboard": "Whiteboard",
+    "planner.dayCalendar": "Day calendar",
+    "fitness.weight_trend": "Weight trend",
+}
+
 
 def default_surfaces() -> dict[str, list]:
     return {name: [] for name in SURFACE_NAMES}

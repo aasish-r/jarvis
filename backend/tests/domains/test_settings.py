@@ -278,3 +278,34 @@ async def test_an_empty_screen_is_not_stored(client, auth_headers):
         "/api/settings", headers=auth_headers, json={"surfaces": {"home": [[], keep]}}
     )
     assert res.json()["surfaces"]["home"] == [keep]
+
+
+async def test_home_screens_for_device_token(client, auth_headers, db):
+    from tests.test_conversation import _device_headers, _pair_device
+
+    me = await client.get("/api/auth/me", headers=auth_headers)
+    token, _ = await _pair_device(client, me.json()["id"])
+    empty = await client.get("/api/settings/home-screens", headers=_device_headers(token))
+    assert empty.status_code == 200
+    assert empty.json() == {"screens": []}
+
+    home = [
+        [{"view_id": "fitness.weight_trend", "props": {}}],
+        [{"view_id": "planner.dayCalendar", "props": {"date": "2026-12-13"}}],
+    ]
+    await client.patch("/api/settings", headers=auth_headers, json={"surfaces": {"home": home}})
+    res = await client.get("/api/settings/home-screens", headers=_device_headers(token))
+    assert res.status_code == 200
+    screens = res.json()["screens"]
+    assert len(screens) == 2
+    first = screens[0][0]
+    assert first["view_id"] == "fitness.weight_trend"
+    assert first["props"] == {}
+    assert first["summary"]["title"] == "Weight trend"
+    assert first["summary"]["actions"][-1]["kind"] == "open"
+    assert screens[1][0]["props"] == {"date": "2026-12-13"}
+
+
+async def test_home_screens_rejects_bad_token(client):
+    res = await client.get("/api/settings/home-screens", headers={"Authorization": "Bearer nope"})
+    assert res.status_code == 401

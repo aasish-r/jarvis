@@ -12,6 +12,7 @@ Owns per-user preferences — push level, coach consent, planner setup. (The bac
 - `methods.py` — optional coaching-method storage contract: `COACH_METHOD_KEYS`, `DEFAULT_COACH_METHODS` (all on), `normalize_coach_methods`. Pure; owns the keys so settings never imports coaching.
 - `surfaces.py` — the views an owner added to their own pages (#573): `SURFACE_NAMES` (`home`, `health`), the `SURFACE_VIEW_IDS` allowlist, `default_surfaces`, `normalize_surfaces`. Pure.
 - `router.py` — HTTP surface mounted at `/api/settings`.
+- `GET /api/settings/home-screens` (phone read) — accepts a user JWT or a paired device token (`get_user_from_jwt_or_device`) and returns `{screens: [[{view_id, props, component_id, title, params, summary}]]}`: `surfaces.home` with the same `summary` the conversation API attaches (`app/ai/view_summaries.py`), titles from `SURFACE_VIEW_TITLES`. The Android Home pager shows these as screens 2+.
 
 ## Model and invariants
 
