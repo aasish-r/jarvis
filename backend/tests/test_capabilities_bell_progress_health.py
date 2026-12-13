@@ -187,7 +187,6 @@ async def _goal_with_week_evidence(
                 user_id=user_id,
                 goal_id=goal.id,
                 note="Ran 5k without stopping" if offset == 0 else f"Training day {offset}",
-                sentiment=5,
                 date=day,
             )
         )

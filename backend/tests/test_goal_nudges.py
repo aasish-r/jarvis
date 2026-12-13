@@ -115,7 +115,6 @@ async def test_slippage_window_respects_recent_progress(db, auth_and_user, monke
             user_id=user_id,
             goal_id=goal.id,
             note="lifted today",
-            sentiment=4,
             date=DateT.today(),
             status="confirmed",
         )

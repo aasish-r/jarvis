@@ -30,8 +30,6 @@ export interface GoalHistoryNote {
   goal_name: string;
   date: string;
   note: string;
-  /** 1–5, how the owner felt. */
-  sentiment: number;
 }
 
 export interface GoalHistoryResponse {

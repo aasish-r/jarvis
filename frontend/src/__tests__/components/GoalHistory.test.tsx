@@ -154,14 +154,12 @@ describe("GoalHistory", () => {
           goal_name: "Health",
           date: "2026-12-02",
           note: "A hard but good day",
-          sentiment: 4,
         },
       ],
     });
     renderHistory();
     await screen.findByText("Nothing done for this goal on this day.");
     expect(screen.queryByText("A hard but good day")).not.toBeInTheDocument();
-    expect(screen.queryByText(/felt/)).not.toBeInTheDocument();
   });
 
   it("reflects a task completed elsewhere via the tasks Effect without a reload (AC10)", async () => {

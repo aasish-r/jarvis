@@ -233,7 +233,6 @@ async def test_a_reflection_routes_to_goal_progress_not_tasks():
                     type="goal_progress",
                     body_text="Made lovely progress on Jarvis today",
                     parsed_data={
-                        "sentiment": 5,
                         "note": "Made lovely progress on Jarvis today",
                     },
                     goal_id="g1",

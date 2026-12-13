@@ -202,7 +202,6 @@ def _validate_goal_progress(
     GoalProgressCreate.model_validate(
         {
             "note": parsed.get("note") or body_text,
-            "sentiment": parsed.get("sentiment", 3),
             "date": _parse_date(parsed.get("date")) or source_date,
         }
     )

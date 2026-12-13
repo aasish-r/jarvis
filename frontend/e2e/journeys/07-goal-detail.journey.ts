@@ -29,8 +29,8 @@ test("a goal opens on the Goals page with its progress notes, newest first, and 
 
   try {
     const notes = [
-      { date: "2026-11-01", sentiment: 2, note: "E2E older note" },
-      { date: "2026-11-15", sentiment: 5, note: "E2E newer note" },
+      { date: "2026-11-01", note: "E2E older note" },
+      { date: "2026-11-15", note: "E2E newer note" },
     ];
     for (const data of notes) {
       const res = await page.request.post(`/api/goals/${goalId}/progress`, {
@@ -50,13 +50,12 @@ test("a goal opens on the Goals page with its progress notes, newest first, and 
     await expect(detail).toBeVisible();
     await expect(page.getByTestId("goal-workspace-header")).toContainText(name);
 
-    // Every note is in the Progress notes feed, newest first, with its mood.
+    // Every note is in the Progress notes feed, newest first: date and text, no mood.
     const feed = page.getByTestId("goal-progress-note");
     await expect(feed).toHaveCount(2);
     await expect(feed.nth(0)).toContainText("E2E newer note");
-    await expect(feed.nth(0)).toContainText("5 of 5");
+    await expect(feed.nth(0)).not.toContainText("of 5");
     await expect(feed.nth(1)).toContainText("E2E older note");
-    await expect(feed.nth(1)).toContainText("2 of 5");
 
     // Notes never appear in the History day panel.
     await expect(page.getByTestId("goal-history-day-panel")).not.toContainText(
@@ -73,7 +72,7 @@ test("a goal opens on the Goals page with its progress notes, newest first, and 
     ].join("-");
     const third = await page.request.post(`/api/goals/${goalId}/progress`, {
       headers,
-      data: { date: iso, sentiment: 4, note: "E2E reopen note" },
+      data: { date: iso, note: "E2E reopen note" },
     });
     expect(third.ok()).toBeTruthy();
     // Open another goal, then this one again: the sections refetch on mount.

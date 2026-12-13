@@ -220,7 +220,7 @@ Up to three short lines above the composer while the Health page is open, built 
 _Avoid_: Suggestion (that is the bell), nudge, onboarding tour, Journal prompt (the journal's own questions).
 
 **Progress note**:
-A dated note recorded against one goal, with how the owner felt (1–5): "ran 8 km, knee fine". It arrives from the Journal's extraction, the Assistant, or the API, and is shown only in the goal's **Progress notes** feed on the Goals page (newest first, including its sub-goals'), never in the History day panel. It is not a **Note** (the Notes module's candidate item) and not a Comment. Stored as `goal_progress`.
+A dated note recorded against one goal, date and text only (no mood rating): "ran 8 km, knee fine". It arrives from the Journal's extraction, the Assistant, or the API, and is shown only in the goal's **Progress notes** feed on the Goals page (newest first, including its sub-goals'), never in the History day panel. It is not a **Note** (the Notes module's candidate item) and not a Comment. Stored as `goal_progress`.
 _Avoid_: Note (as the bare word), win, evidence, proof, journal entry.
 
 **Repeat rule**:

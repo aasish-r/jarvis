@@ -12,7 +12,7 @@ export const deleteGoal = goals.remove;
 
 export async function logGoalProgress(
   goalId: string,
-  data: { note: string; date: string; sentiment?: number },
+  data: { note: string; date: string },
 ): Promise<void> {
   await api.post(`/goals/${goalId}/progress`, data);
 }

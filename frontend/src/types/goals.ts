@@ -22,7 +22,6 @@ export interface GoalProgressResponse {
   id: string;
   goal_id: string;
   note: string;
-  sentiment: number;
   status: string;
   date: string;
   created_at: string;

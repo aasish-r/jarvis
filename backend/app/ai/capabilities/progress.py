@@ -51,7 +51,6 @@ class ProgressNoteRead(BaseModel):
     date: DateType
     goal_name: str
     note: str
-    sentiment: int
 
 
 class ProgressWeekRead(BaseModel):
@@ -137,7 +136,6 @@ async def _run_summary(
                 date=note.date,
                 goal_name=note.goal_name,
                 note=note.note,
-                sentiment=note.sentiment,
             )
             for note in summary.notes
         ],

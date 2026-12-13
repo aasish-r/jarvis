@@ -380,7 +380,6 @@ Each card is minimal. Text is the task.
 - `task` — new task extracted
 - `workout` — exercise logged
 - `meal` — food/water logged
-- `mood` — mood/energy captured
 - `sleep` — sleep data
 - `mental` — focus/meditation session
 - `event` — generic event
@@ -427,8 +426,8 @@ Default landing. Witness framing (§1.1) is strict here.
 │    this week                   │          │
 │                                │          │
 │  Run 5k < 25min                │          │
-│  — 2 runs this week, felt      │          │
-│    steady                      │          │
+│  — 2 runs this week            │          │
+│                                │          │
 │                                │          │
 └────────────────────────────────┴──────────┘
 ```
@@ -556,7 +555,7 @@ A single destination for "how have I been doing across domains". This is where h
 ### 9.1 Sections
 
 1. **This week's consistency** — forgiving bar chart. Days with any log = filled. No streak language; call it "consistency".
-2. **By domain** — sleep, move, mood, focus, nutrition. Each with a small trend sparkline + current-week summary.
+2. **By domain** — sleep, move, focus, nutrition. Each with a small trend sparkline + current-week summary.
 3. **Goal momentum** — each goal with a trend ribbon showing effort over the last 4 weeks.
 
 ### 9.2 Tone

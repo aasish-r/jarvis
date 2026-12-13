@@ -2,7 +2,7 @@
 
 Owns the read-only **goal history** behind the Goals page's History calendar, Done list and Progress notes feed, and the week read the Assistant answers with. It has no `models.py`; it reads other domains and writes nothing. This README is the living record of what the domain does; update it when behavior changes.
 
-Vocabulary: **Habit**, **progress note** (a goal's dated note with a 1–5 sentiment). There are no streaks, scores or percentages anywhere in this domain, and an empty day is quiet.
+Vocabulary: **Habit**, **progress note** (a goal's dated note: date and text, no mood rating). There are no streaks, scores or percentages anywhere in this domain, and an empty day is quiet.
 
 ## Files
 

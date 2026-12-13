@@ -101,7 +101,7 @@ async def generate_route(
                 progress = await list_progress(db, current_user.id, g.id)
                 cutoff = req.week_start - timedelta(days=14)
                 recent = [
-                    {"goal_id": g.id, "note": p.note, "sentiment": p.sentiment, "date": str(p.date)}
+                    {"goal_id": g.id, "note": p.note, "date": str(p.date)}
                     for p in progress
                     if p.date >= cutoff
                 ]

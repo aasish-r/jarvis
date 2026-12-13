@@ -19,7 +19,6 @@ const older: GoalHistoryNote = {
   goal_name: "Health",
   date: "2026-11-20",
   note: "Slow start",
-  sentiment: 2,
 };
 const newer: GoalHistoryNote = {
   id: "n2",
@@ -27,7 +26,6 @@ const newer: GoalHistoryNote = {
   goal_name: "Fitness base",
   date: "2026-12-01",
   note: "Ran twice",
-  sentiment: 5,
 };
 
 let notes: GoalHistoryNote[];
@@ -67,16 +65,15 @@ describe("GoalProgressNotes", () => {
     vi.clearAllMocks();
   });
 
-  it("renders notes newest first with a felt line and the sub-goal name (AC6)", async () => {
+  it("renders notes newest first with date, text and the sub-goal name, no mood (AC6)", async () => {
     renderBoth();
     const items = await screen.findAllByTestId("goal-progress-note");
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("Ran twice");
     expect(items[0]).toHaveTextContent("Fitness base");
-    expect(items[0]).toHaveTextContent("felt great · 5 of 5");
+    expect(items[0].textContent).not.toMatch(/felt|of 5/);
     expect(items[1]).toHaveTextContent("Slow start");
     expect(items[1]).not.toHaveTextContent("Health");
-    expect(items[1]).toHaveTextContent("felt low · 2 of 5");
     expect(items[0].textContent).not.toMatch(/\p{Extended_Pictographic}/u);
     // The feed shares History's one request for this goal and month.
     expect(getGoalHistory).toHaveBeenCalledTimes(1);

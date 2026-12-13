@@ -106,7 +106,6 @@ async def generate_if_missing(
                 {
                     "goal_id": item.goal_id,
                     "note": item.note,
-                    "sentiment": item.sentiment,
                     "date": str(item.date),
                 }
                 for item in progress

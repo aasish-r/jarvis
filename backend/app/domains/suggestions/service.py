@@ -858,7 +858,6 @@ async def _materialize_goal_progress(
     data = {
         "source_id": suggestion.input_source_id,
         "note": parsed.get("note", suggestion.body_text),
-        "sentiment": parsed.get("sentiment", 3),
         "date": await _resolve_suggestion_log_date(db, user_id, suggestion),
         "status": "confirmed",
     }

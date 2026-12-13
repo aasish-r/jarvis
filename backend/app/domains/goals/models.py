@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Date, DateTime, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.models import OwnedBase, TimestampMixin
@@ -39,6 +39,5 @@ class GoalProgress(OwnedBase):
     goal_id: Mapped[str] = mapped_column(ForeignKey("goals.id"), nullable=False)
     source_id: Mapped[str | None] = mapped_column(ForeignKey("input_sources.id"), nullable=True)
     note: Mapped[str] = mapped_column(Text, nullable=False)
-    sentiment: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="confirmed")
     date: Mapped[date] = mapped_column(Date, nullable=False)

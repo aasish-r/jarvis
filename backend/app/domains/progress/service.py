@@ -175,7 +175,6 @@ async def _notes(
             goal_name=names[row.goal_id],
             date=row.date,
             note=row.note,
-            sentiment=row.sentiment,
         )
         for row in result.scalars().all()
     ]
@@ -251,7 +250,6 @@ class ProgressWeekNote:
     date: date
     goal_name: str
     note: str
-    sentiment: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,9 +336,7 @@ async def build_week_summary(
             for item in by_day[day]
         ],
         notes=[
-            ProgressWeekNote(
-                date=note.date, goal_name=note.goal_name, note=note.note, sentiment=note.sentiment
-            )
+            ProgressWeekNote(date=note.date, goal_name=note.goal_name, note=note.note)
             for note in notes
         ],
         habits=habits,

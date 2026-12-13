@@ -918,7 +918,7 @@ async def test_create_suggestion_demotes_orphan_goal_progress_to_event(client, d
         {
             "type": "goal_progress",
             "body_text": "Made progress on something vague",
-            "parsed_data": {"sentiment": 4},
+            "parsed_data": {},
             "goal_id": None,
             "confidence": 0.9,
         },
@@ -935,7 +935,7 @@ async def test_approve_orphan_goal_progress_does_not_500(client, db, auth_and_us
         user_id=user_id,
         type="goal_progress",
         body_text="Reflecting on goals broadly",
-        parsed_data={"sentiment": 3},
+        parsed_data={},
         goal_id=None,
         status="pending",
     )
@@ -982,7 +982,8 @@ async def test_approve_goal_progress_creates_progress_record(client, db):
 
     progress = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
     assert len(progress.json()) == 1
-    assert progress.json()[0]["sentiment"] == 5
+    # A legacy suggestion still carrying a mood rating accepts; the note has none.
+    assert "sentiment" not in progress.json()[0]
 
 
 @pytest.mark.asyncio
@@ -1010,7 +1011,7 @@ async def test_approve_goal_progress_uses_journal_date(client, db):
         input_source_id=source.id,
         type="goal_progress",
         body_text="Made progress",
-        parsed_data={"sentiment": 4, "note": "Made progress"},
+        parsed_data={"note": "Made progress"},
         goal_id=goal_res.json()["id"],
     )
     db.add(suggestion)

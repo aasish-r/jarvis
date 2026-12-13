@@ -41,7 +41,6 @@ class GoalHistoryNote(BaseModel):
     goal_name: str
     date: date
     note: str
-    sentiment: int
 
 
 class GoalHistoryResponse(BaseModel):

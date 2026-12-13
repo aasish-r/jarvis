@@ -38,7 +38,7 @@ On a wide window the goal list is on the left and the selected goal is on the ri
 - **Delete a goal** with **Delete**. Its habits keep running as ordinary tasks. You're asked to confirm first.
 - **Add habits.** The **Habits** section has **+ Add a habit**. Edit a habit's repeat rule from its edit control. Stopping a habit keeps the days you already logged and ends future ones.
 - **Look back in History.** A month calendar, Monday first, fills each past day where you did something for the goal. Move between months, and pick a day to see its **Done** list: the habits you ticked and the tasks you finished.
-- **Read the Progress notes.** Every progress note for the goal, newest first, each with its date and mood. Progress notes come from your journal: when you write about a goal there, Jarvis saves a note against it. Until then the section says "No progress notes yet."
+- **Read the Progress notes.** Every progress note for the goal, newest first, each with its date and text. Progress notes come from your journal: when you write about a goal there, Jarvis saves a note against it. Until then the section says "No progress notes yet."
 - **See a parent roll up its sub-goals.** A parent's habits, History and Progress notes include its sub-goals'. Habits from a sub-goal appear under its name, and a Done item from one says which sub-goal it belongs to.
 - **Measure a goal from your data.** A goal can be measured by weight, sleep, steps, workouts or kcal. Its current value then comes from what you log, so you never type progress for it. Asking Jarvis to update its progress by hand is refused with "log the data instead". The [Health page](/modules/whole-health/) shows it on the matching card, with the target, progress, pace and habits.
 - **Filter tasks by goal** on the [Tasks](/modules/tasks/) page.
@@ -62,5 +62,5 @@ See [everything the assistant can do](/assistant/capabilities/).
 
 - **Habit**: a repeating task linked to a goal. How much you planned, did and have left this week is worked out from your tasks.
 - **Quota**: "N times a week or month", with no set day.
-- **Progress note**: a line about a goal, with a date and a mood from 1 to 5, that Jarvis saves from your journal.
+- **Progress note**: a line about a goal, with a date, that Jarvis saves from your journal.
 - **Missed**: a past habit day the system closed after a two-day grace.

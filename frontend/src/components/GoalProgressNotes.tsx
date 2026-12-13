@@ -7,13 +7,6 @@ export interface GoalProgressNotesProps {
   goalId: string;
 }
 
-const FELT = ["rough", "low", "okay", "good", "great"];
-
-function feltWord(sentiment: number): string {
-  const clamped = Math.min(5, Math.max(1, Math.round(sentiment)));
-  return FELT[clamped - 1];
-}
-
 function noteDate(iso: string): string {
   return new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", {
     weekday: "short",
@@ -55,23 +48,17 @@ export function GoalProgressNotes({
     return <EmptyState>No progress notes yet.</EmptyState>;
   return (
     <ul className="flex flex-col gap-3">
-      {notes.map((note) => {
-        const felt = `felt ${feltWord(note.sentiment)} · ${note.sentiment} of 5`;
-        return (
-          <li key={note.id} data-testid="goal-progress-note">
-            <Text as="p" variant="muted">
-              {noteDate(note.date)}
-              {note.goal_id !== goalId ? ` · ${note.goal_name}` : ""}
-            </Text>
-            <Text as="p" variant="prose">
-              {note.note}
-            </Text>
-            <Text as="p" variant="muted">
-              {felt}
-            </Text>
-          </li>
-        );
-      })}
+      {notes.map((note) => (
+        <li key={note.id} data-testid="goal-progress-note">
+          <Text as="p" variant="muted">
+            {noteDate(note.date)}
+            {note.goal_id !== goalId ? ` · ${note.goal_name}` : ""}
+          </Text>
+          <Text as="p" variant="prose">
+            {note.note}
+          </Text>
+        </li>
+      ))}
     </ul>
   );
 }

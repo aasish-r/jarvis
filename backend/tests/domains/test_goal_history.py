@@ -66,8 +66,8 @@ async def _one_off(db, user_id, goal, *, title, completed_at, status="done") -> 
     return task
 
 
-async def _note(db, user_id, goal, day, text, sentiment=4) -> GoalProgress:
-    row = GoalProgress(user_id=user_id, goal_id=goal.id, note=text, sentiment=sentiment, date=day)
+async def _note(db, user_id, goal, day, text) -> GoalProgress:
+    row = GoalProgress(user_id=user_id, goal_id=goal.id, note=text, date=day)
     db.add(row)
     await db.flush()
     return row
@@ -252,16 +252,16 @@ async def test_notes_cover_all_dates_newest_first_regardless_of_the_window(db, c
     today = await today_helper(db, user.id)
     goal = await _goal(db, user.id)
     child = await _goal(db, user.id, "Long runs", parent_id=goal.id)
-    await _note(db, user.id, goal, today - timedelta(days=400), "A year ago", 2)
-    await _note(db, user.id, child, today - timedelta(days=3), "Last week", 5)
-    await _note(db, user.id, goal, today, "Today", 3)
+    await _note(db, user.id, goal, today - timedelta(days=400), "A year ago")
+    await _note(db, user.id, child, today - timedelta(days=3), "Last week")
+    await _note(db, user.id, goal, today, "Today")
 
     response = await _history(client, user, goal, today, today)
 
     notes = response.json()["notes"]
     assert [n["note"] for n in notes] == ["Today", "Last week", "A year ago"]
     assert notes[1]["goal_id"] == child.id and notes[1]["goal_name"] == "Long runs"
-    assert notes[1]["sentiment"] == 5 and notes[0]["id"]
+    assert "sentiment" not in notes[1] and notes[0]["id"]
 
 
 async def test_history_works_for_an_inactive_goal_and_is_owner_scoped(db, client, sample_user):

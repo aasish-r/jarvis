@@ -194,7 +194,7 @@ async def test_undo_removes_every_materializer_type(client, auth_headers, db):
         ExtractedItem(
             type="goal_progress",
             body_text="Ran 5k towards the 10k goal",
-            parsed_data={"note": "Ran 5k", "sentiment": 4},
+            parsed_data={"note": "Ran 5k"},
             goal_id=goal.id,
             confidence=0.9,
         ),

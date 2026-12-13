@@ -156,8 +156,7 @@ async def generate(
     )
     progress_entries = list(progress_result.scalars().all())
     goal_progress = [
-        {"goal_id": p.goal_id, "note": p.note, "sentiment": p.sentiment, "date": str(p.date)}
-        for p in progress_entries
+        {"goal_id": p.goal_id, "note": p.note, "date": str(p.date)} for p in progress_entries
     ]
 
     from app.core.auth.service import get_user_by_id

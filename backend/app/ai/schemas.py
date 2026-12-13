@@ -102,7 +102,6 @@ class ExtractedEvent(BaseModel):
 class ExtractedGoalProgress(BaseModel):
     goal_id: str
     note: str
-    sentiment: int = 3
 
 
 class ExtractionResult(BaseModel):

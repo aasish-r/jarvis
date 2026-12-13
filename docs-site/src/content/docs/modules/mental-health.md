@@ -60,7 +60,7 @@ More in [trust and privacy](/start/trust-and-privacy/).
 
 ## Ask Jarvis
 
-Ask "how was my focus this week?" (or "last week", "this month"). Jarvis answers in words from the same numbers the page shows: focused time against your target, distraction during focus with the top app, the top pause theme and this week's change. It doesn't log mood or meditation, and the old focus habits checklist is gone; a journal entry no longer ticks anything.
+Ask "how was my focus this week?" (or "last week", "this month"). Jarvis answers in words from the same numbers the page shows: focused time against your target, distraction during focus with the top app, the top pause theme and this week's change. The old focus habits checklist is gone; a journal entry no longer ticks anything.
 
 See [everything the assistant can do](/assistant/capabilities/).
 

@@ -28,13 +28,26 @@ async def test_create_progress(client, auth_and_goal):
     res = await client.post(
         f"/api/goals/{goal_id}/progress",
         headers=headers,
-        json={"note": "Made lovely progress today", "sentiment": 5, "date": "2026-05-02"},
+        json={"note": "Made lovely progress today", "date": "2026-05-02"},
     )
     assert res.status_code == 200
     data = res.json()
     assert data["note"] == "Made lovely progress today"
-    assert data["sentiment"] == 5
+    assert "sentiment" not in data
     assert data["goal_id"] == goal_id
+
+
+async def test_create_progress_ignores_an_old_clients_sentiment(client, auth_and_goal):
+    """A progress note carries no mood; an old client still sending one is not refused."""
+    headers, goal_id = auth_and_goal
+    res = await client.post(
+        f"/api/goals/{goal_id}/progress",
+        headers=headers,
+        json={"note": "Old app note", "date": "2026-05-02"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["note"] == "Old app note"
+    assert "sentiment" not in res.json()
 
 
 async def test_list_progress_returns_entries(client, auth_and_goal):
@@ -42,12 +55,12 @@ async def test_list_progress_returns_entries(client, auth_and_goal):
     await client.post(
         f"/api/goals/{goal_id}/progress",
         headers=headers,
-        json={"note": "Good day", "sentiment": 4, "date": "2026-05-01"},
+        json={"note": "Good day", "date": "2026-05-01"},
     )
     await client.post(
         f"/api/goals/{goal_id}/progress",
         headers=headers,
-        json={"note": "Great day", "sentiment": 5, "date": "2026-05-02"},
+        json={"note": "Great day", "date": "2026-05-02"},
     )
     res = await client.get(f"/api/goals/{goal_id}/progress", headers=headers)
     assert res.status_code == 200
@@ -72,7 +85,7 @@ async def test_progress_user_scoped(client):
     await client.post(
         f"/api/goals/{goal_id}/progress",
         headers=h1,
-        json={"note": "Progress", "sentiment": 3, "date": "2026-05-02"},
+        json={"note": "Progress", "date": "2026-05-02"},
     )
 
     res = await client.get(f"/api/goals/{goal_id}/progress", headers=h2)
@@ -87,7 +100,7 @@ async def test_create_progress_declares_goals_and_progress_effects(client, auth_
     res = await client.post(
         f"/api/goals/{goal_id}/progress",
         headers=headers,
-        json={"note": "Made lovely progress today", "sentiment": 5, "date": "2026-05-02"},
+        json={"note": "Made lovely progress today", "date": "2026-05-02"},
     )
     assert res.status_code == 200, res.text
     effects = res.headers.get("x-data-effects", "").split(",")
