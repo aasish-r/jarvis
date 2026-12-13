@@ -34,7 +34,7 @@ Owns workout/activity logging, body-weight tracking, calorie and MET estimation,
 
 ## Endpoints (`/api/fitness`)
 
-- `GET/POST /logs`, `GET/PATCH/DELETE /logs/{id}` — workout log CRUD; PATCH/DELETE reject HC imports.
+- `POST /logs`, `PATCH/DELETE /logs/{id}` — workout log create/edit/delete (the unbounded list and single read were removed as unused in #578); PATCH/DELETE reject HC imports.
 - `GET /weight`, `/kcal`, `/deficit` — time-series charts; `window` is query-validated.
 - `GET /workouts/heatmap`, `/days`, `/milestones`, `/dashboard` — calendar/feed reads.
 - `POST /weight` — upsert a confirmed weigh-in.

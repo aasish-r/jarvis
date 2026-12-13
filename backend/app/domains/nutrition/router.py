@@ -50,6 +50,7 @@ logs_router = owned_resource_router(
     collection_path="/logs",
     create_model=NutritionCreate,
     update_model=NutritionUpdate,
+    include_list=False,
 )
 meals_router = APIRouter(prefix="/api/fitness", tags=["fitness"])
 

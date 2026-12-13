@@ -1,4 +1,7 @@
 import pytest
+from sqlalchemy import func, select
+
+from app.domains.nutrition.models import NutritionLog
 
 
 @pytest.fixture
@@ -90,7 +93,14 @@ async def test_cheat_meal_flag(client, auth_headers):
     assert res.json()["is_cheat_meal"] is True
 
 
-async def test_list_nutrition(client, auth_headers):
+async def _count(db, user_id: str | None = None) -> int:
+    query = select(func.count()).select_from(NutritionLog)
+    if user_id is not None:
+        query = query.where(NutritionLog.user_id == user_id)
+    return (await db.execute(query)).scalar_one()
+
+
+async def test_list_route_is_gone(client, auth_headers, db):
     await client.post(
         "/api/nutrition/logs",
         headers=auth_headers,
@@ -100,8 +110,9 @@ async def test_list_nutrition(client, auth_headers):
             "description": "Salad",
         },
     )
-    res = await client.get("/api/nutrition/logs", headers=auth_headers)
-    assert len(res.json()) == 1
+    # No client lists every log; the unbounded GET /logs was removed (#578).
+    assert (await client.get("/api/nutrition/logs", headers=auth_headers)).status_code == 405
+    assert await _count(db) == 1
 
 
 async def test_update_nutrition_confirm(client, auth_headers):
@@ -121,7 +132,7 @@ async def test_update_nutrition_confirm(client, auth_headers):
     assert res.json()["status"] == "confirmed"
 
 
-async def test_nutrition_user_scoped(client):
+async def test_nutrition_user_scoped(client, db):
     r1 = await client.post(
         "/api/auth/register", json={"email": "u1@e.com", "password": "p", "name": "U1"}
     )
@@ -140,8 +151,8 @@ async def test_nutrition_user_scoped(client):
         headers=h2,
         json={"date": "2026-04-29", "meal_type": "breakfast", "description": "B"},
     )
-    assert len((await client.get("/api/nutrition/logs", headers=h1)).json()) == 1
-    assert len((await client.get("/api/nutrition/logs", headers=h2)).json()) == 1
+    assert await _count(db, r1.json()["user"]["id"]) == 1
+    assert await _count(db, r2.json()["user"]["id"]) == 1
 
 
 async def test_create_skip_happy_path(db, sample_user):
