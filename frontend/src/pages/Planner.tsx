@@ -128,14 +128,7 @@ export function Planner() {
   const { dayPlan, loading, error, refetch } = useDayPlan(selectedDate);
   const { createSlot, updateSlot, updateSlotAsync, completeSlotAsync } =
     usePlannerSlots(selectedDate);
-  const {
-    startFocus,
-    finishFocus,
-    isStarting,
-    isFinishing,
-    startError,
-    finishError,
-  } = useFocusSession(selectedDate);
+  const { startFocus, isStarting, startError } = useFocusSession(selectedDate);
   const { settings, update: updateSettings } = useSettings();
   const { data: goals = [] } = useGoals();
   const { tasks: openTasks } = useOpenTasks();
@@ -206,7 +199,6 @@ export function Planner() {
 
   const {
     handleCompleteBlock,
-    handleFinishFocus,
     handleFinishedSlotUpdate,
     finishedBlockId,
     focusCheckinBlockId,
@@ -215,8 +207,6 @@ export function Planner() {
   } = useSlotCompletion({
     completeSlotAsync,
     updateSlotAsync,
-    finishFocus,
-    refetch,
   });
 
   // The focus check-in names the block's attached tasks; the block is looked up
@@ -401,11 +391,6 @@ export function Planner() {
               hasRunningFocus={hasRunningFocus}
               isStartingFocus={isStarting}
               startFocusError={startError}
-              runningFocusId={runningFocus?.id}
-              onFinishFocus={handleFinishFocus}
-              isFinishingFocus={isFinishing}
-              finishFocusError={finishError}
-              runningFocusStartsAt={runningFocus?.starts_at}
               lifeAreaOptions={LIFE_AREA_FILTERS}
               lifeAreaValue={lifeAreaFilter}
               onLifeAreaChange={(value) =>

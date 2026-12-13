@@ -8,6 +8,7 @@ export type ButtonVariant =
   | "gold"
   | "gold-outline"
   | "ghost"
+  | "quiet"
   | "danger"
   | "danger-text"
   | "text"
@@ -17,7 +18,7 @@ export type ButtonSize = "sm" | "md" | "lg";
 
 /**
  * Look A: primary is ink on ground, secondary a 1px muted border, ghost and
- * text are umber words, danger is red text only. `gold` and `gold-outline`
+ * text are umber words, quiet is secondary-ink words (the name menu), danger is red text only. `gold` and `gold-outline`
  * are kept so callers compile; they render as primary and an umber outline.
  */
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -29,6 +30,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   "gold-outline":
     "border border-accent-umber bg-transparent text-accent-umber hover:bg-bg-hover",
   ghost: "text-accent-umber hover:bg-bg-hover hover:text-accent-umber-hover",
+  quiet: "text-text-secondary hover:bg-bg-hover hover:text-text-primary",
   danger: "text-accent-red hover:bg-bg-hover",
   "danger-text": "text-accent-red hover:underline",
   text: "text-accent-umber hover:text-accent-umber-hover hover:underline",

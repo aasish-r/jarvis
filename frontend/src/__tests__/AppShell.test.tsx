@@ -21,6 +21,7 @@ const mockedConversation = vi.hoisted(() => ({
     params: Record<string, unknown>;
   }[],
   invokeAction: vi.fn(),
+  messages: [] as unknown[],
 }));
 
 vi.mock("../hooks/useConversation", async () => {
@@ -33,7 +34,11 @@ vi.mock("../hooks/useConversation", async () => {
         typeof mockedConversation.panelSet | null
       >(null);
       return {
-        conversation: { id: "conversation", status: "active", messages: [] },
+        conversation: {
+          id: "conversation",
+          status: "active",
+          messages: mockedConversation.messages,
+        },
         loading: false,
         pendingUser: null,
         streamingText: "",
@@ -99,6 +104,12 @@ function mockDesktopViewport() {
   });
 }
 
+function collapseRail() {
+  fireEvent.click(
+    screen.getByRole("button", { name: "Collapse conversation" }),
+  );
+}
+
 /** The phone layout: the `max-width: 767px` query matches (the home Drawer). */
 function mockMobileViewport() {
   Object.defineProperty(window, "matchMedia", {
@@ -131,15 +142,17 @@ vi.mock("../components/BellDropdown", () => ({
 
 vi.mock("../components/TopNav", () => ({
   TopNav: ({
-    onToggleRail,
     bellSlot,
+    onOpenConversation,
   }: {
-    onToggleRail: () => void;
     bellSlot?: React.ReactNode;
+    onOpenConversation?: () => void;
   }) => (
     <header data-testid="topnav">
       {bellSlot}
-      <button onClick={onToggleRail}>Jarvis</button>
+      {onOpenConversation && (
+        <button onClick={onOpenConversation}>menu-jarvis</button>
+      )}
     </header>
   ),
 }));
@@ -170,8 +183,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 
-function renderShell(initialEntry: string) {
-  return render(
+function shellTree(initialEntry: string) {
+  return (
     <QueryClientProvider client={queryClient}>
       <ConfirmProvider>
         <ToastProvider>
@@ -201,8 +214,12 @@ function renderShell(initialEntry: string) {
           </MemoryRouter>
         </ToastProvider>
       </ConfirmProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderShell(initialEntry: string) {
+  return render(shellTree(initialEntry));
 }
 
 /** The Goals Workspace with a real goal card, its Conversation open. */
@@ -243,7 +260,9 @@ describe("AppShell", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockDesktopViewport();
+    window.localStorage.clear();
     mockedConversation.panelSet = [];
+    mockedConversation.messages = [];
   });
 
   it("keeps the Conversation present alongside a workspace route", () => {
@@ -291,8 +310,8 @@ describe("AppShell", () => {
 
     expect(screen.getByText("Health access page")).toBeInTheDocument();
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    collapseRail();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
   });
 
   it("keeps the idle Side Panel to the whiteboard, with no day line", () => {
@@ -345,7 +364,7 @@ describe("AppShell", () => {
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Expand Jarvis conversation" }),
+      screen.queryByRole("button", { name: "Expand conversation" }),
     ).not.toBeInTheDocument();
   });
 
@@ -374,12 +393,12 @@ describe("AppShell", () => {
     expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
   });
 
-  it("keeps a Workspace the user collapsed collapsed when returning via Back", () => {
+  it("keeps the rail collapsed across pages and Back/forward", () => {
     renderShell("/");
 
     fireEvent.click(screen.getByText("Open goals"));
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    collapseRail();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
 
     fireEvent.click(screen.getByText("Open home"));
     expect(screen.queryByText("Goals workspace")).not.toBeInTheDocument();
@@ -387,19 +406,19 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByText("Go back"));
 
     expect(screen.getByText("Goals workspace")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
   });
 
   it("keeps the Conversation collapsed while moving between Settings sections", () => {
     // #556: each section is its own history entry, but they are one page.
     renderShell("/settings/you");
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    collapseRail();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
 
     fireEvent.click(screen.getByText("Open settings coach"));
 
     expect(screen.getByTestId("loc-path")).toHaveTextContent("/settings/coach");
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
   });
 
   it("takes a write staged from a Workspace home to its confirmation", async () => {
@@ -417,9 +436,9 @@ describe("AppShell", () => {
       ],
     });
     renderGoalsWorkspace();
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+    collapseRail();
     expect(
-      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+      screen.getByRole("button", { name: "Expand conversation" }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("goal-action-delete-g1"));
@@ -454,10 +473,10 @@ describe("AppShell", () => {
     const pathBefore = screen.getByTestId("loc-path").textContent;
     const keyBefore = screen.getByTestId("loc-key").textContent;
 
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
+    collapseRail();
 
     expect(
-      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+      screen.getByRole("button", { name: "Expand conversation" }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("loc-path").textContent).toBe(pathBefore);
     expect(screen.getByTestId("loc-key").textContent).toBe(keyBefore);
@@ -504,8 +523,8 @@ describe("AppShell", () => {
   it("expands a collapsed home Conversation when a suggestion review opens", () => {
     renderShell("/");
 
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    collapseRail();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "open-review" }));
 
@@ -514,8 +533,8 @@ describe("AppShell", () => {
 
   it("keeps the home Conversation expanded for a review opened from a workspace", () => {
     renderShell("/goals");
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    collapseRail();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "open-review" }));
     fireEvent.click(screen.getByText("Open home"));
@@ -542,10 +561,10 @@ describe("AppShell", () => {
 
   it("expands the Conversation on a Workspace route when it is revealed", () => {
     renderShell("/goals");
-    fireEvent.click(screen.getByRole("button", { name: "Jarvis" }));
-    expect(screen.queryByLabelText("Message Jarvis")).not.toBeInTheDocument();
+    collapseRail();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Expand Jarvis conversation" }),
+      screen.getByRole("button", { name: "Expand conversation" }),
     ).toBeInTheDocument();
 
     fireEvent.click(
@@ -555,7 +574,111 @@ describe("AppShell", () => {
     expect(screen.getByTestId("loc-path").textContent).toBe("/goals");
     expect(screen.getByLabelText("Message Jarvis")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Expand Jarvis conversation" }),
+      screen.queryByRole("button", { name: "Expand conversation" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("collapses to a slim strip and restores the full rail with the draft intact", () => {
+    renderShell("/");
+    fireEvent.change(screen.getByLabelText("Message Jarvis"), {
+      target: { value: "half-written thought" },
+    });
+
+    collapseRail();
+
+    expect(screen.getByTestId("conversation-strip")).toHaveTextContent("J");
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Collapse conversation" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand conversation" }),
+    );
+
+    expect(screen.getByLabelText("Message Jarvis")).toBeVisible();
+    expect(screen.getByLabelText("Message Jarvis")).toHaveValue(
+      "half-written thought",
+    );
+    expect(screen.queryByTestId("conversation-strip")).not.toBeInTheDocument();
+  });
+
+  it("names Ctrl+. in the collapse and expand tooltips", () => {
+    renderShell("/");
+
+    expect(
+      screen.getByRole("button", { name: "Collapse conversation" }),
+    ).toHaveAttribute("title", expect.stringContaining("Ctrl+."));
+    collapseRail();
+    expect(
+      screen.getByRole("button", { name: "Expand conversation" }),
+    ).toHaveAttribute("title", expect.stringContaining("Ctrl+."));
+  });
+
+  it("toggles the rail with Ctrl+. on any page, including while typing", () => {
+    renderShell("/goals");
+    const box = screen.getByLabelText("Message Jarvis");
+    box.focus();
+
+    fireEvent.keyDown(box, { key: ".", ctrlKey: true });
+    expect(screen.getByTestId("conversation-strip")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
+
+    fireEvent.keyDown(document.body, { key: ".", ctrlKey: true });
+    expect(screen.queryByTestId("conversation-strip")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).toBeVisible();
+
+    // A bare "." types a full stop and is not a shortcut.
+    fireEvent.keyDown(box, { key: "." });
+    expect(screen.queryByTestId("conversation-strip")).not.toBeInTheDocument();
+  });
+
+  it("remembers the collapsed rail across a reload on desktop", () => {
+    const first = renderShell("/");
+    collapseRail();
+    expect(window.localStorage.getItem("jarvis.railOpen")).toBe("false");
+    first.unmount();
+
+    renderShell("/");
+
+    expect(screen.getByTestId("conversation-strip")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message Jarvis")).not.toBeVisible();
+  });
+
+  it("shows the unread dot on the strip when a reply arrives while collapsed", async () => {
+    const view = renderShell("/");
+    collapseRail();
+    expect(screen.queryByTestId("rail-unread-dot")).not.toBeInTheDocument();
+
+    mockedConversation.messages = [
+      { id: "m1", role: "assistant", content: "Hello", actions: [] },
+    ];
+    view.rerender(shellTree("/"));
+
+    expect(await screen.findByTestId("rail-unread-dot")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand conversation" }),
+    );
+    expect(screen.queryByTestId("rail-unread-dot")).not.toBeInTheDocument();
+  });
+
+  it("opens the Conversation Drawer from the top bar menu below md, and Ctrl+. works there", () => {
+    mockMobileViewport();
+    renderShell("/goals");
+    expect(
+      screen.queryByTestId("mobile-conversation-drawer"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "menu-jarvis" }));
+    expect(
+      screen.getByTestId("mobile-conversation-drawer"),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: ".", ctrlKey: true });
+    expect(
+      screen.queryByTestId("mobile-conversation-drawer"),
+    ).not.toBeInTheDocument();
+    // The phone never stores the choice for the desktop layout.
+    expect(window.localStorage.getItem("jarvis.railOpen")).toBeNull();
   });
 });

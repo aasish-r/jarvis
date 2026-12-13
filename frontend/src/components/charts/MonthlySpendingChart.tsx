@@ -345,7 +345,7 @@ export function MonthlySpendingChart({
             <Text variant="dim">Everyday</Text>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-2 w-2 rounded-sm bg-accent-gold-dark" />
+            <span className="inline-block h-2 w-2 rounded-sm bg-accent-umber" />
             <Text variant="dim">One-off</Text>
           </span>
           {months.some((month) => ghostOf(month) > 0) ? (

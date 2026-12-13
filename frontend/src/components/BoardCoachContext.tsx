@@ -27,7 +27,7 @@ export function BoardCoachProvider({
 }: {
   children: ReactNode;
   /** The Conversation's own send; Discuss is an ordinary user turn. */
-  onSend(message: string): Promise<void> | void;
+  onSend(message: string): Promise<unknown> | void;
 }) {
   const send = useCallback(
     async (message: string) => {

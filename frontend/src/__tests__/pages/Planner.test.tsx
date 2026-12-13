@@ -5,6 +5,10 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Planner } from "../../pages/Planner";
 import { todayLocalIso } from "../../lib/dates";
+import {
+  SlotFollowUpContext,
+  useSlotFollowUpState,
+} from "../../hooks/useSlotFollowUp";
 import { ToastProvider } from "../../ui";
 import type { DayPlan, SuggestedPlan, TimeBlockOut } from "../../types/planner";
 
@@ -28,7 +32,6 @@ const mocks = vi.hoisted(() => ({
   updateSlot: vi.fn(),
   completeSlot: vi.fn(),
   startFocus: vi.fn(),
-  finishFocus: vi.fn(),
   suggest: vi.fn(),
   acceptBlock: vi.fn(),
   rejectBlock: vi.fn(),
@@ -208,11 +211,8 @@ vi.mock("../../hooks/usePlannerSlots", () => ({
 vi.mock("../../hooks/useFocusSession", () => ({
   useFocusSession: () => ({
     startFocus: mocks.startFocus,
-    finishFocus: mocks.finishFocus,
     isStarting: false,
-    isFinishing: false,
     startError: false,
-    finishError: false,
   }),
 }));
 
@@ -242,6 +242,26 @@ vi.mock("../../hooks/useOpenTasks", () => ({
   }),
 }));
 
+/**
+ * Stands in for the shell and the top bar's running-focus chip: the shell
+ * shares the follow-up state, and "chip finished" is what the chip does after
+ * `finish_focus` succeeds.
+ */
+function ShellFollowUp({ children }: { children: ReactNode }) {
+  const followUp = useSlotFollowUpState();
+  return (
+    <SlotFollowUpContext.Provider value={followUp}>
+      {children}
+      <button
+        type="button"
+        onClick={() => followUp.setFinishedBlockId("focus-running")}
+      >
+        chip finished
+      </button>
+    </SlotFollowUpContext.Provider>
+  );
+}
+
 function SearchProbe() {
   return <div data-testid="search">{useLocation().search}</div>;
 }
@@ -255,7 +275,9 @@ function plannerTree(route: PlannerEntry, queryClient: QueryClient) {
     <MemoryRouter initialEntries={[route]}>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <Planner />
+          <ShellFollowUp>
+            <Planner />
+          </ShellFollowUp>
           <SearchProbe />
         </ToastProvider>
       </QueryClientProvider>
@@ -301,7 +323,6 @@ beforeEach(() => {
   mocks.updateSlot.mockReset();
   mocks.completeSlot.mockReset();
   mocks.startFocus.mockReset();
-  mocks.finishFocus.mockReset();
   mocks.suggest.mockReset();
   mocks.acceptBlock.mockReset();
   mocks.rejectBlock.mockReset();
@@ -417,7 +438,7 @@ function showSuggestedPlan() {
 }
 
 describe("Planner", () => {
-  it("finishes focus, opens its details, then opens the optional check-in after saving", async () => {
+  it("opens the finished session's details, then the optional check-in after saving, once the chip finishes it", async () => {
     const completedFocus: TimeBlockOut = {
       id: "focus-running",
       title: "Focus session",
@@ -436,18 +457,15 @@ describe("Planner", () => {
       status: "in_progress",
       ends_at: null,
     });
-    mocks.finishFocus.mockImplementation((_id, options) =>
-      options.onSuccess(completedFocus),
-    );
     mocks.updateSlot.mockResolvedValue(undefined);
 
     renderPlanner();
 
-    fireEvent.click(screen.getByRole("button", { name: /^End focus/ }));
-    expect(mocks.finishFocus).toHaveBeenCalledWith(
-      "focus-running",
-      expect.any(Object),
-    );
+    // The page body carries no Finish of its own.
+    expect(
+      screen.queryByRole("button", { name: /^End focus/ }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "chip finished" }));
     expect(
       await screen.findByRole("dialog", { name: "Edit slot" }),
     ).toBeInTheDocument();
@@ -519,17 +537,17 @@ describe("Planner", () => {
       status: "in_progress",
       ends_at: null,
     });
-    mocks.finishFocus.mockImplementation((_id, options) =>
-      options.onSuccess(completedFocus),
-    );
 
     renderPlanner();
-    fireEvent.click(screen.getByRole("button", { name: /^End focus/ }));
+    fireEvent.click(screen.getByRole("button", { name: "chip finished" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "Close slot editor" }),
     );
 
-    expect(mocks.dayPlan.refetch).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("dialog", { name: "Edit slot" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("time-grid")).toHaveTextContent("Focus session");
   });
 
   it("serves a ?action=checkin deep link from the one check-in shell and settles it", async () => {

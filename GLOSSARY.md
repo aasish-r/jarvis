@@ -97,8 +97,12 @@ _Avoid_: Drawer, canvas, panel stack.
 The narrow form of the Side Panel. Holds the Panel Set. A Pane is not a dead view: it may be interactive, including drag and resize (the day-calendar Pane is), while deep navigation still belongs to the Conversation.
 _Avoid_: Sidebar, drawer.
 
+**Slim rail**:
+The collapsed Conversation: a 56px strip beside the page with a "J", an expand chevron and, when a reply arrived while it was collapsed, an unread dot. The chevron in the Conversation header collapses it and Ctrl+. toggles it on any page, also while typing. It is one remembered choice (desktop), not per page; below `md` the Conversation is a Drawer opened from the top bar's menu instead (#572).
+_Avoid_: Minimised chat, hidden Jarvis panel.
+
 **Workspace**:
-The expanded form of the Side Panel, used for surfaces that need room (the Planner grid, the Tasks board). When a Workspace is open the Conversation collapses to a slim rail but is never dismissed.
+The expanded form of the Side Panel, used for surfaces that need room (the Planner grid, the Tasks board). The Conversation can collapse to the slim rail but is never dismissed.
 _Avoid_: Page, full-screen view.
 
 **Panel Set**:

@@ -59,11 +59,7 @@ vi.mock("../components/BellDropdown", () => ({
 }));
 
 vi.mock("../components/TopNav", () => ({
-  TopNav: ({ onToggleRail }: { onToggleRail: () => void }) => (
-    <header data-testid="topnav">
-      <button onClick={onToggleRail}>Jarvis</button>
-    </header>
-  ),
+  TopNav: () => <header data-testid="topnav" />,
 }));
 
 function mockViewport(isMobile: boolean) {

@@ -16,7 +16,7 @@ import {
 } from "../lib/coachingBell";
 import { applyEffects } from "../lib/effects";
 import type { Suggestion } from "../types/api";
-import { OptionRow, Popover, Text } from "../ui";
+import { OptionRow, Popover, ShellIconButton, Text } from "../ui";
 import { BellCard } from "./BellCard";
 import { NextDayPlanningReviewModal } from "./NextDayPlanningReviewModal";
 import { useConversationSpine } from "./useConversationSpine";
@@ -91,13 +91,15 @@ export function BellDropdown({ onOpenConversation }: Props) {
       Date.parse(b.created_at) - Date.parse(a.created_at),
   );
 
+  // Focus the first item when the bell opens, not on every refetch while it
+  // stays open (that would pull the keyboard out of whatever the owner was on).
   useEffect(() => {
     if (!open || !panelRef.current) return;
     const focusable = panelRef.current.querySelectorAll<HTMLElement>(
       'button, [href], input, [tabindex]:not([tabindex="-1"])',
     );
     if (focusable.length > 0) focusable[0].focus();
-  }, [open, suggestions]);
+  }, [open]);
 
   /**
    * Opens a bell suggestion as a review in the Conversation (never a modal).
@@ -138,14 +140,11 @@ export function BellDropdown({ onOpenConversation }: Props) {
 
   return (
     <>
-      <button
+      <ShellIconButton
         ref={bellRef}
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-        }}
-        className="relative text-text-muted hover:text-text-primary"
-        aria-label={`Notifications${totalCount > 0 ? `, ${totalCount} pending` : ""}`}
+        onClick={() => setOpen((current) => !current)}
+        className="relative"
+        label={`Notifications${totalCount > 0 ? `, ${totalCount} pending` : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -167,7 +166,7 @@ export function BellDropdown({ onOpenConversation }: Props) {
             {totalCount > 9 ? "9+" : totalCount}
           </span>
         )}
-      </button>
+      </ShellIconButton>
 
       <Popover
         open={open}
