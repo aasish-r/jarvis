@@ -390,6 +390,28 @@ async def test_finish_focus_without_a_running_session_is_rejected(db, sample_use
         await _run(db, sample_user, "planner.finish_focus", FinishFocusInput())
 
 
+async def test_finish_focus_never_ends_a_running_non_focus_block(db, sample_user):
+    created = await _run(
+        db,
+        sample_user,
+        "planner.create_slot",
+        CreateSlotInput(
+            block_type="meeting",
+            starts_at=datetime(2026, 9, 14, 9, 0),
+            ends_at=datetime(2026, 9, 14, 10, 0),
+            title="Errands",
+        ),
+    )
+    block = await get_slot(db, sample_user.id, created.output["block_id"])
+    block.status = "in_progress"
+    await db.flush()
+
+    with pytest.raises(ValueError, match="No focus session"):
+        await _run(db, sample_user, "planner.finish_focus", FinishFocusInput())
+
+    assert (await get_slot(db, sample_user.id, block.id)).status == "in_progress"
+
+
 async def test_day_calendar_action_and_rest_routes(client, db, sample_user):
     from app.core.auth.service import create_token
 
