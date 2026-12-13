@@ -116,8 +116,8 @@ async def test_weekly_measures_count_this_week(client, db):
     await db.commit()
 
     listed = {g["name"]: g for g in (await client.get("/api/goals", headers=headers)).json()}
-    expected_workouts = 2 if monday != today else 1
-    assert listed["Run 4 times a week"]["current_value"] == expected_workouts
+    # Both this-week logs count even when the owner's Monday is today.
+    assert listed["Run 4 times a week"]["current_value"] == 2
     assert listed["70k steps a week"]["current_value"] == 8000
 
 

@@ -278,3 +278,18 @@ def _block_live_llm(request, monkeypatch):
             "app.ai.llm.acompletion), or mark the test @pytest.mark.live_api.",
             pytrace=False,
         )
+
+
+@pytest.fixture(autouse=True)
+def _pinned_clock():
+    """Opt-in: ``JARVIS_TEST_NOW=2026-12-13T18:40:00Z`` runs the test under a pinned
+    wall clock (time keeps ticking from there). Use it to replay the
+    owner's-evening window, when UTC and the owner's day disagree."""
+    pinned = os.environ.get("JARVIS_TEST_NOW")
+    if not pinned:
+        yield
+        return
+    from freezegun import freeze_time
+
+    with freeze_time(pinned, tick=True):
+        yield

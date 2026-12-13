@@ -2,6 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from app.core.time import today as user_today
 from app.domains.fitness.charts import deficit_chart
 from app.domains.fitness.models import PhysicalFitnessLog
 from app.domains.fitness.weight_models import WeightLog
@@ -71,7 +72,7 @@ async def test_heatmap_returns_12_weeks(client, auth_headers):
 async def test_heatmap_derives_minutes_from_steps(client, auth_headers, db, user_id_for_auth):
     """A steps-only walk has no duration_minutes; the heatmap derives one from
     value+unit (1500 steps @ 100 spm → 15 min) so the day lights up bucket 1."""
-    today = date.today()
+    today = await user_today(db, user_id_for_auth)  # the owner's day, not the machine's
     db.add(
         PhysicalFitnessLog(
             user_id=user_id_for_auth,

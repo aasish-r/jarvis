@@ -172,7 +172,11 @@ async def test_activity_card_from_steps_and_workouts(client, db):
     assert card["chart"]["range_label"] == "12 weeks"
     assert card["value"] == "1 this week"
     assert {"text": "1 workout this week", "link": "day_workouts"} in card["footer"]
-    assert card["empty_line"] == "Nothing logged today. Tell Jarvis about your workout."
+    # The workout sits on the owner's Monday: when that is today, today is not empty.
+    expected_empty = (
+        None if monday == today else "Nothing logged today. Tell Jarvis about your workout."
+    )
+    assert card["empty_line"] == expected_empty
     cells = card["chart"]["points"]
     assert all(p["row"] is not None and p["col"] is not None for p in cells)
     assert any(p["y"] == 80.0 for p in cells)  # 8000 steps shown as walking minutes
