@@ -1,7 +1,7 @@
 """drop user_settings.enabled_widgets: the backend Widgets are gone (#578)
 
 Revision ID: 2026_12_13_drop_enabled_widgets
-Revises: 2026_12_13_drop_goal_progress_sentiment
+Revises: 2026_12_13_orphan_note_comments
 """
 
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "2026_12_13_drop_enabled_widgets"
-down_revision: str | Sequence[str] | None = "2026_12_13_drop_goal_progress_sentiment"
+down_revision: str | Sequence[str] | None = "2026_12_13_orphan_note_comments"
 branch_labels = None
 depends_on = None
 

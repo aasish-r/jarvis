@@ -14,10 +14,6 @@ USER_CALORIE_SOURCES = {"user", "user_declared"}
 RECOMPUTE_TRIGGERS = {"duration_minutes", "exercise_name", "log_type"}
 
 
-async def list_fitness_logs(db: AsyncSession, user_id: str) -> list[PhysicalFitnessLog]:
-    return await _fitness_logs.list(db, user_id)
-
-
 async def get_fitness_log(db: AsyncSession, user_id: str, log_id: str) -> PhysicalFitnessLog | None:
     return await _fitness_logs.get(db, user_id, log_id)
 
