@@ -83,7 +83,7 @@ _Avoid_: Server time, UTC date.
 
 **View Component**:
 A frontend UI module the assistant can surface in a Conversation to render an answer, such as a weight-trend chart or a health-issue list. It opens in the Side Panel by default.
-_Avoid_: Widget (reserve for the backend rail aggregations), component.
+_Avoid_: Widget (retired), component.
 
 **View Component Host**:
 The single seam (`frontend/src/viewComponents/ViewComponentHost.tsx`) that resolves a View Component id and renders it in either Side Panel form. It injects the component id, its action allowlist, and — in the Workspace form only — the optional Workspace affordances, while `useViewActionInvoker` owns the shared busy/pending/result action state.
@@ -176,8 +176,8 @@ A distinct user intent the assistant could not fulfil because no Capability matc
 _Avoid_: Error, bug, failure.
 
 **Widget**:
-A read-only backend aggregation registered in `app/widgets/registry.py` (one `WidgetDef` per route). The Companion Rail that once displayed them is deleted; a Widget is a candidate to be re-surfaced as a View Component.
-_Avoid_: View Component (that is the general concept; a Widget is one existing kind of it).
+Retired. The read-only backend aggregations once served under `/api/widgets` for the Companion Rail; deleted in #578 because nothing read them. Re-surface any such read as a View Component.
+_Avoid_: Widget for any live surface; say View Component.
 
 **Companion Rail**:
 The former right-hand stack of read-only Widgets, deleted in the refactor (ADR-0017) and replaced by the Conversation as the product's primary surface. Read-only aggregations now arrive as View Components.
