@@ -91,3 +91,37 @@ async def test_device_tasks_rows_carry_id_title_status(client, db, sample_user, 
     rows = (await client.get("/api/planner/device/tasks", headers=device)).json()["tasks"]
 
     assert {"id", "title", "status", "due_date", "scheduled_date"} <= set(rows[0])
+
+
+async def test_restore_a_done_task_reopens_it(client, db, sample_user, device):
+    task_id = await _task(db, sample_user)
+    await client.post(f"/api/tasks/{task_id}/complete", headers=device)
+
+    restored = await client.post(f"/api/tasks/{task_id}/restore", headers=device)
+
+    assert restored.status_code == 200, restored.text
+    body = restored.json()
+    assert body["status"] == "confirmed"
+    assert body["completed_at"] is None
+
+
+async def test_device_home_tasks_match_the_board_today_zone(client, db, sample_user, device):
+    """Home lists the board's TODAY zone plus today's crossed-off rows, like web Home."""
+    from datetime import timedelta
+
+    from app.core.time import today as user_today
+
+    day = await user_today(db, sample_user.id)
+    scheduled = await _task(db, sample_user, scheduled_date=day)
+    carried = await _task(db, sample_user, scheduled_date=day - timedelta(days=1))
+    backlog = await _task(db, sample_user)  # unscheduled: SOMEDAY, not today
+    done = await _task(db, sample_user, scheduled_date=day)
+    await client.post(f"/api/tasks/{done}/complete", headers=device)
+
+    res = await client.get("/api/planner/device/home-tasks", headers=device)
+
+    assert res.status_code == 200, res.text
+    rows = {t["id"]: t["status"] for t in res.json()["tasks"]}
+    assert scheduled in rows and carried in rows
+    assert rows[done] == "done"
+    assert backlog not in rows

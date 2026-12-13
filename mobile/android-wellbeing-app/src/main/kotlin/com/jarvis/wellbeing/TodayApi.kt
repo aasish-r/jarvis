@@ -85,6 +85,13 @@ object TodayApi {
     internal fun taskPath(taskId: String, verb: String? = null): String =
         "/api/tasks/${java.net.URLEncoder.encode(taskId, "UTF-8")}" + (verb?.let { "/$it" } ?: "")
 
+    /** Home's list: the board's TODAY zone plus today's done rows (same rule as web Home). */
+    @Throws(IOException::class)
+    fun getHomeTasks(prefs: SharedPreferences): String =
+        request(prefs, "GET", HOME_TASKS_PATH, null)
+
+    internal const val HOME_TASKS_PATH: String = "/api/planner/device/home-tasks"
+
     @Throws(IOException::class)
     fun completeTask(prefs: SharedPreferences, taskId: String): String =
         request(prefs, "POST", taskPath(taskId, "complete"), "{}")

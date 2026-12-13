@@ -51,7 +51,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.jarvis.wellbeing.TodayApi
 import com.jarvis.wellbeing.TodaySchedule
@@ -64,6 +66,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -153,7 +156,7 @@ private fun PageDots(count: Int, selected: Int) {
 /**
  * Home screen 1, Today (#577 AC2–AC5, mock `final-PhoneToday.dc.html`). The
  * heading "Today · <date>" is the shell header's title; this body is the "Next"
- * line and one list of today's tasks. A row's circle completes it in place; its
+ * line and one list of today's tasks. A row's circle completes it in place (toast "Done · Undo") and reopens it when done; its
  * ⋯ menu holds Open details, Skip (or Restore), Move later and Delete. Delete
  * removes the row at once with an Undo toast and no confirmation.
  *
@@ -251,10 +254,43 @@ private fun TodayScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    /** The circle toggles: open completes (toast with Undo), done reopens. */
     fun complete(row: HomeRow) {
-        if (row.mark != RowMark.Open) return
-        marks[row.id] = RowMark.Done
-        write(onFailure = { marks.remove(row.id) }) { TodayApi.completeTask(prefs, row.id) }
+        when (row.mark) {
+            RowMark.Skipped -> return
+            RowMark.Done -> {
+                marks[row.id] = RowMark.Open
+                write(onFailure = { marks[row.id] = RowMark.Done }) { TodayApi.restoreTask(prefs, row.id) }
+            }
+            RowMark.Open -> {
+                marks[row.id] = RowMark.Done
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching { TodayApi.completeTask(prefs, row.id) }.isSuccess
+                    }
+                    if (!ok) {
+                        marks.remove(row.id)
+                        snackbar.showSnackbar("Couldn't save that. Try again.")
+                        return@launch
+                    }
+                    val result = snackbar.showSnackbar(
+                        message = "Done · ${row.title}",
+                        actionLabel = "Undo",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        marks[row.id] = RowMark.Open
+                        val reopened = withContext(Dispatchers.IO) {
+                            runCatching { TodayApi.restoreTask(prefs, row.id) }.isSuccess
+                        }
+                        if (!reopened) {
+                            marks[row.id] = RowMark.Done
+                            snackbar.showSnackbar("Couldn't undo that.")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Revalidate on first show and every return to the tab (ADR-0031).
@@ -316,6 +352,17 @@ private fun TodayScreen(modifier: Modifier = Modifier) {
                                         .testTag("home_from_cache"),
                                 )
                             }
+                        }
+                        item {
+                            Text(
+                                text = HomeRows.heading(LocalDate.now()),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = tokens.textMuted,
+                                modifier = Modifier
+                                    .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
+                                    .testTag("home_heading"),
+                            )
                         }
                         if (next != null) {
                             item {
@@ -409,8 +456,10 @@ internal fun HomeTaskRow(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .clickable(enabled = row.mark == RowMark.Open, role = Role.Button, onClick = onComplete)
-                .semantics { contentDescription = "Complete ${row.title}" }
+                .clickable(enabled = row.mark != RowMark.Skipped, role = Role.Button, onClick = onComplete)
+                .semantics {
+                    contentDescription = if (row.mark == RowMark.Done) "Reopen ${row.title}" else "Complete ${row.title}"
+                }
                 .testTag("home_complete_${row.id}"),
             contentAlignment = Alignment.Center,
         ) {

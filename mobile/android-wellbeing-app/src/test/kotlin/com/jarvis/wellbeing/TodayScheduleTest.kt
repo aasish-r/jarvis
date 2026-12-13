@@ -308,5 +308,6 @@ class TodayScheduleTest {
         assertEquals("/api/tasks/t%2F1/complete", TodayApi.taskPath("t/1", "complete"))
         assertEquals("/api/tasks/abc/restore", TodayApi.taskPath("abc", "restore"))
         assertEquals("/api/tasks/abc", TodayApi.taskPath("abc"))
+        assertEquals("/api/planner/device/home-tasks", TodayApi.HOME_TASKS_PATH)
     }
 }

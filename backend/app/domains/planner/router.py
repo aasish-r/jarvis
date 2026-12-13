@@ -9,6 +9,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import get_current_user, get_user_from_jwt_or_device
@@ -57,6 +58,7 @@ from app.domains.planner.service import (
 )
 from app.domains.planner.suggest import build_suggested_plan
 from app.domains.tasks import creation
+from app.domains.tasks.models import Task
 from app.domains.tasks.quota import quota_statuses
 from app.domains.tasks.schemas import QuotaCard
 from app.domains.tasks.service import (
@@ -65,6 +67,7 @@ from app.domains.tasks.service import (
     get_task,
     log_quota_occurrence,
 )
+from app.domains.tasks.whiteboard import read_whiteboard
 from app.domains.wellbeing.auth import get_device_from_token
 from app.domains.wellbeing.models import WellbeingDevice
 
@@ -407,6 +410,38 @@ async def device_tasks_route(
     statuses = await quota_statuses(db, device.user_id, day=day, include_met=False)
     return DeviceTasksOut(
         tasks=[DeviceTaskOut.model_validate(task) for task in tasks],
+        quotas=[QuotaCard.from_status(status) for status in statuses],
+    )
+
+
+@router.get("/device/home-tasks", response_model=DeviceTasksOut)
+async def device_home_tasks_route(
+    device: WellbeingDevice = Depends(get_device_from_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """The phone Home's task list: the board's TODAY zone, as the web Home reads it.
+
+    One definition of "open" and of today (the tasks domain's whiteboard read):
+    open tasks scheduled today or earlier, today's owner-skipped rows, and today's
+    crossed-off rows merged back in place, so a row completed on the phone keeps
+    its position and can be reopened. The backlog is not today's list.
+    """
+    day = await today(db, device.user_id)
+    board = await read_whiteboard(db, device.user_id, day=day)
+    cards = [*board.zones.today, *board.zones.crossed_off]
+    cards.sort(key=lambda c: (c.board_rank is None, c.board_rank or 0, c.created_at, c.task_id))
+    ids = [c.task_id for c in cards]
+    rows = {
+        t.id: t
+        for t in (
+            await db.execute(select(Task).where(Task.user_id == device.user_id, Task.id.in_(ids)))
+        )
+        .scalars()
+        .all()
+    }
+    statuses = await quota_statuses(db, device.user_id, day=day, include_met=False)
+    return DeviceTasksOut(
+        tasks=[DeviceTaskOut.model_validate(rows[i]) for i in ids if i in rows],
         quotas=[QuotaCard.from_status(status) for status in statuses],
     )
 

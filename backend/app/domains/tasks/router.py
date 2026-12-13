@@ -600,22 +600,26 @@ async def restore_task_route(
     current_user: User = Depends(get_user_from_jwt_or_device),
     db: AsyncSession = Depends(get_db),
 ):
-    """Undo the phone's Delete or Skip: bring a deleted or skipped task back.
+    """Undo the phone's Delete, Skip or Done: bring the task back.
 
-    A soft-deleted task is restored as it was; a skipped one goes back to open
-    (scheduled when it has a day, else confirmed). Anything else is a 409.
+    A soft-deleted task is restored as it was; a skipped or done one goes back
+    to open (scheduled when it has a day, else confirmed; the completion stamp
+    clears). Anything else is a 409.
     """
     restored = await restore_deleted_tasks(db, current_user.id, [task_id])
     if not restored:
         task = await get_task(db, current_user.id, task_id)
         if not task:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-        if task.status != "skipped":
+        if task.status not in ("skipped", "done"):
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail="Only a deleted or skipped task"
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only a deleted, skipped or done task",
             )
         reopened = "scheduled" if task.scheduled_date is not None else "confirmed"
-        await restore_task(db, task, {"status": reopened, "auto_skipped_at": None})
+        await restore_task(
+            db, task, {"status": reopened, "auto_skipped_at": None, "completed_at": None}
+        )
     updated = await get_task(db, current_user.id, task_id)
     await db.commit()
     return TaskResponse.model_validate(updated)
