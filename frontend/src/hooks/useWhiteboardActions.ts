@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { deleteTask, restoreTask, skipTask } from "../api/tasks";
+import { todayLocalIso } from "../lib/dates";
 import type {
   BoardCard,
   BoardNeighbours,
@@ -371,7 +372,9 @@ export function useWhiteboardActions(
         const result = await invoker.run({
           actionId: "capture",
           itemId: "new-task",
-          params: { title, scheduled_date: board?.date },
+          // Before the board loads there is no board date; today is what the
+          // owner sees on screen 1, so the new task still lands on Today.
+          params: { title, scheduled_date: board?.date ?? todayLocalIso() },
           failureMessage: "Couldn't add that task. Try again.",
           successMessage: (outcome) =>
             outcome.output?.needs_clarification

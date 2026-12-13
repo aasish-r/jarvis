@@ -1,3 +1,4 @@
+import { todayLocalIso } from "../../lib/dates";
 import {
   cleanup,
   fireEvent,
@@ -397,6 +398,20 @@ describe("Home screen 1: Today", () => {
     expect(invokeAction).toHaveBeenCalledWith("tasks.whiteboard", "capture", {
       title: "Buy stamps",
       scheduled_date: "2026-10-23",
+    });
+  });
+
+  it("creates the task for today even before the board has loaded", () => {
+    state.board = undefined as unknown as WhiteboardRead;
+    renderHome();
+    const input = screen.getByRole("combobox", { name: "Add or find a task" });
+
+    fireEvent.change(input, { target: { value: "Buy stamps" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(invokeAction).toHaveBeenCalledWith("tasks.whiteboard", "capture", {
+      title: "Buy stamps",
+      scheduled_date: todayLocalIso(),
     });
   });
 
