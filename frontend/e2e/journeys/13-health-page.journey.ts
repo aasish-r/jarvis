@@ -188,22 +188,47 @@ test("S11: a first weigh-in told to Jarvis shows the Weight card without a reloa
   // A Weight card hidden earlier would take the weigh-in to the Hidden line.
   await placeCard(page, headers, "weight", { pinned: false, hidden: false });
   const before = await healthPageData(page, headers);
-  test.skip(
-    before.cards.some((c) => c.key === "weight"),
-    "a Weight card already exists; needs an account with no weigh-ins",
-  );
+  // The shared account may hold a weigh-in a cut-short run left (only an Undo
+  // removes one). Then the card is there already and must take the new figure
+  // without a reload instead.
+  const first = !before.cards.some((c) => c.key === "weight");
   const kg = (60 + Math.floor(Math.random() * 300) / 10).toFixed(1);
 
-  await page.goto("/health");
-  await expect(page.getByLabel("Weight", { exact: true })).toHaveCount(0);
-  await tell(page, `I weighed ${kg} kg this morning`);
+  try {
+    await page.goto("/health");
+    if (first) {
+      await expect(page.getByLabel("Weight", { exact: true })).toHaveCount(0);
+    }
+    await tell(page, `I weighed ${kg} kg this morning`);
 
-  const card = page.getByLabel("Weight", { exact: true }).first();
-  await expect(card).toBeVisible({ timeout: 90_000 });
-  await expect(card).toContainText(kg);
-  // Best effort: the reply offers Undo, which removes the weigh-in again.
-  const undo = page.getByRole("button", { name: "Undo" }).last();
-  if (await undo.isVisible().catch(() => false)) await undo.click();
+    const card = page.getByLabel("Weight", { exact: true }).first();
+    await expect(card).toBeVisible({ timeout: 90_000 });
+    await expect(card).toContainText(kg, { timeout: 90_000 });
+  } finally {
+    // Undo this weigh-in even when a step failed, so the next run starts
+    // where this one did. The thread holds only this test's turn.
+    const res = await page.request.get("/api/conversation", { headers });
+    const thread = res.ok()
+      ? ((await res.json()) as {
+          messages: {
+            actions: {
+              id: string;
+              capability_name: string;
+              undoable: boolean;
+            }[];
+          }[];
+        })
+      : { messages: [] };
+    for (const m of thread.messages) {
+      for (const a of m.actions) {
+        if (a.capability_name === "fitness.log_weight" && a.undoable) {
+          await page.request.post(`/api/conversation/actions/${a.id}/undo`, {
+            headers,
+          });
+        }
+      }
+    }
+  }
 });
 
 test("S12: 'had oats for breakfast' logs to today and the reply names the day, then 'yesterday'", async ({
