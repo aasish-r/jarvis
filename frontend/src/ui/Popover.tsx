@@ -122,7 +122,7 @@ export function Popover({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className={cn(
-        "z-50 min-w-0 max-w-[calc(100vw-1rem)] break-words rounded-lg border border-border-default bg-bg-edit [overflow-wrap:anywhere] shadow-floating outline-none",
+        "z-50 min-w-0 max-w-[calc(100vw-1rem)] break-words rounded-lg border border-border-menu bg-bg-menu [overflow-wrap:anywhere] shadow-floating outline-none",
         padded && "p-1.5",
         className,
       )}
@@ -174,7 +174,7 @@ export function MenuSeparator() {
 
 export function MenuLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="px-3 py-1 text-micro font-medium uppercase tracking-label text-text-dim">
+    <div className="px-3 py-1 text-body-sm font-semibold text-text-muted">
       {children}
     </div>
   );

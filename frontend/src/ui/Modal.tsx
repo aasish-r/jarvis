@@ -68,7 +68,7 @@ export function Modal({
         }
         tabIndex={-1}
         className={cn(
-          "flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-lg border border-border-default bg-bg-edit shadow-floating outline-none",
+          "flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-lg border border-border-menu bg-bg-menu shadow-floating outline-none",
           SIZES[size],
           className,
         )}
