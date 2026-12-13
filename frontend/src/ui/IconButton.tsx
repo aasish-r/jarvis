@@ -2,8 +2,8 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "./cn";
 
 const SIZES = {
-  sm: "h-6 w-6",
-  md: "h-8 w-8",
+  sm: "h-11 w-11",
+  md: "h-11 w-11",
 } as const;
 
 export type IconButtonSize = keyof typeof SIZES;
@@ -27,7 +27,7 @@ export function IconButton({
       aria-label={label}
       title={rest.title ?? label}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-md text-text-dim transition-colors hover:bg-bg-chip hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50",
         SIZES[size],
         className,
       )}

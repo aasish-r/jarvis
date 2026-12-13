@@ -16,12 +16,12 @@ export function ProgressBar({ value, className, label }: Props) {
       aria-valuemax={100}
       aria-label={label}
       className={cn(
-        "h-[3px] w-full overflow-hidden rounded-sm bg-accent-gold-pale",
+        "h-[3px] w-full overflow-hidden rounded-sm bg-bg-chip",
         className,
       )}
     >
       <div
-        className="h-full rounded-sm bg-accent-gold transition-[width] duration-300 ease-out"
+        className="h-full rounded-sm bg-accent-umber transition-[width] duration-300 ease-out"
         style={{ width: `${pct}%` }}
       />
     </div>

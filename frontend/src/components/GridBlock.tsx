@@ -133,8 +133,7 @@ function RealityOverlay({ block }: { block: TimeBlockOut }) {
             style={{
               top: `${positionPercent(open.at)}%`,
               height: `${(open.duration_seconds * 1000 * 100) / durationMs}%`,
-              backgroundImage:
-                "repeating-linear-gradient(45deg, rgba(224,108,60,0.32) 0 5px, rgba(224,108,60,0.14) 5px 10px)",
+              backgroundColor: "rgba(224,108,60,0.28)",
             }}
           />
         ))}
@@ -150,22 +149,20 @@ function RealityOverlay({ block }: { block: TimeBlockOut }) {
         data-testid="reality-chip"
         className="absolute top-1 right-1 z-20 w-[110px] rounded-md border border-border-subtle bg-white/85 px-2 py-1 text-left"
       >
-        <div className="text-micro uppercase tracking-wide text-text-muted">
-          Time lost
-        </div>
-        <div className="text-base leading-none font-bold text-accent-gold">
+        <div className="text-xs text-text-muted">Time lost</div>
+        <div className="text-base leading-none font-bold text-accent-umber">
           {formatMinutes(reality.total_lost_seconds)}
         </div>
-        <div className="mt-1 border-t border-border-subtle pt-1 text-micro text-text-muted">
+        <div className="mt-1 border-t border-border-subtle pt-1 text-xs text-text-muted">
           ruptures ({reality.total_opens})
         </div>
-        <div className="flex justify-between text-micro text-text-muted">
+        <div className="flex justify-between text-xs text-text-muted">
           <span>small &lt;5m</span>
           <b className="text-text-primary">
             {reality.small_count} {formatMinutes(reality.small_seconds)}
           </b>
         </div>
-        <div className="flex justify-between text-micro text-text-muted">
+        <div className="flex justify-between text-xs text-text-muted">
           <span>big ≥5m</span>
           <b className="text-text-primary">
             {reality.big_count} {formatMinutes(reality.big_seconds)}
@@ -397,7 +394,7 @@ export function GridBlock({
           : "bg-bg-page border border-border-default cursor-default"
       } ${isDragging ? "opacity-50" : ""} ${
         isHighlighted
-          ? `ring-2 ring-accent-gold ${prefersReducedMotion ? "" : "animate-pulse"}`
+          ? `ring-2 ring-accent-umber ${prefersReducedMotion ? "" : "animate-pulse"}`
           : ""
       }`}
       style={{
@@ -430,7 +427,7 @@ export function GridBlock({
         ) : null}
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className={`relative z-10 min-w-0 flex-1 truncate text-label leading-tight ${titleClassName}`}
+            className={`relative z-10 min-w-0 flex-1 truncate text-body-sm leading-tight ${titleClassName}`}
           >
             {title}
           </span>
@@ -445,12 +442,12 @@ export function GridBlock({
                 event.stopPropagation();
                 if (canComplete) onComplete?.(blockId);
               }}
-              className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-micro ${
+              className={`relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-xs ${
                 isDone
-                  ? "border-accent-gold bg-accent-gold text-white"
+                  ? "border-accent-umber bg-accent-umber text-text-oncard-dark"
                   : isUnansweredBlock
                     ? "border-border-default bg-transparent text-text-dim"
-                    : "border-border-default bg-bg-card text-transparent hover:border-accent-gold"
+                    : "border-border-default bg-bg-card text-transparent hover:border-accent-umber"
               }`}
             >
               ✓
@@ -463,7 +460,7 @@ export function GridBlock({
           }`}
         >
           {blockTypeLabel && (
-            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
+            <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-xs font-medium text-text-muted">
               {blockTypeLabel}
             </span>
           )}
@@ -483,7 +480,7 @@ export function GridBlock({
         {/* Goal pill — task blocks only */}
         {isTask && plannerBlock?.goal && heightPx >= 60 && (
           <div className="relative z-10 mt-0.5 flex min-w-0 items-center">
-            <span className="inline-flex max-w-full items-center truncate rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-micro font-medium text-accent-gold-dark">
+            <span className="inline-flex max-w-full items-center truncate rounded-full bg-accent-gold/15 px-1.5 py-0.5 text-xs font-medium text-accent-umber">
               {plannerBlock.goal.name}
             </span>
           </div>
@@ -497,19 +494,19 @@ export function GridBlock({
               {plannerBlock.tasks.slice(0, 2).map((task) => (
                 <span
                   key={task.id}
-                  className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-micro text-text-primary"
+                  className="inline-flex max-w-[100px] items-center truncate rounded bg-bg-chip px-1 py-0.5 text-xs text-text-primary"
                 >
                   {task.title}
                 </span>
               ))}
               {plannerBlock.tasks.length > 2 && (
-                <span className="text-micro text-text-dim">
+                <span className="text-xs text-text-dim">
                   +{plannerBlock.tasks.length - 2}
                 </span>
               )}
             </div>
           )}
-        <span className="relative z-10 mt-0.5 text-tiny text-text-dim">
+        <span className="relative z-10 mt-0.5 text-xs text-text-dim">
           {isRunning
             ? formatElapsed(startsAt, now)
             : formatTimeRange(startsAt, endsAt)}

@@ -255,13 +255,13 @@ export function WhiteboardCard({
           <span
             aria-hidden="true"
             data-testid="whiteboard-assistant-tape"
-            className="absolute -top-1.5 left-5 z-10 h-2 w-9 -rotate-2 rounded-sm border border-accent-gold/30 bg-accent-gold-pale"
+            className="absolute -top-1.5 left-5 z-10 h-2 w-9 -rotate-2 rounded-sm border border-accent-umber/30 bg-accent-gold-pale"
           />
         ) : (
           <span
             aria-hidden="true"
             data-testid="whiteboard-card-pin"
-            className="absolute -top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-pill bg-accent-gold-soft shadow-sm ring-1 ring-accent-gold/60"
+            className="absolute -top-1 left-1/2 z-10 h-2 w-2 -translate-x-1/2 rounded-pill bg-accent-gold-soft shadow-sm ring-1 ring-accent-umber/60"
           />
         )
       ) : null}

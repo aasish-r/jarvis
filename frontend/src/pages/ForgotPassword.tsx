@@ -76,7 +76,7 @@ export function ForgotPassword({ onRequestReset }: Props) {
           </>
         )}
         <p className="text-xs text-text-dim text-center mt-6">
-          <Link to="/login" className="text-accent-gold hover:underline">
+          <Link to="/login" className="text-accent-umber hover:underline">
             Back to sign in
           </Link>
         </p>

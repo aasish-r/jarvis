@@ -90,7 +90,7 @@ export function BulkActionBar({ selectedCount, onAction, onClear }: Props) {
       >
         <span
           aria-live="polite"
-          className="mx-1 whitespace-nowrap px-1 text-label text-text-oncard-dark"
+          className="mx-1 whitespace-nowrap px-1 text-body-sm text-text-oncard-dark"
         >
           {selectedCount} selected
         </span>

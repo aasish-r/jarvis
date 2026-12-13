@@ -50,7 +50,7 @@ export function AcceptRejectControls({
           onAccept();
         }}
         disabled={disabled}
-        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-gold hover:bg-accent-gold-pale transition-all disabled:cursor-not-allowed disabled:opacity-50"
+        className="w-6 h-6 rounded-full bg-bg-card border border-border-default flex items-center justify-center hover:border-accent-umber hover:bg-accent-gold-pale transition-all disabled:cursor-not-allowed disabled:opacity-50"
         style={{
           transition: prefersReducedMotion
             ? "none"

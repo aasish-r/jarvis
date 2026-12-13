@@ -95,7 +95,7 @@ export function VerbDropdown({ label, defaultPath, items, isActive }: Props) {
         aria-expanded={items.length > 0 ? open : undefined}
         aria-controls={open && items.length > 0 ? listId : undefined}
         onKeyDown={onEntryKeyDown}
-        className={`text-xs tracking-wide transition-colors ${
+        className={`text-xs transition-colors ${
           isActive
             ? "text-text-primary border-b border-text-primary pb-0.5"
             : "text-text-muted hover:text-text-primary"

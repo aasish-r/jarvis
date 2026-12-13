@@ -23,13 +23,11 @@ export function Banner({
     <div
       role={role}
       className={cn(
-        "flex items-start gap-3 rounded-md text-body-sm",
+        "flex items-start gap-3 rounded-lg text-sm",
+        variant === "default" && "border-l-4 bg-bg-hover px-4 py-3",
         variant === "default" &&
-          "border border-border-default border-l-4 bg-bg-card px-4 py-3",
-        variant === "default" &&
-          (tone === "danger" ? "border-l-accent-red" : "border-l-accent-gold"),
-        variant === "inline" &&
-          "border border-border-subtle bg-accent-gold-pale/20 px-3 py-2",
+          (tone === "danger" ? "border-l-accent-red" : "border-l-accent-umber"),
+        variant === "inline" && "bg-bg-hover px-3 py-2",
         className,
       )}
     >

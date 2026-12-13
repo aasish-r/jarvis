@@ -105,7 +105,7 @@ export function JournalCalendar({
         >
           ←
         </button>
-        <h2 className="font-serif text-xl text-text-primary">
+        <h2 className="text-xl text-text-primary">
           {month.toLocaleDateString("en-US", {
             month: "long",
             year: "numeric",
@@ -160,7 +160,7 @@ export function JournalCalendar({
                   moveFocus(date, offsets[event.key]);
                 }
               }}
-              className={`relative min-h-10 rounded-md text-sm hover:bg-bg-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold ${selectedDate === iso ? "bg-bg-edit ring-1 ring-accent-gold" : ""}`}
+              className={`relative min-h-10 rounded-md text-sm hover:bg-bg-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-umber ${selectedDate === iso ? "bg-bg-edit ring-1 ring-accent-umber" : ""}`}
             >
               {date.getDate()}
               {reflections.length > 0 && (

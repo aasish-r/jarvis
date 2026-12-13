@@ -101,14 +101,14 @@ export function TaskSummaryList({
                   <button
                     type="button"
                     onClick={() => onOpenDetail(task)}
-                    className="text-left text-sm text-text-primary hover:text-accent-gold"
+                    className="text-left text-sm text-text-primary hover:text-accent-umber"
                   >
                     {task.title}
                   </button>
                 ) : (
                   <p className="text-sm text-text-primary">{task.title}</p>
                 )}
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-label text-text-dim">
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-body-sm text-text-dim">
                   {state && state !== "pending" && state !== "delete" && (
                     <span className="rounded-pill bg-bg-chip px-2 py-0.5">
                       {state === "complete" ? "done" : state}
@@ -165,7 +165,7 @@ export function TaskSummaryList({
                 )}
             </div>
             {state === "pending" && (
-              <p className="mt-1 text-label text-text-dim">
+              <p className="mt-1 text-body-sm text-text-dim">
                 Confirm in the panel.
               </p>
             )}

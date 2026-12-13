@@ -90,7 +90,7 @@ export function HealthVisitBrief() {
   return (
     <div className="max-w-3xl px-6 py-8">
       <header className="mb-6 border-b border-border-subtle pb-3">
-        <p className="text-xs font-medium uppercase tracking-label text-text-muted">
+        <p className="text-xs font-medium text-text-muted">
           {shared && profile ? `${profile.name}’s ${domainLabel}` : domainLabel}
         </p>
         <h1 className="mt-2 font-serif text-2xl text-text-primary">

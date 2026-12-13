@@ -518,7 +518,7 @@ export function QuickAddModal({
         onClick={openRepeat}
       >
         <span className="flex w-full items-center justify-between">
-          <span className="text-micro uppercase tracking-label text-text-dim">
+          <span className="text-xs text-text-dim">
             {isHabit ? "How often" : "Repeat"}
           </span>
           <span className="text-text-primary">
@@ -623,7 +623,7 @@ export function QuickAddModal({
               </span>
               . Days after that follow the repeat.
             </p>
-            <p className="text-label text-text-dim">
+            <p className="text-body-sm text-text-dim">
               ↻ {seriesCreated.repeat_label}
             </p>
             {plannedCostDropped && (
@@ -653,7 +653,7 @@ export function QuickAddModal({
                 quotaCreated.repeat.period === "month" ? "month" : "week",
               )}
             </p>
-            <p className="text-label text-text-dim">
+            <p className="text-body-sm text-text-dim">
               ↻{" "}
               {repeatDisplayLabel(
                 quotaCreated.repeat,
@@ -728,7 +728,7 @@ export function QuickAddModal({
           <p
             role="status"
             data-testid="parse-error"
-            className="text-tiny text-text-muted"
+            className="text-xs text-text-muted"
           >
             {parseError}
           </p>
@@ -800,16 +800,14 @@ export function QuickAddModal({
             )}
 
             {!isHabit && preview.ai_reasoning && (
-              <p className="text-label text-text-dim italic">
+              <p className="text-body-sm text-text-dim italic">
                 {preview.ai_reasoning}
               </p>
             )}
 
             {!isHabit && (
               <div className="border-t border-border-subtle pt-3 space-y-2">
-                <p className="text-tiny uppercase tracking-wider text-text-dim">
-                  Schedule (optional)
-                </p>
+                <p className="text-xs text-text-dim">Schedule (optional)</p>
                 <div className="flex gap-2">
                   <input
                     type="date"
@@ -864,7 +862,7 @@ export function QuickAddModal({
               <div
                 role="status"
                 data-testid="similar-tasks"
-                className="space-y-2 rounded-lg border border-accent-gold bg-accent-gold-pale/20 p-3"
+                className="space-y-2 rounded-lg border border-accent-umber bg-accent-gold-pale/20 p-3"
               >
                 <p className="text-sm font-medium text-text-primary">
                   Looks like you already have this
@@ -894,7 +892,7 @@ export function QuickAddModal({
                   ))}
                 </div>
                 {openTaskError && (
-                  <p role="alert" className="text-tiny text-accent-red">
+                  <p role="alert" className="text-xs text-accent-red">
                     {openTaskError}
                   </p>
                 )}
@@ -914,7 +912,7 @@ export function QuickAddModal({
             )}
 
             {createError && (
-              <p className="text-tiny text-accent-red">{createError}</p>
+              <p className="text-xs text-accent-red">{createError}</p>
             )}
 
             <div className="flex gap-2 pt-1">

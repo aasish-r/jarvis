@@ -68,7 +68,7 @@ export function Register({ onRegister }: Props) {
         </form>
         <p className="text-xs text-text-dim text-center mt-6">
           Already have an account?{" "}
-          <Link to="/login" className="text-accent-gold hover:underline">
+          <Link to="/login" className="text-accent-umber hover:underline">
             Sign in
           </Link>
         </p>

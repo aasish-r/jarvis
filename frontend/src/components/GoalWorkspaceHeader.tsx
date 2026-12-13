@@ -139,14 +139,14 @@ export function GoalWorkspaceHeader({
           )}
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-label text-text-dim">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-text-dim">
         {goal.life_area && <LifeAreaChip lifeArea={goal.life_area} />}
         <Chip size="sm">{status.replace(/_/g, " ")}</Chip>
         {target && <span>{target}</span>}
         {goal.deadline && <span>Deadline {formatMonthDay(goal.deadline)}</span>}
       </div>
       {pendingById[goal.id] && (
-        <p className="mt-1 text-label text-text-dim">Confirm in the panel.</p>
+        <p className="mt-1 text-body-sm text-text-dim">Confirm in the panel.</p>
       )}
     </header>
   );

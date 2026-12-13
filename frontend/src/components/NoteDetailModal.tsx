@@ -159,7 +159,7 @@ export function NoteDetailModal({
                 target="_blank"
                 rel="noopener noreferrer"
                 variant="label"
-                className="block break-all text-accent-gold-dark hover:underline"
+                className="block break-all text-accent-umber hover:underline"
                 data-testid="note-detail-url"
               >
                 {note.url}

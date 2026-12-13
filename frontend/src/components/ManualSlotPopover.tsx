@@ -62,7 +62,7 @@ export function ManualSlotPopover({
       aria-label={`Create slot at ${initialStartTime}`}
     >
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-label font-medium text-text-primary">New slot</p>
+        <p className="text-body-sm font-medium text-text-primary">New slot</p>
         <IconButton label="Close manual slot form" onClick={onClose}>
           ×
         </IconButton>

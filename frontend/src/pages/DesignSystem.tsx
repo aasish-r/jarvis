@@ -18,12 +18,14 @@ import {
   MenuLabel,
   MenuSeparator,
   Modal,
+  OptionRow,
   Popover,
   ProgressBar,
   SectionLabel,
   Select,
   Text,
   Textarea,
+  Toggle,
   ToastProvider,
   useToast,
 } from "../ui";
@@ -81,12 +83,14 @@ export default function DesignSystem() {
   const [modalOpen, setModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [toggled, setToggled] = useState(true);
+  const [picked, setPicked] = useState("a");
   const menuAnchor = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-6 py-10">
       <header className="space-y-2">
-        <SectionLabel>Design system · primitives v1</SectionLabel>
+        <SectionLabel>Design system · look A</SectionLabel>
         <Heading variant="display">One warm language, enforced.</Heading>
         <Text variant="prose" className="max-w-2xl">
           Dev-only reference for every primitive in <code>src/ui</code>. Build
@@ -97,13 +101,14 @@ export default function DesignSystem() {
 
       <Section
         title="Buttons"
-        note="One component, five variants, three sizes."
+        note="Primary is ink, secondary a muted outline, ghost and text are umber words, danger is red text. All 44px tall."
       >
         <div className="flex flex-wrap items-center gap-3">
           <Button>Primary</Button>
-          <Button variant="gold">Gold</Button>
+          <Button variant="secondary">Secondary</Button>
           <Button variant="ghost">Ghost</Button>
-          <Button variant="danger">Danger</Button>
+          <Button variant="gold-outline">Outline</Button>
+          <Button variant="danger">Delete</Button>
           <Button variant="text">Text link</Button>
           <Button disabled>Disabled</Button>
         </div>
@@ -112,14 +117,45 @@ export default function DesignSystem() {
           <Button size="md">Medium</Button>
           <Button size="lg">Large</Button>
           <Button loading>Thinking…</Button>
-          <Button variant="ghost" fullWidth>
+          <Button variant="secondary" fullWidth>
             Full width
           </Button>
           <IconButton label="Close">✕</IconButton>
         </div>
       </Section>
 
-      <Section title="Cards" note="White on warm page, 1px warm border.">
+      <Section
+        title="Switch and rows"
+        note="Switch is 44 by 24; a row is 56px tall with a hover tint."
+      >
+        <Toggle checked={toggled} onChange={setToggled} label="Daily summary" />
+        <div
+          role="radiogroup"
+          aria-label="Pick one"
+          className="max-w-sm space-y-1"
+        >
+          {[
+            ["a", "Talk about maid"],
+            ["b", "Plan Kerala trip"],
+          ].map(([id, name]) => (
+            <OptionRow
+              key={id}
+              role="radio"
+              aria-checked={picked === id}
+              selected={picked === id}
+              onClick={() => setPicked(id)}
+            >
+              <Text variant="body-strong">{name}</Text>
+              <Text variant="muted">Personal</Text>
+            </OptionRow>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        title="Blocks"
+        note="No box: a block on the ground, a hairline on top at most."
+      >
         <div className="grid gap-4 sm:grid-cols-3">
           <Card>
             <Heading variant="rail">Default card</Heading>
@@ -130,13 +166,13 @@ export default function DesignSystem() {
           <Card variant="high">
             <Heading variant="rail">High priority</Heading>
             <Text variant="body" className="mt-1">
-              Left bar in accent.red.
+              Red hairline on top.
             </Text>
           </Card>
           <Card variant="ai">
             <Heading variant="rail">AI suggested</Heading>
             <Text variant="body" className="mt-1">
-              Gold left bar, tinted surface.
+              Umber hairline on top.
             </Text>
           </Card>
         </div>
@@ -145,9 +181,9 @@ export default function DesignSystem() {
       <Section title="Chips" note="Metadata pills and life-area tags.">
         <div className="flex flex-wrap items-center gap-2">
           <Chip>neutral</Chip>
-          <Chip variant="gold">↳ goal</Chip>
+          <Chip variant="gold">Repeats daily</Chip>
           <Chip variant="danger">high priority</Chip>
-          <Chip variant="outline">outline</Chip>
+          <Chip variant="outline">Skipped</Chip>
           <Chip micro>Task · 2m ago</Chip>
           <Chip shape="rail">Filter: active</Chip>
           {LIFE_AREAS.map((area) => (
@@ -156,7 +192,10 @@ export default function DesignSystem() {
         </div>
       </Section>
 
-      <Section title="Inputs" note="Gold focus border; dashed edit variant.">
+      <Section
+        title="Inputs"
+        note="44px, labelled, 1px muted line; umber focus ring."
+      >
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Title">
             <Input placeholder="Start writing…" />

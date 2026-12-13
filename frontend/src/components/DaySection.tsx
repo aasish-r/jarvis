@@ -64,7 +64,7 @@ export function DaySection({
       ref={setNodeRef}
       className={`mb-7 rounded-lg transition-colors ${
         isOver
-          ? "border-2 border-solid border-accent-gold bg-accent-gold-pale"
+          ? "border-2 border-solid border-accent-umber bg-accent-gold-pale"
           : isDragActive
             ? "border border-dashed border-accent-gold-pale"
             : ""
@@ -73,11 +73,11 @@ export function DaySection({
       style={isDragActive || isOver ? { padding: "8px" } : undefined}
     >
       <div className="flex justify-between items-center mb-3">
-        <span className="text-tiny uppercase tracking-wider text-text-dim">
+        <span className="text-xs text-text-dim">
           {dayName}, {monthName} {dayNum}
           {isToday && " — Today"}
         </span>
-        <span className="text-tiny text-text-dim">
+        <span className="text-xs text-text-dim">
           {taskCount} {taskCount === 1 ? "task" : "tasks"}
         </span>
       </div>

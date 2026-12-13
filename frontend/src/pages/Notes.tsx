@@ -139,7 +139,7 @@ function ListSettingsPopover({
                 type="button"
                 aria-label={`Unlink ${task.title}`}
                 onClick={() => onUnlink(task.id)}
-                className="ml-0.5 text-accent-gold-dark hover:text-text-primary"
+                className="ml-0.5 text-accent-umber hover:text-text-primary"
               >
                 ×
               </button>

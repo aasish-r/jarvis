@@ -98,13 +98,13 @@ function DateStripWeek({
     const isClickable = allNavigable || isToday || hasEntry;
 
     const base =
-      "w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-full flex items-center justify-center text-label transition-colors duration-120";
+      "w-7 h-7 md:w-8 md:h-8 shrink-0 rounded-full flex items-center justify-center text-body-sm transition-colors duration-120";
 
     if (isSelected && isToday) {
       return `${base} bg-bg-button-primary text-text-oncard-dark font-semibold cursor-pointer`;
     }
     if (isSelected && !isToday) {
-      return `${base} bg-accent-gold text-white font-semibold cursor-pointer`;
+      return `${base} bg-accent-umber text-text-oncard-dark font-semibold cursor-pointer`;
     }
     if (isToday) {
       return `${base} bg-bg-button-primary text-text-oncard-dark font-semibold cursor-pointer`;
@@ -178,7 +178,7 @@ function DateStripWeek({
       {selectedDate !== today && (
         <button
           onClick={() => onSelect(today)}
-          className="ml-auto text-label text-accent-gold font-medium hover:underline"
+          className="ml-auto text-body-sm text-accent-umber font-medium hover:underline"
         >
           &larr; Back to today
         </button>

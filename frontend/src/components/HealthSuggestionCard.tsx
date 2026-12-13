@@ -100,7 +100,7 @@ export function HealthSuggestionCard({
       className="space-y-3 border-b border-border-subtle px-4 py-4"
       aria-label={`Review health suggestion: ${suggestion.body_text}`}
     >
-      <blockquote className="border-l-2 border-accent-gold bg-bg-page px-3 py-2 text-sm leading-relaxed text-text-primary">
+      <blockquote className="border-l-2 border-accent-umber bg-bg-page px-3 py-2 text-sm leading-relaxed text-text-primary">
         {values.source_excerpt ?? "Journal excerpt not stated"}
       </blockquote>
       <p className="text-xs text-text-secondary">
@@ -147,7 +147,7 @@ export function HealthSuggestionCard({
               onChange={(event) =>
                 change("issue_name", event.target.value || undefined)
               }
-              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold"
+              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-umber"
             />
           </label>
           <label className="space-y-1 text-text-muted">
@@ -158,7 +158,7 @@ export function HealthSuggestionCard({
               onChange={(event) =>
                 change("category", event.target.value || undefined)
               }
-              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold"
+              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-umber"
             />
           </label>
           <label className="space-y-1 text-text-muted">
@@ -170,7 +170,7 @@ export function HealthSuggestionCard({
               onChange={(event) =>
                 change("start_date", event.target.value || null)
               }
-              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold"
+              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-umber"
             />
           </label>
           <label className="space-y-1 text-text-muted">
@@ -182,7 +182,7 @@ export function HealthSuggestionCard({
               onChange={(event) =>
                 change("end_date", event.target.value || null)
               }
-              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold"
+              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-umber"
             />
           </label>
           <label className="space-y-1 text-text-muted">
@@ -199,7 +199,7 @@ export function HealthSuggestionCard({
                   event.target.value ? Number(event.target.value) : null,
                 )
               }
-              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold"
+              className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-umber"
             />
           </label>
           {keys
@@ -211,7 +211,7 @@ export function HealthSuggestionCard({
                   aria-label={key.replaceAll("_", " ")}
                   value={values[key] ?? ""}
                   onChange={(event) => change(key, event.target.value || null)}
-                  className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-gold"
+                  className="block w-full rounded-md border border-border-default bg-bg-page px-2.5 py-1.5 text-text-primary outline-none focus:border-accent-umber"
                 />
               </label>
             ))}

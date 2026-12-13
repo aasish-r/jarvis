@@ -93,7 +93,7 @@ export function DayBars({
             x={PL - 4}
             y={y(g) + 3}
             textAnchor="end"
-            className="fill-text-dim text-tiny tabular-nums"
+            className="fill-text-dim text-xs tabular-nums"
           >
             {format(g)}
           </text>
@@ -142,7 +142,7 @@ export function DayBars({
                 x={cx}
                 y={height - 6}
                 textAnchor="middle"
-                className="fill-text-primary text-tiny font-medium"
+                className="fill-text-primary text-xs font-medium"
               >
                 Today
               </text>
@@ -152,7 +152,7 @@ export function DayBars({
                   x={cx}
                   y={height - 6}
                   textAnchor="middle"
-                  className="fill-text-dim text-tiny"
+                  className="fill-text-dim text-xs"
                 >
                   {label}
                 </text>
@@ -165,12 +165,12 @@ export function DayBars({
                   x2={PL + slot * i}
                   y1={PT}
                   y2={PT + plotH}
-                  className="stroke-accent-gold-dark"
+                  className="stroke-accent-umber"
                 />
                 <text
                   x={PL + slot * i + 3}
                   y={PT + 8}
-                  className="fill-accent-gold-dark text-tiny"
+                  className="fill-accent-umber text-xs"
                 >
                   Change starts {dayMonth(day.day)}
                 </text>
@@ -187,12 +187,12 @@ export function DayBars({
             y1={y(target.minutes)}
             y2={y(target.minutes)}
             strokeDasharray="4 3"
-            className="stroke-accent-gold-dark"
+            className="stroke-accent-umber"
           />
           <text
             x={W - PR + 4}
             y={y(target.minutes) + 3}
-            className="fill-accent-gold-dark text-tiny"
+            className="fill-accent-umber text-xs"
           >
             {target.label}
           </text>

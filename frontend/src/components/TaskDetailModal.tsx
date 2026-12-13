@@ -101,7 +101,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
           onActivate={() => setEditingField("title")}
           onCancel={() => setEditingField(null)}
           onCommit={(v) => commitField("title", v.trim())}
-          className="font-serif text-lg font-normal"
+          className="text-lg font-normal"
           renderDisplay={(v) => <span>{v}</span>}
           renderEdit={({ draft, setDraft, inputRef, commit, cancel }) => (
             <InlineInput
@@ -116,7 +116,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 }
                 if (e.key === "Escape") cancel();
               }}
-              className="w-full font-serif text-lg"
+              className="w-full text-lg"
             />
           )}
         />
@@ -258,7 +258,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                     if (e.key === "Enter") commit();
                     if (e.key === "Escape") cancel();
                   }}
-                  className="w-[60px] text-tiny"
+                  className="w-[60px] text-xs"
                 />
               )}
             />
@@ -413,7 +413,7 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
                 size="sm"
                 aria-label="Edit repeat"
                 onClick={openRepeatEditor}
-                className="px-2 py-0.5 text-tiny"
+                className="px-2 py-0.5 text-xs"
               >
                 {repeatLabel}
               </Button>
@@ -500,10 +500,10 @@ export function TaskDetailModal({ task, onClose, onUpdate }: Props) {
             }
           />
           {repeatError && (
-            <p className="mt-2 text-tiny text-accent-red">{repeatError}</p>
+            <p className="mt-2 text-xs text-accent-red">{repeatError}</p>
           )}
           {repeatSaving && (
-            <p className="mt-2 text-tiny text-text-dim">Saving…</p>
+            <p className="mt-2 text-xs text-text-dim">Saving…</p>
           )}
         </Modal>
       )}

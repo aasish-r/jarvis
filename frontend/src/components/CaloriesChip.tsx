@@ -19,7 +19,7 @@ export function CaloriesChip({
       ? `~${calories} kcal · ${met} MET × ${durationMinutes} min (${source})`
       : `~${calories} kcal`;
   return (
-    <Chip variant="gold" size="sm" className="text-micro" title={tooltip}>
+    <Chip variant="gold" size="sm" className="text-xs" title={tooltip}>
       🔥 ~{calories} kcal
     </Chip>
   );

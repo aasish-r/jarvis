@@ -32,7 +32,7 @@ export function HealthProfileSelector() {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="rounded-pill bg-bg-chip px-3 py-1 text-label text-text-primary hover:bg-bg-chip"
+        className="rounded-pill bg-bg-chip px-3 py-1 text-body-sm text-text-primary hover:bg-bg-chip"
       >
         {label} ▾
       </button>

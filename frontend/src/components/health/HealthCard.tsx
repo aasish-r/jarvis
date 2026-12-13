@@ -180,7 +180,7 @@ export function HealthCard({ card, onPlace, onFooterLink }: HealthCardProps) {
         </Text>
       ) : null}
       {card.footer.length > 0 || dayLink ? (
-        <div className="flex flex-wrap items-center gap-x-1 text-label text-text-muted">
+        <div className="flex flex-wrap items-center gap-x-1 text-body-sm text-text-muted">
           {card.footer.map((item, i) => {
             const isDay =
               item.link === "day_meals" || item.link === "day_workouts";

@@ -140,7 +140,7 @@ function GoalHistoryMonth({ goalId }: GoalHistoryProps): ReactElement {
                 className={cn(
                   "h-9 w-full rounded-md text-text-primary hover:no-underline",
                   filled && "bg-accent-gold-pale",
-                  iso === today && "ring-1 ring-accent-gold-dark",
+                  iso === today && "ring-1 ring-accent-umber",
                   iso === selected && "font-semibold underline",
                   future && "text-text-disabled",
                 )}

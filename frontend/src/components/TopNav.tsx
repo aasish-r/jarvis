@@ -63,7 +63,7 @@ export function TopNav({
       <div className="flex items-center gap-6">
         <Link
           to="/"
-          className="font-serif text-sm font-medium tracking-tight text-text-primary hover:text-accent-gold"
+          className="text-sm font-medium text-text-primary hover:text-accent-umber"
         >
           Today
         </Link>
@@ -109,7 +109,7 @@ export function TopNav({
         {bellSlot}
         <Link
           to="/settings"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-label text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
+          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-body-sm text-text-muted hover:text-text-primary hover:bg-bg-chip transition-colors"
           title="Settings"
         >
           <svg
@@ -128,10 +128,10 @@ export function TopNav({
         {onToggleRail && (
           <button
             onClick={onToggleRail}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-label transition-colors ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-body-sm transition-colors ${
               railCollapsed
-                ? "text-text-muted hover:text-accent-gold hover:bg-accent-gold-pale/40"
-                : "text-accent-gold bg-accent-gold-pale/30 hover:bg-accent-gold-pale/50"
+                ? "text-text-muted hover:text-accent-umber hover:bg-accent-gold-pale/40"
+                : "text-accent-umber bg-accent-gold-pale/30 hover:bg-accent-gold-pale/50"
             }`}
             title={railCollapsed ? "Show Jarvis panel" : "Hide Jarvis panel"}
           >
@@ -153,7 +153,7 @@ export function TopNav({
           <button
             ref={userMenuRef}
             onClick={() => setUserMenuOpen((open) => !open)}
-            className="text-label text-text-muted hover:text-text-primary"
+            className="text-body-sm text-text-muted hover:text-text-primary"
             aria-haspopup="menu"
             aria-expanded={userMenuOpen}
           >

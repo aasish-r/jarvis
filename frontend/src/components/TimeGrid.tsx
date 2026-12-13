@@ -223,7 +223,7 @@ export function TimeGrid({
             {/* Hour label in left gutter */}
             {isHour && (
               <div
-                className="absolute left-0 text-label text-text-dim font-normal leading-none select-none"
+                className="absolute left-0 text-body-sm text-text-dim font-normal leading-none select-none"
                 style={{
                   width: 52,
                   top: -6,

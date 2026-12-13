@@ -7,7 +7,7 @@ import type {
 import { cn } from "./cn";
 
 const FIELD_BASE =
-  "w-full rounded-md border border-border-default bg-bg-page text-text-primary outline-none transition-colors placeholder:text-text-dim focus:border-border-focus disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full min-h-11 rounded-sm border border-border-strong bg-transparent text-text-primary outline-none transition-colors placeholder:text-text-dim focus:border-border-focus disabled:cursor-not-allowed disabled:opacity-50";
 
 export function Label({
   className,
@@ -15,7 +15,10 @@ export function Label({
 }: LabelHTMLAttributes<HTMLLabelElement>) {
   return (
     <label
-      className={cn("block text-label font-medium text-text-muted", className)}
+      className={cn(
+        "block text-body-sm font-semibold text-text-muted",
+        className,
+      )}
       {...rest}
     />
   );
@@ -30,7 +33,7 @@ export function Input({ invalid, className, ...rest }: InputProps) {
     <input
       className={cn(
         FIELD_BASE,
-        "px-3 py-2 text-body-sm",
+        "px-3 py-2 text-prose",
         invalid && "border-accent-red",
         className,
       )}
@@ -49,7 +52,7 @@ export function Textarea({ invalid, className, ...rest }: TextareaProps) {
     <textarea
       className={cn(
         FIELD_BASE,
-        "resize-none px-3 py-2 text-body-sm",
+        "resize-none px-3 py-2 text-prose",
         invalid && "border-accent-red",
         className,
       )}
@@ -68,7 +71,7 @@ export function Select({ invalid, className, ...rest }: SelectProps) {
     <select
       className={cn(
         FIELD_BASE,
-        "px-3 py-2 text-body-sm",
+        "px-3 py-2 text-prose",
         invalid && "border-accent-red",
         className,
       )}
@@ -85,7 +88,7 @@ export function InlineInput({
   return (
     <input
       className={cn(
-        "rounded-sm border border-dashed border-border-focus bg-bg-edit px-2 py-1 text-body-sm text-text-primary outline-none",
+        "rounded-sm border border-dashed border-border-focus bg-bg-edit px-2 py-1 text-prose text-text-primary outline-none",
         className,
       )}
       {...rest}
@@ -99,7 +102,7 @@ export function FieldHint({
 }: HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={cn("mt-1 text-label italic text-text-dim", className)}
+      className={cn("mt-1 text-body-sm text-text-muted", className)}
       {...rest}
     />
   );
@@ -127,7 +130,7 @@ export function Field({
       {label ? <Label htmlFor={htmlFor}>{label}</Label> : null}
       <div className="mt-1">{children}</div>
       {error ? (
-        <p role="alert" className="mt-1 text-label text-accent-red">
+        <p role="alert" className="mt-1 text-body-sm text-accent-red">
           {error}
         </p>
       ) : hint ? (

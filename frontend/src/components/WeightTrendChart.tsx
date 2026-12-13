@@ -105,9 +105,7 @@ export function WeightTrendChart({
   return (
     <section className={className}>
       <header className="flex justify-between items-baseline mb-2">
-        <h2 className="text-xs uppercase tracking-wide text-text-dim">
-          {title}
-        </h2>
+        <h2 className="text-xs text-text-dim">{title}</h2>
         <WindowToggles
           windows={WINDOWS}
           active={activeWindow}
@@ -152,7 +150,7 @@ export function WeightTrendChart({
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={1.5}
-                className="text-accent-gold"
+                className="text-accent-umber"
               />
             )}
 

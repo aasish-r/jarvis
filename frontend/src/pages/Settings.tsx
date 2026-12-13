@@ -64,7 +64,7 @@ export default function Settings() {
           </div>
         ) : (
           <div className="px-4 pb-12 pt-6">
-            <Link to="/settings" className="text-label text-accent-gold-dark">
+            <Link to="/settings" className="text-body-sm text-accent-umber">
               All settings
             </Link>
             <section aria-label={label} className="mt-4">

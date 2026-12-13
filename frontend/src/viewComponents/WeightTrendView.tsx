@@ -37,7 +37,6 @@ export function WeightTrendView({
         empty={!isLoading && points.length === 0}
         title="Weight trend"
         emptyText="No weight logged yet."
-        className=""
       />
     </div>
   );

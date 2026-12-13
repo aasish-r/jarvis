@@ -395,7 +395,7 @@ function ZoneFrame({
           <span
             aria-hidden="true"
             className={cn(
-              "inline-block shrink-0 -rotate-1 whitespace-nowrap rounded-sm px-2 py-0.5 text-micro font-medium uppercase tracking-label",
+              "inline-block shrink-0 -rotate-1 whitespace-nowrap rounded-sm px-2 py-0.5 text-xs font-medium ",
               style.tape,
             )}
           >

@@ -152,10 +152,10 @@ export function SlotEditor({
       <form onSubmit={form.handleSubmit}>
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <p className="text-label font-medium text-text-primary">
+            <p className="text-body-sm font-medium text-text-primary">
               {running ? block.title : "Edit slot"}
             </p>
-            <p className="text-tiny text-text-dim">
+            <p className="text-xs text-text-dim">
               {running
                 ? `Started ${timePart(block.starts_at)} · running`
                 : timeRangeOf(block)}

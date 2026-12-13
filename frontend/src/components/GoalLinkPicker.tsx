@@ -49,17 +49,17 @@ export function GoalLinkPicker({
 
   return (
     <div>
-      <p className="mb-1 text-tiny font-medium text-text-muted">
+      <p className="mb-1 text-xs font-medium text-text-muted">
         {readOnly ? "Linked goal (from tasks)" : "Link goal"}
       </p>
 
       {selectedGoal && (
         <div className="mb-1">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-tiny ${
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
               readOnly
                 ? "bg-bg-chip text-text-primary"
-                : "bg-accent-gold/15 text-accent-gold-dark"
+                : "bg-accent-gold/15 text-accent-umber"
             }`}
           >
             <span className="max-w-[160px] truncate">{selectedGoal.name}</span>
@@ -84,7 +84,7 @@ export function GoalLinkPicker({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search goals…"
-            className="w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
+            className="w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-umber"
             aria-label="Search goals"
           />
           {query.trim() && candidates.length > 0 && (
@@ -97,10 +97,10 @@ export function GoalLinkPicker({
                     onChange(goal.id);
                     setQuery("");
                   }}
-                  className="flex w-full items-center gap-2 px-2 py-1 text-left text-label text-text-primary hover:bg-bg-chip"
+                  className="flex w-full items-center gap-2 px-2 py-1 text-left text-body-sm text-text-primary hover:bg-bg-chip"
                 >
                   <span className="min-w-0 flex-1 truncate">{goal.name}</span>
-                  <span className="shrink-0 rounded px-1 py-0.5 text-micro text-text-dim bg-bg-chip">
+                  <span className="shrink-0 rounded px-1 py-0.5 text-xs text-text-dim bg-bg-chip">
                     {lifeAreaLabel(goal.life_area as LifeArea)}
                   </span>
                 </button>
@@ -108,7 +108,7 @@ export function GoalLinkPicker({
             </div>
           )}
           {query.trim() && candidates.length === 0 && (
-            <p className="mt-1 px-2 py-1 text-label text-text-dim">
+            <p className="mt-1 px-2 py-1 text-body-sm text-text-dim">
               No goals match
             </p>
           )}

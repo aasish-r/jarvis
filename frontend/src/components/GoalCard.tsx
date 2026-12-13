@@ -91,10 +91,10 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full bg-transparent font-serif text-sm font-medium text-text-primary focus:outline-none"
+            className="w-full bg-transparent text-sm font-medium text-text-primary focus:outline-none"
           />
           {parentGoalId && selectedParentGoal && (
-            <p className="mt-1 text-label text-text-dim">
+            <p className="mt-1 text-body-sm text-text-dim">
               Sub-goal of {selectedParentGoal.name}
               {isCrossArea && (
                 <>
@@ -124,25 +124,25 @@ function GoalEditForm({ goal, allGoals, onCollapse, onSave }: EditFormProps) {
         className="w-full bg-transparent text-xs italic text-text-muted leading-relaxed placeholder:text-text-dim placeholder:italic mt-2 border-t border-border-subtle pt-2 resize-none focus:outline-none"
       />
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-xs font-medium text-text-dim">
           Life area
           <select
             aria-label="Life area"
             value={lifeArea}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-umber"
             disabled
           >
             <option value="personal">Personal</option>
             <option value="work">Work</option>
           </select>
         </label>
-        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-xs font-medium text-text-dim">
           Parent goal
           <select
             aria-label="Parent goal"
             value={parentGoalId ?? ""}
             onChange={(e) => setParentGoalId(e.target.value || null)}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-umber"
           >
             <option value="">None</option>
             {eligibleParents.map((g) => (
@@ -223,13 +223,11 @@ export function GoalCard({
       className="w-full text-left bg-bg-card border border-border-default rounded-lg px-4 py-3.5 hover:border-border-focus transition-colors"
     >
       <div className="mb-2 flex items-start justify-between gap-3">
-        <h3 className="font-serif text-sm font-medium text-text-primary">
-          {goal.name}
-        </h3>
+        <h3 className="text-sm font-medium text-text-primary">{goal.name}</h3>
         <LifeAreaChip lifeArea={lifeArea} />
       </div>
       {parentGoal && (
-        <p className="text-label text-text-dim mb-2">
+        <p className="text-body-sm text-text-dim mb-2">
           Sub-goal of {parentGoal.name}
           {isCrossArea && (
             <>
@@ -251,7 +249,7 @@ export function GoalCard({
           Why does this matter?
         </p>
       )}
-      <p className="text-label text-text-dim">
+      <p className="text-body-sm text-text-dim">
         Started: {started}
         {deadline && <> · Target: {deadline}</>}
       </p>

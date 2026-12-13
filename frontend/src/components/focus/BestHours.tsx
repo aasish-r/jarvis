@@ -9,7 +9,7 @@ const STEPS = [
   "fill-accent-gold-pale",
   "fill-accent-gold-soft",
   "fill-accent-gold",
-  "fill-accent-gold-dark",
+  "fill-accent-umber",
 ];
 
 function step(value: number, max: number): number {
@@ -46,7 +46,7 @@ export function BestHours({ data }: { data: FocusBestHours }) {
                   x={left - 6}
                   y={top + wd * cell + cell * 0.65}
                   textAnchor="end"
-                  className="fill-text-dim text-tiny"
+                  className="fill-text-dim text-xs"
                 >
                   {name}
                 </text>
@@ -74,7 +74,7 @@ export function BestHours({ data }: { data: FocusBestHours }) {
                 x={left + (hour - 7) * cell + cell / 2}
                 y={top + 7 * cell + 12}
                 textAnchor="middle"
-                className="fill-text-dim text-tiny tabular-nums"
+                className="fill-text-dim text-xs tabular-nums"
               >
                 {String(hour).padStart(2, "0")}
               </text>

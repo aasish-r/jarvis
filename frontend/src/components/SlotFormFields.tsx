@@ -50,7 +50,7 @@ export function SlotFormFields({
   if (form.isRunningSession) {
     return (
       <div className="mb-1">
-        <p className="mb-2 text-tiny text-text-muted">
+        <p className="mb-2 text-xs text-text-muted">
           Link the tasks you&apos;re working on. The timer keeps running.
         </p>
         {showTaskPicker && (
@@ -62,7 +62,7 @@ export function SlotFormFields({
           />
         )}
         {form.error && (
-          <p className="mt-2 text-tiny text-accent-red">{form.error}</p>
+          <p className="mt-2 text-xs text-accent-red">{form.error}</p>
         )}
       </div>
     );
@@ -70,7 +70,7 @@ export function SlotFormFields({
 
   return (
     <>
-      <label className="mb-2 block text-tiny font-medium text-text-muted">
+      <label className="mb-2 block text-xs font-medium text-text-muted">
         Slot title
         <Input
           className="mt-1"
@@ -81,7 +81,7 @@ export function SlotFormFields({
       </label>
 
       <div className="mb-2 grid grid-cols-2 gap-2">
-        <label className="block text-tiny font-medium text-text-muted">
+        <label className="block text-xs font-medium text-text-muted">
           Start time
           <Input
             className="mt-1"
@@ -90,7 +90,7 @@ export function SlotFormFields({
             onChange={(event) => form.setStartTime(event.target.value)}
           />
         </label>
-        <label className="block text-tiny font-medium text-text-muted">
+        <label className="block text-xs font-medium text-text-muted">
           End time
           <Input
             className="mt-1"
@@ -102,16 +102,16 @@ export function SlotFormFields({
       </div>
 
       <div className="mb-2">
-        <p className="mb-1 text-tiny font-medium text-text-muted">Life area</p>
+        <p className="mb-1 text-xs font-medium text-text-muted">Life area</p>
         <div className="grid grid-cols-2 gap-1">
           {LIFE_AREAS.map((area) => (
             <button
               key={area}
               type="button"
               onClick={() => form.selectLifeArea(area)}
-              className={`rounded border px-2 py-1 text-tiny transition-colors ${
+              className={`rounded border px-2 py-1 text-xs transition-colors ${
                 form.resolvedLifeArea === area
-                  ? "border-accent-gold bg-accent-gold text-white"
+                  ? "border-accent-umber bg-accent-umber text-text-oncard-dark"
                   : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
               }`}
               aria-pressed={form.resolvedLifeArea === area}
@@ -123,7 +123,7 @@ export function SlotFormFields({
       </div>
 
       {blockTypeControl === "select" ? (
-        <label className="mb-2 block text-tiny font-medium text-text-muted">
+        <label className="mb-2 block text-xs font-medium text-text-muted">
           Slot type
           <Select
             className="mt-1"
@@ -141,16 +141,16 @@ export function SlotFormFields({
         </label>
       ) : (
         <div className="mb-2">
-          <p className="mb-1 text-tiny font-medium text-text-muted">Type</p>
+          <p className="mb-1 text-xs font-medium text-text-muted">Type</p>
           <div className="grid grid-cols-2 gap-1">
             {blockTypeOptions.map((type) => (
               <button
                 key={type.value}
                 type="button"
                 onClick={() => form.setBlockType(type.value)}
-                className={`rounded border px-2 py-1 text-tiny transition-colors ${
+                className={`rounded border px-2 py-1 text-xs transition-colors ${
                   form.blockType === type.value
-                    ? "border-accent-gold bg-accent-gold text-white"
+                    ? "border-accent-umber bg-accent-umber text-text-oncard-dark"
                     : "border-border-default bg-bg-page text-text-primary hover:border-accent-gold-pale"
                 }`}
                 aria-pressed={form.blockType === type.value}
@@ -163,7 +163,7 @@ export function SlotFormFields({
       )}
 
       {form.hasMixedLinkedLifeAreas && (
-        <p className="mb-2 rounded border border-accent-gold-pale bg-accent-gold/10 px-2 py-1 text-tiny text-accent-gold-dark">
+        <p className="mb-2 rounded border border-accent-gold-pale bg-accent-gold/10 px-2 py-1 text-xs text-accent-umber">
           Linked tasks include both work and personal. This block is marked{" "}
           {lifeAreaLabel(form.resolvedLifeArea)}.
         </p>
@@ -175,11 +175,9 @@ export function SlotFormFields({
             type="button"
             aria-label="Repeat"
             onClick={openRepeat}
-            className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-tiny text-text-primary transition-colors hover:border-accent-gold-pale"
+            className="flex w-full items-center justify-between rounded-md border border-border-default bg-bg-page px-3 py-2 text-left text-xs text-text-primary transition-colors hover:border-accent-gold-pale"
           >
-            <span className="text-micro uppercase tracking-label text-text-dim">
-              Repeat
-            </span>
+            <span className="text-xs text-text-dim">Repeat</span>
             <span>
               {form.recurrence
                 ? `↻ ${cadenceLabel(form.recurrence)}`
@@ -216,7 +214,7 @@ export function SlotFormFields({
       )}
 
       {hasLinkedTasks && !form.recurrence && (
-        <p className="mb-3 text-tiny italic text-text-dim">
+        <p className="mb-3 text-xs italic text-text-dim">
           Unlink tasks to add a repeat; tasks can be attached to a single
           occurrence afterwards.
         </p>
@@ -234,7 +232,7 @@ export function SlotFormFields({
       )}
 
       {showTaskPicker && !form.canLinkTasks && (
-        <p className="mb-3 text-tiny italic text-text-dim">
+        <p className="mb-3 text-xs italic text-text-dim">
           Tasks can be attached to a single occurrence after you save this
           repeat.
         </p>
@@ -250,7 +248,7 @@ export function SlotFormFields({
       </div>
 
       {form.error && (
-        <p className="mb-2 text-tiny text-accent-red">{form.error}</p>
+        <p className="mb-2 text-xs text-accent-red">{form.error}</p>
       )}
     </>
   );

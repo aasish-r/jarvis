@@ -102,7 +102,7 @@ function Bars({ chart, labels }: { chart: HealthCardChart; labels?: boolean }) {
                 x={PAD + i * slot + slot / 2}
                 y={top - 2}
                 textAnchor="middle"
-                className="fill-text-secondary text-tiny"
+                className="fill-text-secondary text-xs"
               >
                 {p.y}
               </text>

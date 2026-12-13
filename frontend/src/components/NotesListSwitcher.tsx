@@ -53,7 +53,7 @@ export function NotesListSwitcher({
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md text-left text-text-primary hover:text-accent-gold-dark"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md text-left text-text-primary hover:text-accent-umber"
           onClick={() => setOpen((value) => !value)}
         >
           <span className="truncate">{selectedList?.name ?? "Notes"}</span>
@@ -93,7 +93,7 @@ export function NotesListSwitcher({
                 <span className="min-w-0 flex-1 truncate text-body-sm text-text-primary">
                   {list.name}
                 </span>
-                <span className="shrink-0 text-label text-text-dim">
+                <span className="shrink-0 text-body-sm text-text-dim">
                   {list.note_count}
                 </span>
               </span>

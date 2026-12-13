@@ -62,11 +62,11 @@ describe("taskBorder", () => {
 
   it("gives an AI-suggested task a gold edge", () => {
     expect(taskBorder({ priority: 3, ai_reasoning: "because" })).toBe(
-      "border-l-[3px] border-l-accent-gold bg-bg-edit",
+      "border-l-[3px] border-l-accent-umber bg-bg-edit",
     );
     expect(
       taskBorder({ priority: 3, ai_reasoning: "because" }, { weight: "thin" }),
-    ).toBe("border-l-2 border-l-accent-gold");
+    ).toBe("border-l-2 border-l-accent-umber");
   });
 
   it("prefers the priority edge over the AI edge", () => {

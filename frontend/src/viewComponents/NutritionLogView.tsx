@@ -23,9 +23,7 @@ export function NutritionLogView({
 
   return (
     <section data-testid="nutrition-log-view" className="space-y-2">
-      <h3 className="text-xs uppercase tracking-wide text-text-dim">
-        Nutrition log
-      </h3>
+      <h3 className="text-xs text-text-dim">Nutrition log</h3>
       {meals.length === 0 ? (
         <p className="text-sm italic text-text-dim">
           No meals logged for this day.
@@ -41,7 +39,7 @@ export function NutritionLogView({
                 <p className="text-sm text-text-primary">
                   {meal.meal_name ?? humanize(meal.meal_type)}
                 </p>
-                <span className="text-label text-text-dim">
+                <span className="text-body-sm text-text-dim">
                   {meal.is_skipped
                     ? "skipped"
                     : meal.total_kcal != null
@@ -49,7 +47,7 @@ export function NutritionLogView({
                       : "—"}
                 </span>
               </div>
-              <p className="mt-0.5 text-label text-text-secondary">
+              <p className="mt-0.5 text-body-sm text-text-secondary">
                 {meal.description}
               </p>
             </li>

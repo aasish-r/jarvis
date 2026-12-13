@@ -43,7 +43,7 @@ export function ViewPanel({
       data-component-id={view.component_id}
     >
       <header className="border-b border-border-subtle px-6 py-4">
-        <h2 className="font-serif text-lg text-text-primary">{view.title}</h2>
+        <h2 className="text-lg text-text-primary">{view.title}</h2>
       </header>
       <div className="px-6 py-6">
         <ViewComponentHost

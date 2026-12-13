@@ -122,9 +122,9 @@ export function NoteEditor({
         aria-checked={favourite}
         onClick={() => setFavourite((value) => !value)}
         className={cn(
-          "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-label transition-colors",
+          "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-body-sm transition-colors",
           favourite
-            ? "border-accent-gold-soft bg-accent-gold-pale text-accent-gold-dark"
+            ? "border-accent-gold-soft bg-accent-gold-pale text-accent-umber"
             : "border-border-default bg-bg-card text-text-muted hover:text-text-primary",
         )}
       >

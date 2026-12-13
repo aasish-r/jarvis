@@ -111,7 +111,7 @@ const rule = {
       rawColor:
         "'{{token}}' hardcodes a color. Use a design token or an src/ui primitive; reserve inline style for data-driven colors.",
       arbitraryType:
-        "'{{token}}' uses an arbitrary type size. Use text-micro/tiny/label/body-sm/prose/hero/display or a Text/Heading variant.",
+        "'{{token}}' uses an arbitrary type size. Use text-xs/body-sm/sm/prose/hero/display or a Text/Heading variant.",
       offRadius:
         "'{{token}}' is an off-system radius. Use rounded-sm/md/lg/pill or a Card/Button/Input/Modal primitive.",
       offShadow:

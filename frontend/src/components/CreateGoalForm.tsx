@@ -53,7 +53,7 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
         placeholder="What are you working toward?"
         autoFocus
         rows={2}
-        className="w-full bg-transparent font-serif text-sm text-text-secondary leading-relaxed placeholder:text-text-dim placeholder:italic resize-none focus:outline-none"
+        className="w-full bg-transparent text-sm text-text-secondary leading-relaxed placeholder:text-text-dim placeholder:italic resize-none focus:outline-none"
       />
       <textarea
         value={why}
@@ -61,10 +61,10 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
         onKeyDown={handleKeyDown}
         placeholder="Why does this matter?"
         rows={2}
-        className="w-full bg-transparent font-serif text-sm text-text-muted leading-relaxed placeholder:text-text-dim placeholder:italic resize-none focus:outline-none mt-2 border-t border-border-subtle pt-2"
+        className="w-full bg-transparent text-sm text-text-muted leading-relaxed placeholder:text-text-dim placeholder:italic resize-none focus:outline-none mt-2 border-t border-border-subtle pt-2"
       />
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-xs font-medium text-text-dim">
           Life area
           <select
             aria-label="Life area"
@@ -73,13 +73,13 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
               setLifeArea(e.target.value as LifeArea);
               setLifeAreaTouched(true);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-umber"
           >
             <option value="personal">Personal</option>
             <option value="work">Work</option>
           </select>
         </label>
-        <label className="block text-tiny font-medium uppercase tracking-wider text-text-dim">
+        <label className="block text-xs font-medium text-text-dim">
           Parent goal
           <select
             aria-label="Parent goal"
@@ -87,7 +87,7 @@ export function CreateGoalForm({ goals = [], onSubmit, onCancel }: Props) {
             onChange={(e) => {
               setParentGoalId(e.target.value || null);
             }}
-            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-gold"
+            className="mt-1 w-full rounded border border-border-default bg-bg-page px-2 py-1.5 text-xs text-text-primary outline-none focus:border-accent-umber"
           >
             <option value="">None</option>
             {parentGoals.map((goal) => (

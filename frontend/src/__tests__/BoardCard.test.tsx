@@ -152,7 +152,7 @@ describe("BoardCard left-edge decoration (shared taskBorder)", () => {
       taskBorder(task, { weight: "thin" }),
     );
     expect(findCardWrapper(container).className).toContain(
-      "border-l-accent-gold",
+      "border-l-accent-umber",
     );
   });
 

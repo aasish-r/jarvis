@@ -30,7 +30,7 @@ function Tape({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        "absolute -top-1.5 h-2 w-9 -rotate-2 rounded-sm border border-accent-gold/30 bg-accent-gold-pale",
+        "absolute -top-1.5 h-2 w-9 -rotate-2 rounded-sm border border-accent-umber/30 bg-accent-gold-pale",
         className,
       )}
     />
@@ -298,7 +298,7 @@ export function CoachMargin({
         <div className="flex items-baseline gap-2">
           <SectionLabel>Coach</SectionLabel>
           {!mobile ? (
-            <span className="flex items-center gap-1 text-micro italic text-text-dim">
+            <span className="flex items-center gap-1 text-xs italic text-text-dim">
               <span
                 aria-hidden="true"
                 className="h-1 w-1 rounded-pill bg-accent-gold-soft"

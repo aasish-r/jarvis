@@ -130,7 +130,7 @@ describe("TaskCard left-edge decoration (shared taskBorder)", () => {
       taskBorder(task),
     );
     expect(taskBorder(task)).toBe(
-      "border-l-[3px] border-l-accent-gold bg-bg-edit",
+      "border-l-[3px] border-l-accent-umber bg-bg-edit",
     );
   });
 });

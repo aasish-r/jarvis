@@ -232,7 +232,7 @@ export function DayCalendarPane({
 
       {running && (
         <div
-          className="inline-flex items-center gap-2 rounded-pill bg-accent-gold-pale px-2.5 py-1 text-tiny font-medium text-accent-gold-dark"
+          className="inline-flex items-center gap-2 rounded-pill bg-accent-gold-pale px-2.5 py-1 text-xs font-medium text-accent-umber"
           data-testid="focus-pill"
         >
           <span className="h-2 w-2 rounded-full bg-accent-gold" />
@@ -244,7 +244,7 @@ export function DayCalendarPane({
           <button
             type="button"
             data-testid="finish-focus"
-            className="text-accent-gold-dark underline"
+            className="text-accent-umber underline"
             onClick={() => void handleFinishFocus(running.id)}
           >
             End

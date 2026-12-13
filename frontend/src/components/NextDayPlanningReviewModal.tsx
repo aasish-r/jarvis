@@ -130,7 +130,7 @@ export function NextDayPlanningReviewModal({
               }}
               className="w-full rounded-md border border-border-default p-3 text-left hover:bg-bg-page"
             >
-              <span className="text-micro uppercase tracking-label text-text-dim">
+              <span className="text-xs text-text-dim">
                 {s.type === "task_update"
                   ? "Task update"
                   : "Tomorrow candidate"}

@@ -170,7 +170,7 @@ export function ProposedBlock({
     }
     const opacity = isHovered && !showAcceptingGlow ? 0.1 : 0.05;
     return {
-      background: `repeating-linear-gradient(-45deg, rgba(200,155,99,${opacity}), rgba(200,155,99,${opacity}) 4px, transparent 4px, transparent 8px)`,
+      backgroundColor: `rgba(200,155,99,${opacity})`,
     };
   };
 
@@ -270,7 +270,7 @@ export function ProposedBlock({
         {/* Accepted checkmark (ghost blocks never carry an "AI" badge) */}
         {isAccepted && (
           <div
-            className="absolute top-1 right-1 text-label font-medium tracking-wider bg-accent-gold text-white rounded-sm px-1 leading-tight"
+            className="absolute top-1 right-1 text-body-sm font-medium bg-accent-umber text-text-oncard-dark rounded-sm px-1 leading-tight"
             style={{
               boxShadow: "var(--shadow-sm, 0 1px 3px rgba(45,42,38,0.06))",
             }}
@@ -282,28 +282,28 @@ export function ProposedBlock({
         {isShort ? (
           // Short blocks (10–30 min) show one clipped line: title + time only.
           <div className="flex h-full min-w-0 items-center gap-1.5 px-1.5 pr-16">
-            <span className="min-w-0 truncate text-label font-medium leading-tight text-text-primary">
+            <span className="min-w-0 truncate text-body-sm font-medium leading-tight text-text-primary">
               {title}
             </span>
-            <span className="shrink-0 whitespace-nowrap text-tiny leading-tight text-text-dim">
+            <span className="shrink-0 whitespace-nowrap text-xs leading-tight text-text-dim">
               {timeRange}
             </span>
           </div>
         ) : (
           // Tall blocks keep the full presentation, still clipped by the body.
           <div className="flex h-full min-w-0 flex-col justify-center p-1.5 pr-8">
-            <span className="text-label font-medium leading-tight text-text-primary truncate">
+            <span className="text-body-sm font-medium leading-tight text-text-primary truncate">
               {title}
             </span>
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-micro font-medium uppercase tracking-wide text-text-muted">
+              <span className="shrink-0 rounded-full bg-bg-chip px-1.5 py-0.5 text-xs font-medium text-text-muted">
                 {block.block_type.replace(/_/g, " ")}
               </span>
               <div className="min-w-0">
                 <LifeAreaChip lifeArea={lifeArea} />
               </div>
             </div>
-            <span className="text-tiny text-text-dim mt-0.5">{timeRange}</span>
+            <span className="text-xs text-text-dim mt-0.5">{timeRange}</span>
           </div>
         )}
       </div>

@@ -7,7 +7,7 @@ export type ChipSize = "sm" | "md";
 
 const VARIANTS: Record<ChipVariant, string> = {
   neutral: "bg-bg-chip text-text-muted",
-  gold: "bg-accent-gold-pale text-accent-gold",
+  gold: "bg-accent-gold-pale text-accent-umber",
   danger: "bg-danger-bg text-accent-red",
   outline: "border border-border-default bg-bg-card text-text-muted",
   plain: "",
@@ -19,8 +19,8 @@ const SHAPES: Record<ChipShape, string> = {
 };
 
 const SIZES: Record<ChipSize, string> = {
-  sm: "px-1.5 py-0.5",
-  md: "px-2 py-0.5",
+  sm: "px-2 py-0.5",
+  md: "px-3 py-1",
 };
 
 interface Props extends HTMLAttributes<HTMLSpanElement> {
@@ -44,8 +44,8 @@ export function Chip({
     <span
       className={cn(
         "inline-flex items-center gap-1 whitespace-nowrap",
-        micro && "text-micro font-medium uppercase tracking-label",
-        !micro && "text-tiny",
+        micro && "text-xs font-medium ",
+        !micro && "text-xs",
         SHAPES[shape],
         SIZES[size],
         VARIANTS[variant],

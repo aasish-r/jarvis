@@ -20,7 +20,7 @@ type Props = {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const fieldClass =
-  "mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-gold";
+  "mt-1 w-full rounded-md border border-border-default bg-bg-page px-3 py-2 text-sm text-text-primary outline-none focus:border-accent-umber";
 const optionClass =
   "flex items-start gap-2 rounded-md px-2 py-1.5 text-sm text-text-secondary hover:bg-bg-page";
 
@@ -75,7 +75,7 @@ export function VisitBriefBuilder({
   return (
     <section className="rounded-lg border border-border-subtle bg-bg-card p-4 shadow-sm sm:p-5">
       <div className="mb-5">
-        <h2 className="font-serif text-xl text-text-primary">Brief details</h2>
+        <h2 className="text-xl text-text-primary">Brief details</h2>
         <p className="mt-1 text-sm text-text-muted">
           Choose the time range and the context to include.
         </p>

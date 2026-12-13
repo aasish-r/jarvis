@@ -22,9 +22,7 @@ export function DayWorkoutsList({
   return (
     <section className="mb-6">
       <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
-        <h2 className="text-xs uppercase tracking-wide text-text-dim">
-          {heading}
-        </h2>
+        <h2 className="text-xs text-text-dim">{heading}</h2>
         {headerControl}
       </div>
       {workouts.length === 0 ? (
@@ -163,7 +161,7 @@ function WorkoutEditForm({
           <span className="text-text-dim">
             Calories
             {workout.calorie_source && workout.calorie_source !== "user" && (
-              <span className="text-tiny italic text-text-dim ml-1">
+              <span className="text-xs italic text-text-dim ml-1">
                 (estimated · {workout.calorie_source})
               </span>
             )}
@@ -198,7 +196,7 @@ function WorkoutEditForm({
           type="button"
           onClick={submit}
           disabled={patch.isPending}
-          className="text-text-primary hover:text-accent-gold disabled:opacity-50"
+          className="text-text-primary hover:text-accent-umber disabled:opacity-50"
         >
           {patch.isPending ? "Saving…" : "Save"}
         </button>

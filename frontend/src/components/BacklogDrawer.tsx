@@ -516,7 +516,7 @@ export function BacklogDrawer({
                     coachPick?.task_id === card.task_id ? (
                       <span
                         data-testid="start-here-chip"
-                        className="inline-flex items-center gap-1 text-micro text-accent-gold-dark"
+                        className="inline-flex items-center gap-1 text-xs text-accent-umber"
                       >
                         Start here · {startHereReason}
                       </span>

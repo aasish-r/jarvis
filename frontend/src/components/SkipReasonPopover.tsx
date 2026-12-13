@@ -21,7 +21,7 @@ export function SkipReasonPopover({ x, y, onConfirm, onCancel }: Props) {
       padded={false}
       className="w-[260px] space-y-2 p-3"
     >
-      <label className="block text-tiny uppercase tracking-wider text-text-dim">
+      <label className="block text-xs text-text-dim">
         Skip reason (optional)
       </label>
       <Input

@@ -30,31 +30,28 @@ const TONES: Record<TextTone, string> = {
   muted: "text-text-muted",
   dim: "text-text-dim",
   danger: "text-accent-red",
-  gold: "text-accent-gold-dark",
+  gold: "text-accent-umber",
 };
 
 /** Each variant is its type treatment plus its default colour. */
 const TEXT_VARIANTS: Record<TextVariant, { type: string; tone: TextTone }> = {
-  prose: { type: "font-serif text-prose", tone: "secondary" },
-  quote: { type: "font-serif text-label italic", tone: "secondary" },
-  body: { type: "text-body-sm", tone: "primary" },
-  "body-strong": { type: "text-sm", tone: "primary" },
-  label: { type: "text-label", tone: "muted" },
-  muted: { type: "text-xs", tone: "muted" },
-  dim: { type: "text-xs italic", tone: "dim" },
-  micro: {
-    type: "text-micro font-medium uppercase tracking-label",
-    tone: "dim",
-  },
+  prose: { type: "text-prose", tone: "secondary" },
+  quote: { type: "text-body-sm italic", tone: "secondary" },
+  body: { type: "text-prose", tone: "primary" },
+  "body-strong": { type: "text-prose font-medium", tone: "primary" },
+  label: { type: "text-body-sm font-semibold", tone: "muted" },
+  muted: { type: "text-body-sm", tone: "muted" },
+  dim: { type: "text-xs", tone: "dim" },
+  micro: { type: "text-xs", tone: "muted" },
 };
 
 export type HeadingVariant = "display" | "hero" | "section" | "rail";
 
 const HEADING_VARIANTS: Record<HeadingVariant, string> = {
-  display: "font-serif text-display tracking-display",
-  hero: "font-serif text-hero tracking-heading",
-  section: "font-serif text-lg",
-  rail: "text-sm font-medium tracking-tight",
+  display: "font-serif font-normal text-display tracking-display",
+  hero: "text-hero font-semibold",
+  section: "text-hero font-semibold",
+  rail: "text-sm font-medium",
 };
 
 type PolymorphicOwnProps<T extends ElementType, V> = {
@@ -116,7 +113,7 @@ export function SectionLabel<T extends ElementType = "div">({
   const Component = (as ?? "div") as ElementType;
   return (
     <Component
-      className={cn(TEXT_VARIANTS.micro.type, TONES.dim, className)}
+      className={cn(TEXT_VARIANTS.label.type, TONES.muted, className)}
       {...rest}
     >
       {children}

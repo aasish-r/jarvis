@@ -428,7 +428,7 @@ export function SuggestionReviewView({
         )}
       </div>
       {current.goal_name && (
-        <Text as="p" variant="label" className="text-accent-gold">
+        <Text as="p" variant="label" className="text-accent-umber">
           ↳ linked to {current.goal_name}
         </Text>
       )}
@@ -607,9 +607,7 @@ export function SuggestionReviewView({
               onClick={openRepeatEditor}
             >
               <span className="flex w-full items-center justify-between">
-                <span className="text-micro uppercase tracking-label text-text-dim">
-                  Repeat
-                </span>
+                <span className="text-xs text-text-dim">Repeat</span>
                 <span className="text-text-primary">
                   {draftRepeatLabel ? `↻ ${draftRepeatLabel}` : "Add repeat"}
                 </span>

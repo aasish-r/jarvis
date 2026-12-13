@@ -77,7 +77,7 @@ export function RecurrenceScopeDialog({
             <span className="block text-body-sm text-text-primary">
               {option.title}
             </span>
-            <span className="mt-0.5 block text-micro text-text-dim">
+            <span className="mt-0.5 block text-xs text-text-dim">
               {option.description}
             </span>
           </button>

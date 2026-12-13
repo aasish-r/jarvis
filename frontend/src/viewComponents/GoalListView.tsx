@@ -132,12 +132,12 @@ const QUOTA_STATE_WORD: Record<CommitmentDayState, string> = {
  * well as colour, so the trail still reads without it.
  */
 const COMMITMENT_MARK_CLASS: Record<CommitmentDayState, string> = {
-  done: "border border-accent-gold bg-accent-gold",
+  done: "border border-accent-umber bg-accent-umber",
   planned: "border border-accent-gold-soft bg-transparent",
   not_planned: "border border-border-default bg-transparent",
   missed: "border border-dashed border-border-default bg-transparent",
   skipped: "border border-border-default bg-transparent",
-  open: "border border-accent-gold bg-transparent",
+  open: "border border-accent-umber bg-transparent",
 };
 
 /**
@@ -212,7 +212,7 @@ function CommitmentTrail({ commitment }: { commitment: GoalCommitment }) {
               className={cn(
                 "flex h-3 w-3 items-center justify-center rounded-sm",
                 COMMITMENT_MARK_CLASS[state],
-                ringToday && "ring-1 ring-accent-gold-dark",
+                ringToday && "ring-1 ring-accent-umber",
               )}
             >
               {state === "skipped" && (
@@ -221,7 +221,7 @@ function CommitmentTrail({ commitment }: { commitment: GoalCommitment }) {
             </span>
             <span
               aria-hidden="true"
-              className="text-micro leading-none text-text-dim"
+              className="text-xs leading-none text-text-dim"
             >
               {weekdayLetter(iso)}
             </span>
@@ -290,14 +290,14 @@ export function CommitmentRow({
           {commitment.title}
         </p>
         {count && (
-          <p className="shrink-0 text-tiny tabular-nums text-text-muted">
+          <p className="shrink-0 text-xs tabular-nums text-text-muted">
             {count.text}
             {count.left > 0 && ` · ${count.left} left`}
           </p>
         )}
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-label text-text-dim">{cadence}</p>
+        <p className="min-w-0 truncate text-body-sm text-text-dim">{cadence}</p>
         <CommitmentTrail commitment={commitment} />
       </div>
       {(onEdit || onStop) && !commitment.stopped_at && (
@@ -379,7 +379,7 @@ function GoalCommitments({
       </div>
 
       {commitments.length === 0 ? (
-        <p className="mt-0.5 text-label italic text-text-dim">
+        <p className="mt-0.5 text-body-sm italic text-text-dim">
           {childCommitmentCount > 0
             ? `No habits of its own — ${childCommitmentCount} in sub-goals.`
             : "No habits yet — add a repeating practice and it will count toward this goal."}
@@ -405,7 +405,7 @@ function GoalCommitments({
             ))}
           </ul>
           {status === "completed" && (
-            <p className="mt-1 text-label text-text-dim">
+            <p className="mt-1 text-body-sm text-text-dim">
               Kept running after the goal closed — stop them any time.
             </p>
           )}
@@ -559,7 +559,7 @@ export function GoalListView({
                 — {goal.why}
               </p>
             )}
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-label text-text-dim">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-body-sm text-text-dim">
               {status && (
                 <span className="rounded-pill bg-bg-chip px-2 py-0.5">
                   {status.replace(/_/g, " ")}
@@ -614,7 +614,9 @@ export function GoalListView({
           )}
         </div>
         {pendingById[goal.id] && (
-          <p className="mt-1 text-label text-text-dim">Confirm in the panel.</p>
+          <p className="mt-1 text-body-sm text-text-dim">
+            Confirm in the panel.
+          </p>
         )}
         <GoalCommitments
           goal={goal}
