@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { restoreNote } from "../api/notes";
 import { queryKeys } from "../lib/queryKeys";
+import { useToast } from "../ui";
 import type { Note, NoteFilters } from "../types/notes";
 import {
   useNoteLists,
@@ -25,6 +27,19 @@ export interface ListFormValues {
 }
 
 /**
+ * What to tell the owner when a write fails: the server's own reason when it
+ * gave one (a 400 such as "tags must be at most 50 characters"), otherwise the
+ * plain fallback.
+ */
+function errorMessageOf(err: unknown): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })
+    ?.response?.data?.detail;
+  return typeof detail === "string" && detail.trim()
+    ? `That didn’t save: ${detail}.`
+    : "That didn’t save. Try again.";
+}
+
+/**
  * Page orchestration for the Notes surface: list selection, filters, the
  * editor / list popovers and every write, behind one pending/error guard.
  */
@@ -45,6 +60,7 @@ export function useNotesPage() {
   const listAnchorRef = useRef<HTMLElement | null>(null);
 
   const queryClient = useQueryClient();
+  const toast = useToast();
   const { tasks } = useOpenTasks();
   const {
     createList,
@@ -83,8 +99,8 @@ export function useNotesPage() {
     try {
       await action();
       return true;
-    } catch {
-      setError("That didn’t save. Try again.");
+    } catch (err) {
+      setError(errorMessageOf(err));
       return false;
     } finally {
       setPending(false);
@@ -205,6 +221,22 @@ export function useNotesPage() {
     return run(async () => {
       await deleteNote(current.id);
       setDetailNote((note) => (note && note.id === current.id ? null : note));
+      // A soft delete: no confirmation, Undo brings the note back with its
+      // comments and attachments (#576).
+      toast({
+        message: `Deleted “${current.title}”.`,
+        actionLabel: "Undo",
+        onAction: () => {
+          restoreNote(current.id)
+            .catch(() =>
+              toast({
+                tone: "danger",
+                message: `Couldn’t bring “${current.title}” back. Try again.`,
+              }),
+            )
+            .finally(refreshNotes);
+        },
+      });
     });
   }
 

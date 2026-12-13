@@ -17,6 +17,7 @@ vi.mock("../api/notes", () => ({
   createNote: vi.fn(),
   updateNote: vi.fn(),
   deleteNote: vi.fn(),
+  restoreNote: vi.fn(),
   createNoteList: vi.fn(),
   updateNoteList: vi.fn(),
   deleteNoteList: vi.fn(),
@@ -44,6 +45,7 @@ import {
   createNote,
   deleteNote,
   getTags,
+  restoreNote,
   linkNoteListTask,
   listNoteLists,
   listNotes,
@@ -52,6 +54,7 @@ import {
 } from "../api/notes";
 import { listOpenTasks } from "../api/tasks";
 import { Notes } from "../pages/Notes";
+import { ToastProvider } from "../ui";
 
 const LISTS: NoteList[] = [
   {
@@ -125,7 +128,9 @@ function renderPage() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <Notes />
+      <ToastProvider>
+        <Notes />
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -144,6 +149,7 @@ describe("Notes page", () => {
     vi.mocked(createNote).mockResolvedValue(makeNote());
     vi.mocked(updateNote).mockResolvedValue(makeNote());
     vi.mocked(deleteNote).mockResolvedValue();
+    vi.mocked(restoreNote).mockResolvedValue(makeNote());
     vi.mocked(linkNoteListTask).mockResolvedValue();
     vi.mocked(unlinkNoteListTask).mockResolvedValue();
     vi.mocked(listOpenTasks).mockResolvedValue({ data: [], total: null });
@@ -264,14 +270,184 @@ describe("Notes page", () => {
     );
   });
 
-  it("deletes a note from the detail's shared editor", async () => {
+  it("deletes a note at once with an Undo toast, and Undo restores it (AC12)", async () => {
     renderPage();
     fireEvent.click(await screen.findByText("Ramen"));
 
-    fireEvent.click(await screen.findByRole("button", { name: /^Edit$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /^Delete$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete note" }));
 
     await waitFor(() => expect(deleteNote).toHaveBeenCalledWith("n1"));
+    // No confirmation stands in the way and the detail closes.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Note: Ramen" }),
+      ).not.toBeInTheDocument(),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(restoreNote).toHaveBeenCalledWith("n1"));
+  });
+
+  it("says plainly that a delete failed and keeps the note (AC17)", async () => {
+    vi.mocked(deleteNote).mockRejectedValueOnce(new Error("500"));
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete note" }));
+    expect(
+      (await screen.findAllByText(/That didn’t save/)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("dialog", { name: "Note: Ramen" }),
+    ).toBeInTheDocument();
+  });
+
+  it("edit mode has one footer, Cancel and Save, with the editor at full width (AC14)", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit$/i }));
+
+    const dialog = screen.getByRole("dialog", { name: "Note: Ramen" });
+    expect(
+      within(dialog)
+        .getAllByRole("button", { name: /^(Cancel|Save|Delete.*|Close|Edit)$/ })
+        .map((button) => button.textContent)
+        .filter((text) => text !== "✕"),
+    ).toEqual(["Cancel", "Save"]);
+    const form = dialog.querySelector("form") as HTMLElement;
+    expect(form.className).toContain("w-full");
+    expect(form.className).not.toContain("w-80");
+    expect(form.parentElement?.className ?? "").not.toContain("justify-center");
+  });
+
+  it("keeps the draft when Escape is pressed with unsaved changes (AC14)", async () => {
+    vi.mocked(updateNote).mockClear();
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit$/i }));
+    const titleInput = screen.getAllByRole("textbox")[0];
+    fireEvent.change(titleInput, { target: { value: "Ramen draft" } });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(
+      screen.getByRole("dialog", { name: "Note: Ramen" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("Ramen draft");
+    expect(screen.getByRole("alert")).toHaveTextContent(/unsaved changes/i);
+    expect(updateNote).not.toHaveBeenCalled();
+  });
+
+  it("closes on Escape when nothing was changed", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+    await screen.findByRole("dialog", { name: "Note: Ramen" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Note: Ramen" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps a half-written new note when Escape is pressed (AC14)", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+    fireEvent.click(screen.getByRole("button", { name: /new note/i }));
+    const title = (await screen.findAllByRole("textbox"))[0];
+    fireEvent.change(title, { target: { value: "Half a thought" } });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.getByPlaceholderText(/Add a tag/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("Half a thought");
+    expect(screen.getByRole("alert")).toHaveTextContent(/unsaved changes/i);
+  });
+
+  it("fits the new-note popover to its container: fields are full width, not a fixed 320px (AC13)", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+    fireEvent.click(screen.getByRole("button", { name: /new note/i }));
+    const tagInput = await screen.findByPlaceholderText(/Add a tag/i);
+    const form = tagInput.closest("form") as HTMLElement;
+    expect(form.className).toContain("w-full");
+    expect(form.className).toContain("min-w-0");
+    expect(form.className).not.toContain("w-80");
+  });
+
+  it("stops a tag over 50 characters with a message that states the limit (AC15)", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+    fireEvent.click(screen.getByRole("button", { name: /new note/i }));
+    const tagInput = await screen.findByPlaceholderText(/Add a tag/i);
+    fireEvent.change(tagInput, { target: { value: "x".repeat(51) } });
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A tag can be at most 50 characters.",
+    );
+    expect(screen.queryByTestId("note-editor-tags")).not.toBeInTheDocument();
+    // The draft stays so it can be shortened.
+    expect(tagInput).toHaveValue("x".repeat(51));
+
+    fireEvent.change(tagInput, { target: { value: "x".repeat(50) } });
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+    expect(screen.getByTestId("note-editor-tags")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows the server's reason when a save is refused (AC15)", async () => {
+    vi.mocked(createNote).mockRejectedValueOnce({
+      response: { data: { detail: "tags must be at most 50 characters" } },
+    });
+    renderPage();
+    await screen.findByText("Ramen");
+    fireEvent.click(screen.getByRole("button", { name: /new note/i }));
+    const title = (await screen.findAllByRole("textbox"))[0];
+    fireEvent.change(title, { target: { value: "T" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(
+      await screen.findByText(/tags must be at most 50 characters/),
+    ).toBeInTheDocument();
+  });
+
+  it("sets the note body in look A type with no serif, wrapping long words (AC18)", async () => {
+    vi.mocked(listNotes).mockResolvedValue([
+      makeNote({ body: "https://example.com/" + "a".repeat(120) }),
+    ]);
+    renderPage();
+    fireEvent.click(await screen.findByText("Ramen"));
+    const body = await screen.findByTestId("note-detail-body");
+    expect(body.className).not.toContain("font-serif");
+    expect(body.className).toContain("[overflow-wrap:anywhere]");
+    expect(screen.getByTestId("note-detail-tag-tried").className).not.toContain(
+      "uppercase",
+    );
+  });
+
+  it("clamps a long card preview to 3 lines and keeps tags in their stored case (AC15)", async () => {
+    vi.mocked(listNotes).mockResolvedValue([
+      makeNote({ body: "line\n".repeat(30), tags: ["ToTry"] }),
+    ]);
+    renderPage();
+    const body = await screen.findByTestId("note-body-n1");
+    expect(body.className).toContain("line-clamp-3");
+    const tag = screen.getByTestId("note-tag-n1-ToTry");
+    expect(tag).toHaveTextContent("#ToTry");
+    expect(tag.className).not.toContain("uppercase");
+  });
+
+  it("draws the focus ring around the whole card, not just the title (AC15)", async () => {
+    renderPage();
+    await screen.findByText("Ramen");
+    const open = screen
+      .getAllByRole("button")
+      .find((button) => button.hasAttribute("data-row-open")) as HTMLElement;
+    const card = open.closest("li") as HTMLElement;
+    expect(card.className).toContain("relative");
+    expect(card.className).toContain(
+      "has-[[data-row-open]:focus-visible]:outline-2",
+    );
+    expect(open.className).toContain("after:absolute");
+    expect(open.className).toContain("outline-none");
   });
 
   it("shows the comment count chip on a note card", async () => {

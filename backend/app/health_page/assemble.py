@@ -31,6 +31,7 @@ from app.health_page.contract import (
     HealthPageResponse,
     HiddenCard,
     PageScope,
+    ResolvedCondition,
     TodayFigure,
 )
 from app.health_page.goals import behind_rows, decorate_cards, health_goal_links
@@ -50,7 +51,7 @@ async def assemble_page(
     cards: list[HealthCard] = []
     today: list[TodayFigure] = []
     built_attention: list[AttentionRow] = []
-    resolved: list[str] = []
+    resolved: list[ResolvedCondition] = []
     for builder in CARD_BUILDERS:
         built = await builder(db, scope)
         cards += built.cards

@@ -24,6 +24,11 @@ export interface HealthChartPoint {
   row: number | null;
   col: number | null;
   highlight: boolean;
+  /**
+   * The 7-day average at this point. The card's points do not carry it (the
+   * chart works it out); the large weight chart takes the server's own.
+   */
+  ma7?: number | null;
 }
 
 export interface HealthCardChart {
@@ -100,6 +105,12 @@ export interface HealthPrompt {
   tip_key: string | null;
 }
 
+/** A condition marked Done: named on the quiet "Resolved:" line, with Reopen. */
+export interface HealthResolvedCondition {
+  id: string;
+  title: string;
+}
+
 export interface HealthPage {
   owner_id: string;
   is_owner: boolean;
@@ -108,7 +119,7 @@ export interface HealthPage {
   today: HealthTodayFigure[];
   cards: HealthCardData[];
   hidden: HealthHiddenCard[];
-  resolved: string[];
+  resolved: HealthResolvedCondition[];
   day_one: boolean;
   prompts: HealthPrompt[];
 }

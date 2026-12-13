@@ -64,6 +64,12 @@ export async function deleteNote(noteId: string): Promise<void> {
   await api.delete(`/notes/${noteId}`);
 }
 
+/** Undo a note delete (#576): the note returns with its comments and attachments. */
+export async function restoreNote(noteId: string): Promise<Note> {
+  const res = await api.post<Note>(`/notes/${noteId}/restore`);
+  return res.data;
+}
+
 export async function getTags(): Promise<NoteTag[]> {
   const res = await api.get<NoteTag[]>("/notes/tags");
   return res.data;

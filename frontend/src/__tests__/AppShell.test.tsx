@@ -476,7 +476,9 @@ describe("AppShell", () => {
 
   it("takes a write staged from a Workspace home to its confirmation", async () => {
     // The Panel Set owns the confirmation and lives at `/`; a goal card's
-    // Delete on the Goals Workspace (rail collapsed) must not strand it (#531).
+    // staged write on the Goals Workspace (rail collapsed) must not strand it
+    // (#531). Delete is a soft delete with Undo now, so a status change is the
+    // staged write here.
     mockedConversation.invokeAction.mockResolvedValue({
       status: "pending",
       pending_action_id: "p1",
@@ -484,7 +486,7 @@ describe("AppShell", () => {
         {
           component_id: "assistant.confirmation",
           title: "Confirm action",
-          params: { pending_action_id: "p1", summary: "Delete goal Run" },
+          params: { pending_action_id: "p1", summary: "Deactivate goal Run" },
         },
       ],
     });
@@ -494,16 +496,16 @@ describe("AppShell", () => {
       screen.getByRole("button", { name: "Expand conversation" }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("goal-action-delete-g1"));
+    fireEvent.click(screen.getByTestId("goal-action-status-g1"));
 
     expect(await screen.findByTestId("confirmation-card")).toHaveTextContent(
-      "Delete goal Run",
+      "Deactivate goal Run",
     );
     expect(screen.getByTestId("loc-path")).toHaveTextContent(/^\/$/);
     expect(mockedConversation.invokeAction).toHaveBeenCalledWith(
       "goals.list",
-      "delete",
-      { goal_id: "g1" },
+      "status",
+      { goal_id: "g1", status: "inactive" },
     );
   });
 

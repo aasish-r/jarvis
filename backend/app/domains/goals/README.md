@@ -42,19 +42,20 @@ A **Habit** is the user-facing word for this derived view (ADR-0046); it is not 
 
 Every goal-linked series is listed — including one created from the Tasks page — with no row cap, so a goal card shows all its habits. The read is surfaced by the REST list route (`GET /api/goals` adds `commitments` per goal) and by the `goals.list` Capability payload; the Progress day detail reuses it via its own additive block.
 
-## Goal delete
+## Goal delete (soft, #576)
 
-Deleting a goal is a hard delete, but its commitments keep running as ordinary recurring tasks: SQLite does not enforce the anchor's `ON DELETE SET NULL` (`PRAGMA foreign_keys` is off), so `delete_goal` explicitly clears `goal_id` on the goal's series and occurrences, emits both the `goals` and `tasks` Effects, and returns how many series were detached. The `goals.delete` Capability preview names that count before confirmation ("Its 2 commitments will keep repeating as ordinary tasks"). History is never deleted with the goal.
+Deleting a goal stamps `Goal.deleted_at`; nothing else is touched. Its progress notes and its linked tasks and habits keep their `goal_id`, so `POST /{goal_id}/restore` (Undo) brings the goal back with all of them. While deleted the goal is absent from `list_goals`, `get_goal`, the aggregation and progress reads, the Health page's goal links and the planner's goal lookup. `delete_goal` emits both the `goals` and `tasks` Effects and returns how many habits the goal has (the `goals.delete` Capability preview names them). There is no purge job. A goal progress note deletes the same way (`GoalProgress.deleted_at`): `DELETE /{goal_id}/progress/{id}` and `POST .../restore`. Progress notes carry no mood (the `sentiment` column is gone).
 
 ## Endpoints (`/api/goals`)
 
 - `GET ""`, `POST ""` — list/create goals.
-- `PATCH/DELETE /{goal_id}` — update (not status)/hard-delete (delete detaches commitments, keeping them repeating). There is no single-goal GET; read via the list.
+- `PATCH/DELETE /{goal_id}` — update (not status)/soft-delete (#576); `POST /{goal_id}/restore` undoes a delete. There is no single-goal GET; read via the list.
 - `PATCH /{goal_id}/status` — set `active | inactive | completed`.
+- `DELETE /{goal_id}/progress/{id}` soft-deletes one progress note and `POST /{goal_id}/progress/{id}/restore` undoes it (progress notes are read through the goal history).
 
 ## Behavior and gotchas
 
-- Goal writes emit the `goals` Effect; progress writes emit both `goals` and `progress`. A goal delete also emits `tasks` because it detaches the goal's recurring tasks.
+- Goal writes emit the `goals` Effect; progress writes emit both `goals` and `progress`. A goal delete also emits `tasks` because the goal's recurring tasks lose their goal while it is hidden.
 - `update_goal` resolves the parent (and thus `life_area`) only when `parent_goal_id` is in the patch; a `status` in the patch is applied last through `update_goal_status`.
 - `goals.update`: the schema is read with `exclude_unset`, so an explicit null clears a nullable field (`deadline`, `parent_goal_id`, `target_value`, `target_unit`, `measure`) and empties `description`/`why`; a null on a NOT NULL field (`name`, `category`, `life_area`, `current_value`, `status`) is ignored. The undo records the prior value of every changed field, including None, so undo restores empty fields.
 - Downstream: tasks infer their `life_area` from an owned goal; progress is read by progress/monthly-reflection services and can be created by suggestion materialization.
@@ -62,7 +63,7 @@ Deleting a goal is a hard delete, but its commitments keep running as ordinary r
 
 ## Frontend
 
-- `pages/Goals.tsx` is the one goals workspace (#554): two columns on a wide window (`useIsWideLayout`), the list stacked above the goal below it. Left, `components/GoalWorkspaceList.tsx`: top-level goals with sub-goals indented under a left rule, life-area chip, one summary line (this week's habit completions, else the target) and "+ New goal". Right, the selected goal: `components/GoalWorkspaceHeader.tsx` (name, why, life-area and status chips, target, deadline, Edit / Deactivate–Activate / Delete — the `goals.update` / `goals.delete` Capability actions of the `goals.list` View Component, with the same delete confirmation; a sub-goal gets a "‹ parent" link), **Habits** (`CommitmentRow` per habit, the goal's own first then each sub-goal's grouped under its name; Edit habit / Stop habit through the series route; "+ Add a habit" opens the habit quick-add), **History** (`components/GoalHistory.tsx`) and **Progress notes** (`components/GoalProgressNotes.tsx`).
+- `pages/Goals.tsx` is the one goals workspace (#554): two columns on a wide window (`useIsWideLayout`), the list stacked above the goal below it. Left, `components/GoalWorkspaceList.tsx`: top-level goals with sub-goals indented under a left rule, life-area chip, one summary line (this week's habit completions, else the target) and "+ New goal". Right, the selected goal: `components/GoalWorkspaceHeader.tsx` (name, why, life-area and status chips, target, deadline, Edit / Deactivate–Activate (the `goals.update` Capability action of the `goals.list` View Component) / Delete (a soft delete with an Undo toast, no confirmation, through `components/GoalDeleteButton.tsx` and `hooks/useGoalDelete.ts`, the same on the page, the Workspace and the Pane); a sub-goal gets a "‹ parent" link), **Habits** (`CommitmentRow` per habit, the goal's own first then each sub-goal's grouped under its name; Edit habit / Stop habit through the series route; "+ Add a habit" opens the habit quick-add), **History** (`components/GoalHistory.tsx`) and **Progress notes** (`components/GoalProgressNotes.tsx`: the latest 3, "N earlier notes" expands in place, "Show fewer"; each note has Delete with an Undo toast and shows no mood).
 - Selection lives in the URL: `/goals?goal=<id>` selects any goal (active or not, top-level or sub-goal); no or an unknown id selects the first active top-level goal (`GET /api/goals` lists oldest first, by `created_at` then id; `progress.summary` defaults to the same goal). `/progress` redirects to `/goals`; the nav no longer offers Progress.
 - `api/goals.ts`, `types/goals.ts`, `hooks/useGoals.ts`, `components/GoalCard.tsx` (the edit form), `CreateGoalForm.tsx`, `GoalFilterBar.tsx`.
 - The Assistant's Pane goal list (`goals.list`): tapping a goal's name navigates to `/goals?goal=<id>`, opening that goal on the Goals page with the Conversation still open; there is no read-only goal dialog any more (#554).

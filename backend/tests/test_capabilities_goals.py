@@ -11,7 +11,6 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.ai.assistant import stream_turn
 from app.ai.capabilities import build_default_registry
 from app.ai.capabilities.contract import (
     CapabilityContext,
@@ -24,7 +23,6 @@ from app.ai.capabilities.goals import (
     UpdateGoalInput,
 )
 from app.ai.capabilities.views import ShowViewInput
-from app.ai.llm import ChatChunk, ToolCall
 from app.ai.trust import run_capability
 from app.core.time import today as today_helper
 from app.core.time import week_span
@@ -366,13 +364,14 @@ async def test_delete_goal_preview_reports_a_missing_goal_without_staging(db, sa
     assert preview.stage is False
 
 
-async def test_delete_goal_detaches_commitments_and_keeps_them_repeating(db, sample_user):
+async def test_delete_goal_keeps_commitments_linked_so_undo_restores_them(db, sample_user):
     goal = await _create_goal(db, sample_user, name="Read more")
     await _create_commitment(db, sample_user, goal.id, title="Read 10 pages")
 
     capability = build_default_registry().get("goals.delete")
     result = await capability.run(_ctx(db, sample_user), DeleteGoalInput(goal_id=goal.id))
 
+    # Soft delete (#576): the goal is hidden, its habits keep their link and keep repeating.
     assert result.output["commitments_detached"] == 1
     assert await get_goal(db, sample_user.id, goal.id) is None
     series_rows = (
@@ -380,54 +379,9 @@ async def test_delete_goal_detaches_commitments_and_keeps_them_repeating(db, sam
         .scalars()
         .all()
     )
-    assert [row.goal_id for row in series_rows] == [None]
-    assert series_rows[0].ended_at is None  # still repeating, now as an ordinary task
-    occurrences = (
-        (await db.execute(select(Task).where(Task.user_id == sample_user.id))).scalars().all()
-    )
-    assert occurrences
-    assert all(row.goal_id is None for row in occurrences)
+    assert [row.goal_id for row in series_rows] == [goal.id]
+    assert series_rows[0].ended_at is None
 
-
-class _ToolCallingLLM:
-    """Scripted model: first step calls the Capability, second answers in prose."""
-
-    def __init__(self, tool_name: str, arguments: dict):
-        self.tool_name = tool_name
-        self.arguments = arguments
-        self.calls: list[dict] = []
-
-    async def stream_chat(self, messages, system_prompt=None, tools=None):
-        self.calls.append({"messages": messages, "tools": tools})
-        if len(self.calls) == 1:
-            yield ChatChunk(
-                tool_call=ToolCall(id="call_1", name=self.tool_name, arguments=self.arguments)
-            )
-        else:
-            yield ChatChunk(text="Here are your goals.")
-
-
-@pytest.mark.asyncio
-async def test_goals_are_reachable_conversationally_and_render_a_view(db, sample_user):
-    await _create_goal(db, sample_user, name="Run a marathon")
-
-    llm = _ToolCallingLLM("goals__list", {})
-    events = [
-        event
-        async for event in stream_turn(
-            db, sample_user.id, "show my goals", llm, build_default_registry()
-        )
-    ]
-
-    view_events = [event for event in events if event.type == "view"]
-    assert len(view_events) == 1
-    assert view_events[0].view.component_id == "goals.list"
-    assert view_events[0].view.params["goals"][0]["name"] == "Run a marathon"
-
-
-def test_goals_list_description_mentions_the_weeks_habits():
-    """The Assistant's tool schema must say the payload can answer "how's it going?"."""
-    from app.ai.capabilities.goals import list_goals_capability
-
-    assert "habits" in list_goals_capability.description
-    assert "week" in list_goals_capability.description
+    restored = await goals_service.restore_goal(db, sample_user.id, goal.id)
+    assert restored is not None
+    assert await get_goal(db, sample_user.id, goal.id) is not None

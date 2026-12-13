@@ -202,7 +202,9 @@ async def _resolve_goal_id(
     """
     if explicit_goal_id is not None:
         result = await db.execute(
-            select(Goal).where(Goal.id == explicit_goal_id, Goal.user_id == user_id)
+            select(Goal).where(
+                Goal.id == explicit_goal_id, Goal.user_id == user_id, Goal.deleted_at.is_(None)
+            )
         )
         goal = result.scalar_one_or_none()
         if goal is None:

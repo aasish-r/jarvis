@@ -47,6 +47,7 @@ async def assess_health_similarity(
                     HealthIssue.domain == domain,
                     HealthIssue.merged_into_id.is_(None),
                     HealthIssue.status == "open",
+                    HealthIssue.deleted_at.is_(None),
                 )
             )
         )

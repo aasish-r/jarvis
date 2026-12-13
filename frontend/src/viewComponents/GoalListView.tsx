@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
+import { GoalDeleteButton } from "../components/GoalDeleteButton";
 import { useViewActionInvoker } from "../hooks/useViewActionInvoker";
 import { addDays, formatMonthDay, mondayOf, todayLocalIso } from "../lib/dates";
 import type {
@@ -471,7 +472,11 @@ export function GoalListView({
     actions,
   );
   const [statusById, setStatusById] = useState<Record<string, string>>({});
-  const goals = useMemo(() => payload.goals ?? [], [payload.goals]);
+  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
+  const goals = useMemo(
+    () => (payload.goals ?? []).filter((goal) => !removedIds.has(goal.id)),
+    [payload.goals, removedIds],
+  );
   const canInvoke = Boolean(componentId && viewActions);
   const statusAction = canInvoke ? actions?.status : undefined;
   const deleteAction = canInvoke ? actions?.delete : undefined;
@@ -522,18 +527,6 @@ export function GoalListView({
         }
         onActionComplete?.();
       },
-    });
-  }
-
-  function deleteGoal(goal: GoalListViewItem) {
-    // Destructive: the spine stages a confirmation and the panel owns it, so
-    // the row only reports failure here.
-    void run({
-      actionId: "delete",
-      itemId: goal.id,
-      params: { goal_id: goal.id },
-      failureMessage: "Couldn't delete that goal. Try again.",
-      onSuccess: () => onActionComplete?.(),
     });
   }
 
@@ -599,16 +592,22 @@ export function GoalListView({
                   {nextStatus === "inactive" ? "Deactivate" : "Activate"}
                 </Button>
               )}
-              {deleteAction && !pendingById[goal.id] && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid={`goal-action-delete-${goal.id}`}
-                  loading={busyKey === `delete:${goal.id}`}
-                  onClick={() => deleteGoal(goal)}
-                >
-                  {deleteAction.label}
-                </Button>
+              {deleteAction && (
+                <GoalDeleteButton
+                  goal={goal}
+                  testId={`goal-action-delete-${goal.id}`}
+                  onChanged={onActionComplete}
+                  onRemoved={() =>
+                    setRemovedIds((ids) => new Set(ids).add(goal.id))
+                  }
+                  onRestored={() =>
+                    setRemovedIds((ids) => {
+                      const next = new Set(ids);
+                      next.delete(goal.id);
+                      return next;
+                    })
+                  }
+                />
               )}
             </div>
           )}

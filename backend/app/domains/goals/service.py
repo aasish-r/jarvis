@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.effects import EffectResource, write_effect
-from app.domains.goals.aggregation import detach_goal_tasks
+from app.domains.goals.aggregation import count_live_commitments
 from app.domains.goals.measures import apply_measured_values
 from app.domains.goals.models import Goal
 
@@ -15,7 +15,9 @@ GOAL_STATUSES = ("active", "inactive", "completed")
 
 
 async def _get_goal_owned_by_user(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
-    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+    result = await db.execute(
+        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id, Goal.deleted_at.is_(None))
+    )
     return result.scalar_one_or_none()
 
 
@@ -61,7 +63,9 @@ async def list_goals(db: AsyncSession, user_id: str) -> list[Goal]:
     # Oldest first: the Goals page opens on the first active top-level goal of
     # this order, and progress.summary defaults to the same goal.
     result = await db.execute(
-        select(Goal).where(Goal.user_id == user_id).order_by(Goal.created_at.asc(), Goal.id.asc())
+        select(Goal)
+        .where(Goal.user_id == user_id, Goal.deleted_at.is_(None))
+        .order_by(Goal.created_at.asc(), Goal.id.asc())
     )
     goals = list(result.scalars().all())
     await apply_measured_values(db, user_id, goals)
@@ -70,7 +74,9 @@ async def list_goals(db: AsyncSession, user_id: str) -> list[Goal]:
 
 
 async def get_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
-    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+    result = await db.execute(
+        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id, Goal.deleted_at.is_(None))
+    )
     goal = result.scalar_one_or_none()
     if goal is not None:
         await apply_measured_values(db, user_id, [goal])
@@ -133,13 +139,32 @@ async def update_goal_status(db: AsyncSession, goal: Goal, new_status: str) -> G
 
 
 async def delete_goal(db: AsyncSession, goal: Goal) -> int:
-    """Delete the goal and detach its commitments; returns how many kept running."""
-    detached = await detach_goal_tasks(db, goal.user_id, goal.id)
-    logger.info(
-        "Goal deleted id=%s user=%s detached_commitments=%s", goal.id, goal.user_id, detached
-    )
-    await db.delete(goal)
+    """Soft-delete the goal (#576); returns how many repeating habits it has.
+
+    Nothing else is touched: the goal's progress notes and linked tasks keep
+    pointing at it, so ``restore_goal`` brings everything back. Lists and reads
+    hide a goal with ``deleted_at`` set.
+    """
+    habits = await count_live_commitments(db, goal.user_id, goal.id)
+    goal.deleted_at = datetime.now(UTC)
     await db.flush()
+    logger.info("Goal deleted id=%s user=%s habits=%s", goal.id, goal.user_id, habits)
     write_effect(EffectResource.goals)
     write_effect(EffectResource.tasks)
-    return detached
+    return habits
+
+
+async def restore_goal(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
+    """Undo ``delete_goal``: clear ``deleted_at``. ``None`` when there is no such goal."""
+    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+    goal = result.scalar_one_or_none()
+    if goal is None:
+        return None
+    goal.deleted_at = None
+    await db.flush()
+    await db.refresh(goal)
+    await apply_measured_values(db, user_id, [goal])
+    write_effect(EffectResource.goals)
+    write_effect(EffectResource.tasks)
+    logger.info("Goal restored id=%s user=%s", goal.id, user_id)
+    return goal

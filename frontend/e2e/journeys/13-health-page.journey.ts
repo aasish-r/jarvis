@@ -115,55 +115,33 @@ test("S3: Health has no text box, Capture button or pending-meal card", async ({
   expect(new Set(lefts).size).toBeLessThanOrEqual(1);
 });
 
-test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Show restores it", async ({
+test("S7: Archive moves a card to the Hidden line and Show restores it; the menu has no Move to top", async ({
   page,
 }) => {
   const headers = await authHeaders(page);
   const before = await healthPageData(page, headers);
-  // Start from no pins and nothing hidden: a run cut short elsewhere can leave
-  // every card pinned, and then "Pin to top" is not on the menu.
+  // Start from nothing hidden: a run cut short elsewhere can leave cards hidden.
   for (const c of [...before.cards, ...before.hidden]) {
     await placeCard(page, headers, c.key, { pinned: false, hidden: false });
   }
   const data = await healthPageData(page, headers);
-  test.skip(data.cards.length < 2, "needs at least two Health cards");
-  const last = data.cards[data.cards.length - 1];
+  test.skip(data.cards.length < 1, "needs at least one Health card");
   const other = data.cards[0];
   const state = [
-    ...before.cards.map((c) => ({
-      key: c.key,
-      pinned: c.pinned,
-      hidden: false,
-    })),
-    ...before.hidden.map((c) => ({ key: c.key, pinned: false, hidden: true })),
+    ...before.cards.map((c) => ({ key: c.key, hidden: false })),
+    ...before.hidden.map((c) => ({ key: c.key, hidden: true })),
   ];
 
   try {
     await page.goto("/health");
-    const card = page.getByLabel(last.title, { exact: true }).first();
-    await card.getByRole("button", { name: `${last.title} options` }).click();
-    await page.getByRole("menuitem", { name: "Pin to top" }).click();
-
-    await expect
-      .poll(async () => (await healthPageData(page, headers)).cards[0].key)
-      .toBe(last.key);
-    await page.reload();
+    const card = page.getByLabel(other.title, { exact: true }).first();
+    await card.getByRole("button", { name: `${other.title} options` }).click();
     await expect(
-      page.getByRole("main").getByRole("heading", { level: 2 }).first(),
-    ).toBeVisible();
-    const titles = await page
-      .getByRole("main")
-      .getByRole("heading", { level: 2 })
-      .allInnerTexts();
-    expect(titles[0]).toContain(last.title);
+      page.getByRole("menuitem", { name: /Pin to top|Move to top/ }),
+    ).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Archive" }).click();
 
-    // Hide the other card: it leaves the page and is named in "Hidden: … · Show".
-    await page
-      .getByLabel(other.title, { exact: true })
-      .first()
-      .getByRole("button", { name: `${other.title} options` })
-      .click();
-    await page.getByRole("menuitem", { name: "Hide" }).click();
+    // The archived card leaves the page and is named in "Hidden: … · Show".
     const hidden = page.getByText(/^Hidden:/);
     await expect(hidden).toContainText(other.title);
     await expect(page.getByLabel(other.title, { exact: true })).toHaveCount(0);
@@ -175,7 +153,7 @@ test("S7: Pin to top survives a reload; Hide moves a card to the Hidden line; Sh
   } finally {
     for (const s of state) {
       await placeCard(page, headers, s.key, {
-        pinned: s.pinned,
+        pinned: false,
         hidden: s.hidden,
       });
     }

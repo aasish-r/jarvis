@@ -3,6 +3,13 @@ import { ViewComponentHost } from "../viewComponents";
 import { AddToSurfaceButton } from "./AddToSurfaceButton";
 import { isAddableView } from "../lib/surfaces";
 import { Text } from "../ui";
+import type { SurfaceName } from "../types/settings";
+
+/** The page a Pane's one "Add to …" button adds to: Health while the owner is
+ * on Health (#576), Home everywhere else (#573). */
+function surfaceForPage(): SurfaceName {
+  return window.location.pathname.startsWith("/health") ? "health" : "home";
+}
 
 /**
  * One section of the Panel Set. A panel takes one of two layouts, and the
@@ -36,7 +43,7 @@ export function ViewPanel({
             <Text as="h2" variant="body-strong">
               {view.title}
             </Text>
-            <AddToSurfaceButton surface="home" view={view} />
+            <AddToSurfaceButton surface={surfaceForPage()} view={view} />
           </header>
         ) : null}
         <ViewComponentHost
@@ -55,7 +62,7 @@ export function ViewPanel({
     >
       <header className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
         <h2 className="text-lg text-text-primary">{view.title}</h2>
-        <AddToSurfaceButton surface="home" view={view} />
+        <AddToSurfaceButton surface={surfaceForPage()} view={view} />
       </header>
       <div className="px-6 py-6">
         <ViewComponentHost

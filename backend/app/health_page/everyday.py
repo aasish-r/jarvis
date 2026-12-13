@@ -103,7 +103,8 @@ async def _weight(db: AsyncSession, uid: str, today: date):
         value=value,
         sentence=sentence,
         chart=CardChart(form="line", range_label="30 days", points=points, unit="kg"),
-        footer=[FooterItem(text=f"Last weigh-in {latest.date.isoformat()}")],
+        # The chart date axis and readout say when; no footer repeats it.
+        footer=[],
         empty_line=None if logged_today else "Nothing logged today. Tell Jarvis your weight.",
         last_activity=latest.date,
     )
@@ -256,7 +257,8 @@ async def _sleep(db: AsyncSession, uid: str, today: date):
             target=SLEEP_TARGET_MINUTES / 60,
             unit="h",
         ),
-        footer=[FooterItem(text=f"Target {_hm(SLEEP_TARGET_MINUTES)}")],
+        # The chart labels the target line; a footer would say it twice.
+        footer=[],
         empty_line=None if slept_last else "No sleep for last night. Tell Jarvis when you slept.",
         last_activity=last_date,
     )

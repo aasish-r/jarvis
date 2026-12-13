@@ -125,12 +125,12 @@ describe("ConditionEpisodes", () => {
     api.defaults.adapter = original;
   });
 
-  it("lists episodes newest first with day, severity and note", async () => {
+  it("lists episodes newest first with day and severity (notes read on the card)", async () => {
     renderEpisodes();
     const items = await screen.findAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent("Wed, Dec 2 · severity 7 of 10");
-    expect(items[0]).toHaveTextContent("Flared after lifting");
+    expect(items[0]).not.toHaveTextContent("Flared after lifting");
     expect(items[1]).toHaveTextContent("Sat, Nov 28 · severity not recorded");
     expect(items[2]).toHaveTextContent("Fri, Nov 20 · severity 3 of 10");
   });
@@ -184,18 +184,6 @@ describe("ConditionEpisodes", () => {
     });
   });
 
-  it("marks the condition resolved and refreshes the page query", async () => {
-    renderEpisodes();
-    await screen.findAllByRole("listitem");
-    await waitFor(() => expect(pageFetches).toBe(1));
-    fireEvent.click(screen.getByRole("button", { name: "Mark as resolved" }));
-    await waitFor(() => expect(pageFetches).toBe(2));
-    expect(calls).toContainEqual({
-      method: "post",
-      url: "/health/issues/back/resolve",
-    });
-  });
-
   it("offers no edit on an episode recorded under a merged-in condition", async () => {
     const detail = issueDetail();
     detail.occurrences[1] = episode("new", "2026-12-02", {
@@ -217,23 +205,6 @@ describe("ConditionEpisodes", () => {
     expect(screen.getAllByText("Edit occurrence")).toHaveLength(2);
   });
 
-  it("says so when marking resolved fails", async () => {
-    renderEpisodes();
-    await screen.findAllByRole("listitem");
-    api.defaults.adapter = async (config) => {
-      if ((config.method ?? "get").toLowerCase() === "post")
-        return Promise.reject(
-          Object.assign(new Error("conflict"), {
-            isAxiosError: true,
-            response: { status: 409, data: { detail: "Issue was merged" } },
-          }),
-        );
-      return adapter(config);
-    };
-    fireEvent.click(screen.getByRole("button", { name: "Mark as resolved" }));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-  });
-
   it("shows a view-only viewer the list without edit, delete or merge", async () => {
     useHealthProfileMock.mockReturnValue({
       role: "viewer",
@@ -245,9 +216,6 @@ describe("ConditionEpisodes", () => {
     expect(screen.queryByText("Delete occurrence")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Merge into another condition" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Mark as resolved" }),
     ).not.toBeInTheDocument();
   });
 

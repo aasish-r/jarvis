@@ -116,7 +116,9 @@ async def _rebalance_band(db: AsyncSession, user_id: str, priority: int) -> None
 
 
 async def _get_goal_owned_by_user(db: AsyncSession, user_id: str, goal_id: str) -> Goal | None:
-    result = await db.execute(select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id))
+    result = await db.execute(
+        select(Goal).where(Goal.id == goal_id, Goal.user_id == user_id, Goal.deleted_at.is_(None))
+    )
     return result.scalar_one_or_none()
 
 

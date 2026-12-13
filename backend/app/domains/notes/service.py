@@ -6,6 +6,7 @@ the router or the Capabilities.
 """
 
 import logging
+from datetime import UTC, datetime
 from typing import TypedDict
 
 from sqlalchemy import delete, func, select
@@ -217,7 +218,7 @@ async def list_notes(
     query: str | None = None,
     tags: list[str] | None = None,
 ) -> list[Note]:
-    stmt = select(Note).where(Note.user_id == user_id)
+    stmt = select(Note).where(Note.user_id == user_id, Note.deleted_at.is_(None))
     if list_id is not None:
         stmt = stmt.where(Note.list_id == list_id)
     if favourites_only:
@@ -255,7 +256,9 @@ async def list_tags(db: AsyncSession, user_id: str) -> list[TagCount]:
     spelling is the most frequent one (ties break lexicographically ascending).
     Ordered by count descending, then display Tag ascending.
     """
-    result = await db.execute(select(Note.tags).where(Note.user_id == user_id))
+    result = await db.execute(
+        select(Note.tags).where(Note.user_id == user_id, Note.deleted_at.is_(None))
+    )
     spellings: dict[str, dict[str, int]] = {}
     for (tags,) in result.all():
         for tag in tags or []:
@@ -271,7 +274,9 @@ async def list_tags(db: AsyncSession, user_id: str) -> list[TagCount]:
 
 
 async def get_note(db: AsyncSession, user_id: str, note_id: str) -> Note | None:
-    result = await db.execute(select(Note).where(Note.id == note_id, Note.user_id == user_id))
+    result = await db.execute(
+        select(Note).where(Note.id == note_id, Note.user_id == user_id, Note.deleted_at.is_(None))
+    )
     note = result.scalar_one_or_none()
     if note is not None:
         await _attach_comment_counts(db, user_id, [note])
@@ -325,11 +330,26 @@ async def update_note(db: AsyncSession, note: Note, data: dict) -> Note:
 
 
 async def delete_note(db: AsyncSession, note: Note) -> None:
-    await delete_comments_for_notes(db, note.user_id, [note.id])
-    await db.delete(note)
+    """Soft-delete (#576): the note is hidden; its comments and attachments stay."""
+    note.deleted_at = datetime.now(UTC)
     await db.flush()
     write_effect(EffectResource.notes)
     logger.info("Note deleted id=%s user=%s", note.id, note.user_id)
+
+
+async def restore_note(db: AsyncSession, user_id: str, note_id: str) -> Note | None:
+    """Undo ``delete_note``. ``None`` when there is no such note (or its list is gone)."""
+    result = await db.execute(select(Note).where(Note.id == note_id, Note.user_id == user_id))
+    note = result.scalar_one_or_none()
+    if note is None or await get_note_list(db, user_id, note.list_id) is None:
+        return None
+    note.deleted_at = None
+    await db.flush()
+    await db.refresh(note)
+    await _attach_comment_counts(db, user_id, [note])
+    write_effect(EffectResource.notes)
+    logger.info("Note restored id=%s user=%s", note.id, user_id)
+    return note
 
 
 async def link_task(db: AsyncSession, user_id: str, list: NoteList, task_id: str) -> None:

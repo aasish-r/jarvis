@@ -1,4 +1,6 @@
-from sqlalchemy import Boolean, ForeignKey, String, Text, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.dialects.sqlite import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +23,8 @@ class Note(OwnedBase, TimestampMixin):
     url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     is_favourite: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # Soft delete (#576): hidden, not removed, so Undo restores the note with its comments.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Populated dynamically by service.py for response serialization. Not a column.
     comment_count: int = 0  # type: ignore[assignment]

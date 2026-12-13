@@ -1,21 +1,28 @@
 import { useRef, useState } from "react";
 import { IconButton, MenuItem, Popover } from "../../ui";
 
-/** The ⋯ menu on a Health card: Pin to top / Hide (#555). */
+/**
+ * The ⋯ menu on a Health card (#576). Every card can be Archived (it moves to
+ * the "Hidden:" line, Show brings it back). A condition card also has Done
+ * (it moves to the "Resolved:" line, Reopen brings it back) and Delete (soft
+ * delete with an Undo toast, no confirmation). There is no "Move to top".
+ */
 export function HealthCardMenu({
   title,
-  pinned,
-  onPlace,
+  onArchive,
+  onDone,
+  onDelete,
 }: {
   title: string;
-  pinned: boolean;
-  onPlace: (placement: { pinned?: boolean; hidden?: boolean }) => void;
+  onArchive: () => void;
+  onDone?: () => void;
+  onDelete?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
-  const choose = (placement: { pinned?: boolean; hidden?: boolean }) => {
+  const choose = (action: () => void) => {
     setOpen(false);
-    onPlace(placement);
+    action();
   };
   return (
     <>
@@ -36,10 +43,15 @@ export function HealthCardMenu({
         align="end"
         width={160}
       >
-        <MenuItem onClick={() => choose({ pinned: !pinned })}>
-          {pinned ? "Unpin" : "Pin to top"}
-        </MenuItem>
-        <MenuItem onClick={() => choose({ hidden: true })}>Hide</MenuItem>
+        {onDone ? (
+          <MenuItem onClick={() => choose(onDone)}>Done</MenuItem>
+        ) : null}
+        <MenuItem onClick={() => choose(onArchive)}>Archive</MenuItem>
+        {onDelete ? (
+          <MenuItem danger onClick={() => choose(onDelete)}>
+            Delete
+          </MenuItem>
+        ) : null}
       </Popover>
     </>
   );

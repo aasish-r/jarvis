@@ -4,6 +4,7 @@ import { formatMonthDay } from "../lib/dates";
 import { Button, Chip, Heading, LifeAreaChip } from "../ui";
 import { getViewComponent } from "../viewComponents";
 import { useViewActions } from "../viewComponents/ViewActionsContext";
+import { GoalDeleteButton } from "./GoalDeleteButton";
 import type { WorkspaceGoal } from "./GoalWorkspaceList";
 
 interface Props {
@@ -18,8 +19,8 @@ interface Props {
 
 /**
  * The selected goal's header. Edit opens the existing form; Deactivate /
- * Activate and Delete are the same `goals.update` / `goals.delete` Capability
- * actions (and delete confirmation) the goal card in the Pane uses.
+ * Activate is the same `goals.update` Capability action the goal card in the
+ * Pane uses. Delete is a soft delete with an Undo toast and no confirmation.
  */
 export function GoalWorkspaceHeader({
   goal,
@@ -48,7 +49,6 @@ export function GoalWorkspaceHeader({
   }
   const canInvoke = Boolean(viewActions);
   const statusAction = canInvoke ? actions?.status : undefined;
-  const deleteAction = canInvoke ? actions?.delete : undefined;
   const status =
     statusOverride?.id === goal.id ? statusOverride.status : goal.status;
   const nextStatus = status === "active" ? "inactive" : "active";
@@ -69,16 +69,6 @@ export function GoalWorkspaceHeader({
         }
         onActionComplete();
       },
-    });
-  }
-
-  function remove() {
-    void run({
-      actionId: "delete",
-      itemId: goal.id,
-      params: { goal_id: goal.id },
-      failureMessage: "Couldn't delete that goal. Try again.",
-      onSuccess: () => onActionComplete(),
     });
   }
 
@@ -126,17 +116,11 @@ export function GoalWorkspaceHeader({
               {nextStatus === "inactive" ? "Deactivate" : "Activate"}
             </Button>
           )}
-          {deleteAction && !pendingById[goal.id] && (
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid={`goal-action-delete-${goal.id}`}
-              loading={busyKey === `delete:${goal.id}`}
-              onClick={remove}
-            >
-              {deleteAction.label}
-            </Button>
-          )}
+          <GoalDeleteButton
+            goal={goal}
+            onChanged={onActionComplete}
+            testId={`goal-action-delete-${goal.id}`}
+          />
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-body-sm text-text-dim">

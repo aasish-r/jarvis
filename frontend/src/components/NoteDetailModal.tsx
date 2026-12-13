@@ -6,6 +6,8 @@ import { Banner, Button, Chip, Modal, SectionLabel, Text } from "../ui";
 import { CommentThread } from "./CommentThread";
 import { NoteEditor } from "./NoteEditor";
 
+const EDIT_FORM_ID = "note-detail-edit-form";
+
 interface Props {
   note: Note;
   lists: NoteList[];
@@ -52,6 +54,8 @@ export function NoteDetailModal({
 }: Props) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   // Stable parent so the shared thread does not refetch on every render.
   const commentParent = useMemo<CommentParent>(
     () => ({ noteId: note.id }),
@@ -60,24 +64,60 @@ export function NoteDetailModal({
   const tags = note.tags ?? [];
   const favourite = note.is_favourite;
 
+  // Escape and a click outside must never throw an edit away silently: with
+  // unsaved changes the draft stays open and says what to do (#576).
+  function requestClose() {
+    if (editing && dirty) {
+      setNotice("You have unsaved changes. Save them, or choose Cancel.");
+      return;
+    }
+    onClose();
+  }
+
   function handleSave(values: NoteFormValues) {
     setSaving(true);
     void onSave(values).then((saved) => {
       setSaving(false);
-      if (saved) setEditing(false);
+      if (saved) {
+        setEditing(false);
+        setDirty(false);
+        setNotice(null);
+      }
     });
   }
 
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={requestClose}
       size="xl"
       title={note.title}
       eyebrow={note.list_name}
       ariaLabel={`Note: ${note.title}`}
       footer={
-        editing ? undefined : (
+        editing ? (
+          <>
+            <Button
+              variant="ghost"
+              disabled={pending || saving}
+              onClick={() => {
+                setEditing(false);
+                setDirty(false);
+                setNotice(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form={EDIT_FORM_ID}
+              variant="gold"
+              loading={pending || saving}
+            >
+              Save
+            </Button>
+          </>
+        ) : (
           <>
             <Button
               variant="danger-text"
@@ -105,19 +145,19 @@ export function NoteDetailModal({
         {error ? <Banner tone="danger">{error}</Banner> : null}
 
         {editing ? (
-          <div className="flex justify-center">
-            <NoteEditor
-              key={note.id}
-              note={note}
-              lists={lists}
-              tagVocabulary={tagVocabulary}
-              defaultListId={note.list_id}
-              pending={pending || saving}
-              onSave={handleSave}
-              onDelete={() => void onDelete()}
-              onCancel={() => setEditing(false)}
-            />
-          </div>
+          <NoteEditor
+            key={note.id}
+            note={note}
+            lists={lists}
+            tagVocabulary={tagVocabulary}
+            defaultListId={note.list_id}
+            pending={pending || saving}
+            formId={EDIT_FORM_ID}
+            notice={notice}
+            onDirtyChange={setDirty}
+            onSave={handleSave}
+            onCancel={() => setEditing(false)}
+          />
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -143,7 +183,7 @@ export function NoteDetailModal({
               <Text
                 as="p"
                 variant="prose"
-                className="whitespace-pre-line"
+                className="whitespace-pre-line break-words [overflow-wrap:anywhere]"
                 data-testid="note-detail-body"
               >
                 {note.body}
@@ -159,7 +199,7 @@ export function NoteDetailModal({
                 target="_blank"
                 rel="noopener noreferrer"
                 variant="label"
-                className="block break-all text-accent-umber hover:underline"
+                className="block break-all text-accent-umber [overflow-wrap:anywhere] hover:underline"
                 data-testid="note-detail-url"
               >
                 {note.url}

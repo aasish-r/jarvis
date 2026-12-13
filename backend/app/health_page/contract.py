@@ -113,6 +113,13 @@ class HealthPrompt(BaseModel):
     tip_key: str | None = None
 
 
+class ResolvedCondition(BaseModel):
+    """A condition marked Done: named on the quiet line, with its id for Reopen."""
+
+    id: str
+    title: str
+
+
 class HealthPageResponse(BaseModel):
     owner_id: str
     is_owner: bool
@@ -123,8 +130,8 @@ class HealthPageResponse(BaseModel):
     today: list[TodayFigure] = Field(default_factory=list)
     cards: list[HealthCard] = Field(default_factory=list)
     hidden: list[HiddenCard] = Field(default_factory=list)
-    #: Titles of resolved conditions, for the one "Resolved: …" line.
-    resolved: list[str] = Field(default_factory=list)
+    #: Resolved conditions (id + title), for the one "Resolved: …" line with Reopen.
+    resolved: list[ResolvedCondition] = Field(default_factory=list)
     #: True when the owner has no health data at all (AC10).
     day_one: bool = False
     #: Owner only; empty for a shared viewer.
@@ -164,7 +171,7 @@ class BuiltCards:
     cards: list[HealthCard]
     today: list[TodayFigure]
     attention: list[AttentionRow]
-    resolved: list[str]
+    resolved: list[ResolvedCondition]
 
     @classmethod
     def empty(cls) -> BuiltCards:

@@ -13,6 +13,7 @@ export {
   FieldHint,
 } from "./Field";
 export { Chip, type ChipVariant, type ChipShape, type ChipSize } from "./Chip";
+export { RowButton, ChipButton } from "./RowButton";
 export { OptionRow, type OptionRowVariant } from "./OptionRow";
 export { Toggle } from "./Toggle";
 export { LifeAreaChip, type LifeArea } from "./LifeAreaChip";

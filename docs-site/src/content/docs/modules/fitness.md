@@ -14,8 +14,8 @@ covers:
   - backend/app/ai/capabilities/sleep.py
   - frontend/src/components/DayMealsList.tsx
   - frontend/src/components/DayWorkoutsList.tsx
-  - frontend/src/components/DietChart.tsx
-  - frontend/src/components/WorkoutHeatmap.tsx
+  - frontend/src/components/health/HealthCardChart.tsx
+  - frontend/src/components/health/HealthChartDialog.tsx
   - frontend/src/viewComponents/WeightTrendView.tsx
   - frontend/src/viewComponents/DeficitView.tsx
   - frontend/src/viewComponents/NutritionLogView.tsx

@@ -1,8 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useHealthProfile } from "../../contexts/HealthProfileContext";
-import { useHealthApi } from "../../hooks/useHealthApi";
-import { queryKeys } from "../../lib/queryKeys";
+import { useConditionDetail } from "../../hooks/useConditionDetail";
 import { Button, LoadingText, Text } from "../../ui";
 import { HealthMergeDialog } from "../HealthMergeDialog";
 import { HealthOccurrenceEditor } from "../HealthOccurrenceEditor";
@@ -19,27 +17,17 @@ function dayLabel(date: string): string {
 
 /**
  * `Episodes ▾` on a condition card (#555 T11): the condition's recent episodes,
- * newest first (day, severity, note), each editable or deletable in place, and
- * the condition resolvable (it moves to the page's Resolved line) or mergeable
- * into another. Edit, delete, resolve and merge show only for a
+ * newest first (day and severity; the notes read on the card), each editable or deletable in place, and
+ * the condition mergeable into another (Done, Archive and Delete are on the
+ * card's ⋯ menu). Edit, delete and merge show only for a
  * role that may manage records (the owner or a manager); a view-only viewer
  * reads the list. The writes go through the health API, whose `health` Effect
  * refreshes the page query, so the card, chart and Needs attention follow.
  */
 export function ConditionEpisodes({ issueId }: { issueId: string }) {
-  const api = useHealthApi();
   const { canManageRecords } = useHealthProfile();
   const [mergeOpen, setMergeOpen] = useState(false);
-  const [resolveError, setResolveError] = useState<string | null>(null);
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: [
-      ...queryKeys.health.all(),
-      "episodes",
-      api.profileUserId ?? "self",
-      issueId,
-    ],
-    queryFn: () => api.getHealthIssue(issueId, {}),
-  });
+  const { data, isLoading, isError, refetch } = useConditionDetail(issueId);
 
   if (isLoading) return <LoadingText />;
   if (isError || !data)
@@ -76,11 +64,6 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
                   ? "severity not recorded"
                   : `severity ${episode.severity} of 10`}
               </Text>
-              {episode.note ? (
-                <Text variant="label" tone="secondary">
-                  {episode.note}
-                </Text>
-              ) : null}
               {episode.issue_id === issueId ? (
                 <HealthOccurrenceEditor
                   occurrence={episode}
@@ -99,28 +82,10 @@ export function ConditionEpisodes({ issueId }: { issueId: string }) {
       )}
       {canManageRecords ? (
         <div className="flex flex-wrap gap-3">
-          <Button
-            variant="text"
-            onClick={() => {
-              setResolveError(null);
-              api
-                .resolveHealthIssue(issueId)
-                .catch((error: unknown) =>
-                  setResolveError(api.errorMessage(error)),
-                );
-            }}
-          >
-            Mark as resolved
-          </Button>
           <Button variant="text" onClick={() => setMergeOpen(true)}>
             Merge into another condition
           </Button>
         </div>
-      ) : null}
-      {resolveError ? (
-        <Text variant="label" tone="danger" role="alert">
-          {resolveError}
-        </Text>
       ) : null}
       {canManageRecords && mergeOpen ? (
         <HealthMergeDialog

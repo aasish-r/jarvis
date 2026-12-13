@@ -17,6 +17,26 @@ import type { GoalListViewItem } from "../../viewComponents/GoalListView";
 import type { CommitmentDayState, GoalCommitment } from "../../types/goals";
 import { addDays, mondayOf, todayLocalIso } from "../../lib/dates";
 import "../../viewComponents";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ToastProvider } from "../../ui";
+import { deleteGoal, restoreGoal } from "../../api/goals";
+
+vi.mock("../../api/goals", () => ({
+  deleteGoal: vi.fn(async () => {}),
+  restoreGoal: vi.fn(async () => {}),
+}));
+
+/** Delete is a soft delete with an Undo toast, so its host needs both providers. */
+function Providers({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>{children}</ToastProvider>
+    </QueryClientProvider>
+  );
+}
 
 function renderList(
   invokeAction: ViewActions["invokeAction"] = vi.fn(async () => ({
@@ -30,26 +50,28 @@ function renderList(
     invokeAction,
   };
   render(
-    <ViewActionsProvider value={actions}>
-      <ViewComponentHost
-        componentId="goals.list"
-        payload={{
-          goals: [
-            {
-              id: "g1",
-              name: "Run a marathon",
-              why: "Stay healthy",
-              status: "active",
-              life_area: "personal",
-              current_value: 5,
-              target_value: 42.2,
-              target_unit: "km",
-              deadline: "2026-10-01",
-            },
-          ],
-        }}
-      />
-    </ViewActionsProvider>,
+    <Providers>
+      <ViewActionsProvider value={actions}>
+        <ViewComponentHost
+          componentId="goals.list"
+          payload={{
+            goals: [
+              {
+                id: "g1",
+                name: "Run a marathon",
+                why: "Stay healthy",
+                status: "active",
+                life_area: "personal",
+                current_value: 5,
+                target_value: 42.2,
+                target_unit: "km",
+                deadline: "2026-10-01",
+              },
+            ],
+          }}
+        />
+      </ViewActionsProvider>
+    </Providers>,
   );
   return invokeAction;
 }
@@ -111,21 +133,37 @@ describe("goals.list View Component", () => {
     );
   });
 
-  it("invokes the allowlisted destructive delete with the goal id", async () => {
-    const invokeAction = renderList(
-      vi.fn(async () => ({ status: "pending", pending_action_id: "p1" })),
-    );
+  it("deletes a goal at once with an Undo toast and no confirmation, and Undo restores it (AC11)", async () => {
+    const invokeAction = renderList();
 
     fireEvent.click(screen.getByTestId("goal-action-delete-g1"));
 
-    await waitFor(() =>
-      expect(invokeAction).toHaveBeenCalledWith("goals.list", "delete", {
-        goal_id: "g1",
-      }),
+    await waitFor(() => expect(deleteGoal).toHaveBeenCalledWith("g1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(invokeAction).not.toHaveBeenCalledWith(
+      "goals.list",
+      "delete",
+      expect.anything(),
     );
-    expect(
-      await screen.findByText("Confirm in the panel."),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText("Run a marathon")).toBeNull(),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(restoreGoal).toHaveBeenCalledWith("g1"));
+    expect(await screen.findByText("Run a marathon")).toBeInTheDocument();
+  });
+
+  it("keeps the goal and says so when the delete fails (AC17)", async () => {
+    vi.mocked(deleteGoal).mockRejectedValueOnce(new Error("500"));
+    renderList();
+
+    fireEvent.click(screen.getByTestId("goal-action-delete-g1"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t delete Run a marathon. It is still here.",
+    );
+    expect(screen.getByText("Run a marathon")).toBeInTheDocument();
   });
 
   it("reflects a completed status change", async () => {
@@ -598,25 +636,27 @@ describe("goal name opens the Goals page", () => {
       invokeAction: vi.fn(async () => ({ status: "executed" })),
     };
     render(
-      <MemoryRouter initialEntries={["/conversation"]}>
-        <LocationProbe />
-        <ViewActionsProvider value={actions}>
-          <ViewComponentHost
-            componentId="goals.list"
-            payload={{
-              goals: [
-                {
-                  id: "g1",
-                  name: "Run a marathon",
-                  why: "Stay healthy",
-                  status: "active",
-                  commitments: [],
-                },
-              ],
-            }}
-          />
-        </ViewActionsProvider>
-      </MemoryRouter>,
+      <Providers>
+        <MemoryRouter initialEntries={["/conversation"]}>
+          <LocationProbe />
+          <ViewActionsProvider value={actions}>
+            <ViewComponentHost
+              componentId="goals.list"
+              payload={{
+                goals: [
+                  {
+                    id: "g1",
+                    name: "Run a marathon",
+                    why: "Stay healthy",
+                    status: "active",
+                    commitments: [],
+                  },
+                ],
+              }}
+            />
+          </ViewActionsProvider>
+        </MemoryRouter>
+      </Providers>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Run a marathon" }));

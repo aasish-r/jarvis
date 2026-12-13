@@ -7,8 +7,15 @@ import type {
 } from "../../types/progress";
 
 vi.mock("../../api/progress", () => ({ getGoalHistory: vi.fn() }));
+vi.mock("../../api/goals", () => ({
+  deleteGoalProgress: vi.fn(async () => {}),
+  restoreGoalProgress: vi.fn(async () => {}),
+}));
 
 import { getGoalHistory } from "../../api/progress";
+import { deleteGoalProgress, restoreGoalProgress } from "../../api/goals";
+import { ToastProvider } from "../../ui";
+import { fireEvent, waitFor } from "@testing-library/react";
 import { GoalHistory } from "../../components/GoalHistory";
 import { GoalProgressNotes } from "../../components/GoalProgressNotes";
 import { applyEffects } from "../../lib/effects";
@@ -36,8 +43,10 @@ function renderBoth() {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <GoalHistory goalId="g1" />
-      <GoalProgressNotes goalId="g1" />
+      <ToastProvider>
+        <GoalHistory goalId="g1" />
+        <GoalProgressNotes goalId="g1" />
+      </ToastProvider>
     </QueryClientProvider>,
   );
   return queryClient;
@@ -150,12 +159,61 @@ describe("GoalProgressNotes", () => {
     notes = [newer];
     render(
       <QueryClientProvider client={queryClient}>
-        <GoalProgressNotes goalId="g1" />
+        <ToastProvider>
+          <GoalProgressNotes goalId="g1" />
+        </ToastProvider>
       </QueryClientProvider>,
     );
 
     // Both mounted feeds share the refetched query.
     expect(await screen.findAllByText("Ran twice")).toHaveLength(2);
     expect(vi.mocked(getGoalHistory).mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("shows the latest 3 notes, expands the earlier ones in place and folds back (AC10)", async () => {
+    notes = [1, 2, 3, 4, 5].map((n) => ({
+      id: `n${n}`,
+      goal_id: "g1",
+      goal_name: "Health",
+      date: `2026-12-0${n}`,
+      note: `Note ${n}`,
+    }));
+    renderBoth();
+    const shown = await screen.findAllByTestId("goal-progress-note");
+    expect(shown).toHaveLength(3);
+    expect(shown[0]).toHaveTextContent("Note 5");
+    fireEvent.click(screen.getByRole("button", { name: "2 earlier notes" }));
+    expect(screen.getAllByTestId("goal-progress-note")).toHaveLength(5);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(screen.getAllByTestId("goal-progress-note")).toHaveLength(3);
+  });
+
+  it("deletes a note at once with an Undo toast, and Undo restores it (AC11)", async () => {
+    renderBoth();
+    await screen.findAllByTestId("goal-progress-note");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Delete note from .*Dec 1/ }),
+    );
+    await waitFor(() =>
+      expect(deleteGoalProgress).toHaveBeenCalledWith("g-sub", "n2"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(restoreGoalProgress).toHaveBeenCalledWith("g-sub", "n2"),
+    );
+  });
+
+  it("says so plainly and keeps the note when a delete fails (AC17)", async () => {
+    vi.mocked(deleteGoalProgress).mockRejectedValueOnce(new Error("500"));
+    renderBoth();
+    await screen.findAllByTestId("goal-progress-note");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Delete note from .*Dec 1/ }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t delete that note. It is still here.",
+    );
+    expect(screen.getAllByTestId("goal-progress-note")).toHaveLength(2);
   });
 });

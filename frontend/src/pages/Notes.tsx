@@ -2,7 +2,7 @@ import { useState } from "react";
 import {
   Banner,
   Button,
-  Chip,
+  ChipButton,
   Divider,
   EmptyState,
   Field,
@@ -21,8 +21,8 @@ import {
   NotesListSwitcher,
 } from "../components/NotesListSwitcher";
 import { NotesView } from "../components/NotesView";
-import { useNotesPage } from "../hooks/useNotesPage";
-import type { NoteList } from "../types/notes";
+import { useNotesPage, type NoteFormValues } from "../hooks/useNotesPage";
+import type { NoteList, NoteTag } from "../types/notes";
 import type { TaskSummaryOut } from "../types/planner";
 
 function subtitleFor(list: NoteList, starred: number): string {
@@ -46,7 +46,7 @@ function NewListPopover({
   const canSave = name.trim().length > 0 && !pending;
 
   return (
-    <div className="w-80 space-y-3">
+    <div className="w-full min-w-0 space-y-3">
       <Heading variant="rail">New list</Heading>
       <Field label="Name">
         <Input
@@ -78,6 +78,65 @@ function NewListPopover({
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The new-note popover. Escape or a click outside keeps a half-written note
+ * instead of discarding it: with unsaved changes it stays open and says what to
+ * do; Cancel is the explicit way out (#576). Its dirty state lives here, so it
+ * starts clean each time the popover opens.
+ */
+function NewNotePopover({
+  anchorRef,
+  lists,
+  tagVocabulary,
+  defaultListId,
+  pending,
+  onClose,
+  onSave,
+}: {
+  anchorRef: React.RefObject<HTMLElement | null>;
+  lists: NoteList[];
+  tagVocabulary: NoteTag[];
+  defaultListId: string | null;
+  pending: boolean;
+  onClose: () => void;
+  onSave: (values: NoteFormValues) => void;
+}) {
+  const [dirty, setDirty] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <Popover
+      open
+      onClose={() => {
+        if (dirty) {
+          setNotice(
+            "You have unsaved changes. Save the note, or choose Cancel.",
+          );
+          return;
+        }
+        onClose();
+      }}
+      anchorRef={anchorRef}
+      align="end"
+      width={320}
+      role="dialog"
+      padded={false}
+      className="p-4"
+    >
+      <NoteEditor
+        note={null}
+        lists={lists}
+        tagVocabulary={tagVocabulary}
+        defaultListId={defaultListId}
+        pending={pending}
+        notice={notice}
+        onDirtyChange={setDirty}
+        onCancel={onClose}
+        onSave={onSave}
+      />
+    </Popover>
   );
 }
 
@@ -115,7 +174,7 @@ function ListSettingsPopover({
     .slice(0, 5);
 
   return (
-    <div className="w-80 space-y-3">
+    <div className="w-full min-w-0 space-y-3">
       <Heading variant="rail">{list.name}</Heading>
       <Field label="Name">
         <Input value={name} onChange={(event) => setName(event.target.value)} />
@@ -133,17 +192,16 @@ function ListSettingsPopover({
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {linked.map((task) => (
-            <Chip key={task.id} variant="gold" micro>
-              ↳ {task.title}
-              <button
-                type="button"
-                aria-label={`Unlink ${task.title}`}
-                onClick={() => onUnlink(task.id)}
-                className="ml-0.5 text-accent-umber hover:text-text-primary"
-              >
-                ×
-              </button>
-            </Chip>
+            <Button
+              key={task.id}
+              variant="gold-outline"
+              size="sm"
+              aria-label={`Unlink ${task.title}`}
+              className="max-w-full [overflow-wrap:anywhere]"
+              onClick={() => onUnlink(task.id)}
+            >
+              ↳ {task.title} <span aria-hidden="true">×</span>
+            </Button>
           ))}
         </div>
       )}
@@ -306,16 +364,14 @@ export function Notes() {
             <span aria-hidden="true">★</span> Favourites only
           </Button>
           {selectedTags.map((tag) => (
-            <button
+            <ChipButton
               key={tag}
-              type="button"
+              active
               aria-label={`Clear tag filter ${tag}`}
               onClick={() => toggleTagFilter(tag)}
             >
-              <Chip variant="gold" micro>
-                #{tag} ×
-              </Chip>
-            </button>
+              #{tag} ×
+            </ChipButton>
           ))}
           {selectedTags.length > 0 ? (
             <Button variant="ghost" size="sm" onClick={clearTagFilter}>
@@ -395,27 +451,15 @@ export function Notes() {
       ) : null}
 
       {editorOpen ? (
-        <Popover
-          open
-          onClose={closeEditor}
+        <NewNotePopover
           anchorRef={editorAnchorRef}
-          align="end"
-          width={320}
-          role="dialog"
-          padded={false}
-          className="p-4"
-        >
-          <NoteEditor
-            note={null}
-            lists={lists}
-            tagVocabulary={tagVocabulary}
-            defaultListId={activeListId}
-            pending={pending}
-            onCancel={closeEditor}
-            onSave={saveNote}
-            onDelete={closeEditor}
-          />
-        </Popover>
+          lists={lists}
+          tagVocabulary={tagVocabulary}
+          defaultListId={activeListId}
+          pending={pending}
+          onClose={closeEditor}
+          onSave={saveNote}
+        />
       ) : null}
 
       {detailNote ? (

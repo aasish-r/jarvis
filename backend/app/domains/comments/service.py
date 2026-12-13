@@ -23,7 +23,9 @@ async def _ensure_task_owned(db: AsyncSession, user_id: str, task_id: str) -> Ta
 
 
 async def _ensure_note_owned(db: AsyncSession, user_id: str, note_id: str) -> Note:
-    result = await db.execute(select(Note).where(Note.id == note_id, Note.user_id == user_id))
+    result = await db.execute(
+        select(Note).where(Note.id == note_id, Note.user_id == user_id, Note.deleted_at.is_(None))
+    )
     note = result.scalar_one_or_none()
     if note is None:
         raise LookupError(f"Note not found: {note_id}")

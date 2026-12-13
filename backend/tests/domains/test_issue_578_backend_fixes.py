@@ -48,7 +48,13 @@ async def _counts(db):
     return len(comments), len(atts)
 
 
-async def test_delete_note_removes_its_comments_and_attachments(client, db, auth, fake_gcs):
+async def test_delete_note_keeps_its_comments_for_undo(client, db, auth, fake_gcs):
+    """A note delete is soft (#576): comments and attachments stay so Undo restores them.
+
+    #578 fixed orphaned comments by removing them with the note; with soft delete
+    nothing is orphaned (the note row remains), and the hard delete of a whole
+    list still removes its notes' comments (next test).
+    """
     from app.domains.notes.models import NoteList
 
     lst = NoteList(user_id=auth["user_id"], name="L")
@@ -63,8 +69,12 @@ async def test_delete_note_removes_its_comments_and_attachments(client, db, auth
 
     db.expire_all()
     rows = (await db.execute(select(TaskComment))).scalars().all()
-    assert [c.note_id for c in rows] == [other_id]
-    assert len((await db.execute(select(CommentAttachment))).scalars().all()) == 1
+    assert sorted(c.note_id for c in rows) == sorted([note_id, other_id])
+    assert len((await db.execute(select(CommentAttachment))).scalars().all()) == 2
+
+    restored = await client.post(f"/api/notes/{note_id}/restore", headers=auth["headers"])
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["comment_count"] == 1
 
 
 async def test_delete_note_list_removes_comments_of_all_its_notes(client, db, auth, fake_gcs):

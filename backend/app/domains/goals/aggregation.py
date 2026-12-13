@@ -16,7 +16,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.recurrence import RecurrenceRule, cadence_label, next_occurrence
@@ -87,7 +87,11 @@ async def _count_effort(
 
 async def list_open_goals(db: AsyncSession, user_id: str) -> list[dict]:
     """Active goals with the count of confirmed tasks created in the last 7 days."""
-    result = await db.execute(select(Goal).where(Goal.user_id == user_id, Goal.status == "active"))
+    result = await db.execute(
+        select(Goal).where(
+            Goal.user_id == user_id, Goal.status == "active", Goal.deleted_at.is_(None)
+        )
+    )
     goals = list(result.scalars().all())
 
     today_d = await today(db, user_id)
@@ -110,7 +114,11 @@ async def list_open_goals(db: AsyncSession, user_id: str) -> list[dict]:
 
 async def list_momentum(db: AsyncSession, user_id: str) -> list[dict]:
     """Active goals with the confirmed-task count for each of the last 4 weeks."""
-    result = await db.execute(select(Goal).where(Goal.user_id == user_id, Goal.status == "active"))
+    result = await db.execute(
+        select(Goal).where(
+            Goal.user_id == user_id, Goal.status == "active", Goal.deleted_at.is_(None)
+        )
+    )
     goals = list(result.scalars().all())
 
     today_d = await today(db, user_id)
@@ -239,31 +247,6 @@ async def count_live_commitments(db: AsyncSession, user_id: str, goal_id: str) -
         )
     )
     return result.scalar() or 0
-
-
-async def detach_goal_tasks(db: AsyncSession, user_id: str, goal_id: str) -> int:
-    """Drop the goal link from its repeating tasks and occurrences.
-
-    A goal delete is a hard delete and SQLite does not enforce the anchor's
-    ``ON DELETE SET NULL`` (``PRAGMA foreign_keys`` is off), so the detach has to
-    be explicit: the tasks keep repeating as ordinary tasks instead of holding a
-    dangling goal id that no surface can resolve. Returns the series count.
-    """
-    series = await db.execute(
-        select(func.count())
-        .select_from(TaskSeries)
-        .where(TaskSeries.user_id == user_id, TaskSeries.goal_id == goal_id)
-    )
-    series_count = series.scalar() or 0
-    await db.execute(
-        update(TaskSeries)
-        .where(TaskSeries.user_id == user_id, TaskSeries.goal_id == goal_id)
-        .values(goal_id=None)
-    )
-    await db.execute(
-        update(Task).where(Task.user_id == user_id, Task.goal_id == goal_id).values(goal_id=None)
-    )
-    return series_count
 
 
 async def list_goal_commitments(
